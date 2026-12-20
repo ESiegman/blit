@@ -25,17 +25,17 @@
 // out is in byte offsets into the document; the conversion happens inside.
 #include <functional>
 #include <memory>
-#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "filewatch.hpp"
 #include "config.hpp"
 #include "editor.hpp"
 
 namespace blit {
+
+struct FileChange;  // (filewatch.hpp)
 
 // The servers blit can start without being told how.
 const std::vector<LspServer>& builtin_lsp_servers();
@@ -309,17 +309,17 @@ public:
     // of the user's own that name one win): `source` gives a server's
     // project folder's interpreter as that machine names it ("" while it is
     // not known), and set_python tells the servers of that folder, once it is.
-    void set_python_source(std::function<std::string(const std::string& root)> source) { python_source_ = std::move(source); }
+    void set_python_source(std::function<std::string(const std::string& root)> source);
     // A folder of Lua definitions (blit's API) for a Lua server at root: its
     // library ("": none, a Lua project of nobody's).
-    void set_lua_library(std::function<std::string(const std::string& root)> source) { lua_library_ = std::move(source); }
+    void set_lua_library(std::function<std::string(const std::string& root)> source);
     // The environment of the project a folder is in (projenv.hpp), for the
     // servers started for its files: false while it is being asked (the
     // file waits, as for a server finding its project), else its variables.
-    void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source) { env_source_ = std::move(source); }
+    void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source);
     // The folder worked in (the file tree's), where a server whose files
     // nothing else marks a project of is started (MATLAB's: root_for).
-    void set_folder_source(std::function<std::string()> source) { folder_source_ = std::move(source); }
+    void set_folder_source(std::function<std::string()> source);
     void set_python(const std::string& root, const std::string& path);
 
     // The first server in the list that handles the language and whose
@@ -371,7 +371,7 @@ public:
     // What that server says it is busy with ($/progress: "indexing 31/72"),
     // the latest of it; null when nothing. Changes with state_generation().
     const std::string* progress_of(u64 key) const;
-    u64 state_generation() const { return state_gen_; }
+    u64 state_generation() const;
     // Its text was replaced without an edit (read again from disk): the
     // server is sent it whole. Cheap when it was not.
     void refresh(u64 key);
@@ -411,7 +411,7 @@ public:
         std::vector<u64> keys;    // (crashed) the documents it had
         bool beside = false;      // (crashed) it was a server beside files' own
     };
-    const std::vector<Down>& downs() const { return down_; }
+    const std::vector<Down>& downs() const;
     // The server a document has none for because it went (stopped and held
     // back, or waiting out its pause, or would not start); null if none.
     const Down* down_of(u64 key) const;
@@ -423,8 +423,8 @@ public:
     bool restart_server(const std::string& shown, const std::string& root);
     // Servers that stopped by themselves since the last call: each as it
     // now is (held, or to be started again).
-    std::vector<Down> take_crashes() { return std::exchange(crashed_, {}); }
-    void set_idle_stop_ms(u64 ms) { idle_stop_ms_ = ms; }
+    std::vector<Down> take_crashes();
+    void set_idle_stop_ms(u64 ms);
     // (Tests.) Each server: its name, its project, how many documents.
     std::string servers_dump() const;
     size_t server_count() const;
@@ -522,7 +522,7 @@ public:
     bool can_hierarchy(bool types) const;
     void hierarchy_prepare(u64 offset, bool types);
     void hierarchy_expand(const std::string& raw, HierKind kind);
-    const std::vector<LspHierItem>& hierarchy_list() const { return hier_; }
+    const std::vector<LspHierItem>& hierarchy_list() const;
     // How many references the name at a place in the document in front has
     // (the declaration left out), as kCounts; several asked at once, each
     // answer with the tag it was asked with.
@@ -556,16 +556,16 @@ public:
         std::string expansion;  // (rust-analyzer's: the macro call here, expanded)
     };
     void inspect(u64 offset);
-    const Inspected& inspected() const { return insp_; }
-    std::vector<RefCount> take_counts() { return std::exchange(counts_, {}); }
-    size_t counts_asked() const { return counting_.size(); }  // asked and not answered (for the tests)
+    const Inspected& inspected() const;
+    std::vector<RefCount> take_counts();
+    size_t counts_asked() const;  // asked and not answered (for the tests)
     // (Tests.) Something asked of the servers not answered yet (a question,
     // a command run, a document's hints, colours or problems, a document
     // still to be opened on one), or an edit a server asked for not yet
     // taken; and whether any server says it is busy ($/progress: an index).
     bool asking() const;
     bool progressing() const;
-    bool finding() const { return refs_id_ != 0 || found_id_ != 0; }  // references or the project's symbols asked and not answered (for the tests)
+    bool finding() const;  // references or the project's symbols asked and not answered (for the tests)
     // Asks whether the name at offset can be renamed, and which bytes it is.
     // A server that does not say answers at once: renamable, the word there.
     void prepare_rename(u64 offset);
@@ -605,23 +605,20 @@ public:
         bool failed = false;
         std::string text;
     };
-    std::vector<RawAnswer> take_raw() { return std::exchange(raw_answers_, {}); }
+    std::vector<RawAnswer> take_raw();
     // The document's URI as its server knows it ("": none).
     std::string uri_of(u64 key) const;
     // The servers' calls once up (LspServer::start_commands) as the list has
     // them now: a running server whose are other is told them.
     void start_commands(const std::vector<LspServer>& servers);
-    const std::string& command_result() const { return command_result_; }
-    bool command_failed() const { return command_failed_; }
+    const std::string& command_result() const;
+    bool command_failed() const;
     std::vector<std::pair<std::string, u32>> commands() const;
     const std::string& server_shown(u32 id) const;
     // The file (or, external, the address) a server last asked to have
     // shown, with the place (at: it named one; its column as that server
     // counts, UTF-16 units if utf16).
-    const LspLocation& show_document(bool* at, bool* utf16, bool* external) const {
-        *at = show_at_, *utf16 = show_utf16_, *external = show_external_;
-        return show_;
-    }
+    const LspLocation& show_document(bool* at, bool* utf16, bool* external) const;
     // Inlay hints for some lines of a document (they come as kHints), and
     // the semantic tokens of a whole one (kTokens).
     void ask_hints(u64 key, u64 first_line, u64 last_line);
@@ -631,40 +628,40 @@ public:
     u32 poll();
 
     const std::vector<Diagnostic>& diagnostics() const;  // the document in front's
-    u64 diagnostics_generation() const { return diags_gen_; }  // counts up when any document's change
+    u64 diagnostics_generation() const;  // counts up when any document's change
     const std::vector<Diagnostic>* diagnostics_of(u64 key) const;
     // Every file's problems, open or not, files in the order of their paths.
     const std::vector<ProblemFile>& problems();
-    u64 problems_generation() const { return problems_gen_; }
-    std::vector<CompletionItem>& completions() { return items_; }
-    u64 completions_serial() const { return items_serial_; }  // changes whenever the list is another
-    bool completions_incomplete() const { return items_incomplete_; }
-    u64 completion_offset() const { return complete_at_; }  // where the question was asked
-    const std::vector<InfoLine>& hover_lines() const { return hover_lines_; }
-    const std::string& hover_markdown() const { return hover_markdown_; }  // (the same, as the server wrote it: Markdown)
-    u64 hover_offset() const { return hover_at_; }
-    const SignatureInfo& signature_info() const { return sig_; }
-    const LspLocation& definition_target() const { return def_; }
+    u64 problems_generation() const;
+    std::vector<CompletionItem>& completions();
+    u64 completions_serial() const;  // changes whenever the list is another
+    bool completions_incomplete() const;
+    u64 completion_offset() const;  // where the question was asked
+    const std::vector<InfoLine>& hover_lines() const;
+    const std::string& hover_markdown() const;  // (the same, as the server wrote it: Markdown)
+    u64 hover_offset() const;
+    const SignatureInfo& signature_info() const;
+    const LspLocation& definition_target() const;
     // Every place it named, where it named more than one (empty: one, or none).
-    const std::vector<LspPlace>& definition_places() const { return def_places_; }
-    const LspLink& link_target() const { return link_; }
-    const std::vector<LspPlace>& reference_list() const { return refs_; }
-    const std::vector<LspPlace>& place_list() const { return places_; }
-    PlaceKind place_kind() const { return place_kind_; }
+    const std::vector<LspPlace>& definition_places() const;
+    const LspLink& link_target() const;
+    const std::vector<LspPlace>& reference_list() const;
+    const std::vector<LspPlace>& place_list() const;
+    PlaceKind place_kind() const;
     // Byte ranges in the document in front, and the place they were asked about.
-    const std::vector<std::pair<u64, u64>>& highlights() const { return highlights_; }
-    u64 highlight_offset() const { return highlight_at_; }
-    const std::vector<LspSymbol>& outline_list() const { return outline_; }
-    const std::vector<LspSymbol>& found_symbols() const { return found_; }
-    const std::string& found_query() const { return found_query_; }  // what found_symbols() answers
-    const std::string& switch_target() const { return switch_; }     // the other file's path (empty: none)
+    const std::vector<std::pair<u64, u64>>& highlights() const;
+    u64 highlight_offset() const;
+    const std::vector<LspSymbol>& outline_list() const;
+    const std::vector<LspSymbol>& found_symbols() const;
+    const std::string& found_query() const;  // what found_symbols() answers
+    const std::string& switch_target() const;     // the other file's path (empty: none)
     // prepare_rename's answer: the bytes of the name (lo == hi: it cannot be
     // renamed; rename_error() may say why) and what to start the new name from.
-    u64 rename_lo() const { return rename_lo_; }
-    u64 rename_hi() const { return rename_hi_; }
-    const std::string& rename_placeholder() const { return rename_text_; }
-    const std::string& rename_error() const { return rename_error_; }
-    const LspWorkspaceEdit& rename_edit() const { return rename_edit_; }
+    u64 rename_lo() const;
+    u64 rename_hi() const;
+    const std::string& rename_placeholder() const;
+    const std::string& rename_error() const;
+    const LspWorkspaceEdit& rename_edit() const;
     // The formatting asked for: its edits, as byte offsets in the document
     // (empty: nothing to change, or the text changed meanwhile), and which
     // document they are for.
@@ -672,10 +669,10 @@ public:
         u64 start, end;
         std::string text;
     };
-    const std::vector<ByteEdit>& format_edits() const { return format_edits_; }
-    u64 format_key() const { return format_key_; }
-    bool format_failed() const { return format_failed_; }
-    const std::vector<LspAction>& actions() const { return actions_; }
+    const std::vector<ByteEdit>& format_edits() const;
+    u64 format_key() const;
+    bool format_failed() const;
+    const std::vector<LspAction>& actions() const;
     // What servers said to the user (window/showMessage: errors and
     // warnings, each distinct text once a server; the rest is only in their
     // logs) and asked (window/showMessageRequest, with actions to choose
@@ -687,7 +684,7 @@ public:
         std::vector<std::string> actions;
         u64 serial = 0;      // (a question: what answer_message() takes; 0: none)
     };
-    std::vector<ServerMessage> take_server_messages() { return std::exchange(server_messages_, {}); }
+    std::vector<ServerMessage> take_server_messages();
     void answer_message(u64 serial, int choice, const std::vector<std::string>& actions);
     // What a server asked to have changed (workspace/applyEdit); answer it
     // with answer_apply() once it is done (or not).
@@ -744,7 +741,7 @@ public:
     // or the time is up.
     bool wait(int timeout_ms);
     // Numbers for benchmarks: messages sent and received.
-    u64 sent() const { return sent_; }
+    u64 sent() const;
 
     // "markdown" as language servers write it, to plain lines.
     static void markdown_lines(std::string_view text, bool markdown, std::vector<InfoLine>* out);
@@ -775,128 +772,17 @@ private:
     void pull_document(Document* d);
     void pull_workspace(Server* s);
     bool front_ready() const;
-
-    std::shared_ptr<Inbox> inbox_;
-    std::vector<std::unique_ptr<Server>> servers_;
-    std::vector<std::unique_ptr<Document>> docs_;
-    Document* front_ = nullptr;
-    Server* last_ = nullptr;  // the front document's server (kept after release())
-    u32 next_server_ = 1;
-    u32 next_id_ = 100;
-    u64 sent_ = 0;
-    u64 idle_stop_ms_ = 30000;
-    bool unopened_ = false;  // some document is still to be told to its server (see flush_opens())
-    std::string message_;
-    std::vector<std::string> failed_;
-    std::vector<Down> down_, crashed_;
-    std::map<u64, std::string> parked_;  // documents with no server because one went: the key of its Down (down_key)
     void server_crashed(Server* s, const std::string& why);
     Down* down_at(const std::string& name, const std::string& remote, const std::string& root);
-    std::vector<Missing> missing_;
-    std::function<std::string(const std::string&)> python_source_;
-    std::function<std::string(const std::string&)> lua_library_;
-    std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
-    std::function<std::string()> folder_source_;
     std::string root_for(const LspServer& server, const std::string& dir) const;
-
-    u64 state_gen_ = 0;  // which documents are on which servers, and how those are
-    u64 diags_gen_ = 0, problems_gen_ = 0, problems_built_ = ~0ull;
-    std::vector<ProblemFile> problems_;
-    std::vector<CompletionItem> items_;
-    u64 items_serial_ = 0;
-    bool items_incomplete_ = false;
-    u32 complete_id_ = 0, hover_id_ = 0, sig_id_ = 0, def_id_ = 0, refs_id_ = 0, prepare_id_ = 0, rename_id_ = 0, format_id_ = 0,
-        actions_id_ = 0, resolve_id_ = 0, place_id_ = 0, highlight_id_ = 0, outline_id_ = 0, found_id_ = 0, switch_id_ = 0;
-    Server* asked_ = nullptr;  // the server the front's questions went to
-    std::map<u32*, Server*> holder_;  // each question slot's (complete_id_, hover_id_...): the server its question under way went to
     void cancel_held(u32* latest);
-    u64 complete_at_ = 0, hover_at_ = 0;
-    u64 complete_first_edit_ = ~0ull;  // the earliest place the text changed since completion was asked for
-    u64 complete_typed_ = 0;  // where what has been typed since it was asked ends, all of it inserted at complete_at_ on (~0: other edits)
-    std::vector<InfoLine> hover_lines_;
-    std::string hover_markdown_;
-    SignatureInfo sig_;
-    std::vector<SignatureInfo> sigs_;  // (every overload of the last answer)
-    std::string sig_raw_;              // (its signatures, as sent: named back to the server when asking again)
-    i64 sig_param_ = -1;               // (its activeParameter, if it said)
-    bool sig_chosen_ = false;          // (one gone to by hand: kept while the same overloads come back)
-    LspLocation def_;
-    std::vector<LspPlace> def_places_;
-    LspLink link_;
-    u32 link_id_ = 0;
-    u64 link_at_ = 0;
-    i64 link_version_ = -1;
-    std::vector<LspPlace> refs_;
-    std::vector<LspHierItem> hier_;
-    u32 hier_id_ = 0;
-    // (Asked, by request, and of which server: those of an earlier tag, or of
-    // a server that has gone, are let go of, and there are never more than
-    // a thousand or so.)
-    struct Counting {
-        RefCount r;
-        Server* server = nullptr;
-    };
-    std::map<u32, Counting> counting_;
-    std::vector<RefCount> counts_;
-    Inspected insp_;
-    std::vector<u32> insp_ids_;  // (the questions inspect() has under way)
-    std::vector<LspPlace> places_;
-    PlaceKind place_kind_ = kImplementation;
-    std::vector<std::pair<u64, u64>> highlights_;
-    u64 highlight_at_ = 0;
-    std::vector<LspSymbol> outline_, found_;
-    std::vector<std::pair<u32, Server*>> found_more_;  // the project's symbols asked of each server, not yet answered
-    u32 found_parts_ = 0;  // answers to the query had
-    const void* highlight_doc_ = nullptr;  // (the documents those were asked about: an answer for another is dropped)
-    const void* outline_doc_ = nullptr;
-    std::string found_query_, found_asked_, switch_;
     u32 ask_with(Server* s, const char* method, const std::string& params, u8 kind, u32* latest);
-    u64 rename_lo_ = 0, rename_hi_ = 0, rename_at_ = 0;
-    // The front document's version a rename, the code actions and an action
-    // resolved were asked at: edits that arrive about a text changed since
-    // are not used (their places are the old text's).
-    i64 rename_version_ = 0, actions_version_ = 0, resolve_version_ = 0;
-    u32 item_resolve_id_ = 0;
-    size_t item_resolve_at_ = 0;
-    u64 item_resolve_serial_ = 0;
-    std::string rename_text_, rename_error_;
-    LspWorkspaceEdit rename_edit_;
-    std::vector<ByteEdit> format_edits_;
-    u64 format_key_ = 0;
-    i64 format_version_ = 0;
-    bool format_failed_ = false;
-    std::vector<LspAction> actions_;
-    // (Asked of the servers beside the file's own with actions as well: each
-    // answer kept until the last is in.)
-    std::vector<std::pair<u32, Server*>> actions_more_;
-    std::vector<LspAction> actions_got_;
-    Server* resolve_server_ = nullptr;
-    u32 command_id_ = 0;
-    std::map<u32, u64> raw_asked_;  // request_raw()'s under way: each one's tag, by its id
-    std::vector<RawAnswer> raw_answers_;
-    LspLocation show_;
-    bool show_at_ = false, show_utf16_ = false, show_external_ = false;
-    std::string command_result_;
-    bool command_failed_ = false;
-    bool actions_flush_ = false;
-    Server* format_server_ = nullptr;
-    struct Apply {
-        Server* server = nullptr;
-        std::string id;  // the request's id (JSON)
-        std::string label;
-        LspWorkspaceEdit edit;
-    };
-    std::vector<ServerMessage> server_messages_;
-    struct Asking {
-        u64 serial = 0;
-        Server* server = nullptr;
-        std::string id;  // the request's id (JSON)
-    };
-    std::vector<Asking> asking_;  // servers' questions to the user not yet answered
-    u64 message_serial_ = 0;
-    std::vector<Apply> applies_;  // asked for, not yet taken
-    std::vector<u32> executing_;  // commands run (workspace/executeCommand) not yet answered
-    Apply applying_;              // taken, not yet answered
+
+    // Everything else the client keeps (defined in lsp.cpp, so that what
+    // it holds and how can change without rebuilding every file that
+    // includes this one).
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace blit

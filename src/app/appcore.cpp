@@ -158,7 +158,6 @@
 #include "inspect.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
-#include <lua.hpp>
 #include "matlabui.hpp"
 #include "missing.hpp"
 #include "scripthooks.hpp"
@@ -1372,7 +1371,7 @@ struct App::Lent final : AppCore {
     }
     bool lua_memory(u64* bytes) override {
         if (!app.script_ || !app.script_->L) return false;
-        *bytes = static_cast<u64>(lua_gc(app.script_->L, LUA_GCCOUNT, 0)) * 1024;
+        *bytes = lua_heap_bytes(app.script_->L);
         return true;
     }
     const Lsp& language_servers() override { return *app.lsp_; }
