@@ -27,6 +27,7 @@
 #include "applsp.hpp"
 #include "keymods.hpp"
 #include "config.hpp"
+#include "filewatch.hpp"
 #include "doc.hpp"
 #include "appemb.hpp"
 #include "appremote.hpp"
