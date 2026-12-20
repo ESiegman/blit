@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <semaphore>
 #include <shared_mutex>
 #include <thread>
 #include <vector>
@@ -2320,9 +2321,23 @@ void App::run_script(const char* script) {
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
         } else if (verb == "wavenamesagain") {  // wavenamesagain[:held], the design's names asked again of the open dumps (as when its index comes); held: with the wave tab in front's dump locked meanwhile, as its load locks it for each piece
-            std::unique_lock<std::shared_mutex> hold;
-            if (const auto w = arg == "held" && pane_->doc && pane_->doc->wave ? WaveTabs::dump(*pane_->doc->wave) : nullptr) hold = std::unique_lock(w->mu);
+            // (Locked by another thread, as the load's worker locks it: a
+            // thread may not try again a lock it holds itself. Undefined,
+            // and on macOS the rwlock says EDEADLK, which libstdc++'s
+            // try_lock_shared asserts against in a build without -O.)
+            const auto w = arg == "held" && pane_->doc && pane_->doc->wave ? WaveTabs::dump(*pane_->doc->wave) : nullptr;
+            std::binary_semaphore locked{0}, done{0};
+            std::jthread holder;
+            if (w) {
+                holder = std::jthread([&] {
+                    std::unique_lock hold(w->mu);
+                    locked.release();
+                    done.acquire();
+                });
+                locked.acquire();
+            }
             wave_names_again();
+            if (w) done.release();
         } else if (verb == "waveframes") {  // waveframes:MS, MS milliseconds of the main loop: frames drawn, and bytes of the wave tab's dump read
             std::fprintf(stderr, "%s\n", wave_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
