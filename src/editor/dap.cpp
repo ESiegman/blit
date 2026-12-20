@@ -18,6 +18,7 @@
 
 #include "remote.hpp"
 #include "process.hpp"
+#include "pty.hpp"
 
 extern char** environ;
 
@@ -134,7 +135,7 @@ struct Dap::Link {
 
 Dap::~Dap() { stop(); }
 
-bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err) {
+bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err, const std::vector<std::string>& env) {
     auto l = std::make_shared<Link>();
     l->notify = std::move(notify);
     int wake[2];
@@ -150,6 +151,8 @@ bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, st
         spec.argv = argv;
         spec.cwd = dir;
         spec.in = spec.out = spec.err = Stdio::kPipe;
+        std::vector<std::string> whole;
+        if (!env.empty()) whole = merged_env(nullptr, env), spec.env = &whole;
         Process p;
         if (std::string why; !process_start(spec, &p, &why)) {
             ::close(wake[0]), ::close(wake[1]);

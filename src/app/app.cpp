@@ -2382,6 +2382,30 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.guide_inks = guide_inks_;
     }
     g.whitespace = cfg_.whitespace;
+    // Secrets drawn masked (editor.redact_secrets), but on the cursor's
+    // line, where they are edited. Each line looked at once until the text
+    // changes (RedactLines), not each frame.
+    p.masks.clear();
+    if (cfg_.redact_secrets && !secrets_shown_ && p.doc->has_own_text()) {
+        const Buffer& buf = p.doc->ed.buf;
+        const RedactKind kind = redact_kind(p.doc->ed.path);
+        const u64 lines = buf.line_count();
+        u64 last = ~0ull;
+        for (u32 r = 0; r < g.rows; ++r) {
+            const u64 line = g.line_at(r);
+            if (line >= lines || line == last) continue;  // (a wrapped line's later rows: done with its first)
+            last = line;
+            if (focused && line == p.cur_line) continue;
+            const std::vector<SecretSpan>& spans = p.redact.of(p.doc->id, g.revision, kind, line, [&] {
+                const u64 from = buf.line_start(line), to = line + 1 < lines ? buf.line_start(line + 1) : buf.size();
+                std::string t = buf.text(from, std::min<u64>(to - from, 1 << 16));  // (a line longer than that: its start)
+                while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+                return t;
+            });
+            for (const SecretSpan& sp : spans) p.masks.push_back({line, sp.begin, sp.end, 0});
+        }
+    }
+    g.masks = p.masks;
     // How round things are. (A radius for what is selected only while
     // something is: the shader that rounds it costs a little more.)
     const Look lk = look();

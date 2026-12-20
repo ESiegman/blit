@@ -1031,6 +1031,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Ro", "ports", "Show the ports");
     cmd("Ru", "download\xE2\x80\xA6", "Download from another machine\xE2\x80\xA6");
     cmd("Ra", "salloc\xE2\x80\xA6", "Slurm: An interactive allocation\xE2\x80\xA6");
+    cmd("Rt", "keep a token\xE2\x80\xA6", "Keep a token in the keychain\xE2\x80\xA6");
+    cmd("RT", "forget a token\xE2\x80\xA6", "Forget a token kept in the keychain\xE2\x80\xA6");
+    cmd("Rh", "secrets shown / hidden", "Show or hide the secrets on screen");
     group("RS", "share / pair");
     cmd("RSs", "share\xE2\x80\xA6", "Share this session\xE2\x80\xA6");
     cmd("RSj", "join\xE2\x80\xA6", "Join a shared session\xE2\x80\xA6");

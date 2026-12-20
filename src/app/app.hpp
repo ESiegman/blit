@@ -40,6 +40,7 @@
 #include "mainqueue.hpp"
 #include "wake.hpp"
 #include "project.hpp"
+#include "redact.hpp"
 #include "syntax.hpp"
 #include "remotefiles.hpp"
 #include "vimpattern.hpp"
@@ -394,6 +395,8 @@ struct Pane {
     u64 cur_row = 0;  // the row of the view it is on: its line less those folded away above it
     std::vector<u64> row_lines;  // with lines folded, the line each row of the view shows (GridSpec::row_lines)
     std::vector<u32> row_cols, row_ends;  // with lines wrapped, where each row starts in its line and where its part ends (GridSpec)
+    std::vector<GridDeco> masks;  // the secrets drawn masked on the rows on show (GridSpec::masks), and what is known of its text's lines
+    RedactLines redact;
     std::unique_ptr<Wrap> wrap;           // this view's soft wrap, while its file wraps (appwrap.cpp)
     std::vector<GridNote> fold_notes;  // (fold_notes(): the notes after its folded lines, with the others)
     std::vector<u32> fold_note_cells;
@@ -847,6 +850,10 @@ private:
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
     void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false);
+    // A line asked for that is hidden as it is typed (a token): never shown, dumped or kept once answered.
+    void find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose);
+    void tokens_keep_pick();    // "Keep a token in the keychain…" (appcommands_remote.cpp)
+    void tokens_forget_pick();  // "Forget a token kept in the keychain…"
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
     // A list of blit's own just opened: a swatch of a colour before each of
@@ -2392,6 +2399,7 @@ private:
     // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
     // ...): until then the plugins' programs wait to start, Jobs::hold.)
     bool env_settled_ = false;
+    bool secrets_shown_ = false;  // "Show or hide the secrets on screen": editor.redact_secrets set aside for the session
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when
     // the working folder becomes its project's; its settings, over

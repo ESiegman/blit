@@ -123,6 +123,7 @@ public:
     // Cmd+click on text in a terminal on show.
     std::string dump();
     std::string dim_dump();
+    std::string drawn_dump();
     std::string marks_dump();
     bool wait(const std::string& text);
     bool wait_last(const std::string& text);

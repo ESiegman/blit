@@ -48,6 +48,7 @@
 #include "picture.h"
 #include "projenv.hpp"
 #include "pty.hpp"
+#include "redact.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -1103,6 +1104,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     v->started_ns = now_ns();
     std::vector<std::string> env = {"TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=blit"};
     if (command.empty()) env.insert(env.end(), s.env.begin(), s.env.end());  // (a shell's: what it starts has them)
+    if (!remote) env.insert(env.end(), s.secret_env.begin(), s.secret_env.end());  // (a command's tokens: in its environment alone)
     const u32 rows = s.rows, cols = s.cols;
     if (remote) {  // (connected to, and the shell started, on the reader's thread)
         v->host = host;
@@ -2377,7 +2379,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             v.guess_shown = guesses;
             u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                       (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0);
+                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0) ^ (tl.redact ? 0x27D4EB2Full : 0);
             if (key != v.drawn || v.cols != cols || v.rows != rows) {
                 v.drawn = key;
                 v.cols = cols, v.rows = rows;
@@ -2467,6 +2469,25 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     }
                     // The rest of a line from the history that is shorter than the view.
                     for (u32 c = n; c < cols; ++c) out[c] = font.glyph(' ') & (Font::kWide - 1);
+                }
+                // Secrets in what the program wrote drawn masked, a dot a
+                // cell (only what is drawn: copying gives the text). Each
+                // row read as one byte a cell, those not ASCII a byte no
+                // token has, so that bytes and columns are one.
+                if (tl.redact) {
+                    const u32 dot = font.glyph(0x2022) & (Font::kWide - 1);
+                    std::string text;
+                    for (u32 r = 0; r < rows; ++r) {
+                        const u64 line = first + r;
+                        const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
+                        const u32 n = line < hist ? static_cast<u32>(std::min<size_t>(t.history_line(line).size(), cols)) : cols;
+                        text.assign(n, '\x01');
+                        for (u32 c = 0; c < n; ++c)
+                            if (const u32 cp = cells[c].cp & kTermCpMask; cp >= 0x20 && cp < 0x7F && !(cells[c].attr & TermCell::kWideTail)) text[c] = static_cast<char>(cp);
+                        u32* out = v.box.cells.data() + static_cast<size_t>(r) * cols;
+                        for (const SecretSpan& sp : redact_line(text, RedactKind::kText))
+                            for (u32 c = sp.begin; c < sp.end && c < cols; ++c) out[c] = (out[c] & ~0xFFFFu) | dot;
+                    }
                 }
                 // The guesses, underlined, where their echo will be.
                 if (guesses)
@@ -3354,6 +3375,22 @@ std::string TermTabs::dump(TermView& v) {
 // The rows of the screen whose every cell with something in it is dim
 // (blit's own lines among a program's: a serial tab's decoded crash),
 // joined by "|"; a row dim and not dim at once, with "(part dim)" after it.
+std::string TermTabs::drawn_dump(TermView& v) {
+    std::lock_guard lock(v.mu);
+    std::string out;
+    for (u32 r = 0; v.cols && r < v.rows && static_cast<size_t>(r + 1) * v.cols <= v.box.cells.size(); ++r) {
+        std::string row;
+        for (u32 c = 0; c < v.cols; ++c) {
+            const u32 slot = v.box.cells[static_cast<size_t>(r) * v.cols + c] & 0x1FFF;
+            row += slot == 0 ? ' ' : slot < Font::kFaces * 128 ? static_cast<char>(slot & 127) : '#';
+        }
+        while (!row.empty() && row.back() == ' ') row.pop_back();
+        out += (r ? "|" : "") + row;
+    }
+    while (!out.empty() && out.back() == '|') out.pop_back();
+    return out;
+}
+
 std::string TermTabs::dim_dump(TermView& v) {
     std::lock_guard lock(v.mu);
     std::string out;

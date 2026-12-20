@@ -652,3 +652,32 @@ def test_doc_comments(t):
             'def area(w, h): /     """The area. /  /     Args: /         w: Description. /         h: Description. /  /     Returns: /         Description. /     """ /     return w * h /  @ *2:17')
     t.write("e.py", "def area(w, h):\n    return w * h\n")
     t.check("the command, in a def", carets(t, "key:Down;command:Document the function (Doxygen, docstring or help block);text:Area.", t.path("e.py")).split(" / ")[1], '    """Area.')
+
+
+def test_secrets_hidden_on_screen(t):
+    """editor.redact_secrets: a .env's secret values and a token in any file
+    drawn as dots (# in the rows as drawn), a dot a column; on the cursor's
+    line shown, to be edited; the text itself as it was (copied, saved).
+    "Show or hide the secrets on screen" shows them all, then hides them
+    again; the setting off, none hidden."""
+    setup(t)
+    gh = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789AB"
+    t.write(".env", 'NAME=plain\nAPI_KEY=abc123\nexport DB_PASSWORD="hunter2"  # old\nTOKEN=\n')
+    t.write("main.c", 'const char* k = "%s";\nint x;\n' % gh)
+
+    def rows(script, f, **kw):
+        return [l for l in t.once(script, t.path(f), size="1400x600", **kw) if l.startswith("rows") or l.startswith("blit: Secrets") or " / " in l]
+
+    dots = "#" * len(gh)
+    t.check("masked, but on the cursor's line (the first)", rows("frame;rowsdump:4", ".env"), ["rows | NAME=plain | API_KEY=###### | export DB_PASSWORD=\"#######\"  # old | TOKEN="])
+    t.check("the cursor on a line: its secret shown, the others hidden again", rows("frame;key:Down;frame;rowsdump:3", ".env"), ["rows | NAME=plain | API_KEY=abc123 | export DB_PASSWORD=\"#######\"  # old"])
+    t.check("a token in any file", rows("frame;key:Down;frame;rowsdump:1", "main.c"), ["rows | const char* k = \"%s\";" % dots])
+    t.check("the text itself whole", rows("frame;key:Down;frame;lsptext", ".env"), ['NAME=plain / API_KEY=abc123 / export DB_PASSWORD="hunter2"  # old / TOKEN= / '])
+    t.check("shown for the session, then hidden again", rows("frame;command:Show or hide the secrets on screen;frame;rowsdump:2;command:Show or hide the secrets on screen;frame;rowsdump:2", ".env"), [
+        "blit: Secrets shown, until blit is closed or this is chosen again",
+        "rows | NAME=plain | API_KEY=abc123",
+        "blit: Secrets hidden again",
+        "rows | NAME=plain | API_KEY=######",
+    ])
+    t.write("off.lua", BASE + "\nblit.opt.editor.redact_secrets = false\n")
+    t.check("the setting off: none hidden", rows("frame;rowsdump:2", ".env", env={"BLIT_INIT": t.path("off.lua")}), ["rows | NAME=plain | API_KEY=abc123"])

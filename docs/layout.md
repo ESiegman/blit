@@ -319,6 +319,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
+- `redact.cpp, redact.hpp`: Secrets hidden on screen
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
@@ -369,6 +370,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
+- `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
 - `topdown.cpp, topdown.hpp`: Where a program's pipeline slots went, from `perf stat -j -M ...`
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)

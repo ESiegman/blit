@@ -1606,7 +1606,7 @@ def test_passwords_kept_in_the_keychain(t):
             '    os.remove(f)\n'
             'else:\n'
             '    sys.exit(44)\n' % kept, mode=0o755)
-    env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"]}
+    env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"], "BLIT_SECRET_TOOL": None}  # (these stand-ins, not drive.py's)
     init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
     try:
         got = run(there, "remotewait;text:%s;key:Return;remotewait;frame;statusdump" % pw, r + "/notes.txt", init=init, env=env)

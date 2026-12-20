@@ -151,6 +151,7 @@ target_sources(blit PRIVATE
   render.cpp
   report.cpp
   rtlfuzz.cpp
+  redact.cpp
   rtt.cpp
   schematic.cpp
   scpi.cpp
@@ -184,6 +185,7 @@ target_sources(blit PRIVATE
   tabletabs.cpp
   tclsession.cpp
   termtabs.cpp
+  tokens.cpp
   testpick.cpp
   tests.cpp
   tex.cpp

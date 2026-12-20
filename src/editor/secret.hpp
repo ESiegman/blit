@@ -16,7 +16,7 @@ bool secret_get(const std::string& key, std::string* out, std::string* why);
 bool secret_set(const std::string& key, const std::string& value, std::string* why);
 // Taken out (true when there was none too).
 bool secret_delete(const std::string& key, std::string* why);
-// The program that keeps them here ("security", "secret-tool").
+// The program that keeps them here ("security", "secret-tool", the stand-in).
 const char* secret_program();
 
 }  // namespace blit

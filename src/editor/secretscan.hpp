@@ -26,6 +26,14 @@ std::vector<SecretHit> secret_scan_diff(std::string_view diff);
 // for by hand, in time linear in the line's length: a line of any length
 // is safe to give it.
 std::optional<SecretHit> secret_in_line(std::string_view text);
+// Where in a line each of those shapes is (the same rules, every match of
+// each, in order, those that overlap joined): bytes [begin, end). Linear
+// in the line's length too.
+struct SecretSpan {
+    u32 begin = 0, end = 0;
+    bool operator==(const SecretSpan&) const = default;
+};
+std::vector<SecretSpan> secret_spans(std::string_view text);
 // gitleaks' JSON report (an array of findings: File, StartLine, RuleID, Secret).
 std::vector<SecretHit> secret_gitleaks(std::string_view json);
 // A file whose name says it holds secrets (.env and .env.local, a private

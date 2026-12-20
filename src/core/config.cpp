@@ -499,8 +499,8 @@ struct Parser {
             c.cmd_family[std::string(key.substr(9))] = m;
             return;
         }
-        if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
-            bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
+        if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace" || key == "editor.redact_secrets") {
+            bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : key == "editor.whitespace" ? &c.whitespace : &c.redact_secrets;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
             return;
         }
@@ -1314,6 +1314,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
+    BLIT_GET("editor.redact_secrets", flag(c.redact_secrets)),
     BLIT_GET("remote.askpass", flag(c.askpass)),
     BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
     BLIT_GET("slurm.poll", num(c.slurm_poll)),

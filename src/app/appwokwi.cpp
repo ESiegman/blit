@@ -4,11 +4,11 @@
 // and opens the logic analyser's capture as waves. F5 on a board whose
 // debug preset is "wokwi" debugs the simulation (boarddebug.cpp).
 
-#include <cstdlib>
 #include <memory>
 
 #include "appwokwi.hpp"
 #include "fsio.hpp"
+#include "tokens.hpp"
 #include "wokwi.hpp"
 
 namespace blit {
@@ -24,8 +24,10 @@ bool WokwiFeature::ready(std::string* root) {
         status_.notify("wokwi.toml names no firmware or elf in its [wokwi] section", 1);
         return false;
     }
-    if (const char* t = std::getenv("WOKWI_CLI_TOKEN"); !t || !*t) {
-        status_.notify("WOKWI_CLI_TOKEN is not set: wokwi-cli runs the simulation on Wokwi's servers with a token from its CI dashboard (wokwi.com/dashboard/ci)", 1);
+    if (const TokenKind* t = token_by_id("wokwi"); !t || !token_available(*t)) {
+        status_.notify("WOKWI_CLI_TOKEN is not set: wokwi-cli runs the simulation on Wokwi's servers with a token from its CI dashboard (wokwi.com/dashboard/ci); "
+                       "keep it with Keep a token in the keychain",
+                       1);
         return false;
     }
     return true;

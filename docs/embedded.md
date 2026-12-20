@@ -1271,7 +1271,8 @@ confirms itself), a permanent one, or a revert of an unconfirmed test.
 with the parts wired to them in its `diagram.json` (LEDs, displays,
 buttons, sensors). blit runs it through `wokwi-cli`, from the project's
 folder, which needs a `wokwi.toml` (`wokwi-cli init` writes it and the
-diagram) and the token from Wokwi's CI dashboard in `WOKWI_CLI_TOKEN`:
+diagram) and the token from Wokwi's CI dashboard in `WOKWI_CLI_TOKEN`
+or [kept in the keychain](remote.md#tokens-in-the-keychain):
 the simulation runs on Wokwi's servers. blit says so when either is
 missing.
 

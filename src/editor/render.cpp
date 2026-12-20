@@ -855,6 +855,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             fill_grid(*v.buf, vf, text, text_cells, v.anchors ? v.anchors : &anchors_);
             if (text.guide_step) guide_grid(*v.buf, text, text_cells, v.guides ? *v.guides : guides_);
             if (text.whitespace) whitespace_grid(*v.buf, vf, text, text_cells);
+            if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);
             if (v.sel_radius > 0) round_selection(text, text_cells);

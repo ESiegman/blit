@@ -1107,6 +1107,37 @@ def test_pull_requests(t):
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
 
 
+def test_tokens_kept_in_the_keychain(t):
+    # "Keep a token in the keychain…": GitHub's chosen, the token typed
+    # hidden (stars in the box), kept (here by a stand-in for secret-tool,
+    # tests/fake-secret-tool.sh); then given to gh (a stand-in) in its
+    # environment, never its arguments. "Forget a token…" takes it out.
+    setup(t)
+    fresh(t)
+    log, env_log = t.path("gh.log"), t.path("gh-env.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log, "GH_ENV_LOG": env_log})
+    t.env.pop("GH_TOKEN", None)
+    t.write("gh.log", "")
+    t.write("gh-env.log", "")
+    poem = t.path("ada/poem.txt")
+    token = "ghp_" + "kEpTiNtHeKeYcHaInByAtEsT0123456789ab"
+    out = t.once("frame;command:Keep a token in the keychain\u2026;findwait;finddump;key:Return;text:%s;finddump;key:Return;frame;finddump" % token, poem)
+    out = [l for l in out if l.startswith("pick") or l.startswith("input") or l.startswith("closed") or l.startswith("blit: ")]
+    check(t, "which, then the token hidden as typed, kept", " ;; ".join(out),
+          "pick [] 3 : >GitHub (gh: pull requests, issues, CI runs)  (GH_TOKEN) GitLab (glab: merge requests, pipelines)  (GITLAB_TOKEN) Wokwi (wokwi-cli: simulations)  (WOKWI_CLI_TOKEN)"
+          " ;; input [%s] 0 : ;; blit: GH_TOKEN kept in the keychain: gh is given it from now on ;; closed" % ("*" * len(token)))
+    t.check("(in the keychain)", read(t.path("secrets/token_github")), token)
+    run(t, poem, "frame;gitwait;command:Git: Pull requests;luawait;frame")
+    t.check("given to gh in its environment", read(env_log).strip(), "GH_TOKEN " + token)
+    t.check("never among its arguments", token in read(log), False)
+    out = [l for l in t.once("frame;command:Forget a token kept in the keychain\u2026;findwait;key:Return;frame", poem) if l.startswith("blit: ")]
+    check(t, "forgotten", out[-1] if out else "", "blit: GH_TOKEN is no longer kept in the keychain")
+    t.check("(not in the keychain)", os.path.exists(t.path("secrets/token_github")), False)
+    t.write("gh-env.log", "")
+    run(t, poem, "frame;gitwait;command:Git: Pull requests;luawait;frame")
+    t.check("then none given", read(env_log), "")
+
+
 def test_pull_request_tab(t):
     # A pull request's tab (through the stand-in for gh): what it is, its
     # description, checks, files, conversation and review threads; Enter on

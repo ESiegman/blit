@@ -33,6 +33,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "svd.hpp"
+#include "tokens.hpp"
 #include "tabletabs.hpp"
 #include "trust.hpp"
 
@@ -50,6 +51,7 @@ struct DebugFeature::Host final : Debugger::Host {
     bool vim_normal_idle() override { return f.input_.vim_idle(); }
     bool inline_values() override { return f.workspace_.config().debug_inline_values; }
     bool debuginfod() override { return f.workspace_.config().debug_debuginfod; }
+    std::vector<std::string> tokens(const std::string& command) override { return token_env(command); }
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }
     void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
         if (what == kFolder) return f.status_.ask_folder(prompt, typed, std::move(answer));

@@ -472,6 +472,16 @@ if(BLIT_DEV)
   add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp)
   target_link_libraries(blit_secretscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME secretscan COMMAND blit_secretscan_test)
+  # Secrets drawn masked: what of a line to hide (tests/redact_test.cpp).
+  add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp)
+  target_link_libraries(blit_redact_test PRIVATE blit_lsp blit_core)
+  add_test(NAME redact COMMAND blit_redact_test)
+  # Tokens kept in the keychain (through tests/fake-secret-tool.sh) and
+  # handed to a program in its environment, not its arguments (tests/tokens_test.cpp).
+  add_executable(blit_tokens_test tests/tokens_test.cpp src/editor/tokens.cpp src/editor/secret.cpp)
+  target_link_libraries(blit_tokens_test PRIVATE blit_core)
+  target_compile_definitions(blit_tokens_test PRIVATE BLIT_FAKE_SECRET_TOOL="${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh")
+  add_test(NAME tokens COMMAND blit_tokens_test)
   # GitHub Actions workflows' jobs, actionlint's and act's commands (tests/ghactions_test.cpp).
   add_executable(blit_ghactions_test tests/ghactions_test.cpp src/editor/ghactions.cpp)
   target_link_libraries(blit_ghactions_test PRIVATE blit_core)
@@ -752,9 +762,12 @@ if(BLIT_DEV)
     # And Python, which runs the driven suites, leaves a C locale as it is:
     # otherwise it makes it C.UTF-8 for every program the suite starts (PEP
     # 538), and a compiler run from a case writes curly quotes where the
-    # machine's own locale has straight ones.
+    # machine's own locale has straight ones. The keychain is a stand-in's
+    # (its secrets files in the build folder): no test reads or writes the
+    # machine's own, nor has the system ask whether it may.
     get_property(blit_tests DIRECTORY PROPERTY TESTS)
-    set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0 BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false)
+    set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0 BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false
+        BLIT_SECRET_TOOL=${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh BLIT_SECRET_STORE=${CMAKE_BINARY_DIR}/test-secrets)
     if(NOT APPLE)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()
