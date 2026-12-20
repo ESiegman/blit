@@ -3,7 +3,10 @@ images and compose projects (a stand-in for docker, BLIT_DOCKER, answering
 as docker's command line does: no real docker is asked anything), their
 CPU and memory while the tab is on show, and what each key asks docker;
 the Machine tab (this machine's CPU, memory and processes, looked at only
-while it is on show; nothing is ended or killed); the hex diff (two files'
+while it is on show; nothing is ended or killed), and who holds a port or
+a device (stand-ins for lsof, ps and kill answer: no real process is
+looked at, ended or started again); the disk use (a folder made here,
+walked, its treemap and list, a folder shown and a file opened from it); the hex diff (two files'
 bytes, two ELF files' sections and symbols, a binary file's diff in git);
 two notebooks' cells and two PDFs' pages compared as text; docsets (made
 here, as Dash and Zeal keep them) and other markups (through stand-ins for
@@ -144,6 +147,118 @@ def test_machine(t):
     t.check("not looked at while another tab is in front (a look under way as it went, and one as it came back, at most)", len(shown) >= 2 and looks(shown[1]) - looks(shown[0]) <= 2 or got, True)
     t.check("looked at again once in front", len(shown) >= 3 and looks(shown[2]) > looks(shown[1]) or got, True)
     t.check("K on a line with no process: nothing ended", [l for l in got if "No process" in l or l.startswith("killed")], ["blit: No process on this line", "killed: "])
+
+
+# Stand-ins for lsof, ps and kill (who holds a port or device): OpenOCD
+# holding :3333 and a terminal program holding a serial port's device, as
+# long as $STATE/alive is there; kill writes what it was asked to $LOG,
+# takes alive away on a signal, and finds no process for kill -0 once it
+# has. ps says what the process was started as: a harmless echo.
+LSOF = r"""#!/bin/sh
+echo "lsof $*" >>"$LOG"
+case "$*" in
+*"-d cwd"*) printf 'p4242\nfcwd\nn%s\n' "$HERE" ;;
+*"-i :3333"*) [ -f "$STATE/alive" ] && printf 'p4242\ncopenocd\nLeren\nf5u\ntIPv4\nPTCP\nn127.0.0.1:3333\nTST=LISTEN\n'
+    printf 'p4300\ncarm-none-eabi-gdb\nLeren\nf9u\ntIPv4\nPTCP\nn127.0.0.1:51234->127.0.0.1:3333\nTST=ESTABLISHED\n' ;;
+*/dev/ttyFAKE0*) printf 'p77\ncpicocom\nLeren\nf3u\ntCHR\nn/dev/ttyFAKE0\n' ;;
+esac
+exit 0
+"""
+KILL = r"""#!/bin/sh
+echo "kill $*" >>"$LOG"
+if [ "$1" = -0 ]; then [ -f "$STATE/alive" ]; exit $?; fi
+rm -f "$STATE/alive"
+exit 0
+"""
+PS = r"""#!/bin/sh
+echo "ps $*" >>"$LOG"
+echo "echo restarted-openocd"
+"""
+
+
+def holders_env(t):
+    os.makedirs(t.path("bin"), exist_ok=True)
+    os.makedirs(t.path("state"), exist_ok=True)
+    t.write("state/alive", "")
+    t.write("log", "")
+    for name, text in (("lsof", LSOF), ("kill", KILL), ("ps", PS)):
+        t.write("bin/" + name, text, mode=0o755)
+    env = dict(t.env)
+    env.update({"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", "")), "STATE": t.path("state"), "LOG": t.path("log"), "HERE": t.dir})
+    return env
+
+
+def test_who_holds(t):
+    t.init(INIT)
+    env = holders_env(t)
+    x = t.write("x.txt", "x\n")
+    got = [l for l in t.once("command:Who holds a port or device…;text::3333;key:Return;holdwait;machinedump:holders;"
+                             "machinedump:go:4300;key:shift+K;holdwait;machinedump:killed;machinedump:holders;"
+                             "command:Who holds a port or device…;text:/dev/ttyFAKE0;key:Return;holdwait;machinedump:holders;"
+                             "command:Who holds a port or device…;text:openocd;key:Return;settle", x, env=env)
+           if not l.startswith("[")]
+    holders = [l for l in got if l.startswith(("Who holds", "nothing asked"))]
+    t.check("the port's holders, lsof's", holders[0] if holders else got,
+            "Who holds :3333 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | "
+            "4242 eren 5u openocd TCP 127.0.0.1:3333 (LISTEN) | 4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)")
+    t.check("K on one: ended through kill (the stand-in), and asked again", [l for l in got if l.startswith("killed")], ["killed: 4300 TERM"])
+    with open(t.path("log")) as f:
+        log = [l.strip() for l in f]
+    t.check("what kill was asked", [l for l in log if l.startswith("kill")], ["kill -TERM 4300"])
+    t.check("asked again: OpenOCD gone with its alive", holders[1] if len(holders) > 1 else got,
+            "Who holds :3333 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | "
+            "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)")
+    t.check("a device", holders[2] if len(holders) > 2 else got,
+            "Who holds /dev/ttyFAKE0 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | 77 eren 3u picocom /dev/ttyFAKE0")
+    t.check("neither a port nor a device: said", [l for l in got if "Not a port" in l], ["blit: Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd"])
+
+
+def test_who_holds_restart(t):
+    t.init(INIT)
+    env = holders_env(t)
+    x = t.write("x.txt", "x\n")
+    got = [l for l in t.once("command:Who holds a port or device…;text::3333;key:Return;holdwait;machinedump:go:4242;key:shift+R;holdwait;"
+                             "machinedump:relaunched;machinedump:holders;buildtextwait:restarted-openocd;builddump:text;machinedump:top;key:shift+R", x, env=env)
+           if not l.startswith("[")]
+    t.check("R: what it was started as, in its folder", [l for l in got if l.startswith("relaunched")], ["relaunched: echo restarted-openocd @ " + t.dir])
+    with open(t.path("log")) as f:
+        log = [l.strip() for l in f]
+    t.check("ended first, then waited for", [l for l in log if l.startswith("kill")][:2], ["kill -TERM 4242", "kill -0 4242"])
+    t.check("asked first", [l for l in got if l.startswith("asked")] or "(scripted: yes)", "(scripted: yes)")
+    t.check("started again in a terminal tab, as it was", [l.split("|[")[0] for l in got if "restarted-openocd" in l and not l.startswith("relaunched")][:1], ["|restarted-openocd"])
+    t.check("asked again once it was started", [l for l in got if l.startswith("Who holds")],
+            ["Who holds :3333 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | "
+             "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)"])
+    t.check("R on a line holding nothing", [l for l in got if "holding it" in l], ["blit: No process holding it on this line"])
+
+
+def test_disk_use(t):
+    t.init(INIT)
+    t.write("proj/build/blit", "b" * 300000)
+    t.write("proj/build/obj/a.o", "o" * 90000)
+    t.write("proj/src/main.c", "int main(void) { return 0; }\n" * 2000)
+    t.write("proj/README.md", "# hi\n")
+    os.symlink(t.path("proj/build/blit"), t.path("proj/link"))
+    got = [l for l in t.once("workdir:%s;command:Show the disk use;diskwait;diskdump;diskdump:boxes;diskdump:hover:src;diskdump;"
+                             "diskdump:click:build;diskdump;diskdump:go:obj;key:Return;diskdump;key:BackSpace;key:BackSpace;diskdump;"
+                             "diskdump:click:src;diskdump:reveal:main.c;settle;frame;settle;treedump;diskdump:click:main.c;tabsdump" % t.path("proj"), t.path("proj/README.md"))
+           if not l.startswith("[")]
+    # (Sizes left out: what a folder's own blocks take differs from disk to disk.)
+    disk = [re.sub(r"\d+(\.\d)? [KMG]?B", "N", re.sub(r" \d+\.\d%", "", l)) for l in got if l.startswith("Disk use of")]
+    help = " | Enter: a folder shown, a file opened · Backspace: up · r: in the file tree · g: walk again · the mouse: the same on the treemap"
+    top = "Disk use of %s · N in 5 files | proj N, 5 files" % t.path("proj")
+    t.check("walked: everything under it, build folders too, largest first, the link not followed (its own few bytes)",
+            disk[0] if disk else got, top + " | N build/ (2 files) | N src/ (1 file) | N README.md | N link" + help)
+    t.check("the treemap: a box each but the empty link's, the largest the biggest", re.sub(r"\d+x\d+", "WxH", [l for l in got if l.startswith("build ")][0]) if any(l.startswith("build ") for l in got) else got,
+            "build WxH | src WxH | README.md WxH")
+    t.check("hovering over a box: its path and size said", disk[1] if len(disk) > 1 else got, top + " | ▸ src/ N, 1 file | N build/ (2 files) | N src/ (1 file) | N README.md | N link" + help)
+    t.check("clicking a folder's box: the folder shown", disk[2] if len(disk) > 2 else got,
+            "Disk use of %s · N in 5 files | proj › build N, 2 files · Backspace goes up | N blit | N obj/ (1 file)" % t.path("proj") + help)
+    t.check("Enter on a folder's line: it is shown", disk[3] if len(disk) > 3 else got,
+            "Disk use of %s · N in 5 files | proj › build › obj N, 1 file · Backspace goes up | N a.o" % t.path("proj") + help)
+    t.check("Backspace twice: up to the top", disk[4] if len(disk) > 4 else got, disk[0] if disk else "")
+    t.check("r: shown in the file tree", [re.sub(r"@\d+", "", l) for l in got if l.startswith("tree:")], ["tree: build/ src/ src/main.c link README.md"])
+    t.check("clicking a file's box: the file opened", [l for l in got if "main.c" in l and "|" in l and not l.startswith(("Disk", "tree"))], ["README.md | Disk use | main.c"])
 
 
 def blob(n, seed):

@@ -1027,6 +1027,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Rp", "forward port\xE2\x80\xA6", "Reach a port on the project's machine\xE2\x80\xA6");
     cmd("RP", "stop forwarding\xE2\x80\xA6", "Stop reaching a port on another machine\xE2\x80\xA6");
     cmd("Rm", "machine", "Show the machine");
+    cmd("Rh", "who holds\xE2\x80\xA6", "Who holds a port or device\xE2\x80\xA6");
+    cmd("Rz", "disk use", "Show the disk use");
     cmd("Rk", "containers", "Show the containers");
     cmd("Ro", "ports", "Show the ports");
     cmd("Ru", "download\xE2\x80\xA6", "Download from another machine\xE2\x80\xA6");

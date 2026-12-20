@@ -12,6 +12,7 @@
 #include "appcontainers.hpp"
 #include "appforward.hpp"
 #include "appmachine.hpp"
+#include "appdiskuse.hpp"
 #include "appremote.hpp"
 #include "appshare.hpp"
 #include "appslurm.hpp"
@@ -31,6 +32,8 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.renamed("Submit the file as a Slurm job", "Slurm: Submit the file as a job");
     cmds.own("Show the containers", {}, [this] { container_tabs().open(); });
     cmds.own("Show the machine", {}, [this] { machine().choose(); });
+    cmds.own("Who holds a port or device\xE2\x80\xA6", {}, [this] { machine().hold_pick(); });
+    cmds.own("Show the disk use", {}, [this] { disk_use().open(); });
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     cmds.own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forwards().forward_pick(); });
     cmds.own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forwards().forward_stop_pick(); });

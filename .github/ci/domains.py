@@ -123,7 +123,7 @@ DOMAINS = {
     "debug": """valgrind debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
-    "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
+    "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
         appprofile apptrace appomniprobe appbenchres""",
@@ -140,8 +140,8 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The tabs that show data of every kind (a table of any source, a
-    # picture, a PDF) and the features that open them.
-    "views": """foldercmp tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
+    # picture, a PDF, a folder's disk use) and the features that open them.
+    "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
         appcompare""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.

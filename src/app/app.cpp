@@ -37,6 +37,7 @@
 #include "appprojbox.hpp"
 #include "appspell.hpp"
 #include "appmachine.hpp"
+#include "appdiskuse.hpp"
 #include "appinstall.hpp"
 #include "appupdate.hpp"
 #include "appworkset.hpp"
@@ -2245,6 +2246,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     pdfs().layout(fd);    // (and a PDF's)
     tables().layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
+    if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -2778,6 +2780,7 @@ void App::handle_event(const SDL_Event& e) {
             if (profiling().prof_mouse_down(e.button)) break;  // a profile's tab
             if (profiling().trace_mouse_down(e.button)) break;  // a trace's
             if (markdown().mouse_down(e.button)) break;    // a Markdown preview
+            if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -2824,6 +2827,7 @@ void App::handle_event(const SDL_Event& e) {
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
+            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion);  // the disk use's box under the pointer, said
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
@@ -3209,7 +3213,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
-        if (machine().key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
+        if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
+        if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)

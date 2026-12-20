@@ -8,7 +8,7 @@ On this page:
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
-- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
+- [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
 
@@ -822,7 +822,8 @@ twelve processes using most CPU and most memory (pid, user, CPU, memory,
 command). It is looked at once a second while the tab is on show and the
 window is, and not at all otherwise. `K` on a process's line ends it
 (SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
-named; on a host, through `kill` there.
+named; on a host, through `kill` there. `H` asks who holds a port or a
+device ([below](#who-holds-a-port-or-device)).
 
 Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
 each GPU's busy (and the last ten minutes of it as a strip), memory busy,
@@ -841,6 +842,53 @@ the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
 `amd-smi static` (devices, partitions, driver and firmware), its bad
 pages, its ECC counts, and the driver's last lines in the kernel's log,
 in a tab of its own.
+
+### Who holds a port or device
+
+"Who holds a port or device…" (`\ R h`, or `H` in a Machine tab) asks
+which processes have a port or a serial port's device open: a probe's gdb
+server's port (`:3333`, `tcp:2331`, `udp:5353`, or just `3333`), or a
+device's path (`/dev/ttyACM0`, `/dev/cu.usbmodem*`, a pattern sh
+expands). For when flashing fails because something still has the board,
+or OpenOCD will not start because its port is taken. It is asked on the
+Machine tab's machine (this one when no Machine tab is in front, which it
+opens) with `lsof`, or, on a Linux machine without lsof, from Linux's own
+files (`/proc/net/tcp` and `udp`, each process's `/proc/PID/fd`, and
+`ps`). Each process holding it is a line at the top of the tab: its pid,
+user, file descriptor, command, and what it holds (a port's address and
+state, `TCP 127.0.0.1:3333 (LISTEN)`, or the device). Only the processes
+this user may look at are seen; the others' (root's) need sudo, which blit
+does not ask for.
+
+`K` on one of those lines ends that process (SIGTERM; `9K` kills it with
+SIGKILL), and `R` restarts it: what it was started as is read (its
+command line, as `ps` prints it, and the folder it runs in), it is ended
+and waited for (five seconds at most; past that, `9K` kills it), and that
+command line is run again in that folder, in a terminal tab. Each is
+asked first, with the process named. Afterwards who holds it is asked
+again; `H` asks about another.
+
+### Disk use
+
+"Show the disk use" (`\ R z`) walks the project's folder on a thread and
+shows where its room on the disk goes. At the top the folder is drawn as
+a squarified treemap: a box for each file and folder in it, its area its
+share, each folder's own files and folders inside its box. Under that the
+same children are listed, largest first, with their size, their share and
+how many files each folder has. Sizes are what the files take on the disk
+(their blocks, as `du` counts them). Symbolic links are not followed
+(each counts as itself), other disks mounted inside the folder are passed
+over, a file with several hard links is counted once, and what .gitignore
+leaves out is counted too, since build folders are what most often fill a
+disk. It walks folders on this machine only: for a project on another
+machine, run `du` in a terminal there.
+
+The pointer over a box says its path and size on the line above the
+treemap. A click on a folder's box shows that folder, and a click on a
+file's opens the file; a right click shows either one in the file tree.
+In the list, Enter does what a click does, Backspace (or `-`) goes up to
+the folder above, `r` shows the line's file or folder in the file tree,
+`g` walks the folder again, and Escape stops a walk under way.
 
 ### Comparing files
 
