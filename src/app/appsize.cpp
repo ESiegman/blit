@@ -118,9 +118,9 @@ std::string config_dir(const std::string& root, const std::string& config) {
 // earlier build, compared with.
 void SizeFeature::open(const std::string& before) {
     if (!sizeui_) sizeui_ = std::make_shared<SizeUi>();
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.run_config();
-    const std::string root = core_.build_root();
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.run_config();
+    const std::string root = workspace_.build_root();
     std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
     if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
     if (elf.empty() || fs_kind(elf) != 1) {
@@ -128,12 +128,12 @@ void SizeFeature::open(const std::string& before) {
         // (The board's ELF, named, not built yet: said, not a file asked for.)
         if (!elf.empty() && c && c->board.set) {
             const std::string shown = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
-            return core_.notify(shown + " (" + c->name + "'s firmware) is not built yet: Build makes it", 1);
+            return status_.notify(shown + " (" + c->name + "'s firmware) is not built yet: Build makes it", 1);
         }
-        return core_.ask_file("Where the bytes are: the firmware's ELF or the linker's map", {}, [this](const std::string& typed) {
+        return status_.ask_file("Where the bytes are: the firmware's ELF or the linker's map", {}, [this](const std::string& typed) {
             if (typed.empty()) return;
             if (!sizeui_) sizeui_ = std::make_shared<SizeUi>();
-            const std::string p = typed[0] == '/' ? typed : core_.build_root() + "/" + typed;
+            const std::string p = typed[0] == '/' ? typed : workspace_.build_root() + "/" + typed;
             // (An ELF chosen: the linker's map beside it read with it, for its regions' names and sizes.)
             read_elf(p.ends_with(".map") ? std::string() : p, p.ends_with(".map") ? p : map_beside(p), {}, {});
         });
@@ -147,7 +147,7 @@ void SizeFeature::read_elf(const std::string& elf, const std::string& map, const
     std::shared_ptr<SizeUi> keep = sizeui_;
     ui.map = map, ui.elf = elf, ui.compared = before;
     ++ui.busy;
-    core_.notify("Reading where the bytes are\xE2\x80\xA6");
+    status_.notify("Reading where the bytes are\xE2\x80\xA6");
     ui.threads.emplace_back([keep, elf, map, before, keep_in](std::stop_token stop) {
         SizeUi::Done r;
         std::string why, bytes, text;
@@ -208,16 +208,16 @@ void SizeFeature::read_elf(const std::string& elf, const std::string& map, const
 
 // "Compare the sizes with an earlier build…": the maps kept for the board, newest first.
 void SizeFeature::compare_pick() {
-    const BuildTask* c = core_.debug_board_config();
-    if (!c) c = core_.run_config();
-    const std::string root = core_.build_root();
-    if (root.empty() || is_remote(root)) return core_.notify("No folder of a project here to have kept its builds' sizes", 1);
+    const BuildTask* c = build_.debug_board_config();
+    if (!c) c = build_.run_config();
+    const std::string root = workspace_.build_root();
+    if (root.empty() || is_remote(root)) return status_.notify("No folder of a project here to have kept its builds' sizes", 1);
     const std::string dir = config_dir(root, c ? c->name : std::string());
     std::vector<std::string> kept;
     for (const FsEntry& f : fs_list(dir))
         if (!f.dir && f.name.ends_with(".map")) kept.push_back(f.name);
     std::ranges::sort(kept, std::greater<>());
-    if (kept.size() < 2) return core_.notify("No earlier build's sizes kept yet: each \"Show where the bytes are\" keeps one (" + dir + ")", 1);
+    if (kept.size() < 2) return status_.notify("No earlier build's sizes kept yet: each \"Show where the bytes are\" keeps one (" + dir + ")", 1);
     std::vector<std::string> rows;
     for (const std::string& k : kept) {
         const std::string s = k.substr(0, k.size() - 4);  // (20261203-142233-01)
@@ -225,7 +225,7 @@ void SizeFeature::compare_pick() {
         rows.push_back(s.size() >= 15 ? s.substr(0, 4) + "-" + s.substr(4, 2) + "-" + s.substr(6, 2) + " " + s.substr(9, 2) + ":" + s.substr(11, 2) + ":" + s.substr(13, 2) + seq : s);
     }
     rows.erase(rows.begin()), kept.erase(kept.begin());  // (the newest is this build's)
-    core_.choose("Compare the sizes with the build of", rows, [this, dir, kept](int i) {
+    status_.choose("Compare the sizes with the build of", rows, [this, dir, kept](int i) {
         if (i >= 0 && static_cast<size_t>(i) < kept.size()) open(dir + "/" + kept[static_cast<size_t>(i)]);
     });
 }
@@ -241,10 +241,10 @@ void SizeFeature::done() {
     for (SizeUi::Done& r : done) {
         --ui.busy;
         if (r.painted) {
-            if (r.gen != ui.gen || !ui.pic_doc || !core_.tab_open(ui.pic_doc)) continue;
-            Doc* d = core_.find_doc(ui.pic_doc);
+            if (r.gen != ui.gen || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) continue;
+            Doc* d = docs_.find_doc(ui.pic_doc);
             ui.picture = "sizes:" + std::to_string(ui.pic_doc) + ":" + std::to_string(r.gen) + "/" + d->title;
-            core_.picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
+            panels_.picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
             if (d->image) {
                 ImageTabs::repoint(*d->image, ui.picture);
                 // (What it shows, by its own name and size: not a picture's.)
@@ -254,12 +254,12 @@ void SizeFeature::done() {
                                       {{"Enter", "into one (Sizes tab)"}, {"Backspace", "out"}, {"+ - 0", "zoom"}});
                 }
             }
-            core_.redraw();
+            status_.redraw();
             continue;
         }
-        core_.unnotify("Reading where the bytes are\xE2\x80\xA6");
+        status_.unnotify("Reading where the bytes are\xE2\x80\xA6");
         if (!r.why.empty()) {
-            core_.notify(r.why, 1);
+            status_.notify(r.why, 1);
             continue;
         }
         ui.tree = std::move(r.tree);
@@ -269,19 +269,19 @@ void SizeFeature::done() {
         ui.open.insert(0);
         for (const u32 k : ui.tree->nodes[0].kids)  // (the regions open, their sections shown; what was thrown away shut)
             if (ui.tree->nodes[k].kind != SizeNode::kDiscarded) ui.open.insert(k);
-        Doc* d = core_.view_open(&ui.doc, "Sizes");
+        Doc* d = panels_.view_open(&ui.doc, "Sizes");
         (void)d;
         fill(0);
         // (The treemap: a picture tab after it.)
-        if (!ui.pic_doc || !core_.tab_open(ui.pic_doc)) {
-            core_.new_doc_behind([&](Doc& p) {
+        if (!ui.pic_doc || !panels_.tab_open(ui.pic_doc)) {
+            panels_.new_doc_behind([&](Doc& p) {
                 p.title = "Treemap";
                 p.read_only = true;
                 ui.pic_doc = p.id;
                 ui.picture = "sizes:" + std::to_string(p.id) + ":0";
                 static const u8 kClear[4] = {0, 0, 0, 0};
-                core_.picture_made(ui.picture, kClear, 1, 1);
-                p.image = core_.picture_view(ui.picture);
+                panels_.picture_made(ui.picture, kClear, 1, 1);
+                p.image = panels_.picture_view(ui.picture);
             });
         }
         paint();
@@ -295,7 +295,7 @@ bool SizeFeature::busy() const { return sizeui_ && sizeui_->busy > 0; }
 // compared, its growth; an archive member's line says what pulled it in.
 void SizeFeature::fill(i64 at) {
     SizeUi& ui = *sizeui_;
-    Doc* d = ui.doc ? core_.find_doc(ui.doc) : nullptr;
+    Doc* d = ui.doc ? docs_.find_doc(ui.doc) : nullptr;
     if (!d || !ui.tree) return;
     const SizeTree& t = *ui.tree;
     std::string text;
@@ -354,14 +354,14 @@ void SizeFeature::fill(i64 at) {
         }
     };
     walk(0, 0);
-    core_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 // The treemap of the zoomed node's children (two levels), on a worker.
 void SizeFeature::paint() {
     SizeUi& ui = *sizeui_;
-    if (!ui.tree || !ui.pic_doc || !core_.tab_open(ui.pic_doc)) return;
-    const TabLooks lk = core_.tab_looks();
+    if (!ui.tree || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) return;
+    const TabLooks lk = panels_.tab_looks();
     DiagramPalette pal;
     md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
@@ -455,12 +455,12 @@ void SizeFeature::paint() {
 // shows its parent's in the treemap; s sorts by size or by name; / filters
 // by name.
 bool SizeFeature::key(const SDL_KeyboardEvent& k) {
-    if (!sizeui_ || !sizeui_->doc || !core_.tab_in_front(sizeui_->doc) || !sizeui_->tree) return false;
+    if (!sizeui_ || !sizeui_->doc || !panels_.tab_in_front(sizeui_->doc) || !sizeui_->tree) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (!core_.view_keys()) return false;
+    if (!panels_.view_keys()) return false;
     SizeUi& ui = *sizeui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const u32 n = line < ui.lines.size() ? ui.lines[line] : kNoNode;
     auto line_of = [&](u32 node) {
         for (size_t i = 0; i < ui.lines.size(); ++i)
@@ -468,7 +468,7 @@ bool SizeFeature::key(const SDL_KeyboardEvent& k) {
         return static_cast<i64>(line);
     };
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (n == kNoNode) return true;
         const SizeNode& x = ui.tree->nodes[n];
         if (!x.kids.empty()) {
@@ -484,23 +484,23 @@ bool SizeFeature::key(const SDL_KeyboardEvent& k) {
             if (!f.empty() && !f.back().path.empty() && f.back().line) {
                 const std::string path = f.back().path;
                 const u64 l = f.back().line - 1;
-                if (core_.open_file(path.c_str())) {
-                    Doc& d = *core_.front_doc();
+                if (docs_.open_file(path.c_str())) {
+                    Doc& d = *docs_.front_doc();
                     if (d.loading) {
                         d.goto_line = l, d.goto_col = 0, d.goto_utf16 = false;
                     } else {
                         d.ed.move_to(d.ed.buf.line_start(std::min<u64>(l, d.ed.buf.line_count() - 1)), false);
-                        core_.cursor_shown();
+                        docs_.cursor_shown();
                     }
                 }
                 return true;
             }
         }
-        core_.notify(x.name + ": the ELF says nothing of where it is from");
+        status_.notify(x.name + ": the ELF says nothing of where it is from");
         return true;
     }
     if (k.key == SDLK_BACKSPACE && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (ui.zoom != 0) {
             ui.zoom = ui.tree->nodes[ui.zoom].parent;
             paint();
@@ -508,15 +508,15 @@ bool SizeFeature::key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_S && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         ui.by_name = !ui.by_name;
         size_sort(ui.tree.get(), ui.by_name, !ui.compared.empty());
         fill(n == kNoNode ? 0 : line_of(n));
         return true;
     }
     if (k.key == SDLK_SLASH) {
-        core_.key_taken();
-        core_.ask("Filter the sizes by name (nothing: all)", ui.filter, [this](const std::string& typed) {
+        panels_.key_taken();
+        status_.ask("Filter the sizes by name (nothing: all)", ui.filter, [this](const std::string& typed) {
             if (!sizeui_) return;
             sizeui_->filter = typed;
             fill(0);
@@ -554,8 +554,8 @@ bool SizeFeature::symbol(const std::string& raw, const std::string& nice, std::s
 
 std::string SizeFeature::dump() {
     if (!sizeui_ || !sizeui_->doc) return "no sizes";
-    if (!core_.tab_open(sizeui_->doc)) return "no sizes";
-    std::string out = core_.tab_text(sizeui_->doc);
+    if (!panels_.tab_open(sizeui_->doc)) return "no sizes";
+    std::string out = panels_.tab_text(sizeui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

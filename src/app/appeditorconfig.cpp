@@ -37,13 +37,13 @@ void EditorConfigFeature::on_save(Doc& d) {
     // (A last newline, as Vim's fixendofline puts one, unless .editorconfig's
     // insert_final_newline or editor.final_newline says not to: a tool
     // reading a list of files, iverilog -f, fails on a last line without one.)
-    const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && core_.config().final_newline);
+    const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && workspace_.config().final_newline);
     // Trailing white space: by .editorconfig's trim_trailing_whitespace, or
     // editor.trim_trailing where it says nothing. Only on the lines changed
     // since the last commit (or, out of git, since the file was last
     // saved), so that a save does not touch lines nobody edited; every line
     // with editor.trim_whole_file.
-    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && core_.config().trim_trailing);
+    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && workspace_.config().trim_trailing);
     if (!trim && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;
@@ -51,7 +51,7 @@ void EditorConfigFeature::on_save(Doc& d) {
         if (!began) ed.begin_group(), began = true;
     };
     std::string base;
-    bool whole = core_.config().trim_whole_file;
+    bool whole = workspace_.config().trim_whole_file;
     if (trim && !whole) {
         if (d.hunks_base) base = *d.hunks_base;
         else if (d.ed.path.empty() || is_remote(d.ed.path) || !fs_read(d.ed.path, &base, 256u << 20)) whole = true;  // (a new file: all of it is changed)
@@ -109,7 +109,7 @@ void EditorConfigFeature::on_save(Doc& d) {
 }
 
 std::string EditorConfigFeature::dump() {
-    Doc& d = *core_.front_doc();
+    Doc& d = *docs_.front_doc();
     if (!d.ec_read) load(d);
     if (!d.ec) return "none";
     const EditorConfig& e = *d.ec;

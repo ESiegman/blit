@@ -1,7 +1,9 @@
 #pragma once
 // "Download a DevDocs set…" (appdevdocs.cpp): a feature of its own, through
-// AppCore.
-#include "appcore.hpp"
+// the parts of AppCore it takes.
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -9,7 +11,7 @@ struct DevDocs;
 
 class DevDocsFeature {
 public:
-    explicit DevDocsFeature(AppCore& core) : core_(core) {}
+    DevDocsFeature(PanelHost& panels, Status& status, Workspace& workspace) : panels_(panels), status_(status), workspace_(workspace) {}
     ~DevDocsFeature();
     void choose();
     void done();
@@ -21,7 +23,9 @@ public:
 private:
     void fetch(const std::string& what, const std::string& slug, const std::string& script);
     DevDocs& sets();  // (the sets downloaded, read the first time)
-    AppCore& core_;
+    PanelHost& panels_;
+    Status& status_;
+    Workspace& workspace_;
     std::shared_ptr<DevDocs> sets_;
 };
 

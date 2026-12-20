@@ -44,8 +44,8 @@ std::string shown(const std::string& path) {  // ("~" for the home folder)
 
 void LibraryFeature::sync(bool again) {
     std::vector<std::string> folders;
-    const std::string* root = core_.open_folder();
-    for (const std::string& f : core_.config().docs_pdfs) {
+    const std::string* root = workspace_.open_folder();
+    for (const std::string& f : workspace_.config().docs_pdfs) {
         if (f.empty() || is_remote(f)) continue;  // (this machine's only)
         if (f == "~" || f.starts_with("~/")) folders.push_back(home() + f.substr(1));
         else if (f[0] == '/') folders.push_back(f);
@@ -68,10 +68,10 @@ bool LibraryFeature::busy() const { return library_ && library_->busy(); }
 // best first, each with its words in their place); with nothing typed, its
 // documents. One chosen opens at its page, the words found there.
 void LibraryFeature::search() {
-    if (!library_ || library_->folders().empty()) return core_.notify("No document library: docs.pdfs in Settings names its folders", 1);
+    if (!library_ || library_->folders().empty()) return status_.notify("No document library: docs.pdfs in Settings names its folders", 1);
     auto hits = std::make_shared<std::vector<DocLibrary::Hit>>();
     auto words = std::make_shared<std::string>();
-    core_.find_live_rows(
+    status_.find_live_rows(
         "Search the document library",
         [this, hits, words](const std::string& typed) {
             *words = typed;
@@ -86,7 +86,7 @@ void LibraryFeature::search() {
                 *hits = library_->search(typed, 200);
                 for (const DocLibrary::Hit& h : *hits) rows.push_back(h.id + " p. " + std::to_string(h.page + 1) + "   " + h.snippet);
             }
-            core_.find_set_items(std::move(rows));
+            status_.find_set_items(std::move(rows));
         },
         [this, hits, words](int i) {
             if (i < 0 || static_cast<size_t>(i) >= hits->size()) return;
@@ -99,23 +99,23 @@ void LibraryFeature::search() {
             }
             open(h.path, h.page, find);
         });
-    core_.find_ask_footer(library_->status());
+    status_.find_ask_footer(library_->status());
 }
 
 // A document of the library at a page (from 0), what is looked for found
 // there: in its tab if it has one, else in a split to the right of a file
 // being edited (where the Docs tab is, if there is one), as K's pages go.
-void LibraryFeature::open(const std::string& path, int page, const std::string& find) { core_.pdf_open_beside(path, page, find); }
+void LibraryFeature::open(const std::string& path, int page, const std::string& find) { panels_.pdf_open_beside(path, page, find); }
 
 // K on a register's name (RCC_AHB1ENR; AHB1ENR in RCC->AHB1ENR, its
 // peripheral's name and its own as the manuals write them tried first):
 // the library's page for it. False where it is not one, or the library
 // has no page with it (K goes on to the server's hover).
 bool LibraryFeature::k() {
-    if (!library_ || library_->folders().empty() || core_.front_doc()->docs || core_.front_doc()->pdf || core_.front_doc()->image) return false;
-    const Buffer& b = core_.front_doc()->ed.buf;
-    const u64 off = core_.front_doc()->ed.cursor(), line = b.line_of(off), start = b.line_start(line);
-    const std::string text = b.text(start, core_.front_doc()->ed.line_end(line) - start);
+    if (!library_ || library_->folders().empty() || docs_.front_doc()->docs || docs_.front_doc()->pdf || docs_.front_doc()->image) return false;
+    const Buffer& b = docs_.front_doc()->ed.buf;
+    const u64 off = docs_.front_doc()->ed.cursor(), line = b.line_of(off), start = b.line_start(line);
+    const std::string text = b.text(start, docs_.front_doc()->ed.line_end(line) - start);
     size_t w0 = static_cast<size_t>(off - start), w1 = w0;
     while (w0 > 0 && name_char(text[w0 - 1])) --w0;
     while (w1 < text.size() && name_char(text[w1])) ++w1;

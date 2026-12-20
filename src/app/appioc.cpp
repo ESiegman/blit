@@ -125,51 +125,51 @@ int pin_kind(const McuPin* m, const std::string& signal) {
 // "Show the CubeMX project's pins and clocks": the .ioc in front, else the
 // folder's (the one there is; several: chosen).
 void IocFeature::show() {
-    if (core_.front_doc() && core_.front_doc()->ed.path.ends_with(".ioc")) {
-        open(core_.front_doc()->ed.path);
+    if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".ioc")) {
+        open(docs_.front_doc()->ed.path);
         return;
     }
-    const std::string root = core_.build_root();
-    if (root.empty() || is_remote(root)) return core_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
+    const std::string root = workspace_.build_root();
+    if (root.empty() || is_remote(root)) return status_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
     std::vector<std::string> found;
     for (const FsEntry& e : fs_list(root))
         if (!e.dir && e.name.ends_with(".ioc")) found.push_back(root + "/" + e.name);
-    if (found.empty()) return core_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
+    if (found.empty()) return status_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
     if (found.size() == 1) {
         open(found[0]);
         return;
     }
     std::vector<std::string> names;
     for (const std::string& f : found) names.push_back(file_name(f));
-    core_.choose("CubeMX project", names, [this, found](int i) {
+    status_.choose("CubeMX project", names, [this, found](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) open(found[static_cast<size_t>(i)]);
     });
 }
 
 bool IocFeature::open(const std::string& path) {
     std::string text, why;
-    if (!fs_read(path, &text, 16u << 20)) return core_.notify("Cannot read " + path, 1), false;
+    if (!fs_read(path, &text, 16u << 20)) return status_.notify("Cannot read " + path, 1), false;
     Ioc ioc;
-    if (!ioc.read(text, &why)) return core_.notify(file_name(path) + ": " + why, 1), false;
+    if (!ioc.read(text, &why)) return status_.notify(file_name(path) + ": " + why, 1), false;
     if (!iocui_) iocui_ = std::make_shared<IocUi>();
     IocUi& ui = *iocui_;
     ui.path = path;
     ui.ioc = std::move(ioc);
     find_mcu();
-    core_.view_open(&ui.doc, "Pins");
-    if (Doc* d = core_.find_doc(ui.doc)) d->title = "Pins \xC2\xB7 " + file_name(path), d->no_numbers = true;
+    panels_.view_open(&ui.doc, "Pins");
+    if (Doc* d = docs_.find_doc(ui.doc)) d->title = "Pins \xC2\xB7 " + file_name(path), d->no_numbers = true;
     fill(0);
     if (ui.have_mcu) {
         // (The package: a picture tab after it.)
-        if (!ui.pic_doc || !core_.tab_open(ui.pic_doc)) {
-            core_.new_doc_behind([&](Doc& p) {
+        if (!ui.pic_doc || !panels_.tab_open(ui.pic_doc)) {
+            panels_.new_doc_behind([&](Doc& p) {
                 p.title = "Package";
                 p.read_only = true;
                 ui.pic_doc = p.id;
                 ui.picture = "pins:" + std::to_string(p.id) + ":0";
                 static const u8 kClear[4] = {0, 0, 0, 0};
-                core_.picture_made(ui.picture, kClear, 1, 1);
-                p.image = core_.picture_view(ui.picture);
+                panels_.picture_made(ui.picture, kClear, 1, 1);
+                p.image = panels_.picture_view(ui.picture);
             });
         }
         paint();
@@ -204,7 +204,7 @@ void IocFeature::find_mcu() {
 // clocks as CubeMX stored them, then RCC's settings.
 void IocFeature::fill(i64 at) {
     IocUi& ui = *iocui_;
-    if (!core_.tab_open(ui.doc)) return;
+    if (!panels_.tab_open(ui.doc)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -293,7 +293,7 @@ void IocFeature::fill(i64 at) {
         for (const auto& [k, v] : ui.ioc.clock_settings()) add("  " + k + "  ", 4), add(v, 0), line({});
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
+    panels_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 // The package drawn on a worker: its body, each pin in its place coloured
@@ -301,8 +301,8 @@ void IocFeature::fill(i64 at) {
 // with their positions in them).
 void IocFeature::paint() {
     IocUi& ui = *iocui_;
-    if (!ui.have_mcu || !ui.pic_doc || !core_.tab_open(ui.pic_doc)) return;
-    const TabLooks lk = core_.tab_looks();
+    if (!ui.have_mcu || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) return;
+    const TabLooks lk = panels_.tab_looks();
     DiagramPalette pal;
     md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
@@ -457,10 +457,10 @@ void IocFeature::done() {
     for (IocUi::Done& r : done) {
         --ui.busy;
         if (r.painted) {
-            if (r.gen != ui.gen || !ui.pic_doc || !core_.tab_open(ui.pic_doc)) continue;
-            Doc* d = core_.find_doc(ui.pic_doc);
+            if (r.gen != ui.gen || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) continue;
+            Doc* d = docs_.find_doc(ui.pic_doc);
             ui.picture = "pins:" + std::to_string(ui.pic_doc) + ":" + std::to_string(r.gen) + "/" + d->title;
-            core_.picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
+            panels_.picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
             if (d->image) {
                 ImageTabs::repoint(*d->image, ui.picture);
                 size_t used = 0;
@@ -468,17 +468,17 @@ void IocFeature::done() {
                 ImageTabs::footer(*d->image, ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + std::to_string(used) + " of " + std::to_string(ui.mcu.pins.size()) + " pins assigned",
                                   {{"+ - 0", "zoom"}, {"1", "actual size"}});
             }
-            core_.redraw();
+            status_.redraw();
             continue;
         }
         // (A fetch of the pin data.)
         ui.fetching = false;
         if (!r.why.empty()) {
-            core_.notify("Cannot fetch ST's pin data: " + r.why, 1);
+            status_.notify("Cannot fetch ST's pin data: " + r.why, 1);
             fill(-1);
             continue;
         }
-        if (Doc* d = ui.doc ? core_.find_doc(ui.doc) : nullptr; d && !ui.path.empty()) {
+        if (Doc* d = ui.doc ? docs_.find_doc(ui.doc) : nullptr; d && !ui.path.empty()) {
             (void)d;
             open(ui.path);
         }
@@ -492,7 +492,7 @@ bool IocFeature::busy() const { return iocui_ && iocui_->busy > 0; }
 void IocFeature::save() {
     IocUi& ui = *iocui_;
     std::string why;
-    if (!fs_write(ui.path, ui.ioc.write(), &why)) return core_.notify("Cannot write " + ui.path + ": " + why, 1);
+    if (!fs_write(ui.path, ui.ioc.write(), &why)) return status_.notify("Cannot write " + ui.path + ": " + why, 1);
     fill(-1);
     paint();
 }
@@ -534,16 +534,16 @@ void IocFeature::generate() {
     IocUi& ui = *iocui_;
     const std::string exe = cubemx_program();
     if (exe.empty())
-        return core_.notify("STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx", 1);
+        return status_.notify("STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx", 1);
     const std::string project = parent_of(ui.path);
     std::vector<std::string> unsaved;
-    for (Doc* d : core_.open_docs())
+    for (Doc* d : docs_.open_docs())
         if (d->ed.modified() && d->ed.path.starts_with(project + "/") && std::ranges::find(unsaved, d->ed.path) == unsaved.end()) unsaved.push_back(d->ed.path);
     if (!unsaved.empty()) {
         std::string names;
         for (size_t i = 0; i < unsaved.size() && i < 3; ++i) names += (i ? ", " : "") + unsaved[i].substr(project.size() + 1);
         if (unsaved.size() > 3) names += " and " + std::to_string(unsaved.size() - 3) + " more";
-        return core_.notify("Not generated: save " + names + " first (CubeMX rewrites the files under the project, and the tabs would then differ from them)", 1);
+        return status_.notify("Not generated: save " + names + " first (CubeMX rewrites the files under the project, and the tabs would then differ from them)", 1);
     }
     // (git's word on what is not committed, here only: a moment's look.)
     std::string changed;
@@ -561,48 +561,48 @@ void IocFeature::generate() {
         const std::string script = dir + "/generate-" + std::to_string(::getpid()) + ".txt";
         // (A path with spaces quoted, for CubeMX's script reader.)
         const std::string at = path.find(' ') != std::string::npos ? "\"" + path + "\"" : path;
-        if (!fs_write(script, "config load " + at + "\nproject generate\nexit\n", &why)) return core_.notify("Cannot write CubeMX's script: " + why, 1);
-        core_.run_command(project, sh_word(exe) + " -q " + sh_word(script), "CubeMX: generate code");
+        if (!fs_write(script, "config load " + at + "\nproject generate\nexit\n", &why)) return status_.notify("Cannot write CubeMX's script: " + why, 1);
+        tasks_.run_command(project, sh_word(exe) + " -q " + sh_word(script), "CubeMX: generate code");
     };
-    core_.choose("Generate code with CubeMX: it rewrites Core/, Drivers/ and the Makefile outside the USER CODE blocks" + (changed.empty() ? std::string() : " (" + changed + ")"),
+    status_.choose("Generate code with CubeMX: it rewrites Core/, Drivers/ and the Makefile outside the USER CODE blocks" + (changed.empty() ? std::string() : " (" + changed + ")"),
                      {"Don't", "Generate it"}, [go](int i) {
                          if (i == 1) go();
                      });
 }
 
 bool IocFeature::key(const SDL_KeyboardEvent& k) {
-    if (!iocui_ || !iocui_->doc || !core_.tab_in_front(iocui_->doc)) return false;
+    if (!iocui_ || !iocui_->doc || !panels_.tab_in_front(iocui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (!core_.view_keys()) return false;
+    if (!panels_.view_keys()) return false;
     IocUi& ui = *iocui_;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 line = core_.front_cursor_line();
+    const u64 line = docs_.front_cursor_line();
     const std::string pin = line < ui.lines.size() ? ui.lines[line] : std::string();
     const McuPin* m = ui.have_mcu && !pin.empty() ? ui.mcu.find(pin) : nullptr;
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (pin.empty()) return true;
-        if (m && m->type != "I/O" && m->type != "MonoIO") return core_.notify(pin + " is a " + (m->type == "Power" ? std::string("power") : m->type) + " pin: nothing to assign"), true;
+        if (m && m->type != "I/O" && m->type != "MonoIO") return status_.notify(pin + " is a " + (m->type == "Power" ? std::string("power") : m->type) + " pin: nothing to assign"), true;
         std::vector<std::string> items = {"GPIO_Output", "GPIO_Input", "GPIO_Analog"};
         if (m)
             for (const std::string& s : m->signals)
                 if (s != "GPIO" && std::ranges::find(items, s) == items.end()) items.push_back(s);
         items.push_back("Reset_State (the pin freed)");
         const std::string now = ui.ioc.value(pin + ".Signal");
-        core_.choose(pin + (now.empty() ? std::string(" (free)") : " (" + now + ")"), items, [this, pin, items](int i) {
+        status_.choose(pin + (now.empty() ? std::string(" (free)") : " (" + now + ")"), items, [this, pin, items](int i) {
             if (!iocui_ || i < 0 || static_cast<size_t>(i) >= items.size()) return;
             const std::string& s = items[static_cast<size_t>(i)];
             const std::string off = iocui_->ioc.assign(pin, s.starts_with("Reset_State") ? std::string() : s);
             save();
-            if (!off.empty()) core_.notify(off + " is not enabled in the project: open the .ioc in CubeMX to set its mode, or CubeMX drops " + pin + " and generates no code for it", 1);
+            if (!off.empty()) status_.notify(off + " is not enabled in the project: open the .ioc in CubeMX to set its mode, or CubeMX drops " + pin + " and generates no code for it", 1);
         });
         return true;
     }
     if (k.key == SDLK_L && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (pin.empty()) return true;
-        if (ui.ioc.value(pin + ".Signal").empty()) return core_.notify(pin + " is free: assign it first (Enter)"), true;
-        core_.ask("Label for " + pin + " (nothing: none)", ui.ioc.value(pin + ".GPIO_Label"), [this, pin](const std::string& typed) {
+        if (ui.ioc.value(pin + ".Signal").empty()) return status_.notify(pin + " is free: assign it first (Enter)"), true;
+        status_.ask("Label for " + pin + " (nothing: none)", ui.ioc.value(pin + ".GPIO_Label"), [this, pin](const std::string& typed) {
             if (!iocui_) return;
             iocui_->ioc.label(pin, typed);
             save();
@@ -610,17 +610,17 @@ bool IocFeature::key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_G && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         generate();
         return true;
     }
     if (k.key == SDLK_F && !shift) {
-        core_.key_taken();
+        panels_.key_taken();
         if (ui.have_mcu || ui.fetching) return true;
         const std::string name = ui.ioc.mcu();
         std::vector<std::string> items = {"Fetch " + name + ".xml (15 to 150 KB) from github.com/STMicroelectronics/STM32_open_pin_data (BSD-3-Clause) into ~/.local/share/blit/stm32-pins",
                                           "Not now"};
-        core_.choose("ST's pin data for " + name, items, [this](int i) {
+        status_.choose("ST's pin data for " + name, items, [this](int i) {
             if (i == 0 && iocui_) fetch();
         });
         return true;
@@ -637,8 +637,8 @@ std::string IocFeature::dump(const std::string& what) {
                           " gen " + std::to_string(iocui_->gen) + (iocui_->busy ? " busy" : "");
         return out;
     }
-    if (!core_.tab_open(iocui_->doc)) return "no pins";
-    std::string out = core_.tab_text(iocui_->doc);
+    if (!panels_.tab_open(iocui_->doc)) return "no pins";
+    std::string out = panels_.tab_text(iocui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

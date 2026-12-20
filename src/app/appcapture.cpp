@@ -37,19 +37,19 @@ struct CaptureFeature::CaptureUi {
 };
 
 void CaptureFeature::frame() {
-    const RunEnvironment* e = core_.run_environment();
-    if (!e || e->capture != "metal") return core_.notify("The environment chosen in the Build tab is not a Metal capture (\"capture\": \"metal\")");
-    const std::string root = core_.build_root();
-    if (is_remote(root)) return core_.notify("Metal's captures are of programs on this Mac");
-    const i64 shell = core_.run_config_pid();
-    if (shell <= 0) return core_.notify("The program is not running: Run it first, in this environment");
+    const RunEnvironment* e = build_.run_environment();
+    if (!e || e->capture != "metal") return status_.notify("The environment chosen in the Build tab is not a Metal capture (\"capture\": \"metal\")");
+    const std::string root = workspace_.build_root();
+    if (is_remote(root)) return status_.notify("Metal's captures are of programs on this Mac");
+    const i64 shell = build_.run_config_pid();
+    if (shell <= 0) return status_.notify("The program is not running: Run it first, in this environment");
     if (!captureui_) captureui_ = std::make_shared<CaptureUi>();
     CaptureUi& u = *captureui_;
     if (u.busy) return;
     if (u.worker.joinable()) u.worker.join();
     // Named for the configuration and the time.
     std::string name;
-    if (const BuildTask* c = core_.run_config())
+    if (const BuildTask* c = build_.run_config())
         for (const char ch : c->name) name += std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' ? ch : '-';
     char when[32];
     const std::time_t now = std::time(nullptr);
@@ -62,7 +62,7 @@ void CaptureFeature::frame() {
                            "mkdir -p " + sh_word(dir) + " && exec gpucapture start -p \"$p\" -o " + sh_word(file) + " 2>&1; fi; "
                            "q=$(ps -o ppid= -p \"$q\" | tr -d ' '); done; done; echo blit-no-capturable; exit 1";
     u.busy = true;
-    core_.notify("Capturing a frame\xE2\x80\xA6");
+    status_.notify("Capturing a frame\xE2\x80\xA6");
     u.worker = std::jthread([&u, root, sh, file] {
         std::string out;
         const bool ok = fs_run(root, sh, &out, 60'000);
@@ -92,11 +92,11 @@ void CaptureFeature::sync() {
     }
     if (!said) return;
     u.busy = false;
-    core_.notify(*said, said->starts_with("Captured ") ? 0 : 1);
+    status_.notify(*said, said->starts_with("Captured ") ? 0 : 1);
 }
 
 void CaptureFeature::settle() {
-    core_.settle_until([&] { return !captureui_ || !captureui_->busy; }, 60'000);
+    tasks_.settle_until([&] { return !captureui_ || !captureui_->busy; }, 60'000);
 }
 
 bool CaptureFeature::busy() const { return captureui_ && captureui_->busy; }

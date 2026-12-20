@@ -27,7 +27,7 @@ std::string setup_then(const BuildTask& t, const std::string& cmd) { return t.se
 // (its environment's setup is the one to run the tools with), and the task
 // that makes its compile database, if it has one.
 bool FwLibsFeature::system_task(BuildTask* build, BuildTask* compile_db) {
-    for (const BuildTask& t : core_.build_tasks()) {
+    for (const BuildTask& t : build_.build_tasks()) {
         if (t.system != "PlatformIO" && t.system != "Arduino" && t.system != "ESP-IDF") continue;
         if (build->system.empty()) *build = t;
         if (t.system == build->system && compile_db && compile_db->name.empty() && (t.name.starts_with("Compile database") || (t.system == "ESP-IDF" && t.name == "Reconfigure"))) *compile_db = t;
@@ -37,14 +37,14 @@ bool FwLibsFeature::system_task(BuildTask* build, BuildTask* compile_db) {
 
 void FwLibsFeature::add(const std::string& query) {
     BuildTask sys;
-    if (!system_task(&sys, nullptr)) return core_.notify("No PlatformIO, Arduino or ESP-IDF project here (the Build tab has none of their tasks)", 1);
+    if (!system_task(&sys, nullptr)) return status_.notify("No PlatformIO, Arduino or ESP-IDF project here (the Build tab has none of their tasks)", 1);
     std::string typed = query;
     if (typed.empty()) {  // (on an #include line: its header's name)
-        const Editor& ed = core_.front_doc()->ed;
+        const Editor& ed = docs_.front_doc()->ed;
         const u64 line = ed.buf.line_of(ed.cursor());
         typed = include_wanted(ed.buf.text(ed.buf.line_start(line), std::min<u64>(ed.line_end(line) - ed.buf.line_start(line), 400)));
     }
-    core_.ask("Search the " + sys.system + " libraries for", typed, [this](const std::string& q) {
+    status_.ask("Search the " + sys.system + " libraries for", typed, [this](const std::string& q) {
         if (!q.empty()) search_run(q);
     });
 }
@@ -52,9 +52,9 @@ void FwLibsFeature::add(const std::string& query) {
 void FwLibsFeature::search_run(const std::string& query) {
     BuildTask sys;
     if (!system_task(&sys, nullptr)) return;
-    const std::string root = core_.build_root(), system = sys.system, cmd = setup_then(sys, fw_lib_search(system, query) + " 2>&1");
-    core_.notify("Searching the " + system + " libraries for " + query + "\xE2\x80\xA6");
-    core_.remote_errand([this, root, system, cmd, query](std::stop_token) -> std::function<void()> {
+    const std::string root = workspace_.build_root(), system = sys.system, cmd = setup_then(sys, fw_lib_search(system, query) + " 2>&1");
+    status_.notify("Searching the " + system + " libraries for " + query + "\xE2\x80\xA6");
+    tasks_.remote_errand([this, root, system, cmd, query](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(root, cmd, &out, 90000);
         return [this, system, query, out = std::move(out), ok] { found(system, query, out, ok); };
@@ -68,12 +68,12 @@ void FwLibsFeature::found(const std::string& system, const std::string& query, c
         if (system == "ESP-IDF" && query.find('/') != std::string::npos) libs.push_back({query, {}, "as typed"});
         else {
             std::string said = out.substr(0, out.find('\n'));
-            return core_.notify(!ok && !said.empty() ? "The search failed: " + said.substr(0, 200) : "No " + system + " library found for " + query, 1);
+            return status_.notify(!ok && !said.empty() ? "The search failed: " + said.substr(0, 200) : "No " + system + " library found for " + query, 1);
         }
     }
     std::vector<std::string> items;
     for (const FwLib& l : libs) items.push_back(l.id + (l.version.empty() ? "" : "  " + l.version) + (l.about.empty() ? "" : "  \xE2\x80\x94 " + l.about));
-    core_.choose("Add a library (" + system + ")", items, [this, libs, system](int i) {
+    status_.choose("Add a library (" + system + ")", items, [this, libs, system](int i) {
         if (i < 0 || static_cast<size_t>(i) >= libs.size()) return;
         install_run(system, libs[static_cast<size_t>(i)]);
     });
@@ -82,13 +82,13 @@ void FwLibsFeature::found(const std::string& system, const std::string& query, c
 void FwLibsFeature::install_run(const std::string& system, const FwLib& lib) {
     BuildTask sys, db;
     if (!system_task(&sys, &db) || sys.system != system) return;
-    const std::string root = core_.build_root();
-    if (!core_.trusted_for(root, sys)) return;
+    const std::string root = workspace_.build_root();
+    if (!build_.trusted_for(root, sys)) return;
     std::string cmd = setup_then(sys, fw_lib_install(system, lib));
     if (!db.cmd.empty()) cmd += " && " + db.cmd;  // (its headers, for the language server)
-    core_.run_command(root, cmd, "Add " + lib.id, [this, id = lib.id, system](int status) {
-        core_.notify(status == 0 ? id + " added to the project (" + system + ")" : "Adding " + id + " failed: what was said is in its terminal", status == 0 ? 0 : 1);
-        if (status == 0) core_.build_changed();
+    tasks_.run_command(root, cmd, "Add " + lib.id, [this, id = lib.id, system](int status) {
+        status_.notify(status == 0 ? id + " added to the project (" + system + ")" : "Adding " + id + " failed: what was said is in its terminal", status == 0 ? 0 : 1);
+        if (status == 0) build_.build_changed();
     });
 }
 

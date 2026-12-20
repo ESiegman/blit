@@ -1,11 +1,15 @@
 #pragma once
 // "Show the schematic (KiCad)" and "Check the schematic against the CubeMX
 // pins (KiCad)" (appkicad.cpp, over kicad.hpp): a feature of its own,
-// through AppCore.
+// through the parts of AppCore it takes.
 #include <functional>
 #include <string>
 
-#include "appcore.hpp"
+#include "bufferaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "workspace.hpp"
 
 namespace blit {
 
@@ -13,7 +17,7 @@ struct KicadDesign;
 
 class KicadFeature {
 public:
-    explicit KicadFeature(AppCore& core) : core_(core) {}
+    KicadFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace) : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();   // the KiCad schematic drawn (kicad-cli), its parts and nets
     void check();  // its MCU's pins against the CubeMX project's
     bool busy() const { return busy_ > 0; }  // (kicad-cli running)
@@ -21,7 +25,11 @@ public:
 private:
     void root(std::function<void(const std::string&)> then);
     void design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
-    AppCore& core_;
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
     u64 problems_ = 0;  // (its set in the Problems list)
     u32 busy_ = 0;
 };

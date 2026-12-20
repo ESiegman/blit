@@ -382,7 +382,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
-- `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through AppCore.
+- `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
@@ -490,7 +490,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppanel.cpp`: The side panel: a strip down the left of the window with a row of tabs at the top and, below it, whatever the chosen tab shows.
 - `apppdf.cpp, apppdf.hpp`: PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and are asked), and LaTeX and Typst built into them, with SyncTeX's places both ways (a...
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
-- `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
+- `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through the parts of AppCore it takes.
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
@@ -572,7 +572,13 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appworkset.cpp, appworkset.hpp`: A working set per branch (workset.hpp)
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
+- `bufferaccess.hpp`: BufferAccess: the documents open in tabs (doc.hpp) and the file in front.
+- `buildaccess.hpp`: BuildAccess: the build as a feature sees it.
 - `main.cpp`: blit's start: its arguments (files, --version, --drive, --bench...), a blit started apart from the terminal, files handed to a blit already running, then the...
+- `panelhost.hpp`: PanelHost: what the window shows besides the text being edited.
+- `status.hpp`: Status: what the user is told and asked.
+- `taskrunner.hpp`: TaskRunner: work done apart from the frame.
+- `workspace.hpp`: Workspace: where blit is working.
 
 ## src/agent
 

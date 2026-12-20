@@ -31,7 +31,7 @@ void EncodingFeature::detect(Doc& d) {
     const Encoding e = encoding_guess(head, head.size() == size);
     if (e == Encoding::kUtf8) {
         if (const size_t stray = utf8_stray_bytes(head, head.size() == size); stray && head.find('\0') == std::string::npos)
-            core_.notify(std::string(base_name(ed.path)) + " is UTF-8 with " + std::to_string(stray) + (stray == 1 ? " byte that is not" : " bytes that are not") + ": read as UTF-8, and written back with them as they are");
+            status_.notify(std::string(base_name(ed.path)) + " is UTF-8 with " + std::to_string(stray) + (stray == 1 ? " byte that is not" : " bytes that are not") + ": read as UTF-8, and written back with them as they are");
         return;
     }
     std::string text;
@@ -39,7 +39,7 @@ void EncodingFeature::detect(Doc& d) {
     if (e == Encoding::kLatin1) {
         // (A file with UTF-8 past ASCII in it, and a stray byte or two, is
         // UTF-8 instead: encoding_guess.)
-        core_.notify(std::string(base_name(ed.path)) + " is not UTF-8: read as Latin-1, and saved so (the status bar changes it)");
+        status_.notify(std::string(base_name(ed.path)) + " is not UTF-8: read as Latin-1, and saved so (the status bar changes it)");
     }
     const std::string path = ed.path;
     ed.open_bytes(path, text);
@@ -64,17 +64,17 @@ bool EncodingFeature::write(Doc& d, std::string* err, unsigned flags) {
 }
 
 void EncodingFeature::pick() {
-    Doc& d = *core_.front_doc();
-    if (d.ed.path.empty() && d.ed.buf.size() == 0) return core_.notify("The tab in front has no file");
-    if (d.read_only || d.drawn_over() || d.hex) return core_.notify("The tab in front is not a text file");
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() && d.ed.buf.size() == 0) return status_.notify("The tab in front has no file");
+    if (d.read_only || d.drawn_over() || d.hex) return status_.notify("The tab in front is not a text file");
     std::vector<std::string> rows;
     for (const Encoding e : kEncodings) rows.push_back(std::string("Save as ") + encoding_name(e) + (static_cast<u8>(e) == d.encoding ? "  (now)" : ""));
     const bool on_disk = !d.ed.path.empty() && !is_remote(d.ed.path) && fs_kind(d.ed.path) == 1;
     if (on_disk)
         for (const Encoding e : kEncodings) rows.push_back(std::string("Reopen as ") + encoding_name(e));
     const u64 id = d.id;
-    core_.find_preview_item("Encoding", std::move(rows), d.encoding, nullptr, [this, id](int i) {
-        Doc* doc = core_.find_doc(id);
+    status_.find_preview_item("Encoding", std::move(rows), d.encoding, nullptr, [this, id](int i) {
+        Doc* doc = docs_.find_doc(id);
         if (!doc || i < 0) return;
         const size_t n = std::size(kEncodings);
         const Encoding e = kEncodings[static_cast<size_t>(i) % n];
@@ -82,17 +82,17 @@ void EncodingFeature::pick() {
             if (static_cast<u8>(e) == doc->encoding) return;
             doc->encoding = static_cast<u8>(e);
             doc->ed.mark_saved_at(~0ull);  // (changed: the next save writes it so)
-            core_.notify(std::string(base_name(doc->ed.path.empty() ? std::string("untitled") : doc->ed.path)) + " will be saved as " + encoding_name(e));
+            status_.notify(std::string(base_name(doc->ed.path.empty() ? std::string("untitled") : doc->ed.path)) + " will be saved as " + encoding_name(e));
         } else {
-            if (doc->ed.modified()) return core_.notify("Save it, or undo the changes, before reading it again as another encoding", 1);
+            if (doc->ed.modified()) return status_.notify("Save it, or undo the changes, before reading it again as another encoding", 1);
             std::string bytes, why;
-            if (!fs_read_whole(doc->ed.path, &bytes, &why, kDecodeMost, {})) return core_.notify("Cannot read " + doc->ed.path + (why.empty() ? "" : ": " + why), 1);
+            if (!fs_read_whole(doc->ed.path, &bytes, &why, kDecodeMost, {})) return status_.notify("Cannot read " + doc->ed.path + (why.empty() ? "" : ": " + why), 1);
             std::string text;
-            if (!encoding_decode(bytes, e, &text)) return core_.notify(std::string("Its bytes are not ") + encoding_name(e), 1);
-            if (!core_.reread_text(id, text)) return;
+            if (!encoding_decode(bytes, e, &text)) return status_.notify(std::string("Its bytes are not ") + encoding_name(e), 1);
+            if (!docs_.reread_text(id, text)) return;
             doc->encoding = static_cast<u8>(e);
         }
-        core_.redraw();
+        status_.redraw();
     }, nullptr);
 }
 

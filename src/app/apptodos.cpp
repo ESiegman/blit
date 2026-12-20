@@ -8,16 +8,16 @@
 namespace blit {
 
 void TodosFeature::show() {
-    const std::string* root = core_.open_folder();
-    if (!root) return core_.notify("Open a folder first", 1);
+    const std::string* root = workspace_.open_folder();
+    if (!root) return status_.notify("Open a folder first", 1);
     std::string host, there;
     const bool far = split_remote(*root, &host, &there);
     const std::string dir = far ? there : *root;
-    const bool git = !core_.git_root().empty();
-    core_.notify("Finding the TODOs\xE2\x80\xA6");
-    core_.host_run(host, {"sh", "-c", todo_command(git)}, dir, [this, root = *root](int, const std::string& out, const std::string&) {
+    const bool git = !workspace_.git_root().empty();
+    status_.notify("Finding the TODOs\xE2\x80\xA6");
+    tasks_.host_run(host, {"sh", "-c", todo_command(git)}, dir, [this, root = *root](int, const std::string& out, const std::string&) {
         const std::vector<TodoItem> items = todo_read(out);
-        if (items.empty()) return core_.notify("No TODO, FIXME, XXX, HACK or BUG comments in " + root);
+        if (items.empty()) return status_.notify("No TODO, FIXME, XXX, HACK or BUG comments in " + root);
         std::vector<ResultHit> hits;
         size_t counts[5] = {};
         for (const TodoItem& t : items) {
@@ -37,7 +37,7 @@ void TodosFeature::show() {
         std::string by;
         for (size_t k = 0; k < 5; ++k)
             if (counts[k]) by += (by.empty() ? "" : ", ") + std::to_string(counts[k]) + " " + kKinds[k];
-        core_.quickfix(title + " (" + by + ")", std::move(hits));
+        panels_.quickfix(title + " (" + by + ")", std::move(hits));
     });
 }
 
