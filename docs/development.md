@@ -182,8 +182,8 @@ tests/                      fuzz and unit tests, and a language server that answ
 
 The app*.cpp files are App's features, one file per feature. Many of
 them are classes of their own: each owns its state and its methods, and
-reaches the rest of blit only through AppCore (src/app/appcore.hpp), which
-App lends them (App::Lent, src/app/appcore.cpp): what the user is told, the
+reaches the rest of blit only through the parts of AppCore
+(src/app/appcore.hpp) it takes, which App lends them (App::Lent, src/app/appcore.cpp): what the user is told, the
 settings, the folders worked in and git's repository, the file in front
 (its path, text, cursor, selection, an edit to it), the documents
 themselves (src/editor/doc.hpp's Doc, which App keeps in its splits' tabs and a
@@ -204,26 +204,67 @@ stack_depth()...), which the commands, the key handlers and the
 wake-ups call.
 
 AppCore itself is made of narrow interfaces, each in a header of its own
-in src/app: BufferAccess (bufferaccess.hpp: the documents open and the file
-in front), PanelHost (panelhost.hpp: a feature's own tabs, the Problems and
-quickfix lists, the side panel), TaskRunner (taskrunner.hpp: a command in a
-terminal tab, a program on a machine, work on a worker and the main
-thread's queue), Status (status.hpp: what the user is told and asked),
-Workspace (workspace.hpp: the settings and the folders worked in) and
-BuildAccess (buildaccess.hpp: the build's targets and run configurations).
-A feature that needs no more than some of them takes just those (its
-constructor names them, and App::Features hands it the same Lent for
-each), so its header includes neither appcore.hpp nor app.hpp and a change
-to the rest of AppCore rebuilds none of it. What AppCore declares beyond
-them (the debugger, git, the HDL tools, the language servers, Python,
-MATLAB, the frame's drawing) is for the features that need more.
+in src/app, and declares nothing else: BufferAccess (bufferaccess.hpp: the
+documents open and the file in front), PanelHost (panelhost.hpp: a
+feature's own tabs, the Problems and quickfix lists, the side panel),
+TaskRunner (taskrunner.hpp: a command in a terminal tab, a program on a
+machine, work on a worker and the main thread's queue), Status (status.hpp:
+what the user is told and asked), Workspace (workspace.hpp: the settings
+and the folders worked in), BuildAccess (buildaccess.hpp: the build's
+targets, run configurations and runs), and one per domain: GitAccess (git
+as last read and run), ForgeAccess (GitHub's and GitLab's pull requests and
+runs), DebugAccess (the debugger and its views), BoardAccess (the board: its
+probe, flashing, serial ports, RTT), HdlAccess (Vivado, the design's index,
+simulations, the waves), LspAccess (the language servers), PythonAccess,
+NotebookAccess and MatlabAccess, ScriptAccess (init.lua and the plugins),
+DocsAccess (the Docs tab, Markdown), TestAccess (the tests and coverage),
+PerfAccess (profiles, coz, the GPU kit), TermAccess (the terminals), and
+what App's core lends: FrameAccess (the frame as a feature draws in it),
+LayoutAccess (the splits and tabs), InputAccess (where the keys go, Vim,
+the find box), SessionAccess (saving, the session's files) and ViewAccess
+(tables, pictures, results tabs, files compared). A feature takes just the
+interfaces it needs (its constructor names them, and App::Features hands
+it the same Lent for each), so no feature's header includes appcore.hpp
+or app.hpp, and a change to AppCore's other parts rebuilds none of it. An
+interface's header forward-declares the types it names, so it includes
+little more than the standard headers.
 
-What is still App's own is its core (the windows, splits and tabs, the
+What is App's own is its core (the windows, splits and tabs, the
 documents and their editing, Vim, the find box, the command list, the
-frame) and the features that work in it closely (the language servers,
-git, the debugger, the build, the terminals, the file tree, Markdown,
-notebooks, the profiler, the HDL tools and others): they move out the
-same way, a few at a time, as AppCore learns what they need.
+frame, the session) and what registers the areas (their commands, side
+panel tabs and Lua tables): the APP list of .github/ci/domains.py.
+
+### Domains
+
+Inside the editor (src/app and src/editor, one library) every file is in
+one domain: git, forge, debug, devices, embedded, fpga, gpu, perf,
+python, notebook, matlab, tests, docs, views, terminal, remote, build,
+runs, setup, scripts, lsp, editor, data and traces, with ui (the frame,
+the look, documents as cells) and AppCore's interfaces under them all.
+src/editor holds each domain's logic (its models, parsers, protocols and
+the tabs they draw) and src/app its features. A domain includes
+only its own headers and those of the domains it rests on, in two tiers:
+the logic on that of the domains LOGIC_USES names (debug's on build's,
+devices', gpu's and python's, say), and the features on all of the logic
+and on the features of the domains FEATURE_USES names; each tier is in
+order, so neither has a cycle. A feature's header includes, of src/app,
+only AppCore's interfaces (a feature's insides in a header of their own,
+like MatlabFeature::MatlabUi in matlabui.hpp, may include its feature's
+header), src/editor includes nothing of src/app but for the Lua API's
+files (ScriptApi is App's friend), and only App's own files include
+App's. `.github/ci/domains.py` checks all of it in CI, with the few
+includes let be (each with why) in its EXCEPTIONS. A new file goes into a
+domain's list there; a new include across domains is an edge of one of the
+two tables, or a sign that what is included belongs lower down.
+
+Text a tool or a protocol answers (git's porcelain, gdb's and lldb's
+tables, DAP's answers, a lint's lines, a Vivado project, gh's and glab's
+JSON, docker's, coredumpctl's, a log's lines) is read in src/editor, by a
+function that takes the text and returns what it says (hdllint.hpp,
+debugtext.hpp, forgeread.hpp, containers.hpp, logread.hpp and the like),
+and the feature that shows it calls that function: the reading is tested
+on its own (tests/NAME_test.cpp, a program of its own each), and the
+feature's file is left with the drawing and the commands.
 
 Each area adds its own commands to the command search, in a block at the
 end of its file (src/app/appcommands.hpp):
