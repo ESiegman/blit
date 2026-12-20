@@ -95,6 +95,7 @@ target_sources(blit PRIVATE
   livewatch.cpp
   loginpath.cpp
   logread.cpp
+  toolchains.cpp
   look.cpp
   loopback.cpp
   luaapi.cpp

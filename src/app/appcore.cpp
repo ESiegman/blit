@@ -94,6 +94,7 @@
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
+#include "appdoctor.hpp"
 #include "appsysview.hpp"
 #include "appfpgamsg.hpp"
 #include "appencoding.hpp"
@@ -2031,6 +2032,7 @@ struct App::Features {
     EncodingFeature encodings{core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
+    DoctorFeature doctor_tools{core, core, core, core};
     FwImageFeature fwimage{core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
@@ -2178,6 +2180,7 @@ FuzzFeature& App::fuzz() { return features().fuzz; }
 EncodingFeature& App::encodings() { return features().encodings; }
 FpgaMsgFeature& App::fpga_msgs() { return features().fpga_msgs; }
 SysviewFeature& App::sysview_rec() { return features().sysview_rec; }
+DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 ScratchFeature& App::scratch() { return features().scratch; }

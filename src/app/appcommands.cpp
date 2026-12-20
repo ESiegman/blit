@@ -27,6 +27,7 @@
 #include "perfhud.hpp"
 #include "appdesktop.hpp"
 #include "appdiag.hpp"
+#include "appdoctor.hpp"
 #include "appdired.hpp"
 #include "appfind.hpp"
 #include "appgit.hpp"
@@ -1341,6 +1342,7 @@ BLIT_COMMANDS(Help, 1900) {
     cmds.own("Show the language servers", {}, [this] { diag().servers_show(); });
     cmds.own("Show a language server's log\xE2\x80\xA6", {}, [this] { diag().servers_choose(); });
     cmds.own("Show the files the language servers could not read", {}, [this] { diag().failures_show(); });
+    cmds.own("Show the toolchains and PATH", {}, [this] { doctor_tools().toolchains_show(); });
 }
 
 BLIT_COMMANDS(CommandMenu, 9900) {

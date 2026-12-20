@@ -371,6 +371,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
+- `toolchains.cpp, toolchains.hpp`: The toolchains this machine has, as blit --doctor and "Show the toolchains and PATH" (appdoctor.cpp) report them
 - `topdown.cpp, topdown.hpp`: Where a program's pipeline slots went, from `perf stat -j -M ...`
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)
@@ -465,6 +466,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdoccomment.cpp, appdoccomment.hpp`: "Document the function (Doxygen, docstring or help block)" (appdoccomment.cpp)
 - `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
+- `appdoctor.cpp, appdoctor.hpp`: "Show the toolchains and PATH" (appdoctor.cpp)
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
 - `appeditorconfig.cpp, appeditorconfig.hpp`: What .editorconfig files say of a file, read and kept to as it is saved (appeditorconfig.cpp)

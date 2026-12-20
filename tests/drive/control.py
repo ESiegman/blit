@@ -173,6 +173,8 @@ def test_what_blit_says_about_itself(t):
     t.check("the network log: nothing asked of it yet", out[-2:], ["blit: Network log", "blit: 3"])
     out = t.once("command:Show the language servers;lua:print(blit.text(blit.buf()):match('None running'))", t.path("work/a.txt"))
     t.check("the language servers: none", out[-1:], ["blit: None running"])
+    out = t.once("command:Show the toolchains and PATH;settle;lua:print(blit.info().name);lua:local s = blit.text(blit.buf()) print(s:find('\\nmismatches  ') ~= nil, s:find('\\nPATH        ') ~= nil)", t.path("work/a.txt"))
+    t.check("the toolchains and PATH, in a tab", out[-2:], ["blit: Toolchains and PATH", "blit: true\ttrue"])
     out = t.once("command:Stop a background job;settle", t.path("work/a.txt"))
     t.check("no job to stop: said", [l for l in out if "background" in l], ["blit: Nothing in the background that can be stopped"])
 

@@ -104,6 +104,7 @@ class FuzzFeature;
 class EncodingFeature;
 class FpgaMsgFeature;
 class SysviewFeature;
+class DoctorFeature;
 class FwImageFeature;
 class VariantFeature;
 class ScratchFeature;
@@ -1729,6 +1730,7 @@ private:
     EncodingFeature& encodings();
     FpgaMsgFeature& fpga_msgs();
     SysviewFeature& sysview_rec();
+    DoctorFeature& doctor_tools();
     FwImageFeature& fwimage();
     VariantFeature& variants();
     ScratchFeature& scratch();

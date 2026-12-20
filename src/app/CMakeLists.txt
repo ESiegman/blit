@@ -52,6 +52,7 @@ add_executable(blit
   appdesktopfeature.cpp
   appdevdocs.cpp
   appdiag.cpp
+  appdoctor.cpp
   appdired.cpp
   appdoccomment.cpp
   appdocs.cpp
