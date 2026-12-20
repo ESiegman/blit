@@ -3198,12 +3198,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
-        // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
+        // Ctrl+` and Ctrl+Shift+`, the terminals' split (appterm.cpp's commands), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
             terms().drop_text();
             return;
         }
-        // Ctrl+Shift+G, the Git tab, is not the terminal's either (appcommands.cpp).
+        // Ctrl+Shift+G, the Git tab, is not the terminal's either (apppanel.cpp's commands).
         if (kMac && k.key == SDLK_G && (k.mod & SDL_KMOD_CTRL) && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && pane_->doc->term &&
             command_key(k))
             return;
@@ -3243,7 +3243,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         return;
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
-    if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands added in appcommands.cpp
+    if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }

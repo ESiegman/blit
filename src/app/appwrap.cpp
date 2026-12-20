@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "lsp.hpp"
@@ -169,6 +170,11 @@ std::string App::wrap_dump() {
     const u64 top = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(text_ch());
     for (u64 r = top; r < std::min<u64>(w->rows(), top + 12); ++r) out += " " + std::to_string(w->line_at(r) + 1) + "@" + std::to_string(w->start_col(r));
     return out;
+}
+
+BLIT_COMMANDS(Wrap, 530) {
+    cmds.own("Soft wrap (on or off)", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); }).state = [this] { return wrap_on() ? 1 : 0; };
+    cmds.renamed("Toggle soft wrap", "Soft wrap (on or off)");
 }
 
 }  // namespace blit

@@ -1,0 +1,140 @@
+// The boards' commands: flashing, the serial port, RTT and SWO, ESP-IDF,
+// MCUboot, CAN, the PPK2, a board's cycles, clocks and pins.
+// (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "appcommands.hpp"
+#include "builds.hpp"
+#include "flash.hpp"
+#include "appactions.hpp"
+#include "appble.hpp"
+#include "appcan.hpp"
+#include "appemb.hpp"
+#include "appesp.hpp"
+#include "appflash.hpp"
+#include "appfwimage.hpp"
+#include "appfwlibs.hpp"
+#include "appioc.hpp"
+#include "appirqshare.hpp"
+#include "appkconfig.hpp"
+#include "appkicad.hpp"
+#include "apppacks.hpp"
+#include "apppio.hpp"
+#include "appppk2.hpp"
+#include "appprobe.hpp"
+#include "appqemu.hpp"
+#include "apprtos.hpp"
+#include "apprtt.hpp"
+#include "appscpi.hpp"
+#include "appserial.hpp"
+#include "appsize.hpp"
+#include "appspice.hpp"
+#include "appstack.hpp"
+#include "appsysview.hpp"
+#include "apptrustzone.hpp"
+#include "appulp.hpp"
+#include "appusbdesc.hpp"
+#include "appwokwi.hpp"
+
+namespace blit {
+
+BLIT_COMMANDS(Embedded, 2500) {
+    cmds.own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
+    cmds.own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
+    cmds.own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
+    cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
+    cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
+    // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
+    cmds.own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_mon().pick(); });
+    cmds.own("Open the board's serial monitor", {}, [this] { serial_mon().board(); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Change the port's speed and framing\xE2\x80\xA6", {}, [this] { serial_mon().speed_pick(); }).needs |= kNeedSerial;
+    cmds.own("Change what Return sends to the port\xE2\x80\xA6", {}, [this] { serial_mon().return_pick(); }).needs |= kNeedStream;
+    cmds.own("Show or hide the serial port's times", {}, [this] { serial_mon().stamps(); }).needs |= kNeedStream;
+    cmds.own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_mon().hex(); }).needs |= kNeedStream;
+    cmds.own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_mon().log_pick(); }).needs |= kNeedStream;
+    cmds.own("Stop logging the serial port", {}, [this] { serial_mon().log_stop(); }).needs |= kNeedStream;
+    cmds.own("Plot the numbers in the tab's lines", {}, [this] { serial_mon().plot(); }).needs |= kNeedStream;
+    cmds.own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); }).needs |= kNeedMcu;
+    cmds.own("Stop recording the PPK2", {}, [this] { ppk2().stop(); }).needs |= kNeedMcu;
+    cmds.own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); }).needs |= kNeedMcu;
+    cmds.own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); }).needs |= kNeedMcu;
+    cmds.own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); }).needs |= kNeedEsp;
+    cmds.own("Show the CubeMX project's pins and clocks", {}, [this] { cubemx().show(); }).needs |= kNeedStm;
+    cmds.own("Show the stack depth", {}, [this] { stack_depth().show(); }).needs |= kNeedMcu;
+    cmds.own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); }).needs |= kNeedMcu;
+    cmds.own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); }).needs |= kNeedMcu;
+    // Embedded tools (appemb.cpp).
+    cmds.own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Debug the board, connecting under reset", {}, [this] { flashing().debug_under_reset(); });
+    cmds.own("Decode the port's frames\xE2\x80\xA6", {}, [this] { embedded().frames_pick(); }).needs |= kNeedSerial;
+    cmds.own("Show the port's frames", {}, [this] { embedded().frames_show(); }).needs |= kNeedSerial;
+    cmds.own("Send a macro to the port\xE2\x80\xA6", {}, [this] { embedded().macro_pick(); }).needs |= kNeedSerial;
+    cmds.own("Count cycles between stops (DWT), or stop counting", {}, [this] { embedded().cycles_start(); }).needs |= kNeedMcu;
+    cmds.own("Measure cycles over the selected lines (DWT)", {}, [this] { embedded().cycles_measure(0); }).needs |= kNeedMcu;
+    cmds.own("Measure cycles from this line (DWT)", {}, [this] { embedded().cycles_measure(1); }).needs |= kNeedMcu;
+    cmds.own("Measure cycles to this line (DWT)", {}, [this] { embedded().cycles_measure(2); }).needs |= kNeedMcu;
+    cmds.own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { embedded().dma_check(); }).needs |= kNeedStm;
+    cmds.own("Show the clock tree", {}, [this] { embedded().clock_tree_show(); }).needs |= kNeedMcu;
+    cmds.own("Show the GPIO pins", {}, [this] { embedded().gpio_show(); }).needs |= kNeedMcu;
+    cmds.own("Show the PIO state machines", {}, [this] { pio().show(); }).needs |= kNeedMcu;
+    cmds.own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); }).needs |= kNeedMcu;
+    cmds.own("Preview CubeMX's generation", {}, [this] { embedded().cubemx_preview(); }).needs |= kNeedStm;
+    cmds.own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); }).needs |= kNeedStream;
+    cmds.own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); }).needs |= kNeedStream;
+    cmds.own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); }).needs |= kNeedSerial;
+    cmds.own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); }).needs |= kNeedSerial;
+    cmds.own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); }).needs |= kNeedSerial;
+    cmds.own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); }).needs |= kNeedSerial;
+    cmds.own("Reset the board through DTR (Arduino)", {}, [this] { serial_mon().reset(false); }).needs |= kNeedSerial;
+    cmds.own("Send a break to the serial port", {}, [this] { serial_mon().send_break(); }).needs |= kNeedSerial;
+    // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
+    cmds.own("Open the board's RTT", {}, [this] { rtt().open(); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); }).needs |= kNeedMcu;
+    cmds.own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
+    cmds.own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); }).needs |= kNeedStm;
+    cmds.own("Stop the board's RTT server", {}, [this] { rtt().stop(); }).needs |= kNeedMcu;
+    cmds.own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); }).needs |= kNeedMcu | kNeedReady;
+    // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
+    cmds.own("Flash the board", {key(SDLK_B, kMac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Flash anyway", {}, [this] { flashing().board(FlashMode::kFlash, true); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu().debug_pick(); });
+    cmds.own("Record the firmware under QEMU", {}, [this] { qemu().record(); });
+    cmds.own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu().replay_pick(); });
+    cmds.own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); }).needs |= kNeedEsp;
+    cmds.own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); }).needs |= kNeedEsp;
+    cmds.own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp().nvs_pick(); }).needs |= kNeedEsp;
+    cmds.own("Show the heap trace (ESP-IDF)", {}, [this] { fwimage().heap_trace_show(); }).needs |= kNeedEsp;
+    cmds.own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); }).needs |= kNeedEsp;
+    cmds.own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); }).needs |= kNeedMcu;
+    cmds.own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); }).needs |= kNeedMcu;
+    cmds.own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); }).needs |= kNeedEsp;
+    cmds.own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { esp().secboot_show(); }).needs |= kNeedEsp;
+    cmds.own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); }).needs |= kNeedEsp;
+    cmds.own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
+    cmds.own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
+    cmds.own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); }).needs |= kNeedMcu;
+    cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
+    cmds.own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); }).needs |= kNeedEsp;
+    cmds.own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
+    cmds.own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
+    cmds.own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_sign(); }).needs |= kNeedMcu;
+    cmds.own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_pick(); }).needs |= kNeedMcu;
+    cmds.own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_slots(); }).needs |= kNeedMcu;
+    cmds.own("Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", {}, [this] { trustzone().check_show(); }).needs |= kNeedMcu;
+    cmds.own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_bus().watch(); });
+    cmds.own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
+    cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
+    cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
+    cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
+    cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
+    cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
+    cmds.own("Read the flash back and compare", {}, [this] { fwimage().readback(); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });
+}
+
+}  // namespace blit

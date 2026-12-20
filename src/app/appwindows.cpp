@@ -25,6 +25,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appdesktop.hpp"
 #include "render.hpp"
 
@@ -543,6 +544,12 @@ std::string App::window_dump() {
     one(0, "0");
     for (size_t i = 0; i < windows_.size(); ++i) one(windows_[i]->id, std::to_string(i + 1).c_str());
     return out;
+}
+
+BLIT_COMMANDS(Windows, 620) {
+    // Windows (appwindows.cpp).
+    cmds.own("Move the tab to a new window", {}, [this] { window_new(); });
+    cmds.own("Move the tab to the first window", {}, [this] { window_tab_home(); });
 }
 
 }  // namespace blit

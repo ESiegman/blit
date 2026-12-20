@@ -25,6 +25,17 @@ add_executable(blit
   appclip.cpp
   appcmake.cpp
   appcommands.cpp
+  appcommands_code.cpp
+  appcommands_debug.cpp
+  appcommands_docs.cpp
+  appcommands_embedded.cpp
+  appcommands_git.cpp
+  appcommands_gpu.cpp
+  appcommands_hdl.cpp
+  appcommands_matlab.cpp
+  appcommands_python.cpp
+  appcommands_remote.cpp
+  appcommands_tests.cpp
   appcompare.cpp
   appcontainer.cpp
   appcontainers.cpp

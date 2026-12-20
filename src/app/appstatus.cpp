@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -974,6 +975,23 @@ std::string App::status_dump(bool timing) const {
     out += " |";
     for (const Seg& s : status_->right) out += " " + s.text;
     return out;
+}
+
+BLIT_COMMANDS(Status, 540) {
+    cmds.own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
+    cmds.own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
+    cmds.own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
+    // The messages' boxes from the keyboard: shut them (Esc does too, in
+    // Normal mode), or press the newest one's button (Install, Trust ...).
+    cmds.own("Dismiss the messages", {}, [this] {
+        if (!toasts_dismiss()) notify("No messages on show");
+    });
+    cmds.own("Press the message's button", {key(SDLK_RETURN, kP | kS)}, [this] {
+        if (!toast_act_newest()) notify("No message offers anything");
+    });
+    cmds.own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
+    cmds.own("Change the encoding\xE2\x80\xA6", {}, [this] { encodings().pick(); });
+    cmds.own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
 }
 
 }  // namespace blit

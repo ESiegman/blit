@@ -47,6 +47,7 @@
 #include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
@@ -1353,8 +1354,8 @@ u32 App::lab_have(bool ready) const {
 }
 
 // Whether a command's kind of target or code is the project's (or an open
-// file's): what it needs, by command_needs (appcommands.cpp's table, by its
-// name: never words in its title).
+// file's): what it needs, by command_needs (said where its area adds it,
+// BLIT_COMMANDS: never words in its title).
 bool App::lab_allows(std::string_view title) const {
     // (A family beyond the daily work: init.lua's commands.<family> "off"
     // hides it, "on" offers it whatever the project has.)
@@ -3914,6 +3915,12 @@ void App::inspector_file_more(InspectorFacts& f) {
         }
         if (py) f.cmd("Show the import graph", "", "imports");
     }
+}
+
+BLIT_COMMANDS(Targets, 1250) {
+    cmds.own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
+    cmds.own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); }).state = [this] { return lab_inspector_on() ? 1 : 0; };
+    cmds.own("Look for targets again", {}, [this] { lab_rescan(); });
 }
 
 }  // namespace blit

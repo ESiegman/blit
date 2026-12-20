@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appmarkdown.hpp"
 
 namespace blit {
@@ -53,6 +54,13 @@ std::string App::focus_dump() {
     return std::string(kNames[focus_mode_]) + " | " + std::to_string(static_cast<int>(std::lround(pt_))) + "pt | tabs " + std::to_string(tabs_px()) + " status " +
            std::to_string(status_px()) + " gutter " + std::to_string(gutter_px()) + " panel " + std::to_string(panel_px()) + " crumbs " +
            std::to_string(crumbs_px(*pane_));
+}
+
+BLIT_COMMANDS(Focus, 520) {
+    cmds.own("Distraction-free mode (on or off)", {}, [this] { focus_toggle(kFocusPlain); }).state = [this] { return focus_mode_ == kFocusPlain ? 1 : 0; };
+    cmds.renamed("Toggle distraction-free mode", "Distraction-free mode (on or off)");
+    cmds.own("Presentation mode (on or off)", {}, [this] { focus_toggle(kFocusShow); }).state = [this] { return focus_mode_ == kFocusShow ? 1 : 0; };
+    cmds.renamed("Toggle presentation mode", "Presentation mode (on or off)");
 }
 
 }  // namespace blit

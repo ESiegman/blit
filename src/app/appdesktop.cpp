@@ -30,6 +30,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appimage.hpp"
@@ -822,5 +823,11 @@ void App::open_url(const std::string& url) {
 }
 
 // ---------------------------------------------------------------- drawing
+
+BLIT_COMMANDS(Desktop, 550) {
+    cmds.own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->ed.path); });
+    cmds.own("Compare with disk", {}, [this] { disk_compare(); });
+    cmds.own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_cmp().ask(); });
+}
 
 }  // namespace blit

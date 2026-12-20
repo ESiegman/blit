@@ -1,0 +1,85 @@
+// The tests' and the profiler's commands.
+// (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "appcommands.hpp"
+#include "appcoz.hpp"
+#include "appcpp.hpp"
+#include "applibfuzz.hpp"
+#include "appmutation.hpp"
+#include "appprofile.hpp"
+#include "appprojbox.hpp"
+#include "apptest.hpp"
+
+namespace blit {
+
+BLIT_COMMANDS(Tests, 2100) {
+    cmds.own("Run mutation testing (mutmut, mull)", {}, [this] { mutation().run(); });
+    cmds.own("Show a mutation report (Stryker, mull)", {}, [this] { mutation().report_open(); });
+    cmds.own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
+    cmds.own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
+    cmds.own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
+    cmds.own("Test on each save", {}, [this] { testing().on_save_toggle(); });
+    cmds.own("Record the test until it fails (rr chaos mode)", {}, [this] { testing().until_fails_recorded(); });
+    cmds.own("Run the tests", {}, [this] { testing().run({}); });
+    cmds.own("Run the failed tests again", {}, [this] { testing().run_failed(); });
+    cmds.own("Run the tests the change touches", {}, [this] { testing().run_touched(); });
+    cmds.own("Run the tests with coverage", {}, [this] { testing().run({}, true); });
+    cmds.own("Show or hide coverage", {}, [this] { testing().coverage_toggle(); });
+    cmds.own("Locate the fault (each test alone, with coverage)", {}, [this] { testing().locate_fault(); });
+    cmds.own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { testing().feature_lines(); });
+    cmds.own("Show the property-based tests' statistics", {}, [this] { testing().hypothesis_show(); });
+    cmds.own("Reduce this failure\xE2\x80\xA6", {}, [this] { testing().reduce(); });
+    cmds.own("Load coverage from a file\xE2\x80\xA6", {}, [this] { cpp_depth().coverage_pick(); });
+    cmds.own("Run the test at the cursor", {}, [this] { testing().run_here(); });
+    cmds.own("Run the test until it fails", {}, [this] { testing().until_fails(); });
+    cmds.own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
+    cmds.own("Debug the test at the cursor", {}, [this] { testing().debug_here(); });
+    cmds.own("Look for the tests again", {}, [this] { testing().find(); });
+    cmds.own("Show the test's waves", {}, [this] { testing().waves_chosen(); }).needs |= kNeedHdl;
+    cmds.own("Show Tests", {key(SDLK_J, kP | kS)}, [this] {
+        if (!panel_px()) panel_toggle();
+        panel_show_tests();
+    });
+}
+
+BLIT_COMMANDS(Profile, 2150) {
+    cmds.own("Show the values beside the function (projection boxes)", {}, [this] { proj_boxes().toggle(); });
+    cmds.own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
+    cmds.own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
+    cmds.own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
+    cmds.own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); }).needs |= kNeedGpu;
+    cmds.own("Record a profile of the Profile tab's program", {}, [this] {
+        Commands::show_tab(*this, Commands::kProfile, false);
+        profiling().prof_record();
+    });
+    cmds.own("Record a memory profile of the Profile tab's program", {}, [this] {
+        Commands::show_tab(*this, Commands::kProfile, false);
+        profiling().prof_set("kind", "memory");
+        profiling().prof_record();
+    });
+    cmds.own("Record a profile of the Profile tab's program's waiting", {}, [this] {
+        Commands::show_tab(*this, Commands::kProfile, false);
+        profiling().prof_set("kind", "waiting");
+        profiling().prof_record();
+    });
+    cmds.own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
+    cmds.own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
+    cmds.own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz().open_pick(); });
+    cmds.own("Count the Profile tab's program's events (perf stat)", {}, [this] { profiling().prof_stat(); });
+    cmds.own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { profiling().prof_energy(); });
+    cmds.own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { profiling().prof_topdown(); });
+    cmds.own("Show the profile's OpenMP regions", {}, [this] { profiling().prof_openmp(); });
+    cmds.own("Show the CPU topology", {}, [this] { profiling().cpu_topology(); });
+    cmds.own("Show the profiled function's instructions by cost", {}, [this] { profiling().prof_insns(); });
+    cmds.own("Stop recording", {}, [this] { profiling().prof_stop(); });
+    cmds.own("Show or hide inline performance labels", {}, [this] { profiling().prof_toggle_labels(); });
+    cmds.sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});
+    cmds.sent("Zoom the flame graph out", {key(SDLK_ESCAPE)});
+}
+
+}  // namespace blit

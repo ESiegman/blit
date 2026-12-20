@@ -13,6 +13,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appvim.hpp"
 #include "applsp.hpp"
 #include "appgit.hpp"
@@ -1115,6 +1116,31 @@ void App::other_file_open() {
         lsp().remember_place();
         open_path(files[static_cast<size_t>(i)].c_str());
     });
+}
+
+BLIT_COMMANDS(Navigation, 320) {
+    // The quickfix list (appnav.cpp): Search in files' hits, the build's problems or a structural search's matches, gone through as Vim's ]q [q.
+    cmds.own("Quickfix: next entry", {}, [this] { qf_step(1); });
+    cmds.own("Quickfix: previous entry", {}, [this] { qf_step(-1); });
+    cmds.own("Quickfix: first entry", {}, [this] { qf_step(-1, true); });
+    cmds.own("Quickfix: last entry", {}, [this] { qf_step(1, true); });
+    cmds.own("Quickfix: open the list", {}, [this] { qf_open(); });
+    cmds.own("Quickfix: close the list", {}, [this] { qf_close(); });
+    cmds.own("Quickfix: the build's problems", {}, [this] {
+        qf_from_problems();
+        if (qf_.title != "Problems") notify("The build found no problems in files");
+        else qf_open();
+    });
+    // Structural search (ast-grep, or its other name sg) and git's history.
+    cmds.own("Structural search\xE2\x80\xA6", {}, [this] { structural_search(false); });
+    cmds.own("Structural replace\xE2\x80\xA6", {}, [this] { structural_search(true); });
+    cmds.own("Git: Commits that added or removed text\xE2\x80\xA6", {}, [this] { git_pickaxe(false); });
+    cmds.own("Git: Commits whose changes match a regular expression\xE2\x80\xA6", {}, [this] { git_pickaxe(true); });
+    cmds.own("Git: Search in files at a revision\xE2\x80\xA6", {}, [this] { git_grep_rev(); });
+    cmds.own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
+    cmds.own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
+    cmds.sent("Go back", {kMac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
+    cmds.sent("Go forward", {kMac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
 }
 
 }  // namespace blit

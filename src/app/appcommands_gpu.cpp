@@ -1,0 +1,46 @@
+// The GPU's commands: its code (ISA, hipify), its architectures and
+// ROCm, its dumps, frame capture and parameter sweeps.
+// (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "appcommands.hpp"
+#include "appasm.hpp"
+#include "appcapture.hpp"
+#include "appgpu.hpp"
+#include "appomniprobe.hpp"
+#include "appslurm.hpp"
+#include "appvalidusage.hpp"
+
+namespace blit {
+
+BLIT_COMMANDS(Gpu, 2600) {
+    cmds.own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
+    cmds.own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { assembly().isa_binary_pick(); }).needs |= kNeedGpu | kNeedReady;
+    cmds.own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
+    cmds.own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { assembly().isa_compare_kernels(); });
+    cmds.own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { assembly().isa_occupancy(); });
+    cmds.own("Show the GPU architectures' figures", {}, [this] { assembly().gpu_specs(); }).needs |= kNeedGpu;
+    cmds.own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { assembly().gpu_rocm_choose(); });
+    cmds.own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { assembly().gpu_archs_choose(); }).needs |= kNeedGpu;
+    cmds.own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { assembly().gpu_devices_choose(); }).needs |= kNeedGpu;
+    cmds.own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { assembly().gpu_hip_pass_toggle(); }).needs |= kNeedGpu;
+    cmds.own("Port the file from CUDA (hipify, shown first)", {}, [this] { assembly().hipify_preview(); });
+    cmds.own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { assembly().port_lint(); });
+    cmds.own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe().check(); }).needs |= kNeedGpu;
+    cmds.own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe().open_pick(); }).needs |= kNeedGpu;
+    cmds.own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(); });
+    cmds.own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { assembly().sweep_ask(true); }).needs |= kNeedGpu;
+    cmds.own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
+    cmds.own("Capture a frame", {}, [this] { frame_capture().frame(); });
+    cmds.own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); }).needs |= kNeedGpu;
+    cmds.own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); }).needs |= kNeedGpu;
+    cmds.own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); }).needs |= kNeedGpu;
+    cmds.own("Show the GPU machine's report", {}, [this] { gpu_dumps().report(); }).needs |= kNeedGpu;
+    cmds.own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { assembly().triton_pick(); }).needs |= kNeedGpu;
+}
+
+}  // namespace blit

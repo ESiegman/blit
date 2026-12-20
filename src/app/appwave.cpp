@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appterm.hpp"
 #include "applsp.hpp"
 #include "apptable.hpp"
@@ -437,6 +438,14 @@ bool App::wave_go_time(const TextPlace& time) {
 
 bool App::wave_sharp() const {
     return std::ranges::all_of(wave_views(true), [](const WaveView* v) { return WaveTabs::sharp(*v); });
+}
+
+BLIT_COMMANDS(Waves, 1100) {
+    cmds.own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); }).needs |= kNeedHdl;
+    cmds.own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); }).waves = true;  // (only with waves in front, as the wave tab's own)
+    // The wave tab's (its keys are its own there: wavetabs.cpp).
+    for (int i = 0; const WaveTabs::Command& w : WaveTabs::commands())
+        cmds.push({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
 }
 
 }  // namespace blit

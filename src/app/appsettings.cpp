@@ -16,6 +16,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "appinstance.hpp"
+#include "appupdate.hpp"
 #include "appterm.hpp"
 #include "appspell.hpp"
 #include "strutil.hpp"
@@ -908,6 +911,14 @@ std::string App::settings_dump() {
         line += (r == first ? "" : " ") + d.ed.buf.text(a, d.ed.line_end(r) - a);
     }
     return "settings: " + std::to_string(d.settings->items.size()) + " items, line: " + line;
+}
+
+BLIT_COMMANDS(Settings, 1700) {
+    cmds.sent("Settings", {key(SDLK_COMMA, kP)});
+    cmds.own("Open init.lua", {}, [this] { open_config(); });
+    cmds.own("Check for updates", {}, [this] { updates().check(true); });
+    cmds.own("Choose a theme\xE2\x80\xA6", {}, [this] { theme_choose(); });
+    cmds.own("Put the blit command on the PATH", {}, [this] { instances().install_command(); });
 }
 
 }  // namespace blit

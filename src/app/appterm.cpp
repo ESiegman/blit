@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appcommands.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "appserial.hpp"
@@ -1002,5 +1003,25 @@ u64 App::term_docked(const std::string& dir, const std::string& command, const s
 }
 
 bool App::serial_lines_busy() const { return const_cast<App*>(this)->terms().lines_busy(); }
+
+BLIT_COMMANDS(Terminals, 1000) {
+    cmds.own("Show or hide the terminal", {key(SDLK_GRAVE, kCtl)}, [this] { term_toggle(); }).state = [this] { return dock_pane() ? 1 : 0; };
+    cmds.own("New terminal", {key(SDLK_GRAVE, kCtl | kS)}, [this] { term_new(); });
+    cmds.own("New terminal on this machine", {}, [this] { term_new_here(); });
+    cmds.own("Open the Python console", {}, [this] { py_console(true); });
+    cmds.own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
+    cmds.own("Open the terminal's lines as text", {}, [this] { terms().lines_tab(); });
+    cmds.own("Read the terminal's report as problems", {}, [this] { terms().report_problems(); });
+    cmds.own("Follow the file as it grows", {}, [this] { term_follow(); });
+    cmds.in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { terms().prompt(-1); });
+    cmds.in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { terms().prompt(1); });
+    cmds.in_term("Select the command's output", kMac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
+    cmds.own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
+    cmds.own("Broadcast typing to this terminal (on or off)", {}, [this] { terms().broadcast(0); });
+    cmds.renamed("Broadcast typing to this terminal (or stop)", "Broadcast typing to this terminal (on or off)");
+    cmds.own("Broadcast typing to every terminal", {}, [this] { terms().broadcast(1); });
+    cmds.own("Stop broadcasting typing", {}, [this] { terms().broadcast(-1); });
+    cmds.own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
+}
 
 }  // namespace blit

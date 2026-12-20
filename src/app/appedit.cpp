@@ -4,6 +4,11 @@
 #include <cctype>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "appbitfields.hpp"
+#include "appdoccomment.hpp"
+#include "appnumber.hpp"
+#include "appsnippet.hpp"
 #include "applsp.hpp"
 #include "vim.hpp"
 
@@ -731,6 +736,37 @@ std::string App::caret_dump() const {
         if (all[i].anchor != all[i].cursor) out += "-" + place(all[i].anchor);
     }
     return out;
+}
+
+BLIT_COMMANDS(Editing, 400) {
+    // Comments, without Vim's gc: the lines the selection is on, or the cursor's.
+    cmds.own("Comment or uncomment the lines", {key(SDLK_SLASH, kP)}, [this] { comment_lines(); });
+    cmds.own("Move the lines up", {key(SDLK_UP, kA)}, [this] { lines_move(-1); });
+    cmds.own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
+    cmds.own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
+    cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
+    cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
+    cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
+    cmds.own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });
+    // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
+    cmds.own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
+    cmds.own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
+    cmds.own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
+    cmds.own("Take back the last caret added", also({key(SDLK_U, kP)}, {key(SDLK_U, kA)}), [this] { caret_pop(); });
+    cmds.own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
+    cmds.own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
+    cmds.own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
+    cmds.own("Line the carets up", {}, [this] { carets_align(); });
+    // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
+    cmds.own("Add a caret on the line above", {kMac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
+    cmds.own("Add a caret on the line below", {kMac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
+    cmds.own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippets().pick(); });
+    cmds.own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
+    cmds.own("Leave one caret", {}, [this] {
+        if (cfg_.modal) vim_->end_carets(pane_->doc->ed);
+        pane_->doc->ed.clear_carets();
+        dirty_ = true;
+    });
 }
 
 }  // namespace blit

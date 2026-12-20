@@ -1542,6 +1542,9 @@ private:
     // Every command and its keys (appcommands.cpp): the command search, and
     // the keys for what had none.
     struct Commands;
+    struct CommandReg;                                        // what an area's commands are added through (appcommands.hpp)
+    template <class Area> void commands_add(CommandReg&);     // each area's commands, defined in that area's file
+    template <class> friend struct CommandArea;               // (its registrar)
     struct PaletteItem {
         std::string title, keys;
         u32 id = 0;
@@ -2189,8 +2192,8 @@ public:
     // a notebook or a language with cells (as the command search lists them).
     bool command_here(std::string_view title) const;
     void comment_lines();  // Cmd+/: the selection's lines (or the cursor's) commented, or no longer
-    // What each command needs to be offered (one "when" for each, set in
-    // appcommands.cpp's table and used by the command search, the command
+    // What each command needs to be offered (one "when" for each, set where
+    // its area adds it, BLIT_COMMANDS, and used by the command search, the command
     // menu and the menu bar alike): a kind of target or code the project
     // has (lab_allows), and a kind of tab in front or open (command_here).
     // A command offered nowhere still runs from its keys and by its name.
@@ -2224,7 +2227,7 @@ public:
     u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
     u32 front_have() const;                           // the front's needs met now
     bool command_offered(std::string_view title) const;  // lab_allows and command_here: what the menus list
-    std::string command_needs_check() const;             // (tests) the table's titles that are no command
+    std::string command_needs_check() const;             // (tests) the names areas say something of that are no command
     u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
     size_t command_count() const;
     const std::string& command_title(size_t id) const;

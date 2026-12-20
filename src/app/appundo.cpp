@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "appcommands.hpp"
+#include "apphistory.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -223,6 +225,13 @@ void App::undo_tree_show() {
                               dirty_ = true;
                           }
                       });
+}
+
+BLIT_COMMANDS(Undo, 420) {
+    cmds.own("Show the file's local history", {}, [this] { history().show(); });
+    cmds.own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    cmds.own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
+    cmds.own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
 }
 
 }  // namespace blit
