@@ -17,6 +17,7 @@
 #include "appgpu.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
+#include "mainqueue.hpp"
 #include "scripthooks.hpp"
 #include "remote.hpp"
 #include "slurm.hpp"

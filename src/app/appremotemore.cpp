@@ -15,6 +15,7 @@
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "mainqueue.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "wake.hpp"

@@ -25,7 +25,6 @@
 #include <thread>
 
 #include "apphexdiff.hpp"
-#include "appcompare.hpp"
 #include "doc.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"

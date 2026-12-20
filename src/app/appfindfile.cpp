@@ -14,7 +14,7 @@
 
 #include <SDL3/SDL_keycode.h>
 
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "config.hpp"
 #include "doc.hpp"
 #include "finder.hpp"

@@ -30,7 +30,6 @@
 #include "doc.hpp"
 #include "appemb.hpp"
 #include "appremote.hpp"
-#include "appdiag.hpp"
 #include "appdocs.hpp"
 #include "appasm.hpp"
 #include "appclang.hpp"

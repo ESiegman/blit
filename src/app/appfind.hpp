@@ -5,7 +5,7 @@
 // files' files (globs, scope, vendored code) and replacing in them; the
 // toggles; F4's hits and Cmd+G's; a results tab's hits. A feature of its own,
 // through the parts of AppCore it takes. (The box itself, its keys, rows and
-// drawing, is App's: appfind.cpp; its state is FindBox, appfindbox.hpp.)
+// drawing, is App's: appfind.cpp; its state is FindBox, findbox.hpp.)
 #include <string>
 #include <vector>
 

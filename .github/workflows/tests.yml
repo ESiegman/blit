@@ -291,6 +291,12 @@ jobs:
       - name: Libraries in layers
         run: python3 .github/ci/layers.py build-debug
 
+      # Inside the editor, each domain includes only its own and those it
+      # rests on, a feature's header only AppCore's interfaces, and
+      # src/editor nothing of src/app (.github/ci/domains.py).
+      - name: The editor's domains apart
+        run: python3 .github/ci/domains.py
+
       # docs/layout.md, the map of src/ by folder, written from the files'
       # first comments: current, and no module silent (.github/ci/layout.py).
       - name: The source's layout

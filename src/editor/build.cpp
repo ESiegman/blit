@@ -14,7 +14,6 @@
 #include "json.hpp"
 #include "match.hpp"
 #include "matlab.hpp"
-#include "probes.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
@@ -536,6 +535,109 @@ struct System {
 };
 // (C, C++ and HIP's, firmware's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
 const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}, {"MATLAB", matlab}};
+
+// A string member of run.json's, as text ("" when it is not one).
+std::string text_of(json::Value v) { return std::string(v.str()); }
+
+// A board object read from run.json (read_run_configs's part): what is
+// wrong with it, if anything (config: the configuration's name, to say so).
+void board_read(json::Value b, const std::string& config, Board* out, std::string* problem) {
+    if (!b.exists()) return;
+    if (!b.is_object()) {
+        *problem = std::string(kRunConfigs) + ": " + config + "'s board is an object";
+        return;
+    }
+    out->set = true;
+    const json::Value probe = b["probe"];
+    if (probe.is_string()) {
+        // ("probe": "stlink", a kind's name, is the kind; anything else, its serial number.)
+        static constexpr std::string_view kKindNames[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu"};
+        const std::string p = text_of(probe);
+        if (std::ranges::find(kKindNames, std::string_view(p)) != std::end(kKindNames)) out->probe_kind = p;
+        else out->probe = p;
+    } else {
+        out->probe = text_of(probe["serial"]);
+        out->probe_kind = text_of(probe["kind"]);
+        out->probe_usb = text_of(probe["usb"]);
+        out->probe_gdb = text_of(probe["gdb"]);
+    }
+    const json::Value serial = b["serial"];
+    if (serial.is_string()) {
+        out->port = text_of(serial);
+    } else {
+        out->port = text_of(serial["port"]);
+        out->baud = static_cast<int>(serial["baud"].integer());
+    }
+    out->chip = text_of(b["chip"]);
+    out->elf = text_of(b["elf"]);
+    out->svd = b["svd"].is_object() ? text_of(b["svd"]["path"]) : text_of(b["svd"]);
+    for (const json::Value r : b["svd"]["no_read"]) out->svd_no_read.push_back(text_of(r));
+    out->flash = b["flash"].is_string() ? text_of(b["flash"]) : text_of(b["flash"]["tool"]);
+    if (const json::Value f = b["flash"]; f.is_object()) {
+        out->flash_address = text_of(f["address"]);
+        out->flash_board = text_of(f["board"]);
+        out->flash_cable = text_of(f["cable"]);
+        out->flash_interface = text_of(f["interface"]);
+        out->flash_target = text_of(f["target"]);
+        out->flash_device = text_of(f["device"]);
+        out->flash_alt = text_of(f["alt"]);
+        out->flash_xcf = text_of(f["xcf"]);
+        out->flash_cfgmem = text_of(f["cfgmem"]);
+        out->under_reset = f["under_reset"].type() == json::Type::Bool && f["under_reset"].boolean();
+        out->flash_sectors = f["sectors"].type() == json::Type::Bool && !f["sectors"].boolean() ? std::string("off") : text_of(f["sectors"]);
+    }
+    out->bitstream = text_of(b["bitstream"]);
+    out->debug = b["debug"].is_string() ? text_of(b["debug"]) : text_of(b["debug"]["preset"]);
+    if (const json::Value d = b["debug"]; d.is_object()) {  // (boarddebug.hpp's)
+        out->debug_gdb = text_of(d["gdb"]);
+        out->debug_port = d["port"].is_string() ? text_of(d["port"]) : d["port"].exists() ? std::to_string(d["port"].integer()) : std::string();
+        out->debug_machine = text_of(d["machine"]);
+        out->debug_script = text_of(d["script"]);
+        out->debug_main = text_of(d["main"]);
+        out->debug_symbols = text_of(d["symbols"]);
+    }
+    // (Firmware that needs it to be flashed needs it to be debugged: the
+    // flash's, unless the debug object says.)
+    const json::Value dur = b["debug"]["under_reset"];
+    out->debug_under_reset = dur.type() == json::Type::Bool ? dur.boolean() : out->under_reset;
+    if (const json::Value r = b["rtt"]; r.exists()) {  // (rtt.hpp's)
+        out->rtt = r.is_object() || r.boolean();
+        out->rtt_port = static_cast<int>(r["port"].integer());
+        for (const json::Value c : r["channels"]) out->rtt_channels.push_back(static_cast<int>(c.integer()));
+        out->rtt_address = r["address"].is_string() ? text_of(r["address"]) : r["address"].exists() ? std::to_string(r["address"].integer()) : std::string();
+        if (r["defmt"].exists()) out->rtt_defmt = r["defmt"].boolean() ? "on" : "off";
+        if (r.is_object() && r["enabled"].exists()) out->rtt = r["enabled"].boolean();
+    }
+    if (const json::Value s = b["semihosting"]; s.exists()) {
+        out->semihosting = s.is_object() || s.boolean();
+        out->semihosting_port = static_cast<int>(s["port"].integer());
+        if (s["defmt"].exists()) out->semihosting_defmt = s["defmt"].boolean() ? "on" : "off";
+        if (s.is_object() && s["enabled"].exists()) out->semihosting = s["enabled"].boolean();
+    }
+    if (const json::Value w = b["swo"]; w.exists()) {  // (itm.hpp's)
+        out->swo = w.is_object() || w.boolean();
+        out->swo_cpu_hz = static_cast<u64>(w["cpu_hz"].number());
+        out->swo_baud = static_cast<int>(w["baud"].integer());
+        out->swo_port = static_cast<int>(w["port"].integer());
+        if (w["pc_sampling"].exists()) out->swo_pc = w["pc_sampling"].boolean();
+        if (w["exceptions"].exists()) out->swo_exceptions = w["exceptions"].boolean();
+        if (w.is_object() && w["enabled"].exists()) out->swo = w["enabled"].boolean();
+    }
+    if (const json::Value p = b["ppk2"]; p.is_object())
+        for (size_t k = 0; k < 8; ++k)
+            if (const json::Value n = p["D" + std::to_string(k)]; n.is_string()) out->ppk2_inputs[k] = text_of(n);
+    if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
+    if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
+        std::string presets;
+        for (const std::string_view p : kDebugPresets) presets += (presets.empty() ? "\"" : ", \"") + std::string(p) + "\"";
+        *problem = std::string(kRunConfigs) + ": " + config + "'s board.debug is one of " + presets;
+    }
+    if (!out->flash.empty() && std::ranges::find(kFlashTools, out->flash) == std::end(kFlashTools)) {
+        std::string tools;
+        for (const std::string_view f : kFlashTools) tools += (tools.empty() ? "\"" : ", \"") + std::string(f) + "\"";
+        *problem = std::string(kRunConfigs) + ": " + config + "'s board.flash is one of " + tools;
+    }
+}
 
 }  // namespace
 

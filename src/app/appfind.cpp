@@ -29,7 +29,7 @@
 #include "appvim.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
@@ -488,7 +488,7 @@ void lit_matches(std::string_view line, const Vim::Pattern& p, std::vector<u32>*
 
 }  // namespace
 
-// The box's state is FindBox's (appfindbox.hpp: the features' too);
+// The box's state is FindBox's (findbox.hpp: the features' too);
 // what it does, App's.
 struct App::Find : FindBox {
     // (Find is the App's, and can reach what the App keeps to itself.)

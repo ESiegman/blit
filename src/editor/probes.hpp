@@ -93,10 +93,6 @@ std::string probe_location(const Board& b, const std::vector<UsbDevice>& devices
 // ST-LINK V2's serial number as it is now into b->probe, for probe-rs.
 void probe_locate(Board* b, const std::string& root);
 
-// The flash tools' names the board object takes (flash.cpp's table).
-inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd"};
-// And for its debug preset (boarddebug.hpp).
-inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"};
 
 // The configuration named `config` in a .blit/run.json's text with its
 // board's probe and port set to the row's (probe.kind, probe.serial,
@@ -116,9 +112,5 @@ bool board_set_text(std::string& text, std::string_view config, std::string_view
 // What a board's probe is called (the table's name for its ids, else its
 // kind) and its serial number; "" when it has no probe.
 std::string board_probe_text(const Board& b);
-
-// A board object read from run.json (read_run_configs's part): what is
-// wrong with it, if anything (config: the configuration's name, to say so).
-void board_read(json::Value board, const std::string& config, Board* out, std::string* problem);
 
 }  // namespace blit

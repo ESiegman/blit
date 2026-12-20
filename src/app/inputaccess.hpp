@@ -19,7 +19,7 @@ union SDL_Event;
 namespace blit {
 
 struct Pane;  // (a split: a token here, kept and given back)
-struct FindBox;  // (appfindbox.hpp)
+struct FindBox;  // (findbox.hpp)
 class Vim;       // (vim.hpp)
 struct VimPattern;
 

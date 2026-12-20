@@ -40,7 +40,6 @@
 #include <set>
 
 #include "appsv.hpp"
-#include "apphexdiff.hpp"
 #include "appsim.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
@@ -53,6 +52,7 @@
 #include "grid.hpp"
 #include "hdlindex.hpp"
 #include "hexdiff.hpp"
+#include "mainqueue.hpp"
 #include "simprof.hpp"
 #include "svconfig.hpp"
 #include "svcov.hpp"

@@ -6,6 +6,7 @@
 // targets). The Build tab shows them (appbuild.cpp); any other is
 // init.lua's to add, with blit.build.add.
 #include <array>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,11 @@ struct Board {
     // an eFuse burnt) be asked for; without it they are refused.
     bool irreversible = false;
 };
+
+// The flash tools' names the board object takes (flash.cpp's table).
+inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd"};
+// And for its debug preset (boarddebug.hpp).
+inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"};
 
 struct BuildTask {
     std::string system;  // "CMake", "Make", ...

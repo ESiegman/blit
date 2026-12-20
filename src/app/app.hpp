@@ -453,7 +453,7 @@ struct AppWindow {
 // three lines around each; style 1 what is now and was not, 2 what was and
 // is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
-struct ResultReplace;  // a search's replace, for a results tab (appfindbox.hpp)
+struct ResultReplace;  // a search's replace, for a results tab (findbox.hpp)
 
 class App {
 public:

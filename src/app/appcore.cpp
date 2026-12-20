@@ -17,7 +17,7 @@
 #include "appdebug.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
-#include "appfindbox.hpp"
+#include "findbox.hpp"
 #include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"

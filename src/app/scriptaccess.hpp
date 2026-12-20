@@ -13,61 +13,11 @@
 #include <vector>
 
 #include "common.hpp"
+#include "scriptitems.hpp"
 
 namespace blit {
 
 struct ScriptUi;
-
-// A field of a User event's data for init.lua's handlers (script_event):
-// a string, a whole number, a number or true or false (kind 's', 'n', 'f',
-// 'b').
-struct ScriptField {
-    std::string key, text;
-    double num = 0;
-    char kind = 's';
-};
-
-// A key of the command menu's from a plugin (blit.menu.add): the keys
-// after the menu's own, its words, and what it does (a command by name,
-// Vim's keys, a group, or a Lua function of the plugin's).
-struct ScriptMenuKey {
-    std::string keys, label, command, vim;
-    bool group = false, fn = false;
-};
-
-// What the plugins add to the window (appplugins.hpp): a toolbar button
-// (blit.toolbar), a status item (blit.status), an icon a panel's row draws
-// over its cells (two columns), what a plugin shows beside a file in the
-// tree (blit.tree.decorate), a right-click menu's item (no label: a rule
-// between the ones on either side) and what a plugin's item is told of
-// where the menu was opened (a buffer, a line, a path).
-struct ScriptButton {
-    std::string icon, text, tip;
-    u32 ink = 0;
-    bool lit = false, enabled = true;
-};
-struct ScriptStatus {
-    std::string id, text;
-    u32 ink = 0, style = 0;
-    bool left = false;
-    int priority = 4;
-    bool clickable = false;
-};
-struct ScriptIcon {
-    u32 row, col;
-    int icon;  // (UiIcon)
-    u32 ink;
-};
-struct ScriptTreeDeco {
-    std::string text, owner;
-    u32 ink = 0, name_ink = 0;
-    bool name = false;  // whether name_ink is the name's
-};
-struct ContextItem {
-    std::string label, keys;
-    std::function<void()> run;
-};
-using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
 
 class ScriptAccess {
 public:

@@ -13,7 +13,6 @@
 
 #include "apptable.hpp"
 #include "apppython.hpp"
-#include "appreport.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "strutil.hpp"

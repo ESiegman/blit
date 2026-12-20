@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""The editor's domains kept apart: .github/ci/domains.py
+
+layers.py keeps blit's libraries in layers; inside the editor (src/app and
+src/editor, one library) this keeps its domains apart in the same way.
+Every file there is in one domain (DOMAINS, by its name without its
+extension), and a domain includes its own headers and those of the domains
+it rests on, never one above it or beside it, in two tiers: the logic in
+src/editor rests on the domains LOGIC_USES names, and the features in
+src/app on all of the logic and on the features of the domains
+FEATURE_USES names. Each is in order, a domain after those it rests on, so
+neither has a cycle. And:
+
+- a feature's header in src/app (a class of its own) includes, of
+  src/app's headers, only the interfaces AppCore is made of (IFACE), never
+  appcore.hpp or app.hpp, so a change to App rebuilds none of it (a
+  feature's insides, PARTS, may include its own feature's header);
+- src/editor, the domains' own logic, includes nothing of src/app (what
+  is App's own there is APP_IN_EDITOR, each with why);
+- App's own files (APP: App's methods, the frame, the commands and the
+  side panel's tabs as they are registered) may include anything, and only
+  they include each other.
+
+Prints each include that breaks one of these (but for EXCEPTIONS, each
+with why, which must each still be needed), each file that is in no domain
+or in two and each domain that rests on one after it, and fails if there
+is one.
+"""
+
+import os
+import re
+import sys
+
+# The interfaces AppCore is made of (src/app/appcore.hpp): what a feature's
+# header may include of src/app.
+IFACE = """bufferaccess panelhost taskrunner status workspace buildaccess gitaccess forgeaccess
+debugaccess boardaccess hdlaccess lspaccess pythonaccess notebookaccess matlabaccess scriptaccess
+docsaccess testaccess perfaccess termaccess frameaccess layoutaccess inputaccess sessionaccess
+viewaccess""".split()
+
+# App's own files in src/app: App itself (app.hpp, its methods in the files
+# that include it), AppCore and its Lent, the commands and the side panel's
+# tabs as each area registers them, main.cpp.
+APP = """app appbench appbuild appchrome appclip appcommands appcommands_code appcommands_debug
+appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
+appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
+appfind.cpp applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
+appresults appright appsession appsettings appshape appsource appsplit appstart appstatus apptabs
+apptargets appterm.cpp appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
+appdesktop.cpp main""".split()
+
+# Files in src/editor that are App's own: they include app.hpp or a
+# feature's header, as App's own files do.
+APP_IN_EDITOR = {
+    # The Lua API (ScriptApi, App's friend): each area's tables reach App
+    # and its features as App's own code does (luaapi.hpp).
+    "luaapi": "ScriptApi is App's friend", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
+    "luaapi_embedded": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
+    "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's",
+    "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's",
+}
+
+# A feature's insides, in a header of their own that only its own files
+# (and those of the domains resting on it) include: it may include the
+# feature's header.
+PARTS = {
+    "matlabui.hpp": "MatlabFeature::MatlabUi, the MATLAB tabs' state and drawing",
+}
+
+# The includes that break a rule and are let be, each with why: a feature
+# that reads Lua's values uses the scripting's helpers (applua.hpp), which
+# are App's (ScriptApi, App's friend, is in them).
+EXCEPTIONS = {
+    ("appdebugview.cpp", "applua.hpp"): "the debug views a script adds, read from Lua",
+    ("appplugin.cpp", "applua.hpp"): "the plugins' panels, completions and hovers, read from Lua",
+}
+
+# Each domain: its files (a name without its extension, or NAME.EXT for one
+# file of the name only). src/app's are the features' (appgit.hpp and
+# appgit.cpp, appgitmore...), src/editor's the logic they show.
+DOMAINS = {
+    # What every domain's views are drawn with and kept in: the documents
+    # (and git's hunks in them), the frame and its painters, the look, text
+    # as cells, the rasterizer, the file tree, the folders watched and
+    # trusted, the programs driven, what scripts add to the window.
+    "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap tree
+        notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig""",
+    "iface": " ".join(IFACE),
+    # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
+    # a remote file too large to fetch, charts and diagrams, Markdown and
+    # HTML as they are drawn, numbers compared, a regular expression tried.
+    "data": """sql xmltree chart diagram flowchart sequence gantt pie mindmap classdiagram markdown
+        htmldoc matfile datafile texdata picturestore arraycmp regextest table inspect remotetable""",
+    # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
+    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview",
+    # The build: what the folder builds and runs (run.json, tasks.json,
+    # other tools' files, the SDKs, a project's environment), the simulator
+    # a task runs.
+    "build": "build buildsdk cmakeproj vscode projenv simrun",
+    # The board as blit reaches it: its probes, flash tools, serial ports,
+    # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
+    # loopback sockets.
+    "devices": """serial serial_linux probes flash boards boarddebug rtt svd corereg packs livewatch
+        embcheck scpi pump loopback""",
+    "fpga": """hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex netlist schematic blockdesign
+        formal fsm rtlfuzz timingpaths filelist report fpgapareto fpgaresults hls ila tclsession cdc
+        vivadomsgs simprof svconfig svcov svlog svreg svregress svuvm svxtrace lintwaive wavecapture
+        wavecompare wavedecode wavedrom waveflow wavetabs wavetile waveview wavevirtual apphdl
+        apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave appfpgagen appfpgamsg appfpgaresults
+        appfuzz apphls appila applintwaive appreport appschematic appsim appsv apptcl apptiming
+        appblocks""",
+    # Other machines: their files, a shared session, the files a later blit
+    # hands over, ports forwarded, containers, secrets kept by the system.
+    "remote": """remotefiles share instance forward secret appremote appremotemore appshare appinstance
+        appforward appcontainer appcontainers appdesktop.hpp appdesktopfeature appupdate""",
+    # The terminals and the tabs of their kind: a serial port's, a board's
+    # stream, the shell's integration.
+    "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
+    "embedded": """can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare energy lfs fsimage
+        kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp appfirmware appflash
+        appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad applfs appmcuboot
+        appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi appsecboot appserial
+        appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture appprov""",
+    "debug": """debugger dap crash hungstacks heaptrace bitfields appdebug appdebugview appcrash
+        appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz appbitfields""",
+    "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
+        appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
+    "perf": """coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo appprofile
+        apptrace appomniprobe appbenchres""",
+    "python": """pyasync pyimportgraph pyimports pyvalue cython variants apppyasync apppyconsole
+        apppyimports apppython apppytools appcython appvariant""",
+    "notebook": "notebook nbview kernel kerneltable appnotebook",
+    "matlab": """matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui appmex appmltbx
+        appslx appplots""",
+    "tests": "tests testpick mutation apptest appmutation",
+    "git": """git gitpanel syntaxdiff hexdiff workset todos secretscan vulnscan archmodel callorder
+        appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets appvulns
+        apparch appcallorder""",
+    "forge": "ghactions appghactions appci appgitlab apppr appissues",
+    "docs": "doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex apppdf",
+    # The tabs that show data of every kind (a table of any source, a
+    # picture, a PDF) and the features that open them.
+    "views": "tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable appcompare",
+    # New projects (their kinds and libraries) and what a feature needs
+    # installed.
+    "setup": "project libraries install appinstall appproj appprojects appprojbox",
+    # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
+    # CMake's and the compilers' features.
+    "runs": """builds appcmake appcxxtools appcxxmodules appclang appcpp appsize""",
+    "scripts": "scripthooks appplugin appplugins",
+    "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
+    # The editor's own tools, beside App's core: the studio frame, Vim's
+    # and the find box's sides, the command menu, the folder as text,
+    # what blit says of itself, the editorconfig.
+    "editor": """appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox appleader dired appdired
+        appdiag applog appscratch apparchive appeditorconfig""",
+}
+
+# What each domain rests on, and so may include, in two tiers. The logic
+# (src/editor) of a domain may include that of the domains LOGIC_USES
+# names; a feature (src/app) may include the logic of any domain, all of
+# it under the features, and the features of the domains FEATURE_USES
+# names. Each tier is in order from the bottom, each domain after those it
+# rests on; "ui" and "iface" are under them all.
+LOGIC_USES = {
+    "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
+    "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote", "forge": "", "docs": "",
+    "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
+    "scripts": "build tests setup", "lsp": "", "editor": "terminal",
+}
+FEATURE_USES = {
+    "data": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
+    "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
+    "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
+    "docs": "python notebook git", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
+    "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
+    "scripts": "debug tests docs remote editor",
+}
+INC = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+
+
+def domain_table():
+    """Each name (and NAME.EXT) to its domain; names in two domains."""
+    of, twice = {}, []
+    for d, names in DOMAINS.items():
+        for n in names.split():
+            if n in of:
+                twice.append(f"{n}: in {of[n]} and {d}")
+            of[n] = d
+    for n in APP:
+        if n in of:
+            twice.append(f"{n}: App's and in {of[n]}")
+        of[n] = "app"
+    return of, twice
+
+
+def main(argv):
+    top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    src = os.path.join(top, "src")
+    of, bad = domain_table()
+    folder_of, domain, seen = {}, {}, set()
+    for folder in ("app", "editor"):
+        for name in sorted(os.listdir(os.path.join(src, folder))):
+            stem, ext = os.path.splitext(name)
+            if ext not in (".cpp", ".hpp", ".h", ".c", ".m", ".mm"):
+                continue
+            folder_of[name] = folder
+            if folder == "editor" and stem in APP_IN_EDITOR:
+                domain[name] = "app"
+                continue
+            d = of.get(name) or of.get(stem)
+            if not d:
+                bad.append(f"src/{folder}/{name}: in no domain")
+                continue
+            domain[name] = d
+    for name, d in sorted(domain.items()):
+        folder = folder_of[name]
+        text = open(os.path.join(src, folder, name), errors="ignore").read()
+        for inc in INC.findall(text):
+            dep = os.path.basename(inc)
+            if dep not in domain:
+                continue
+            other, dfolder = domain[dep], folder_of[dep]
+            where = f"src/{folder}/{name} ({d}) includes {inc} ({other})"
+            if (name, dep) in EXCEPTIONS:
+                seen.add((name, dep))
+                continue
+            if d == "app":
+                continue
+            if folder == "editor" and dfolder == "app":
+                bad.append(f"{where}: src/editor includes nothing of src/app")
+            elif folder == "app" and name.endswith(".hpp") and dfolder == "app" and other != "iface" and not (name in PARTS and other == d):
+                bad.append(f"{where}: a feature's header includes only AppCore's interfaces of src/app")
+            elif other == "app":
+                bad.append(f"{where}: only App's own files include App's")
+            elif folder == "app" and dfolder == "editor" or other in (d, "ui", "iface"):
+                continue
+            elif folder == dfolder:
+                uses = (LOGIC_USES if folder == "editor" else FEATURE_USES)[d].split()
+                if other not in uses:
+                    bad.append(f"{where}: {d} does not rest on {other}")
+    for uses in (LOGIC_USES, FEATURE_USES):
+        order = list(uses)
+        tier = "LOGIC_USES" if uses is LOGIC_USES else "FEATURE_USES"
+        for d in sorted(set(DOMAINS) - set(order) - {"ui", "iface"}):
+            bad.append(f"{tier}: {d} is not in it")
+        for i, d in enumerate(order):
+            for u in uses[d].split():
+                if u not in order[:i]:
+                    bad.append(f"{tier}: {d} rests on {u}, which is not before it")
+    for (name, dep), why in EXCEPTIONS.items():
+        if (name, dep) not in seen:
+            bad.append(f"EXCEPTIONS: {name} no longer includes {dep} ({why})")
+    for b in bad:
+        print(b)
+    print(f"{len(bad)} include(s) across the editor's domains or file(s) not in one")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

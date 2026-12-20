@@ -15,7 +15,6 @@
 #include <set>
 
 #include "apparch.hpp"
-#include "apphdl.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "remote.hpp"

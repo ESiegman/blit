@@ -44,7 +44,7 @@
 // the same Lent for each), so its header includes neither this nor
 // app.hpp: a change to App, or to an interface it does not take, rebuilds
 // none of it, and it cannot read or write another feature's state.
-// .github/ci/layers.py checks that no feature header includes this.
+// .github/ci/domains.py checks that no feature header includes this.
 //
 // App lends it (App::Lent, appcore.cpp), as App::DebugUi lends the
 // debugger its Debugger::Host. Calls are from the main thread; a worker
