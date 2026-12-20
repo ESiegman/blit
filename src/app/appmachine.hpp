@@ -1,7 +1,8 @@
 #pragma once
 // The Machine tab: this machine's (or a host's) CPU, memory, swap, free space
 // and busiest processes, and each GPU's, looked at once a second while it is
-// on show: a feature of its own, through the parts of AppCore it takes.
+// on show, and who holds a port or device: a feature of its own, through
+// the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include "bufferaccess.hpp"
@@ -34,10 +35,15 @@ public:
     void shown();
     std::string dump(const std::string& arg);
     void wait(u64 n, bool more = false);
+    void hold_pick();  // "Who holds a port or device…"
+    void hold_wait();  // (the tests: until who holds it has been asked, 30 s at most)
 
 private:
     struct MachineUi;
     void open(const std::string& host);
+    void hold_ask(Doc& d);
+    void look_holders(Doc& d);
+    void restart(Doc& d, i32 pid, const std::string& command);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -47,7 +53,8 @@ private:
     LayoutAccess& layout_;
     SessionAccess& session_;
     std::shared_ptr<MachineUi> state_;
-    std::string killed_;  // (the tests: the last K's pid and signal)
+    std::string killed_;      // (the tests: the last K's pid and signal)
+    std::string relaunched_;  // (the tests: the last R's command line and folder)
 };
 
 }  // namespace blit

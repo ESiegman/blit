@@ -275,6 +275,14 @@ if(BLIT_DEV)
   add_executable(blit_base_test tests/base_test.cpp)
   target_link_libraries(blit_base_test PRIVATE blit_base)
   add_test(NAME base COMMAND blit_base_test)
+  # The squarified treemap the size view and the disk use draw (tests/squarify_test.cpp).
+  add_executable(blit_squarify_test tests/squarify_test.cpp)
+  target_link_libraries(blit_squarify_test PRIVATE blit_base)
+  add_test(NAME squarify COMMAND blit_squarify_test)
+  # The disk use: a tree of paths summed, its treemap, a folder walked (tests/diskuse_test.cpp).
+  add_executable(blit_diskuse_test tests/diskuse_test.cpp src/editor/diskuse.cpp)
+  target_link_libraries(blit_diskuse_test PRIVATE blit_core)
+  add_test(NAME diskuse COMMAND blit_diskuse_test)
   # Which GPU draws on a machine with two: BLIT_GPU_PREFER over window.gpu
   # over the automatic choice (tests/gpu_pick_test.cpp).
   add_executable(blit_gpu_pick_test tests/gpu_pick_test.cpp)
@@ -456,6 +464,10 @@ if(BLIT_DEV)
   add_executable(blit_forwardspec_test tests/forwardspec_test.cpp src/editor/forwardspec.cpp)
   target_link_libraries(blit_forwardspec_test PRIVATE blit_core)
   add_test(NAME forwardspec COMMAND blit_forwardspec_test)
+  # Who holds a device or a port: lsof's fields, Linux's /proc files and ps, what a process was started as (tests/holders_test.cpp).
+  add_executable(blit_holders_test tests/holders_test.cpp src/editor/holders.cpp)
+  target_link_libraries(blit_holders_test PRIVATE blit_core)
+  add_test(NAME holders COMMAND blit_holders_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
   add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)

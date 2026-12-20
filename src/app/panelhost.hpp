@@ -113,6 +113,9 @@ public:
     // again); the file tree read again.
     virtual void panel_focus(bool on) = 0;
     virtual void panel_refresh() = 0;
+    // A file or folder shown in the file tree: the Files tab shown, each
+    // folder down to it opened as it is read, the tree scrolled to it.
+    virtual void tree_reveal(const std::string& path) = 0;
 
     // A documentation page opened in the Docs tab from its URL (known_host:
     // fetched whatever its host, one blit chose and not docs.hosts').

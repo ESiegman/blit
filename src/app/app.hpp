@@ -166,6 +166,7 @@ class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
 class MachineFeature;
+class DiskFeature;
 class PdfFeature;
 class TableFeature;
 class InstanceFeature;
@@ -1015,6 +1016,7 @@ private:
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
     void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void panel_reveal_path(const std::string& path);  // a file or folder shown in the Files tab (PanelHost::tree_reveal)
     bool panel_open_down(const std::string& path);  // the folders down to a file opened, as they are read: true once they are
     void panel_narrow(const std::vector<std::string>& files, bool on);  // the tree narrowed to these files (off: all again)
     bool panel_narrowed() const;
@@ -1786,6 +1788,7 @@ private:
     UpdateFeature& updates();
     InstallFeature& installs();
     MachineFeature& machine();
+    DiskFeature& disk_use();
     PdfFeature& pdfs();
     TableFeature& tables();
     InstanceFeature& instances();
