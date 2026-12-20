@@ -92,7 +92,7 @@ std::map<std::string, Sym> symbols_of(const Elf& e) {
     return m;
 }
 
-void line(std::string* out, const char* fmt, ...) {
+[[gnu::format(printf, 2, 3)]] void line(std::string* out, const char* fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
