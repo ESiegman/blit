@@ -1,5 +1,6 @@
 """The settings screen: every setting with its value, changed in place and
-written into init.lua as lines, through scripted keys.
+written into overrides.conf beside init.lua (read as data, never run; it
+wins over init.lua, which is never rewritten), through scripted keys.
 """
 
 import os
@@ -20,142 +21,137 @@ def init_lines(t):
         return f.read().split("\n")[:-1]
 
 
-def case(t, name, init, script, line, after=None):
-    """init.lua made as INIT, the script run, the settings tab's line under
-    the cursor then as LINE (spaces squeezed), and init.lua's lines with
-    blit.opt in them as AFTER."""
+def override_lines(t):
+    """overrides.conf's settings (not its comments or blank lines), joined by "|"."""
+    path = t.path("overrides.conf")
+    if not os.path.exists(path):
+        return ""
+    with open(path) as f:
+        return "".join(l.rstrip("\n") + "|" for l in f if l.strip() and not l.startswith("#"))
+
+
+def case(t, name, init, script, line, after=None, overrides=None):
+    """init.lua made as INIT and overrides.conf as OVERRIDES (none: not
+    there), the script run, the settings tab's line under the cursor then as
+    LINE (spaces squeezed, where it was set left out), and overrides.conf's
+    settings as AFTER. init.lua is never changed."""
     t.write("init.lua", init + "\n")
+    path = t.path("overrides.conf")
+    if overrides is None:
+        if os.path.exists(path):
+            os.remove(path)
+    else:
+        t.write("overrides.conf", overrides)
     out = [l for l in t.once(script + ";frame;settingsdump", t.path("a.txt"), size="1200x800") if l.startswith("settings:") or l.startswith("no settings")]
     got = re.sub(r"^settings: [0-9]* items, line: ", "", re.sub(" +", " ", out[-1] if out else ""))
-    got = re.sub(r" init\.lua:[0-9]+ \u00b7 | init\.lua:[0-9]+$", " ", got).rstrip() if "where" not in name else got  # (where it was set: test_where_each_was_set)
-    keep = [l for l in init_lines(t) if re.search(r"blit\.opt\.", l) and not re.search(r"lsp.enabled = false|editor.modal = false|git.enabled = false", l)]
-    told = "".join(re.sub(" +", " ", l) + "|" for l in keep)
+    got = re.sub(r" (init\.lua|overrides\.conf):[0-9]+ \u00b7 | (init\.lua|overrides\.conf):[0-9]+$", " ", got).rstrip()
+    told = override_lines(t)
     if t.printing:
         print("%s\n    %s\n    %s" % (name, got, told))
         return
     t.check(name, got, line)
     if after is not None:
-        t.check(name + " (init.lua)", told, after)
-
-
-def whole(t, name, want):
-    """init.lua after the base's lines, its lines joined by "|"."""
-    t.check(name + " (init.lua)", "".join(l + "|" for l in init_lines(t)[3:]), want)
+        t.check(name + " (overrides.conf)", told, after)
+    t.check(name + " (init.lua as it was)", "\n".join(init_lines(t)), init)
 
 
 def test_changed_in_place(t):
     setup(t)
     case(t, "it opens on the first setting", BASE, "settingsopen", FAMILY, "")
-    case(t, "Enter flips a switch, written into init.lua", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "blit.opt.font.ligatures = true|")
-    case(t, "flipped back: the line changed, not another added", BASE + "\nblit.opt.font.ligatures = true", "settingsopen:font.ligatures;key:Return", "font.ligatures false draw -> != => <= and friends joined, if the font can", "blit.opt.font.ligatures = false|")
-    case(t, "Space only moves: init.lua as it was", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Space", "font.size 16 points", "blit.opt.font.size = 16|")
-    case(t, "d: back to the default, asked first", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:d", "font.size 13 points", "-- blit.opt.font.size = 16|")
+    case(t, "Enter flips a switch, written into overrides.conf", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "font.ligatures = true|")
+    case(t, "flipped back over init.lua's: overrides.conf wins", BASE + "\nblit.opt.font.ligatures = true", "settingsopen:font.ligatures;key:Return", "font.ligatures false draw -> != => <= and friends joined, if the font can", "font.ligatures = false|")
+    case(t, "flipped again: its line changed, not another added", BASE, "settingsopen:font.ligatures;key:Return", LIGATURES, "font.ligatures = true|", overrides="font.ligatures = false\n")
+    case(t, "Space only moves", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Space", "font.size 16 points", "")
+    case(t, "d: its line taken out, asked first", BASE, "settingsopen:font.size;key:d", "font.size 13 points", "", overrides="font.size = 16\n")
+    case(t, "Delete: the same", BASE, "settingsopen:font.size;key:Delete", "font.size 13 points", "", overrides="font.size = 16\n")
+    case(t, "Delete with init.lua's under it: init.lua's again", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 points", "", overrides="font.size = 16\n")
+    case(t, "Delete with no line of its own: nothing changed", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 points", "")
     case(t, "a setting of a few words: picked from them", BASE, "settingsopen:look.reduce_motion;key:Return;text:off;key:Return",
-         'look.reduce_motion "off" "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop\'s setting is', 'blit.opt.look.reduce_motion = "off"|')
-    case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points", "blit.opt.font.size = 16|")
+         'look.reduce_motion "off" "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop\'s setting is', 'look.reduce_motion = "off"|')
+    case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points", "font.size = 16|")
     case(t, "not a number: nothing written", BASE, "settingsopen:font.size;key:Return;text:x;key:Return", "font.size 13 points", "")
-    case(t, "a list typed, with commas", BASE, "settingsopen:font.features;key:Return;text:ss01, zero;key:Return", 'font.features { "ss01", "zero" } OpenType features, for example { "ss01", "zero" }', 'blit.opt.font.features = { "ss01", "zero" }|')
-    case(t, "Delete: back to the default, the line commented out", BASE + "\nblit.opt.font.size = 16", "settingsopen:font.size;key:Delete", "font.size 13 points", "-- blit.opt.font.size = 16|")
-
-
-def test_init_lua_written_by_hand(t):
-    # init.lua written by hand, in less usual ways: a table over several lines
-    # (all of it changed, or commented out), two settings on one line (the
-    # other kept), a setting inside a long comment (which sets nothing).
-    setup(t)
-    case(
-        t,
-        "a table over several lines, changed: all of it",
-        BASE + "\n" + FEATURES + "\nblit.opt.font.size = 15",
-        "settingsopen:font.features;key:Return;key:Backspace;key:Backspace;key:Backspace;key:Backspace;text:zero;key:Return",
-        'font.features { "zero" } OpenType features, for example { "ss01", "zero" }',
-    )
-    whole(t, "a table over several lines, changed", 'blit.opt.font.features = { "zero" }|blit.opt.font.size = 15|')
-    case(t, "a table over several lines, back to the default: all of it commented out", BASE + "\n" + FEATURES + "\nblit.opt.font.size = 15", "settingsopen:font.features;key:Delete", 'font.features {} OpenType features, for example { "ss01", "zero" }')
-    whole(t, "a table over several lines, commented out", '-- blit.opt.font.features = {|    -- "ss01",  -- stylistic set 1|-- }|blit.opt.font.size = 15|')
-    case(t, "two settings on a line: the other kept", BASE + "\nblit.opt.font.size = 16; blit.opt.font.ligatures = true", "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:18;key:Return", "font.size 18 points", "blit.opt.font.size = 18; blit.opt.font.ligatures = true|")
-    case(
-        t,
-        "two settings on a line, one back to the default: the other kept, on a line of its own",
-        BASE + "\nblit.opt.font.size = 16; blit.opt.font.ligatures = true",
-        "settingsopen:font.size;key:Delete;settingsopen:font.ligatures",
-        LIGATURES,
-        "-- blit.opt.font.size = 16;|blit.opt.font.ligatures = true|",
-    )
-    case(
-        t,
-        "a setting inside a long comment: left there, the line added",
-        BASE + "\n--[[\nblit.opt.font.size = 20\n]]",
-        "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return",
-        "font.size 16 points",
-        "blit.opt.font.size = 20|blit.opt.font.size = 16|",
-    )
-
-
-def test_the_template(t):
-    # The template as init.lua: its commented-out line taken in, its comment
-    # kept in its column.
-    setup(t)
-    with open(os.path.join(t.here, "..", "init.example.lua")) as f:
-        tmpl = f.read().rstrip("\n")
-    case(t, "the template's line taken in, its comment kept", tmpl + "\n" + BASE, "settingsopen:font.ligatures;key:Return", LIGATURES)
+    case(t, "a list typed, with commas", BASE, "settingsopen:font.features;key:Return;text:ss01, zero;key:Return", 'font.features { "ss01", "zero" } OpenType features, for example { "ss01", "zero" }', 'font.features = { "ss01", "zero" }|')
+    case(t, "kept in order of their keys, a comment of the user's kept", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 points",
+         "editor.tab_width = 3|font.size = 16|look.rounding = 2|", overrides="# mine\neditor.tab_width = 3\nlook.rounding = 2\n")
     if not t.printing:
-        lines = [l for l in init_lines(t) if re.search("font.ligatures", l)]
-        t.check("the template line", lines[-1] if lines else "", "blit.opt.font.ligatures = true         -- draw -> != => <= and friends joined, if the font can")
-        t.check("the template line: another added", len(lines), 1)
+        with open(t.path("overrides.conf")) as f:
+            t.check("the user's comment kept", f.read().startswith("# mine\n"), True)
 
 
-def test_init_lua_open_with_changes(t):
-    # init.lua open with changes not saved: the line goes there, not saved.
+def test_init_lua_left_alone(t):
+    # init.lua written by hand, in less usual ways (a table over lines, two
+    # settings on a line, a setting in a long comment): never rewritten; the
+    # screen's change is overrides.conf's, which wins.
+    setup(t)
+    case(t, "a table over several lines: overrides.conf's wins", BASE + "\n" + FEATURES + "\nblit.opt.font.size = 15",
+         "settingsopen:font.features;key:Return;key:Backspace;key:Backspace;key:Backspace;key:Backspace;text:zero;key:Return",
+         'font.features { "zero" } OpenType features, for example { "ss01", "zero" }', 'font.features = { "zero" }|')
+    case(t, "two settings on a line, one changed", BASE + "\nblit.opt.font.size = 16; blit.opt.font.ligatures = true",
+         "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:18;key:Return;settingsopen:font.size", "font.size 18 points", "font.size = 18|")
+    case(t, "a setting inside a long comment: nothing", BASE + "\n--[[\nblit.opt.font.size = 20\n]]", "settingsopen:font.size", "font.size 13 points", "")
+
+
+def test_where_it_comes_from(t):
+    # Where the value comes from, beside it: overrides.conf's line over
+    # init.lua's; with init.lua's under it, said when it is taken out.
+    setup(t)
+    t.write("init.lua", BASE + "\nblit.opt.font.size = 15\n")
+    t.write("overrides.conf", "# mine\nfont.size = 17\n")
+    out = t.once("frame;settingsopen:font.size;frame;settingsdump;key:Delete;frame;settingsdump", t.path("a.txt"), size="1200x800")
+    lines = [re.sub(" +", " ", l).split("line: ")[1] for l in out if l.startswith("settings:")]
+    t.check("overrides.conf's line, after the value", lines[0] if lines else "", "font.size 17 overrides.conf:2 \u00b7 points")
+    t.check("taken out: init.lua's again", lines[-1] if lines else "", "font.size 15 init.lua:4 \u00b7 points")
+    t.check("and said", any("font.size is still set in init.lua:4 (15)" in l for l in out), True)
+
+
+def test_overrides_read_as_data(t):
+    # overrides.conf read at the start (no init.lua at all), its lines that are
+    # wrong said with their numbers, and read again when it changes on disk.
+    setup(t)
+    if os.path.exists(t.path("init.lua")):
+        os.remove(t.path("init.lua"))
+    t.write("overrides.conf", "font.size = 19\nthis is wrong\neditor.tab_width = four\nos.exit(1)\n")
+    out = t.once("frame;lua:print(blit.opt.font.size)", t.path("a.txt"), size="1200x800")
+    t.check("its setting, with no init.lua", out[-1] if out else "", "blit: 19")
+    t.check("a line that is not key = value, by number", any("overrides.conf:2: a line that is not key = value" in l for l in out), True)
+    t.check("a value that is not one", any("overrides.conf:3: editor.tab_width: not a value" in l for l in out), True)
+    t.check("Lua is not run", any("overrides.conf:4: a line that is not key = value" in l for l in out), True)
+    t.write("init.lua", BASE + "\nblit.opt.font.size = 14\n")
+    path = t.path("overrides.conf")
+    out = t.once("frame;lua:print(blit.opt.font.size);lua:local f = io.open('%s', 'w') f:write('font.size = 21\\n') f:close();focus;lua:print(blit.opt.font.size)" % path, t.path("a.txt"), size="1200x800")
+    t.check("over init.lua's; changed on disk, read again", out[-2:], ["blit: 19", "blit: 21"])
+
+
+def test_overrides_open_with_changes(t):
+    # overrides.conf open with changes not saved: the line goes there, not saved.
     setup(t)
     t.write("init.lua", BASE + "\n")
-    out = t.once("open:%s;key:cmd+Down;text:-- mine;settingsopen:font.ligatures;key:Return;frame" % t.path("init.lua"), t.path("a.txt"), size="1200x800")
+    t.write("overrides.conf", "# mine\n")
+    out = t.once("open:%s;key:cmd+Down;text:\n# more;settingsopen:font.ligatures;key:Return;frame" % t.path("overrides.conf"), t.path("a.txt"), size="1200x800")
     if not t.printing:
-        t.check("init.lua with changes not saved was saved", any("font.ligatures" in l for l in init_lines(t)), False)
-        t.check("init.lua with changes not saved: not said (%s)" % " | ".join(out[-3:]), any("changes not saved" in l for l in out), True)
-    case(t, "after Enter, the next key is still the next key (a search here)", BASE + "\nblit.opt.editor.modal = true", "settingsopen:font.ligatures;key:Return;text:/font.size;key:Return", "font.size 13 points")
-    case(
-        t,
-        "Enter after :set: init.lua already says so, and is what counts again",
-        BASE + "\nblit.opt.editor.modal = true\nblit.opt.font.ligatures = true",
-        "vim::set noligatures<CR>;settingsopen:font.ligatures;key:Return",
-        LIGATURES,
-        "blit.opt.editor.modal = true|blit.opt.font.ligatures = true|",
-    )
+        t.check("not saved", override_lines(t), "")
+        t.check("and said (%s)" % " | ".join(out[-3:]), any("overrides.conf has changes not saved" in l for l in out), True)
 
 
-def test_wherever_a_statement_can_start(t):
-    # Wherever a statement can start: inside an if (changed there, or
-    # commented out with what follows it on a line of its own), after another
-    # statement with nothing between them, and a value as far as Lua's grammar
-    # takes it (an expression over lines, a call).
+def test_o_opens_its_line(t):
+    # o: overrides.conf at the setting's value where it has a line, else
+    # init.lua at its.
     setup(t)
-    to18 = "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:18;key:Return"
-    case(t, "a setting inside an if, changed: there", BASE + "\nif true then blit.opt.font.size = 16 end", to18, "font.size 18 points")
-    whole(t, "a setting inside an if, changed", "if true then blit.opt.font.size = 18 end|")
-    case(t, "a setting inside an if, back to the default: commented out", BASE + "\nif true then blit.opt.font.size = 16 end", "settingsopen:font.size;key:Delete", "font.size 13 points")
-    whole(t, "a setting inside an if, commented out", "if true then -- blit.opt.font.size = 16|end|")
-    two = BASE + "\nblit.opt.font.size = 16 blit.opt.font.ligatures = true"
-    case(t, "two statements with nothing between them, one changed: the other kept", two, to18 + ";settingsopen:font.ligatures", LIGATURES)
-    whole(t, "two statements with nothing between them, one changed", "blit.opt.font.size = 18 blit.opt.font.ligatures = true|")
-    case(t, "two statements with nothing between them, the second back to the default", two, "settingsopen:font.ligatures;key:Delete;settingsopen:font.size", "font.size 16 points")
-    whole(t, "two statements with nothing between them, the second commented out", "blit.opt.font.size = 16 -- blit.opt.font.ligatures = true|")
-    case(t, "two statements with nothing between them, the first back to the default", two, "settingsopen:font.size;key:Delete;settingsopen:font.ligatures", LIGATURES)
-    whole(t, "two statements with nothing between them, the first commented out", "-- blit.opt.font.size = 16|blit.opt.font.ligatures = true|")
-    case(t, "an expression over two lines, changed: all of it", BASE + "\nblit.opt.font.size = 10 +\n    6 blit.opt.font.ligatures = true -- mine", to18 + ";settingsopen:font.ligatures", LIGATURES)
-    whole(t, "an expression over two lines, changed", "blit.opt.font.size = 18 blit.opt.font.ligatures = true -- mine|")
-    case(t, "a call with a table, back to the default", BASE + '\nblit.opt.font.family = string.format("%s", { "x" }) [[x]] blit.opt.font.size = 15', "settingsopen:font.family;key:Delete;settingsopen:font.size", "font.size 15 points")
-    whole(t, "a call with a table, commented out", '-- blit.opt.font.family = string.format("%s", { "x" }) [[x]]|blit.opt.font.size = 15|')
+    t.write("init.lua", BASE + "\nblit.opt.editor.tab_width = 6\n")
+    t.write("overrides.conf", "# mine\n\nfont.size = 17\n")
+    show = "lua:local i = blit.info(0) print(i.name, blit.cursor())"
+    out = t.once("settingsopen:font.size;key:o;frame;%s;settingsopen:editor.tab_width;key:o;frame;%s" % (show, show), t.path("a.txt"), size="1200x800")
+    t.check("overrides.conf's line, else init.lua's", [l for l in out if l.startswith("blit: ")][-2:], ["blit: overrides.conf\t3\t13", "blit: init.lua\t4\t30"])
 
 
 def test_set_where_the_screen_cannot_find_it(t):
-    # Set where the screen cannot find it (through a table of its own): Delete
-    # leaves it, and says why.
+    # Set in init.lua through a table of its own: Delete changes nothing, and
+    # says where it is set.
     setup(t)
     t.write("init.lua", BASE + "\nlocal font = blit.opt.font\nfont.size = 16\n")
     out = t.once("settingsopen:font.size;key:Delete;frame;settingsdump", t.path("a.txt"), size="1200x800")
     if not t.printing:
-        t.check("Delete on a setting set through a table of its own: not said (%s)" % " | ".join(out[-3:]), any("font.size is set in init.lua where the screen cannot change it" in l for l in out), True)
+        t.check("Delete on a setting init.lua sets: said (%s)" % " | ".join(out[-3:]), any("font.size has no line in overrides.conf; it is set in init.lua:5" in l for l in out), True)
     case(t, "Cmd+, opens it", BASE, "key:cmd+,", FAMILY)
 
 

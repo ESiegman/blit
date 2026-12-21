@@ -816,12 +816,17 @@ bool App::script_lib(const char* table, const char* name) {
 // At startup: init.lua, then plugin/ beside it and the plugins'. Nothing
 // at all when there are none of these.
 void App::script_start() {
-    if (opt_.clean) return;  // (blit --clean: no init.lua, no plugins)
+    if (opt_.clean) return;  // (blit --clean: no init.lua, no plugins, no overrides.conf)
     const std::string init_path = init_path_.empty() ? default_init_path() : init_path_;
     const std::string dir = parent_of(init_path);
     const std::string plugins = plugins_dir(grammar_dir());
     const std::string system = system_init_path();  // (the system's layer, under the user's: config.hpp)
-    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) return;
+    overrides_load();  // (data, not a script: read whether or not there is any Lua to run)
+    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) {
+        profiles_check(false);
+        if (!all_settings().empty()) cfg_ = make_config(all_settings());
+        return;
+    }
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
     s.starting = true;
@@ -830,7 +835,8 @@ void App::script_start() {
     if (kind_of(s.init_path)) script_file(s.init_path);
     script_plugins();
     s.starting = false;
-    if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
+    profiles_check(false);  // (init.lua's blit.profile and overrides.conf's: which apply)
+    if (!all_settings().empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
     remote().settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
     doc_library().sync();
 }
@@ -924,7 +930,7 @@ std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
     if (folder.empty() || (root && folder == *root) || is_remote(folder)) return cfg_.lsp ? lsp_server_list(cfg_.lsp_servers) : std::vector<LspServer>();
     const bool ok = folder_scripts_ok(folder);
     // (What the list is made from: the folder's trust, its two files as
-    // they are on disk, init.lua's settings.)
+    // they are on disk, init.lua's and overrides.conf's settings.)
     std::string key = ok ? "trusted" : "not trusted";
     static constexpr const char* kFiles[] = {"/.blit/init.lua", "/.blit/local.lua"};
     for (const char* f : kFiles) {
@@ -932,11 +938,13 @@ std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
         if (::stat((folder + f).c_str(), &st) != 0) key += "|-";
         else key += "|" + std::to_string(st.st_size) + "@" + std::to_string(mtime_ns(st));
     }
-    for (const ConfigSetting& c : script_settings_) key += "\n" + c.key + "=" + c.value;
+    for (const std::vector<ConfigSetting>* layer : {&script_settings_, &override_settings_})
+        for (const ConfigSetting& c : *layer) key += "\n" + c.key + "=" + c.value;
     FolderLsp& had = folder_lsp_[folder];
     if (had.key == key) return had.servers;
     had.key = std::move(key);
     std::vector<ConfigSetting> settings = script_settings_;
+    settings.insert(settings.end(), override_settings_.begin(), override_settings_.end());
     if (ok)
         for (const char* f : kFiles) {
             std::string text, err;
@@ -950,14 +958,19 @@ std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
     return had.servers;
 }
 
+// Every layer's settings, lowest first: the system's init.lua, init.lua
+// and the plugins (script_settings_), overrides.conf, the workspace's own,
+// the theme and font profiles that apply now, then the project's
+// .blit/init.lua and .blit/local.lua (project_settings_).
 std::vector<ConfigSetting> App::all_settings() const {
     std::vector<ConfigSetting> all = script_settings_;
-    all.insert(all.end(), project_settings_.begin(), project_settings_.end());
+    for (const std::vector<ConfigSetting>* layer : {&override_settings_, &workspace_settings_, &profile_settings_, &project_settings_})
+        all.insert(all.end(), layer->begin(), layer->end());
     return all;
 }
 
 std::string App::setting_from(const std::string& key) const {
-    for (const std::vector<ConfigSetting>* list : {&project_settings_, &script_settings_})
+    for (const std::vector<ConfigSetting>* list : {&project_settings_, &profile_settings_, &workspace_settings_, &override_settings_, &script_settings_})
         for (auto it = list->rbegin(); it != list->rend(); ++it)
             if (it->key == key) {
                 std::string where = it->from;
@@ -1042,6 +1055,7 @@ void App::script_restart() {
     }
     script_shutdown();
     script_settings_.clear();
+    script_profiles_.clear();  // (blit.profile's: made again as init.lua runs)
     const u32 errors = script_ ? script_->errors : 0;
     // init.lua starts again from the defaults (what it no longer sets goes
     // back to them); what it ends with is then put into effect at once.
@@ -1764,6 +1778,7 @@ void App::script_user_event(const std::string& pattern, const std::string& name)
 }
 
 void App::script_focus(bool gained) {
+    if (gained) overrides_check();  // (overrides.conf changed in another program: read again)
     if (!script_ || !script_->L) {
         if (gained && kind_of(init_path_)) script_restart();  // (an init.lua made since blit started)
         return;
@@ -1788,6 +1803,11 @@ void App::script_saved(const std::string& path) {
             plugins().plugin_reload(name);
             return;
         }
+    // overrides.conf saved here: read again (no script runs for it).
+    if (full_path(path) == full_path(overrides_path())) {
+        overrides_check();
+        return;
+    }
     // A script of the settings' was saved: all of them run again.
     const std::string dir = parent_of(init_path_) + "/";
     const bool ours = path.ends_with(".lua") && (path.starts_with(dir) || (script_ && path == script_->init_path));
@@ -2130,9 +2150,9 @@ bool App::set_complete(int by) {
 // ---------------------------------------------------------------- choosing a theme
 
 // Every theme in a list, the one in use chosen. Each is put on as the
-// choice comes to it; Esc puts the one there was back, Enter keeps the one
-// chosen (as :set would, until init.lua runs again) and writes it into
-// init.lua, for the system's appearance as it is now.
+// choice comes to it; Esc puts the one there was back, Enter writes the one
+// chosen into overrides.conf (settings_write), for the system's appearance
+// as it is now.
 void App::theme_choose() {
     const bool dark = App::dark();
     const std::string was = dark ? cfg_.theme_dark : cfg_.theme_light;
@@ -2151,8 +2171,10 @@ void App::theme_choose() {
                           if (i < 0) return;
                           put_on(was);  // (then made a setting: what it was is what goes back if that is not one)
                           const std::string& name = names[static_cast<size_t>(i)];
-                          if (const std::string wrong = script_set(dark ? "theme.dark" : "theme.light", toml_quote(name), "theme"); !wrong.empty()) return notify(wrong, kError);
-                          theme_write(dark, name);
+                          ConfigValue v;
+                          v.kind = ConfigValue::kText;
+                          v.text = name;
+                          settings_write(dark ? "theme.dark" : "theme.light", &v);  // (into overrides.conf, as the settings screen's)
                       },
                       [put_on, was] { put_on(was); });
     // Each says whether it is light or dark (by its background), and the
@@ -2164,66 +2186,6 @@ void App::theme_choose() {
         notes.push_back(std::string(light ? "light" : "dark") + (name == names[at] ? " \xC2\xB7 in use" : ""));
     }
     find_notes(std::move(notes));
-}
-
-// The theme's line in init.lua, in its tab (made from the template the
-// first time), not saved: the line that sets it changed if there is one,
-// else the template's commented-out one put in its place, else a line at
-// the end. The cursor goes to it.
-void App::theme_write(bool dark, const std::string& name) {
-    open_config();
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || full_path(d.ed.path) != full_path(init_path_) || d.read_only) return;
-    Editor& ed = d.ed;
-    const std::string key = std::string("blit.opt.theme.") + (dark ? "dark" : "light");
-    std::string quoted = "\"";
-    for (const char c : name) quoted += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
-    const std::string line = key + " = " + quoted + "\"";
-    // Which line: the one that sets it (the last of them wins in Lua), else the template's.
-    u64 set = ~0ull, commented = ~0ull;
-    const u64 lines = ed.buf.line_count();
-    for (u64 l = 0; l < lines; ++l) {
-        const u64 start = ed.buf.line_start(l);
-        std::string text = ed.buf.text(start, std::min<u64>(ed.line_end(l) - start, 400));
-        const size_t lead = text.find_first_not_of(" \t");
-        if (lead == std::string::npos) continue;
-        std::string_view t = std::string_view(text).substr(lead);
-        const bool comment = t.starts_with("--");
-        if (comment) {
-            t.remove_prefix(2);
-            while (!t.empty() && t.front() == ' ') t.remove_prefix(1);
-        }
-        if (!t.starts_with(key)) continue;
-        t.remove_prefix(key.size());
-        while (!t.empty() && t.front() == ' ') t.remove_prefix(1);
-        if (!t.starts_with("=") || t.starts_with("==")) continue;
-        if (!comment) set = l;
-        else if (commented == ~0ull) commented = l;
-    }
-    ed.begin_group();
-    u64 at = 0;
-    if (set != ~0ull || commented != ~0ull) {
-        const u64 l = set != ~0ull ? set : commented, start = ed.buf.line_start(l);
-        const std::string text = ed.buf.text(start, ed.line_end(l) - start);
-        const size_t lead = std::min(text.find_first_not_of(" \t"), text.size());
-        // (A comment after the value stays, in a line that sets it; the template's line goes whole.)
-        size_t end = text.size();
-        if (set != ~0ull)
-            if (const size_t dash = text.find(" --", lead); dash != std::string::npos && text.find('"', dash) == std::string::npos) end = dash;
-        ed.replace(start + lead, start + end, line);
-        at = start + lead;
-    } else {
-        const u64 size = ed.buf.size();
-        char last = '\n';
-        if (size) ed.buf.read(size - 1, &last, 1);
-        ed.replace(size, size, (last == '\n' ? "" : "\n") + line + "\n");
-        at = ed.buf.line_start(ed.buf.line_count() > 1 ? ed.buf.line_count() - 2 : 0);
-    }
-    ed.end_group();
-    ed.move_to(at, false);
-    vim_mouse();
-    scroll_to_cursor();
-    dirty_ = true;
 }
 
 // :set name=value, :set name, :set noname, :set name? (the names are the
@@ -3336,7 +3298,7 @@ bool App::notify_muted(const std::string& text) const {
     return false;
 }
 
-// Kept in the settings (init.lua's notify.muted), as the settings screen keeps one.
+// Kept in the settings (notify.muted, in overrides.conf), as the settings screen keeps one.
 void App::notify_mute(const std::string& kind, bool mute) {
     if (kind.empty()) return;
     ConfigValue v;

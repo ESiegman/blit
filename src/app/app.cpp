@@ -2750,7 +2750,12 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             update_refresh();  // another monitor, maybe another refresh rate
+            profiles_check();  // (and maybe other theme and font profiles: appprofiles.cpp)
             dirty_ = true;
+            break;
+        case SDL_EVENT_DISPLAY_ADDED:
+        case SDL_EVENT_DISPLAY_REMOVED:
+            profiles_check();  // (the window may be on another display now)
             break;
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
             update_refresh();
@@ -2782,6 +2787,7 @@ void App::handle_event(const SDL_Event& e) {
             python().again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_->refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
+            profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -3715,7 +3721,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), settings_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3748,7 +3754,7 @@ bool App::loop_once(int block_ms) {
         }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
-        settings_tick();  // (the settings screen's switches left alone: init.lua run again)
+        profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
         if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
@@ -3878,7 +3884,6 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(feature_busy("capture"), "capture");
     add(feature_busy("saving as root"), "saving as root");
-    add(settings_restart_due_ns_ != 0, "settings");
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");
     add(feature_busy("fwimage"), "images");

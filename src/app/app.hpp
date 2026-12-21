@@ -26,6 +26,8 @@
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
+#include "profilematch.hpp"
+#include "workspacefile.hpp"
 #include "doc.hpp"
 #include "editor.hpp"
 #include "folds.hpp"
@@ -999,17 +1001,66 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
-    void settings_tick(bool now = false);  // (the switches left alone a moment, or now: init.lua run again)
-    int settings_wait_ms() const;
-    u64 settings_restart_due_ns_ = 0;  // when init.lua is to be run again for the settings screen's changes (0: not)
-    std::vector<std::pair<std::string, std::string>> settings_unlike_;  // (each key changed since, and the value it is to have then)
     void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
     void settings_write(const std::string& key, const ConfigValue* v);
     std::string settings_key_here() const;
     std::string settings_dump();
-    static std::string init_with(std::string text, const std::string& key, const std::string& line);
+    // overrides.conf beside init.lua (overrides.hpp): what the settings
+    // screen writes, read as data; its settings over init.lua's, its
+    // profiles after init.lua's (appsettings.cpp).
+    std::string overrides_path() const;
+    void overrides_load();    // read again (settings, profiles); its errors said
+    bool overrides_check();   // changed on disk since: read again and put into effect (true if it had)
+    void open_override(const std::string& key);  // the file opened at the key's line
+    std::vector<ConfigSetting> override_settings_;
+    std::vector<SettingsProfile> override_profiles_;
+    i64 overrides_stamp_ = 0;
+    // Theme and font profiles (appprofiles.cpp): blit.profile's and
+    // overrides.conf's; those whose conditions hold now (the focused
+    // window's display, the time) make their settings over the workspace's.
+    std::vector<SettingsProfile> script_profiles_;     // init.lua's and the plugins' (blit.profile), in order
+    std::vector<ConfigSetting> profile_settings_;
+    std::vector<std::string> profiles_active_;  // their names, in order
+    std::string profile_display_fake_;          // (the tests': the display's name, in place of SDL's)
+    bool profile_display_faked_ = false;
+    int profile_clock_fake_ = -1;               // (the tests': the day * 1440 + minute, in place of the clock's)
+    u64 profiles_due_ns_ = 0;                   // when the time next may change which apply (0: never)
+    std::vector<SettingsProfile> profiles_all() const;  // overrides.conf's after init.lua's
+    std::string profile_display();              // the name of the display the focused window is on
+    LocalClock profile_clock() const;
+    bool profiles_check(bool apply = true);     // which apply, again; true if that changed (and, apply, put into effect)
+    void profiles_tick();
+    int profiles_wait_ms() const;
+    void profiles_show();                       // "Show active profiles": in a tab
+    std::string profile_add(SettingsProfile p);         // blit.profile: "" or what is wrong
+    // The workspace (appworkspaces.cpp, workspacefile.hpp): named, with its
+    // folders, its own settings (over overrides.conf's) and its
+    // perspectives, kept in blit's state folder; with no name, the root
+    // folder's own.
+    std::string workspace_name_;                 // "" the folder's own
+    std::string workspace_root_;                 // the folder it was taken for
+    std::vector<ConfigSetting> workspace_settings_;
+    std::string perspective_;                    // the perspective last put in place, or kept ("" none)
+    std::string workspaces_dir() const;          // <state>/workspaces
+    std::string workspace_dir() const;           // the current one's
+    std::string workspace_dir_of(const std::string& name, const std::string& root) const;
+    bool workspace_read(WorkspaceFile* w) const; // the current one's file (false: none yet)
+    bool workspace_write(const WorkspaceFile& w);
+    void workspace_follow(const std::string& root);  // the root folder now worked in: its workspace taken
+    void workspace_apply_settings(const WorkspaceFile& w);
+    std::vector<std::string> workspace_names();
+    bool workspace_save(const std::string& name);
+    bool workspace_open(const std::string& name);
+    bool workspace_delete(const std::string& name);
+    std::string workspace_set(const std::string& key, const ConfigValue* v);  // "" or what is wrong
+    std::string workspace_shown() const;         // its name, else the folder's
+    void workspace_save_ask();
+    void workspace_choose();
+    void workspace_delete_choose();
+    void workspace_set_ask();
+    void workspace_unset_choose();
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
     void watch_files();  // every open file here watched by itself, wherever it is
@@ -1649,16 +1700,17 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
-    // Layouts by name (appsession.cpp): the splits, their tabs, the side panel
-    // and the dock, kept per project folder in blit's cache (not in the
-    // project); "debug" switched in while a debug session runs (layout.debug).
-    std::vector<std::string> layout_names();
-    bool layout_save(const std::string& name);
-    bool layout_restore(const std::string& name);
-    bool layout_delete(const std::string& name);
-    void layout_save_ask();
-    void layout_choose();
-    void layout_delete_choose();
+    // Perspectives (appworkspaces.cpp): layouts by name, the splits, their
+    // tabs, the side panel and the dock, kept in the workspace (blit's state
+    // folder, not the project); "debug" switched in while a debug session
+    // runs (layout.debug). blit.layout.save and the rest are these.
+    std::vector<std::string> perspective_names();
+    bool perspective_save(const std::string& name);
+    bool perspective_restore(const std::string& name, bool remember = true);
+    bool perspective_delete(const std::string& name);
+    void perspective_save_ask();
+    void perspective_choose();
+    void perspective_delete_choose();
     void layout_debug_follow();  // (each turn: a debug session begun or ended)
     std::string layout_text();                         // (appsession.cpp: the window's arrangement, as a session has it)
     bool layout_apply_text(const std::string& text);
@@ -2374,10 +2426,9 @@ private:
     void script_set_command(const std::string& arg, bool local = false);
     bool set_complete(int by);  // Tab (1) or Shift+Tab (-1) on a ":set" command line
     // Choose a theme: every one tried as the choice comes to it, Esc puts
-    // the one there was back, Enter writes it into init.lua (in its tab,
-    // not saved) for the system's appearance, light or dark.
+    // the one there was back, Enter writes it into overrides.conf (as the
+    // settings screen does) for the system's appearance, light or dark.
     void theme_choose();
-    void theme_write(bool dark, const std::string& name);
     // 0 information, 1 a warning, 2 an error; `detail` (a traceback) goes to :messages and the standard error, not the box.
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act);  // (a message with a button)
