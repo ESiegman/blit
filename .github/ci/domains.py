@@ -46,7 +46,7 @@ appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommand
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
 appperfhud appresults appright appsession appsettings appshape appsource appsplit appstart appstatus apptabs
-apptargets appterm.cpp appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
+apppipe apptargets appterm.cpp appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
 
 # Files in src/editor that are App's own: they include app.hpp or a
@@ -87,7 +87,7 @@ DOMAINS = {
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """sql xmltree chart diagram flowchart sequence gantt pie mindmap classdiagram markdown
-        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable""",
+        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview",
     # The build: what the folder builds and runs (run.json, tasks.json,

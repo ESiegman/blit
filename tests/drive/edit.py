@@ -714,3 +714,35 @@ def test_secrets_hidden_on_screen(t):
     ])
     t.write("off.lua", BASE + "\nblit.opt.editor.redact_secrets = false\n")
     t.check("the setting off: none hidden", rows("frame;rowsdump:2", ".env", env={"BLIT_INIT": t.path("off.lua")}), ["rows | NAME=plain | API_KEY=abc123"])
+
+
+def test_pipe_selection(t):
+    """"Pipe the selection to…": its numbers plotted, its hex bytes as a C
+    struct, a Python scratch tab added to, and comparisons with the
+    clipboard and between two selections."""
+    setup(t)
+    t.write("n.txt", "volts amps\n1.5 0.1\n1.6 0.2\n1.7 0.4\n")
+    out = not_told(t.once("frame;command:Select all;command:Plot the selected numbers;frame;tablewait;frame;tabledump;tabledump:plot;dump", t.path("n.txt"), size="1400x700"))
+    got = " ;; ".join(re.sub(r"^selection \d+-\d+\.csv", "selection.csv", l).split(" | last mark at")[0] for l in out[-3:])
+    t.check("numbers plotted: a column a word of the first line, in the table view, each plotted", got,
+            "selection.csv 3 rows 2 cols ',' | cursor 1,1 | cols volts. amps. | rows 1:1.5,0.1 2:1.6,0.2 3:1.7,0.4 ;; "
+            "plot line | x row 0.5..3.5 | y volts amps 0..1.8 | points 6 marks 6 | cursor row 1 \u00b7 volts 1.5 ;; >[n.txt Plot: the selection*]")
+    t.write("b.txt", "{ 0x7f, 0x45, 0x4c, 0x46, 0x02, 0x00, 0x09 }\n")
+    t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t ver;\n};\n")
+    out = not_told(t.once("frame;command:Select all;command:Decode the selected bytes as a C struct\u2026;text:hdr;key:Return;frame;dump;lsptext", t.path("b.txt"), size="1000x600"))
+    t.check("the bytes with a struct (found in the project) over them, in a tab beside", " ;; ".join(out[-2:]),
+            ">[b.txt Struct over the selection*] ;; struct hdr (8 bytes) over 7 bytes selected / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)")
+    t.write("p.txt", "x = 1\ny = 2\n")
+    out = not_told(t.once("frame;command:Select all;command:Send the selection to a Python scratch tab;frame;command:Go to the previous tab;command:Select all;command:Send the selection to a Python scratch tab;frame;dump;lsptext;statusdump", t.path("p.txt"), size="1000x600"))
+    t.check("a Python scratch tab, the same one added to the second time", " ;; ".join(out[-3:]),
+            ">[p.txt untitled*] ;; x = 1 / y = 2 / x = 1 / y = 2 /  ;; untitled \u25cf | Ln 5, Col 1 Spaces: 4 LF Python")
+    out = not_told(t.once("frame;command:Select all;command:Copy;key:Down;text:z = 3;command:Compare the file with the clipboard;frame;dump;lsptext", t.path("p.txt"), size="1000x600"))
+    t.check("the file against the clipboard (what was copied before a line was added)", " ;; ".join(out[-2:]),
+            ">[p.txt p.txt (against the clipboard)*] ;; @@ -1 +1 @@ /  x = 1 /  y = 2 / +z = 3")
+    t.write("l.txt", "one\ntwo\nthree\nfour\ntwo\nthree!\n")
+    out = not_told(t.once("frame;vim:Vj;command:Mark the selection to compare;vim:jjjVj;command:Compare the selection with the one marked;frame;dump;lsptext", t.path("l.txt"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")}))
+    t.check("two selections (Visual mode's) compared", " ;; ".join(out[-2:]),
+            ">[l.txt Two selections*] ;; @@ -1 +1 @@ / -one /  two /  three! / @@ -2 +1 @@ /  two / +three!")
+    out = not_told(t.once("frame;command:Pipe the selection to\u2026;frame;finddump", t.path("l.txt"), size="1000x600"))
+    t.check("the list of where it goes (the whole file, with nothing selected)", out[-1] if out else "",
+            "pick [] 8 : >The terminal (run there) A plot of its numbers The struct decoder (its hex bytes as a C struct)\u2026 A Python scratch tab A MATLAB scratch tab Compare it with the clipboard")
