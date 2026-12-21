@@ -34,8 +34,11 @@ bool plot_parse(std::string_view line, std::vector<std::pair<std::string, double
 class StreamPlot {
 public:
     // Written to `path` (made empty now: a tab opened on it waits for its
-    // header); its variables in a scope named `scope`.
-    StreamPlot(std::string path, std::string scope);
+    // header); its variables in a scope named `scope`. Its time 0 the first
+    // line's, or `origin_ns` (Unix ns) where that is given: then its header
+    // says so (a $comment's unix_ns=), and its tab is on the time bus with
+    // its clock known (bpftrace's plots).
+    StreamPlot(std::string path, std::string scope, u64 origin_ns = 0);
     ~StreamPlot();
     StreamPlot(const StreamPlot&) = delete;
     StreamPlot& operator=(const StreamPlot&) = delete;
@@ -77,7 +80,7 @@ private:
     std::vector<std::string> names_;
     std::vector<Row> rows_;
     size_t dropped_ = 0;
-    u64 t0_ = 0, last_us_ = ~0ull, lines_ = 0;
+    u64 t0_ = 0, last_us_ = ~0ull, lines_ = 0, origin_ = 0;
     bool started_ = false;
     std::FILE* out_ = nullptr;
     std::string error_;

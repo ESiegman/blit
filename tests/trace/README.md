@@ -10,3 +10,8 @@ Traces for the Trace tab's readers (src/editor/tracereaders.hpp):
   vacuumed and gzipped; the Perfetto trace as written (Perfetto v44). In
   the database a call and the dispatch or copy it made share stack_id,
   not corr_id; in the Perfetto trace, a flow id.
+- strace-sh-ls-python.txt: strace 7.3's `-f -ttt -T -yy -s 64 -o` of
+  `sh -c "ls /nonexist; python3 -c ...; sleep 0.1"` on Arch Linux,
+  2026-12-21 (the home folder renamed): sh forks ls, which fails, then
+  python3, which starts a thread (clone3 with CLONE_THREAD), then sleep;
+  calls cut by another thread's and resumed, SIGCHLD, exits.

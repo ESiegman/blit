@@ -217,6 +217,7 @@ Quick lookup for the most common targets:
 | What blit keeps (persistent undo, changes to files, the provenance log, the Recent Runs feed) | src/core/statedb.* (a SQLite store: WAL, migrations by `user_version`, caps with the oldest let go, a broken file moved aside), src/core/blitstate.* (blit's `state.db` and a project's, their schemas), src/core/runfeed.* (the runs and the numbers kept at each commit, "what changed"), src/app/appruns.cpp (the Runs tab) |
 | Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
 | One time cursor across tabs (the time bus) | src/editor/timebus.* (clocks mapped and fitted, counters unwrapped, the shared cursor; its first comment says how a new source joins), src/app/apptimebus.cpp (each frame's sync of the wave, trace and log tabs, the commands); `ViewAccess::time_bus` lends it |
+| System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
 
 A file's first comment says what it is, and often names the files it works

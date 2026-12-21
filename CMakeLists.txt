@@ -286,6 +286,10 @@ if(BLIT_DEV)
   add_executable(blit_timebus_test tests/timebus_test.cpp src/editor/timebus.cpp)
   target_link_libraries(blit_timebus_test PRIVATE blit_core)
   add_test(NAME timebus COMMAND blit_timebus_test)
+  # System calls on a timeline: strace's and fs_usage's output as traces, bpftrace's JSON as numbers (tests/systrace_test.cpp).
+  add_executable(blit_systrace_test tests/systrace_test.cpp src/editor/systrace.cpp src/editor/traceindex.cpp)
+  target_link_libraries(blit_systrace_test PRIVATE blit_core)
+  add_test(NAME systrace COMMAND blit_systrace_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)

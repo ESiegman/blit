@@ -1880,9 +1880,12 @@ The bus's time is the host's wall clock. A tab whose clock blit knows by
 it is linked as it opens: a monitor, by its lines' times, and a PPK2
 recording, whose VCD says when its first sample was (a `$comment` with
 `unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
-too). So the current and the board's log line up with no setting.
+too). So the current and the board's log line up with no setting. So
+does a trace of system calls (strace's or fs_usage's, whose times are the
+wall clock's) and a bpftrace program's plot (see
+[system calls on a timeline](debug-and-profile.md#system-calls-on-a-timeline)).
 
-A simulation's dump and a trace keep their own time, from their start,
+A simulation's dump and another trace keep their own time, from their start,
 and neither move nor follow the shared cursor until you line them up:
 
 - **Align this tab's time with the shared cursor** (`\Ta`): the tab's cursor now

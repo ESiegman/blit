@@ -13,17 +13,22 @@
 // corr_id column is the external one: a ROCTx range's, or 0), as an
 // MI300X's rocprofv3 1.4.1 trace showed (2026-12-04).
 // Apart from tracereaders.cpp because it needs SQLite (sql.hpp), which
-// blit's agent doesn't carry.
+// blit's agent doesn't carry. read_trace_file, which reads each kind (and
+// strace's and fs_usage's output, systrace.hpp), is here too.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <map>
 #include <memory>
 
+#include <sys/stat.h>
+#include <time.h>
+
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
 #include "sysview.hpp"
+#include "systrace.hpp"
 #include "tracereaders.hpp"
 
 #include <zlib.h>
@@ -326,7 +331,18 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
     if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why);
-    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, or a SystemView recording)", false;
+    const std::string_view head = std::string_view(text).substr(0, 4096);
+    if (looks_like_strace(head) || looks_like_fs_usage(head)) {
+        // (Times of day are of the day it was written: its mtime here, now for another machine's.)
+        SysClock clock;
+        struct stat st{};
+        const time_t when = !is_remote(path) && ::stat(path.c_str(), &st) == 0 ? st.st_mtime : ::time(nullptr);
+        clock.ref_ns = static_cast<i64>(when) * 1'000'000'000;
+        struct tm tm{};
+        if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
+        return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
+    }
+    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, a SystemView recording, strace's or fs_usage's output)", false;
 }
 
 }  // namespace blit

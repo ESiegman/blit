@@ -1084,6 +1084,55 @@ with `-g`); without it the tab still shows the functions.
 perf records user-space call stacks only (`--user-callchains`), which
 works at the default `perf_event_paranoid` of 2 without root.
 
+### System calls on a timeline
+
+"Trace a command's system calls…" (`\pS`) asks for a command, runs it in
+a terminal tab in the folder you work in, and opens what it did as a
+trace when it ends: a group for each process, a track for each of its
+threads, and each system call a span as long as the call took, named by
+the call (`openat`) and, where it failed, by its error (`openat ENOENT`:
+`/` finds them). The call's whole line (its arguments and result) is in
+its fields (`K`). Signals and exits are instants.
+
+- On Linux, the command runs under `strace -f -ttt -T -yy`, its
+  children followed. A process is named by the programs it ran (`sh →
+  sleep`), and a thread is told from a process by how it was made.
+- On a Mac, `fs_usage -w` watches the command's program by its name
+  (its file-system, network and exec calls, with the paths): it needs
+  root, so `sudo` asks for your password in the terminal first.
+  fs_usage names a thread but not its process's number, and a child
+  with another name is not watched. It also reports the disk writes
+  other processes made meanwhile (`WrData`), each process a group of
+  its own.
+
+"Trace a running program's system calls…" (`\pA`) lists your processes and
+traces the one chosen (`strace -p`, as root where the kernel's Yama
+setting lets only a parent trace a process; `fs_usage PID` on a Mac)
+until you press Ctrl+C in its terminal; then its trace opens.
+
+"Open a trace…" reads a file of strace's (`-ttt` or `-tt`, with `-T`) or
+fs_usage's (`-w`) output too. Their times are the wall clock's, so the
+trace is on the time bus as it opens (see
+[one time cursor across tabs](embedded.md#one-time-cursor-across-tabs)): a
+slow `read` lines up with the log line or the current spike that came
+with it. (`-tt` and fs_usage give the time of day: the day is the one
+the file was written.)
+
+"Plot a bpftrace program's numbers…" (`\pB`, Linux) runs a bpftrace
+program (the `.bt` file in front, or one you type) as root and plots
+its numbers as they come, in a wave tab that is on the time bus:
+
+- each map it prints is a variable (`@reads` as `reads`, `@by[comm]` as
+  `by_bash`, `by_cat`, ...), so `interval:s:1 { print(@reads); clear(@reads); }`
+  plots reads a second;
+- each `printf` line's numbers are too, as the serial plotter reads them
+  (`printf("lat=%d size=%d\n", $lat, $size)`).
+
+A histogram is not plotted (print a count, a sum or an average instead).
+bpftrace's messages (probes attached, events lost, errors) are said as
+they come. Ctrl+C in its terminal ends it. The traces and bpftrace's
+output are kept in blit's cache (`systrace`), and dropped a day later.
+
 ### Limits of profiling
 
 - One recording at a time.

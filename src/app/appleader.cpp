@@ -999,6 +999,9 @@ std::vector<Leaf> leader_tree() {
     cmd("pl", "inline labels", "Show or hide inline performance labels");
     cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
+    cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
+    cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");
+    cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
     cmd("pk", "keep bench results\xE2\x80\xA6", "Keep the benchmark results\xE2\x80\xA6");

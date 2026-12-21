@@ -90,7 +90,7 @@ DOMAINS = {
     "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram markdown
         htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview",
+    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
@@ -127,7 +127,7 @@ DOMAINS = {
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
-        appprofile apptrace appomniprobe appbenchres""",
+        appprofile apptrace appsystrace appomniprobe appbenchres""",
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",

@@ -2332,6 +2332,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", pdfs().dump_more(verb.substr(3)).c_str());
         } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
             settle_until([&] { return !profiling().trace_loading(); }, 20'000);
+        } else if (verb == "systracewait") {  // the system call runs ended, bpftrace's output read, and the traces they opened read (20 s at most)
+            settle_until([&] { return !profiling().systrace_busy() && !profiling().trace_loading(); }, 20'000);
+        } else if (verb == "systracedump") {  // the last system call or bpftrace run: its command line, and bpftrace's plot's names and lines
+            std::fprintf(stderr, "%s\n", profiling().systrace_dump().c_str());
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
             std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)

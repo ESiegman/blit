@@ -86,7 +86,23 @@ public:
     // trace's start (false: still being read, or not read); and the cursor
     // moved there.
     static bool trace_cursor(const Doc& d, i64* ns);
+    // And when its time 0 was by the wall clock (Unix ns), where its times
+    // were the wall clock's (strace's, fs_usage's): false where not.
+    static bool trace_origin(const Doc& d, i64* unix_ns);
     static void trace_go(Doc& d, i64 ns);
+    // System calls on a timeline (appsystrace.cpp, G7): a command run in a
+    // terminal under strace (Linux) or watched by fs_usage (a Mac's), its
+    // trace opened in a tab when it ends; a running program's the same,
+    // until Ctrl+C; a bpftrace program's numbers plotted as they come
+    // (Linux). Each on the time bus by the wall clock.
+    void systrace_pick();
+    void systrace_run(const std::string& command);
+    void systrace_attach_pick();
+    void systrace_attach(i64 pid, const std::string& name);
+    void bpftrace_pick();
+    void bpftrace_run(const std::string& program, bool is_file);
+    bool systrace_busy() const;   // (the tests: a run not yet ended, or bpftrace's output still being read)
+    std::string systrace_dump();  // (the tests: the last command line, the plot's names)
     void prof_toggle_labels();
 
 private:
@@ -126,6 +142,8 @@ private:
     SessionAccess& session_;
     ViewAccess& views_;
     std::shared_ptr<struct TraceUi> traceui_;
+    std::shared_ptr<struct SysUi> sysui_;
+    void systrace_ended(const std::string& file, int status);
     std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
 };
 

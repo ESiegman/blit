@@ -498,6 +498,12 @@ bool ProfileFeature::trace_cursor(const Doc& d, i64* ns) {
     return true;
 }
 
+bool ProfileFeature::trace_origin(const Doc& d, i64* unix_ns) {
+    if (!d.trace || d.trace->loading || !d.trace->v.ix || !d.trace->v.about.wall_clock) return false;
+    *unix_ns = static_cast<i64>(d.trace->v.ix->start());
+    return true;
+}
+
 void ProfileFeature::trace_go(Doc& d, i64 ns) {
     if (!d.trace || d.trace->loading || !d.trace->v.ix) return;
     d.trace->v.go_time(static_cast<double>(ns));
