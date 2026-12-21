@@ -5,6 +5,8 @@
 // (zero width ones, bidi controls) and line ends of both kinds are said,
 // once, with the commands that find or fix them.
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 
 #include "app.hpp"
 #include "appcommands.hpp"
@@ -63,14 +65,18 @@ void App::text_note(Doc& d) {
         say = name + " is large (" + (by_size ? mb_text(size) : "line " + std::to_string(s.longest_line + 1) + " is " + std::to_string(s.longest) + " bytes long") +
               "): no language server and no soft wrap. \"Use the language server and soft wrap in this large file\" turns them on.";
     }
+    // (Bytes, not text: an object file's NULs. The file opened as blit
+    // starts is not checked by binary_note, so its head is looked at here.)
+    char head[8192];
+    const bool binary = d.binary || std::memchr(head, '\0', static_cast<size_t>(d.ed.buf.read(0, head, sizeof head))) != nullptr;
     const std::string part = size > s.bytes ? " in its first " + mb_text(s.bytes) : std::string();
-    if (s.invisible && !d.binary) {
+    if (s.invisible && !binary) {
         if (!say.empty()) say += ' ';
         say += std::to_string(s.invisible) + (s.invisible == 1 ? " invisible character" : " invisible characters") + part + ", the first a " +
                invisible_name(s.first_cp) + " on line " + std::to_string(s.first_line + 1) +
                (s.bidi ? " (bidi controls can make code read other than it runs)" : "") + ". \"Go to the next invisible character\" finds them.";
     }
-    if (s.mixed() && !d.binary) {
+    if (s.mixed() && !binary) {
         if (!say.empty()) say += ' ';
         say += "Mixed line ends" + part + ": " + std::to_string(s.crlf) + " CRLF, " + std::to_string(s.lf) +
                " LF. \"Make the line ends LF\" (or CRLF) makes them one kind.";
