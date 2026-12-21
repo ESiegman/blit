@@ -11,7 +11,11 @@
 // panel, one on the problems the Problems tab; one on the line and column
 // opens Go to line, one on the Python the Pythons to choose from, and one on
 // the indentation, the line endings or the language a small list that
-// changes it for the file. A large file on its way from another machine
+// changes it for the file. What is under way (a task's run and how far its
+// steps have got, a language server's work, blit's notes of what it is
+// doing) is one part on the right, the newest and how many more ("⟳ Build
+// 412/1290 +2"); a click opens the Messages tool window, what is under way
+// listed at its top over everything said, each at its time. A large file on its way from another machine
 // says how much of it has come ("loading 12 of 40 MB…": the file in front;
 // another, by its name), and a click there stops it. On the start screen it
 // names the project folder and the settings file instead.
@@ -24,6 +28,7 @@
 #include <cstring>
 #include <utility>
 #include <cstdio>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -53,6 +58,7 @@
 #include "look.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -64,7 +70,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -294,6 +300,19 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(focus));
     const std::string armed = hardware_word();  // (hardware armed for scripts: the minutes left)
     mix(std::hash<std::string>{}(armed));
+    // What is under way, said in one place (a build's run, a language
+    // server's work, notes such as "Reading the stack usage…"): the newest,
+    // and how many more. A click opens them out (progress_show).
+    std::string doing;
+    if (!start) {
+        const std::vector<std::string> items = progress_items();
+        if (!items.empty()) {
+            const char* busy = font.has(0x27F3) ? "\xE2\x9F\xB3 " : font.has(0x21BB) ? "\xE2\x86\xBB " : font.has(0x25CC) ? "\xE2\x97\x8C " : "* ";  // ⟳, ↻, ◌, or *
+            doing = busy + fit_text(items.front(), 36);
+            if (items.size() > 1) doing += " +" + std::to_string(items.size() - 1);
+        }
+    }
+    mix(std::hash<std::string>{}(doing));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
@@ -428,8 +447,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         s.in = ink::kError;
                         s.action = kReconnect;
                     } else {
-                        const std::string doing = r ? r->progress() : std::string();
-                        s.text = icon + (doing.empty() ? "connecting to " + host : doing) + "\xE2\x80\xA6";
+                        const std::string how = r ? r->progress() : std::string();
+                        s.text = icon + (how.empty() ? "connecting to " + host : how) + "\xE2\x80\xA6";
                         s.in = ink::kMuted;
                     }
                     u.left.push_back(std::move(s));
@@ -551,6 +570,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (!shared.empty()) u.right.push_back({shared, ink::kAccent, kNone, 2, 3});
             if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
             if (!armed.empty()) u.right.push_back({armed, ink::kWarning, kNone, 2, 4});
+            if (!doing.empty()) u.right.push_back({doing, ink::kMuted, kProgress, 2, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.
@@ -651,7 +671,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 // (A click fetches and builds its grammar, as the command does.)
                 if (u.no_colours) u.right.push_back({"(no colours)", ink::kMuted, kGrammar, 1, 1});
                 if (server && !server->empty()) {  // (the tab's own: none for a tab on no server; what it is busy with, as it says)
-                    const std::string* busy = server_ready ? lsp_->progress_of(d.id) : nullptr;
+                    // (What it is busy with is the progress's: progress_items.)
+                    const std::string* busy = server_ready && !cfg_.quiet_progress ? lsp_->progress_of(d.id) : nullptr;
                     std::string named = *server;
                     for (const std::string& other : lsp_->beside_of(d.id)) named += " + " + other;  // (the servers beside it: Ruff beside basedpyright)
                     u.right.push_back({"\xC2\xB7 " + named + (!server_ready ? " (starting)" : busy ? " (" + *busy + ")" : ""), ink::kMuted, kServers, 1, 2});  // (a click: every server, appdiag.cpp)  // (before the language)
@@ -837,6 +858,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kScript) plugins().script_status_click(std::string(s.script));
                 else if (s.action == kServers) diag().servers_show();
                 else if (s.action == kServerDown) lsp().lsp_down_choose();
+                else if (s.action == kProgress) progress_show();
                 break;
             }
     }
@@ -969,6 +991,74 @@ void App::set_language(Doc& d, const std::string& lang) {
     dirty_ = true;
 }
 
+// ---------------------------------------------------------------- what is under way
+
+// What is under way, newest first: the task running (with how far it has
+// got: an engine's stage, Ninja's [n/m]), the language server of the file
+// in front at work ("clangd: indexing 1/2"), and the notes of what blit is
+// doing (applua.cpp's ScriptUi::doing). Empty with status.quiet_progress
+// off: each says so where it did before (the server's beside its name, a
+// note in a box).
+std::vector<std::string> App::progress_items() {
+    std::vector<std::string> out;
+    if (!cfg_.quiet_progress) return out;
+    if (script_)
+        for (size_t i = script_->doing.size(); i-- > 0;) {
+            std::string t = script_->doing[i].text;
+            t.resize(t.size() - 3);  // (the ellipsis: the symbol before it says as much)
+            out.push_back(std::move(t));
+        }
+    if (buildui_)
+        if (std::string run = builds().build_now_words(); !run.empty()) out.insert(out.begin(), std::move(run));
+    bool ready = false;
+    const Doc& d = *pane_->doc;
+    if (const std::string* server = lsp_->server_of(d.id, &ready); server && ready)
+        if (const std::string* busy = lsp_->progress_of(d.id)) out.push_back(*server + ": " + *busy);
+    return out;
+}
+
+// The progress opened out: the Messages tool window (everything said, each
+// at its time), with what is under way now listed at its top (appright.cpp).
+// (The plain frame has no tool windows: a box of the same, as :messages
+// is, the last 40 messages under what is under way.)
+void App::progress_show() {
+    if (studio_on() && ui_ && !start_shown()) {
+        if (right_tool() != kRightMessages) right_toggle(kRightMessages);
+        else right_close();
+        dirty_ = true;
+        return;
+    }
+    if (!script_ensure()) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Float f;
+    f.id = s.next_float++;
+    const std::vector<std::string> doing = progress_items();
+    if (!doing.empty()) {
+        f.lines.push_back("Under way:");
+        for (const std::string& what : doing) f.lines.push_back("  " + what);
+        f.lines.push_back("");
+    }
+    const size_t from = s.messages.size() > 40 ? s.messages.size() - 40 : 0;
+    for (size_t i = from; i < s.messages.size(); ++i) {
+        char when[16] = "";
+        if (i < s.message_times.size()) {
+            const std::time_t t = static_cast<std::time_t>(s.message_times[i] / 1000);
+            std::tm tm{};
+            localtime_r(&t, &tm);
+            std::strftime(when, sizeof when, "%H:%M:%S ", &tm);
+        }
+        const std::string& m = s.messages[i];
+        f.lines.push_back(when + m.substr(0, m.find('\n')));
+    }
+    if (f.lines.empty()) f.lines.push_back("Nothing under way, and nothing said yet");
+    f.title = "Under way and said";
+    f.at = kAtCenter;
+    f.doc = pane_->doc->id;
+    f.cursor = pane_->doc->ed.cursor();
+    s.floats.push_back(std::move(f));
+    dirty_ = true;
+}
+
 // What the bar shows, as text (for the tests).
 std::string App::status_dump(bool timing) const {
     if (!status_ || !status_px()) return "no status bar";
@@ -993,6 +1083,7 @@ BLIT_COMMANDS(Status, 540) {
         if (!toast_act_newest()) notify("No message offers anything");
     });
     cmds.own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
+    cmds.own("Show the work under way", {}, [this] { progress_show(); });
     cmds.own("Change the encoding\xE2\x80\xA6", {}, [this] { encodings().pick(); });
     cmds.own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
 }

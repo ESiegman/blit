@@ -388,6 +388,17 @@ struct ScriptUi {
         int ui_scale = 0;
     };
     std::vector<Toast> toasts;
+    // Notes of what is under way ("Reading the stack usage…": information
+    // ending in an ellipsis, said alone): not boxes, but the status bar's
+    // one progress (appstatus.cpp), newest last. Each goes when it is taken
+    // down (unnotify), when blit next says something that is not such a
+    // note (what it was doing has come to that), or 20 s after it was
+    // said.
+    struct Doing {
+        std::string text;
+        u64 since = 0;  // (now_ns() when said)
+    };
+    std::vector<Doing> doing;
     std::vector<std::string> messages;
     std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)
     std::vector<i64> message_times;   // (when it was said: milliseconds since 1970)

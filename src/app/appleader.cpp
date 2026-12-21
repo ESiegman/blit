@@ -977,6 +977,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
     cmd("xc", "dismiss messages", "Dismiss the messages");
     cmd("xo", "press message's button", "Press the message's button");
+    cmd("xw", "work under way", "Show the work under way");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

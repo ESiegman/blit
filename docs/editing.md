@@ -858,7 +858,17 @@ last tab leaves a new empty file; Cmd+W never closes blit itself (Cmd+Q
 does, and Vim's `:q` in the last window).
 
 Line numbers run down the left of the text, with the cursor's line picked
-out; a click on a number selects its line. As Vim has them with `number`
+out; a click on a number selects its line. After the numbers is a cell for
+git's bar beside a line changed since the last commit. Before them is the
+column of signs: a breakpoint and the line the program stopped on, a
+test's mark, a folded block, a fix the language server has, a plugin's
+sign, CubeMX's USER CODE lines. A file that has never had one shows no
+such column, only half a cell of margin; it comes the first time a sign
+is drawn beside one of its lines and then stays until the tab is closed,
+so a sign that comes and goes as you type (a fix offered for the line
+being written) moves the text once, not at every key. A click at the
+gutter's left edge still sets a breakpoint. `blit.opt.editor.quiet_gutter
+= false` keeps the column in every file, as it was. As Vim has them with `number`
 and `relativenumber`, the cursor's line shows its own number and every
 other line how far it is from the cursor, the count to put before `j` or
 `k` to get there (with Vim's modes on; without them every line has its own
@@ -880,9 +890,25 @@ see [The project's Python](python.md#the-projects-python)), the cursor's
 line and column (and what is selected:
 characters, or lines), the indentation, the encoding (shown when it is
 not UTF-8: `UTF-16 LE`, `Latin-1`, `UTF-8 BOM`), the line endings, and the language
-with its server (and what the server says it is busy with: `C++ · clangd
-(indexing 31/72)`); `C++ (no colours)` when that language's grammar is not
-installed (see [Syntax highlighting](code.md#syntax-highlighting)). A click on the
+with its server (`C++ · clangd`); `C++ (no colours)` when that language's grammar is not
+installed (see [Syntax highlighting](code.md#syntax-highlighting)).
+
+What is under way is one part on the right: the task running (with how
+far its steps have got, Ninja's `[412/1290]` or CMake's `[ 42%]` read
+from its output, or a flash's stage), the file's language server at work
+(`clangd: indexing 31/72`), and what blit is doing (reading a report,
+asking MATLAB...). It shows the newest, and how many more: `⟳ Build (debug)
+412/1290 +2`. A click on it, or **Show the work under way** (`\ xw`),
+opens the Messages tool window, with what is under way at its top over
+everything said, each at its time (in the plain frame, a box of the same).
+Notes of what is under way ("Reading the stack usage…") are said there,
+not in a box: each goes when it is done, when blit next says something
+else (what it came to), or 20 s after. Warnings, errors and messages
+with a button are boxes as before. `blit.opt.editor.quiet_progress =
+false` puts back a box for every message and the server's work beside its
+name.
+
+A click on the
 repository part opens the side panel's Git tab, one on the problems its
 Problems tab, and one on the line and column Go to file with `:` typed, for
 a line. A click on the indentation, the line endings or the language opens
@@ -928,6 +954,8 @@ blit.opt.editor.tab_bar = true         -- each of these can be switched off
 blit.opt.editor.toolbar = true         -- the toolbar, tool window strips and headers (false: the plain frame)
 blit.opt.editor.leader = "\\"          -- the key that opens the command menu in Normal mode ("none": off; Space stays Vim's)
 blit.opt.editor.status_bar = true
+blit.opt.editor.quiet_progress = true  -- what is under way in the status bar's one progress, not in boxes
+blit.opt.editor.quiet_gutter = true    -- the column of signs only in a file that has had one
 blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number
 blit.opt.editor.indent_guides = true

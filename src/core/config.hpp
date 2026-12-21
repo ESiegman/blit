@@ -214,6 +214,8 @@ struct Config {
     bool toolbar = true;        // the studio frame: a toolbar, labelled tool window strips, headers (appstudio.cpp); off: the plain one
     std::string leader = "\\";  // the key that opens the command menu in Normal mode (appleader.cpp): "\\" (backslash), another key (",", "space"), or "none"
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
+    bool quiet_progress = true;  // notes of what is under way said by the status bar's one progress, not in boxes (appstatus.cpp)
+    bool quiet_gutter = true;    // the gutter's column of signs (breakpoints, tests, fixes, plugins' marks) only once a file has had one (apptabs.cpp)
     bool breadcrumbs = true;    // under each split's tabs: the file's folders and name, and the definitions the cursor is in
     bool sticky_scroll = true;  // the lines that open the scopes the top of the view is in, pinned there
     bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)

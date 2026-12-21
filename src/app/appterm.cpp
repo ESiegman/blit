@@ -218,7 +218,7 @@ void App::term_sync() {
                 if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
             }
             if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
-                n.progress || n.ended || (!n.title.empty() && n.title != d.title))
+                n.progress || n.steps || n.ended || (!n.title.empty() && n.title != d.title))
                 shown = true;
             // A program's notifications: the system's, while blit is behind
             // another window (terminal.notify), else the bottom line.
@@ -251,6 +251,7 @@ void App::term_sync() {
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
             if (!n.results.empty() || n.outcome) build_outcome(d.id, std::move(n.results), n.outcome ? &*n.outcome : nullptr);
             if (n.progress) builds().build_progress(d.id, *n.progress);
+            if (n.steps) builds().build_steps(d.id, *n.steps);
             if (!n.title.empty() && d.title != n.title) d.title = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;

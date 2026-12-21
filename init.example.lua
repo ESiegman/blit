@@ -246,6 +246,8 @@
 -- blit.opt.editor.toolbar = true        -- the toolbar, the tool window strips and headers (off: the plain frame)
 -- blit.opt.editor.leader = "\\"        -- the key that opens a menu of every command in Normal mode ("none": off)
 -- blit.opt.editor.status_bar = true     -- the row across the bottom: the repository, the file, the cursor, problems
+-- blit.opt.editor.quiet_progress = true -- what is under way said by the status bar's one progress, not in boxes
+-- blit.opt.editor.quiet_gutter = true   -- the gutter's column of signs only in a file that has had one
 -- blit.opt.editor.breadcrumbs = true    -- under each split's tabs: the folders, the file, the definitions the cursor is in
 -- blit.opt.editor.sticky_scroll = true  -- the lines that open the scopes at the top of the view, pinned there
 -- blit.opt.editor.close_pairs = true    -- an opening bracket or quote typed puts in its closer

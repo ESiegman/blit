@@ -478,6 +478,10 @@ if(BLIT_DEV)
   add_executable(blit_cmaketargets_test tests/cmaketargets_test.cpp src/editor/cmakeproj.cpp)
   target_link_libraries(blit_cmaketargets_test PRIVATE blit_core)
   add_test(NAME cmaketargets COMMAND blit_cmaketargets_test)
+  # How far a build has got, from Ninja's [n/m] and CMake's [ 42%] (tests/ninjaprogress_test.cpp).
+  add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
+  target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)
+  add_test(NAME ninjaprogress COMMAND blit_ninjaprogress_test)
   # A compile database made as clangd takes it (tests/compiledb_test.cpp).
   add_executable(blit_compiledb_test tests/compiledb_test.cpp src/editor/compiledb.cpp)
   target_link_libraries(blit_compiledb_test PRIVATE blit_core)

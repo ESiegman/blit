@@ -274,6 +274,8 @@ void App::script_plugins() {
 
 namespace {
 
+constexpr u64 kDoingNs = 20'000'000'000ull;  // (a note of what is under way never taken down goes 20 s after it was said)
+
 // What a program that failed said, or else how it ended.
 std::string said_of(const std::string& out, const std::string& err, int code) {
     std::string t = err.empty() ? out : err;
@@ -1115,6 +1117,16 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     if (level == kError) ++s.errors;
     if (!cfg_.notify_muted.empty() && notify_muted(text)) return;  // (muted: in the history only)
     a11y_say(text, level == kError);  // (a screen reader reads it out)
+    // A note of what is under way: the status bar's progress says it, not a
+    // box (and what is said after one that is not such a note takes the
+    // notes down: it is what they came to).
+    if (progress_note(text, level, detail)) {
+        std::erase_if(s.doing, [&](const ScriptUi::Doing& o) { return o.text == text; });
+        s.doing.push_back({text, now_ns()});
+        dirty_ = true;
+        return;
+    }
+    if (!s.doing.empty()) s.doing.clear();
     {
         ScriptUi::Toast t;
         t.text = text;
@@ -1174,11 +1186,20 @@ void App::notify_act(const std::string& text, int level, const std::string& acti
 void App::unnotify_starting(const std::string& start) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text.starts_with(start); })) dirty_ = true;
+    if (std::erase_if(script_->doing, [&](const ScriptUi::Doing& t) { return t.text.starts_with(start); })) dirty_ = true;
 }
 
 void App::unnotify(const std::string& text) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text == text; })) dirty_ = true;
+    if (std::erase_if(script_->doing, [&](const ScriptUi::Doing& t) { return t.text == text; })) dirty_ = true;
+}
+
+// Whether a message is a note of what is under way: information, one line
+// ending in an ellipsis, with nothing more to it (status.quiet_progress:
+// off, every message a box as before).
+bool App::progress_note(const std::string& text, int level, const std::string& detail) const {
+    return cfg_.quiet_progress && level == kInfo && detail.empty() && text.size() > 3 && text.ends_with("\xE2\x80\xA6") && text.find('\n') == std::string::npos;
 }
 
 // A line for the list :messages shows (and nowhere else: Vim's errors,
@@ -2554,6 +2575,7 @@ void App::script_watch() {
 
 void App::script_expire() {
     ScriptUi& s = *script_;
+    if (!s.doing.empty() && std::erase_if(s.doing, [now = now_ns()](const ScriptUi::Doing& d) { return now - d.since >= kDoingNs; })) dirty_ = true;
     if (s.toasts.empty() && s.floats.empty()) return;
     const u64 now = now_ns();
     const size_t toasts = s.toasts.size(), floats = s.floats.size();
@@ -2572,6 +2594,7 @@ int App::script_wait_ms() const {
     for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
     for (const ScriptUi::Toast& t : s.toasts)
         if (t.until && !t.held) next = std::min(next, t.until);
+    for (const ScriptUi::Doing& d : s.doing) next = std::min(next, d.since + kDoingNs);
     for (const ScriptUi::Float& f : s.floats)
         if (f.until) next = std::min(next, f.until);
     if (next == ~0ull) return -1;

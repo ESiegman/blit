@@ -193,6 +193,8 @@ Quick lookup for the most common targets:
 | Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
 | Side panel tabs as tabs (torn off), the reference slot | src/app/appreference.cpp, src/editor/refslot.* (its list, a session's lines) |
 | Status bar, start screen, session | src/app/appstatus.cpp, appstart.cpp, appsession.cpp |
+| Messages, progress (what is under way) | `App::notify` and its notes of what is under way in src/app/applua.cpp (`ScriptUi::doing`); the status bar's one progress `App::progress_items` in appstatus.cpp; the Messages tool window in appright.cpp; a build's [n/m]: src/editor/ninjaprogress.* |
+| Line numbers and the gutter's columns | src/app/apptabs.cpp (`gutter_px`, `gutter_layout`: the column of signs only once a file has had one) |
 | Finding files and text | src/agentcore/finder.*, fuzzy.*; src/core/findmore.*; src/app/appfind.cpp, appfindfile.cpp |
 | Syntax highlighting | src/syntax/syntax.*, grammars.*; src/core/highlight.hpp |
 | Language servers | src/lsp/lsp.* (client), src/app/applsp.cpp (the UI) |
@@ -201,7 +203,7 @@ Quick lookup for the most common targets:
 | Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
-| Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers |
+| Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
 | Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |

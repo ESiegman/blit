@@ -150,7 +150,11 @@ entered, or one `make -C` was told to go into: the one the file is in.
 They fill the run's group in the side panel's Problems tab (above), F8
 goes through them (and every other open run's), the status bar counts
 all the open runs', and the Run button says how many its last run has:
-`▶ Build (debug) · 3 errors` (warnings, when there are no errors). A run
+`▶ Build (debug) · 3 errors` (warnings, when there are no errors). While
+it runs, how far its steps have got by its own count, Ninja's `[412/1290]`
+(as `cmake --build` and `meson compile` print it) or CMake's Makefiles'
+`[ 42%]`, is on the Run button (`■ Stop 412/1290`) and in the status
+bar's progress (`⟳ Build (debug) 412/1290`). A run
 that failed with no error in its output says so instead: `▶ make · failed
 (exit 2)` on the Run button (with its warnings' count, if it has some),
 `make · failed (exit 2)` over "no problem found in its output" in the

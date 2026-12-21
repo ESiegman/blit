@@ -164,6 +164,45 @@ def test_a_message_cut(t):
     t.check("three at most on show", run(t, "lua:for i = 1, 5 do blit.notify('note ' .. i, 'warn') end;frame;toastdump", main), "note 3 | note 4 | note 5")
 
 
+def test_what_is_under_way(t):
+    """A note of what is under way ("Reading x…") is said by the bar's one
+    progress, not in a box; several are one part, the newest and how many
+    more; what is said next takes them down; a click opens them out with
+    what was said (the plain frame's box); editor.quiet_progress = false
+    puts the boxes back."""
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    t.check("not in a box", run(t, "lua:blit.notify('Reading the thing\\u{2026}');frame;toastdump", main), "no messages")
+    got = run(t, "lua:blit.notify('Reading the thing\\u{2026}');frame;statusdump", main)
+    t.check("in the bar", re.sub(r".* (\S+ Reading the thing) .*", r"\1", got)[2:], "Reading the thing")
+    got = run(t, "lua:blit.notify('Reading one\\u{2026}');lua:blit.notify('Reading two\\u{2026}');frame;statusdump", main)
+    t.check("two: the newest, and one more", re.sub(r".* \S+ (Reading two \+1) .*", r"\1", got), "Reading two +1")
+    got = run(t, "lua:blit.notify('Reading the thing\\u{2026}');frame;lua:blit.notify('Read it');frame;statusdump;toastdump", main)
+    t.check("what is said next takes it down, in a box", "Reading" in got, False)
+    plain = {"BLIT_INIT": t.write("plain-frame.lua", INIT + "blit.opt.editor.toolbar = false\n")}
+    shown = t.once("workdir:%s;frame;lua:blit.notify('Reading the thing\\u{2026}');frame;statusdump" % t.path("work"), main, size="1400x700", env=plain)
+    symbol = re.sub(r".* (\S+) Reading the thing .*", r"\1", shown[-1] if shown else "")  # (the font's ⟳, or *)
+    out = t.once("workdir:%s;frame;lua:blit.notify('Reading the thing\\u{2026}');frame;statusclick:%s;frame;luadump" % (t.path("work"), symbol), main, size="1400x700", env=plain)
+    t.check("a click on it: a box of what is under way and what was said", re.sub(r".*floats ([0-9]+).*", r"floats \1", out[-1] if out else ""), "floats 1")
+    loud = ("loud.lua", INIT + "blit.opt.editor.quiet_progress = false\n")
+    t.check("quiet_progress off: in a box, as before", run(t, "lua:blit.notify('Reading the thing\\u{2026}');frame;toastdump", main, init=loud), "Reading the thing\u2026")
+
+
+def test_the_column_of_signs(t):
+    """The gutter's column of signs takes no room in a file that has never
+    had one (half a cell stands in for it); a breakpoint set there makes it,
+    and it stays once the breakpoint goes; quiet_gutter = false keeps it."""
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    def gutter(script, init=None):
+        return int(re.sub(r".* gutter ([0-9]+) .*", r"\1", run(t, script + ";frame;focusdump", main, init=init)))
+    quiet = gutter("frame")
+    loud = gutter("frame", init=("loud.lua", INIT + "blit.opt.editor.quiet_gutter = false\n"))
+    t.check("none yet: half a cell narrower than with the column", loud > quiet, True)
+    t.check("a breakpoint set: the column made", gutter("breakclick:2;frame"), loud)
+    t.check("and kept once it goes", gutter("breakclick:2;frame;breakclick:2;frame"), loud)
+
+
 def test_the_title(t):
     setup(t)
     main = t.path("work/src/main.cpp")

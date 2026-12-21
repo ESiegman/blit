@@ -10,7 +10,9 @@
 //   one chosen as a diff against the text now; Compare opens that diff in a
 //   tab, Restore puts the version back.
 // - Messages: everything blit has said (applua.cpp's keep_message), live,
-//   newest at the foot, by level (all, errors, warnings, the rest).
+//   newest at the foot, by level (all, errors, warnings, the rest), each at
+//   its time; over them what is under way now (the status bar's progress
+//   opened out: appstatus.cpp's progress_items).
 //
 // "Show the file's outline", ":messages" and "Show the file's local
 // history" stay as they were (their popups): the strip's buttons are these.
@@ -93,6 +95,7 @@ struct App::RightUi {
     // Messages.
     int level = -1;  // -1 every one; else that level only
     size_t seen = 0;
+    u64 doing_key = 0;  // (what was under way when last drawn, as one number)
 };
 
 namespace {
@@ -255,6 +258,12 @@ void App::right_tick() {
         r.seen = script_->messages.size();
         dirty_ = true;
     }
+    // (And what is under way, at its top: drawn again as that changes.)
+    if (r.tool == kRightMessages) {
+        u64 h = 1469598103934665603ull;
+        for (const std::string& what : progress_items()) h = (h ^ std::hash<std::string>{}(what)) * 1099511628211ull;
+        if (h != r.doing_key) r.doing_key = h, dirty_ = true;
+    }
 }
 
 // The symbol the cursor is in: the last one whose line starts before it.
@@ -373,6 +382,19 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         }
         top = y + pt(20) + pt(8);
         ui.rect(x0, top, width, 1, c.line);
+        // What is under way now (the status bar's progress opened out): a
+        // row each, over everything said.
+        if (const std::vector<std::string> doing = progress_items(); !doing.empty()) {
+            const int rh = pt(20);
+            ui.text(lx + pt(4), top + pt(4), rh, "Under way", 11, c.muted, true);
+            int ry = top + pt(4) + rh;
+            for (const std::string& what : doing) {
+                ui.text(lx + pt(18), ry, rh, what, 11.5f, c.text, false, lr - lx - pt(18));
+                ry += rh;
+            }
+            top = ry + pt(4);
+            ui.rect(x0, top, width, 1, c.line);
+        }
     }
     // The list, and (History, Messages) what the row chosen is, under it.
     const int detail_h = r.tool == kRightOutline || r.tool == kRightScript ? 0 : std::min((y1 - top) / 2, pt(260));
