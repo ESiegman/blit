@@ -362,7 +362,8 @@ void DiagramViewFeature::choose(Doc& d, int node, bool show) {
         }
 }
 
-bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
+// Enter in a diagram's tables (t): the place its line names.
+bool DiagramViewFeature::tables_key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (d && !d->diagram && k.key == SDLK_RETURN && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)))
         for (Doc* dp : docs_.open_docs())  // (a diagram's tables in front: Enter goes to the place its line names)
@@ -377,6 +378,11 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
                 if (!docs_.open_place(file, line, 0)) status_.notify("Could not open " + file, 1);
                 return true;
             }
+    return false;
+}
+
+bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* d = docs_.front_doc();
     if (!d || !d->diagram || !d->image || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     DiagramView& v = *d->diagram;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;

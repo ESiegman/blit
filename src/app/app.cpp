@@ -3265,6 +3265,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
+        if (diagram_tabs().tables_key(k)) return;  // a diagram's tables: Enter, the place a line names (appdiagramview.cpp)
         if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
@@ -3292,7 +3293,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
-        if (diagram_tabs().key(k)) return;  // a diagram tab's, and Enter in its tables (appdiagramview.cpp), before its picture's own keys
+        if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
         if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)

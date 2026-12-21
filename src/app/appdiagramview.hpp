@@ -48,6 +48,7 @@ public:
     void sync();
     void done();
     bool key(const SDL_KeyboardEvent& k);
+    bool tables_key(const SDL_KeyboardEvent& k);  // (Enter in its tables' tab: before the other views', which read a word under the cursor)
     bool click(Doc& d, float px, float py);  // (window pixels) the node there chosen
     bool busy() const;
     std::string dump();  // the diagram tab in front, as the tests see it
