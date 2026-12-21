@@ -12,7 +12,8 @@
 # of them is made by publish.sh (the agents workflow, on main).
 #
 #   src/agent/build.sh                 every kind
-#   src/agent/build.sh armv7 riscv64   those named
+#   src/agent/build.sh armv7 riscv64   those named (the agents workflow
+#                                      builds each in a job of its own)
 #
 # Each carries the hash of the sources it was built from, which
 # src/agent/check.sh compares with the sources (CI: agents.yml, which also
@@ -26,15 +27,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/.." && pwd)
 bin=$(cd "$src/.." && pwd)/agents/bin
 mkdir -p "$bin"
-# libfst (third_party/libfst), for the waves read where they are: compiled
+# libfst (third_party/libfst), for the waves read where they are, compiled
 # as C, as CMake compiles it for blit, and linked with the image's own
-# static zlib (libz.a, zlib 1.3.1 in gcc:16's Debian, Nov 2026).
+# static zlib (libz.a, zlib 1.3.1 in gcc:16's Debian, Nov 2026); SQLite
+# (third_party/sqlite), for kQuery.
 fst=$(cd "$src/../third_party/libfst" && pwd)
 sql=$(cd "$src/../third_party/sqlite" && pwd)
 # (The sources' hash, built into each agent: check.sh reads it back.)
 source_hash=$("$here/check.sh" --hash)
-# blit_agentcore's sources (src/agentcore/sources.txt: all of them, Linux's
-# too), as the container sees them.
+# The agent's file and blit_agentcore's sources (src/agentcore/sources.txt:
+# all of them, Linux's too), as the container sees them.
 core=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk '{print "/src/agentcore/" $1}' | tr '\n' ' ')
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
@@ -48,16 +50,12 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
     fi
     case $name in riscv64) image=blit-gcc:riscv64 ;; *) image=gcc:16 ;; esac
     echo "blit-agent for Linux $name"
-    docker run --rm --platform "linux/$platform" -v "$fst:/fst:ro" -v "$obj:/obj" "$image" \
-        sh -c 'for f in fstapi lz4 fastlz; do gcc -O2 -DFST_INCLUDE_CONFIG -I/fst -c /fst/$f.c -o /obj/$f.o || exit 1; done'
-    # SQLite (third_party/sqlite), for kQuery: as C, with blit_sqlite's flags (CMakeLists.txt).
-    docker run --rm --platform "linux/$platform" -v "$sql:/sql:ro" -v "$obj:/obj" "$image" \
-        gcc -O2 -w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_DEPRECATED \
-            -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
-    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$bin:/out" "$image" \
-        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT_SOURCE="\"$source_hash\"" -I/src/agent -I/src/base -I/src/agentcore -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
-            /src/agent/blit-agent.cpp $core \
-            /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
+    mkdir -p "$obj/$name"
+    # (Every source at once, as many as the machine has processors:
+    # build-in.sh, inside the container.)
+    # shellcheck disable=SC2086
+    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj/$name:/obj" -v "$bin:/out" "$image" \
+        sh /src/agent/build-in.sh "$name" "$source_hash" /src/agent/blit-agent.cpp $core
 done
 ls -l "$bin"
 # (Each is checked for size: blit carries them all inside itself.)
