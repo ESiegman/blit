@@ -84,6 +84,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
 - `history.cpp, history.hpp`: Local history: a file's text kept as it was at each save and every few minutes of typing, by the file's path, in blit's data folder
+- `hwtools.cpp, hwtools.hpp`: Which commands and paths write to hardware
 - `ioc.cpp, ioc.hpp`: An STM32CubeMX project (.ioc, milestone 18)
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)

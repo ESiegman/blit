@@ -230,6 +230,19 @@ struct ScriptUi {
     int depth = 0;         // calls into Lua under way, one inside another
     u64 deadline = 0;      // when the outermost of them is stopped (0: none is running)
     const char* limit = "script.timeout_ms";  // the setting that deadline comes from (script.input_timeout_ms for a call on the way of typing)
+    // Memory (applua.cpp's allocator): what the Lua state holds now, the
+    // most it has held, the most it may (script.memory_mb); the allocator
+    // it counts for (Lua's own), and how deep blit's own API functions
+    // were when the running call began (none deeper may be refused memory:
+    // Lua's error would jump over their C++). refused: an allocation was.
+    size_t mem_used = 0, mem_peak = 0, mem_limit = 0;
+    void* (*mem_base)(void*, void*, size_t, size_t) = nullptr;  // (a lua_Alloc: this header has no Lua)
+    void* mem_base_ud = nullptr;
+    int api_floor = 0;
+    bool mem_refused = false;
+    // Actions a script queued before the window was up, being done now (a
+    // script's, for App::hardware_armed).
+    bool replaying = false;
     bool starting = false; // init.lua is running before the window is there: settings go straight in
     bool reload = false;   // a fresh start is wanted, once nothing is running
     bool announce = false; // and it is for init.lua saved: the bottom line says how it went

@@ -245,6 +245,7 @@ u64 ScpiFeature::readings() const {
 }
 
 void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
+    if (!status_.hardware_armed("send to the instrument " + u.name)) return;
     {
         std::lock_guard l(u.mu);
         if (u.ended) return status_.notify("The instrument's link has ended: connect to it again", 1);

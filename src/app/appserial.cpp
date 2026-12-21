@@ -483,6 +483,7 @@ void SerialFeature::plot_news(const Doc& d) {
 }
 
 void SerialFeature::send_pick() {
+    if (!status_.hardware_armed("send a file to the serial port")) return;
     Doc* d = nullptr;
     const std::shared_ptr<SerialTab> s = here(&d);
     if (!s || !d) return;
@@ -510,6 +511,7 @@ void SerialFeature::send_pick() {
 }
 
 void SerialFeature::line(bool dtr) {
+    if (!status_.hardware_armed("change the serial port's DTR or RTS line")) return;
     const std::shared_ptr<SerialTab> s = here();
     if (!s) return;
     bool d = true, r = true;
@@ -520,6 +522,7 @@ void SerialFeature::line(bool dtr) {
 }
 
 void SerialFeature::reset(bool esp) {
+    if (!status_.hardware_armed("reset the board through its serial port")) return;
     const std::shared_ptr<SerialTab> s = here();
     if (!s) return;
     if (esp) s->reset_esp();
@@ -528,6 +531,7 @@ void SerialFeature::reset(bool esp) {
 }
 
 void SerialFeature::send_break() {
+    if (!status_.hardware_armed("send a break on the serial port")) return;
     if (const std::shared_ptr<SerialTab> s = here()) s->send_break();
     terms_.term_sync();
 }

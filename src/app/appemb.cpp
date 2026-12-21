@@ -424,6 +424,7 @@ void EmbFeature::macro_pick() {
 
 // A macro sent to the port (one that repeats: started, or stopped).
 void EmbFeature::macro_send(Doc& d, const std::string& name) {
+    if (!status_.hardware_armed("send the macro " + name + " to the serial port")) return;
     const std::shared_ptr<SerialTab> port = serial_of(d);
     EmbUi& ui = emb();
     if (!port) return;

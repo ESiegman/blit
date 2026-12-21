@@ -34,26 +34,38 @@ template <>
 struct ScriptApi::Area<CoreLua> : ScriptApi {
     static void hook(lua_State* L, lua_Debug*) {
         App::ScriptUi& s = ui(L);
-        if (s.deadline && now_ns() > s.deadline) {
-            // From now on at every instruction (script_call puts the usual
-            // count back): a pcall that catches this is left at its very next
-            // instruction with the same error, and so on out to blit's own
-            // call, however many pcalls the script has round its loop.
-            lua_sethook(L, hook, LUA_MASKCOUNT, 1);
-            {  // (named by the plugin whose Lua it was, the first on the stack; a block, so the string is gone before lua_error jumps)
-                std::string who;
-                lua_Debug at;
-                for (int level = 0; who.empty() && !s.plugins.empty() && lua_getstack(L, level, &at); ++level)
-                    if (lua_getinfo(L, "S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
-                if (!who.empty()) who = "the plugin " + who + " ";
-                lua_Debug ar;
-                if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
-                    lua_pushfstring(L, "%s:%d: stopped: %sran for longer than %s", ar.short_src, ar.currentline, who.empty() ? "a script " : who.c_str(), s.limit);
-                else
-                    lua_pushfstring(L, "stopped: %sran for longer than %s", who.empty() ? "a script " : who.c_str(), s.limit);
-            }
-            lua_error(L);
+        const bool late = s.deadline && now_ns() > s.deadline;
+        bool full = false;
+        if (!late && s.mem_limit && s.mem_used > s.mem_limit) {
+            // Past script.memory_mb by what blit's own functions made for
+            // it (the allocator refuses no memory inside them): what can be
+            // let go of is, and if that is not enough the script is stopped.
+            lua_gc(L, LUA_GCCOLLECT);
+            full = s.mem_used > s.mem_limit;
         }
+        if (!late && !full) return;
+        // From now on at every instruction (script_call puts the usual
+        // count back): a pcall that catches this is left at its very next
+        // instruction with the same error, and so on out to blit's own
+        // call, however many pcalls the script has round its loop.
+        if (late) lua_sethook(L, hook, LUA_MASKCOUNT, 1);
+        {  // (named by the plugin whose Lua it was, the first on the stack; a block, so the string is gone before lua_error jumps, and counted as blit's own, so no memory is refused in it)
+            ++script::g_in_api;
+            std::string who;
+            lua_Debug at;
+            for (int level = 0; who.empty() && !s.plugins.empty() && lua_getstack(L, level, &at); ++level)
+                if (lua_getinfo(L, "S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
+            std::string what;
+            if (late) what = (who.empty() ? std::string("a script ") : "the plugin " + who + " ") + "ran for longer than " + s.limit;
+            else what = script::script_memory_said(s, who);
+            lua_Debug ar;
+            if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
+                lua_pushfstring(L, "%s:%d: stopped: %s", ar.short_src, ar.currentline, what.c_str());
+            else
+                lua_pushfstring(L, "stopped: %s", what.c_str());
+            --script::g_in_api;
+        }
+        lua_error(L);
     }
 
     // ------------------------------------------------ blit.opt
@@ -1200,6 +1212,31 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
     }
 
+    // blit.memory(): what the scripts' Lua holds now, the most it has held,
+    // and the most it may (script.memory_mb), in bytes.
+    static int memory(lua_State* L) {
+        const App::ScriptUi& s = ui(L);
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, static_cast<lua_Integer>(s.mem_used));
+        lua_setfield(L, -2, "used");
+        lua_pushinteger(L, static_cast<lua_Integer>(s.mem_peak));
+        lua_setfield(L, -2, "peak");
+        lua_pushinteger(L, static_cast<lua_Integer>(s.mem_limit));
+        lua_setfield(L, -2, "limit");
+        return 1;
+    }
+
+    // blit.hardware.armed(): whether scripts may write to boards and
+    // instruments now ("Arm hardware for scripts"), and the seconds left.
+    // Nothing here arms it: only the user can.
+    static int hardware_armed(lua_State* L) {
+        const u64 until = app(L).hw_armed_until_, now = now_ns();
+        const bool on = until > now;
+        lua_pushboolean(L, on);
+        lua_pushinteger(L, on ? static_cast<lua_Integer>((until - now) / 1'000'000'000) : 0);
+        return 2;
+    }
+
     static int machine(lua_State* L) {
         if (!lua_isnoneornil(L, 1) && !lua_istable(L, 1)) return fail("blit.machine: the options are a table");
         const std::string host = field_str(L, 1, "host");
@@ -1256,6 +1293,10 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         JobSpec spec;
         spec.argv = strings_at(L, 1);
         if (spec.argv.size() != lua_rawlen(L, 1)) return fail("blit.system: the program and its arguments are strings");
+        // (A flasher, a probe, a build's flash step: only while the user has
+        // armed hardware for scripts. os.execute and io.popen come here too.)
+        if (const std::string tool = hardware_tool(spec.argv); !tool.empty() && !a.hardware_armed("run " + tool))
+            return fail("blit.system: %s writes to hardware, and hardware is not armed for scripts (Arm hardware for scripts)", tool.c_str());
         spec.cwd = field_str(L, 2, "cwd");
         spec.input = field_str(L, 2, "stdin");
         if (field(L, 2, "env") == LUA_TTABLE) {
@@ -1868,7 +1909,7 @@ const luaL_Reg kTop[] = {
     {"off", api<Api::off>},             {"group", api<Api::group>},          {"emit", api<Api::emit>},
     {"defer", api<Api::defer>},         {"every", api<Api::every>},          {"schedule", api<Api::schedule>},
     {"stop", api<Api::stop>},           {"system", api<Api::system>},        {"kill", api<Api::kill>},
-    {"machine", api<Api::machine>},
+    {"machine", api<Api::machine>},     {"memory", api<Api::memory>},
     {"buf", api<Api::buf>},             {"bufs", api<Api::bufs>},            {"info", api<Api::info>},
     {"lines", api<Api::lines>},         {"set_lines", api<Api::set_lines>},  {"text", api<Api::text>},
     {"insert", api<Api::insert>},       {"cursor", api<Api::cursor>},        {"set_cursor", api<Api::set_cursor>},
@@ -1883,7 +1924,10 @@ const luaL_Reg kUi[] = {{"float", api<Api::float_open>}, {"set", api<Api::float_
                         {"status", api<Api::status>},    {"select", api<Api::ui_select>}, {"input", api<Api::ui_input>},
                         {nullptr, nullptr}};
 
+const luaL_Reg kHardware[] = {{"armed", api<Api::hardware_armed>}, {nullptr, nullptr}};
+
 BLIT_LUA(ui, 100, kUi)
+BLIT_LUA(hardware, 2700, kHardware)
 
 // Lua of blit's own, run with the table `blit` once it is made.
 const char* const kPrelude = R"lua(
@@ -1929,7 +1973,8 @@ do
     local ok, r = pcall(system, { "/bin/sh", "-c", cmd }, { stdin = input })
     if ok then return r end
     local m = tostring(r)
-    if m:find("did not finish in time", 1, true) then m = what .. ": " .. cmd .. " did not finish in time (it was stopped)" end
+    if m:find("did not finish in time", 1, true) then m = what .. ": " .. cmd .. " did not finish in time (it was stopped)"
+    elseif m:find("not armed for scripts", 1, true) then m = what .. ": " .. (m:match("blit%.system: (.*)") or m) end
     error(m, 3)
   end
   local function status(r)
@@ -1962,7 +2007,72 @@ do
 end
 )lua";
 
-void open_api(lua_State* L) { Api::open_table(L); }
+// Lua's own io.open and io.output, kept: a script's file opened to write is
+// looked at first (open_api), so that a device (/dev/ttyUSB0) is written
+// only while hardware is armed for scripts.
+namespace {
+lua_CFunction g_io_open = nullptr, g_io_output = nullptr;
+
+// Whether io.open's or io.output's file is a device a script may not write
+// to now; if so, why is on the stack. No C++ is alive once it returns, so
+// the error raised then jumps over none; inside, it counts as blit's own
+// function (g_in_api), so no memory is refused while its strings are alive.
+bool io_refused(lua_State* L, bool output) {
+    bool refused = false;
+    {
+        ++script::g_in_api;
+        if (lua_type(L, 1) == LUA_TSTRING) {
+            const char* mode = output ? "w" : lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "r";
+            if (std::strpbrk(mode, "wa+")) {
+                const std::string path = lua_tostring(L, 1);
+                if (!ScriptApi::hardware_write_ok(L, path)) {
+                    std::snprintf(script::g_err, sizeof script::g_err, "%s: %s is a device, and hardware is not armed for scripts (Arm hardware for scripts)", output ? "io.output" : "io.open",
+                                  path.c_str());
+                    refused = true;
+                }
+            }
+        }
+        --script::g_in_api;
+    }
+    if (refused) {  // (where in the script, as api<>'s errors say)
+        luaL_where(L, 1);
+        lua_pushstring(L, script::g_err);
+        lua_concat(L, 2);
+    }
+    return refused;
+}
+
+int io_open_checked(lua_State* L) {
+    if (io_refused(L, false)) return lua_error(L);
+    return g_io_open(L);
+}
+
+int io_output_checked(lua_State* L) {
+    if (io_refused(L, true)) return lua_error(L);
+    return g_io_output(L);
+}
+}  // namespace
+
+void open_api(lua_State* L) {
+    if (lua_getglobal(L, "io") == LUA_TTABLE) {
+        lua_getfield(L, -1, "open");
+        if (lua_CFunction f = lua_tocfunction(L, -1); f && f != io_open_checked) g_io_open = f;
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "output");
+        if (lua_CFunction f = lua_tocfunction(L, -1); f && f != io_output_checked) g_io_output = f;
+        lua_pop(L, 1);
+        if (g_io_open) {
+            lua_pushcfunction(L, io_open_checked);
+            lua_setfield(L, -2, "open");
+        }
+        if (g_io_output) {
+            lua_pushcfunction(L, io_output_checked);
+            lua_setfield(L, -2, "output");
+        }
+    }
+    lua_pop(L, 1);
+    Api::open_table(L);
+}
 
 void count_hook(lua_State* L, lua_Debug* ar) { Api::hook(L, ar); }
 void push_json_text(lua_State* L, std::string text) {
@@ -2063,6 +2173,8 @@ std::string lua_meta_text() {
         {"notify", "fun(text: string, level?: \"info\"|\"warn\"|\"error\")"},
         {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: number, stdout?: fun(text: string), stderr?: fun(text: string), show?: boolean }, on_exit?: fun(r: { code: integer, stdout: string, stderr: string })): { code: integer, stdout: string, stderr: string }|integer"},
         {"run", "fun(name: string): boolean"},
+        {"memory", "fun(): { used: integer, peak: integer, limit: integer }"},
+        {"hardware.armed", "fun(): boolean, integer"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
         {"project.remove", "fun(name: string)"},
         {"status.add", "fun(id: string, item: string|{ text: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},

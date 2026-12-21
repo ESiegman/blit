@@ -1,0 +1,107 @@
+// Which commands and paths write to hardware (src/core/hwtools.hpp): the
+// flashers and probes always, build tools only for their hardware steps,
+// commands inside a shell line, programs run by env, sudo or python -m,
+// and the device files under /dev/ and /sys/.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "hwtools.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected \"%s\"\n    got      \"%s\"\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static void check(const char* what, bool got, bool want) { check(what, std::string(got ? "true" : "false"), std::string(want ? "true" : "false")); }
+
+int main() {
+    // Always a hardware tool, wherever it is installed.
+    check("openocd", hardware_tool({"openocd", "-f", "board.cfg"}), "openocd");
+    check("a full path", hardware_tool({"/opt/homebrew/bin/openocd"}), "openocd");
+    check("esptool.py", hardware_tool({"esptool.py", "--chip", "esp32", "write_flash", "0x0", "a.bin"}), "esptool.py");
+    check("espefuse", hardware_tool({"espefuse", "burn_efuse", "X"}), "espefuse");
+    check("STM32_Programmer_CLI", hardware_tool({"STM32_Programmer_CLI", "-c", "port=SWD", "-e", "all"}), "STM32_Programmer_CLI");
+    check("JLinkExe.exe", hardware_tool({"C:/SEGGER/JLinkExe.exe"}), "JLinkExe");
+    check("probe-rs", hardware_tool({"probe-rs", "download", "x.elf"}), "probe-rs");
+    check("openFPGALoader", hardware_tool({"openFPGALoader", "-b", "basys3", "top.bit"}), "openFPGALoader");
+    check("dfu-util", hardware_tool({"dfu-util", "-D", "x.bin"}), "dfu-util");
+    // Not hardware.
+    check("ls", hardware_tool({"ls", "-l"}), "");
+    check("git", hardware_tool({"git", "status"}), "");
+    check("empty", hardware_tool({}), "");
+    check("a program named after a tool's argument", hardware_tool({"echo", "openocd"}), "");
+    // Build tools, only for a hardware step.
+    check("idf.py build", hardware_tool({"idf.py", "build"}), "");
+    check("idf.py flash", hardware_tool({"idf.py", "-p", "/dev/ttyUSB0", "flash"}), "idf.py flash");
+    check("idf.py erase-flash", hardware_tool({"idf.py", "erase-flash"}), "idf.py erase-flash");
+    check("idf.py efuse-burn", hardware_tool({"idf.py", "efuse-burn", "X"}), "idf.py efuse-burn");
+    check("idf.py monitor", hardware_tool({"idf.py", "monitor"}), "idf.py monitor");
+    check("west build", hardware_tool({"west", "build", "-b", "nrf52dk"}), "");
+    check("west flash", hardware_tool({"west", "flash"}), "west flash");
+    check("pio run", hardware_tool({"pio", "run"}), "");
+    check("pio run -t upload", hardware_tool({"pio", "run", "-t", "upload"}), "pio -t upload");
+    check("platformio --target=uploadfs", hardware_tool({"platformio", "run", "--target=uploadfs"}), "pio -t uploadfs");
+    check("pio -t erase", hardware_tool({"pio", "run", "-e", "esp32", "-t", "erase"}), "pio -t erase");
+    check("make", hardware_tool({"make", "-j8"}), "");
+    check("make flash", hardware_tool({"make", "-C", "fw", "flash"}), "make flash");
+    check("make with a folder named flash", hardware_tool({"make", "-C", "flash", "all"}), "");
+    check("ninja upload", hardware_tool({"ninja", "upload"}), "ninja upload");
+    check("cmake --build --target flash", hardware_tool({"cmake", "--build", "build", "--target", "flash"}), "cmake --build --target flash");
+    check("cmake --build", hardware_tool({"cmake", "--build", "build"}), "");
+    check("cargo build", hardware_tool({"cargo", "build"}), "");
+    check("cargo flash", hardware_tool({"cargo", "flash", "--chip", "nRF52840_xxAA"}), "cargo flash");
+    check("arduino-cli compile", hardware_tool({"arduino-cli", "compile", "--fqbn", "x"}), "");
+    check("arduino-cli upload", hardware_tool({"arduino-cli", "upload", "-p", "/dev/ttyACM0"}), "arduino-cli upload");
+    // Programs that run another.
+    check("env", hardware_tool({"env", "A=1", "openocd"}), "openocd");
+    check("sudo -u", hardware_tool({"sudo", "-u", "me", "dfu-util", "-l"}), "dfu-util");
+    check("timeout", hardware_tool({"timeout", "10", "st-flash", "write", "x.bin", "0x8000000"}), "st-flash");
+    check("nice -n", hardware_tool({"nice", "-n", "5", "make", "flash"}), "make flash");
+    check("python -m esptool", hardware_tool({"python3", "-m", "esptool", "chip_id"}), "esptool");
+    check("python -m platformio", hardware_tool({"python3", "-m", "platformio", "run", "-t", "upload"}), "pio -t upload");
+    check("python idf.py", hardware_tool({"python", "/esp/idf/tools/idf.py", "flash"}), "idf.py flash");
+    check("python -c", hardware_tool({"python3", "-c", "print(1)"}), "");
+    check("uv run", hardware_tool({"uv", "run", "esptool.py", "chip_id"}), "esptool.py");
+    // A shell given a command (os.execute and io.popen run so).
+    check("sh -c", hardware_tool({"/bin/sh", "-c", "openocd -f x.cfg"}), "openocd");
+    check("bash -lc", hardware_tool({"bash", "-lc", "cd fw && make flash"}), "make flash");
+    check("sh -c harmless", hardware_tool({"/bin/sh", "-c", "echo openocd | grep o"}), "");
+    check("a script file to sh", hardware_tool({"sh", "build.sh"}), "");
+    // Command lines.
+    check("a pipe", hardware_tool_in_shell("cat x | picotool load -"), "picotool");
+    check("after ;", hardware_tool_in_shell("echo hi; avrdude -p m328p"), "avrdude");
+    check("after &&", hardware_tool_in_shell("make && make upload"), "make upload");
+    check("after ||", hardware_tool_in_shell("false || nrfjprog --eraseall"), "nrfjprog");
+    check("a variable first", hardware_tool_in_shell("PORT=/dev/ttyUSB0 esptool.py chip_id"), "esptool.py");
+    check("in $( )", hardware_tool_in_shell("echo $(openocd --version)"), "openocd");
+    check("in back quotes", hardware_tool_in_shell("x=`pyocd list`"), "pyocd");
+    check("if then", hardware_tool_in_shell("if true; then flashrom -p ch341a_spi; fi"), "flashrom");
+    check("quoted", hardware_tool_in_shell("'/usr/bin/openocd' -f \"a b.cfg\""), "openocd");
+    check("only in quotes", hardware_tool_in_shell("echo 'openocd; esptool'"), "");
+    check("a comment", hardware_tool_in_shell("ls # openocd"), "");
+    check("nothing", hardware_tool_in_shell(""), "");
+    check("words only", hardware_tool_in_shell("grep -r flash src"), "");
+    // Device files.
+    check("/dev/ttyUSB0", hardware_path("/dev/ttyUSB0"), true);
+    check("/dev/cu.usbmodem1", hardware_path("/dev/cu.usbmodem1"), true);
+    check("/dev/null", hardware_path("/dev/null"), false);
+    check("/dev/stdout", hardware_path("/dev/stdout"), false);
+    check("/dev/fd/1", hardware_path("/dev/fd/1"), false);
+    check("/dev/shm/x", hardware_path("/dev/shm/x"), false);
+    check("dot dot into /dev", hardware_path("/tmp/../dev/ttyACM0"), true);
+    check("dot dot out of /dev", hardware_path("/dev/../tmp/x"), false);
+    check("a GPIO", hardware_path("/sys/class/gpio/export"), true);
+    check("a bus", hardware_path("/sys/bus/usb/drivers/x/bind"), true);
+    check("/sys/kernel", hardware_path("/sys/kernel/mm/x"), false);
+    check("a file", hardware_path("/home/me/dev/x"), false);
+    check("relative", hardware_path("dev/ttyUSB0"), false);
+    check("/dev itself", hardware_path("/dev"), false);
+    if (failed) std::printf("%d failed\n", failed);
+    return failed ? 1 : 0;
+}

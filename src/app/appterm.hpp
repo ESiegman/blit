@@ -76,6 +76,7 @@ public:
     // terminal's device (0, "": there, ended, or none); its program ended
     // (hard: killed), its tab and text kept.
     void send(const Doc& d, std::string_view bytes);
+    static bool hardware_tab(const TermView& v);  // (a serial port, a board stream, a device link)
     i64 pid(u64 doc);
     std::string tty(u64 doc);
     void stop(u64 doc, bool hard);

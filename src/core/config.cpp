@@ -386,6 +386,8 @@ const Plain kPlain[] = {
     {"keys.timeout_ms", &Config::key_timeout_ms, 0, 60000},
     {"script.timeout_ms", &Config::script_timeout_ms, 100, 600000},
     {"script.input_timeout_ms", &Config::script_input_timeout_ms, 10, 600000},
+    {"script.memory_mb", &Config::script_memory_mb, 16, 16384},
+    {"script.hardware_arm_minutes", &Config::script_hardware_arm_minutes, 1, 1440},
     {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
     {"diag.slow_ms", &Config::slow_ms, 1, 60000},
     {"font.family", &Config::font_family},

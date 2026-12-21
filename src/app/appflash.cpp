@@ -498,6 +498,10 @@ struct FlashFeature::FlashUi {
 };
 
 void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> then, const BuildTask* config) {
+    if (!status_.hardware_armed(mode == FlashMode::kSram ? "load the board's RAM" : mode == FlashMode::kFpgaFlash ? "write the FPGA's flash" : "flash the board")) {
+        if (then) then(false);
+        return;
+    }
     const std::string root = workspace_.build_root();
     if (root.empty()) return status_.notify("Open a folder first");
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
@@ -672,6 +676,7 @@ void FlashFeature::ended(u64 doc, bool well, const std::string& kind) {
 // "Flash the board, connecting under reset": the next flash's board held in
 // reset as the probe connects (its tool's word for it), the whole image.
 void FlashFeature::under_reset() {
+    if (!status_.hardware_armed("flash the board, connecting under reset")) return;
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (flashui_->busy || (flashui_->run.doc)) return status_.notify("A flash is under way");
     flashui_->under_reset_next = true;
@@ -684,6 +689,7 @@ void FlashFeature::forget() {
 }
 
 void FlashFeature::debug_under_reset() {
+    if (!status_.hardware_armed("debug the board, connecting under reset")) return;
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (flashui_->busy || flashui_->run.doc) return status_.notify("A flash is under way");
     flashui_->under_reset_next = true;  // (its flash first, if F5 flashes it, so too)

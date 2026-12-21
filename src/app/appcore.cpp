@@ -966,6 +966,7 @@ struct App::Lent final : AppCore {
     bool git_switched_here() override { return app.git().switched_here(); }
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
+    bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
     bool asking() override { return app.find_ask_id() != 0; }
     void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) override {
         if (!app.script_) return;

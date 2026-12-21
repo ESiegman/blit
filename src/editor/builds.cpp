@@ -8,6 +8,7 @@
 // The splits, the editor and the frame are the app's (appbuild.cpp); what
 // the build asks of the rest of blit is Builds::Host (builds.hpp).
 #include "builds.hpp"
+#include "hwtools.hpp"
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
@@ -1244,6 +1245,13 @@ void Builds::build_run(int index, const std::string& chosen) {
             for (size_t k = 0; k < tasks.size(); ++k)
                 if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), choices[static_cast<size_t>(i)].second);
         });
+    }
+    // (A task that runs a flasher or a build's flash step, run by a script:
+    // only while hardware is armed for scripts.)
+    {
+        std::string tool = hardware_tool_in_shell(chosen.empty() ? t.cmd : chosen);
+        if (tool.empty() && !t.program.empty()) tool = hardware_tool({t.program});
+        if (!tool.empty() && !host_.hardware_armed("run " + tool + " (the task " + t.name + ")")) return;
     }
     // (MATLAB's "Run the file" on a function that takes inputs: the call to
     // run asked for, as MATLAB's own editor asks, from the last one typed,

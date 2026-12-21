@@ -87,6 +87,40 @@ std::string plugins_dir(const std::string& data_dir) {
     return e && *e ? std::string(e) : data_dir + "/plugins";
 }
 
+// The Lua state's allocator: Lua's own underneath, each block counted, so
+// that blit.memory can say what the scripts hold and a script that keeps
+// growing is stopped at script.memory_mb rather than taking the machine's
+// memory. A growing block that would pass the limit is refused (Lua then
+// collects what it can, tries again, and raises "not enough memory", which
+// script_call says in words), but only while a script runs (depth) and no
+// API function of blit's is running inside it (g_in_api above where the
+// call began): Lua's error would jump over that function's C++. What is
+// allocated there is checked by the count hook instead (luaapi.cpp).
+void* script_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+    ScriptUi& s = *static_cast<ScriptUi*>(ud);
+    const size_t old = ptr ? osize : 0;  // (no block: osize is the kind of object)
+    if (nsize == 0) {
+        s.mem_base(s.mem_base_ud, ptr, osize, 0);
+        s.mem_used -= std::min(s.mem_used, old);
+        return nullptr;
+    }
+    if (nsize > old && s.mem_limit && s.depth > 0 && script::g_in_api == s.api_floor && s.mem_used - old + nsize > s.mem_limit) {
+        s.mem_refused = true;
+        return nullptr;
+    }
+    void* p = s.mem_base(s.mem_base_ud, ptr, osize, nsize);
+    if (p) {
+        s.mem_used = s.mem_used - old + nsize;
+        s.mem_peak = std::max(s.mem_peak, s.mem_used);
+    }
+    return p;
+}
+
+std::string script::script_memory_said(const ScriptUi& s, const std::string& who) {
+    const size_t mb = s.mem_limit >> 20;
+    return (who.empty() ? std::string("a script") : "the plugin " + who) + " used more than script.memory_mb (" + std::to_string(mb) + " MB)";
+}
+
 bool App::script_ensure() {
     if (script_ && script_->L) return true;
     if (!script_) script_ = std::make_shared<ScriptUi>();
@@ -156,6 +190,12 @@ bool App::script_ensure() {
         if (script_) script_->reload = true;
     });
     plugins().plugin_commands();
+    // (Counted from here on: what the setup above made is counted too, as
+    // Lua's own count of it; nothing is refused until a script runs.)
+    s.mem_base = lua_getallocf(L, &s.mem_base_ud);
+    s.mem_used = s.mem_peak = static_cast<size_t>(lua_gc(L, LUA_GCCOUNT)) * 1024 + static_cast<size_t>(lua_gc(L, LUA_GCCOUNTB));
+    s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;
+    lua_setallocf(L, script_alloc, &s);
     return true;
 }
 
@@ -426,9 +466,15 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     ScriptUi& s = *script_;
     lua_State* L = s.L;
     const int base = lua_gettop(L) - nargs;
+    // (Below the function, a copy of it, to name its plugin if it runs out
+    // of memory: Lua's error for that has no traceback, and no place.)
+    lua_pushvalue(L, base);
     lua_pushcfunction(L, traceback);
     lua_insert(L, base);
+    lua_insert(L, base);
     const u64 began = now_ns();
+    const int floor = std::exchange(s.api_floor, script::g_in_api);
+    s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;  // (the setting as it is now)
     if (s.depth++ == 0) {
         // (The hook that keeps the time put back each time, whatever a
         // script did with its own: debug.sethook is blit's, but a hook set
@@ -438,7 +484,9 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
         s.limit = short_one ? "script.input_timeout_ms" : "script.timeout_ms";
         s.deadline = began + static_cast<u64>(short_one ? std::max(10.0f, budget_ms) : std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
     }
-    const int rc = lua_pcall(L, nargs, nres, base);
+    s.mem_refused = false;
+    const int rc = lua_pcall(L, nargs, nres, base + 1);
+    s.api_floor = floor;
     if (--s.depth == 0) {
         diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
@@ -447,7 +495,23 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
             if (Doc* d = find_doc(id)) d->ed.end_group();
         s.grouped.clear();
     }
-    lua_remove(L, base);
+    lua_remove(L, base + 1);  // (the traceback)
+    if (rc != LUA_OK && (rc == LUA_ERRMEM || (rc == LUA_ERRERR && s.mem_refused))) {
+        // Out of script.memory_mb (or out of memory): no traceback ran, so
+        // the words are blit's, naming the plugin the function was from.
+        std::string who;
+        lua_Debug at;
+        if (!s.plugins.empty()) {
+            lua_pushvalue(L, base);
+            if (lua_getinfo(L, ">S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
+        }
+        lua_settop(L, base - 1);
+        lua_gc(L, LUA_GCCOLLECT);
+        s.mem_refused = false;
+        notify((what && *what ? std::string(what) + ": " : std::string()) + "stopped: " + script::script_memory_said(s, who), kError);
+        return false;
+    }
+    lua_remove(L, base);  // (the function's copy)
     if (rc != LUA_OK) {
         const char* msg = lua_tostring(L, -1);
         const std::string said = (what && *what ? std::string(what) + ": " : std::string()) + (msg ? msg : "error");
@@ -775,6 +839,11 @@ void App::script_started(bool fresh) {
     script_->later.clear();
     for (const auto& [what, arg] : later) {
         if (!script_ || !script_->L) return;
+        struct Replaying {  // (a script's still, for hardware_armed)
+            ScriptUi* s;
+            ~Replaying() { s->replaying = false; }
+        } replaying{script_.get()};
+        script_->replaying = true;
         std::string err;
         switch (what) {
             case 'c':
@@ -2268,6 +2337,71 @@ void App::script_chose(bool chosen, int index, const std::string& typed) {
     }
     if (items != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, items);
     script_call(2, 0, items == LUA_NOREF ? "blit.ui.input" : "blit.ui.select");
+}
+
+// ---------------------------------------------------------------- hardware for scripts
+
+// A script (anything run inside script_call, or what one queued before the
+// window was up) may write to boards and instruments only while the user
+// has armed hardware for scripts: a plugin that flashes, resets or sends to
+// a bus by mistake, or one that should not, cannot without the user's say.
+bool App::hardware_armed(const std::string& what) {
+    const bool scripted = script_ && (script_->depth > 0 || script_->replaying);
+    if (!scripted || hw_armed_until_ > now_ns()) return true;
+    const int minutes = cfg_.script_hardware_arm_minutes;
+    notify_act("A script tried to " + what + ": hardware is not armed for scripts", kWarn, "Arm for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
+               [this] { hardware_arm(true); });
+    return false;
+}
+
+// "Arm hardware for scripts" and "Disarm hardware for scripts". Never by a
+// script: only the user arms it (their command, or the button on the message).
+void App::hardware_arm(bool on) {
+    if (on && script_ && (script_->depth > 0 || script_->replaying)) return notify("A script tried to arm hardware for scripts: only you can, with Arm hardware for scripts", kWarn);
+    if (!on) {
+        if (!hw_armed_until_) return notify("Hardware is not armed for scripts");
+        hw_armed_until_ = 0;
+        keep_message("Hardware disarmed for scripts");
+        notify("Hardware disarmed for scripts");
+        dirty_ = true;
+        return;
+    }
+    const int minutes = cfg_.script_hardware_arm_minutes;
+    hw_armed_until_ = now_ns() + static_cast<u64>(minutes) * 60'000'000'000ull;
+    const std::string said = "Hardware armed for scripts for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes") + ": they may flash, reset and write to boards and instruments";
+    keep_message(said);
+    notify(said);
+    dirty_ = true;
+}
+
+// Its word on the bottom line while armed: the minutes left.
+std::string App::hardware_word() const {
+    const u64 now = now_ns();
+    if (hw_armed_until_ <= now) return {};
+    const u64 left = (hw_armed_until_ - now + 59'999'999'999ull) / 60'000'000'000ull;
+    return "hardware armed " + std::to_string(left) + " min";
+}
+
+// When the word changes (the next minute), or it lapses.
+int App::hardware_wait_ms() const {
+    const u64 now = now_ns();
+    if (hw_armed_until_ <= now) return hw_armed_until_ ? 0 : -1;
+    const u64 next = (hw_armed_until_ - now) % 60'000'000'000ull;
+    return static_cast<int>((next ? next : 60'000'000'000ull) / 1'000'000 + 1);
+}
+
+void App::hardware_tick() {
+    if (!hw_armed_until_) return;
+    const u64 now = now_ns();
+    if (now >= hw_armed_until_) {
+        hw_armed_until_ = 0;
+        keep_message("Hardware for scripts is disarmed again: its time ran out (Arm hardware for scripts arms it)");
+        notify("Hardware for scripts is disarmed again: its time ran out");
+        dirty_ = true;
+        return;
+    }
+    const u64 minute = (hw_armed_until_ - now) / 60'000'000'000ull;
+    if (minute != hw_minute_shown_) hw_minute_shown_ = minute, dirty_ = true;
 }
 
 // ---------------------------------------------------------------- the loop

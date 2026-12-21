@@ -4186,6 +4186,7 @@ std::string Debugger::debug_board_dump(bool attach) {
 void Debugger::debug_board(bool attach) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
+    if (!host_.hardware_armed(attach ? "attach to the board through its probe" : "flash and debug the board")) return;
     // (The last board session's gdb server still letting go of the probe:
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)

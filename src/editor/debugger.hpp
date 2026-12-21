@@ -81,6 +81,9 @@ public:
         virtual bool vim_normal_idle() = 0;  // (in Normal mode, nothing half typed)
         virtual bool inline_values() = 0;  // (debug.inline_values)
         virtual void notify(const std::string& text, int level = 0) = 0;
+        // Whether a board may be flashed or attached to now: false when a
+        // script asked and hardware is not armed for scripts (said so).
+        virtual bool hardware_armed(const std::string& what) = 0;
         // The find box: text typed (or a file's path, or a folder's), one of several chosen,
         // and what is typed in it now.
         enum Ask : u8 { kText, kFile, kFolder, kNewFile };  // (kFile: one there; kNewFile: where to write, there or not)

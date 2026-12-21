@@ -701,6 +701,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hhs", "send the lines", "Send the lines to the instrument");
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
+    cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
+    cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");

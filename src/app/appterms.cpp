@@ -186,8 +186,13 @@ size_t TermsFeature::busy_count() {
 // Bytes to a terminal's program (a serial tab's device: a file sent to it),
 // as typing goes: what it takes now, the rest as it can.
 void TermsFeature::send(const Doc& d, std::string_view bytes) {
+    if (d.term && hardware_tab(*d.term) && !status_.hardware_armed("send to the " + (d.title.empty() ? std::string("serial port") : d.title) + " tab")) return;
     if (d.term) tabs().send(*d.term, bytes);
 }
+
+// A serial port's tab, a board's stream or a link to a device: what is sent
+// or typed there goes to hardware (Status::hardware_armed).
+bool TermsFeature::hardware_tab(const TermView& v) { return TermTabs::serial(v) || TermTabs::link(v) || TermTabs::stream(v); }
 
 i64 TermsFeature::pid(u64 doc) {
     const Doc* d = docs_.find_doc(doc);
@@ -387,6 +392,7 @@ void TermsFeature::broadcast_to(const TermView& from, std::string_view bytes) {
 bool TermsFeature::key(const SDL_KeyboardEvent& k) {
     Doc* const d = docs_.front_doc();
     if (!d->term) return false;
+    if (hardware_tab(*d->term) && !status_.hardware_armed("type into a serial port")) return true;
     switch (tabs().key(*d->term, k, input_.command_sending())) {
         case TermTabs::Key::kNotMine: return false;
         case TermTabs::Key::kTook: return true;
@@ -403,6 +409,7 @@ bool TermsFeature::text(const char* text) {
     }
     Doc* const d = docs_.front_doc();
     if (!d->term) return false;
+    if (hardware_tab(*d->term) && !status_.hardware_armed("type into a serial port")) return true;
     if (tabs().text(*d->term, text)) status_.redraw();
     if (TermTabs::guessing(*d->term)) guess_due_ns_ = now_ns() + 1'600'000'000ull;  // (a frame then: guesses with no echo go)
     return true;
