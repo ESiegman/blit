@@ -10,7 +10,15 @@
 #
 #   sudo .github/ci/runner.sh install     make the user, register the runner and start it
 #   sudo .github/ci/runner.sh uninstall   stop it, unregister it, remove the user and its home
+#   sudo .github/ci/runner.sh pause       stop it (a job it is running fails), still registered
+#   sudo .github/ci/runner.sh resume      start it again
 #   .github/ci/runner.sh status           is it running, and what GitHub sees
+#
+# (To turn one off from anywhere, without sudo or the machine: the
+# repository variable BLIT_RUNNERS_OFF, "mac", "arch" or "all", which
+# tests.yml's first job reads: gh variable set BLIT_RUNNERS_OFF -b all
+# -R ESiegman/blit, and gh variable delete BLIT_RUNNERS_OFF -R
+# ESiegman/blit to turn them on again.)
 #
 # install and uninstall ask GitHub for a registration (or removal) token
 # with gh, as the user who ran sudo (signed in as the repository's owner),
@@ -251,6 +259,27 @@ uninstall() {
     echo "runner.sh: $(uname -n) no longer runs $repo's jobs"
 }
 
+pause() {
+    [ "$(id -u)" = 0 ] || { echo "runner.sh: run pause with sudo" >&2; exit 1; }
+    if [ "$os" = Darwin ]; then
+        launchctl bootout system "$plist" 2>/dev/null || true
+    else
+        systemctl stop blit-runner.service
+    fi
+    pkill -u "$user" 2>/dev/null || true
+    echo "runner.sh: paused; GitHub's machines run the $label jobs until: sudo .github/ci/runner.sh resume"
+}
+
+resume() {
+    [ "$(id -u)" = 0 ] || { echo "runner.sh: run resume with sudo" >&2; exit 1; }
+    if [ "$os" = Darwin ]; then
+        launchctl bootstrap system "$plist"
+    else
+        systemctl start blit-runner.service
+    fi
+    echo "runner.sh: resumed"
+}
+
 status() {
     if [ "$os" = Darwin ]; then
         launchctl print system/com.github.esiegman.blit-runner 2>/dev/null | grep -E '^\s*(state|pid|last exit code) =' || echo "not loaded"
@@ -264,6 +293,8 @@ status() {
 case "${1:-}" in
 install) install ;;
 uninstall) uninstall ;;
+pause) pause ;;
+resume) resume ;;
 status) status ;;
-*) echo "usage: sudo .github/ci/runner.sh install | uninstall; .github/ci/runner.sh status" >&2; exit 2 ;;
+*) echo "usage: sudo .github/ci/runner.sh install | uninstall | pause | resume; .github/ci/runner.sh status" >&2; exit 2 ;;
 esac

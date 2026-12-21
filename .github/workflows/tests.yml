@@ -62,14 +62,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
           OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          # (The repository variable BLIT_RUNNERS_OFF turns them off by hand,
+          # from anywhere: "mac", "arch" or "all";
+          # gh variable set BLIT_RUNNERS_OFF -b all, and delete it to turn
+          # them on again.)
+          OFF: ${{ vars.BLIT_RUNNERS_OFF }}
         run: |
           mac=hosted linux=hosted
+          case " $OFF " in *" all "*) OFF="mac arch" ;; esac
+          [ -n "$OFF" ] && echo "turned off by hand (BLIT_RUNNERS_OFF): $OFF"
           if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
             idle=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
               --jq '.runners[] | select(.status == "online" and (.busy | not)) | .labels[].name') \
               || echo "::warning title=Runners::could not list the self-hosted runners: GitHub's machines run the jobs"
-            grep -qx blit-mac <<< "$idle" && mac=self
-            grep -qx blit-arch <<< "$idle" && linux=self
+            case " $OFF " in *" mac "*) ;; *) grep -qx blit-mac <<< "$idle" && mac=self ;; esac
+            case " $OFF " in *" arch "*) ;; *) grep -qx blit-arch <<< "$idle" && linux=self ;; esac
           fi
           echo "macOS: $mac, Linux: $linux"
           echo "mac=$mac" >> "$GITHUB_OUTPUT"

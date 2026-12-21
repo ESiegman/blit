@@ -777,7 +777,10 @@ tools are Homebrew's, installed by hand: the jobs install nothing there.
 ```bash
 sudo .github/ci/runner.sh install      # register this machine and start it (gh signed in as the owner)
 sudo .github/ci/runner.sh uninstall    # stop it, unregister it, remove its user
+sudo .github/ci/runner.sh pause        # stop it for now (resume to start it again)
 .github/ci/runner.sh status
+gh variable set BLIT_RUNNERS_OFF -b all # or mac, or arch: off by hand, from anywhere
+gh variable delete BLIT_RUNNERS_OFF     # on again
 ```
 
 ### Signing a release
