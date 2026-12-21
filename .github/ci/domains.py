@@ -44,7 +44,7 @@ viewaccess""".split()
 APP = """app appbench appbigfile appbuild appchrome appclip appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
-appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
+appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
 appperfhud appresults appright appsession appsettings appshape appsource appsplit appstart appstatus apptabs
 apptargets appterm.cpp appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
@@ -133,7 +133,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests testpick mutation apptest appmutation",
-    "git": """git gitpanel syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder
+    "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",

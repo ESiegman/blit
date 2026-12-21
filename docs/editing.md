@@ -1020,12 +1020,13 @@ false` keeps none.
 A file's undo history is kept when its tab closes, when it is saved and
 when blit quits, and comes back when the file is opened again with the
 same text: `u` goes on back through the last session's changes. It is kept
-in blit's cache folder (`~/.cache/blit/undo`, a file for each file, named
-by a hash of its path, with a hash of its text to tell whether it changed
-since): up to 4 MB a file, none for files over 16 MB, and 64 MB for all
-of them, the oldest going first. A file changed elsewhere in the meantime
-starts with no history. `blit.opt.editor.persistent_undo = false` keeps
-none.
+in blit's state (`state.db` in blit's state folder, a SQLite database: a
+row for each file, by its path, with a hash of its text to tell whether it
+changed since): up to 4 MB a file, none for files over 16 MB, and 64 MB
+for all of them, the oldest going first. A file changed elsewhere in the
+meantime starts with no history. `blit.opt.editor.persistent_undo = false`
+keeps none. (The files an older blit kept in `~/.cache/blit/undo` are
+moved into it the first time, and that folder removed.)
 
 Undo is a tree, as in Vim: undoing some changes and then typing keeps the
 changes undone as a branch rather than losing them. "Show the undo tree"
@@ -1048,12 +1049,35 @@ as one step that `u` takes back.
 
 #### Changes to many files at once
 
-Replace in files and a language
-server's rename change files that are not open by writing them; "Undo the
-last change to files (Replace in files, a rename)" puts every one back
-(and takes the open ones back to before it), leaving any changed since
-alone and naming it. A rename that cannot change one of its files (read
-only, not readable) changes none of them.
+What changes many files at once is done all or none, and is one change to
+files: Replace in files, **Replace in the hits left** and **Edit the
+results in place** (code.md), a language server's rename or other
+workspace edit (files it makes, renames and deletes too), "Edit the folder
+as text", a rename in the file tree, a plain diff applied with "Git: Apply
+a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
+`:tabdo`, and a plugin's `blit.fs.edit`. If one of its files cannot be
+changed (read only, not readable, still loading, a name taken), none is,
+and the bottom line says which and why; one that fails part way puts back
+what it did.
+
+"Undo the last change to files" takes the last of them back whole: every
+file on disk, each open tab (to the undo step before it, saved again if
+it was saved), files it made deleted, files it moved moved back and what
+it sent to the Trash taken back out of it. "Redo the last change to files"
+does it again. If a file was changed since (or a tab closed with its text
+too large to keep), nothing is undone, the bottom line names the file, and
+that change is let go. "Show the changes to files" lists them, newest
+first, with how long ago: Enter on one undoes back to it (or, on one
+undone, redoes on to it). In the command menu they are `\EF`, `\Ed` and
+`\El`; none has a key of its own beyond that (give one with `blit.map`).
+
+They are kept in blit's state (`state.db`), so that they can be undone
+after blit quits and starts again: the last 200, up to 64 MB of texts in
+all, the oldest let go first. On another machine, blit's agent there
+sends things to that machine's Trash and takes them back out of it the
+same way. (An agent from before blit-agent 14 does not say where it put
+them: what it sent there stays in the Trash when the change is undone,
+and the bottom line says so.)
 
 #### Undo in one place only
 

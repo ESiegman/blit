@@ -188,7 +188,7 @@ bool taken(const std::string& path) {
 
 }  // namespace
 
-int trash_into(const TrashBin& bin, const std::string& path, const std::string& noted, bool plain) {
+int trash_into(const TrashBin& bin, const std::string& path, const std::string& noted, bool plain, std::string* into) {
     make_dirs(bin.files, true, 0700);
     if (!bin.info.empty()) make_dirs(bin.info, true, 0700);
     const std::string leaf = path.substr(path.find_last_of('/') + 1);
@@ -220,17 +220,20 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
         [[maybe_unused]] const ssize_t put = ::write(fd, text.data(), text.size());
         ::close(fd);
     }
-    if (::rename(path.c_str(), (bin.files + "/" + name).c_str()) == 0) return 0;
+    if (::rename(path.c_str(), (bin.files + "/" + name).c_str()) == 0) {
+        if (into) *into = bin.files + "/" + name;
+        return 0;
+    }
     const int why = errno;
     if (fd >= 0) ::unlink(note.c_str());
     return why;
 }
 
-int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why) {
+int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
     const char* data = std::getenv("XDG_DATA_HOME");
     const char* home = std::getenv("HOME");
     const std::string base = (data && *data ? std::string(data) : std::string(home ? home : "") + "/.local/share") + "/Trash";
-    const int why = trash_into({base + "/files", base + "/info"}, path, path, plain);
+    const int why = trash_into({base + "/files", base + "/info"}, path, path, plain, into);
     struct stat at{}, up{};
     if (why != EXDEV || ::lstat(path.c_str(), &at) != 0) return why;
     // (On another file system than the trash's, /tmp's tmpfs, a USB stick's,
@@ -243,11 +246,22 @@ int trash_freedesktop(const std::string& path, bool plain, std::string* volume, 
     }
     const std::string vol = top + "/.Trash-" + std::to_string(::getuid());
     ::mkdir(vol.c_str(), 0700);
-    const int vwhy = trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain);
+    const int vwhy = trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain, into);
     if (vwhy == 0) return 0;
     if (volume) *volume = vol;
     if (volume_why) *volume_why = vwhy;
     return why;
+}
+
+int trash_take_back(const std::string& into, const std::string& path) {
+    struct stat st;
+    if (::lstat(path.c_str(), &st) == 0) return EEXIST;
+    if (::lstat(into.c_str(), &st) != 0) return errno;
+    if (::rename(into.c_str(), path.c_str()) != 0) return errno;
+    const size_t slash = into.find_last_of('/');
+    if (slash != std::string::npos && slash >= 6 && into.compare(slash - 6, 6, "/files") == 0)  // (a freedesktop trash: its note let go)
+        ::unlink((into.substr(0, slash - 5) + "info/" + into.substr(slash + 1) + ".trashinfo").c_str());
+    return 0;
 }
 
 }  // namespace blit

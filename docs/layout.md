@@ -55,6 +55,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
+- `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
 - `buildmatch.cpp, buildmatch.hpp`: init.lua's patterns for a build's output (blit.build.matcher), made once into a table that the thread reading the output runs (buildmatch.cpp)
 - `buildmatlab.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -77,6 +78,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
 - `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
+- `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
@@ -105,6 +107,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
+- `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
@@ -303,6 +306,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
+- `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
 - `pdftabs.cpp, pdftabs.hpp`: The PDF tabs: each a PDF document in a tab of its own (pdftabs.cpp says how it is read, drawn, found in and chosen from).
 - `perfhud.cpp, perfhud.hpp`: What the performance HUD shows (appperfhud.cpp draws it), and the last commands, which a crash report of blit's own carries (crash.cpp).
@@ -316,7 +320,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
-- `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, runs.jsonl in the project's state)
+- `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
 - `pydeps.cpp, pydeps.hpp`: What a Python project depends on, read from its files (apppytools.cpp shows it)
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
@@ -481,6 +485,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appemb.cpp, appemb.hpp`: Embedded tools around a board (appemb.cpp, embcheck.hpp)
 - `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
+- `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)

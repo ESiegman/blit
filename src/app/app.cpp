@@ -5,6 +5,7 @@
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "blitstate.hpp"
 #include "perfhud.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
@@ -385,6 +386,12 @@ bool App::init(std::string* err) {
 #endif
     plots().start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
+    {  // blit's own state (blitstate.hpp): kept as sessions are, by a blit with a window of its own
+        const bool keeps = !(opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0 || opt_.info);
+        blit_state_use(keeps ? blit_state_dir() + "/state.db" : std::string(), keeps && !cache_dir().empty() ? cache_dir() + "/undo" : std::string());
+        if (keeps || std::getenv("BLIT_STATE_DB")) (void)blit_state();
+        if (const std::string said = blit_state_note(); !said.empty()) notify(said, 1);
+    }
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;

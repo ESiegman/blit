@@ -66,13 +66,18 @@ struct TrashBin {
 // taken there ("notes.txt", "notes 2.txt"...; `plain`: the whole name is
 // the stem, a folder's), with a note that it came from `noted`: 0, or
 // errno's reason it could not be moved (EXDEV: another file system).
-int trash_into(const TrashBin& bin, const std::string& path, const std::string& noted, bool plain = false);
+// `into`: where in the trash it went (what trash_take_back moves it from).
+int trash_into(const TrashBin& bin, const std::string& path, const std::string& noted, bool plain = false, std::string* into = nullptr);
 // `path` (whole) moved into the user's freedesktop trash
 // ($XDG_DATA_HOME/Trash, else ~/.local/share/Trash), as file managers do;
 // what is on another file system than that goes into that one's own trash,
 // .Trash-UID at its top (with its path from the top noted, as the spec
 // has it), whose path and reason are put in `volume` and `volume_why` when
-// that was tried and failed too. 0, or errno's reason.
-int trash_freedesktop(const std::string& path, bool plain, std::string* volume = nullptr, int* volume_why = nullptr);
+// that was tried and failed too. 0, or errno's reason; `into`, where it went.
+int trash_freedesktop(const std::string& path, bool plain, std::string* volume = nullptr, int* volume_why = nullptr, std::string* into = nullptr);
+// What a trash holds at `into` (as trash_into said) moved back to `path`,
+// which must be free (EEXIST), and the trash's note of it (info/NAME.trashinfo
+// beside files/NAME), if it has one, let go. 0, or errno's reason.
+int trash_take_back(const std::string& into, const std::string& path);
 
 }  // namespace blit

@@ -7,6 +7,7 @@
 // simply told to start further right.
 #include <algorithm>
 #include <filesystem>
+#include <cctype>
 #include <climits>
 #include <cstdlib>
 #include <cmath>
@@ -1537,6 +1538,12 @@ void App::panel_commit_input() {
         if (ok && !is_remote(s.input_at)) {  // (another machine's is renamed on the tree's thread: see sync_panel)
             renamed_on_disk(s.input_at, to);  // an open file, or a folder above one, may be what was renamed
             s.selected = to;
+            auto lower = [](std::string x) {
+                for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return x;
+            };
+            if (lower(s.input_at) != lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
+                files_keep(FilesUndo{FileTx{"the rename in the file tree", 0, {{FileStep::kMove, s.input_at, to, {}, {}}}}, {}, {}});
         }
     } else if (kind != Side::kNoInput) {
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);

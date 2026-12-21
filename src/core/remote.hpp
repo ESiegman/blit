@@ -292,7 +292,12 @@ public:
     bool make_dir(const std::string& path, bool parents, std::string* err);
     bool create(const std::string& path, std::string* err);
     bool rename(const std::string& from, const std::string& to, std::string* err);
-    bool trash(const std::string& path, std::string* err);
+    // (*into: where in that machine's trash it went, from an agent that says
+    // (14 on); empty from an older one.)
+    bool trash(const std::string& path, std::string* err, std::string* into = nullptr);
+    // What trash sent there, at `into` in the trash, moved back to `path`
+    // (which must be free) and the trash's note of it let go: an undo of it.
+    bool untrash(const std::string& into, const std::string& path, std::string* err);
     std::string realpath(const std::string& path);
     std::string which(const std::string& program, bool* answered = nullptr);  // (answered: false where the connection failed the question)
     // A table there (kTable, agent 9: remotetable.hpp): what, as protocol.hpp has it, and what goes with it.

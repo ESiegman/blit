@@ -761,8 +761,8 @@ std::string home() {
 
 // Into the freedesktop trash (~/.local/share/Trash), as file managers do,
 // with a note of where it came from (vfs.hpp: what is on another file
-// system than home's goes into that one's own trash).
-bool trash(const std::string& named, std::string* err) {
+// system than home's goes into that one's own trash); *into, where in it.
+bool trash(const std::string& named, std::string* err, std::string* into) {
     // What is moved: the last name as it is (a link itself, not what it
     // names) in the folder it is really in, so that the note says where it
     // came from whatever links and ".." led there. A name of "." or ".."
@@ -782,7 +782,7 @@ bool trash(const std::string& named, std::string* err) {
     const std::string path = (std::strcmp(real, "/") == 0 ? std::string() : std::string(real)) + "/" + leaf;
     std::string vol, also;
     int vwhy = 0;
-    const int why = blit::trash_freedesktop(path, false, &vol, &vwhy);
+    const int why = blit::trash_freedesktop(path, false, &vol, &vwhy, into);
     if (why == 0) return true;
     if (!vol.empty()) also = std::format(" (nor to {}: {}; delete it from a terminal to delete it for good)", vol, std::strerror(vwhy));
     *err = std::format("cannot move {} to the trash: {}{}", path, std::strerror(why), also);
@@ -2237,9 +2237,16 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         }
         case kTrash: {
             return pooled([path = r.str()](Writer& out) {
-                std::string err;
-                const bool ok = trash(path, &err);
-                out.u8(ok).str(err);
+                std::string err, into;
+                const bool ok = trash(path, &err, &into);
+                out.u8(ok).str(err).str(into);
+            });
+        }
+        case kUntrash: {
+            std::string into = r.str(), path = r.str();
+            return pooled([into = std::move(into), path = std::move(path)](Writer& out) {
+                const int why = blit::trash_take_back(into, path);
+                out.u8(why == 0).str(why == 0 ? std::string() : why == EEXIST ? std::format("{} is there again", path) : std::format("cannot take {} back out of the trash: {}", into, std::strerror(why)));
             });
         }
         case kRealpath: {

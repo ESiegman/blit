@@ -518,7 +518,9 @@ bool App::vim_list(const VimRequest& q) {
     if (is({"windo", "wind", "bufdo", "bufd", "tabdo", "tabd"})) {
         // :windo CMD: the command in each split, on the file in front of it;
         // :bufdo (and :tabdo) in each tab of this split. Stopped by an error
-        // (but not by a pattern not found); left in the last one, as Vim.
+        // (but not by a pattern not found), the tabs it changed taken back
+        // (all or nothing); left in the last one, as Vim. Done in several
+        // files, it is one change to files (appfiletx.cpp).
         if (q.arg.empty()) return notify("E471: Argument required", 1), true;
         const bool splits = name.starts_with("wind");
         std::vector<std::pair<u64, u64>> where;  // (each split's id and the file's)
@@ -530,6 +532,8 @@ bool App::vim_list(const VimRequest& q) {
                 if (!d->term) where.push_back({pane_->id, d->id});
         }
         const std::string cmd = q.arg;
+        std::vector<FilesUndo::Open> touched;
+        std::string error;
         for (const auto& [pane_id, doc_id] : where) {
             Pane* p = nullptr;
             for (const std::unique_ptr<Pane>& x : panes_)
@@ -542,11 +546,29 @@ bool App::vim_list(const VimRequest& q) {
             if (!shown || pane_->doc->loading) continue;
             vim_attach();
             vim_->say({});
+            if (std::ranges::none_of(touched, [&](const FilesUndo::Open& o) { return o.doc == pane_->doc->id; })) touched.push_back(files_open_before(*pane_->doc));
             vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             const std::string& said = vim_->message();
-            if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) break;
+            if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) {
+                error = said;
+                break;
+            }
         }
+        FilesUndo undo{FileTx{":" + name, 0, {}}, {}, {}};
+        for (FilesUndo::Open& o : touched) {
+            Doc* d = find_doc(o.doc);
+            if (!d || d->ed.save_point() == o.before) continue;
+            if (!error.empty()) {
+                (void)d->ed.undo_to(o.before);
+                continue;
+            }
+            files_open_after(o, *d);
+            undo.open.push_back(std::move(o));
+        }
+        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+        if (!error.empty()) vim_->say(error + " (nothing changed)");
+        if (undo.open.size() > 1) files_keep(std::move(undo));
         return true;
     }
     return false;

@@ -26,6 +26,8 @@
 // --default-rename  say first only that the word there is what would be renamed
 //               ({"defaultBehavior": true})
 // --changes     workspace edits as "changes" (by file) rather than "documentChanges"
+// --rename-file a rename renames the document's file too, to the new name
+//               (as a Java class's): a "rename" resource operation after the edits
 // --noise       print a line of its own on its output before every message (as
 //               servers that log to stdout do)
 // --close-input MS  once nothing has come for MS ms, close its input and keep
@@ -171,6 +173,7 @@ long die_after = -1;
 std::string crash_once;  // --crash-once
 bool say = false;        // --say
 long pad_items = 0;
+bool rename_file = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
@@ -918,6 +921,16 @@ void rename(Value id, Value params) {
         }
         r += by_changes ? "]" : "]}";
     }
+    if (rename_file && !by_changes) {  // (the document's file named after it, its extension kept)
+        const std::string doc(params["textDocument"]["uri"].str());
+        const size_t slash = doc.rfind('/'), dot = doc.rfind('.');
+        std::string to_uri = doc.substr(0, slash + 1) + to + (dot != std::string::npos && dot > slash ? doc.substr(dot) : "");
+        r += ",{\"kind\":\"rename\",\"oldUri\":";
+        json::quote(r, doc);
+        r += ",\"newUri\":";
+        json::quote(r, to_uri);
+        r += "}";
+    }
     r += by_changes ? "}}" : "]}";
     reply(id, r);
 }
@@ -1563,6 +1576,7 @@ int main(int argc, char** argv) {
         else if (a == "--workspace") pull = workspace = true;
         else if (a == "--no-prepare") prepare = false;
         else if (a == "--changes") by_changes = true;
+        else if (a == "--rename-file") rename_file = true;
         else if (a == "--noise") noise = true;
         else if (a == "--default-rename") default_rename = true;
         else if (a == "--close-input" && i + 1 < argc) close_input_ms = std::atoi(argv[++i]);

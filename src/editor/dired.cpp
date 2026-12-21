@@ -195,46 +195,22 @@ std::string dired_said(const DirOp& op) {
     return {};
 }
 
-bool dired_do(const std::string& dir, const DirOp& op, std::string* why) {
-    const std::string from = dir + "/" + bare(op.from), to = dir + "/" + bare(op.to);
-    auto parent = [](const std::string& p) { return p.substr(0, p.find_last_of('/')); };
-    if (is_remote(dir)) {
-        std::string there, there_to, host;
-        const std::shared_ptr<Remote> r = remote_for(op.kind == DirOp::kCreate ? to : from, &there, kRemoteWaitMs);
-        if (!r) return *why = remote_error(dir), false;
-        RemoteStat st;
+FileTx dired_tx(const std::string& dir, const std::vector<DirOp>& ops) {
+    FileTx tx{"the folder's edit", 0, {}};
+    const std::string at = dir.ends_with('/') ? dir : dir + "/";
+    for (const DirOp& op : ops) {
         switch (op.kind) {
-            case DirOp::kTrash: return r->trash(there, why);
-            case DirOp::kRename:
-                split_remote(to, &host, &there_to);
-                if (r->stat(there_to, &st) && st.kind != 0) return *why = "\"" + bare(op.to) + "\" is there already", false;
-                if (!r->make_dir(parent(there_to), true, why)) return false;
-                return r->rename(there, there_to, why);
-            case DirOp::kCreate:
-                if (r->stat(there, &st) && st.kind != 0) return *why = "\"" + bare(op.to) + "\" is there already", false;
-                if (is_folder(op.to)) return r->make_dir(there, true, why);
-                return r->make_dir(parent(there), true, why) && r->create(there, why);
+            case DirOp::kRename: tx.steps.push_back({FileStep::kMove, at + bare(op.from), at + bare(op.to), {}, {}}); break;
+            case DirOp::kCreate: tx.steps.push_back({is_folder(op.to) ? FileStep::kMakeDir : FileStep::kMake, at + bare(op.to), {}, {}, {}}); break;
+            case DirOp::kTrash: tx.steps.push_back({FileStep::kTrash, at + bare(op.from), {}, {}, {}}); break;
         }
-        return false;
     }
-    switch (op.kind) {
-        case DirOp::kTrash: return trash_here(from, is_folder(op.from), why);
-        case DirOp::kRename:
-            if (fs_kind(to) != 0) return *why = "\"" + bare(op.to) + "\" is there already", false;
-            if (!fs_mkdirs(parent(to), why)) return false;
-            if (!SDL_RenamePath(from.c_str(), to.c_str())) return *why = std::string("cannot rename it: ") + SDL_GetError(), false;
-            return true;
-        case DirOp::kCreate:
-            if (fs_kind(to) != 0) return *why = "\"" + bare(op.to) + "\" is there already", false;
-            if (is_folder(op.to)) return fs_mkdirs(to, why);
-            if (!fs_mkdirs(parent(to), why)) return false;
-            if (FILE* f = std::fopen(to.c_str(), "wbx")) {  // ("x": not over one there)
-                std::fclose(f);
-                return true;
-            }
-            return *why = "cannot make it: " + std::string(std::strerror(errno)), false;
-    }
-    return false;
+    return tx;
+}
+
+bool DirDisk::trash(const std::string& path, std::string* into, std::string* why) {
+    if (is_remote(path)) return FileDisk::trash(path, into, why);  // (that machine's, through its agent)
+    return trash_here(path, fs_kind(path) == 2, why, into);
 }
 
 }  // namespace blit

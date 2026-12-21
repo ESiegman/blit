@@ -189,6 +189,54 @@ def test_replacing_in_files(t):
     )
 
 
+def test_changes_to_files_undone_and_redone(t):
+    # Replace in files is one change to files (src/app/appfiletx.cpp):
+    # undone and redone whole, through a restart (kept in blit's state,
+    # BLIT_STATE_DB here); a file changed since stops it, and nothing is
+    # changed; the list of changes undoes back to the one chosen.
+    t.init(INIT)
+    w = t.path("work")
+    shutil.rmtree(t.path("state"), ignore_errors=True)
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
+    replace = "key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;"
+
+    def files():
+        return (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
+
+    def said(out, start):
+        return [l for l in out if l.startswith("blit: " + start)]
+
+    was = ("the needle is here", "// another Needle, with a capital", "    indented needle line")
+    now = ("the pin is here", "// another pin, with a capital", "    indented pin line")
+    fresh(t)
+    out = t.once("workdir:%s;frame;%scommand:Undo the last change to files;frame" % (w, replace), w + "/README.md", size="1400x800", env=env)
+    t.check("undone: every file as it was", files(), was)
+    t.check("said", said(out, "Undone"), ["blit: Undone: the replace in files: 3 files changed"])
+    out = t.once("workdir:%s;frame;command:Redo the last change to files;frame" % w, w + "/README.md", size="1400x800", env=env)
+    t.check("redone after a restart: kept in blit's state", files(), now)
+    out = t.once("workdir:%s;frame;command:Show the changes to files;finddump" % w, w + "/README.md", size="1400x800", env=env)
+    t.check("the changes listed", last(out), "pick [] 1 : >\u21b6 the replace in files: 3 files changed  \u00b7 just now")
+    t.write("work/src/helper.hpp", "int helper();\n// changed by hand\n")
+    out = t.once("workdir:%s;frame;command:Undo the last change to files;frame" % w, w + "/README.md", size="1400x800", env=env)
+    t.check("a file changed since: nothing undone", files(), ("the pin is here", "// changed by hand", "    indented pin line"))
+    t.check("and why", said(out, "Nothing undone"), ["blit: Nothing undone (the replace in files: 3 files changed), and it is let go: helper.hpp (changed since)"])
+    out = t.once("workdir:%s;frame;command:Undo the last change to files;frame" % w, w + "/README.md", size="1400x800", env=env)
+    t.check("let go: none left", said(out, "No change"), ["blit: No change to files to undo"])
+    # Two changes; Enter on the older one in the list undoes both.
+    fresh(t)
+    second = "key:cmd+shift+F;text:pin;key:cmd+shift+H;text:nail;findwait;key:cmd+Return;key:Return;"
+    out = t.once("workdir:%s;frame;%s%scommand:Show the changes to files;key:Down;key:Return;frame" % (w, replace, second), w + "/README.md", size="1400x800", env=env)
+    t.check("back to the one chosen: both undone", files(), was)
+    t.check("said", said(out, "Undone 2"), ["blit: Undone 2 changes to files"])
+    # Replace in files is all or nothing: a file it cannot write, and none is.
+    fresh(t)
+    os.chmod(w + "/src/helper.hpp", 0o444)
+    out = t.once("workdir:%s;frame;%sframe;vimline" % (w, replace), w + "/README.md", size="1400x800", env=env)
+    os.chmod(w + "/src/helper.hpp", 0o644)
+    t.check("a read-only file: nothing replaced", files(), was)
+    t.check("said", last(out), "Nothing replaced, as 1 file cannot be changed: helper.hpp (read-only) | ")
+
+
 def test_find_and_replace_in_the_file(t):
     # Finding and replacing in the file in front: Cmd+Option+F (with Vim's modes as without).
     t.init(INIT)

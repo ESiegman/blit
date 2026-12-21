@@ -54,6 +54,7 @@ def setup(t):
         "nocodelens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.code_lenses = false\n",
         "pull": one("fakec", fake, "--workspace"),
         "late": one("fakec", fake, "--late", "300"),
+        "renamefile": one("fakec", fake, "--rename-file"),
         "slow": one("fakec", fake, "--slow", "400"),
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
         "closing": one("fakec", fake, "--close-input", "200"),
@@ -123,13 +124,13 @@ def fresh(t):
     return P
 
 
-def run(t, script, file=None, init="init"):
+def run(t, script, file=None, init="init", env=None):
     """The last line the script prints, and apart the last of the lines that
     say what was done ("blit: ..."). (Each run waits for the folder's task
     look blit makes as it starts, as a person would see it done: the Run
     button names the Makefile's first task.)"""
     P = fresh(t)
-    out = t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), file or P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), file or P + "/a.cpp", size="1400x800", env=dict(env or {}, BLIT_INIT=t.path(init + ".lua")))
     got = [l for l in out if not l.startswith("blit: ")]
     said = [l for l in out if l.startswith("blit: ")]
     return (got[-1] if got else ""), (said[-1] if said else "")
@@ -541,6 +542,29 @@ def test_rename(t):
     t.check("a name the server will not rename: it says why", g + " / " + said, "closed / blit: Cannot rename: ERROR cannot be renamed")
     g, said = run(t, on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;key:Home;text:xx;lspwait;lsptext", init="late")
     t.check("typed in while a slow server renames: its edits, about the old text, are not made", g + " / " + said, "xxint shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Cannot rename: the text changed meanwhile")
+
+
+def test_rename_with_its_file(t):
+    # A rename that renames the file too (a resource operation, as a Java
+    # class's): the edits and the move all or none, one change to files
+    # that "Undo the last change to files" takes back whole, after a
+    # restart too (src/app/applsp.cpp, appfiletx.cpp).
+    setup(t)
+    P = t.path("proj")
+    kept = {"BLIT_STATE_DB": t.path("state/state.db")}
+    common = right(5) + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
+    g, said = run(t, common + ";key:Return;lspwait;settle", init="renamefile", env=kept)
+    t.check("renamed, the file too", (said, os.path.exists(P + "/a.cpp"), read(P + "/common.cpp").split("\n")[0], read(P + "/d.cpp")),
+            ("blit: Renamed: 4 edits in 3 files, 1 file renamed", False, "int common = 1; // ERROR", "common in d, not open\n"))
+    t.once("frame;command:Undo the last change to files;frame", P + "/c.cpp", env=dict(kept, BLIT_INIT=t.path("renamefile.lua")))
+    t.check("undone whole after a restart", (os.path.exists(P + "/common.cpp"), read(P + "/a.cpp").split("\n")[0], read(P + "/d.cpp")),
+            (False, "int shared = 1; // ERROR", "shared in d, not open\n"))
+    # The file's new name taken already: none of it done.
+    fresh(t)
+    t.write("proj/common.cpp", "in the way\n")
+    t.once("workdir:%s;frame;lspsettle;%s;key:Return;lspwait;settle" % (P, common), P + "/a.cpp", size="1400x800", env=dict(kept, BLIT_INIT=t.path("renamefile.lua")))
+    t.check("its new name taken: nothing renamed", (read(P + "/a.cpp").split("\n")[0], read(P + "/d.cpp"), read(P + "/common.cpp")),
+            ("int shared = 1; // ERROR", "shared in d, not open\n", "in the way\n"))
 
 
 # (The text's end: Cmd+Down on a Mac, Ctrl+End elsewhere.)

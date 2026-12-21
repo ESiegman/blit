@@ -20,6 +20,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "json.hpp"
+#include "patchfiles.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -371,14 +372,17 @@ void GitMoreFeature::patches_out() {
 }
 
 // "Git: Apply a patch or a mailbox…": a mailbox of patches (format-patch's,
-// or a list's: "From <hash>" first) is applied as commits, git am --3way;
-// a plain diff to the files, git apply (all of it, or nothing and why). Its text is sent to git, so
-// a file here applies to a repository on another machine too.
+// or a list's: "From <hash>" first) is applied as commits, git am --3way
+// (git's own undo takes it back); a plain diff to the files, git apply
+// (all of it, or nothing and why). Its text is sent to git, so a file here
+// applies to a repository on another machine too. In a repository here, the
+// files it names are read before and after, so that the patch is one change
+// to files (appfiletx.cpp) that "Undo the last change to files" takes back.
 void GitMoreFeature::patches_in() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
     const std::string root = st->root;
-    status_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this](const std::string& typed) {
+    status_.ask("Apply the patch or mailbox", is_remote(root) ? std::string() : root + "/", [this, root](const std::string& typed) {
         if (typed.empty()) return;
         std::string text;
         if (is_remote(typed)) return status_.notify("Copy the patch to this machine first, or apply it in a terminal there", 1);
@@ -389,8 +393,36 @@ void GitMoreFeature::patches_in() {
             return;
         }
         // (git apply changes nothing unless all of it applies: what it says
-        // when not is the Git tab's note.)
-        repo_.git_act({"apply", "-"}, "Apply patch", std::move(text));
+        // when not is the Git tab's note, or the message.)
+        if (is_remote(root)) return repo_.git_act({"apply", "-"}, "Apply patch", std::move(text));
+        struct Before {
+            PatchFile f;
+            std::string text;
+        };
+        std::vector<Before> before;
+        for (PatchFile& f : patch_files(text)) {
+            Before b{std::move(f), {}};
+            if (!b.f.from.empty()) (void)fs_read(root + "/" + b.f.from, &b.text, 256u << 20);
+            before.push_back(std::move(b));
+        }
+        repo_.git_ask({"apply", full_path(typed)}, "Apply patch", [this, root, before = std::move(before)](bool ok, std::string said) {
+            if (!ok) return status_.notify("The patch was not applied: " + said.substr(0, said.find('\n')), 2);
+            FileTx tx{"the patch", 0, {}};
+            for (const Before& b : before) {
+                std::string after;
+                if (!b.f.to.empty()) (void)fs_read(root + "/" + b.f.to, &after, 256u << 20);
+                const std::string from = root + "/" + b.f.from, to = root + "/" + b.f.to;
+                if (b.f.from.empty()) tx.steps.push_back({FileStep::kMake, to, {}, {}, after});
+                else if (b.f.to.empty()) tx.steps.push_back({FileStep::kDelete, from, {}, b.text, {}});
+                else {
+                    if (from != to) tx.steps.push_back({FileStep::kMove, from, to, {}, {}});
+                    if (b.text != after) tx.steps.push_back({FileStep::kText, to, {}, b.text, after});
+                }
+            }
+            session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+            session_.reload_changed();
+            status_.notify("Applied the patch: " + std::to_string(before.size()) + (before.size() == 1 ? " file" : " files"));
+        });
     });
 }
 

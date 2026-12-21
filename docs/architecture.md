@@ -208,12 +208,24 @@ Quick lookup for the most common targets:
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |
+| What blit keeps (persistent undo, changes to files, the provenance log) | src/core/statedb.* (a SQLite store: WAL, migrations by `user_version`, caps with the oldest let go, a broken file moved aside), src/core/blitstate.* (blit's `state.db` and a project's, their schemas) |
+| Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
 
 A file's first comment says what it is, and often names the files it works
 with. Read the first 20 lines before reading further.
 
 ## How to add common things
+
+**State to keep between runs.** Not a file of its own: add a table to the
+schema in src/core/blitstate.cpp (blit's `state.db`, or a project's), as
+a new `StateMigration` with the next version (its `also` moves an old
+file's contents in), and a `StateCap` so that it cannot grow without end.
+Write it off the main thread (App's `state_run`).
+
+**A change to many files.** Build a `FileTx` (src/core/filetx.hpp), do it
+with `files_do` (all or none), change the open tabs, and keep it with
+`files_undo_keep` so that "Undo the last change to files" takes it back.
 
 **A command.** Add a line to the `BLIT_COMMANDS(Area, N)` block of its
 area: in App's file for that area, or in src/app/appcommands_AREA.cpp for a

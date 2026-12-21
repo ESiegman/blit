@@ -1446,8 +1446,12 @@ def test_patches_out_and_in(t):
     t.check("the mailbox applied as commits, by their author", (subjects(t, "bo"), git(t, "bo", "log", "-1", "--format=%an").strip()), ("Four / Two / Start", "ada"))
     t.write("plain.diff", git(t, "ada", "diff", "HEAD~2", "HEAD"))
     git(t, "bo", "reset", "-q", "--hard", "HEAD~2")
-    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("plain.diff"))
+    kept = {"BLIT_STATE_DB": t.path("state/state.db")}  # (blit's state kept, as a real run keeps it)
+    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("plain.diff"), env=kept)
     t.check("a plain diff applied to the files, not committed", (subjects(t, "bo"), read(t.path("bo/poem.txt")).split("\n")[3]), ("Start", "FOUR"))
+    # (One change to files, src/app/appfiletx.cpp: undone, after a restart too.)
+    run(t, t.path("bo/poem.txt"), "frame;command:Undo the last change to files;frame", env=kept)
+    t.check("the plain diff undone", read(t.path("bo/poem.txt")), POEM)
 
 
 

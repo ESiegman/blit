@@ -1192,13 +1192,19 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
-    FilesUndo files_undo_;
-    // Those files not open written (as safewrite.hpp says). all: each looked
-    // at first, and none written if one cannot be, and those written put
-    // back if one then fails (half a rename is worse than none); else each
-    // that fails is passed over. *failed: those not written, and why.
-    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed);
+    // appfiletx.cpp: changes to many files at once (FilesUndo), done all or
+    // none, kept (in blit's state too) to be undone and redone as one.
+    struct FilesDisk;
+    std::vector<FilesUndo> files_done_, files_undone_;  // (the next to undo last; the next to redo last)
+    bool files_loaded_ = false;
+    bool files_do(FileTx& tx, std::vector<std::string>* failed);
+    void files_keep(FilesUndo undo);
     void files_undo();
+    void files_redo();
+    bool files_step(bool back, bool quiet = false);
+    void files_load();
+    void files_list();
+    bool files_edit(const std::vector<std::pair<std::string, std::string>>& texts, const std::string& what, std::string* why);  // (blit.fs.edit)
     static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
     // Finding in the file in front and Search in files, and replacing
@@ -1356,7 +1362,7 @@ private:
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
     void state_write(std::string file, std::string text);  // (a state file written there)
-    u64 undo_trimmed_ns_ = 0;  // (when the undo folder was last kept under its cap: once a minute at most)
+    u64 undo_trimmed_ns_ = 0;  // (when the undo table was last kept under its cap: once a minute at most)
     std::vector<u64> undo_later_;  // (a session's tabs whose undo histories are read once the window is up)
     void undo_later_take();
     u64 snap_due_ns_ = 0;
