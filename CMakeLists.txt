@@ -547,6 +547,10 @@ if(BLIT_DEV)
   add_executable(blit_textscan_test tests/textscan_test.cpp src/editor/textscan.cpp)
   target_link_libraries(blit_textscan_test PRIVATE blit_base)
   add_test(NAME textscan COMMAND blit_textscan_test)
+  # The reference slot's list: pinned, cycled, unpinned, kept as a session's lines (tests/refslot_test.cpp).
+  add_executable(blit_refslot_test tests/refslot_test.cpp src/editor/refslot.cpp)
+  target_link_libraries(blit_refslot_test PRIVATE blit_base)
+  add_test(NAME refslot COMMAND blit_refslot_test)
   # Tokens kept in the keychain (through tests/fake-secret-tool.sh) and
   # handed to a program in its environment, not its arguments (tests/tokens_test.cpp).
   add_executable(blit_tokens_test tests/tokens_test.cpp src/editor/tokens.cpp src/editor/secret.cpp)
@@ -685,6 +689,8 @@ if(BLIT_DEV)
     # the default font's cell size is not the one its positions assume).
     blit_drive_test(splits)
     blit_drive_test(windows)
+    # Side panel tabs as tabs, torn off and docked; the reference slot (appreference.cpp).
+    blit_drive_test(reference)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)

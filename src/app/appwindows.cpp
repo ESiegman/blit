@@ -399,7 +399,8 @@ void App::windows_tick() {
     std::vector<WindowAsk> later;
     later.swap(windows_later_);
     for (const WindowAsk& ask : later) {
-        if (ask.home) window_tab_home();
+        if (!ask.tool.empty()) tool_docked(ask.tool);
+        else if (ask.home) window_tab_home();
         else window_tear(ask.pane, ask.doc, ask.group, ask.placed, ask.x, ask.y);
     }
     std::vector<u32> closing;
@@ -492,6 +493,7 @@ void App::windows_draw() {
             mix(std::bit_cast<u64>(p->scroll_x));
             mix(std::bit_cast<u64>(p->scroll_y));
             if (p->doc) mix(p->doc->ed.revision()), mix(p->doc->ed.cursor()), mix(p->doc->ed.modified());
+            if (p->doc && p->doc->tool) mix(tool_gen(*p));  // (a side panel tab's: what it shows)
         }
         const bool keyboard = pane_ && (pane_->win == w.id || (keys_ && keys_->win == w.id));
         if (!w.dirty && !keyboard && key == w.key) continue;

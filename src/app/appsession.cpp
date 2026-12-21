@@ -43,6 +43,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "refslot.hpp"
 #include "appcommands.hpp"
 #include "apparchive.hpp"
 #include "appdesktop.hpp"
@@ -228,6 +229,7 @@ struct App::Session {
     std::map<std::string, std::string> langs;  // the language chosen for a file (from the status bar), by its path
     std::vector<std::pair<std::string, std::string>> python;  // the Python chosen for a project (or a subproject): its folder, the Python
     std::vector<std::string> pins;  // the files pinned, in order
+    RefSlot ref;  // what was pinned in the reference slot (appreference.cpp)
     std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
     std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
     std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
@@ -264,6 +266,7 @@ struct App::Session {
             if (f[0] == "break" || f[0] == "breakoff" || f[0] == "function" || f[0] == "watch" || f[0] == "valfmt" || f[0] == "exception" || f[0] == "console") debug.emplace_back(l);  // (appdebug.cpp reads them)
             if (f[0] == "lang" && f.size() >= 3) langs[std::string(fields(l, 3)[2])] = f[1];  // lang, the language, the path (last: it may have tabs)
             if (f[0] == "python" && f.size() >= 3) python.emplace_back(f[1], fields(l, 3)[2]);  // python, the folder, the Python (a command may have tabs)
+            if (f[0] == "ref" || f[0] == "reffront") ref.line(l);  // the reference slot's (refslot.hpp)
             if (f[0] == "pin" && f.size() >= 2 && pins.size() < 4) pins.emplace_back(fields(l, 2)[1]);  // pin, the path (it may have tabs)
             if (f[0] == "snap" && f.size() >= 4) {  // snap, its file, the line, the byte in it, the change time, the path (last: it may have tabs; "" for a new file)
                 const std::vector<std::string_view> x = fields(l, 6);
@@ -584,6 +587,7 @@ std::string App::session_text(const std::string& extra) {
             return head + a + b;
         }
         const Pane& p = *n->pane;
+        if (&p == ref_pane()) return {};  // (the reference slot: its own lines, below)
         const double ch = font_ ? pane_font(p).cell_h() : 1, cw = font_ ? pane_font(p).cell_w() : 1;  // (a zoomed split's own cells)
         std::string files;
         size_t shown = 0, front = 0;
@@ -630,6 +634,7 @@ std::string App::session_text(const std::string& extra) {
     for (const std::string& more : panel_extras())
         if (more.find('\n') == std::string::npos) out += "root\t" + more + "\n";
     if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
+    out += ref_text();  // (what is pinned in the reference slot)
     out += dbg().debug_session_text();
     out += python().session_text(u.folder);
     // The files pinned, and those of the folder used lately (Go to file's ranking).
@@ -684,7 +689,7 @@ std::string App::layout_text() {
         if (nl == std::string::npos) nl = all.size();
         const std::string_view l(all.data() + at, nl - at);
         at = nl + 1;
-        if (l == kFirstLine || l.starts_with("folder\t") || l.starts_with("panel\t")) head += std::string(l) + "\n";
+        if (l == kFirstLine || l.starts_with("folder\t") || l.starts_with("panel\t") || l.starts_with("ref\t") || l.starts_with("reffront\t")) head += std::string(l) + "\n";
         else if (l.starts_with("H\t") || l.starts_with("V\t") || l.starts_with("pane\t") || l.starts_with("file\t")) splits += std::string(l) + "\n";
     }
     return head + "dock\t" + (dock_pane() ? "1" : "0") + "\n" + splits;
@@ -1171,6 +1176,7 @@ void App::session_apply(Session& st) {
         for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
         u.tabs[st.folder] = static_cast<int>(files);
     }
+    ref_restore(st.ref);  // (the reference slot, beside the splits)
     ++session_gen_;
     place_panes(px_w_, px_h_);
     pick_theme();
