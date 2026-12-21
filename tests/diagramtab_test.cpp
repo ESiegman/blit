@@ -7,6 +7,7 @@
 #include <string>
 
 #include "diagramtab.hpp"
+#include "dot.hpp"
 
 using namespace blit;
 
@@ -37,7 +38,6 @@ int main() {
     DiagramPage page;
     page.title = "Test";
     page.heading = "Two boxes";
-    page.about = "One arrow between them.";
     page.diagrams.push_back({"first", "flowchart TD\n  A[\"top\"] --> B[\"bottom\"]\n", {}, {}});
     page.diagrams.push_back({"second", "", "Nothing here to draw", {}});
     page.nodes.push_back({0, "B", "the bottom box", "/p/b.c", 3, -1});
@@ -50,7 +50,7 @@ int main() {
     const bool drawn = diagram_tab_draw(page, 0, -1, st, &d, &placed, &err);
     check("drawn", std::to_string(drawn) + err, "1");
     const std::string t = texts(d);
-    check("heading, line and the part's name above it", std::to_string(t.starts_with("Two boxes|One arrow between them.|first  (1 of 2)|")), "1");
+    check("the heading and the part's name above it", std::to_string(t.starts_with("Two boxes|first  (1 of 2)|")), "1");
     check("the boxes' text", std::to_string(t.find("top|") != std::string::npos) + std::to_string(t.find("bottom|") != std::string::npos), "11");
     // (reading order: A above B, whatever order the page lists them in)
     check("placed, in reading order", std::to_string(placed.size()) + " " + std::to_string(placed.size() == 2 ? placed[0].node : -9) + " " + std::to_string(placed.size() == 2 ? placed[1].node : -9), "2 1 0");
@@ -85,6 +85,27 @@ int main() {
     check("not drawn, and why", std::to_string(second) + " " + err + " " + std::to_string(none_placed.size()), "0 Nothing here to draw 0");
     check("why, said", std::to_string(texts(none).find("second  (2 of 2)|Nothing here to draw|") != std::string::npos), "1");
     check("a size for its picture", std::to_string(none.w > 0 && none.h > 0), "1");
+
+    // A page's tables as a view tab's text: headings, the columns lined up
+    // under a rule, Markdown's marks taken out.
+    const DiagramText tt = diagram_tables("# system\n\nxc7z020 \xC2\xB7 **4** blocks\n\n## Blocks\n\n| Block | IP |\n|---|---|\n| axi\\_gpio\\_0 | `axi_gpio` |\n| ps7 | [a\\|b](x.md) |\n\nSee [it](/p/it.c#L3).\n");
+    check("the tables' text", tt.text,
+          "system\n\nxc7z020 \xC2\xB7 4 blocks\n\nBlocks\n\nBlock        IP\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80   \xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\naxi_gpio_0   axi_gpio\nps7          a|b\n\nSee it.\n");
+    std::string runs;
+    for (size_t i = 0; i < tt.off.size(); ++i) runs += std::to_string(tt.off[i]) + ":" + std::to_string(tt.style[i]) + " ";
+    check("its colours: headings and the header in the accent, the rule quieter", runs, "0:3 7:0 29:3 36:0 37:3 53:4 111:0 ");
+
+    std::string links;
+    for (const std::string& l : tt.links) links += l + ",";
+    check("each line's link, Enter's place (a table's row's, a paragraph's)", links, ",,,,,,,,,x.md,,/p/it.c#L3,");
+
+    // A DOT graph's nodes, as a diagram tab chooses them: nK, the line first naming each.
+    std::vector<DotNode> dn;
+    std::string dwhy;
+    dot_to_mermaid("digraph g {\n  a [label=\"App\"];\n  a -> b;\n  c;\n}\n", &dwhy, &dn);
+    std::string listed;
+    for (const DotNode& n : dn) listed += n.id + "=" + n.label + "@" + std::to_string(n.line) + " ";
+    check("a DOT graph's nodes, their labels and lines", listed, "a=App@2 b=@3 c=@4 ");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("diagramtab: all passed\n");

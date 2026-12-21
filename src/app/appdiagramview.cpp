@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "docsaccess.hpp"
 #include "dot.hpp"
 #include "imagetabs.hpp"
+#include "uipaint.hpp"
 #include "look.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
@@ -41,6 +43,9 @@ struct DiagramView {
     std::string picture;  // the picture shown
     std::vector<DiagramPlaced> placed;
     float scale = 1;  // its picture's pixels to a point
+    int w = 0, h = 0;  // its picture's size
+    u64 tables = 0;    // its tables' tab (t), or 0
+    std::vector<std::string> table_links;  // (each of that tab's lines' place, Enter's)
     std::string why;  // (it could not be drawn)
     std::string layout;  // (the diagram's own, for the tests: DiagramGeometry::dump)
 };
@@ -96,13 +101,22 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     p.heading = name;
-    p.about = "Graphviz's DOT, drawn by blit as the flowchart it says.";
     std::string why;
-    std::string chart = dot_to_mermaid(text, &why);
+    std::vector<DotNode> nodes;
+    std::string chart = dot_to_mermaid(text, &why, &nodes);
     p.diagrams.push_back({"", std::move(chart), why, {}});
+    for (size_t i = 0; i < nodes.size(); ++i)  // (each its own: the flowchart's nK, the line DOT first names it on)
+        p.nodes.push_back({0, "n" + std::to_string(i), nodes[i].id + (nodes[i].label.empty() ? "" : " \xC2\xB7 " + nodes[i].label), path, nodes[i].line, -1});
     return p;
 }
 
+
+// The face a diagram tab's words are in: the UI's (an application's
+// drawing, not code), else the code font's.
+const std::string& diagram_face() {
+    static const std::string face = ui_face_file();  // (the same while blit runs)
+    return face;
+}
 
 u64 look_of(const TabLooks& lk) {
     u64 h = 1469598103934665603ull;
@@ -194,8 +208,11 @@ void DiagramViewFeature::paint(Doc& d) {
     DiagramPalette pal;
     md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
-    const std::string font_path = lk.font->path();
-    const int font_index = lk.font->index();
+    // (Boxes in a neutral grey, their words in the UI face: the chosen one,
+    // lit in the accent, is what stands out.)
+    std::copy(pal.ink[kMdMuted], pal.ink[kMdMuted] + 3, pal.ink[kMdBorder]);
+    const std::string font_path = diagram_face().empty() ? lk.font->path() : diagram_face();
+    const int font_index = diagram_face().empty() ? lk.font->index() : 0;
     const float density = std::max(1.0f, lk.density);
     const float size = lk.font->px() / density;
     std::vector<FontFile> fallbacks = font_fallbacks();
@@ -254,9 +271,14 @@ void DiagramViewFeature::done() {
         if (r.gen != v.gen) continue;  // (another since)
         v.painting = false;
         v.placed = std::move(r.placed), v.scale = r.scale, v.why = std::move(r.why), v.layout = std::move(r.layout);
+        v.w = r.w, v.h = r.h;
         v.picture = "diagram:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
         panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);
         ImageTabs::repoint(*d->image, v.picture);
+        // (fitted to the tab, but no smaller than 70% of the size its words
+        // are drawn at: a wide diagram in a narrow split is moved about, not
+        // shrunk past reading)
+        ImageTabs::drawn(*d->image, v.scale, 0.7);
         footer(*d);
         views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
     }
@@ -276,10 +298,26 @@ void DiagramViewFeature::sync() {
                 v.page = file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size()));
                 v.part = std::min(v.part, v.page.diagrams.empty() ? 0 : v.page.diagrams.size() - 1);
                 if (v.chosen >= static_cast<int>(v.page.nodes.size())) v.chosen = -1;
+                if (v.tables && panels_.tab_open(v.tables)) {  // (its tables, open: made again, where they are)
+                    DiagramText t = diagram_tables(v.page.details);
+                    v.table_links = std::move(t.links);
+                    panels_.view_fill(v.tables, std::move(t.text), std::move(t.off), std::move(t.style), -1, 0);
+                }
                 again = true;
             }
         if (again) paint(*dp);
     }
+}
+
+// Its tables (t), in a view tab beside it: their columns lined up, as text.
+void DiagramViewFeature::tables(Doc& d) {
+    DiagramView& v = *d.diagram;
+    const std::string title = v.page.title + ": tables";
+    if (!panels_.view_open(&v.tables, title.c_str())) return;
+    DiagramText t = diagram_tables(v.page.details);
+    v.table_links = std::move(t.links);
+    panels_.view_fill(v.tables, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
+    status_.redraw();
 }
 
 // Its bottom row: the node chosen (else what the page is), and its keys.
@@ -319,11 +357,28 @@ void DiagramViewFeature::choose(Doc& d, int node, bool show) {
             float wx = 0, wy = 0;
             const double ix = (p.x + p.w / 2) * v.scale, iy = (p.y + p.h / 2) * v.scale;
             if (ImageTabs::window_at(*d.image, ix, iy, &wx, &wy) && ImageTabs::hit(*d.image, static_cast<int>(wx), static_cast<int>(wy))) break;
-            float w = 0, h = 0;
-            for (const DiagramPlaced& q : v.placed) w = std::max(w, q.x + q.w), h = std::max(h, q.y + q.h);
-            if (w > 0 && h > 0) ImageTabs::center(*d.image, (p.x + p.w / 2) / w, (p.y + p.h / 2) / h, 0);
+            if (v.w > 0 && v.h > 0) ImageTabs::center(*d.image, ix / v.w, iy / v.h, 0);
             break;
         }
+}
+
+// Enter in a diagram's tables (t): the place its line names.
+bool DiagramViewFeature::tables_key(const SDL_KeyboardEvent& k) {
+    Doc* d = docs_.front_doc();
+    if (d && !d->diagram && k.key == SDLK_RETURN && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)))
+        for (Doc* dp : docs_.open_docs())  // (a diagram's tables in front: Enter goes to the place its line names)
+            if (dp->diagram && dp->diagram->tables == d->id) {
+                const std::vector<std::string>& links = dp->diagram->table_links;
+                const u64 l = d->ed.buf.line_of(d->ed.cursor());
+                const std::string url = l < links.size() ? links[l] : std::string();
+                const size_t hash = url.rfind("#L");
+                if (url.empty() || url[0] != '/') return false;
+                const std::string file = hash == std::string::npos ? url : url.substr(0, hash);
+                const u32 line = hash == std::string::npos ? 1 : static_cast<u32>(std::max(1, std::atoi(url.c_str() + hash + 2)));
+                if (!docs_.open_place(file, line, 0)) status_.notify("Could not open " + file, 1);
+                return true;
+            }
+    return false;
 }
 
 bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
@@ -388,7 +443,7 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_T:
             if (v.page.details.empty() || shift) return false;
-            panels_.open_page(v.page.title + ": tables", v.page.details);
+            tables(*d);
             return true;
         default: return false;
     }

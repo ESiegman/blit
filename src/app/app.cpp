@@ -3265,6 +3265,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
+        if (diagram_tabs().tables_key(k)) return;  // a diagram's tables: Enter, the place a line names (appdiagramview.cpp)
         if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)

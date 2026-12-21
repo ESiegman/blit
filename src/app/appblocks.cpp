@@ -26,9 +26,10 @@ std::string md_esc(const std::string& s) {
     return out;
 }
 std::string place_link(const HdlPlace& p, const std::string& root) {
-    std::string shown = p.file;
+    const std::string full = p.file.starts_with("/") || root.empty() ? p.file : root + "/" + p.file;  // (a source the tools name from the root: its link a whole path)
+    std::string shown = full;
     if (!root.empty() && shown.starts_with(root + "/")) shown = shown.substr(root.size() + 1);
-    return "[" + md_esc(shown) + ":" + std::to_string(p.line) + "](" + p.file + "#L" + std::to_string(p.line) + ")";
+    return "[" + md_esc(shown) + ":" + std::to_string(p.line) + "](" + full + "#L" + std::to_string(p.line) + ")";
 }
 }  // namespace
 
@@ -54,8 +55,6 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
     DiagramPage page;
     page.title = "Block diagram: " + module;
     page.heading = "Block diagram: " + module;
-    page.about = "One box per instance, from the sources (not elaborated). Ports sharing a prefix are one bundle, drawn thick, with its protocol and width; "
-                 "widths not written with numbers count as ?. A box's border is its clock's colour.";
     std::string& md = page.details;
     md = "# Block diagram: " + md_esc(module) + "\n\n";
     // The module, then each module a level down that has instances of its

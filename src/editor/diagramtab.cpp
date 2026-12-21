@@ -83,7 +83,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
     }
 
     // Above it: the heading, the line on what it shows, the part's name.
-    const float room = std::max(drawn ? chart.w : 0.0f, size * 40);
+    const float room = std::clamp(drawn ? chart.w : 0.0f, size * 40, size * 64);  // (the words as wide as the chart, but a line one reads at a glance)
     float y = margin;
     float wide = 0;
     auto line = [&](const std::string& text, float at, u8 ink, bool bold) {
@@ -102,12 +102,12 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         for (const std::string& l : diagram_wrap(lines, room, at, font)) line(l, at, ink, bold);
         y += at * 0.5f;
     };
-    para(page.heading, size * 1.4f, kMdHeading1, true);
-    para(page.about, size, kMdMuted, false);
+    para(page.heading, size * 1.6f, kMdText, true);
+    if (!page.heading.empty()) y += size * 0.3f;
     if (p && page.diagrams.size() > 1)
-        para(p->name + "  (" + std::to_string(part + 1) + " of " + std::to_string(page.diagrams.size()) + ")", size * 1.15f, kMdHeading2, true);
-    if (p) para(p->about, size, kMdText, false);
-    if (y > margin) y += size * 0.5f;
+        para(p->name + "  (" + std::to_string(part + 1) + " of " + std::to_string(page.diagrams.size()) + ")", size * 1.15f, kMdText, true);
+    if (p) para(p->about, size, kMdMuted, false);
+    if (y > margin) y += size * 1.2f;
 
     if (!drawn) {
         para(why, size, p && p->source.empty() ? kMdMuted : kMdError, false);
@@ -151,6 +151,133 @@ int diagram_tab_at(const std::vector<DiagramPlaced>& placed, float x, float y) {
     for (const DiagramPlaced& p : placed)
         if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return p.node;
     return -1;
+}
+
+
+namespace {
+
+// A line of Markdown as it reads: links' text, no backticks or **, escapes
+// taken out (`link`, if given: the first link's address).
+std::string md_plain(std::string_view l, std::string* link = nullptr) {
+    std::string out;
+    for (size_t i = 0; i < l.size(); ++i) {
+        const char c = l[i];
+        if (c == '\\' && i + 1 < l.size()) {
+            out += l[++i];
+        } else if (c == '`') {
+        } else if (c == '*' && i + 1 < l.size() && l[i + 1] == '*') {
+            ++i;
+        } else if (c == '[') {  // [text](url): its text
+            const size_t close = l.find("](", i);
+            const size_t end = close == std::string_view::npos ? close : l.find(')', close);
+            if (end == std::string_view::npos) {
+                out += c;
+                continue;
+            }
+            out += md_plain(l.substr(i + 1, close - i - 1));
+            if (link && link->empty()) *link = std::string(l.substr(close + 2, end - close - 2));
+            i = end;
+        } else if (c == '<' && (l.substr(i, 4) == "<br>" || l.substr(i, 5) == "<br/>")) {
+            out += ' ';
+            i += l[i + 3] == '>' ? 3 : 4;
+        } else {
+            out += c;
+        }
+    }
+    return out;
+}
+
+// A table's row, its cells (split at | not escaped), each as it reads.
+std::vector<std::string> md_cells(std::string_view row, std::string* link) {
+    std::vector<std::string> cells;
+    size_t from = row.starts_with('|') ? 1 : 0;
+    for (size_t i = from; i <= row.size(); ++i) {
+        if (i < row.size() && row[i] == '\\') {
+            ++i;
+            continue;
+        }
+        if (i == row.size() || row[i] == '|') {
+            std::string_view c = row.substr(from, i - from);
+            while (!c.empty() && c.front() == ' ') c.remove_prefix(1);
+            while (!c.empty() && c.back() == ' ') c.remove_suffix(1);
+            if (i < row.size() || !c.empty()) cells.push_back(md_plain(c, link));
+            from = i + 1;
+        }
+    }
+    return cells;
+}
+
+size_t cells_of(const std::string& t) { return static_cast<size_t>(std::count_if(t.begin(), t.end(), [](char b) { return (b & 0xC0) != 0x80; })); }
+
+bool md_rule_row(std::string_view l) { return l.find("---") != std::string_view::npos && l.find_first_not_of("|-: ") == std::string_view::npos; }
+
+}  // namespace
+
+DiagramText diagram_tables(std::string_view md) {
+    DiagramText out;
+    auto put = [&](const std::string& t, u8 style, std::string link = {}) {
+        if (out.style.empty() || out.style.back() != style) out.off.push_back(static_cast<u32>(out.text.size())), out.style.push_back(style);
+        out.text += t;
+        out.links.push_back(std::move(link));  // (a line each)
+    };
+    std::vector<std::string_view> lines;
+    for (size_t at = 0; at <= md.size();) {
+        const size_t nl = md.find('\n', at);
+        lines.push_back(md.substr(at, nl == std::string_view::npos ? md.size() - at : nl - at));
+        if (nl == std::string_view::npos) break;
+        at = nl + 1;
+    }
+    while (!lines.empty() && lines.back().empty()) lines.pop_back();
+    for (size_t i = 0; i < lines.size();) {
+        const std::string_view l = lines[i];
+        if (l.starts_with('|')) {  // a table: its rows, padded to line up
+            std::vector<std::vector<std::string>> rows;
+            std::vector<std::string> row_links;
+            bool header = false;
+            for (; i < lines.size() && lines[i].starts_with('|'); ++i) {
+                if (md_rule_row(lines[i])) {
+                    header = rows.size() == 1;
+                    continue;
+                }
+                std::string link;
+                rows.push_back(md_cells(lines[i], &link));
+                row_links.push_back(std::move(link));
+            }
+            std::vector<size_t> width;
+            for (const auto& r : rows)
+                for (size_t c = 0; c < r.size(); ++c) {
+                    if (width.size() <= c) width.push_back(0);
+                    width[c] = std::max(width[c], cells_of(r[c]));
+                }
+            for (size_t r = 0; r < rows.size(); ++r) {
+                std::string t;
+                for (size_t c = 0; c < rows[r].size(); ++c) {
+                    t += rows[r][c];
+                    if (c + 1 < rows[r].size()) t += std::string(width[c] - cells_of(rows[r][c]) + 3, ' ');
+                }
+                put(t + "\n", header && r == 0 ? 3 : 0, row_links[r]);
+                if (header && r == 0) {
+                    std::string rule;
+                    for (size_t c = 0; c < width.size(); ++c) {
+                        for (size_t k = 0; k < width[c]; ++k) rule += "\xE2\x94\x80";  // ─
+                        if (c + 1 < width.size()) rule += "   ";
+                    }
+                    put(rule + "\n", 4);
+                }
+            }
+            continue;
+        }
+        size_t hashes = 0;
+        while (hashes < l.size() && l[hashes] == '#') ++hashes;
+        std::string link;
+        if (hashes > 0 && hashes < l.size() && l[hashes] == ' ') put(md_plain(l.substr(hashes + 1)) + "\n", 3);
+        else {
+            const std::string plain = md_plain(l, &link);  // (before link is passed on: an argument's order is the compiler's)
+            put(plain + "\n", 0, link);
+        }
+        ++i;
+    }
+    return out;
 }
 
 }  // namespace blit

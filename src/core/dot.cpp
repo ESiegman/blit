@@ -1,5 +1,6 @@
 #include "dot.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <vector>
@@ -104,11 +105,12 @@ struct Lexer {
 
 struct Node {
     std::string id, label, shape;
+    size_t at = 0;  // (where it is first named)
 };
 
 }  // namespace
 
-std::string dot_to_mermaid(std::string_view dot, std::string* why) {
+std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<DotNode>* listed) {
     Lexer lx{dot};
     std::string tok;
     char k = lx.next(&tok);
@@ -128,7 +130,7 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why) {
     auto node = [&](const std::string& id) -> size_t {
         auto [it, fresh] = by_id.try_emplace(id, nodes.size());
         if (fresh) {
-            Node n{id, {}, node_defaults.back().contains("shape") ? node_defaults.back()["shape"] : std::string()};
+            Node n{id, {}, node_defaults.back().contains("shape") ? node_defaults.back()["shape"] : std::string(), lx.at};
             if (node_defaults.back().contains("label")) n.label = node_defaults.back()["label"];
             nodes.push_back(std::move(n));
         }
@@ -296,6 +298,11 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why) {
                              : s == "parallelogram" ? "[/" + q + "/]"
                                                      : "(" + q + ")";  // (ellipse, DOT's own: rounded)
         out += "    " + name(i) + shaped + "\n";
+        if (listed) {
+            std::string said = label;
+            for (size_t at; (at = said.find("\\n")) != std::string::npos;) said.replace(at, 2, " ");
+            listed->push_back({n.id, said == n.id ? std::string() : said, static_cast<unsigned>(1 + std::count(dot.begin(), dot.begin() + static_cast<std::ptrdiff_t>(std::min(n.at, dot.size())), '\n'))});
+        }
     }
     for (const std::string& l : body) out += "    " + l + "\n";
     return out;

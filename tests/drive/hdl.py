@@ -1640,14 +1640,19 @@ def test_block_diagram(t):
     t.check("the clocks named", "about Clocks: clk (red), clk2 (blue)." in md, True)
     t.check("in a diagram tab, its instances' places Enter goes to", "  B1: u_src: src, clock clk, reset rst_n (top.sv:17)" in md and "diagram painted" in md, True)
     t.check(
-        "the connections in its tables (t), each at its place",
+        "the connections in its tables (t), a tab beside it, each at its place",
         [c for c in [
-            "- u_src \u2192 u_fifo: m_axis (AXI-Stream), 10 bits on a_data, a_ready, a_valid. [top.sv:17]",
-            "- u_fifo \u2192 u_sink: m_axis (AXI-Stream), 10 bits on b_data, b_ready, b_valid. [top.sv:20]",
-            "- u_sink \u2192 top's ports: led, 1 bit on led. [top.sv:21]",
-        ] if c not in re.sub(r"\]\([^)]*\)", "]", md)],
+            "Block diagram: top: tables",
+            "- u_src \u2192 u_fifo: m_axis (AXI-Stream), 10 bits on a_data, a_ready, a_valid. top.sv:17",
+            "- u_fifo \u2192 u_sink: m_axis (AXI-Stream), 10 bits on b_data, b_ready, b_valid. top.sv:20",
+            "- u_sink \u2192 top's ports: led, 1 bit on led. top.sv:21",
+        ] if c not in md],
         [],
     )
+    # Enter on a line of its tables: the place it names (u_fifo's, line 18).
+    went = [l for l in t.once("workdir:%s;command:Show the block diagram (instances and the bundles between them);frame;diagramwait;key:t;settle;frame;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;settle;frame;docdump:0" % p, p + "/top.sv",
+                              size="1400x900", cwd=p) if not l.startswith("[")]
+    t.check("Enter on a table's line: its place", went[-1], "> |  fifo u_fifo(.clk(clk), .rst_n(rst_n),")
 
 
 CDC = """module sync2(input logic clk, input logic d, output logic q);

@@ -70,17 +70,9 @@ struct UiPaint::Face {
     }
 };
 
-UiPaint::UiPaint() = default;
-UiPaint::~UiPaint() = default;
-
-bool UiPaint::ok() const { return !faces_.empty(); }
-
-void UiPaint::open(const std::string& code_font) {
-    if (opened_) return;
-    opened_ = true;
-    FT_Library lib = ft_lib();
-    if (!lib) return;
-    // The system's own UI face first; the code font when there is none.
+// The UI face's file: the system's own, else the desktop's sans; none, none of them.
+std::string ui_face_file() {
+    // (the system's own UI face first)
     static const char* const kFaces[] = {
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc",
@@ -100,6 +92,20 @@ void UiPaint::open(const std::string& code_font) {
             break;
         }
     if (path.empty()) path = system_sans_font();  // (the desktop's, as Arch's FreeSans or Adwaita Sans)
+    return path;
+}
+
+UiPaint::UiPaint() = default;
+UiPaint::~UiPaint() = default;
+
+bool UiPaint::ok() const { return !faces_.empty(); }
+
+void UiPaint::open(const std::string& code_font) {
+    if (opened_) return;
+    opened_ = true;
+    FT_Library lib = ft_lib();
+    if (!lib) return;
+    std::string path = ui_face_file();
     if (path.empty()) path = code_font;
     if (path.empty()) return;
     auto load = [&](const std::string& file, int index, int weight) -> std::unique_ptr<Face> {

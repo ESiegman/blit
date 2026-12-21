@@ -579,6 +579,8 @@ def test_dot(t):
                                                         count(layout, r"^edge "), count(layout, r"^label "), count(layout, r"^cluster "))
     t.check("a DOT graph drawn as a flowchart, in a diagram tab following its file", got, "tab Diagram: deps.dot follows its file, nodes n0 n1 n2, 2 edges, 1 label, 1 cluster")
     t.check("painted", count(layout, r"^diagram painted$"), 1)
+    # Its nodes chosen (j), each at the line that first names it.
+    t.check("a node chosen, its line", [l for l in tab(t, "1600x1100", g, keys="key:j") if l.startswith("> ")], ["> n1: core (deps.dot:5)"])
     # Edited: painted again (a node more).
     again = tab(t, "1600x1100", g, edit='key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Home;text:app -> zlib;key:Return')
     t.check("edited: painted again", sorted(l.split()[1] for l in again if l.startswith("node ")), ["n0", "n1", "n2", "n3"])
@@ -600,6 +602,14 @@ def test_block_design(t):
     t.check("a block design drawn as a flowchart: 4 blocks and 4 ports, 9 connections", got, "8 nodes, 9 edges, 1 tables")
     chosen = tab(t, "1600x1100", g, keys="key:j")
     t.check("j: the first node chosen, said", [l for l in chosen if l.startswith("> ")], ["> p4: The design's port DDR (out)"])
+    # Wider than its split: not shrunk past 70% of its words' size, shown from its top left.
+    shown = [l for l in once(t, "1600x1100", "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;imagedump", g) if " zoom " in l]
+    left = [("zoom 70%" in l, float(re.sub(r".* middle ([\d.]+),.*", r"\1", l)) < 0.5) for l in shown]
+    t.check("too wide: at 70%, its left shown (the middle left of the picture's)", left, [(True, True)])
+    # Its tables (t): a tab beside it, their columns lined up.
+    tables = [l for l in once(t, "1600x1100", "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;key:t;settle;frame;docdump:12;tabsdump", g) if not l.startswith("[")]
+    t.check("its tables, lined up in a tab beside it", [l for l in tables if "axi_gpio_0" in l or l.startswith("Block design: system.bd: tables")][:2],
+            ["Block design: system.bd: tables", "  axi_gpio_0             axi_gpio             2.0"])
     bad = t.write("old.bd", '<?xml version="1.0"?>\n<bd:repository/>\n')
     t.check("an XML block design: why", "said" if any(l.startswith("why ") and "before 2017" in l for l in tab(t, "1600x1100", bad)) else tab(t, "1600x1100", bad), "said")
 

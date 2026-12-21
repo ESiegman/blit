@@ -64,9 +64,8 @@ std::string agent_op_name(u8 op);
 // came with no number (a program's output, its exit) as async messages.
 std::vector<SeqMessage> agent_sequence(const std::vector<RemoteFrame>& frames, const std::string& host);
 
-// The diagram tab's page: its tab's title, its heading, a line on what it
-// shows, then the diagram.
-DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& about, const std::string& diagram);
+// The diagram tab's page: its tab's title, its heading, then the diagram.
+DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& diagram);
 
 // "40 B", "1.2 KB", "3.4 MB".
 std::string seq_size(u64 bytes);

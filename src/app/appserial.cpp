@@ -371,7 +371,6 @@ void SerialFeature::sequence() {
     const std::string name = s->name();
     panels_.open_diagram(seq_page("Serial: sequence",
                                name + " as a sequence diagram",
-                               "The lines sent to the port and those it sent back, oldest first, from the last 64 KB each way; each after the first by its time.",
                                seq_mermaid({"blit", name}, seq_from_bytes(chunks, "blit", name))));
 }
 

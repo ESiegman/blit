@@ -158,12 +158,12 @@ DiagramPage slx_page(const SlxModel& m, const std::string& path) {
     DiagramPage page;
     page.title = "Simulink: " + m.name;
     page.heading = "Simulink model " + m.name;
-    page.about = std::to_string(m.systems.size()) + (m.systems.size() == 1 ? " system, " : " systems, ") + std::to_string(nb) + " blocks, read from " +
+    const std::string about = std::to_string(m.systems.size()) + (m.systems.size() == 1 ? " system, " : " systems, ") + std::to_string(nb) + " blocks, read from " +
                  path.substr(path.rfind('/') + 1) + " (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").";
     std::map<std::string, int> part_of;  // a system's id -> its diagram
     for (size_t k = 0; k < m.systems.size(); ++k) part_of[m.systems[k].id] = static_cast<int>(k);
     std::string& md = page.details;
-    md = "# Simulink model " + m.name + "\n\n" + page.about + "\n\n";
+    md = "# Simulink model " + m.name + "\n\n" + about + "\n\n";
     for (size_t si = 0; si < m.systems.size(); ++si) {
         const SlxSystem& s = m.systems[si];
         DiagramPart part;

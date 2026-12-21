@@ -46,4 +46,18 @@ int diagram_tab_step(const std::vector<DiagramPlaced>& placed, int chosen, int b
 // The node at a point of the drawing (points), or -1.
 int diagram_tab_at(const std::vector<DiagramPlaced>& placed, float x, float y);
 
+// A page's tables (DiagramPage::details, Markdown) as the text of a view
+// tab: headings, paragraphs and lists as they read; each table's columns
+// padded to line up under a rule. Its colour runs: from off[i] on, style[i]
+// (0 the text's, 3 the accent: headings and a table's header, 4 quieter:
+// the rule). Each line's first link (its address, else none): Enter on the
+// line goes there.
+struct DiagramText {
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    std::vector<std::string> links;
+};
+DiagramText diagram_tables(std::string_view markdown);
+
 }  // namespace blit

@@ -136,7 +136,6 @@ DiagramPage bd_page(std::string_view text, std::string* why) {
     if (info["validated"].str() == "true") about += " \xC2\xB7 validated";
     page.title = "Block design: " + name;
     page.heading = name;
-    page.about = about + ". Thick lines are interfaces (AXI, GPIO, DDR...), thin ones single nets; nets to more than three pins are in its tables (t).";
     page.diagrams.push_back({"", chart, {}, {}});
 
     std::string md = "# " + name + "\n\n" + about + "\n\n";

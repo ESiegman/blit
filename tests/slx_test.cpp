@@ -58,7 +58,7 @@ int main() {
     check("inline", std::to_string(old.systems.size()) + (old.systems.size() == 2 ? " " + old.systems[1].path + " " + old.systems[1].blocks[0].name : ""), "2 old/S G");
 
     const DiagramPage page = slx_page(m, "/p/plant.slx");
-    check("summary", page.heading + "\n" + page.about, "Simulink model plant\n2 systems, 6 blocks, read from plant.slx (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").");
+    check("summary", page.heading + "\n" + page.details.substr(0, page.details.find("\n\n", page.details.find("\n\n") + 2)), "Simulink model plant\n# Simulink model plant\n\n2 systems, 6 blocks, read from plant.slx (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").");
     const std::string md = page.diagrams.empty() ? std::string() : page.diagrams[0].source;
     check("drawn", std::to_string(page.diagrams.size()) + std::to_string(md.find("  b1 -->|1\xE2\x86\x92" "1| b3\n") != std::string::npos) +
                        std::to_string(md.find("b3[[\"Controller<br/><i>SubSystem</i>\"]]") != std::string::npos),

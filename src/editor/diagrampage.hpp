@@ -2,7 +2,7 @@
 // A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp):
 // each a Mermaid source that blit lays out and paints itself
 // (diagramtab.hpp), in a tab of its own, with no Markdown page between.
-// A heading and a line on what it shows above the diagram; what is known
+// A heading above the diagram (and a part's legend, its colours); what is known
 // of its nodes (said when one is chosen, its source gone to, or another
 // of the page's diagrams gone into); and what is not a diagram (a table
 // of blocks, an address map) as Markdown, opened beside it on a key.
@@ -33,7 +33,7 @@ struct DiagramPart {
 
 struct DiagramPage {
     std::string title;  // the tab's
-    std::string heading, about;
+    std::string heading;
     std::vector<DiagramPart> diagrams;  // the first shown first
     std::vector<DiagramNode> nodes;
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)

@@ -224,9 +224,6 @@ void CanFeature::sequence() {
     const std::vector<SeqMessage> msgs = can_sequence({u.trail.begin(), u.trail.end()}, u.dbc, &nodes);
     panels_.open_diagram(seq_page("CAN bus: sequence",
                                "CAN bus: " + u.source + " as a sequence diagram",
-                               "Each frame from the node that sends it to those that read its signals (" +
-                                   (u.dbc_name.empty() ? std::string("no DBC: to the bus, its bytes") : u.dbc_name) +
-                                   "), the last " + std::to_string(u.trail.size()) + " frames, each after the first by its time.",
                                seq_mermaid(nodes, msgs)));
 }
 
