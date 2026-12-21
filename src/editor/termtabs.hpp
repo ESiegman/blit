@@ -25,6 +25,7 @@
 #include "crashscan.hpp"
 #include "forward.hpp"
 #include "look.hpp"
+#include "ninjaprogress.hpp"
 
 namespace blit {
 
@@ -194,6 +195,7 @@ public:
         std::vector<BuildScan::TestResult> results;
         std::optional<BuildScan::Outcome> outcome;
         std::optional<BuildScan::Progress> progress;
+        std::optional<BuildSteps> steps;  // how far the build has got by its own count (Ninja's [n/m]: ninjaprogress.hpp)
         bool ended = false;  // (it has ended: said once, on the first sync after)
         int status = 0;      // (how: its exit code; -1 its connection went)
         bool lost = false, unstarted = false;

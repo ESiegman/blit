@@ -302,6 +302,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
+- `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)

@@ -155,6 +155,7 @@ struct Doc {
     bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
+    bool gutter_signs = false;  // the gutter's column of signs is shown: one has been drawn beside a line of it (kept from then on, apptabs.cpp)
     bool report = false;      // a report blit wrote (a text tab, a .txt in its cache): read, not edited; no numbers, mode or Ln, Col
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
     bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)

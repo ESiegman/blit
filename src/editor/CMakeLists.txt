@@ -125,6 +125,7 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   netlist.cpp
+  ninjaprogress.cpp
   notebook.cpp
   notify.cpp
   omniprobe.cpp

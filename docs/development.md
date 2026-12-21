@@ -21,7 +21,9 @@ main thread (a key, a click, a worker's news, drawing a frame, a script)
 that took longer than `blit.opt.diag.slow_ms` (100), with what it was and when.
 **Stop a background job…** (`\ xj`) stops one of those that can be
 stopped: a task or run, a debug session, a profile recording, or the
-programs plugins run.
+programs plugins run. **Show the work under way** (`\ xw`, or a click on
+the status bar's progress) lists what is under way now over everything
+said, each at its time (see [the status bar](editing.md#tabs-line-numbers-indent-lines-the-status-bar)).
 
 ### The performance HUD
 

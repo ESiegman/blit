@@ -173,6 +173,12 @@ struct TermView {
     BuildScan::Progress scan_progress;  // (scan_mu) how far an engine it runs has got (buildprogress.cpp)
     u64 scan_progress_gen = 0;
     bool scan_progress_new = false;     // (scan_mu)
+    // How far the build has got by its own count (Ninja's [n/m], CMake's
+    // [ 42%]: ninjaprogress.hpp), read on the reader's thread; the line not
+    // ended yet kept for the next piece (the reader's own).
+    BuildSteps scan_steps;          // (scan_mu)
+    bool scan_steps_new = false;    // (scan_mu)
+    std::string steps_tail;
     std::atomic<bool> scan_news{false};
     // (On another machine) the addresses its programs printed that a
     // browser here could reach once forwarded (a notebook's token URL, "listening
@@ -756,6 +762,14 @@ struct TermView {
                     sanitizer_tail = look.substr(look.size() > 32 ? look.size() - 32 : 0);
                 }
                 if (scan) {  // (before the main thread is told: it takes what was found when it is)
+                    if (!follow) {  // (the build's own count of its steps, the last said)
+                        steps_tail += got;
+                        if (BuildSteps st; build_steps_scan(steps_tail, &st)) {
+                            std::lock_guard lock(scan_mu);
+                            if (!(st == scan_steps)) scan_steps = st, scan_steps_new = true, scan_news = true;
+                        }
+                        steps_tail = std::string(build_steps_tail(steps_tail));
+                    }
                     scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
                     if (follow) scan_fed = now_ns();
                     if (in_place) scan->screen(shown);
@@ -1340,6 +1354,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
         n.results.swap(v.scan_results);
         if (std::exchange(v.scan_outcome_new, false)) n.outcome = v.scan_outcome;
         if (std::exchange(v.scan_progress_new, false)) n.progress = v.scan_progress;
+        if (std::exchange(v.scan_steps_new, false)) n.steps = v.scan_steps;
     }
     // The tab's name: the program's title for itself, else the folder it is in.
     std::string title;

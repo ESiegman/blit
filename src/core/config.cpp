@@ -589,7 +589,7 @@ struct Parser {
             c.presentation_size = static_cast<float>(n);
             return;
         }
-        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.start_screen" ||
+        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.quiet_progress" || key == "editor.quiet_gutter" || key == "editor.start_screen" ||
             key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.persistent_undo" || key == "editor.paste_reindent" || key == "editor.paste_strip_prompts" || key == "editor.trim_whole_file" || key == "editor.trim_trailing" || key == "editor.primary_selection" || key == "editor.keep_scratch" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check" || key == "updates.auto") {
             bool* out = key == "editor.modal"          ? &c.modal
                         : key == "editor.line_numbers" ? &c.line_numbers
@@ -598,6 +598,8 @@ struct Parser {
                         : key == "editor.tab_bar"       ? &c.tab_bar
                         : key == "editor.toolbar"       ? &c.toolbar
                         : key == "editor.status_bar"    ? &c.status_bar
+                        : key == "editor.quiet_progress" ? &c.quiet_progress
+                        : key == "editor.quiet_gutter" ? &c.quiet_gutter
                         : key == "editor.start_screen"  ? &c.start_screen
                         : key == "editor.restore"       ? &c.restore
                         : key == "editor.breadcrumbs"   ? &c.breadcrumbs
@@ -1328,6 +1330,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_bar", flag(c.tab_bar)),
     BLIT_GET("editor.toolbar", flag(c.toolbar)),
     BLIT_GET("editor.status_bar", flag(c.status_bar)),
+    BLIT_GET("editor.quiet_progress", flag(c.quiet_progress)),
+    BLIT_GET("editor.quiet_gutter", flag(c.quiet_gutter)),
     BLIT_GET("editor.start_screen", flag(c.start_screen)),
     BLIT_GET("editor.breadcrumbs", flag(c.breadcrumbs)),
     BLIT_GET("editor.sticky_scroll", flag(c.sticky_scroll)),

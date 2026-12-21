@@ -293,7 +293,8 @@ sleep 30
         got,
         "blit: Problem 1 of 2: sim run 1/blit: Problem 2 of 2: boom/blit: Problem 1 of 2: sim run 1/blit: Problem 2 of 2: boom/",
     )
-    t.check("the status bar counts them all", groups(sim1 + ";frame;statusdump"), "untitled | × 2 ▲ 0 Ln 1, Col 1 Spaces: 4 LF Plain text")
+    # (Sim still running: the bar's progress says so, after its symbol, the font's ⟳ or another.)
+    t.check("the status bar counts them all", re.sub(r"^(untitled \| )\S+ ", r"\1@ ", groups(sim1 + ";frame;statusdump")), "untitled | @ Sim × 2 ▲ 0 Ln 1, Col 1 Spaces: 4 LF Plain text")
 
 
 def test_build_start_and_done(t):

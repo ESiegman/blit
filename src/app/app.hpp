@@ -2083,6 +2083,7 @@ private:
 
     // Line numbers (apptabs.cpp).
     int gutter_px() const;
+    bool gutter_signs(const Doc& d) const;  // the column of signs is shown for it (editor.quiet_gutter: once it has had one)
     void gutter_layout(int w, int h, FrameDesc& fd);
     std::string gutter_dump();  // (the tests: each row of the split in front's line numbers, and its change mark)
 
@@ -2373,6 +2374,9 @@ private:
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act);  // (a message with a button)
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
+    bool progress_note(const std::string& text, int level, const std::string& detail) const;  // (a note of what is under way: the status bar says it, appstatus.cpp)
+    std::vector<std::string> progress_items();  // what is under way, for the status bar's one progress: the run, the language servers, the notes
+    void progress_show();                       // that progress opened out: the Messages tool window, what is under way at its top
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text, int level = 0);
     // Hardware for scripts (applua.cpp): Status::hardware_armed; armed by

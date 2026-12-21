@@ -604,6 +604,7 @@ void PythonFeature::sync() {
         }
     for (std::function<void()>& then : go) then();
     if (!listed) return;
+    status_.unnotify("Looking for Pythons\xE2\x80\xA6");  // (what it came to: the list)
     // The list to choose from: as it is now first, then each one found.
     const std::string root = listed->first;
     std::vector<Candidate> all = std::move(listed->second);

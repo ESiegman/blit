@@ -390,6 +390,7 @@ struct Builds::State {
     // runs; what it came to goes before the outcome's words (said) in the
     // summary.
     BuildScan::Progress progress;
+    BuildSteps steps;  // how far the run has got by its own count (Ninja's [n/m]: ninjaprogress.hpp), for the Run button and the status bar
     std::string said;
     bool unrun = false;  // the last "run" ran nothing: its summary says why (a flash whose image is unchanged: build_note)
     // A file read for problems (build_read), on a thread of its own, and
@@ -1104,6 +1105,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     u.take_order = 0;
     u.summary.clear();
     u.progress = {};
+    u.steps = {};
     u.said.clear();
     u.unrun = false;
     u.sizes_before.clear();
@@ -1130,6 +1132,7 @@ void Builds::build_note(const std::string& row, const std::string& words) {
     u.summary = words;
     u.unrun = true;
     u.progress = {};
+    u.steps = {};
     u.said.clear();
     ++c_.gen;
     host_.redraw();
@@ -1821,6 +1824,31 @@ void Builds::build_progress(u64 doc, const BuildScan::Progress& p) {
     u.summary = p.summary + (p.summary.empty() || u.said.empty() ? "" : " \xC2\xB7 ") + u.said;
     ++c_.gen;
     host_.redraw();
+}
+
+void Builds::build_steps(u64 doc, const BuildSteps& st) {
+    State& u = *s_;
+    if (doc != u.doc || !u.running || st == u.steps) return;
+    u.steps = st;
+    ++c_.gen;
+    host_.redraw();
+}
+
+// The run going now, in a few words for the status bar's progress: its
+// task, and how far it has got where it counts its steps ("Build 412/1290");
+// "" while none runs.
+std::string Builds::build_now_words() const {
+    const State& u = *s_;
+    const State::Run* r = u.running ? u.run_of(u.doc) : nullptr;
+    if (!r) {
+        for (const State::Run& o : u.runs)
+            if (o.running) return fit_text(o.name, 24);
+        return {};
+    }
+    std::string words = fit_text(r->name.empty() ? std::string("build") : r->name, 24);
+    if (!u.progress.stage.empty()) return words + " " + BuildScan::progress_words(u.progress, false);
+    if (u.steps.any()) words += " " + build_steps_words(u.steps);
+    return words;
 }
 
 const std::vector<BuildProblem>& Builds::build_problems() const { return s_->problems; }
@@ -2532,6 +2560,7 @@ std::string Builds::build_label(int window_w) const {
     std::string label = u.running ? "\xE2\x96\xA0 Stop" : "\xE2\x96\xB6 " + name;
     const bool staged = u.running && !u.progress.stage.empty();
     if (staged) label = "\xE2\x96\xA0 " + BuildScan::progress_words(u.progress, false);  // (an engine's stage: "Program 62% 25.4/41.2 KB")
+    else if (u.running && u.steps.any()) label += " " + build_steps_words(u.steps);  // (the build's own count: "\xE2\x96\xA0 Stop 412/1290")
     if (const State::Run* r = u.running ? u.run_of(u.doc) : nullptr; r && r->lasting)  // (a long task: which, unless its stage says, and its time)
         label += (staged ? std::string() : " " + fit_text(r->name, 24)) + " " + clock_text(now_ns() - r->started_ns);
     // (Its run's problems: the other runs' are theirs, in the Problems tab and the status bar.)

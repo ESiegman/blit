@@ -817,13 +817,27 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
 
 // Room for the number of the last line, and never fewer than three digits,
 // so that the text does not shift about in a short file.
+//
+// After the numbers a cell, blank but for git's bar beside a line changed
+// since the last commit; before them the column of signs (a breakpoint and
+// where the program stopped, a test's mark, a fold, a fix the language
+// server has, a plugin's sign, CubeMX's USER CODE), which takes no room in
+// a file that has never had one (editor.quiet_gutter): half a cell of margin
+// stands in its place. Once a sign has been drawn beside one of its lines
+// (gutter_layout), the file keeps the column until its tab is closed, so
+// what comes and goes as it is typed (a fix offered for the line being
+// written) moves the text once, not at every key. A click there still sets
+// a breakpoint (gutter_line: the gutter's first cell).
+bool App::gutter_signs(const Doc& d) const { return !cfg_.quiet_gutter || d.gutter_signs; }
+
 int App::gutter_px() const {
     if (!cfg_.line_numbers || !font_ || focus_mode_ || pane_->doc->no_numbers) return 0;
     u32 digits = 1;
     for (u64 n = pane_->doc->ed.buf.line_count(); n >= 10; n /= 10) ++digits;
     const int cw = text_cw();
-    // (A blank cell either side; with blame on, a column for it on the left.)
-    return static_cast<int>(std::max<u32>(digits, 3) + 2 + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw;
+    const bool signs = gutter_signs(*pane_->doc);
+    // (The column of signs, or half a cell; the numbers; git's cell; with blame on, a column for it on the left.)
+    return static_cast<int>(std::max<u32>(digits, 3) + 1 + (signs ? 1 : 0) + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw + (signs ? 0 : cw / 4 * 2);  // (an even number of pixels: whole points on a Retina screen)
 }
 
 // The numbers are a grid one cell row taller than the text area, moved up by
@@ -841,6 +855,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     const u64 lines = pane_->doc->ed.buf.line_count();
     TextBox& box = t.gutter;
     const Doc& doc = *pane_->doc;
+    const bool signs = gutter_signs(doc);  // (the column of signs, first: gutter_px)
     // Blame is shown only while it is the blame of the text as it is.
     const bool shown = blame_shown(doc);
     const GitBlame* blame = shown && doc.blame && doc.blame_rev == doc.ed.revision() ? doc.blame.get() : nullptr;
@@ -943,12 +958,18 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                 if (cols > widest + 1 && digits <= widest) end = row + (cols - 1 - widest) + digits;
             }
             for (u64 n = number; n > 0 && end > row; n /= 10) *--end = static_cast<u32>('0' + n % 10) | ink;
-            if (const u32 mark = debug().gutter(doc, at)) row[0] = mark;  // a breakpoint, or where the program has stopped
-            else if (const u32 test = testing().gutter(doc, at)) row[0] = test;  // a test defined here, as its last run went
-            else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
-            else if (const u32 fix = lsp().lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
-            else if (const u32 sign = script_gutter(doc, at)) row[0] = sign;  // a plugin's sign (blit.mark)
-            else if (const u32 user = embedded().cubemx_gutter(doc, at)) row[0] = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
+            u32 sign = 0;
+            if (const u32 mark = debug().gutter(doc, at)) sign = mark;  // a breakpoint, or where the program has stopped
+            else if (const u32 test = testing().gutter(doc, at)) sign = test;  // a test defined here, as its last run went
+            else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
+            else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
+            else if (const u32 plug = script_gutter(doc, at)) sign = plug;  // a plugin's sign (blit.mark)
+            else if (const u32 user = embedded().cubemx_gutter(doc, at)) sign = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
+            if (sign && signs) row[0] = sign;
+            else if (sign && !doc.gutter_signs) {  // (its column is made from the next frame on, and kept: gutter_px)
+                pane_->doc->gutter_signs = true;
+                dirty_ = true;
+            }
             // Blame: who and when, on the first line of each run of lines
             // from one commit (and on the top row, whatever it is).
             if (blame && static_cast<u64>(line) < blame->lines.size() && cols > kBlameCols) {
@@ -970,7 +991,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                             cell.put(font, 0, start, age, kInkMuted);
                         }
                     }
-                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + 1));
+                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + (signs ? 1 : 0)));
                 }
             }
         }

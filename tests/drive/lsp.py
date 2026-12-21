@@ -300,7 +300,9 @@ def test_the_status_bar(t):
     t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
     t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
-    t.check("clangd indexing: how far it has got, beside its name", got(t, "diagwait;frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd (indexing 1/2)")
+    # (In the bar's one progress, after its symbol: the font's ⟳, or another.)
+    busy = re.sub(r"^(a\.cpp \| )\S+ ", r"\1@ ", got(t, "diagwait;frame;statusdump", init="indexlong"))
+    t.check("clangd indexing: how far it has got, in the bar's progress", busy, "a.cpp | @ clangd: indexing 1/2 × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd")
     t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd")
 
 
