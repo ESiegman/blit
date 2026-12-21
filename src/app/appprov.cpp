@@ -242,7 +242,7 @@ void VariantFeature::prov_where() {
     const std::string dir = project_state(root, "runs");
     std::string err;
     const std::string out = dir + "/where-" + leaf + ".md";
-    if (!fs_write(out, md, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err) || !fs_write(out, md, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
     if (!panels_.open_report(out, nullptr)) return;
 }
 

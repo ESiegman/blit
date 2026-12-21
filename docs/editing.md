@@ -1029,8 +1029,8 @@ does it again. If a file was changed since (or a tab closed with its text
 too large to keep), nothing is undone, the bottom line names the file, and
 that change is let go. "Show the changes to files" lists them, newest
 first, with how long ago: Enter on one undoes back to it (or, on one
-undone, redoes on to it). None has a key of its own; give one with
-`blit.map`.
+undone, redoes on to it). In the command menu they are `\EF`, `\Ed` and
+`\El`; none has a key of its own beyond that (give one with `blit.map`).
 
 They are kept in blit's state (`state.db`), so that they can be undone
 after blit quits and starts again: the last 200, up to 64 MB of texts in
