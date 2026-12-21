@@ -56,6 +56,7 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct StructLayout;  // hexrows.hpp
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
@@ -1167,6 +1168,21 @@ private:
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
     void hex_struct(const std::string& spec);
+    bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
+    // "Pipe the selection to…" (apppipe.cpp): the selection to the
+    // terminal, a plot, the struct decoder, a Python or MATLAB scratch
+    // tab, or a comparison (with the clipboard, or with a selection marked).
+    bool pipe_take(std::string* text, bool whole);  // the selection's text (whole: the file's with none); Visual mode ends
+    void pipe_pick();
+    void pipe_plot(const std::string& text);
+    void pipe_struct(const std::string& bytes, const std::string& spec);
+    void pipe_scratch(const std::string& text, const std::string& lang);
+    void pipe_diff(std::string_view was, std::string_view now, const std::string& title);
+    void pipe_mark();
+    void pipe_against_mark();
+    Doc* pipe_view(const std::string& title);  // a read-only tab beside the one in front (the same again, if it is there)
+    std::string pipe_mark_, pipe_mark_from_;  // the selection marked to compare, and whose it was
+    std::string pipe_struct_last_;
     void hex_unlay();  // the struct no longer drawn over the bytes
     // "Add a library to the project…" for PlatformIO, Arduino and ESP-IDF (appfwlibs.cpp).
     void hex_marks(FrameDesc& fd);
@@ -1640,6 +1656,7 @@ private:
     void term_copy_mode();
     // The lines selected (else the cursor's) to the terminal last used (else a new one), and run.
     void term_send_lines();
+    void term_send_text(const std::string& text);
     u64 term_last_ = 0;  // the terminal that last had the keyboard
     Doc* term_front_or_last();
     void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom

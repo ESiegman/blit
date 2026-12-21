@@ -311,21 +311,10 @@ void App::hex_goto() {
     });
 }
 
-void App::hex_struct(const std::string& spec) {
-    Doc& d = *pane_->doc;
-    if (!d.hex) return notify("Lay a struct over the bytes: the tab in front is not a hex view (Open the file as hex)");
-    if (spec.empty()) {
-        const u64 id = d.id;
-        return find_choose(kFindInput, "Struct (its name, or struct { u32 magic; u16 ver; })", d.hex->last_struct, [this, id](const std::string& typed) {
-            Pane* where = nullptr;
-            size_t at = 0;
-            if (!find_doc(id, &where, &at) || typed.empty()) return;
-            focus_pane(where);
-            tab_show(at);
-            hex_struct(typed);
-        });
-    }
-    d.hex->last_struct = spec;
+// A struct typed ("struct { u32 magic; u16 ver; }", or a name, "big" after
+// either to read it big-endian) laid out: a name is looked for in the tabs
+// open, then the project's sources (or `near`'s folder with no project).
+bool App::struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) {
     std::string decl = spec;
     if (spec.find('{') == std::string::npos) {
         // A name: where the project (or a tab open) declares it.
@@ -341,7 +330,7 @@ void App::hex_struct(const std::string& spec) {
                 if (found.empty() && !o->hex && !o->ed.path.empty() && o->ed.buf.size() < (4u << 20)) found = std::string(struct_find(o->ed.buf.text(0, o->ed.buf.size()), name));
         // (then the project's sources, or the folder of the file when there is no project)
         const std::string* root = panel_root();
-        const std::string where = root ? *root : parent_of(d.hex->path);
+        const std::string where = root ? *root : near;
         if (found.empty() && !where.empty())
             for (const std::string& f : files_under(where, {".h", ".hpp", ".hh", ".c", ".cpp", ".cc"}, 8, 4000)) {
                 std::string text;
@@ -349,12 +338,37 @@ void App::hex_struct(const std::string& spec) {
                 found = std::string(struct_find(text, name));
                 if (!found.empty()) break;
             }
-        if (found.empty()) return notify("No struct " + name + " in the project or the tabs open", 1);
+        if (found.empty()) {
+            *why = "No struct " + name + " in the project or the tabs open";
+            return false;
+        }
         decl = found + (big ? " big" : "");
     }
+    if (!struct_parse(decl, out, why)) {
+        *why = "The struct: " + *why;
+        return false;
+    }
+    return true;
+}
+
+void App::hex_struct(const std::string& spec) {
+    Doc& d = *pane_->doc;
+    if (!d.hex) return notify("Lay a struct over the bytes: the tab in front is not a hex view (Open the file as hex)");
+    if (spec.empty()) {
+        const u64 id = d.id;
+        return find_choose(kFindInput, "Struct (its name, or struct { u32 magic; u16 ver; })", d.hex->last_struct, [this, id](const std::string& typed) {
+            Pane* where = nullptr;
+            size_t at = 0;
+            if (!find_doc(id, &where, &at) || typed.empty()) return;
+            focus_pane(where);
+            tab_show(at);
+            hex_struct(typed);
+        });
+    }
+    d.hex->last_struct = spec;
     StructLayout s;
     std::string why;
-    if (!struct_parse(decl, &s, &why)) return notify("The struct: " + why, 1);
+    if (!struct_layout(spec, parent_of(d.hex->path), &s, &why)) return notify(why, 1);
     std::string bytes;
     if (!hex_parse(d.ed.buf.text(0, d.ed.buf.size()), &bytes, &why)) return notify(why, 1);
     const u64 at = hex_cursor_byte(d.ed);

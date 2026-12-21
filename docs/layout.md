@@ -348,6 +348,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `secboot.cpp, secboot.hpp`: ESP32 secure boot and flash encryption, checked (appsecboot.cpp)
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
 - `secretscan.cpp, secretscan.hpp`: Keys and tokens about to be committed
+- `selpipe.cpp, selpipe.hpp`: What "Pipe the selection to…" reads from the text selected (apppipe.cpp)
 - `sequence.cpp`: Sequence diagrams (sequenceDiagram), laid out as Mermaid lays them out
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
@@ -565,6 +566,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through the parts of AppCore it takes.
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
+- `apppipe.cpp`: "Pipe the selection to…"
 - `appplots.cpp, appplots.hpp`: The Plots tab: what Python processes and MATLAB runs blit starts draw, a figure at a time, with data tips and brushing
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)

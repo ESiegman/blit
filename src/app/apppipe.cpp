@@ -1,0 +1,250 @@
+// "Pipe the selection to…": the text selected (in Vim, Visual mode's) sent
+// on to another of blit's tools, picked from a list or by a command each:
+// the terminal (run there, as "Send the lines to the terminal" does), a
+// plot of its numbers (its columns as a CSV in blit's cache, opened in the
+// table view and plotted), the struct decoder (its hex bytes with a C
+// struct laid over them, hexrows.hpp), a Python or a MATLAB scratch tab
+// (an untitled tab in that language, the same one again while it is open,
+// the text added at its end), or a comparison: with the clipboard, the
+// whole file with the clipboard, or two selections (the first marked, then
+// the second compared with it). What is read from the text is
+// selpipe.hpp's.
+#include <unistd.h>
+
+#include "app.hpp"
+#include "appcommands.hpp"
+#include "fsio.hpp"
+#include "hexrows.hpp"
+#include "scripthooks.hpp"
+#include "selpipe.hpp"
+#include "tabletabs.hpp"
+#include "vim.hpp"
+
+namespace blit {
+
+// The selection's text (Visual mode then ends); with nothing selected, the
+// file's whole text when `whole`, else false (and why, said).
+bool App::pipe_take(std::string* text, bool whole) {
+    Doc& d = *pane_->doc;
+    if (d.term || (!d.has_own_text() && !d.hex)) {
+        notify("Piping a selection is a file's: the tab in front has no text of its own");
+        return false;
+    }
+    Editor& ed = d.ed;
+    u64 lo = ed.sel_min(), hi = ed.sel_max();
+    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
+    if (!chosen) {
+        if (!whole) {
+            notify("Nothing is selected");
+            return false;
+        }
+        lo = 0, hi = ed.buf.size();
+    }
+    *text = ed.buf.text(lo, hi - lo);
+    if (chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
+    if (text->empty()) {
+        notify(chosen ? "The selection is empty" : "The file is empty");
+        return false;
+    }
+    return true;
+}
+
+// The list: what the selection (else the whole file) goes to.
+void App::pipe_pick() {
+    if (pane_->doc->term) return notify("Piping a selection is a file's: a terminal is in front");
+    Editor& ed = pane_->doc->ed;
+    u64 lo = 0, hi = 0;
+    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
+    std::string text, whole;
+    if (!pipe_take(&text, true)) return;
+    whole = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
+    std::vector<std::string> items = {
+        "The terminal (run there)",
+        "A plot of its numbers",
+        "The struct decoder (its hex bytes as a C struct)\xE2\x80\xA6",
+        "A Python scratch tab",
+        "A MATLAB scratch tab",
+        "Compare it with the clipboard",
+        "Compare the whole file with the clipboard",
+        "Mark it, to compare with another selection",
+    };
+    if (!pipe_mark_.empty()) items.push_back("Compare it with the selection marked (" + pipe_mark_from_ + ")");
+    const std::string from = pane_->doc->title.empty() ? std::string(base_name(pane_->doc->ed.path)) : pane_->doc->title;
+    find_choose_item(chosen ? "Pipe the selection to" : "Pipe the file (nothing is selected) to", std::move(items), [this, text, whole, from](int i) {
+        switch (i) {
+        case 0: {
+            std::string t = text;
+            while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+            if (t.empty()) return notify("Nothing to send: the selection is blank");
+            return term_send_text(t);
+        }
+        case 1: return pipe_plot(text);
+        case 2: {
+            std::string bytes, why;
+            if (!pipe_hex_bytes(text, &bytes, &why)) return notify("The struct decoder: " + why, 1);
+            return find_choose(kFindInput, "Struct over " + std::to_string(bytes.size()) + " bytes (its name, or struct { u32 magic; u16 ver; })", pipe_struct_last_,
+                               [this, bytes](const std::string& typed) {
+                                   if (!typed.empty()) pipe_struct(bytes, typed);
+                               });
+        }
+        case 3: return pipe_scratch(text, "python");
+        case 4: return pipe_scratch(text, "matlab");
+        case 5: return pipe_diff(clip_get(), text, "Selection (against the clipboard)");
+        case 6: return pipe_diff(clip_get(), whole, (from.empty() ? std::string("File") : from) + " (against the clipboard)");
+        case 7:
+            pipe_mark_ = text, pipe_mark_from_ = from.empty() ? std::string("untitled") : from;
+            return notify("Marked " + std::to_string(text.size()) + " bytes to compare: select the other and Compare the selection with the one marked");
+        case 8: return pipe_diff(pipe_mark_, text, "Two selections");
+        default: return;
+        }
+    });
+}
+
+// Its numbers as columns, in a CSV in blit's cache opened in the table
+// view, every column plotted against the rows' places.
+void App::pipe_plot(const std::string& text) {
+    PipeNumbers n;
+    std::string why;
+    if (!pipe_numbers(text, &n, &why)) return notify("Nothing to plot: " + why, 1);
+    std::string dir = cache_dir();
+    if (dir.empty()) return notify("No folder to keep the plot in (no HOME)", 1);
+    dir += "/numbers";  // (with the device plots', appserial.cpp)
+    if (!fs_mkdirs(dir, &why)) return notify("Cannot make " + dir + ": " + why, 1);
+    static u32 made = 0;
+    const std::string path = dir + "/selection " + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".csv";
+    if (!fs_write(path, pipe_numbers_csv(n), &why)) return notify("Cannot write " + path + ": " + why, 1);
+    if (!open_path(path.c_str(), true)) return;
+    Doc& d = *pane_->doc;
+    d.title = "Plot: the selection";
+    std::vector<u32> ys;
+    for (u32 c = 0; c < n.names.size(); ++c) ys.push_back(c);
+    if (d.table) TableTabs::plot_when_read(*d.table, -1, std::move(ys));
+    notify("Plotting " + std::to_string(n.rows.size()) + " rows of " + std::to_string(n.names.size()) + (n.names.size() == 1 ? " column" : " columns"));
+    dirty_ = true;
+}
+
+// The bytes with a struct laid over them from their start, in a tab beside.
+void App::pipe_struct(const std::string& bytes, const std::string& spec) {
+    pipe_struct_last_ = spec;
+    StructLayout s;
+    std::string why;
+    if (!struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), &s, &why)) return notify(why, 1);
+    Doc* tab = pipe_view("Struct over the selection");
+    std::string text = pipe_struct_text(s, bytes);
+    std::vector<u32> off{0};
+    std::vector<u8> style{3};
+    if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
+    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), 0, 0);
+    pick_theme();
+    dirty_ = true;
+}
+
+// The text at the end of the language's scratch tab (an untitled one in it
+// that is open, else a new one), shown with the cursor after it.
+void App::pipe_scratch(const std::string& text, const std::string& lang) {
+    Pane* where = nullptr;
+    size_t at = 0;
+    Doc* tab = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size() && !tab; ++i) {
+            Doc& o = *p->docs[i];
+            if (o.lang == lang && o.ed.path.empty() && o.title.empty() && !o.read_only && o.has_own_text()) tab = &o, where = p.get(), at = i;
+        }
+    if (tab) {
+        focus_pane(where);
+        tab_show(at);
+    } else {
+        tab_new();
+        tab = pane_->doc;
+        set_language(*tab, lang);
+    }
+    Editor& ed = tab->ed;
+    ed.move_to(ed.buf.size(), false);
+    std::string add = text;
+    if (ed.buf.size() > 0 && ed.buf.text(ed.buf.size() - 1, 1) != "\n") add.insert(0, "\n");
+    if (!add.ends_with('\n')) add += '\n';
+    ed.insert(add);
+    if (cfg_.modal) vim_attach();
+    scroll_to_cursor();
+    notify(std::string(lang == "matlab" ? "MATLAB" : "Python") + " scratch tab: the selection added at its end");
+    dirty_ = true;
+}
+
+// A read-only tab after the one in front, titled `title` (that tab again, if it is there), shown.
+Doc* App::pipe_view(const std::string& title) {
+    Doc* tab = nullptr;
+    size_t at = pane_->tab;
+    for (size_t i = 0; i < pane_->docs.size() && !tab; ++i)
+        if (pane_->docs[i]->read_only && pane_->docs[i]->title == title) tab = pane_->docs[i].get(), at = i;
+    if (!tab) {
+        tab = add_doc(++at);
+        tab->title = title;
+        tab->read_only = true;
+    }
+    tab_show(at);
+    return tab;
+}
+
+// `was` against `now`, as "Compare with disk" shows a file against its disk.
+void App::pipe_diff(std::string_view was, std::string_view now, const std::string& title) {
+    if (was.empty()) return notify(title.find("clipboard") != std::string::npos ? "The clipboard is empty: nothing to compare with" : "Nothing to compare with", 1);
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 first = 0;
+    diff_text(was, now, &text, &off, &style, &first);
+    Doc* tab = pipe_view(title);
+    view_tab_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    pick_theme();
+    dirty_ = true;
+}
+
+void App::pipe_mark() {
+    std::string text;
+    if (!pipe_take(&text, false)) return;
+    const Doc& d = *pane_->doc;
+    pipe_mark_ = std::move(text);
+    pipe_mark_from_ = !d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : std::string(base_name(d.ed.path));
+    notify("Marked " + std::to_string(pipe_mark_.size()) + " bytes to compare: select the other and Compare the selection with the one marked");
+}
+
+void App::pipe_against_mark() {
+    if (pipe_mark_.empty()) return notify("No selection is marked: Mark the selection to compare first");
+    std::string text;
+    if (!pipe_take(&text, false)) return;
+    pipe_diff(pipe_mark_, text, "Two selections");
+}
+
+BLIT_COMMANDS(Pipe, 435) {
+    cmds.own("Pipe the selection to\xE2\x80\xA6", {}, [this] { pipe_pick(); });
+    cmds.own("Plot the selected numbers", {}, [this] {
+        if (std::string t; pipe_take(&t, true)) pipe_plot(t);
+    });
+    cmds.own("Decode the selected bytes as a C struct\xE2\x80\xA6", {}, [this] {
+        std::string t, bytes, why;
+        if (!pipe_take(&t, true)) return;
+        if (!pipe_hex_bytes(t, &bytes, &why)) return notify("The struct decoder: " + why, 1);
+        find_choose(kFindInput, "Struct over " + std::to_string(bytes.size()) + " bytes (its name, or struct { u32 magic; u16 ver; })", pipe_struct_last_, [this, bytes](const std::string& typed) {
+            if (!typed.empty()) pipe_struct(bytes, typed);
+        });
+    });
+    cmds.own("Send the selection to a Python scratch tab", {}, [this] {
+        if (std::string t; pipe_take(&t, false)) pipe_scratch(t, "python");
+    });
+    cmds.own("Send the selection to a MATLAB scratch tab", {}, [this] {
+        if (std::string t; pipe_take(&t, false)) pipe_scratch(t, "matlab");
+    });
+    cmds.own("Compare the selection with the clipboard", {}, [this] {
+        if (std::string t; pipe_take(&t, false)) pipe_diff(clip_get(), t, "Selection (against the clipboard)");
+    });
+    cmds.own("Compare the file with the clipboard", {}, [this] {
+        const Doc& d = *pane_->doc;
+        if (d.term || !d.has_own_text()) return notify("Comparing with the clipboard is a file's: the tab in front has no text of its own");
+        const std::string name = !d.title.empty() ? d.title : d.ed.path.empty() ? std::string("File") : std::string(base_name(d.ed.path));
+        pipe_diff(clip_get(), d.ed.buf.text(0, d.ed.buf.size()), name + " (against the clipboard)");
+    });
+    cmds.own("Mark the selection to compare", {}, [this] { pipe_mark(); });
+    cmds.own("Compare the selection with the one marked", {}, [this] { pipe_against_mark(); });
+}
+
+}  // namespace blit

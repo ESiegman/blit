@@ -203,6 +203,18 @@ std::vector<Leaf> leader_tree() {
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
 
+    group("E>", "pipe selection to");
+    cmd("E>>", "pick\xE2\x80\xA6", "Pipe the selection to\xE2\x80\xA6");
+    cmd("E>t", "terminal", "Send the lines to the terminal");
+    cmd("E>p", "plot numbers", "Plot the selected numbers");
+    cmd("E>s", "struct decoder\xE2\x80\xA6", "Decode the selected bytes as a C struct\xE2\x80\xA6");
+    cmd("E>y", "python scratch", "Send the selection to a Python scratch tab");
+    cmd("E>m", "matlab scratch", "Send the selection to a MATLAB scratch tab");
+    cmd("E>c", "diff with clipboard", "Compare the selection with the clipboard");
+    cmd("E>f", "file vs clipboard", "Compare the file with the clipboard");
+    cmd("E>v", "mark for diff", "Mark the selection to compare");
+    cmd("E>d", "diff with marked", "Compare the selection with the one marked");
+
     group("b", "tab");
     fn("bb", "pick tab", [](ScriptAccess&, LeaderFeature& f) { f.buffers(); });
     cmd("bd", "close tab", "Close the tab");
