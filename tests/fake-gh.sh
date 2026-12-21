@@ -1,7 +1,9 @@
 #!/bin/sh
 # A stand-in for GitHub's gh, for tests/drive/git.py: canned answers for the pull
-# request, CI run and issue commands blit runs, each call written to $GH_LOG.
+# request, CI run and issue commands blit runs, each call written to $GH_LOG
+# (its arguments; the token in its environment, if any, to $GH_ENV_LOG).
 printf '%s\n' "$*" >>"${GH_LOG:-/dev/null}"
+[ -z "$GH_TOKEN" ] || printf 'GH_TOKEN %s\n' "$GH_TOKEN" >>"${GH_ENV_LOG:-/dev/null}"  # (a token blit gave it, from the keychain)
 case "$1 $2" in
     "pr list")
         printf '%s\n' '[{"number":12,"title":"Louder poem","author":{"login":"bo"},"headRefName":"loud","baseRefName":"main","isDraft":false,"reviewDecision":"REVIEW_REQUIRED"},{"number":9,"title":"Draft idea","author":{"login":"cy"},"headRefName":"idea","baseRefName":"main","isDraft":true,"reviewDecision":""}]' ;;

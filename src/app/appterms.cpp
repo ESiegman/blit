@@ -422,6 +422,11 @@ std::string TermsFeature::dump() {
     return d->term ? tabs().dump(*d->term) : "no terminal";
 }
 
+std::string TermsFeature::drawn_dump() {
+    Doc* const d = docs_.front_doc();
+    return d->term ? TermTabs::drawn_dump(*d->term) : "no terminal";
+}
+
 std::string TermsFeature::dim_dump() {
     Doc* const d = docs_.front_doc();
     return d->term ? TermTabs::dim_dump(*d->term) : "no terminal";

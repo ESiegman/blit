@@ -108,7 +108,7 @@ DOMAINS = {
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """forwardspec containers remotefiles share instance forward secret appremote
+    "remote": """forwardspec containers remotefiles share instance forward secret tokens appremote
         appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
         appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
@@ -133,7 +133,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests testpick mutation apptest appmutation",
-    "git": """git gitpanel syntaxdiff hexdiff workset todos secretscan vulnscan archmodel callorder
+    "git": """git gitpanel syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
@@ -169,7 +169,7 @@ LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
-    "remote": "devices fpga", "terminal": "traces build devices matlab remote", "forge": "", "docs": "",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",
 }

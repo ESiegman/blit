@@ -123,6 +123,10 @@ struct GridSpec {
     // Underlines and notes, laid over the text by decorate_grid().
     std::span<const GridDeco> decos;
     std::span<const GridNote> notes;
+    // Bytes drawn masked (a secret's: redact.hpp), each a dot in every
+    // column its characters take, so that the columns still line up. By
+    // line, then byte; col0 and col1 are the bytes [col0, col1) of the line.
+    std::span<const GridDeco> masks;
     const EditLog* edits = nullptr;  // where the text changed lately (the anchors keep what is before)
     // Notes between characters (inlay hints), put in after the fill (see
     // render.cpp): the text after each moves right to make room. Sorted by
@@ -194,6 +198,9 @@ void guide_grid(const Buffer& buf, const GridSpec& g, u32* cells, GuideCache& ca
 // faint dot for a space, an arrow for a tab. Call after guide_grid(), which
 // reads the blanks.
 void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
+// Draws the spec's masks: each cell of a masked character a dot (•), in
+// its ink. Call after whitespace_grid(), before decorate_grid().
+void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
 // Lays the spec's underlines and notes over cells that fill_grid() made.
 void decorate_grid(const GridSpec& g, u32* cells);
 // Marks the corners at which the outline of what is selected turns, for

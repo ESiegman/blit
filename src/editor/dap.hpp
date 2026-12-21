@@ -48,7 +48,8 @@ public:
     // started there on the reader's thread: requests made meanwhile are sent
     // once it has started, and one that cannot be started has ended(), with
     // errors() saying why.
-    bool start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err);
+    // (`env`, "NAME=value", added to its environment here: a token's, never on its command line.)
+    bool start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err, const std::vector<std::string>& env = {});
     // A request; `done` runs (in poll) with its answer. Its arguments are a JSON object's text.
     i64 request(std::string_view command, std::string_view arguments = "{}", Done done = {});
     // An answer to a request of the adapter's.

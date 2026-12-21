@@ -162,7 +162,9 @@ public:
         virtual std::string source_mapped(const std::string&) { return {}; }
         virtual std::vector<std::pair<std::string, std::string>> source_maps() { return {}; }
         virtual void source_chosen(const std::string&, const std::string&) {}
-        virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
+        virtual bool debuginfod() { return true; }
+        // ("NAME=value": the tokens a command line names a tool of, wokwi-cli's, from the keychain: tokens.hpp)
+        virtual std::vector<std::string> tokens(const std::string&) { return {}; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
         virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
         virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
         // Work off the main thread (a process list, py-spy's dump, rr ps):

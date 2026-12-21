@@ -1,6 +1,7 @@
 #include "secretscan.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 
@@ -44,20 +45,36 @@ bool at_nocase(std::string_view s, size_t p, std::string_view what) {
     return true;
 }
 
-using Found = std::optional<std::string_view>;
+// Where a rule's matches go: every one (all), or only the leftmost, the
+// rule's scan stopping at the first (secret_in_line).
+struct Sink {
+    std::vector<SecretSpan>* all = nullptr;
+    size_t b = std::string_view::npos, e = 0;
+    // True: stop looking.
+    bool add(size_t from, size_t to) {
+        if (all) {
+            all->push_back({static_cast<u32>(from), static_cast<u32>(to)});
+            return false;
+        }
+        if (from < b) b = from, e = to;
+        return true;
+    }
+};
 
 // \b(AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b
-Found aws_key(std::string_view s) {
+void aws_key(std::string_view s, Sink& k) {
     for (size_t p = 0; p + 20 <= s.size(); ++p) {
         if (!boundary(s, p)) continue;
         if (!starts_at(s, p, "AKIA") && !starts_at(s, p, "ASIA") && !starts_at(s, p, "AGPA") && !starts_at(s, p, "AIDA") && !starts_at(s, p, "AROA")) continue;
-        if (run(s.substr(0, p + 20), p + 4, upper_digit) == 16 && boundary(s, p + 20)) return s.substr(p, 20);
+        if (run(s.substr(0, p + 20), p + 4, upper_digit) == 16 && boundary(s, p + 20)) {
+            if (k.add(p, p + 20)) return;
+            p += 19;
+        }
     }
-    return {};
 }
 
 // -----BEGIN ((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----
-Found private_key(std::string_view s) {
+void private_key(std::string_view s, Sink& k) {
     constexpr std::string_view begin = "-----BEGIN ";
     for (size_t p = s.find(begin); p != std::string_view::npos; p = s.find(begin, p + 1)) {
         size_t q = p + begin.size();
@@ -69,10 +86,12 @@ Found private_key(std::string_view s) {
                 }
         if (!starts_at(s, q, "PRIVATE KEY")) continue;
         q += 11;
-        if (starts_at(s, q, " BLOCK-----")) return s.substr(p, q + 11 - p);
-        if (starts_at(s, q, "-----")) return s.substr(p, q + 5 - p);
+        if (starts_at(s, q, " BLOCK-----")) {
+            if (k.add(p, q + 11)) return;
+        } else if (starts_at(s, q, "-----")) {
+            if (k.add(p, q + 5)) return;
+        }
     }
-    return {};
 }
 
 // \b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})
@@ -80,84 +99,79 @@ Found private_key(std::string_view s) {
 // (A run too short to match: a match that starts further into it would
 // end where it does, and be shorter still, so the search goes on after
 // it. That keeps a line like "sk-sk-sk-..." from being looked at again
-// and again.)
-Found github_token(std::string_view s) {
-    Found gh, pat;
-    for (size_t p = s.find("gh"); p != std::string_view::npos && !gh; p = s.find("gh", p + 1)) {
+// and again. After a match, the same: it goes on after the match.)
+void github_token(std::string_view s, Sink& k) {
+    for (size_t p = s.find("gh"); p != std::string_view::npos; p = s.find("gh", p + 1)) {
         if (!boundary(s, p) || p + 3 >= s.size() || std::string_view("pousr").find(s[p + 2]) == std::string_view::npos || s[p + 3] != '_') continue;
         const size_t n = run(s, p + 4, alnum);
-        if (n >= 36) gh = s.substr(p, 4 + n);
+        if (n >= 36 && k.add(p, p + 4 + n)) break;
         p += 3 + n;
     }
-    for (size_t p = s.find("github_pat_"); p != std::string_view::npos && !pat; p = s.find("github_pat_", p + 1)) {
+    for (size_t p = s.find("github_pat_"); p != std::string_view::npos; p = s.find("github_pat_", p + 1)) {
         if (!boundary(s, p)) continue;
         const size_t n = run(s, p + 11, word);
-        if (n >= 60) pat = s.substr(p, 11 + n);
+        if (n >= 60 && k.add(p, p + 11 + n)) break;
         p += 10 + n;
     }
-    if (gh && pat) return gh->data() < pat->data() ? gh : pat;  // (the one further left, as the pattern finds)
-    return gh ? gh : pat;
 }
 
 // \bxox[baprs]-[0-9A-Za-z-]{10,}
-Found slack_token(std::string_view s) {
+void slack_token(std::string_view s, Sink& k) {
     for (size_t p = s.find("xox"); p != std::string_view::npos; p = s.find("xox", p + 1)) {
         if (!boundary(s, p) || p + 4 >= s.size() || std::string_view("baprs").find(s[p + 3]) == std::string_view::npos || s[p + 4] != '-') continue;
         const size_t n = run(s, p + 5, [](char c) { return alnum(c) || c == '-'; });
-        if (n >= 10) return s.substr(p, 5 + n);
+        if (n >= 10 && k.add(p, p + 5 + n)) return;
         p += 4 + n;
     }
-    return {};
 }
 
 // \bAIza[0-9A-Za-z_-]{35}\b
-Found google_key(std::string_view s) {
+void google_key(std::string_view s, Sink& k) {
     for (size_t p = s.find("AIza"); p != std::string_view::npos; p = s.find("AIza", p + 1)) {
         if (!boundary(s, p) || p + 39 > s.size()) continue;
-        if (run(s.substr(0, p + 39), p + 4, key_char) == 35 && boundary(s, p + 39)) return s.substr(p, 39);
+        if (run(s.substr(0, p + 39), p + 4, key_char) == 35 && boundary(s, p + 39)) {
+            if (k.add(p, p + 39)) return;
+            p += 38;
+        }
     }
-    return {};
 }
 
 // \b(sk|rk)_live_[0-9A-Za-z]{20,}
-Found stripe_key(std::string_view s) {
+void stripe_key(std::string_view s, Sink& k) {
     for (size_t p = s.find("_live_"); p != std::string_view::npos; p = s.find("_live_", p + 1)) {
         if (p < 2 || (!starts_at(s, p - 2, "sk") && !starts_at(s, p - 2, "rk")) || !boundary(s, p - 2)) continue;
         const size_t n = run(s, p + 6, alnum);
-        if (n >= 20) return s.substr(p - 2, 8 + n);
+        if (n >= 20 && k.add(p - 2, p + 6 + n)) return;
         p += 5 + n;
     }
-    return {};
 }
 
 // \bsk-ant-[A-Za-z0-9_-]{20,}
-Found anthropic_key(std::string_view s) {
+void anthropic_key(std::string_view s, Sink& k) {
     for (size_t p = s.find("sk-ant-"); p != std::string_view::npos; p = s.find("sk-ant-", p + 1)) {
         if (!boundary(s, p)) continue;
         const size_t n = run(s, p + 7, key_char);
-        if (n >= 20) return s.substr(p, 7 + n);
+        if (n >= 20 && k.add(p, p + 7 + n)) return;
         p += 6 + n;
     }
-    return {};
 }
 
 // \bsk-(proj-)?[A-Za-z0-9_-]{32,} ("proj-" is of the kind that follows,
 // so the run after "sk-" is what counts.)
-Found openai_key(std::string_view s) {
+void openai_key(std::string_view s, Sink& k) {
     for (size_t p = s.find("sk-"); p != std::string_view::npos; p = s.find("sk-", p + 1)) {
         if (!boundary(s, p)) continue;
         const size_t n = run(s, p + 3, key_char);
-        if (n >= 32) return s.substr(p, 3 + n);
+        if (n >= 32 && k.add(p, p + 3 + n)) return;
         p += 2 + n;
     }
-    return {};
 }
 
 // (?:api[_-]?key|apikey|secret|passw(?:or)?d|token|auth)[A-Za-z0-9_]*["']?\s*[:=]\s*["']([^"'\s]{16,})["']
 // with case ignored: the value, for each place it matches in turn
-// (want says whether it is the one).
+// (want says whether it is one).
 template <class F>
-Found generic_secret(std::string_view s, F want) {
+void generic_secret(std::string_view s, Sink& k, F want) {
     for (size_t p = 0; p < s.size(); ++p) {
         size_t q = p;
         if (at_nocase(s, p, "api_key") || at_nocase(s, p, "api-key")) q += 7;
@@ -169,9 +183,10 @@ Found generic_secret(std::string_view s, F want) {
         else continue;
         // (Every word character after a keyword is taken: a keyword that
         // starts further into the same word ends up where this one does,
-        // and would fail as it does. So the next try is after the word.)
+        // and would fail as it does. So the next try is after the word,
+        // or after the value it was given.)
         q += run(s, q, word);
-        const size_t word_end = q;
+        size_t next = q;
         if (q < s.size() && quote(s[q])) ++q;
         q += run(s, q, space);
         if (q < s.size() && (s[q] == ':' || s[q] == '=')) {
@@ -179,12 +194,14 @@ Found generic_secret(std::string_view s, F want) {
             q += run(s, q, space);
             if (q < s.size() && quote(s[q])) {
                 const size_t n = run(s, q + 1, [](char c) { return !quote(c) && !space(c); });
-                if (n >= 16 && q + 1 + n < s.size() && quote(s[q + 1 + n]) && want(s.substr(q + 1, n))) return s.substr(q + 1, n);
+                if (n >= 16 && q + 1 + n < s.size() && quote(s[q + 1 + n]) && want(s.substr(q + 1, n))) {
+                    if (k.add(q + 1, q + 1 + n)) return;
+                    next = q + 2 + n;
+                }
             }
         }
-        p = word_end - 1;
+        p = next - 1;
     }
-    return {};
 }
 
 double entropy(std::string_view s) {
@@ -217,24 +234,46 @@ bool secret_file(std::string_view path) {
 
 std::string secret_cut(std::string_view s) { return std::string(s.substr(0, 4)) + "\xE2\x80\xA6"; }
 
+namespace {
+
+struct Rule {
+    const char* name;
+    void (*find)(std::string_view, Sink&);
+};
+// (Not a placeholder, a variable, or a word: random enough to be a key.)
+bool random_enough(std::string_view v) {
+    return entropy(v) >= 3.5 && v.find("${") == std::string_view::npos && v.find("{{") == std::string_view::npos && v.find('<') == std::string_view::npos;
+}
+void generic(std::string_view s, Sink& k) { generic_secret(s, k, random_enough); }
+constexpr Rule kRules[] = {
+    {"aws-access-key-id", aws_key},  {"private-key", private_key},       {"github-token", github_token},           {"slack-token", slack_token},
+    {"google-api-key", google_key},  {"stripe-secret-key", stripe_key}, {"anthropic-api-key", anthropic_key}, {"openai-api-key", openai_key},
+    {"generic-secret", generic},
+};
+
+}  // namespace
+
 std::optional<SecretHit> secret_in_line(std::string_view text) {
-    struct Rule {
-        const char* name;
-        Found (*find)(std::string_view);
-    };
-    static constexpr Rule kRules[] = {
-        {"aws-access-key-id", aws_key},       {"private-key", private_key}, {"github-token", github_token},           {"slack-token", slack_token},
-        {"google-api-key", google_key},       {"stripe-secret-key", stripe_key},                                      {"anthropic-api-key", anthropic_key},
-        {"openai-api-key", openai_key},
-    };
-    for (const Rule& r : kRules)
-        if (const Found f = r.find(text)) return SecretHit{{}, 0, r.name, secret_cut(*f)};
-    // (Not a placeholder, a variable, or a word: random enough to be a key.)
-    const Found f = generic_secret(text, [](std::string_view v) {
-        return entropy(v) >= 3.5 && v.find("${") == std::string_view::npos && v.find("{{") == std::string_view::npos && v.find('<') == std::string_view::npos;
-    });
-    if (f) return SecretHit{{}, 0, "generic-secret", secret_cut(*f)};
+    for (const Rule& r : kRules) {
+        Sink k;
+        r.find(text, k);
+        if (k.b != std::string_view::npos) return SecretHit{{}, 0, r.name, secret_cut(text.substr(k.b, k.e - k.b))};
+    }
     return std::nullopt;
+}
+
+std::vector<SecretSpan> secret_spans(std::string_view text) {
+    std::vector<SecretSpan> all;
+    Sink k;
+    k.all = &all;
+    for (const Rule& r : kRules) r.find(text, k);
+    std::ranges::sort(all, [](const SecretSpan& a, const SecretSpan& b) { return a.begin < b.begin; });
+    std::vector<SecretSpan> out;  // (overlaps joined: "sk-ant-..." is OpenAI's shape too)
+    for (const SecretSpan& sp : all) {
+        if (!out.empty() && sp.begin <= out.back().end) out.back().end = std::max(out.back().end, sp.end);
+        else out.push_back(sp);
+    }
+    return out;
 }
 
 std::vector<SecretHit> secret_scan_diff(std::string_view diff) {

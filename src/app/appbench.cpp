@@ -2833,6 +2833,10 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), terms().marks_dump().c_str());
         } else if (verb == "follow") {  // follow:PATH, that file followed in a tab (follow: the file in front)
             term_follow(arg);
+        } else if (verb == "termrowsdump") {  // the terminal in front's rows as last drawn (ASCII; # anything else: a secret's dots), joined by "|"
+            term_sync();
+            frame();
+            std::fprintf(stderr, "%s\n", terms().drawn_dump().c_str());
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
             std::fprintf(stderr, "%s\n", terms().dim_dump().c_str());

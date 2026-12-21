@@ -390,7 +390,8 @@ git config --global mergetool.blit.trustExitCode false
 ## Pull requests
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
-is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
+is (`gh auth login`, or a token [kept in the keychain](remote.md#tokens-in-the-keychain)),
+in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
 or a review's verdict); the one chosen offers:
 
@@ -521,7 +522,8 @@ a row selected is both its lines.
 
 ## GitLab
 
-**GitLab** goes through its own command, `glab` (its sign-in, and the
+**GitLab** goes through its own command, `glab` (its sign-in or a token
+[kept in the keychain](remote.md#tokens-in-the-keychain), and the
 GitLab it is set up for, a school's or a company's own too). **Show the
 merge requests (GitLab)** (`\ g G g`) lists the open ones; for the one
 chosen: check it out, its changes in a tab, its comments (those on lines

@@ -890,6 +890,45 @@ blit.opt.editor.ruler = 0              -- a column: a faint line down the text a
 blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- one to six colours, first level first
 ```
 
+### Secrets hidden on screen
+
+Secrets are drawn as dots, a dot for each column, so that a screen share
+or a recording shows none of them:
+
+- in a `.env` file (`.env.local`, `prod.env` too), the value of every key
+  that names a secret (one with TOKEN, SECRET, PASSWORD, PASSWD, PASS,
+  PWD, API_KEY, ACCESS_KEY, PRIVATE_KEY, AUTH, CREDENTIAL or DSN in it,
+  in any case: `DB_PASSWORD`, `apiKey`, `GITHUB_TOKEN`), quoted or not,
+  after `export` or before a `#` comment;
+- in a config file (`.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`,
+  `credentials`, and TOML, YAML, JSON, INI, `.conf`, `.cfg` and
+  `.properties` files), the value of such a key in `KEY=VALUE`,
+  `KEY: VALUE` or `"key": "value"`, and the password after `password` in
+  a `.netrc` line. A value that stands for another (`${DB_PASS}`,
+  `$DB_PASS`, `{{ secret }}`), `true` or `false`, and a key that only
+  says where the secret is (`TOKEN_URL`, `PASSWORD_FILE`, `SECRET_NAME`)
+  are left as they are;
+- anywhere, in any file and in a terminal's output: what has the shape of
+  a token (AWS's key IDs, GitHub's, GitLab's, Slack's, Google's, Stripe's,
+  Anthropic's and OpenAI's keys, a private key's first line, a long random
+  string assigned to a password or token in quotes), and the password in
+  a URL (`https://user:password@host`).
+
+Only what is drawn changes. The text is the same in the file, and copying,
+saving, searching and undo all see it whole. On the cursor's line the
+secrets show, so that you can edit them. In a terminal the text a
+program wrote is masked as it is drawn, and selecting and copying it still
+gives the real text; a token that wraps onto the next row is not seen as
+one.
+
+`blit.opt.editor.redact_secrets = false` stops hiding them. **Show or hide
+the secrets on screen** (`\ R v`) shows them until blit is closed, or until it is
+chosen again.
+
+```lua
+blit.opt.editor.redact_secrets = true  -- false: secrets drawn as they are
+```
+
 ### Distraction-free and presentation modes
 
 "Distraction-free mode (on or off)" leaves the text alone: the window goes full
@@ -1318,7 +1357,9 @@ way, its programs still running; the next press brings it back as it was,
 the same terminal in it. With the split on show and the keyboard in the
 text, Ctrl+\` gives the terminal the keyboard. **Ctrl+Shift+\`** opens
 another terminal there. Each is a tab like a file's: reorder it, close it,
-or drag it into a split of its own.
+or drag it into a split of its own. Tokens and URLs' passwords in what its
+programs write are drawn masked, as in files
+([Secrets hidden on screen](#secrets-hidden-on-screen)).
 
 - Closing a terminal whose program is still running asks first ("'npm run
   dev' is still running in this terminal. Close it?"), and so does quitting

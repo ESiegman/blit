@@ -223,6 +223,7 @@ struct Config {
     // Vim's 'ignorecase' and 'smartcase' for / ? :s :g (\c and \C in a pattern still decide).
     bool ignore_case = false, smart_case = false;
     bool whitespace = false;    // spaces and tabs drawn as faint marks (Vim's 'list')
+    bool redact_secrets = true; // secrets drawn masked: a .env's values, a config's passwords, tokens anywhere, in terminals too (redact.hpp)
     u32 ruler = 0;              // a faint line down after this column (Vim's 'colorcolumn'); 0: none
 
     // [syntax]

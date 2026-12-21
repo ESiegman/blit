@@ -1033,6 +1033,7 @@ void App::find_open(int mode, const std::string& typed) {
     const std::string* root = panel_root();
     const std::string workdir = root ? *root : default_workdir();
     find_open_ = true;
+    if (mode != kFindAsk) f.secret = false;  // (find_ask's own, set before; find_ask_hidden's, after)
     f.mode = mode;
     f.typed = typed;
     f.sel = f.top = 0;
@@ -1420,6 +1421,11 @@ void App::find_choose(int mode, const std::string& prompt, const std::string& ty
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }
 
+void App::find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose) {
+    find_choose(kFindInput, prompt, {}, std::move(chose));
+    find_->secret = true;
+}
+
 // (The box just opened for a file: a name not there is an answer too.)
 void App::find_any_name() {
     find_->any_name = true;
@@ -1646,6 +1652,7 @@ void App::find_close(bool chosen) {
         }
     }
     find_open_ = false;
+    if (f.secret) wipe(f.typed), f.secret = false;  // (a token not given: not left in the box either)
     f.keep_hits();  // (for F4 to go through)
     qf_from_search();  // (and the quickfix list's: ]q, :cnext)
     if (f.mode == kFindFile && !f.pattern.empty() && !f.pattern.bad()) {  // what Cmd+G (and with modes n) goes on with
@@ -2098,12 +2105,14 @@ void App::find_accept() {
     }
     if (f.mode == kFindInput && f.chose) {
         auto chose = std::move(f.chose);
-        const std::string typed = f.typed;
+        std::string typed = f.typed;
         f.chose = nullptr;
+        if (f.secret) wipe(f.typed), f.secret = false;  // (a token: not left in the box)
         find_open_ = false;  // (shut without a script hearing of it)
         pane_->cache_rev = ~0ull;
         dirty_ = true;
         chose(typed);
+        wipe(typed);
         return;
     }
     if (f.script()) {
@@ -2747,7 +2756,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         const std::string_view label = (f.script() || f.mode == kFindAsk || f.chose) && !f.prompt.empty() ? std::string_view(f.prompt)
                                        : f.mode == kFindFolder && f.dir == "ssh://"                     ? std::string_view("Server")  // (the machines, before a folder on one)
                                                                                                         : std::string_view(kLabel[f.mode]);
-        const bool secret = f.mode == kFindAsk && f.secret, pressed = f.mode == kFindCommand && f.chord_query;
+        const bool secret = f.secret, pressed = f.mode == kFindCommand && f.chord_query;
         std::string masked;
         if (secret)
             for (size_t i = 0; i < f.typed.size(); ++i)
@@ -3309,7 +3318,7 @@ std::string App::find_heading() const { return find_open_ ? find_->prompt : "clo
 void App::find_a11y(std::string* heading, std::string* typed, std::string* chosen) const {
     const Find& f = *find_;
     *heading = f.prompt.empty() ? std::string("Find") : f.prompt;
-    *typed = f.mode == kFindAsk && f.secret ? std::string(f.typed.size(), '*') : f.typed;
+    *typed = f.secret ? std::string(f.typed.size(), '*') : f.typed;
     chosen->clear();
     if (f.everywhere() || f.nearby()) {
         if (f.sel < f.near.size()) *chosen = f.near[f.sel].folder.empty() ? f.near[f.sel].name : f.near[f.sel].folder + "/" + f.near[f.sel].name;
@@ -3405,8 +3414,8 @@ std::string App::find_dump() {
         return out;
     }
     std::string typed = f.typed;
-    if (f.mode == kFindAsk) {  // (never a secret in a dump)
-        if (f.secret) typed.assign(f.typed.size(), '*');
+    if (f.secret) typed.assign(f.typed.size(), '*');  // (never a secret in a dump)
+    if (f.mode == kFindAsk) {
         return "ask " + f.ask_host + " \"" + f.prompt + "\" [" + typed + "]" + (f.ask_keep ? f.ask_keeping ? " keep" : " (Tab: keep)" : "");
     }
     if (f.everywhere()) {  // Search everywhere: each kind's heading, then its rows

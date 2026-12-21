@@ -61,6 +61,7 @@ struct TabLooks {
     u64 theme_gen = 0;  // counts up each time the theme's colours change
     float scale = 1, density = 1;
     Look look;
+    bool redact = false;  // secrets (token shapes, a URL's password) drawn masked in a terminal's output (redact.hpp)
 };
 
 // An ink and a face, by what the text is for.

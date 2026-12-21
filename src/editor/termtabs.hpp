@@ -122,6 +122,9 @@ public:
         std::string follow;
         u64 follow_from = 0;
         std::vector<std::string> env;  // the project's ("NAME=value", projenv.hpp): a shell has them, a command's line exports them first
+        // A command's tokens ("GH_TOKEN=...", tokens.hpp): given to it in
+        // its environment only, never on its line, and not kept.
+        std::vector<std::string> secret_env;
         std::vector<std::string> path_after;  // (a command's: folders put after its PATH, the login shell's)
         std::vector<std::string> path_before;  // (a command's: folders put before it: blit's warm vivado, apptcl.cpp)
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
@@ -258,6 +261,9 @@ public:
     // (The tests.)
     std::string dump(TermView& v);
     static std::string dim_dump(TermView& v);
+    // Its rows as last drawn (the tests'): ASCII, # for anything else (a
+    // secret's dots), each row's trailing spaces gone, joined by "|".
+    static std::string drawn_dump(TermView& v);
     static bool guessing(const TermView& v);  // predictive echo: characters shown before their echo
     static std::string predict_dump(TermView& v);  // what is shown before its echo, and the last echo's time
     // Its commands as marked: each "prompt ROW", then "> ROW" (its output), "= CODE" (its end), rows from the screen's top (less than 0: in the history); and the links on the screen's text.

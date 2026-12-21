@@ -59,6 +59,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
+#include "tokens.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -192,6 +193,9 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         argv.insert(argv.begin() + 1, guard.begin(), guard.end());
     }
     JobSpec spec;
+    // (gh's, glab's token, where the keychain keeps it: in its environment
+    // alone, never its arguments; tokens.hpp.)
+    if (!argv.empty()) spec.env = token_env(argv[0]);
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
     s.native_jobs[s.jobs->start(std::move(spec))] = std::move(done);

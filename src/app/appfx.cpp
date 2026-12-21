@@ -62,7 +62,7 @@ Look App::look() const {
 }
 
 TabLooks App::tab_looks() const {
-    return {font_.get(), &theme_, &cfg_.theme(dark()), theme_gen_, scale_, density_, look()};
+    return {font_.get(), &theme_, &cfg_.theme(dark()), theme_gen_, scale_, density_, look(), cfg_.redact_secrets && !secrets_shown_};
 }
 
 // Something has begun to move: frames follow one another until it is there.

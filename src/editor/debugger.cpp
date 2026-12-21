@@ -2262,7 +2262,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     }
     u.python.clear();
     if (python) launch = host_.py_adapter(near.empty() ? dir : parent_of(near), &u.python);  // (the project's Python, with debugpy)
-    if (!u.dap->start({"/bin/sh", "-c", exports + launch}, dir, wake, &err)) {
+    if (!u.dap->start({"/bin/sh", "-c", exports + launch}, dir, wake, &err, remote ? std::vector<std::string>{} : host_.tokens(launch))) {
         u.error = err;
         u.dap.reset();
         ++gen_;

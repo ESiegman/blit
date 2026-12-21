@@ -487,6 +487,18 @@ def test_wokwi(t):
     t.check("its capture as waves", "wokwi.vcd: read" in j and "logic.D0" in j, True)
     with open(log) as f:
         t.check("wokwi-cli as asked", f.read().strip(), "wokwi-cli --scenario test/blink.yaml --timeout 120000 --vcd-file build/wokwi.vcd .")
+    # The token kept in the keychain (a stand-in's: tests/fake-secret-tool.sh),
+    # none in the environment: given to wokwi-cli in its environment, not
+    # its arguments; a token it prints drawn masked in its terminal.
+    os.remove(log)
+    gh = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789AB"
+    t.write("bin/wokwi-cli", '#!/bin/sh\necho "wokwi-cli $*" >>"%s"\necho "env ${WOKWI_CLI_TOKEN:-none}" >>"%s"\necho "key %s"\nsleep 30\n' % (log, log, gh), 0o755)
+    t.write("secrets/token_wokwi", "wok_kept_42")
+    out = t.once("workdir:%s;command:Simulate the board in Wokwi;frame;command:Go to the split below;termwait:key ;termrowsdump" % p, p + "/main/main.c", env={"WOKWI_CLI_TOKEN": ""})
+    with open(log) as f:
+        t.check("from the keychain, in its environment alone", f.read().strip(), "wokwi-cli --interactive --timeout 0 .\nenv wok_kept_42")
+    drawn = [l for l in out if "key " in l]
+    t.check("a token it prints drawn masked", bool(drawn) and ("key " + "#" * len(gh)) in drawn[-1] and gh not in drawn[-1], True)
 
 
 def test_misra_check(t):

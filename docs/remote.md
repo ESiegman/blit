@@ -383,6 +383,34 @@ link to the agent, kept pointing at the newest one; it asks the blit
 attached there that connected last. With no blit attached it answers
 "cancelled", and gpg fails: it is for a machine you work on through blit.
 
+### Tokens in the keychain
+
+The tools blit runs for a service sign in with a token. blit can keep
+each in the system's keychain (the login keychain on a Mac, with
+`security`; the Secret Service elsewhere, GNOME Keyring or KWallet, with
+`secret-tool`) rather than in a shell's profile:
+
+| Token | Kept as | Given to | In |
+|---|---|---|---|
+| GitHub's | `token:github` | `gh`: [pull requests](git.md#pull-requests), [issues](git.md#issues), [CI runs](git.md#ci-runs) | `GH_TOKEN` |
+| GitLab's | `token:gitlab` | `glab`: [GitLab](git.md#gitlab)'s merge requests and pipelines | `GITLAB_TOKEN` |
+| Wokwi's | `token:wokwi` | `wokwi-cli`: [Wokwi](embedded.md#wokwi)'s simulations, and debugging one | `WOKWI_CLI_TOKEN` |
+
+**Keep a token in the keychain…** (`\ R t`) asks which, then the token, the typing
+hidden (it is never shown, and the box keeps nothing of it once answered).
+**Forget a token kept in the keychain…** (`\ R T`) takes one out. Each is kept under
+the service `blit`, as the passwords above are.
+
+blit gives a kept token to the tool in its environment only: never on its
+command line, where any program could see it in the list of processes,
+never in a file, a log or a crash report. It goes to the tool when blit
+runs it itself, and to a command in a terminal tab that runs it (a task,
+"Simulate the board in Wokwi"), but not to a shell you open, and not to a
+program on another machine. If blit was started with the variable set
+already, that one is used and the keychain is not read. The keychain is
+read once in a session for each token, the first time a tool needs it, so
+the system asks at most once whether blit may read it.
+
 ### On a cluster's compute node
 
 `via` starts blit's agent itself under
