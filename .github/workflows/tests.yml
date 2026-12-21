@@ -68,8 +68,8 @@ jobs:
             idle=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
               --jq '.runners[] | select(.status == "online" and (.busy | not)) | .labels[].name') \
               || echo "::warning title=Runners::could not list the self-hosted runners: GitHub's machines run the jobs"
-            printf '%s\n' "$idle" | grep -qx blit-mac && mac=self
-            printf '%s\n' "$idle" | grep -qx blit-arch && linux=self
+            grep -qx blit-mac <<< "$idle" && mac=self
+            grep -qx blit-arch <<< "$idle" && linux=self
           fi
           echo "macOS: $mac, Linux: $linux"
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
@@ -167,10 +167,19 @@ jobs:
 
       # (A tar keeps what the artifact would lose: programs' execute bits,
       # the app's links. Not the object files: nothing runs them.)
+      # (On the Mac's own runner the jobs after run on the same machine: the
+      # build is handed over on its disk, not sent to GitHub and back.)
       - name: Pack
-        run: tar -cf blit-build.tar --exclude '*.o' build-debug -C "$HOME" .local/share/blit
+        run: |
+          out=blit-build.tar
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            mkdir -p "$HOME/handoff" && find "$HOME/handoff" -name '*.tar' -mtime +1 -delete
+            out=$HOME/handoff/blit-build-$GITHUB_RUN_ID.tar
+          fi
+          tar -cf "$out" --exclude '*.o' build-debug -C "$HOME" .local/share/blit
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build
           path: blit-build.tar
@@ -236,16 +245,19 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
           [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D .github/ci && echo "the times of run $id"
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build
 
       - name: Unpack
         run: |
-          tar -xf blit-build.tar build-debug
+          f=blit-build.tar
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] && f=$HOME/handoff/blit-build-$GITHUB_RUN_ID.tar
+          tar -xf "$f" build-debug
           mkdir -p "$HOME/.local/share"
-          tar -xf blit-build.tar -C "$HOME" .local/share/blit
-          rm blit-build.tar
+          tar -xf "$f" -C "$HOME" .local/share/blit
+          rm -f blit-build.tar
           build-debug/blit --grammars
 
       - name: GPU
@@ -396,10 +408,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/ci/ccache-prune.sh "ccache-linux-debugopt-$CCACHE_SCOPE" "${{ github.sha }}"
 
+      # (As on the Mac: on the Arch box's own runner, handed over on its disk.)
       - name: Pack
-        run: tar -cf blit-build-linux.tar --exclude '*.o' build-debug .ci-home
+        run: |
+          out=blit-build-linux.tar
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            mkdir -p "$HOME/handoff" && find "$HOME/handoff" -name '*.tar' -mtime +1 -delete
+            out=$HOME/handoff/blit-build-linux-$GITHUB_RUN_ID.tar
+          fi
+          tar -cf "$out" --exclude '*.o' build-debug .ci-home
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build-linux
           path: blit-build-linux.tar
@@ -432,12 +452,16 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-seconds&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
           [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n test-seconds -D .github/ci && echo "the times of run $id"
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build-linux
 
       - name: Unpack
-        run: tar -xf blit-build-linux.tar && rm blit-build-linux.tar
+        run: |
+          f=blit-build-linux.tar
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] && f=$HOME/handoff/blit-build-linux-$GITHUB_RUN_ID.tar
+          tar -xf "$f" && rm -f blit-build-linux.tar
 
       # (The profiler suites' perf: the runner's kernel lets only root
       # record, perf_event_paranoid 4.)
@@ -511,11 +535,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: The image
         uses: ./.github/actions/linux-image
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build-linux
       - name: Unpack
-        run: tar -xf blit-build-linux.tar && rm blit-build-linux.tar
+        run: |
+          f=blit-build-linux.tar
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] && f=$HOME/handoff/blit-build-linux-$GITHUB_RUN_ID.tar
+          tar -xf "$f" && rm -f blit-build-linux.tar
       - name: clang
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e GITHUB_STEP_SUMMARY=/src/summary.md
