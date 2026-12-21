@@ -9,11 +9,13 @@
 #
 # Run from the top of the sources. HOME is the sources' .ci-home, so the
 # grammars blit installs there go with the build from one job to the next.
-# BLIT_CI_BUILD names another build folder (a sanitizer's, coverage's).
+# BLIT_CI_BUILD names another build folder (a sanitizer's, coverage's);
+# BLIT_CI_JOBS how many tests run at once (all the CPUs when unset), and
+# CCACHE_MAXSIZE the ccache's size (1G).
 set -eu
 export HOME="$PWD/.ci-home"
 mkdir -p "$HOME"
-export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD" CCACHE_MAXSIZE=1G CCACHE_COMPILERCHECK=content
+export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD" CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1G}" CCACHE_COMPILERCHECK=content
 build=${BLIT_CI_BUILD:-build-debug}
 
 case "${1:-}" in
@@ -38,7 +40,7 @@ test)
     # (What the machine is: the Vulkan device the tests draw with, lavapipe.)
     "$build"/blit --info || true
     tests=$(python3 .github/ci/part.py "$build" "$part" "$parts")
-    python3 .github/ci/ctest.py "$build" "$tests" "$label $part/$parts" -j "$(nproc)" "$@"
+    python3 .github/ci/ctest.py "$build" "$tests" "$label $part/$parts" -j "${BLIT_CI_JOBS:-$(nproc)}" "$@"
     ;;
 *)
     echo "usage: .github/ci/linux.sh build [CMAKE_FLAG...] | test PART PARTS [LABEL] [CTEST_ARG...]" >&2

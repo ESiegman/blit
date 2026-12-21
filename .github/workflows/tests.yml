@@ -41,26 +41,67 @@ env:
 # compiles only what changed. The grammars are kept
 # the same way, fetched and built again when the list of them changes.
 jobs:
+  # Eren's Mac and Arch box run the jobs when they are online and idle
+  # (.github/ci/runner.sh): the Mac every macOS job, built once and tested
+  # in one part (no queue behind GitHub's five Macs, and a ccache that stays
+  # on the machine), the Arch box every Linux one. Only for a push to main,
+  # a run by hand, or a pull request from this repository's own branches,
+  # never a fork's (whose code would run on those machines); otherwise, or
+  # when a machine is busy, asleep or the check fails, GitHub's own run them.
+  # (GitHub's token cannot see the runners: RUNNERS_TOKEN is a fine-grained
+  # token that can read this repository's administration, nothing more.)
+  runners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+      linux: ${{ steps.pick.outputs.linux }}
+    steps:
+      - name: Which machines
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+          OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          mac=hosted linux=hosted
+          if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
+            idle=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
+              --jq '.runners[] | select(.status == "online" and (.busy | not)) | .labels[].name') \
+              || echo "::warning title=Runners::could not list the self-hosted runners: GitHub's machines run the jobs"
+            printf '%s\n' "$idle" | grep -qx blit-mac && mac=self
+            printf '%s\n' "$idle" | grep -qx blit-arch && linux=self
+          fi
+          echo "macOS: $mac, Linux: $linux"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          echo "linux=$linux" >> "$GITHUB_OUTPUT"
+
   build:
-    runs-on: macos-26
+    needs: runners
+    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
     timeout-minutes: 60
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # (On the Mac's own runner nothing is installed: its user cannot
+      # write to Homebrew, whose tools are installed there by hand. Its
+      # ccache stays in its home between runs, so is not kept in GitHub's
+      # cache, and holds more.)
       - name: Libraries
         run: |
-          brew update --quiet || true
-          brew install sdl3 freetype ninja ccache
-          # (GCC 16 by name: gcc@16 once Homebrew's gcc has moved past it.)
-          brew install gcc@16 2>/dev/null || brew install gcc
+          if [ "$RUNNER_ENVIRONMENT" != self-hosted ]; then
+            brew update --quiet || true
+            brew install sdl3 freetype ninja ccache
+            # (GCC 16 by name: gcc@16 once Homebrew's gcc has moved past it.)
+            brew install gcc@16 2>/dev/null || brew install gcc
+          fi
           command -v g++-16 || { echo "::error title=GCC::Homebrew gave no g++-16 (gcc@16, or gcc)"; exit 1; }
           g++-16 --version | head -1
           {
             echo "CCACHE_DIR=$HOME/.ccache"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-            echo "CCACHE_MAXSIZE=1G"
+            if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then echo "CCACHE_MAXSIZE=5G"; else echo "CCACHE_MAXSIZE=1G"; fi
             echo "CCACHE_COMPILERCHECK=content"
           } >> "$GITHUB_ENV"
 
@@ -69,7 +110,8 @@ jobs:
       # entries it replaced, main's or that pull request's), so the cache's
       # 10 GB hold main's latest and one for each open pull request, about
       # 0.7 GB each, under CCACHE_MAXSIZE.)
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
           key: ccache-macos-26-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
@@ -96,22 +138,24 @@ jobs:
       - name: Build
         run: |
           ccache --zero-stats
-          cmake --build build-debug -j 3
+          cmake --build build-debug -j ${{ runner.environment == 'self-hosted' && 10 || 3 }}
           ccache --show-stats
 
-      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
           key: ccache-macos-26-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
 
-      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         name: Older ccache entries out
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/ci/ccache-prune.sh "ccache-macos-26-debugopt-$CCACHE_SCOPE" "${{ github.sha }}"
 
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # (The runner's own home keeps them on the Mac.)
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.local/share/blit
           key: grammars-macos-26-${{ hashFiles('src/syntax/grammars.cpp', 'third_party/tree-sitter/**') }}
@@ -134,34 +178,38 @@ jobs:
           compression-level: 1
 
   test:
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 45
+    needs: [runners, build]
+    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
+    timeout-minutes: ${{ needs.runners.outputs.mac == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
-    name: test (${{ matrix.part }} of 4)
+        part: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '[1]' || '[1, 2, 3, 4]') }}
+    name: test (${{ matrix.part }} of ${{ strategy.job-total }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Spotlight off before anything is poured or unpacked, so it has
       # nothing to index (gcc alone is thousands of files).
       - name: Spotlight off
+        if: runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off >/dev/null || true
 
       # (Homebrew's downloads kept between runs, a week at a time: the
       # bottles are poured from the cache rather than fetched by each part.)
       - name: The week
+        if: runner.environment == 'github-hosted'
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/Homebrew/downloads
           key: brew-macos-26-${{ steps.week.outputs.week }}-${{ hashFiles('.github/workflows/tests.yml') }}
           restore-keys: brew-macos-26-${{ steps.week.outputs.week }}-
 
       - name: Libraries
+        if: runner.environment == 'github-hosted'
         run: |
           brew update --quiet || true
           brew install sdl3 freetype ninja
@@ -171,7 +219,7 @@ jobs:
       # them those cases skip (and say so in the summary), never tested.
       - name: Tools the suites drive
         run: |
-          brew install arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-gdb qemu icarus-verilog verilator yosys poppler \
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || brew install arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-gdb qemu icarus-verilog verilator yosys poppler \
             || echo "::warning title=Tools::not every tool the suites drive could be installed: their cases skip"
           for t in arm-none-eabi-gcc arm-none-eabi-gdb qemu-system-arm iverilog verilator yosys pdftotext; do
             printf '%-20s %s\n' "$t" "$(command -v "$t" || echo missing)"
@@ -221,6 +269,9 @@ jobs:
         run: |
           defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
           sysctl -n machdep.cpu.brand_string hw.ncpu
+          # (Not on the Mac's own runner: it has not just started, and what
+          # else it is doing will not stop for the tests.)
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] && exit 0
           calm=0
           for i in $(seq 60); do
             idle=$(top -l 2 -s 2 -n 0 | awk '/^CPU usage/ { i = $7 } END { sub("%", "", i); print i + 0 }')
@@ -237,10 +288,10 @@ jobs:
       # before changing -j or the number of parts.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ strategy.job-total }})
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
-          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/4" -j 4 || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/${{ strategy.job-total }}" -j ${{ runner.environment == 'self-hosted' && 8 || 4 }} || rc=$?
           kill "$cpu" || true
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
           exit $rc
@@ -283,7 +334,8 @@ jobs:
   # once and run in eight parts (20 Linux jobs may run at once, against five
 # Macs). `linux` is the one check.
   linux-build:
-    runs-on: ubuntu-latest
+    needs: runners
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
@@ -297,7 +349,9 @@ jobs:
         with:
           push: 'true'
 
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # (On the Arch box's own runner the ccache stays in its home.)
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
           key: ccache-linux-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
@@ -306,7 +360,13 @@ jobs:
             ccache-linux-debugopt-
 
       - name: Build
-        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
+        run: |
+          set -- -v "$PWD:/src"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            mkdir -p "$HOME/.ccache-linux"
+            set -- "$@" -v "$HOME/.ccache-linux:/src/.ccache" -e CCACHE_MAXSIZE=5G
+          fi
+          docker run --rm -u "$(id -u):$(id -g)" "$@" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
 
       # Each library's sources use only the libraries below it, and are in its
       # folder (.github/ci/layers.py).
@@ -324,13 +384,13 @@ jobs:
       - name: The source's layout
         run: python3 .github/ci/layout.py build-debug --check
 
-      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
           key: ccache-linux-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
 
-      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         name: Older ccache entries out
         env:
           GH_TOKEN: ${{ github.token }}
@@ -347,14 +407,14 @@ jobs:
           compression-level: 1
 
   linux-test:
-    needs: linux-build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    needs: [runners, linux-build]
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
+    timeout-minutes: ${{ needs.runners.outputs.linux == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-    name: linux test (${{ matrix.part }} of 8)
+        part: ${{ fromJSON(needs.runners.outputs.linux == 'self' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+    name: linux test (${{ matrix.part }} of ${{ strategy.job-total }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -382,12 +442,14 @@ jobs:
       # (The profiler suites' perf: the runner's kernel lets only root
       # record, perf_event_paranoid 4.)
       - name: Let perf record
+        if: runner.environment == 'github-hosted'
         run: sudo sysctl -w kernel.perf_event_paranoid=1
 
       # (The debugger suites' attaching, to a process that is running and to
       # MATLAB for its MEX files: Yama's ptrace_scope 1 lets gdb trace only
       # what it started.)
       - name: Let a debugger attach
+        if: runner.environment == 'github-hosted'
         run: sudo sysctl -w kernel.yama.ptrace_scope=0
 
       # (ptrace for the debugger suites' gdb, without the seccomp filter
@@ -396,11 +458,13 @@ jobs:
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
           --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
-          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_CI_EXPECT
-          blit-ci .github/ci/linux.sh test ${{ matrix.part }} 8
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_CI_EXPECT -e BLIT_CI_JOBS
+          blit-ci .github/ci/linux.sh test ${{ matrix.part }} ${{ strategy.job-total }}
         # (The tools the image has for the suites' "real tool" cases: a case
         # skipped for want of one of them fails, .github/ci/ctest.py.)
         env:
+          # (Half the Arch box's 32 CPUs: it is someone's machine.)
+          BLIT_CI_JOBS: ${{ runner.environment == 'self-hosted' && '16' || '' }}
           BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr'
 
       - name: Summary
@@ -440,8 +504,8 @@ jobs:
   # and references, unused captures and fields that GCC does not; any warning
   # in src/ is red.
   clang:
-    needs: linux-build
-    runs-on: ubuntu-latest
+    needs: [runners, linux-build]
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -472,7 +536,8 @@ jobs:
           - {os: ubuntu-latest, shells: 'dash bash', lint: true}
           - {os: ubuntu-latest, container: 'archlinux:latest', shells: 'sh'}
           - {os: macos-26, shells: 'sh bash'}
-    runs-on: ${{ matrix.os }}
+    needs: runners
+    runs-on: ${{ matrix.os == 'macos-26' && needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 10
     name: installer (${{ matrix.container || matrix.os }})
