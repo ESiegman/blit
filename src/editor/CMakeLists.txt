@@ -98,6 +98,7 @@ target_sources(blit PRIVATE
   livewatch.cpp
   loginpath.cpp
   logread.cpp
+  refslot.cpp
   toolchains.cpp
   look.cpp
   loopback.cpp

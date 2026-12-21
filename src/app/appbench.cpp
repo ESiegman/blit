@@ -2916,6 +2916,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", find_preview_dump().c_str());
         } else if (verb == "pinsdump") {  // the pinned files, by number
             std::fprintf(stderr, "%s\n", pins_dump().c_str());
+        } else if (verb == "refdump") {  // the reference slot's tabs (* on show, @ a tool tab), "<" if it has the keyboard
+            std::fprintf(stderr, "%s\n", ref_dump().c_str());
+        } else if (verb == "tooldump") {  // the tool tab in front: its side panel tab, its size in cells, whether anything is drawn, whether it has the keyboard, the row chosen
+            frame();
+            std::fprintf(stderr, "%s\n", tool_dump().c_str());
         } else if (verb == "findinks") {  // the box drawn: the colour of a row's secondary text and of the chosen row's, and their contrast
             find_settle();
             frame();

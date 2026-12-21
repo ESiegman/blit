@@ -463,6 +463,28 @@ Pane* App::pane_under_all(std::unique_ptr<Pane>* away) {
     return raw;
 }
 
+Pane* App::pane_right_of(std::unique_ptr<SplitNode>& node) {
+    if (!node || node->pane || panes_.size() >= kMaxViews) return nullptr;
+    if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
+    Pane* const raw = add_pane();
+    raw->win = 0;
+    auto old = std::make_unique<SplitNode>();
+    old->side_by_side = node->side_by_side;
+    old->share = node->share;
+    old->a = std::move(node->a);
+    old->b = std::move(node->b);
+    auto fresh = std::make_unique<SplitNode>();
+    fresh->pane = raw;
+    node->side_by_side = true;
+    node->share = 0.5f;
+    node->a = std::move(old);
+    node->b = std::move(fresh);
+    raw->cache_rev = ~0ull;
+    place_panes(px_w_, px_h_);
+    dirty_ = true;
+    return raw;
+}
+
 void App::split_room(Pane* p, float room) {
     SplitNode* parent = nullptr;
     SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);

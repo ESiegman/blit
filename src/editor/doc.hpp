@@ -48,7 +48,7 @@ struct OtherViews final : EditWatch {
 };
 
 // What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
-enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave };
+enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kWave, kTool };
 
 struct Doc {
     Editor ed;
@@ -190,6 +190,7 @@ struct Doc {
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
+    std::shared_ptr<struct ToolTab> tool;    // a side panel tab shown as a tab (a tool tab): drawn over it too (appreference.cpp)
     // What the tab is: its text (a file's, or the lines of a tab of blit's
     // own: Git's, results, settings...), or a view of its own drawn over the
     // text area, one of those above. Asked through these, not by a list of
@@ -203,6 +204,7 @@ struct Doc {
         if (pdf) return DocKind::kPdf;
         if (table) return DocKind::kTable;
         if (wave) return DocKind::kWave;
+        if (tool) return DocKind::kTool;
         return DocKind::kText;
     }
     // A view drawn over the text area: the text under it is not what is

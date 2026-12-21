@@ -2221,6 +2221,65 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     if (PanelTab* t = s.shown(); t && t->paint) t->paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 
+// ---------------------------------------------------------------- a tab drawn as a tool tab
+
+// An area's tab by its name (nullptr: none, one with no rows of its own,
+// or the file tree, whose rows are the panel's: its scroll and its height).
+App::PanelTab* App::panel_tab_of(std::string_view name) {
+    for (size_t i = 0; i < side_->tabs.size(); ++i)
+        if (side_->tabs[i].name == name) return side_->tabs[i].draw && i != kTabFiles ? &side_->tabs[i] : nullptr;
+    return nullptr;
+}
+
+// Its rows drawn into a tool tab's box (appreference.cpp), as the panel
+// draws them but every word in cells (no UI typeface: a split's tab is not
+// the studio frame's header). Row 0, the panel's tab bar, is left blank.
+void App::panel_tool_draw(PanelTab& t, TextBox& box, bool focus) {
+    Font& font = *font_;
+    const u32 cols = box.cols;
+    if (t.frame) t.frame();
+    auto name_at = [&](u32 r, u32 c, const std::string& text, u32 fits, Ink in) { put(box, font, r, c, width_of(text) <= fits ? text : fit_text(text, fits), in); };
+    auto words_at = [&](u32 r, u32 c, std::string_view text, Ink in, u32 fits) -> u32 { return c >= cols || !fits ? c : put(box, font, r, c, fit_text(text, fits), in); };
+    auto icon_at = [](u32, u32, UiIcon, Ink) {};  // (the studio frame's icons: words alone here)
+    const bool nerd = font.has(0xE5FF) && font.has(0xE61D);
+    auto icon = [&](u32 row, u32 col, const FileIcon& ic) {
+        if (col + 2 > cols || row >= box.rows) return;
+        u32* cell = box.cells.data() + static_cast<size_t>(row) * cols + col;
+        if (nerd) {
+            cell[0] = (font.glyph(ic.nerd) & (Font::kWide - 1)) | (ic.ink << kCellInkShift);
+        } else {
+            const u32 slot = font.icon(ic.drawn);
+            cell[0] = slot | (ic.ink << kCellInkShift);
+            cell[1] = (slot + 1) | (ic.ink << kCellInkShift);
+        }
+    };
+    const std::string& open_file = side_->file_full;
+    PanelDraw d{box, font, cols, box.rows, focus, false, open_file, name_at, words_at, icon_at, icon};
+    t.draw(d);
+    if (box.rows > 0) std::fill(box.cells.begin(), box.cells.begin() + cols, 0u);  // (no tab bar here: the split's own names it)
+}
+
+// The box a tool tab is drawn in: as the panel's, its fields' tone and (a
+// tab that shows values) its palette; `tones` and `values` are kept by the
+// caller for as long as the frame is drawn.
+void App::panel_tool_look(const PanelTab& t, Popup& p, float (&tones)[8][4], float (&values)[32][4]) {
+    float apart = 0;
+    for (int c = 0; c < 3; ++c) apart += std::fabs(theme_.bg[c] - theme_.popup_bg[c]);
+    for (int c = 0; c < 3; ++c) tones[kFieldTone][c] = apart > 0.03f ? theme_.bg[c] : theme_.popup_bg[c] + (theme_.fg[c] - theme_.popup_bg[c]) * 0.05f;
+    tones[kFieldTone][3] = 1;
+    p.tones = &tones[0][0];
+    if (t.palette) {
+        t.palette(values);
+        p.palette = &values[0][0];
+    }
+    const Look lk = look();
+    if (lk.pill > 0) {
+        p.pill = lk.pill;
+        p.pill_dx = static_cast<float>(lk.hair);
+        p.pill_dy = std::round(0.5f * scale_);
+    }
+}
+
 // The menu a right click on the tree opens (or Shift+F10): what is done
 // to the file or folder, then the plugins' items (blit.menu.context "tree").
 void App::panel_menu_open(const std::string& target, int x, int y) {

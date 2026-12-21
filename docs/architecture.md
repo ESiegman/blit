@@ -191,6 +191,7 @@ Quick lookup for the most common targets:
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |
 | Look and motion | src/app/appfx.cpp, appchrome.cpp, src/editor/look.* |
 | Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
+| Side panel tabs as tabs (torn off), the reference slot | src/app/appreference.cpp, src/editor/refslot.* (its list, a session's lines) |
 | Status bar, start screen, session | src/app/appstatus.cpp, appstart.cpp, appsession.cpp |
 | Messages, progress (what is under way) | `App::notify` and its notes of what is under way in src/app/applua.cpp (`ScriptUi::doing`); the status bar's one progress `App::progress_items` in appstatus.cpp; the Messages tool window in appright.cpp; a build's [n/m]: src/editor/ninjaprogress.* |
 | Line numbers and the gutter's columns | src/app/apptabs.cpp (`gutter_px`, `gutter_layout`: the column of signs only once a file has had one) |

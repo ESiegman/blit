@@ -1154,6 +1154,9 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
 bool App::open_path(const char* p, bool must_exist) {
     const std::string full = full_path(p);
     remote().unreached_drop(full);
+    // (The keyboard in the reference slot: what is pinned there stays, the file opens where the keyboard came from.)
+    if (Pane* r = ref_pane(); r && pane_ == r && !ref_filling_)
+        if (Pane* to = open_target(); to && to != r) focus_pane(to);
     Pane* where = nullptr;
     size_t have = 0;
     if (!text_open_ && find_open(full, &where, &have)) {
@@ -2276,6 +2279,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
+    tool_layout(fd);   // (and a side panel tab shown as a tab: appreference.cpp)
     minimap_layout(fd);  // (and each split's minimap, down its right)
     if (keys) desktop().ime_layout(fd);      // (what an input method is composing, at the cursor)
     if (first) {
@@ -2843,6 +2847,7 @@ void App::handle_event(const SDL_Event& e) {
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
+            if (tool_mouse_down(e.button)) break;   // a side panel tab shown as a tab (appreference.cpp)
             if (term_mouse_down(e.button)) break;  // a terminal's
             if (splits_mouse_down(e.button)) break;  // a divider
             // The split under the mouse gets the click, and with it the keyboard.
@@ -3186,6 +3191,7 @@ void App::handle_event(const SDL_Event& e) {
 // Typed text into the document: Vim's, or typed as it is.
 void App::on_text(const char* text) {
     if (terms().text(text)) return;  // (to a terminal in front)
+    if (tool_text(text)) return;     // (to a side panel tab shown as a tab: appreference.cpp)
     if (pdfs().text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (dbg().debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl().text(text)) return;  // (the Tcl console's line: apptcl.cpp)
@@ -3284,6 +3290,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
+        if (tool_key(k)) return;   // a side panel tab shown as a tab (appreference.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appterm.cpp's commands), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
             terms().drop_text();
@@ -3561,6 +3568,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (pdfs().wheel(w)) return;    // or a PDF's
     if (tables().wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
+    if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
     Pane* const focused = pane_;
     if (mouse_x_ >= 0)
