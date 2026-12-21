@@ -443,14 +443,14 @@ bool HdlFeature::hdl_wait_far(std::function<void()> then) {
 // server takes it: verible (--file_list_path, its own kind of list, which
 // has no -f: written flat into blit's cache, sources, +incdir+ and
 // +define+). (slang-server: milestone 10.)
-void HdlFeature::hdl_server_args(LspServer* s) {
+void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
     if (s->name == "vhdl_ls") {
         // (Its libraries: where the project has no vhdl_ls.toml, a file of
         // blit's that puts every .vhd and .vhdl under the folder in library
         // work; the project's own, read after it, wins where it says.
         // Xilinx's UNISIM, where Vivado's sources of it are here, as a
         // library of a third party's: no warnings in it.)
-        const std::string* root = workspace_.open_folder();
+        const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
         if (!root || is_remote(*root)) return;
         std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  '" + *root + "/**/*.vhd',\n  '" + *root + "/**/*.vhdl',\n]\n";
         static const std::string unisim = [] {  // (Vivado's, once: data/vhdl/src/unisims beside its bin)
@@ -472,6 +472,8 @@ void HdlFeature::hdl_server_args(LspServer* s) {
         return;
     }
     if ((s->name != "verible" && s->name != "slang-server") || s->command.empty()) return;
+    // (The project's file list is the folder open's: a folder added beside it finds its own.)
+    if (const std::string* open = workspace_.open_folder(); !folder.empty() && (!open || folder != *open)) return;
     for (const std::string& w : s->command)
         if (w.starts_with("--file_list_path")) return;  // (set by its settings)
     std::string list;

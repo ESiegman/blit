@@ -59,6 +59,7 @@ struct App::BuildUi final : Builds::Host {
     bool front() override { return app.front_; }
     bool toolbar() override { return app.studio_on(); }
     std::string root() override { return app.build_root(); }
+    bool several_folders() override { return app.panel_has_extras(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }
     bool inline_problems() override { return app.cfg_.lsp_inline; }
@@ -161,8 +162,11 @@ struct App::BuildUi final : Builds::Host {
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }
 Builds& App::builds() const { return buildui_->builds; }
 
+// (With folders added beside the first: the one the file in front is in,
+// as the Git tab follows it.)
 std::string App::build_root() const {
     const std::string* root = panel_root();
+    if (root && panel_has_extras()) return front_folder();
     return root ? *root : default_workdir();
 }
 

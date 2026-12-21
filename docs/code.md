@@ -22,6 +22,23 @@ machine, opening the file says so, once for the language: "No language
 server for C++: clangd is not installed on this Mac (lsp.servers in
 Settings)"; turning those servers off there says nothing more.
 
+### Several folders, their own servers
+
+In a session of several folders ("Add a folder beside the project…", see
+[Several folders in one session](editing.md#several-folders-in-one-session)),
+each folder's files have its own servers. The first folder's are the
+settings', as always. One added beside it has init.lua's, with what its
+own `.blit/init.lua` and `.blit/local.lua` set under `blit.opt.lsp` over
+them: a firmware folder can turn a server off or set one up of its own
+(`blit.opt.lsp.servers.clangd = { enabled = false }`). Those files are
+not run for this: only their `blit.opt.lsp` settings are read, in a Lua
+with nothing else of blit's, and only once the folder is trusted (see
+[Trusting a folder](plugins.md#trusting-a-folder)). Saving a change to
+them starts that folder's servers again, with it, when a file is next
+opened or closed. clangd for a folder reads that folder's compile
+database (its CMake configuration's, else its own
+`compile_commands.json`).
+
 ### The project's environment
 
 A project's servers, its debugger, its

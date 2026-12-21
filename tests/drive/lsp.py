@@ -190,6 +190,31 @@ def test_the_projects_environment(t):
     t.check("its file changed: asked again", [[v for v in l.split(" | ") if v.startswith("BLIT_PROJ_VAR=")] for l in out[-2:]], [["BLIT_PROJ_VAR=from-env"], ["BLIT_PROJ_VAR=changed"]])
 
 
+ADD_FW = "panel;lua:blit.run('Add a folder beside the project\u2026');text:fw;key:Return;key:Return;treewait;frame"
+
+
+def test_each_folders_own_servers(t):
+    # A folder added beside the first in the session: its files have the
+    # servers its own .blit/init.lua sets up (over init.lua's), the first
+    # folder's files the settings'; its init.lua edited, they start again
+    # with it; one folder alone is as it was.
+    setup(t)
+    P = fresh(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("fw/.root", "")
+    t.write("fw/main.cpp", "int fw = 1; // WARN\n")
+    own = 'blit.opt.lsp.servers.fakec = { enabled = false }\nblit.opt.lsp.servers.fakefw = { command = { "%s", "--name", "fw" }, languages = { "cpp" }, roots = { ".root" } }\nblit.keys["Show Build"] = "<C-S-y>"\n' % fake
+    t.write("fw/.blit/init.lua", own)
+    F = t.path("fw")
+    script = ADD_FW + ";open:%s/main.cpp;diagwait;open:%s/a.cpp;diagwait;lspdump" % (F, P)
+    t.check("each folder's file on its folder's own server", got(t, script), "fakec proj 1; fakefw fw 1 | a.cpp+ main.cpp+ | front followed 3")
+    # Its init.lua changed while blit runs (fakec back, under another name for its server): its servers again, with it.
+    edit = "lua:local f = io.open('%s/.blit/init.lua', 'w') f:write('blit.opt.lsp.servers.fakec = { command = { \"%s\", \"--name\", \"c\" }, languages = { \"cpp\" }, roots = { \".root\" } }\\nblit.opt.lsp.servers.clangd = { enabled = false }\\n') f:close()" % (F, fake)
+    script = ADD_FW + ";open:%s/main.cpp;lspdumpwait:fakefw;%s;open:%s/a.cpp;key:cmd+W;open:%s/main.cpp;diagwait;lspdump" % (F, edit, P, F)
+    t.check("its init.lua edited: its file on the servers it sets up now", got(t, script).split(" | ")[0], "fakec fw 1")
+    t.check("one folder alone: init.lua's servers, the folder's own file not read", got(t, "open:%s/main.cpp;diagwait;lspdump" % F, file=P + "/a.cpp").split(" | ")[0], "fakec fw 1; fakec proj 1")
+
+
 def test_servers_beside(t):
     # A server with roles opens the file too, beside its own server; the
     # problems of both, each server's replacing only its own.

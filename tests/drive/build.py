@@ -196,6 +196,30 @@ def test_another_folder_forgets_the_last(t):
             "Run first | debug: first in one | profile: first in one|none | debug:  in  | profile:  in |none | debug:  in  | profile:  in ")
 
 
+def test_each_folder_of_a_session_builds_its_own(t):
+    # A folder added beside the first in the session: with its file in
+    # front, the Build tab and Run are its own tasks, named by its folder;
+    # back on the first folder's file, the first's; the task chosen in
+    # each folder is chosen again when the build comes back to it.
+    setup(t)
+    t.write("one/Makefile", "all:\n\ttrue\ntest:\n\ttrue\n")
+    t.write("one/x.c", "int x;\n")
+    t.write("fw/.blit/tasks.json", '{ "tasks": [\n  { "label": "Flash", "command": "echo flash" },\n  { "label": "Size", "command": "echo size" }\n] }\n')
+    t.write("fw/main.c", "int main(void) { return 0; }\n")
+    one, fw = t.path("one"), t.path("fw")
+    add = "panel;lua:blit.run('Add a folder beside the project\u2026');text:fw;key:Return;key:Return;treewait;frame"
+    script = (add + ";buildpanel;open:%s/x.c;buildsettle;builddump;builddump:heading;open:%s/main.c;buildsettle;builddump;builddump:heading;"
+              "buildpanel;frame;key:Home;key:Down;key:space;frame;builddump;open:%s/x.c;buildsettle;builddump;"
+              "buildpanel;frame;key:Home;key:Down;key:space;frame;builddump;open:%s/main.c;buildsettle;builddump;open:%s/x.c;buildsettle;builddump") % (one, fw, one, fw, one)
+    got = run(t, one, script, init=PLAIN, n=9, sep=" ;; ").split(" ;; ")
+    t.check("the first folder's file in front: its tasks, named by it", got[:2], ["Make: >make make all make test compile_commands.json", "one\u2019s tasks  ~/one"])
+    t.check("the added folder's file in front: its own", got[2:4], ["Tasks: >Flash Size", "fw\u2019s tasks  ~/fw"])
+    t.check("a task chosen in each folder, chosen again when the build comes back to it", got[4:],
+            ["Tasks: Flash >Size", "Make: >make make all make test compile_commands.json", "Make: make >make all make test compile_commands.json",
+             "Tasks: Flash >Size", "Make: make >make all make test compile_commands.json"])
+    t.check("one folder alone: named as before", run(t, one, "buildpanel;buildsettle;builddump:heading", init=PLAIN), "In ~/one")
+
+
 def test_init_luas_own(t):
     setup(t)
     folders(t)

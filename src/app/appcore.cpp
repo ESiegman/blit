@@ -241,6 +241,7 @@ struct App::Lent final : AppCore {
     }
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
+    std::string front_folder() override { return app.front_folder(); }
     void set_extra_folders(const std::vector<std::string>& paths, bool show) override {
         app.panel_extras_set(paths);
         if (!show) return;
@@ -1039,7 +1040,9 @@ struct App::Lent final : AppCore {
                 if (d->machine) app.machine().fill(*d);
     }
     std::string script_gpu_insn(const std::string& mnemonic) override { return app.script_gpu_insn(mnemonic); }
-    void cmake_server_args(LspServer* s) override { app.cmake().server_args(s); }
+    void cmake_server_args(LspServer* s, const std::string& folder) override { app.cmake().server_args(s, folder); }
+    std::vector<LspServer> folder_lsp_servers(const std::string& folder) override { return app.folder_lsp_servers(folder); }
+    std::string folder_of(const std::string& path) override { return app.panel_extras_top(full_path(path)); }
     void place_shown(u64 line, u64 col) override { app.show_place(line, col); }
     SplitBox split_box(Pane* split) override { return SplitBox{split->x0, split->text_y, split->x1, split->y1, split->text_x}; }
     std::vector<std::pair<Pane*, Doc*>> front_splits() override {
@@ -1852,8 +1855,8 @@ struct App::Lent final : AppCore {
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
     std::vector<std::string> number_hover(u64 off) override { return app.number_tools().hover(off); }
     bool spelling_fix() override { return app.spelling().fix(); }
-    void hdl_server_args(LspServer* s) override { app.hdl().hdl_server_args(s); }
-    void clangd_overrides(LspServer* s) override { app.clang_tools().clangd_overrides(s); }
+    void hdl_server_args(LspServer* s, const std::string& folder) override { app.hdl().hdl_server_args(s, folder); }
+    void clangd_overrides(LspServer* s, const std::string& folder) override { app.clang_tools().clangd_overrides(s, folder); }
     u64& debug_gen() override { return app.debug_gen_; }
     void ask_any_name() override { app.find_any_name(); }
     void find_on_tab(std::function<void(const std::string&)> tab) override { app.find_on_tab(std::move(tab)); }

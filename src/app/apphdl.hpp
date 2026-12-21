@@ -74,7 +74,7 @@ public:
     bool hdl_text(const std::string& file, std::string* text);
     void hdl_hierarchy();
     void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
-    void hdl_server_args(LspServer* s);
+    void hdl_server_args(LspServer* s, const std::string& folder);
     void bd_show();  // "Show the block design…"
     void hdl_lint_done();  // (Wake::kHdlLint)
     void hdl_insert_instance();

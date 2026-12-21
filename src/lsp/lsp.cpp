@@ -1216,7 +1216,7 @@ struct Lsp::Impl {
     std::function<std::string(const std::string&)> python_source_;
     std::function<std::string(const std::string&)> lua_library_;
     std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
-    std::function<std::string()> folder_source_;
+    std::function<std::string(const std::string& dir)> folder_source_;
 
     u64 state_gen_ = 0;  // which documents are on which servers, and how those are
     u64 diags_gen_ = 0, problems_gen_ = 0, problems_built_ = ~0ull;
@@ -3391,7 +3391,7 @@ std::string Lsp::root_for(const LspServer& server, const std::string& dir) const
     if (found) return root;
     auto within = [](const std::string& path, const std::string& top) { return !top.empty() && (path == top || path.starts_with(top + "/")); };
     if (impl_->folder_source_) {
-        std::string folder = impl_->folder_source_();
+        std::string folder = impl_->folder_source_(at);
         char real[PATH_MAX];
         if (!folder.empty() && realpath(folder.c_str(), real)) folder = real;
         if (within(at, folder)) return folder;
@@ -3866,7 +3866,7 @@ Lsp::Lsp() : impl_(std::make_unique<Impl>()) {}
 void Lsp::set_python_source(std::function<std::string(const std::string& root)> source) { impl_->python_source_ = std::move(source); }
 void Lsp::set_lua_library(std::function<std::string(const std::string& root)> source) { impl_->lua_library_ = std::move(source); }
 void Lsp::set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source) { impl_->env_source_ = std::move(source); }
-void Lsp::set_folder_source(std::function<std::string()> source) { impl_->folder_source_ = std::move(source); }
+void Lsp::set_folder_source(std::function<std::string(const std::string& dir)> source) { impl_->folder_source_ = std::move(source); }
 u64 Lsp::state_generation() const { return impl_->state_gen_; }
 const std::vector<Lsp::Down>& Lsp::downs() const { return impl_->down_; }
 std::vector<Lsp::Down> Lsp::take_crashes() { return std::exchange(impl_->crashed_, {}); }

@@ -902,7 +902,7 @@ std::string AsmFeature::gpukit_dump(const std::string& what) {
         LspServer s;
         s.name = "clangd";
         s.command = {"clangd"};
-        code_.cmake_server_args(&s);
+        code_.cmake_server_args(&s, {});
         std::string out;
         for (const std::string& w : s.command) out += (out.empty() ? "" : " ") + w;
         for (const std::string& w : s.command)

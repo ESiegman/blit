@@ -277,15 +277,15 @@ bool compiler_named(const std::string& path) {
 
 }  // namespace
 
-// clangd for the working folder's project: its active configuration's
+// clangd for the working folder's project (or a session folder's: `folder`): its active configuration's
 // commands (--compile-commands-dir), and --query-driver for the compilers
 // in them (a cross compiler's own headers and target, which clangd does not
 // know without it). Not where its settings give either already. Where ROCm
 // is not installed, HIP's files read with a stand-in for its runtime header
 // (in the commands, and in the fallbackFlags for a file with none).
-void CmakeFeature::server_args(LspServer* s) {
+void CmakeFeature::server_args(LspServer* s, const std::string& folder) {
     if (s->name != "clangd" || s->command.empty()) return;
-    const std::string* root = workspace_.open_folder();
+    const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
     if (root && is_remote(*root)) return;
     // (Where ROCm is not installed, as on a Mac whose HIP is built on another
     // machine: HIP read without its headers, with Blit's stand-in for them.)

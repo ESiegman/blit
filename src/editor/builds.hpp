@@ -62,6 +62,7 @@ public:
         virtual bool front() = 0;  // the window is in front
         virtual bool toolbar() = 0;  // the frame's toolbar shows the chosen task (in place of the Run button: appstudio.cpp)
         virtual std::string root() = 0;  // the folder worked in (else the default one)
+        virtual bool several_folders() { return false; }  // folders are added beside the first in the session (the Build tab names whose tasks it shows)
         virtual TaskVars vars() = 0;     // what a task's command may name, from the file in front
         virtual bool notify_runs() = 0;      // (build.notify: a run that ends behind another window said by the system)
         virtual bool inline_problems() = 0;  // (lsp.inline: the cursor line's first error in words after it)
