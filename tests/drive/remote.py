@@ -765,11 +765,11 @@ def test_a_big_save_there(t):
         )
         with open(big, "rb") as f:
             head = f.read(3).decode()
-        check(t, 'a big save there: keys to a terminal there go between its parts', "%s | %s %d" % (got.replace(there.t.dir, "@"), head, os.path.getsize(big)), 'within 1000 ms ;; box Terminal: box | | X00 16777217')
+        check(t, 'a big save there: keys to a terminal there go between its parts', "%s | %s %d" % (got.replace(there.t.dir, "@"), head, os.path.getsize(big)), 'blit: big.txt is large (16 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; within 1000 ms ;; box Terminal: box | | X00 16777217')
         got = run(there, "remotewait;text:Y;save;remotewait;frame;statusdump", r + "/big/big.txt", env={"BLIT_AGENT_LEVEL": "2"})
         with open(big, "rb") as f:
             head = f.read(3).decode()
-        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
+        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'blit: big.txt is large (16 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
     finally:
         there.end()
 
@@ -798,14 +798,14 @@ def test_a_big_file_read_from_there(t):
         # (Within 2 s, with the fetch still going after (fetchdump): the whole 20 MB
         # takes 2.5 s at this rate, and before parts the terminal waited for all of
         # it, 2.9 s; GitHub's runner answered in 1.1 s, this Mac in 0.2.)
-        check(t, 'a big file read from there: in parts, said as it comes, a terminal there answering meanwhile', got, 'box ~/work/big/dump.txt loading N of 20 MB… | Ln 1, Col 1 Spaces: 4 LF Plain text ;; within 2000 ms ;; fetching dump.txt (20 MB) ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Spaces: 4 LF Plain text ;; box: no frame over 1 MB')
+        check(t, 'a big file read from there: in parts, said as it comes, a terminal there answering meanwhile', got, 'box ~/work/big/dump.txt loading N of 20 MB… | Ln 1, Col 1 Spaces: 4 LF Plain text ;; within 2000 ms ;; fetching dump.txt (20 MB) ;; blit: dump.txt is large (20 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Spaces: 4 LF Plain text ;; box: no frame over 1 MB')
         check(t, 'stopped from the status bar: its tab goes, and the connection goes on', slowly("remotewait;open:%s/big/dump.txt;fetchwait:2000000;frame;statusclick:loading;remotewait;fetchdump;open:%s/big/after.txt;remotewait;frame;dump;statusdump;remoteframes" % (r, r)), 'blit: Stopped reading ssh://box~/work/big/dump.txt ;; nothing fetched ;; >[notes.txt after.txt*] ;; box ~/work/big/after.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; box: no frame over 1 MB')
         # (Within 1 s, well short of the 2.5 s the whole file takes: the parts
         # already on their way come first. GitHub's runner, four suites at
         # once, took 0.6 s.)
         check(t, 'and by closing its tab', slowly("remotewait;open:%s/big/dump.txt;fetchwait:2000000;key:cmd+W;clock;remotewait;within:1000;fetchdump;frame;dump" % r), 'within 1000 ms ;; nothing fetched ;; >[notes.txt*]')
         # From an agent before parts (level 4): whole, as before.
-        check(t, 'and from an agent before parts: whole', run(there, "remotewait;fetchdump;%s;frame;statusdump" % DOCEND, r + "/big/dump.txt", env={"BLIT_AGENT_LEVEL": "4"}), 'nothing fetched ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Spaces: 4 LF Plain text')
+        check(t, 'and from an agent before parts: whole', run(there, "remotewait;fetchdump;%s;frame;statusdump" % DOCEND, r + "/big/dump.txt", env={"BLIT_AGENT_LEVEL": "4"}), 'blit: dump.txt is large (20 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; nothing fetched ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Spaces: 4 LF Plain text')
         # Any large answer comes in parts: a folder of 20,000 names (1.3 MB of them).
         os.makedirs(w + "/many")
         for n in range(1, 20001):
