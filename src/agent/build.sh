@@ -2,14 +2,21 @@
 # Builds blit's agent (blit-agent.cpp, with blit_agentcore's sources,
 # src/agentcore/sources.txt, libfst and SQLite) for Linux servers, x86_64, arm64, armv7 and riscv64
 # (a board's: a Raspberry Pi's 32-bit system, a RISC-V board): with GCC 16, the compiler
-# blit itself is built with, in Docker's official gcc:16 image (gcc:16 has
-# no riscv64 image: that one is Debian sid's g++, in an image made once,
-# blit-gcc:riscv64, below), and linked
-# statically so that it runs on any Linux whatever its C library. The
-# binaries go in agents/bin (at the top of the sources, not kept in git),
-# which a configure takes over the fetched ones (cmake/agents.cmake), so
-# Docker is needed only to work on the agent; blit embeds them. A release
-# of them is made by publish.sh (the agents workflow, on main).
+# blit itself is built with, in Docker, and linked statically so that it
+# runs on any Linux whatever its C library. x86_64 and aarch64 are built
+# in Docker's official gcc:16 image for their own processor (native on a
+# machine of that processor, under QEMU on another). armv7 and riscv64 are
+# cross-compiled, so with no QEMU, in an image for this machine's own
+# processor, blit-gcc:cross, which this script makes when Docker has not
+# got it: Debian sid's GCC 16 cross compilers (arm-linux-gnueabihf-g++-16,
+# whose defaults are those of gcc:16's arm/v7 image, armv7-a, VFPv3-D16,
+# Thumb-2, hard float; riscv64-linux-gnu-g++-16, rv64gc lp64d) with each
+# one's zlib (zlib1g-dev:armhf and zlib1g-dev:riscv64, for the static
+# libz.a). The binaries go in agents/bin (at the top of the sources, not
+# kept in git), which a configure takes over the fetched ones
+# (cmake/agents.cmake), so Docker is needed only to work on the agent;
+# blit embeds them. A release of them is made by publish.sh (the agents
+# workflow, on main).
 #
 #   src/agent/build.sh                 every kind
 #   src/agent/build.sh armv7 riscv64   those named (the agents workflow
@@ -17,11 +24,7 @@
 #
 # Each carries the hash of the sources it was built from, which
 # src/agent/check.sh compares with the sources (CI: agents.yml, which also
-# builds them all, with QEMU for the other processors, on each change).
-#
-# blit-gcc:riscv64, made once (Debian sid for riscv64, its g++ and zlib):
-#   printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
-#       docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
+# builds them all on each change).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/.." && pwd)
@@ -29,7 +32,7 @@ bin=$(cd "$src/.." && pwd)/agents/bin
 mkdir -p "$bin"
 # libfst (third_party/libfst), for the waves read where they are, compiled
 # as C, as CMake compiles it for blit, and linked with the image's own
-# static zlib (libz.a, zlib 1.3.1 in gcc:16's Debian, Nov 2026); SQLite
+# static zlib (libz.a); SQLite
 # (third_party/sqlite), for kQuery.
 fst=$(cd "$src/../third_party/libfst" && pwd)
 sql=$(cd "$src/../third_party/sqlite" && pwd)
@@ -40,21 +43,33 @@ source_hash=$("$here/check.sh" --hash)
 core=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk '{print "/src/agentcore/" $1}' | tr '\n' ' ')
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
-for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
-    platform=${pair%%:*}
-    name=${pair##*:}
+for name in x86_64 aarch64 armv7 riscv64; do
     if [ $# -gt 0 ]; then
         wanted=no
         for n in "$@"; do [ "$n" = "$name" ] && wanted=yes; done
         [ $wanted = yes ] || continue
     fi
-    case $name in riscv64) image=blit-gcc:riscv64 ;; *) image=gcc:16 ;; esac
+    case $name in
+        x86_64) image=gcc:16 platform=--platform=linux/amd64 cc=gcc cxx=g++ ;;
+        aarch64) image=gcc:16 platform=--platform=linux/arm64 cc=gcc cxx=g++ ;;
+        armv7) image=blit-gcc:cross platform='' cc=arm-linux-gnueabihf-gcc-16 cxx=arm-linux-gnueabihf-g++-16 ;;
+        *) image=blit-gcc:cross platform='' cc=riscv64-linux-gnu-gcc-16 cxx=riscv64-linux-gnu-g++-16 ;;
+    esac
+    # (blit-gcc:cross, made the first time it is wanted, from Debian sid
+    # for this machine's own processor: --pull, whatever debian:sid Docker
+    # has already.)
+    if [ "$image" = blit-gcc:cross ] && ! docker image inspect blit-gcc:cross >/dev/null 2>&1; then
+        echo "blit-gcc:cross, the cross compilers' image"
+        printf '%s\n' 'FROM debian:sid' \
+            'RUN dpkg --add-architecture armhf && dpkg --add-architecture riscv64 && apt-get update && apt-get install -y --no-install-recommends g++-16-arm-linux-gnueabihf g++-16-riscv64-linux-gnu zlib1g-dev:armhf zlib1g-dev:riscv64 && rm -rf /var/lib/apt/lists/*' |
+            docker build --pull -q -t blit-gcc:cross - >/dev/null
+    fi
     echo "blit-agent for Linux $name"
     mkdir -p "$obj/$name"
     # (Every source at once, as many as the machine has processors:
-    # build-in.sh, inside the container.)
+    # build-in.sh, inside the container, with these compilers.)
     # shellcheck disable=SC2086
-    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj/$name:/obj" -v "$bin:/out" "$image" \
+    docker run --rm $platform -e CC="$cc" -e CXX="$cxx" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj/$name:/obj" -v "$bin:/out" "$image" \
         sh /src/agent/build-in.sh "$name" "$source_hash" /src/agent/blit-agent.cpp $core
 done
 ls -l "$bin"

@@ -2,8 +2,9 @@ name: agents
 
 # blit's Linux agents (x86_64, aarch64, armv7, riscv64), which blit carries
 # and copies to the machines it works on over SSH, built from their sources
-# by src/agent/build.sh (GCC 16 in containers, each on a runner of its own,
-# QEMU for the processors that are not the runner's). They are not kept in git: they are the assets of a
+# by src/agent/build.sh (GCC 16 in containers, each on a runner of its own:
+# x86_64 and aarch64 natively, armv7 and riscv64 cross-compiled, started
+# under QEMU). They are not kept in git: they are the assets of a
 # GitHub release named for the hash of their sources (agents-HASH:
 # src/agent/check.sh --hash), which src/agent/agents.cmake names, with each
 # one's SHA-256, and a configure fetches (cmake/agents.cmake).
@@ -38,9 +39,11 @@ concurrency:
 jobs:
   # Each agent in a job of its own, all at once: x86_64 and aarch64 on a
   # runner of their own processor (GitHub's arm64 runners), armv7 and
-  # riscv64 under QEMU, each compiling its sources as many at a time as the
-  # runner has processors (src/agent/build-in.sh). (In one job, one after
-  # another, a source at a time, they took 40 to 65 minutes.)
+  # riscv64 cross-compiled on an x86_64 one (build.sh's blit-gcc:cross,
+  # with no QEMU: QEMU only starts them), each compiling its sources as
+  # many at a time as the runner has processors (src/agent/build-in.sh).
+  # (In one job, one after another, a source at a time, under QEMU for
+  # three of them, they took 40 to 65 minutes.)
   build:
     strategy:
       fail-fast: false
@@ -51,19 +54,15 @@ jobs:
           - { arch: armv7, platform: arm/v7, runner: ubuntu-latest, qemu: arm }
           - { arch: riscv64, platform: riscv64, runner: ubuntu-latest, qemu: riscv64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # (QEMU, for armv7 and riscv64, only to start the agent: they are
+      # cross-compiled.)
       - if: matrix.qemu
         uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
         with:
           platforms: ${{ matrix.qemu }}
-      # (gcc:16 has no riscv64 image: Debian sid's g++, as build.sh says.)
-      - name: The RISC-V compiler's image
-        if: matrix.arch == 'riscv64'
-        run: |
-          printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
-            docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
       - name: Build it (src/agent/build.sh ${{ matrix.arch }})
         run: src/agent/build.sh ${{ matrix.arch }}
       - name: It starts (under QEMU where it is another processor's)

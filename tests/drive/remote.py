@@ -1522,11 +1522,11 @@ def agent_level(t):
 def test_the_agents_for_boards(t):
     # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
     # each run where it would be (in Docker, emulated): copied there,
-    # started, a file read, a program run. (Only where Docker has the
-    # images build.sh makes them in: src/agent/build.sh.)
+    # started, a file read, a program run. (Only where Docker has a
+    # debian:stable-slim image for that processor.)
     if not shutil.which("docker"):
         t.skip("no docker here")
-    boards = [("linux/arm/v7", "gcc:16", "armv7l", "armv7"), ("linux/riscv64", "blit-gcc:riscv64", "riscv64", "riscv64")]
+    boards = [("linux/arm/v7", "debian:stable-slim", "armv7l", "armv7"), ("linux/riscv64", "debian:stable-slim", "riscv64", "riscv64")]
     t.init(INIT)
     ran = 0
     for platform, image, machine, name in boards:
