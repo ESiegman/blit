@@ -159,8 +159,8 @@ def test_muting(t):
     t.check("a muted kind: no box, still in the history", [l for l in out if not l.startswith("blit: Something")][-2:], ["Something else", "blit: 2"])
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
     t.once('lua:blit.notify("Saved 3 files to /tmp/x/y");command:Mute messages like;key:Return;settle', t.path("work/a.txt"))
-    with open(t.path("init.lua")) as f:
-        t.check("muted from the history's picker: kept in init.lua, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['blit.opt.notify.muted = { "Saved # files to ..." }'])
+    with open(t.path("overrides.conf")) as f:
+        t.check("muted from the history's picker: kept in overrides.conf, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['notify.muted = { "Saved # files to ..." }'])
     out = t.once('lua:blit.notify("Saved 9 files to /elsewhere");toastdump', t.path("work/a.txt"))
     t.check("and then not shown", [l for l in out if "Saved" in l and not l.startswith("blit:")], [])
 

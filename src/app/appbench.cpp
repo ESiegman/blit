@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "overrides.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
@@ -1543,6 +1544,14 @@ void App::run_script(const char* script) {
         } else if (verb == "askgone") {  // askgone[:MS], the question's box closed by itself (it was given up, or its program went): 20 s at most
             if (!settle_until([&] { return find_ask_id() == 0; }, arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str()))))
                 std::fprintf(stderr, "askgone: still asking\n");
+        } else if (verb == "profiledisplay") {  // profiledisplay:NAME, the focused window taken to be on a display of that name (the theme and font profiles asked again)
+            profile_display_fake_ = arg;
+            profile_display_faked_ = true;
+            profiles_check();
+        } else if (verb == "profileclock") {  // profileclock:D HH:MM, the local time taken to be that (D 0 Sunday .. 6 Saturday; the profiles asked again)
+            const int m = arg.size() > 2 ? clock_parse(arg.substr(2)) : -1;
+            if (m < 0 || arg[0] < '0' || arg[0] > '6') std::fprintf(stderr, "profileclock: D HH:MM\n");
+            else profile_clock_fake_ = (arg[0] - '0') * 1440 + m % 1440, profiles_check();
         } else if (verb == "focus") {  // the window brought to the front (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
@@ -2905,7 +2914,6 @@ void App::run_script(const char* script) {
             fx_live_ = true;
             continue;
         } else if (verb == "frame") {
-            settings_tick(true);  // (the settings screen's changes: init.lua run again now, as a pause would)
             settle_syntax();
             frame();
         } else if (verb == "col") {

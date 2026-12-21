@@ -143,6 +143,9 @@ std::vector<Leaf> leader_tree() {
     cmd("fc", "init.lua", "Open init.lua");
     cmd("f,", "settings", "Settings");
     cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
+    group("fY", "settings' overrides / profiles");
+    cmd("fYo", "overrides.conf", "Open the settings screen's overrides (overrides.conf)");
+    cmd("fYp", "active profiles", "Show active profiles");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
     cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
@@ -892,9 +895,15 @@ std::vector<Leaf> leader_tree() {
     cmd("w+", "taller", "Make the split taller");
     cmd("w-", "shorter", "Make the split shorter");
     cmd("we", "explorer on/off", "Show or hide the side panel");
-    cmd("wS", "keep layout as\xE2\x80\xA6", "Keep the layout as\xE2\x80\xA6");
-    cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
-    cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
+    cmd("wS", "save perspective as\xE2\x80\xA6", "Save perspective as\xE2\x80\xA6");
+    cmd("wr", "switch perspective\xE2\x80\xA6", "Switch perspective\xE2\x80\xA6");
+    cmd("wD", "delete perspective\xE2\x80\xA6", "Delete perspective\xE2\x80\xA6");
+    group("wW", "workspace");
+    cmd("wWs", "save as\xE2\x80\xA6", "Save workspace as\xE2\x80\xA6");
+    cmd("wWo", "open\xE2\x80\xA6", "Open workspace\xE2\x80\xA6");
+    cmd("wWd", "delete\xE2\x80\xA6", "Delete workspace\xE2\x80\xA6");
+    cmd("wWe", "set a setting\xE2\x80\xA6", "Set a setting for this workspace\xE2\x80\xA6");
+    cmd("wWx", "remove a setting\xE2\x80\xA6", "Remove a setting of this workspace\xE2\x80\xA6");
     cmd("w=", "same size", "Make the splits the same size");
     cmd("wf", "whole window / back", "Give the split the whole window (on or off)");
     cmd("wo", "close the others", "Close the other splits");
