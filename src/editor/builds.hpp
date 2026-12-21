@@ -52,6 +52,17 @@ struct BuildJobRow {
     std::string id, state, name;
 };
 
+// A run that has ended, as the Recent Runs feed takes it (Builds::Host::run_over).
+struct BuildRunOver {
+    u64 doc = 0;
+    std::string name, kind, cmd, dir, log;  // (log: its output, as its terminal has it)
+    int status = 0;
+    bool stopped = false;
+    u32 errors = 0, warnings = 0;
+    double seconds = 0;
+    i64 started_at = 0;
+};
+
 class Builds {
 public:
     struct Host {
@@ -120,6 +131,9 @@ public:
         virtual void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) = 0;
         // Any run that ended, not stopped: kept with what it read and wrote (appprov.cpp).
         virtual void run_ended(const std::string&, const std::string&, const std::string&, int, i64) {}
+        // Any run that ended, stopped too: the Recent Runs feed's (appruns.cpp).
+        using RunOver = BuildRunOver;
+        virtual void run_over(const RunOver&) {}
         virtual void test_ended(u64 doc) = 0;
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)

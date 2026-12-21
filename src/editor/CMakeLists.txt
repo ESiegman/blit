@@ -151,6 +151,7 @@ target_sources(blit PRIVATE
   rapl.cpp
   raster.cpp
   regextest.cpp
+  selpipe.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp

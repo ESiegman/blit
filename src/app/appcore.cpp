@@ -100,6 +100,7 @@
 #include "appfpgamsg.hpp"
 #include "appencoding.hpp"
 #include "appfuzz.hpp"
+#include "appruns.hpp"
 #include "appvalidusage.hpp"
 #include "appcapture.hpp"
 #include "apppacks.hpp"
@@ -2036,6 +2037,7 @@ struct App::Features {
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
+    RunsFeature recent_runs{core, core, core, core, core, core, core};
     EncodingFeature encodings{core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
@@ -2185,6 +2187,7 @@ PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
 ValidUsageFeature& App::valid_usage() { return features().valid_usage; }
 FuzzFeature& App::fuzz() { return features().fuzz; }
+RunsFeature& App::runs() { return features().recent_runs; }
 EncodingFeature& App::encodings() { return features().encodings; }
 FpgaMsgFeature& App::fpga_msgs() { return features().fpga_msgs; }
 SysviewFeature& App::sysview_rec() { return features().sysview_rec; }

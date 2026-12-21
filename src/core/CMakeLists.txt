@@ -70,6 +70,7 @@ if(NOT WIN32)
     remote.cpp
     remotewatch.cpp
     blitstate.cpp
+    runfeed.cpp
     statedb.cpp
     term.cpp
     topology.cpp

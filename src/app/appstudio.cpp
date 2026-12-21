@@ -67,6 +67,7 @@ enum Tool : u8 {
     kTTerminal, kTSerial, kTConsole,                                     // the bottom's
     kTOutline, kTHistory, kTMessages,                                    // the right's
     kTTargets, kTInspector,                                              // (apptargets.cpp)
+    kTRuns,                                                              // the side panel's Runs (appruns.cpp)
     kTools
 };
 struct ToolDef {
@@ -78,9 +79,9 @@ constexpr ToolDef kToolDefs[kTools] = {
     {"Files", UiIcon::kFolder, 0},   {"Git", UiIcon::kBranch, 2},       {"Problems", UiIcon::kWarning, 1}, {"Build", UiIcon::kHammer, 5},
     {"Debug", UiIcon::kBug, 4},      {"Tests", UiIcon::kFlask, 6},      {"Profile", UiIcon::kChart, 3},    {"Terminal", UiIcon::kTerminal, -1},
     {"Serial", UiIcon::kPlug, -1},   {"Console", UiIcon::kList, -1},    {"Outline", UiIcon::kList, -1},    {"History", UiIcon::kHistory, -1},
-    {"Messages", UiIcon::kBell, -1},  {"Targets", UiIcon::kChip, 7},     {"Inspector", UiIcon::kInspect, -1},
+    {"Messages", UiIcon::kBell, -1},  {"Targets", UiIcon::kChip, 7},     {"Inspector", UiIcon::kInspect, -1}, {"Runs", UiIcon::kHistory, 8},
 };
-constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile};
+constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile, kTRuns};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
 constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
 
