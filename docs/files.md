@@ -294,7 +294,9 @@ module's block diagram, the architecture checked, the debugger's graph
 of a value) each open in a tab of their own, laid out and drawn by blit
 itself as the Mermaid diagrams below are, with no Markdown page between:
 a heading and a line on what the diagram shows, then the diagram, zoomed
-and moved about as a picture is (`+` `-` `0`, the wheel, a drag). `j`
+and moved about as a picture is (`+` `-` `0`, the wheel, a drag). One too
+wide for its split is not shrunk past reading (70% of its words' size): it
+opens at its top left, the rest of it a drag away. `j`
 and `k` (or `Tab`) choose its boxes in reading order, as does a click;
 the box chosen is lit, and the tab's bottom row says what it is (a
 block's IP, a module's imports, an instance's clock). `Enter` goes into
@@ -302,7 +304,10 @@ the diagram a box holds (a subsystem's, a submodule's) and `Backspace`
 back out, else to the box's place in the source (`s` goes to its source
 when it holds a diagram too). `]` and `[` go through a page's other
 diagrams. Where there is more than a diagram (a block design's address
-map, the import cycles' lines), `t` opens it beside as a page of tables.
+map, the import cycles' lines), `t` opens it in a tab beside it, its
+tables' columns lined up as text (made again as a followed file changes).
+A Graphviz file's boxes are its nodes, `Enter` going to the line that
+first names one.
 Mermaid blocks in Markdown files stay in the Markdown preview.
 
 ## Pictures

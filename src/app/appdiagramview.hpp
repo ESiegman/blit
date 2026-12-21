@@ -58,6 +58,7 @@ private:
     void paint(Doc& d);
     void choose(Doc& d, int node, bool show);
     void footer(Doc& d);
+    void tables(Doc& d);
 
     BufferAccess& docs_;
     PanelHost& panels_;

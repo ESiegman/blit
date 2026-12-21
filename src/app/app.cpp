@@ -3292,7 +3292,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
-        if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
+        if (diagram_tabs().key(k)) return;  // a diagram tab's, and Enter in its tables (appdiagramview.cpp), before its picture's own keys
         if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)

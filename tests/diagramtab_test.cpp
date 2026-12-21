@@ -7,6 +7,7 @@
 #include <string>
 
 #include "diagramtab.hpp"
+#include "dot.hpp"
 
 using namespace blit;
 
@@ -85,6 +86,27 @@ int main() {
     check("not drawn, and why", std::to_string(second) + " " + err + " " + std::to_string(none_placed.size()), "0 Nothing here to draw 0");
     check("why, said", std::to_string(texts(none).find("second  (2 of 2)|Nothing here to draw|") != std::string::npos), "1");
     check("a size for its picture", std::to_string(none.w > 0 && none.h > 0), "1");
+
+    // A page's tables as a view tab's text: headings, the columns lined up
+    // under a rule, Markdown's marks taken out.
+    const DiagramText tt = diagram_tables("# system\n\nxc7z020 \xC2\xB7 **4** blocks\n\n## Blocks\n\n| Block | IP |\n|---|---|\n| axi\\_gpio\\_0 | `axi_gpio` |\n| ps7 | [a\\|b](x.md) |\n");
+    check("the tables' text", tt.text,
+          "system\n\nxc7z020 \xC2\xB7 4 blocks\n\nBlocks\n\nBlock        IP\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80   \xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\naxi_gpio_0   axi_gpio\nps7          a|b\n");
+    std::string runs;
+    for (size_t i = 0; i < tt.off.size(); ++i) runs += std::to_string(tt.off[i]) + ":" + std::to_string(tt.style[i]) + " ";
+    check("its colours: headings and the header in the accent, the rule quieter", runs, "0:3 7:0 29:3 36:0 37:3 53:4 111:0 ");
+
+    std::string links;
+    for (const std::string& l : tt.links) links += l + ",";
+    check("each line's link, Enter's place", links, ",,,,,,,,,x.md,");
+
+    // A DOT graph's nodes, as a diagram tab chooses them: nK, the line first naming each.
+    std::vector<DotNode> dn;
+    std::string dwhy;
+    dot_to_mermaid("digraph g {\n  a [label=\"App\"];\n  a -> b;\n  c;\n}\n", &dwhy, &dn);
+    std::string listed;
+    for (const DotNode& n : dn) listed += n.id + "=" + n.label + "@" + std::to_string(n.line) + " ";
+    check("a DOT graph's nodes, their labels and lines", listed, "a=App@2 b=@3 c=@4 ");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("diagramtab: all passed\n");

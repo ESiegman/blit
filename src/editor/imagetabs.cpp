@@ -45,6 +45,8 @@ struct ImageView {
     std::string path;
     double zoom = 0;            // pixels of the window to a pixel of the picture; 0: fitted to the tab
     double cx = 0.5, cy = 0.5;  // the point of the picture at the middle of the tab (0 to 1 across it)
+    double per = 1;             // its pixels to a point: 100% is that size (a diagram blit drew at the display's density: its words' own)
+    double least = 0;           // fitted, never made smaller than this much of 100% (a diagram's words kept readable): 0, as small as it takes
     u64 source = 0;             // the text tab this shows the picture of (an SVG's, Cmd+Shift+V), or 0
     std::string name;           // what its bottom row calls it, where that is not its file's name (a plot's title)
     // A picture blit drew for a view of its own (a schematic, the Sizes'
@@ -203,6 +205,11 @@ void ImageTabs::center(ImageView& v, double fx, double fy, double zoom) {
     else if (v.zoom == 0) v.zoom = v.scale;  // (fitted, but readable: kept at that scale, so that it can be centred)
 }
 
+void ImageTabs::drawn(ImageView& v, double per, double least) {
+    if (v.least == 0) v.cx = v.cy = 0;  // (the first time: one larger than the tab shown from its top left, where its heading is)
+    v.per = per > 0 ? per : 1, v.least = least;
+}
+
 void ImageTabs::footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints) {
     if (v.footer == info && v.hints == hints) return;
     v.footer = std::move(info), v.hints = std::move(hints);
@@ -275,12 +282,12 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         v.aw = std::max(1, w - 2 * margin), v.ah = std::max(1, h - pad_y - ch - 2 * margin);
         const PictureInfo* p = info_of(store_, v);
         if (p->state == PictureInfo::kReady) {
-            v.scale = v.zoom > 0 ? v.zoom : fit_scale(*p, v.aw, v.ah, density);
+            v.scale = v.zoom > 0 ? v.zoom : std::clamp(fit_scale(*p, v.aw, v.ah, density), v.least * density / v.per, v.least > 0 ? density / v.per : 64.0);  // (one blit drew: no larger than its own size)
             keep_in(v, *p, v.scale);
         }
         // The bottom row: what it is, how large, how far zoomed, and the keys
         // (made again only when one of those changes).
-        const int percent = static_cast<int>(std::lround(v.scale / density * 100));
+        const int percent = static_cast<int>(std::lround(v.scale * v.per / density * 100));
         u64 key = 1469598103934665603ull;
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent)), mix(std::hash<std::string>{}(v.name));
@@ -329,6 +336,14 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
                 const size_t gap = info.rfind("   ");
                 if (gap == std::string::npos) break;
                 info.resize(gap);
+            }
+            if (const u32 room = cols > c + 3 + edge ? cols - c - 3 - edge : 0; cells(info) > room) {  // (one part, still too long: cut, an ellipsis at its end)
+                size_t cut = 0;
+                for (u32 n = 0; cut < info.size() && n + 1 < room; ++n) {
+                    ++cut;
+                    while (cut < info.size() && (static_cast<unsigned char>(info[cut]) & 0xC0) == 0x80) ++cut;
+                }
+                info = room ? info.substr(0, cut) + "\xE2\x80\xA6" : std::string();
             }
             c = v.box.put(font, r, c + 3, info, info_ink);
             static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
@@ -445,7 +460,7 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
         case SDLK_1:
         case SDLK_KP_1:
             if (cmd) return false;
-            zoom_at(v, *p, host_.looks().density / v.scale, mx, my);
+            zoom_at(v, *p, host_.looks().density / v.per / v.scale, mx, my);
             break;
         default:
             if (cmd) return false;
@@ -495,7 +510,7 @@ void ImageTabs::mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px
     if (p->state != PictureInfo::kReady) return;
     if (b.clicks == 2) {
         if (v.zoom > 0) v.zoom = 0, v.cx = v.cy = 0.5;
-        else zoom_at(v, *p, host_.looks().density / v.scale, px, py);
+        else zoom_at(v, *p, host_.looks().density / v.per / v.scale, px, py);
         return;
     }
     v.dragging = true;
@@ -542,7 +557,7 @@ std::string ImageTabs::dump(const ImageView& v) {
     const double density = host_.looks().density;
     if (v.data) {
         char b[160];
-        std::snprintf(b, sizeof b, " zoom %d%% middle %.2f,%.2f at %d,%d,%d,%d", static_cast<int>(std::lround(v.scale / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]),
+        std::snprintf(b, sizeof b, " zoom %d%% middle %.2f,%.2f at %d,%d,%d,%d", static_cast<int>(std::lround(v.scale * v.per / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]),
                       static_cast<int>(v.rect[1]), static_cast<int>(v.rect[2]), static_cast<int>(v.rect[3]));
         return leaf_of(v.path) + ": inspect " + v.data->dump() + (v.data->state() == Inspect::kReady ? b : "");
     }
@@ -553,7 +568,7 @@ std::string ImageTabs::dump(const ImageView& v) {
     if (p->frame_gpu.size() > 1)
         std::snprintf(anim, sizeof anim, " frame %u of %zu%s", p->frame + 1, p->frame_gpu.size(), p->finished ? " (played)" : p->frame_due_ns ? " playing" : "");
     std::snprintf(b, sizeof b, "ready %s %dx%d read %dx%d%s%s zoom %d%% middle %.2f,%.2f at %d,%d,%d,%d", p->kind.c_str(), p->full_w, p->full_h, p->w, p->h, p->clear ? " clear" : "", anim,
-                  static_cast<int>(std::lround(v.scale / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]), static_cast<int>(v.rect[1]), static_cast<int>(v.rect[2]),
+                  static_cast<int>(std::lround(v.scale * v.per / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]), static_cast<int>(v.rect[1]), static_cast<int>(v.rect[2]),
                   static_cast<int>(v.rect[3]));
     return leaf_of(v.path) + ": " + b;
 }

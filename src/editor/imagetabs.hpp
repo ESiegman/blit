@@ -79,6 +79,12 @@ public:
     // zoomed in to `zoom` (pixels of the window to one of the picture) if it
     // is further out than that.
     static void center(ImageView& v, double fx, double fy, double zoom);
+    // A picture blit drew of its own (a diagram) at `per` of its pixels to a
+    // point: its 100% (the bottom row's, 1's) is that size, its words' own.
+    // Fitted to the tab, never made smaller than `least` of it (0: as small
+    // as it takes), the rest of a wide one a drag or a key away; its top left
+    // shown first (the first time).
+    static void drawn(ImageView& v, double per, double least);
     // A view's own bottom row (a schematic's, the treemap's): what it says of
     // what is shown, and the view's keys ({"h j k l", "move"}), in place of a
     // picture's size and its zoom's keys. Nothing given: a picture's.
