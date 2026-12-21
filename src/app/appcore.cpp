@@ -506,7 +506,7 @@ struct App::Lent final : AppCore {
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }
-    std::shared_ptr<const FileList> hdl_project_list(std::string* path) override { return app.hdl().hdl_project_list(std::move(path)); }
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path, const std::string& folder) override { return app.hdl().hdl_project_list(path, folder); }
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
     void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }

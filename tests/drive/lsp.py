@@ -1220,6 +1220,26 @@ def test_slang_server_file_list(t):
     t.check("the list flat: its defines, include folders and files", read(m.group(1)).replace(P, "@") if m else "", "+incdir+@/rtl\n+define+WIDTH=4\n@/rtl/top.sv\n")
 
 
+def test_an_added_folders_own_file_list(t):
+    # A folder added beside the first in the session: its Verilog server is
+    # handed that folder's own file list, the first folder's server its.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    P = fresh(t)
+    t.write("proj/rtl/top.sv", "module top; endmodule\n")
+    t.write("proj/files.f", "rtl/top.sv\n")
+    t.write("fw/.root", "")
+    t.write("fw/rtl/core.sv", "module core; endmodule\n")
+    t.write("fw/files.f", "+define+FW=1\nrtl/core.sv\n")
+    F = t.path("fw")
+    log = t.path("commands.log")
+    t.write("slang.lua", BASE + 'blit.opt.lsp.servers["slang-server"] = { command = { "%s", "--commands", "%s" }, roots = { ".root" } }\nblit.opt.lsp.servers.verible = { enabled = false }\n' % (fake, log))
+    t.once("workdir:%s;frame;lspsettle;%s;open:%s/rtl/core.sv;lspsettle;lspdumpwait:slang-server fw;lspwait;open:%s/rtl/top.sv;lspsettle;lspwait" % (P, ADD_FW, F, P),
+           P + "/rtl/top.sv", size="1400x800", cwd=P, env={"BLIT_INIT": t.path("slang.lua"), "BLIT_CACHE_DIR": t.path("cache")})
+    lists = sorted(read(m).replace(t.dir, "~") for m in re.findall(r'slang.setBuildFile \["(.*)"\]', read(log) if os.path.exists(log) else ""))
+    t.check("each folder's server its own folder's list", lists, ["+define+FW=1\n~/fw/rtl/core.sv\n", "~/proj/rtl/top.sv\n"])
+
+
 def test_document_links(t):
     # gx on a server's document link: an address to the system's opener (a
     # test run says it), a file at the line it names, one filled in by

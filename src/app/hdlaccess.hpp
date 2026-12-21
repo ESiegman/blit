@@ -39,7 +39,7 @@ public:
     // The HDL project's index (its modules, ports and signals) as it is now;
     // its list of files (*path: the list's own file in blit's cache).
     virtual std::shared_ptr<const HdlIndex> hdl_index_now() = 0;
-    virtual std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr) = 0;
+    virtual std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr, const std::string& folder = {}) = 0;  // (folder: one added beside the working folder, "" the working folder's)
 
     // An HDL file's testbenches: each one's line and name.
     virtual const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) = 0;

@@ -47,11 +47,16 @@ struct HdlHierRow {
 
 struct HdlFeature::HdlUi {
     std::map<std::string, u64> list_ids;  // each list's problems' heading, by its path
-    // The working folder's file list, as last read, and each list's change time then.
-    std::string root, list, want;
-    std::vector<std::pair<std::string, i64>> stamps;
-    std::shared_ptr<const FileList> fl;
-    i64 root_stamp = -1;
+    // A folder's file list, as last read, and each list's change time then:
+    // the working folder's, and each folder's added beside it in the session.
+    struct ListRead {
+        std::string root, list, want;
+        std::vector<std::pair<std::string, i64>> stamps;
+        std::shared_ptr<const FileList> fl;
+        i64 root_stamp = -1;
+    };
+    ListRead open;
+    std::map<std::string, ListRead> beside;
     // The hierarchy index, of the sources `index_files`; and what each
     // source declares, as of its change time (an open one's: its tab's
     // revision), kept while it is unchanged, so that a save reads the one
@@ -178,21 +183,28 @@ void HdlFeature::hdl_list_problems(const std::string& full, const FileList& fl) 
 // path, or a name in the working folder), else the likely one there
 // (filelist_candidates: files.f, rtl.f, ...); read again when it or a list
 // it includes has changed; null when there is none. Another machine's is
-// read on a worker (hdl_far): null until it has come.
-std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path) {
-    const std::string* root = workspace_.open_folder();
+// read on a worker (hdl_far): null until it has come. `folder`: a folder
+// added beside the working folder in the session, found the same way in
+// it ("" or the working folder's own: the working folder's; another
+// machine's added folder: none).
+std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path, const std::string& folder) {
+    const std::string* open = workspace_.open_folder();
+    const bool added = !folder.empty() && (!open || folder != *open);
+    const std::string* root = added ? &folder : open;
     if (!root) return nullptr;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
-    HdlUi& h = *hdl_;
+    HdlUi& u = *hdl_;
     if (is_remote(*root)) {
+        if (added) return nullptr;
         hdl_far(*root);
-        std::lock_guard l(h.mu);
-        if (h.far.root != *root) return nullptr;
-        if (path) *path = h.far.list;
-        return h.far.fl;
+        std::lock_guard l(u.mu);
+        if (u.far.root != *root) return nullptr;
+        if (path) *path = u.far.list;
+        return u.far.fl;
     }
     // (a simulation configuration's lists, the active one's, where the project has them: .blit/sim.json)
     if (std::shared_ptr<const FileList> sim = hdl_tools_.sim_project_list(*root, path)) return sim;
+    HdlUi::ListRead& h = added ? u.beside[folder] : u.open;
     const i64 rs = stamp_of(*root);
     bool fresh = h.root == *root && h.root_stamp == rs && h.want == workspace_.config().hdl_filelist;
     for (const auto& [p, st] : h.stamps) fresh = fresh && stamp_of(p) == st;
@@ -472,12 +484,10 @@ void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
         return;
     }
     if ((s->name != "verible" && s->name != "slang-server") || s->command.empty()) return;
-    // (The project's file list is the folder open's: a folder added beside it finds its own.)
-    if (const std::string* open = workspace_.open_folder(); !folder.empty() && (!open || folder != *open)) return;
     for (const std::string& w : s->command)
         if (w.starts_with("--file_list_path")) return;  // (set by its settings)
     std::string list;
-    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+    const std::shared_ptr<const FileList> fl = hdl_project_list(&list, folder);  // (the folder's own: a folder added beside the first has its own list)
     if (!fl || is_remote(list)) return;  // (another machine's list: its servers there find their own)
     if (s->name == "slang-server") {  // (the list flat, as a .f slang reads, given with slang.setBuildFile once it is up)
         std::string text;

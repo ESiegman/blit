@@ -4678,9 +4678,14 @@ int Lsp::notify_named(std::string_view name, const std::string& method, const st
     return n;
 }
 
-void Lsp::start_commands(const std::vector<LspServer>& servers) {
+void Lsp::start_commands(const std::vector<LspServer>& servers, const std::string& top) {
+    std::string in = top;
+#if !defined(_WIN32)
+    if (char real[PATH_MAX]; !in.empty() && realpath(in.c_str(), real)) in = real;  // (the servers' projects are real paths)
+#endif
     for (const std::unique_ptr<Server>& s : impl_->servers_) {
         if (!s->remote.empty()) continue;
+        if (!in.empty() && s->root != in && !s->root.starts_with(in + "/")) continue;
         const auto it = std::ranges::find(servers, s->name, &LspServer::name);
         if (it == servers.end() || it->start_commands == s->start_commands) continue;
         s->start_commands = it->start_commands;  // (the file list known since it started, or another: told it now)

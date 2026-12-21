@@ -65,7 +65,7 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), hdl_tools_(hdl_tools),
           code_(code), pages_(pages), frame_(frame), layout_(layout), input_(input), views_(views) {}
     void hdl_list_check(const std::string& path);
-    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr, const std::string& folder = {});
     std::shared_ptr<const HdlIndex> hdl_index_now();
     void file_gone(const std::string& path);  // apphdl.cpp: a file no longer on disk: the problems found in it (a file list's) gone
     void hdl_far_done();                                                     // (Wake::kHdl)

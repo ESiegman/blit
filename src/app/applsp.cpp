@@ -718,7 +718,7 @@ void LspFeature::lsp_reconcile() {
         return out;
     };
     const std::vector<LspServer>& here = list_of(first);
-    lsp_->start_commands(here);
+    lsp_->start_commands(here, first);  // (with added folders, the first's servers: each other folder's are told its own, below)
     const double most = static_cast<double>(workspace_.config().lsp_max_mb) * 1048576.0;
     a.waiting = false;
     for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
@@ -776,6 +776,8 @@ void LspFeature::lsp_reconcile() {
             }
             status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
         }
+    for (const auto& [folder, list] : lists)
+        if (!folder.empty() && folder != first) lsp_->start_commands(list, folder);
 }
 
 // Why a file has no server, by its session folder's servers (a folder

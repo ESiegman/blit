@@ -37,7 +37,8 @@ with nothing else of blit's, and only once the folder is trusted (see
 them starts that folder's servers again, with it, when a file is next
 opened or closed. clangd for a folder reads that folder's compile
 database (its CMake configuration's, else its own
-`compile_commands.json`).
+`compile_commands.json`), and verible and slang-server are given that
+folder's own file list (found in it as in the first folder).
 
 ### The project's environment
 
