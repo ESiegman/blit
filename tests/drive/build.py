@@ -211,13 +211,17 @@ def test_each_folder_of_a_session_builds_its_own(t):
     script = (add + ";buildpanel;open:%s/x.c;buildsettle;builddump;builddump:heading;open:%s/main.c;buildsettle;builddump;builddump:heading;"
               "buildpanel;frame;key:Home;key:Down;key:space;frame;builddump;open:%s/x.c;buildsettle;builddump;"
               "buildpanel;frame;key:Home;key:Down;key:space;frame;builddump;open:%s/main.c;buildsettle;builddump;open:%s/x.c;buildsettle;builddump") % (one, fw, one, fw, one)
-    got = run(t, one, script, init=PLAIN, n=9, sep=" ;; ").split(" ;; ")
+    # (Language servers off, with one for C that is not installed: nothing is said of servers, for either folder.)
+    plain = t.write("plain.lua", PLAIN + 'blit.opt.lsp.servers.nope = { command = { "blit-no-such-server" }, languages = { "c" } }\n')
+    out = run(t, one, script, init=plain, n=40, sep="\n").split("\n")
+    t.check("servers off: none said missing, in either folder", [l for l in out if "language server" in l], [])
+    got = [l for l in out if not l.startswith("blit: ")][-9:]
     t.check("the first folder's file in front: its tasks, named by it", got[:2], ["Make: >make make all make test compile_commands.json", "one\u2019s tasks  ~/one"])
     t.check("the added folder's file in front: its own", got[2:4], ["Tasks: >Flash Size", "fw\u2019s tasks  ~/fw"])
     t.check("a task chosen in each folder, chosen again when the build comes back to it", got[4:],
             ["Tasks: Flash >Size", "Make: >make make all make test compile_commands.json", "Make: make >make all make test compile_commands.json",
              "Tasks: Flash >Size", "Make: make >make all make test compile_commands.json"])
-    t.check("one folder alone: named as before", run(t, one, "buildpanel;buildsettle;builddump:heading", init=PLAIN), "In ~/one")
+    t.check("one folder alone: named as before", run(t, one, "buildpanel;buildsettle;builddump:heading", init=plain), "In ~/one")
 
 
 def test_init_luas_own(t):
