@@ -794,6 +794,16 @@ struct Remote::Impl {
     std::condition_variable room;  // a program's held output has been taken (for the reader, when it waits for that)
     size_t held_most = 0;
     std::atomic<u64> frame_most{0};  // the largest frame the agent has sent (with its length), since the connection was made
+    // The last frames each way, their heads only (Remote::frames: the
+    // agent's messages as a sequence diagram), under their own mutex.
+    static constexpr size_t kTrailMost = 2000;
+    std::mutex trail_mu;
+    std::deque<RemoteFrame> trail;
+    void trail_add(bool sent, u8 op, u32 id, u32 size) {
+        std::lock_guard lock(trail_mu);
+        if (trail.size() >= kTrailMost) trail.pop_front();
+        trail.push_back({now_ns(), sent, op, id, size});
+    }
     std::jthread live_thread, reader, err_reader;
     std::atomic<bool> live_done{false};  // (live_thread's work is over: it can be joined at once)
 
@@ -950,6 +960,12 @@ struct Remote::Impl {
             if (may_wait) out_cv.wait(lock, [&] { return out_done || bytes < (bulk ? kBulkMost : kSendMost); });
             if (out_done) return false;
             bytes += head.size() + tail.size();
+            if (head.size() >= 9) {  // (u32 length, u8 op, u32 id, little-endian)
+                Reader h(head.data(), 9);
+                const u32 len = h.u32();
+                const u8 op = h.u8();
+                trail_add(true, op, h.u32(), len >= 5 ? len - 5 : 0);
+            }
             (bulk ? bulkq : outq).push_back({std::move(head), std::move(tail)});
         }
         out_cv.notify_all();
@@ -1452,6 +1468,7 @@ struct Remote::Impl {
             const u8 op = f.u8();
             const u32 id = f.u32();
             const std::string_view rest = std::string_view(body).substr(5);
+            trail_add(false, op, id, size - 5);
             if (op == kReply) {
                 std::lock_guard lock(mu);
                 if (id && id == ping_id) {  // (the ping: its round trip kept; the status bar told when it shows another number)
@@ -2227,6 +2244,11 @@ void Remote::transfer_end(u64 id) {
 }
 
 u64 Remote::frame_most() const { return impl_->frame_most.load(); }
+
+std::vector<RemoteFrame> Remote::frames() const {
+    std::lock_guard lock(impl_->trail_mu);
+    return {impl_->trail.begin(), impl_->trail.end()};
+}
 
 bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
     Impl& m = *impl_;

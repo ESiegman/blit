@@ -60,6 +60,7 @@ public:
     void line(bool dtr);
     void reset(bool esp);
     void send_break();
+    void sequence();  // the serial tab's bytes both ways as a sequence diagram
     // The serial tabs on a board's port let go of it while it is flashed,
     // and given back.
     void release(const Board& b);

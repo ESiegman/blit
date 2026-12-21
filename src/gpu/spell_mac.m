@@ -6,10 +6,15 @@
 
 static NSString* word_of(const char* s, size_t n) { return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding]; }
 
+// Ready only when it finds a word that is not one: outside a login session
+// (a launchd daemon's, as CI's own runner) it lists its languages but
+// reaches no spell server, and passes every word.
 int blit_spell_ready(void) {
     @autoreleasepool {
         NSSpellChecker* c = [NSSpellChecker sharedSpellChecker];
-        return c && [[c availableLanguages] count] > 0;
+        if (!c || [[c availableLanguages] count] == 0) return 0;
+        const NSRange r = [c checkSpellingOfString:@"qzxwvkj" startingAt:0 language:@"en" wrap:NO inSpellDocumentWithTag:0 wordCount:NULL];
+        return r.location != NSNotFound;
     }
 }
 

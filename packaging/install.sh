@@ -50,7 +50,10 @@
 #
 # BLIT_RELEASE_JSON names the release's JSON, as GitHub's API gives it (a
 # file:// URL for the tests); BLIT_REPO another repository to install from;
-# BLIT_RELEASE_KEY another release key (minisign's base64 line).
+# BLIT_RELEASE_KEY another release key (minisign's base64 line);
+# BLIT_APP_DIRS the folders, :-separated, an uninstall with no list looks
+# in for blit.app (/Applications:~/Applications; the tests' own, so that
+# they never touch the machine's).
 set -eu
 
 # The release key's public half (packaging/release-key.pub, minisign 2.0's
@@ -244,13 +247,19 @@ uninstall() {
         # (No list: installed by hand from the Releases page, or before the
         # list was kept. blit where the installer would have put it.)
         if [ "$os" = Darwin ]; then
-            for app in /Applications/blit.app "$HOME/Applications/blit.app"; do
+            app_dirs=${BLIT_APP_DIRS:-/Applications:$HOME/Applications}
+            old_ifs=$IFS
+            IFS=:
+            for app_dir in $app_dirs; do
+                IFS=$old_ifs
+                app=$app_dir/blit.app
                 [ -d "$app" ] || continue
                 found=1
                 for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$app"; done
                 unregister_app "$app"
                 remove_tree "$app"
             done
+            IFS=$old_ifs
         else
             for p in "$HOME/.local/opt/blit" /opt/blit; do
                 [ -x "$p/bin/blit" ] || continue

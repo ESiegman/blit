@@ -26,6 +26,7 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     cmds.own("Reconnect to the servers that dropped", {}, [this] { remote().reconnect(); });
     cmds.own("Stop the agent on the server", {}, [this] { remote().stop_agent(); });
+    cmds.own("Show the agent's messages as a sequence diagram", {}, [this] { remote().sequence(); });
     cmds.own("Show the remote log", {}, [this] { remote().log(); });
     cmds.own("Open in the dev container", {}, [this] { dev_container().open(false); });
     cmds.own("Rebuild the dev container", {}, [this] { dev_container().open(true); });

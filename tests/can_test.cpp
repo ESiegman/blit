@@ -102,6 +102,19 @@ int main() {
     check("its signals", got.find("r1500 $") != std::string::npos && got.find("r-40 %") != std::string::npos ? "yes" : got, "yes");
     can_frame_read("(10.5) can0 7FF#", &f);
     check("an id no message has: no signals", vcd.frame(f), "#500000\nb11111111111 !\nb0 \"\nb0 #\n");
+    // The nodes that read each signal (Vector__XXX: none).
+    const Dbc rx = dbc_read("BO_ 100 Brake: 2 ABS\n SG_ Pressed : 0|1@1+ (1,0) [0|1] \"\" ECU,DASH\n SG_ Force : 8|8@1+ (1,0) [0|255] \"N\"  Vector__XXX\n"
+                            " SG_ Temp : 1|7@1+ (1,0) [0|127] \"degC\" GW DASH\n",
+                            &errors);
+    auto joined = [](const std::vector<std::string>& v) {
+        std::string out;
+        for (const std::string& x : v) out += (out.empty() ? "" : ",") + x;
+        return out;
+    };
+    check("receivers, commas", joined(rx.messages[0].signals[0].receivers), "ECU,DASH");
+    check("receivers, none", joined(rx.messages[0].signals[1].receivers), "");
+    check("receivers, spaces", joined(rx.messages[0].signals[2].receivers), "GW,DASH");
+    check("the old DBC's receivers", joined(engine.signals[0].receivers), "DASH");
     if (!failed) std::printf("can: all passed\n");
     return failed ? 1 : 0;
 }

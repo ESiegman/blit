@@ -85,4 +85,69 @@ std::string ble_printable(const std::string& hex) {
     return out;
 }
 
+std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device) {
+    const std::string blit = "blit";
+    BleLink link;
+    auto name = [&](i64 h) -> std::string {
+        if (const BleChar* c = link.find(h)) {
+            if (!c->desc.empty() && c->desc != "Unknown") return c->desc;
+            if (!c->uuid.empty()) return c->uuid.substr(0, 8);
+        }
+        return "handle " + std::to_string(h);
+    };
+    std::vector<SeqMessage> out;
+    for (const BleLogLine& l : log) {
+        SeqMessage m;
+        m.ns = l.ns;
+        if (l.sent) {
+            // "read H", "write H HEX", "writenr H HEX", "notify H", "stop H", "quit"
+            m.from = blit, m.to = device, m.arrow = kSeqCall;
+            const std::string_view s = l.line;
+            const size_t sp = s.find(' ');
+            const std::string_view verb = s.substr(0, sp);
+            std::string_view rest = sp == std::string_view::npos ? std::string_view() : s.substr(sp + 1);
+            const size_t sp2 = rest.find(' ');
+            const i64 h = std::strtoll(std::string(rest.substr(0, sp2)).c_str(), nullptr, 10);
+            const std::string hex = sp2 == std::string_view::npos ? std::string() : std::string(rest.substr(sp2 + 1));
+            if (verb == "read") m.text = "read " + name(h);
+            else if (verb == "write") m.text = "write " + name(h) + " = " + ble_printable(hex);
+            else if (verb == "writenr") m.text = "write " + name(h) + " (no response) = " + ble_printable(hex);
+            else if (verb == "notify") m.text = "notify " + name(h) + " on";
+            else if (verb == "stop") m.text = "notify " + name(h) + " off";
+            else if (verb == "quit") m.text = "disconnect";
+            else m.text = l.line;
+            out.push_back(std::move(m));
+            continue;
+        }
+        json::Doc doc;
+        if (!doc.parse(l.line)) continue;
+        const json::Value v = doc.root();
+        m.from = device, m.to = blit;
+        if (v["connected"].is_string()) {
+            ble_take(&link, l.line);
+            m.arrow = kSeqNote, m.from = blit, m.to = device;
+            m.text = "connected" + (v["mtu"].integer() ? ", MTU " + std::to_string(v["mtu"].integer()) : std::string());
+        } else if (v["read"].is_number()) {
+            m.arrow = kSeqReply, m.text = name(v["read"].integer()) + " = " + ble_printable(std::string(v["hex"].str()));
+        } else if (v["value"].is_number()) {
+            m.arrow = kSeqAsync, m.text = name(v["value"].integer()) + " = " + ble_printable(std::string(v["hex"].str()));
+        } else if (v["wrote"].is_number()) {
+            m.arrow = kSeqReply, m.text = name(v["wrote"].integer()) + " written";
+        } else if (v["notifying"].is_number()) {
+            m.arrow = kSeqReply, m.text = name(v["notifying"].integer()) + " notifying";
+        } else if (v["stopped"].is_number()) {
+            m.arrow = kSeqReply, m.text = name(v["stopped"].integer()) + " stopped";
+        } else if (v["disconnected"].boolean()) {
+            m.arrow = kSeqNote, m.from = blit, m.to = device, m.text = "disconnected";
+        } else if (v["error"].is_string()) {
+            m.arrow = kSeqNote, m.from = blit, m.to = device;
+            m.text = (v["handle"].is_number() ? name(v["handle"].integer()) + ": " : std::string()) + "error: " + std::string(v["error"].str());
+        } else {
+            continue;
+        }
+        out.push_back(std::move(m));
+    }
+    return out;
+}
+
 }  // namespace blit

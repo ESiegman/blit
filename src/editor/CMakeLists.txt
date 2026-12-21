@@ -166,6 +166,7 @@ target_sources(blit PRIVATE
   secret.cpp
   secretscan.cpp
   sequence.cpp
+  seqtrace.cpp
   serialtab.cpp
   share.cpp
   shellint.cpp

@@ -94,6 +94,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); }).needs |= kNeedSerial;
     cmds.own("Reset the board through DTR (Arduino)", {}, [this] { serial_mon().reset(false); }).needs |= kNeedSerial;
     cmds.own("Send a break to the serial port", {}, [this] { serial_mon().send_break(); }).needs |= kNeedSerial;
+    cmds.own("Show the serial port as a sequence diagram", {}, [this] { serial_mon().sequence(); }).needs |= kNeedSerial;
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     cmds.own("Open the board's RTT", {}, [this] { rtt().open(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); }).needs |= kNeedMcu;
@@ -124,6 +125,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
     cmds.own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); }).needs |= kNeedEsp;
     cmds.own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
+    cmds.own("Show the BLE exchange as a sequence diagram", {}, [this] { ble().sequence(); });
     cmds.own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
     cmds.own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_sign(); }).needs |= kNeedMcu;
     cmds.own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_pick(); }).needs |= kNeedMcu;
@@ -133,6 +135,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
+    cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
     cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
     cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");

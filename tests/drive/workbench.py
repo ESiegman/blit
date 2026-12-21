@@ -275,8 +275,12 @@ def test_disk_use(t):
     top = "Disk use of %s · N in 5 files | proj N, 5 files" % t.path("proj")
     t.check("walked: everything under it, build folders too, largest first, the link not followed (its own few bytes)",
             disk[0] if disk else got, top + " | N build/ (2 files) | N src/ (1 file) | N README.md | N link" + help)
-    t.check("the treemap: a box each but the empty link's, the largest the biggest", re.sub(r"\d+x\d+", "WxH", [l for l in got if l.startswith("build ")][0]) if any(l.startswith("build ") for l in got) else got,
-            "build WxH | src WxH | README.md WxH")
+    # (A link takes no blocks on most disks, its target kept in the inode;
+    # on some (btrfs under rootless Podman's overlay, CI's Arch box) a block,
+    # and then it has its box.)
+    link_box = " | link WxH" if os.lstat(t.path("proj/link")).st_blocks else ""
+    t.check("the treemap: a box each but an empty link's, the largest the biggest", re.sub(r"\d+x\d+", "WxH", [l for l in got if l.startswith("build ")][0]) if any(l.startswith("build ") for l in got) else got,
+            "build WxH | src WxH | README.md WxH" + link_box)
     t.check("hovering over a box: its path and size said", disk[1] if len(disk) > 1 else got, top + " | ▸ src/ N, 1 file | N build/ (2 files) | N src/ (1 file) | N README.md | N link" + help)
     t.check("clicking a folder's box: the folder shown", disk[2] if len(disk) > 2 else got,
             "Disk use of %s · N in 5 files | proj › build N, 2 files · Backspace goes up | N blit | N obj/ (1 file)" % t.path("proj") + help)

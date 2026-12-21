@@ -54,6 +54,7 @@ public:
     std::string log_text() const;
     void settings();  // the agent's times and the host table, from the settings, for the connections
     void stop_agent();  // the agent on the front tab's machine stopped, with all it runs (asked first)
+    void sequence();    // blit's messages with an agent as a sequence diagram
     void keep_working(bool keep);  // (quitting) what the agents there keep working, kept running or ended
     // A question ssh asks while connecting (remote.hpp), in the box; what
     // its answer is kept by in the keychain; the programs' questions kept

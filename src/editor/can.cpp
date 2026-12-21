@@ -3,6 +3,7 @@
 #include "can.hpp"
 #include "strutil.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -145,7 +146,18 @@ Dbc dbc_read(std::string_view text, std::vector<std::string>* errors) {
             s.start = start, s.length = len, s.intel = order == '1', s.is_signed = sign == '-', s.factor = f, s.offset = o, s.min = lo, s.max = hi;
             if (const size_t q = rest.find('"'); q != std::string_view::npos) {
                 const size_t q2 = rest.find('"', q + 1);
-                if (q2 != std::string_view::npos) s.unit = std::string(rest.substr(q + 1, q2 - q - 1));
+                if (q2 != std::string_view::npos) {
+                    s.unit = std::string(rest.substr(q + 1, q2 - q - 1));
+                    // The nodes that read it, after the unit: "ECU1,Dash" or "ECU1 Dash".
+                    std::string_view rx = rest.substr(q2 + 1);
+                    while (!rx.empty()) {
+                        const size_t e = rx.find_first_of(", \t");
+                        const std::string_view n = rx.substr(0, e);
+                        if (!n.empty() && n != "Vector__XXX") s.receivers.emplace_back(n);
+                        if (e == std::string_view::npos) break;
+                        rx.remove_prefix(e + 1);
+                    }
+                }
             }
             cur->signals.push_back(std::move(s));
         } else if (l.starts_with("VAL_ ")) {
@@ -163,6 +175,43 @@ Dbc dbc_read(std::string_view text, std::vector<std::string>* errors) {
         }
     }
     return dbc;
+}
+
+std::vector<SeqMessage> can_sequence(const std::vector<CanFrame>& frames, const Dbc& dbc, std::vector<std::string>* participants) {
+    std::vector<SeqMessage> out;
+    std::vector<std::string> seen;
+    auto meet = [&](const std::string& n) {
+        if (std::find(seen.begin(), seen.end(), n) == seen.end()) seen.push_back(n);
+    };
+    for (const CanFrame& f : frames) {
+        if (f.remote) continue;
+        const DbcMessage* m = dbc.find(f.id, f.extended);
+        std::string text;
+        std::vector<std::string> to;
+        std::string from = m && !m->sender.empty() && m->sender != "Vector__XXX" ? m->sender : std::string("?");
+        if (m) {
+            text = m->name;
+            std::string values;
+            for (const CanValue& v : can_decode(*m, f.data)) values += (values.empty() ? " " : ", ") + v.name + "=" + v.text;
+            text += values;
+            for (const DbcSignal& s : m->signals)
+                for (const std::string& r : s.receivers)
+                    if (r != from && std::find(to.begin(), to.end(), r) == to.end()) to.push_back(r);
+        } else {
+            text = can_id_text(f.id, f.extended) + " [" + std::to_string(f.data.size()) + "]";
+            static const char kHex[] = "0123456789ABCDEF";
+            for (const char c : f.data) text += ' ', text += kHex[static_cast<u8>(c) >> 4], text += kHex[static_cast<u8>(c) & 15];
+        }
+        if (to.empty()) to.push_back(f.iface.empty() ? std::string("bus") : f.iface);
+        meet(from);
+        const u64 ns = f.time > 0 ? static_cast<u64>(f.time * 1e9) : 0;
+        for (const std::string& r : to) {
+            meet(r);
+            out.push_back({ns, from, r, text, kSeqAsync});
+        }
+    }
+    if (participants) *participants = std::move(seen);
+    return out;
 }
 
 std::string can_id_text(u32 id, bool extended) {

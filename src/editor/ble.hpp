@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "seqtrace.hpp"
 
 namespace blit {
 
@@ -45,5 +46,20 @@ std::string ble_take(BleLink* link, std::string_view line);
 // A value's hex as shown: the hex, then its bytes in quotes when they are
 // all printable, and as a number (little-endian) when there are 1 to 4.
 std::string ble_printable(const std::string& hex);
+
+// A line between blit and the helper: a command blit sent ("read H",
+// "write H HEX", "writenr H HEX", "notify H", "stop H", "quit"), or one
+// of the helper's.
+struct BleLogLine {
+    u64 ns = 0;
+    bool sent = false;
+    std::string line;
+};
+// The exchange as a sequence diagram (seqtrace.hpp), between "blit" and
+// `device`: its commands as calls, the helper's answers as replies, the
+// values it notifies as async messages, connecting, losing the device and
+// errors as notes. Characteristics are named as the device describes them,
+// else by the first 8 of their UUID.
+std::vector<SeqMessage> ble_sequence(const std::vector<BleLogLine>& log, const std::string& device);
 
 }  // namespace blit
