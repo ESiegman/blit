@@ -271,7 +271,10 @@ DiagramText diagram_tables(std::string_view md) {
         while (hashes < l.size() && l[hashes] == '#') ++hashes;
         std::string link;
         if (hashes > 0 && hashes < l.size() && l[hashes] == ' ') put(md_plain(l.substr(hashes + 1)) + "\n", 3);
-        else put(md_plain(l, &link) + "\n", 0, link);
+        else {
+            const std::string plain = md_plain(l, &link);  // (before link is passed on: an argument's order is the compiler's)
+            put(plain + "\n", 0, link);
+        }
         ++i;
     }
     return out;

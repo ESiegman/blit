@@ -88,16 +88,16 @@ int main() {
 
     // A page's tables as a view tab's text: headings, the columns lined up
     // under a rule, Markdown's marks taken out.
-    const DiagramText tt = diagram_tables("# system\n\nxc7z020 \xC2\xB7 **4** blocks\n\n## Blocks\n\n| Block | IP |\n|---|---|\n| axi\\_gpio\\_0 | `axi_gpio` |\n| ps7 | [a\\|b](x.md) |\n");
+    const DiagramText tt = diagram_tables("# system\n\nxc7z020 \xC2\xB7 **4** blocks\n\n## Blocks\n\n| Block | IP |\n|---|---|\n| axi\\_gpio\\_0 | `axi_gpio` |\n| ps7 | [a\\|b](x.md) |\n\nSee [it](/p/it.c#L3).\n");
     check("the tables' text", tt.text,
-          "system\n\nxc7z020 \xC2\xB7 4 blocks\n\nBlocks\n\nBlock        IP\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80   \xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\naxi_gpio_0   axi_gpio\nps7          a|b\n");
+          "system\n\nxc7z020 \xC2\xB7 4 blocks\n\nBlocks\n\nBlock        IP\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80   \xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\naxi_gpio_0   axi_gpio\nps7          a|b\n\nSee it.\n");
     std::string runs;
     for (size_t i = 0; i < tt.off.size(); ++i) runs += std::to_string(tt.off[i]) + ":" + std::to_string(tt.style[i]) + " ";
     check("its colours: headings and the header in the accent, the rule quieter", runs, "0:3 7:0 29:3 36:0 37:3 53:4 111:0 ");
 
     std::string links;
     for (const std::string& l : tt.links) links += l + ",";
-    check("each line's link, Enter's place", links, ",,,,,,,,,x.md,");
+    check("each line's link, Enter's place (a table's row's, a paragraph's)", links, ",,,,,,,,,x.md,,/p/it.c#L3,");
 
     // A DOT graph's nodes, as a diagram tab chooses them: nK, the line first naming each.
     std::vector<DotNode> dn;
