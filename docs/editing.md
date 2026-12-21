@@ -698,7 +698,7 @@ and its frame is the window manager's own (server-side decorations) where
 there is one.
 
 **The left strip** has the side panel's tools: Project, Targets, Git,
-Problems, Build, Debug, Tests and Profile, each with its count or lamp
+Problems, Build, Debug, Tests, Profile and Runs, each with its count or lamp
 (Git's changed files, Problems' errors). A click shows that tool in the
 side panel, a second click hides the panel. At its foot, Terminal, Serial
 and Console show the bottom panel's terminals, the serial monitor and the
