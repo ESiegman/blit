@@ -350,6 +350,7 @@ bool BleFeature::busy() const {
 
 void BleFeature::command(const std::string& line) {
     if (!ui_ || ui_->to < 0 || ui_->ended) return status_.notify("Not connected to a BLE device", 1);
+    if (line != "quit" && !status_.hardware_armed("send to the BLE device")) return;
     const std::string l = line + "\n";
     if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) status_.notify("BLE: the helper is not listening", 1);
     else if (line != "quit") ++ui_->asked;

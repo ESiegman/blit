@@ -58,6 +58,9 @@ inline int traceback(lua_State* L) {
 // script that runs too long (src/editor/luaapi.cpp).
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
+// What a script that went past script.memory_mb is told, after "stopped: "
+// (the plugin named, when it was one's): applua.cpp.
+std::string script_memory_said(const ScriptUi& s, const std::string& who);
 // JSON text as a Lua value, on the stack (nil: null, or not JSON). (luaapi.cpp)
 void push_json_text(lua_State* L, std::string text);
 

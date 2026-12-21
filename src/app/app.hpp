@@ -2361,6 +2361,16 @@ private:
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text, int level = 0);
+    // Hardware for scripts (applua.cpp): Status::hardware_armed; armed by
+    // the user for script.hardware_arm_minutes, or disarmed; its word on
+    // the bottom line while armed; said once it lapses.
+    bool hardware_armed(const std::string& what);
+    void hardware_arm(bool on);
+    std::string hardware_word() const;
+    int hardware_wait_ms() const;
+    void hardware_tick();
+    u64 hw_armed_until_ = 0;  // (0: not armed)
+    u64 hw_minute_shown_ = 0;  // (the minutes left last drawn)
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);

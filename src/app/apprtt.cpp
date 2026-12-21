@@ -562,6 +562,7 @@ void RttFeature::open() {
 // A board's tool started for RTT alone, on the machine it is on, with its
 // streams' words; and its tabs.
 void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::string& preset, const BoardStreams& s) {
+    if (!status_.hardware_armed("start the board's RTT through its probe")) return;
     BuildTask c = rc;
     probe_locate(&c.board, workspace_.build_root());  // (an ST-LINK V2: where it is, and its serial number now)
     const Board& b = c.board;
@@ -692,6 +693,7 @@ void RttFeature::stop() {
 // (probe-rs 0.32.0 cmd/dap_server/server/configuration.rs: chip, probe,
 // coreConfigs[].programBinary and rttEnabled; its RTT comes as events).
 void RttFeature::probe_rs(const BuildTask& c, const std::string& elf) {
+    if (!status_.hardware_armed("start the board's RTT through probe-rs")) return;
     RttUi& u = *rttui_;
     const Board& b = c.board;
     if (b.chip.empty()) return status_.notify("probe-rs needs the board's chip", 1);

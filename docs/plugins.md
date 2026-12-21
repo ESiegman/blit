@@ -336,6 +336,8 @@ front):
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`, `show` (true: what it printed is kept for `:messages`, and a failure is a toast saying so); on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned. One that fails is kept for `:messages` (which plugin ran it, its code, its error output) whether `show` is set or not |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
+| `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =}` in bytes (`limit` is `blit.opt.script.memory_mb`); see [Limits and hardware](#limits-and-hardware) |
+| `blit.hardware.armed()` | whether scripts may write to boards and instruments now, and the seconds left: `true, 540`; only you arm it; see [Limits and hardware](#limits-and-hardware) |
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
@@ -617,7 +619,9 @@ one go is stopped, and the message names the plugin it was ("stopped: the
 plugin demo ran for longer than script.timeout_ms"). A handler on the way
 of typing (`CursorMoved`, `CursorMovedI`, `TextChanged`, `TextChangedI`)
 and a completion or hover source get `blit.opt.script.input_timeout_ms` (0.2 s)
-instead, so a slow one cannot make every key wait. A handler, a repeating
+instead, so a slow one cannot make every key wait. One that holds more memory than
+`blit.opt.script.memory_mb` is stopped too, and scripts touch boards and
+instruments only while you allow it (see [Limits and hardware](#limits-and-hardware)). A handler, a repeating
 timer or a source that fails (an error, or out of time) three times in a
 row is turned off, said once; a plugin whose functions have failed ten
 times is unloaded (`:PlugReload NAME` runs it again). `debug.sethook` is
@@ -635,6 +639,34 @@ long enough to hold up typing (`blit.opt.diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
+
+### Limits and hardware
+
+**Memory.** The scripts' Lua may hold at most `blit.opt.script.memory_mb`
+(256 MB). A script that needs more is stopped, and the message names the
+plugin ("stopped: the plugin demo used more than script.memory_mb (256
+MB)"); what it held is let go of and blit carries on. A script's own
+`pcall` round the work sees Lua's "not enough memory". `blit.memory()`
+says what Lua holds now, the most it has held, and the limit.
+
+**Hardware.** A script cannot flash, erase, reset or debug a board, burn
+an eFuse, write option bytes, program an FPGA, or send to a serial port,
+a CAN bus, a SCPI instrument, a BLE device or a PPK2 unless you have armed
+hardware for scripts. That covers what a script reaches through
+`blit.run`, `blit.feed`, `blit.cmd` and `blit.build.run`, and programs it
+runs with `blit.system`, `os.execute` or `io.popen` that are flashers or
+probes (openocd, esptool, probe-rs, JLinkExe, picotool, dfu-util and the
+like) or a build's hardware step (`idf.py flash`, `pio run -t upload`,
+`west flash`, `make flash`). Writing a device file (`/dev/ttyUSB0`) with
+`blit.fs.write`, `io.open` or `io.output` needs it too. Refused, blit says
+"A script tried to flash the board: hardware is not armed for scripts",
+with a button that arms it. **Arm hardware for scripts** in the command
+search arms it for `blit.opt.script.hardware_arm_minutes` (10), with
+"hardware armed" and the minutes left on the status bar, and **Disarm
+hardware for scripts** ends it early; blit says when it runs out. Only you
+can arm it: a script that runs either command is refused, and
+`blit.hardware.armed()` only reads it. What you do yourself (a key, a
+command, a click) never needs it.
 
 ## Example: a droplets panel
 
