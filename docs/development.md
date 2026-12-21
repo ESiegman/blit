@@ -564,7 +564,7 @@ in place of `ssh`, and `tests/fake-ssh.sh` runs what blit asks of "the
 host" on this machine, in a scratch home, so the agent is copied and
 started as it would be there. The 32-bit ARM and RISC-V agents are run
 where they would be, in containers of those kinds Docker emulates, when
-Docker has the images `src/agent/build.sh` builds them in.
+Docker has a `debian:stable-slim` image for each.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;

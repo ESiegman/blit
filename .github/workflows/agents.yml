@@ -2,8 +2,9 @@ name: agents
 
 # blit's Linux agents (x86_64, aarch64, armv7, riscv64), which blit carries
 # and copies to the machines it works on over SSH, built from their sources
-# by src/agent/build.sh (GCC 16 in containers, QEMU for the processors that
-# are not the runner's). They are not kept in git: they are the assets of a
+# by src/agent/build.sh (GCC 16 in containers, each on a runner of its own:
+# x86_64 and aarch64 natively, armv7 and riscv64 cross-compiled, started
+# under QEMU). They are not kept in git: they are the assets of a
 # GitHub release named for the hash of their sources (agents-HASH:
 # src/agent/check.sh --hash), which src/agent/agents.cmake names, with each
 # one's SHA-256, and a configure fetches (cmake/agents.cmake).
@@ -36,19 +37,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Each agent in a job of its own, all at once: x86_64 and aarch64 on a
+  # runner of their own processor (GitHub's arm64 runners), armv7 and
+  # riscv64 cross-compiled on an x86_64 one (build.sh's blit-gcc:cross,
+  # with no QEMU: QEMU only starts them), each compiling its sources as
+  # many at a time as the runner has processors (src/agent/build-in.sh).
+  # (In one job, one after another, a source at a time, under QEMU for
+  # three of them, they took 40 to 65 minutes.)
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, platform: amd64, runner: ubuntu-latest }
+          - { arch: aarch64, platform: arm64, runner: ubuntu-24.04-arm }
+          - { arch: armv7, platform: arm/v7, runner: ubuntu-latest, qemu: arm }
+          - { arch: riscv64, platform: riscv64, runner: ubuntu-latest, qemu: riscv64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
+      # (QEMU, for armv7 and riscv64, only to start the agent: they are
+      # cross-compiled.)
+      - if: matrix.qemu
+        uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
         with:
-          platforms: arm64,arm,riscv64
-      # (gcc:16 has no riscv64 image: Debian sid's g++, as build.sh says.)
-      - name: The RISC-V compiler's image
+          platforms: ${{ matrix.qemu }}
+      - name: Build it (src/agent/build.sh ${{ matrix.arch }})
+        run: src/agent/build.sh ${{ matrix.arch }}
+      - name: It starts (under QEMU where it is another processor's)
         run: |
-          printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
-            docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
+          docker run --rm --platform "linux/${{ matrix.platform }}" -v "$PWD/agents/bin:/bin-agent:ro" debian:stable-slim \
+            sh -c "/bin-agent/blit-agent-linux-${{ matrix.arch }} --usb" || { echo "::error title=Agent::blit-agent-linux-${{ matrix.arch }} does not start"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agent-${{ matrix.arch }}
+          path: agents/bin/
+
+  # The four together: each built from these sources (check.sh), kept with
+  # the run as the "agents" artifact, and whether agents.cmake names them.
+  agents:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: agent-*
+          merge-multiple: true
+          path: agents/bin
+      - name: Each built from these sources (src/agent/check.sh)
+        run: |
+          ls -l agents/bin
+          for arch in x86_64 aarch64 armv7 riscv64; do
+            [ -f "agents/bin/blit-agent-linux-$arch" ] || { echo "::error title=Agents::no blit-agent-linux-$arch"; exit 1; }
+          done
+          src/agent/check.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agents
+          path: agents/bin/
       - name: What agents.cmake names
         id: kept
         run: |
@@ -56,18 +104,6 @@ jobs:
           want="agents-$(src/agent/check.sh --hash)"
           echo "agents.cmake names $tag; these sources' agents are $want"
           if [ "$tag" = "$want" ]; then echo "stale=false" >> "$GITHUB_OUTPUT"; else echo "stale=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Build them all (src/agent/build.sh)
-        run: src/agent/build.sh
-      - name: Each starts (under QEMU where it is another processor's)
-        run: |
-          for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
-            docker run --rm --platform "linux/${pair%%:*}" -v "$PWD/agents/bin:/bin-agent:ro" debian:stable-slim \
-              sh -c "/bin-agent/blit-agent-linux-${pair##*:} --usb" || { echo "::error title=Agent::blit-agent-linux-${pair##*:} does not start"; exit 1; }
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: agents
-          path: agents/bin/
       - name: agents.cmake, against these sources
         if: steps.kept.outputs.stale == 'true' && github.event_name == 'pull_request'
         run: |
@@ -78,8 +114,8 @@ jobs:
   # On main: the agents built from main's sources, published as a release,
   # and a pull request that names them.
   publish:
-    needs: build
-    if: needs.build.outputs.stale == 'true' && github.event_name != 'pull_request'
+    needs: agents
+    if: needs.agents.outputs.stale == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -92,7 +92,7 @@ this list.
 | src/gpu | blit_gpu | GPU interface `gpu.h` (C), Metal (`gpu_metal.m`) and Vulkan (`gpu_vulkan.cpp`), pictures into pixels, the macOS Objective-C |
 | src/editor | (the editor) | Each domain's logic: models, parsers, protocols, tab views, the renderer, the Lua API (`luaapi*.cpp`) |
 | src/app | (the editor) | `App`, its features (`app*.cpp`), `main.cpp`, AppCore's interfaces |
-| src/agent | blit-agent | The remote agent: protocol, program, Linux builds (`build.sh`, `check.sh`, `publish.sh`, `agents.cmake`) |
+| src/agent | blit-agent | The remote agent: protocol, program, Linux builds (`build.sh`, `build-in.sh`, `check.sh`, `publish.sh`, `agents.cmake`) |
 | src/alloc | blit_alloc | The allocation sampler a profile injects |
 
 The split between src/app and src/editor: files named `app*` (and
