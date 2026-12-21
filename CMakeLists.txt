@@ -422,6 +422,10 @@ if(BLIT_DEV)
   add_executable(blit_regextest_test tests/regextest_test.cpp src/editor/regextest.cpp)
   target_link_libraries(blit_regextest_test PRIVATE blit_core)
   add_test(NAME regextest COMMAND blit_regextest_test)
+  # What "Pipe the selection to…" reads from a selection (tests/selpipe_test.cpp).
+  add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
+  target_link_libraries(blit_selpipe_test PRIVATE blit_core)
+  add_test(NAME selpipe COMMAND blit_selpipe_test)
   # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)
