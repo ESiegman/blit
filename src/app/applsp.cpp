@@ -319,6 +319,21 @@ std::string shown_name(const std::string& path, const std::string* root) {
 }
 namespace {
 
+// A workspace edit's files made, renamed and deleted, as said after its
+// edits (", 1 file renamed"); nothing when it has none.
+std::string ops_said(const std::vector<LspFileOp>& ops) {
+    size_t made = 0, moved = 0, gone = 0;
+    for (const LspFileOp& op : ops) (op.kind == LspFileOp::kCreate ? made : op.kind == LspFileOp::kRename ? moved : gone) += 1;
+    std::string out;
+    auto add = [&](size_t n, const char* done) {
+        if (n) out += ", " + std::to_string(n) + (n == 1 ? " file " : " files ") + done;
+    };
+    add(made, "made");
+    add(moved, "renamed");
+    add(gone, "deleted");
+    return out;
+}
+
 // C and C++'s headers and sources, by their extensions.
 constexpr std::string_view kHeaders[] = {".h", ".hpp", ".hh", ".hxx", ".inl", ".cuh"};
 constexpr std::string_view kSources[] = {".cpp", ".cc", ".cxx", ".c", ".cu", ".hip", ".m", ".mm", ".cppm", ".ixx", ".mpp", ".cxxm", ".ccm"};
@@ -1181,7 +1196,7 @@ void LspFeature::sync_lsp() {
             std::vector<std::string> items;
             const bool partial = lsp_->partial();  // (said in the box, and once it is done)
             items.push_back("Rename to " + a.rename_to + ": " + std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(e.files.size()) +
-                            (e.files.size() == 1 ? " file" : " files") + (partial ? " (open files only)" : ""));
+                            (e.files.size() == 1 ? " file" : " files") + ops_said(e.ops) + (partial ? " (open files only)" : ""));
             const std::string* root = workspace_.open_folder();
             for (const LspFileEdit& f : e.files)
                 items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
@@ -1467,7 +1482,6 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
                     tx.steps.push_back({FileStep::kMake, op.path, {}, {}, {}});
                 }
                 texts[op.path] = {};
-                ++files;
                 return;
             case LspFileOp::kRename: {
                 if (there(op.to)) {
@@ -1481,7 +1495,6 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
                 tx.steps.push_back({FileStep::kMove, op.path, op.to, {}, {}});
                 if (auto it = texts.find(op.path); it != texts.end()) texts[op.to] = std::move(it->second), texts.erase(op.path);
                 from[op.to] = op.path;
-                ++files;
                 return;
             }
             case LspFileOp::kDelete: {
@@ -1500,7 +1513,6 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
                     tx.steps.push_back({FileStep::kDelete, op.path, {}, was, {}});
                 }
                 texts.erase(op.path);
-                ++files;
                 return;
             }
         }
@@ -1575,7 +1587,7 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
     if (workspace_.config().modal) docs_.vim_attach();
     input_.find_stale();
     status_.redraw();
-    *said = std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files");
+    *said = (files || e.ops.empty() ? std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files") + ops_said(e.ops) : ops_said(e.ops).substr(2));  // ("1 file made", a workspace edit of files alone)
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
     return true;
 }

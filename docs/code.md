@@ -1123,7 +1123,9 @@ list as a results tab (as **Open Search in files' hits as a tab** does) and
 command at each entry (`:cdo s/old/new/`), and `:cfdo CMD` once in each
 file (`:cfdo %s/old/new/g`), each file's entries from the last up so that
 a change does not move the ones still to come; a command that fails stops
-there and says where. `:cfilter /pat/` keeps the entries whose text (or
+there, says where, and takes back what it did in every file. Done, it is
+one change to files: "Undo the last change to files" takes it back whole
+(editing.md). `:cfilter /pat/` keeps the entries whose text (or
 file) matches the pattern, `:cfilter! /pat/` those that do not. Without
 modes, the command search has **Quickfix: next entry**, **previous**,
 **first**, **last**, **open the list**, **close the list** and **the
@@ -1167,7 +1169,11 @@ that a build straight after sees the whole change. An open file that had
 changes of its own is changed but not saved (they are yours to save),
 and the bottom line names it. It says how it went: "Replaced 37 hits in
 5 files", or "...; main.cpp changed, not saved (it has changes of its
-own)". (When a search has stopped at 100,000 lines, it asks for
+own)". It is all or none: if one of the files cannot be changed (read
+only, still loading, too large, not readable or writable), none is, and
+the bottom line says which ("Nothing replaced, as 1 file cannot be
+changed: ..."). Done, it is one change to files that "Undo the last change
+to files" takes back whole, after a restart too (editing.md). (When a search has stopped at 100,000 lines, it asks for
 a narrower one first.)
 
 ### Results as a tab
@@ -1184,17 +1190,18 @@ tab** (each message under its line) do the same for those. In the tab,
 file, and `dd` drops it (on a heading, every hit in that file), so that
 **Replace in the hits left** (for a search made with Replace with there)
 replaces only on the lines still listed, asked first, a file open in a tab
-changed in one undo step and saved, as above; the tab then shows what the
-lines have become.
+changed in one undo step and saved, as above, all or none; the tab then
+shows what the lines have become.
 
 **Edit the results in place** makes the tab one to type in: change the
 lines (leave their numbers, the headings and the rest as they are), and
 save (Cmd+S, `:w`): each changed line is written to its file, a file open
 in a tab changed there in one undo step and saved (unless it had changes
-of its own), any other read, changed and written where it is. A file whose
-line is no longer what the tab showed is not written, and the bottom line
-says so; a line added or taken out in the tab is refused until it is put
-back. The command again makes the tab one for reading again, its keys
+of its own), any other read, changed and written where it is. All or
+none: if a file's line is no longer what the tab showed, or a file cannot
+be written, none is, and the bottom line says which; a line added or taken
+out in the tab is refused until it is put back. Either is one change to
+files that "Undo the last change to files" takes back (editing.md). The command again makes the tab one for reading again, its keys
 back.
 
 In the box: Up and Down (or Ctrl-P and Ctrl-N, Ctrl-K and Ctrl-J) choose,
@@ -1355,10 +1362,12 @@ Vim's keys or not, and save it (Cmd+S) to have what the edit asks done:
 
 Each line is followed through the edits, undo included, so a rename is
 the line that was that entry's, wherever it went. Before anything is
-done, blit asks, with all of it listed; then it is done in order (what
-goes to the Trash, the renames, what is made), stopping at the first that
-fails, and the bottom line says how it went; the tab is read again from
-the disk, saved. What cannot be done is said and nothing is done: a name
+done, blit asks, with all of it listed; then it is done all or none (the
+renames and what is made first, what goes to the Trash last): if one
+fails, what was done is put back, nothing goes to the Trash, and the
+bottom line says which and why; the tab is read again from the disk,
+saved. Done, it is one change to files: "Undo the last change to files"
+takes it all back, what went to the Trash too (editing.md). What cannot be done is said and nothing is done: a name
 on two lines, a name that is not one in the folder (`..`, from `/`), two
 lines made one, a file renamed to a folder or the other way round, a
 name already there, or names that change places (rename one to a free

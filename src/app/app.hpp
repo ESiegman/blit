@@ -1197,7 +1197,7 @@ private:
     struct FilesDisk;
     std::vector<FilesUndo> files_done_, files_undone_;  // (the next to undo last; the next to redo last)
     bool files_loaded_ = false;
-    bool files_do(const FileTx& tx, std::vector<std::string>* failed);
+    bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
     void files_undo();
     void files_redo();

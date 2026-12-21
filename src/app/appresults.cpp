@@ -484,8 +484,8 @@ void App::results_edit() {
 
 // Saved while edited in place: each changed line written to its file. The
 // rows must be as many as they were, a line's number left as it is, and
-// the headings and notes unchanged; a file whose line is no longer what
-// the tab showed is not written.
+// the headings and notes unchanged. All or none: a file whose line is no
+// longer what the tab showed (or that cannot be written) and none is.
 bool App::results_save(Doc& d) {
     ResultsTab& t = *d.results;
     Editor& ed = d.ed;

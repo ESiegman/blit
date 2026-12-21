@@ -180,18 +180,18 @@ bool DiredFeature::apply(Doc& d) {
     }
     // (All of it or none, as one change to files: the renames and what is
     // made first, what goes to the Trash last, so that a failure part way
-    // puts back all that was done. "Undo the last change to files" takes it
-    // back but for what went to the Trash.)
+    // puts back all that was done. "Undo the last change to files" takes
+    // all of it back, what went to the Trash too.)
     session_.copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {
-        FileTx tx = dired_tx(held->dir, ops);
+        FileTx tx = filetx_trash_last(dired_tx(held->dir, ops));
         std::vector<std::string> failed;
         DirDisk disk;
-        const bool ok = !stop.stop_requested() && filetx_run(filetx_trash_last(tx), TxWay::kDo, disk, &failed);
+        const bool ok = !stop.stop_requested() && filetx_run(tx, TxWay::kDo, disk, &failed);
         if (stop.stop_requested() && failed.empty()) failed.push_back("stopped as blit quit");
         std::vector<std::pair<std::string, std::string>> moved;  // (open files renamed: their tabs go by the new names)
         if (ok)
             for (const FileStep& s : tx.steps)
-                if (s.kind == FileStep::kMove) moved.emplace_back(s.path, s.to);
+                if (s.kind == FileStep::kMove && !base_name(s.to).starts_with(".blit-trash-")) moved.emplace_back(s.path, s.to);  // (not one moved aside on its way to the Trash)
         std::shared_ptr<LspWorkspaceEdit> imports;
         if (ok && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
         tasks_.main_queue().post([this, held, id, ok, total = ops.size(), failed, moved, imports, tx = std::move(tx)]() mutable {

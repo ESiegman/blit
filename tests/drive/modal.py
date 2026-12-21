@@ -594,3 +594,21 @@ def test_location_list(t):
     t.check("]l: the next", run(t, "frame;text::lvimgrep /e/ %;key:Return;text:]l;vimdump"), "NORMAL | (2 of 2) second line | 2:2 | second line")
     t.check(":lfirst", run(t, "frame;text::lvimgrep /e/;key:Return;text:]l;text::lfirst;key:Return;vimdump"), "NORMAL | (1 of 2) hello world | 1:2 | hello world")
     t.check("none: E776", run(t, "frame;text:]l;vimdump"), "NORMAL | E776: No location list | 1:1 | hello world")
+
+
+def test_cdo_one_change_to_files(t):
+    """:cdo runs the command in each entry's file; done, it is one change to
+    files that "Undo the last change to files" takes back whole; stopped
+    part way, what it did is taken back (src/app/appnav.cpp)."""
+    setup(t)
+    os.makedirs(t.path("dir"), exist_ok=True)
+    entry = "{path='%s',line=1,col=1,text=''}"
+    qf = "lua:blit.quickfix.set({%s}, 'Two');" % ",".join(entry % t.path(f) for f in ("a.txt", "b.txt"))
+    lines(t, "frame;" + qf + "text::cdo s/o/0/g;key:Return;text::wa;key:Return;frame", env={"BLIT_STATE_DB": t.path("state/state.db")})
+    t.check(":cdo: each file changed", (head(t, "a.txt")[0], head(t, "b.txt")[0]), ("hell0 w0rld", "0ther"))
+    t.once("frame;command:Undo the last change to files;text::wa;key:Return;frame", t.path("c.c"), env={"BLIT_STATE_DB": t.path("state/state.db")})
+    t.check("undone whole, after a restart", (head(t, "a.txt")[0], head(t, "b.txt")[0]), ("hello world", "other"))
+    qf = "lua:blit.quickfix.set({%s}, 'Two');" % ",".join(entry % t.path(f) for f in ("a.txt", "dir"))
+    out = lines(t, "frame;" + qf + "text::cdo s/o/0/g;key:Return;frame;vimdump;text::wa;key:Return;frame")
+    t.check("stopped part way: said", out[-1] if out else "", "NORMAL | :cdo stopped at dir, which cannot be opened: nothing changed | 1:1 | hello world")
+    t.check("and nothing changed", head(t, "a.txt")[0], "hello world")

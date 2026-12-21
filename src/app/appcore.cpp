@@ -1798,7 +1798,7 @@ struct App::Lent final : AppCore {
     void find_everywhere_rebuild() override { app.find_everywhere_rebuild(); }
     void find_stale() override { app.find_stale(); }
     void find_in_files(const std::string& word) override { app.find_open(App::kFindText, word); }
-    bool files_do(const FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
+    bool files_do(FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
     void files_undo_keep(FilesUndo undo) override { app.files_keep(std::move(undo)); }
     std::string files_said(const std::vector<std::string>& names) override { return App::files_said(names); }
     void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) override {

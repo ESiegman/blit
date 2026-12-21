@@ -54,6 +54,13 @@ bool kept_form(const FilesUndo& u, FileTx* out) {
     return out->bytes() <= kKeptBytes / 4;
 }
 
+// How a change is said: its files on disk and its open tabs.
+std::string said_of(const FilesUndo& u) {
+    FileTx all = u.tx;
+    for (const FilesUndo::Open& o : u.open) all.steps.push_back({FileStep::kText, o.path, {}, {}, {}});
+    return filetx_said(all);
+}
+
 u64 cost(const FilesUndo& u) {
     u64 n = u.tx.bytes();
     for (const FilesUndo::Open& o : u.open) n += o.text_before.size() + o.text_after.size() + 64;
@@ -87,10 +94,10 @@ std::string App::files_said(const std::vector<std::string>& names) {
     return out;
 }
 
-// The files as a change sees them: a file open in a tab is read from the
-// tab (one with changes not saved is in the way), written on disk and read
-// again into its tab; a file moved takes its tabs with it; one sent to the
-// Trash goes to the system's (another machine's, there).
+// The files as a change sees them: a file open in a tab with changes not
+// saved is in the way; one written is read again into its tab; a file
+// moved takes its tabs with it; one sent to the Trash goes to the system's
+// (another machine's, there).
 struct App::FilesDisk final : FileDisk {
     App& a;
     explicit FilesDisk(App& app) : a(app) {}
@@ -101,11 +108,9 @@ struct App::FilesDisk final : FileDisk {
     }
     bool read(const std::string& path, std::string* text, std::string* why) override {
         Pane* where = nullptr;
-        if (Doc* d = tab(path, &where)) {
+        if (Doc* d = tab(path, &where)) {  // (its text is the file's unless it has changes: the file is read, in case the tab is not read again yet)
             if (d->loading) return *why = "still loading", false;
             if (d->ed.modified()) return *why = "has changes not saved", false;
-            *text = d->ed.buf.text(0, d->ed.buf.size());
-            return true;
         }
         return FileDisk::read(path, text, why);
     }
@@ -123,17 +128,17 @@ struct App::FilesDisk final : FileDisk {
         a.renamed_on_disk(whole(from), whole(to));
         return true;
     }
-    bool trash(const std::string& path, std::string* why) override {
+    bool trash(const std::string& path, std::string* into, std::string* why) override {
         if (is_remote(path)) {
             std::string there;
             const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
-            return r ? r->trash(there, why) : (*why = remote_error(path), false);
+            return r ? r->trash(there, why) : (*why = remote_error(path), false);  // (where it went not known: not taken back)
         }
-        return trash_here(path, fs_kind(path) == 2, why);
+        return trash_here(path, fs_kind(path) == 2, why, into);
     }
 };
 
-bool App::files_do(const FileTx& tx, std::vector<std::string>* failed) {
+bool App::files_do(FileTx& tx, std::vector<std::string>* failed) {
     FilesDisk disk(*this);
     const bool ok = filetx_run(tx, TxWay::kDo, disk, failed);
     if (std::ranges::any_of(tx.steps, [](const FileStep& s) { return s.kind != FileStep::kText; })) {
@@ -224,10 +229,11 @@ bool App::files_step(bool back, bool quiet) {
     }
     if (since.empty()) {
         FilesDisk disk(*this);
-        (void)filetx_run(tx, back ? TxWay::kUndo : TxWay::kRedo, disk, &failed);
+        if (filetx_run(tx, back ? TxWay::kUndo : TxWay::kRedo, disk, &failed))
+            for (size_t i = 0; i < u.tx.steps.size(); ++i) u.tx.steps[i].to = tx.steps[i].to;  // (where what went to the Trash is now)
         if (std::ranges::any_of(tx.steps, [](const FileStep& s) { return s.kind != FileStep::kText; })) watch_files();
     }
-    const std::string said = filetx_said(u.tx);
+    const std::string said = said_of(u);
     if (!since.empty() || !failed.empty()) {
         for (std::string& f : failed) since.push_back(std::move(f));
         if (u.row)
@@ -249,9 +255,14 @@ bool App::files_step(bool back, bool quiet) {
     if (cfg_.modal) vim_attach();
     find_stale();
     dirty_ = true;
+    FileTx kept;
+    const bool trash = std::ranges::any_of(u.tx.steps, [](const FileStep& s) { return s.kind == FileStep::kTrash; });
     if (u.row)
-        state_run([row = u.row, back] {
-            if (StateDb* db = blit_state(); db && *row) (void)db->exec("UPDATE file_tx SET undone = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue(*row)});
+        state_run([row = u.row, back, bytes = trash && kept_form(u, &kept) ? filetx_encode(kept) : std::string()] {
+            StateDb* db = blit_state();
+            if (!db || !*row) return;
+            if (bytes.empty()) (void)db->exec("UPDATE file_tx SET undone = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue(*row)});
+            else (void)db->exec("UPDATE file_tx SET undone = ?, tx = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue::blob(bytes), StateValue(*row)});  // (and where in the Trash its things are now)
         });
     to.push_back(std::move(u));
     if (!quiet) notify(std::string(back ? "Undone: " : "Redone: ") + said);
@@ -320,12 +331,12 @@ void App::files_list() {
     std::vector<std::pair<bool, size_t>> what;  // (undone?, how many steps to it)
     for (size_t i = 0; i < files_undone_.size(); ++i) {
         const FilesUndo& u = files_undone_[i];
-        rows.push_back("\xE2\x86\xB7 " + filetx_said(u.tx) + "  \xC2\xB7 undone  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB7 " + said_of(u) + "  \xC2\xB7 undone  \xC2\xB7 " + relative_age(u.tx.when, now));
         what.emplace_back(true, files_undone_.size() - i);
     }
     for (size_t i = files_done_.size(); i-- > 0;) {
         const FilesUndo& u = files_done_[i];
-        rows.push_back("\xE2\x86\xB6 " + filetx_said(u.tx) + "  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB6 " + said_of(u) + "  \xC2\xB7 " + relative_age(u.tx.when, now));
         what.emplace_back(false, files_done_.size() - i);
     }
     find_choose_item("Changes to files (Enter: undo back to it, or redo on to it)", std::move(rows), [this, what](int i) {

@@ -1025,3 +1025,23 @@ def test_clean_start(t):
     demo(t, 'print("plugin ran")\n')
     out = t.once("frame", os.path.join(t.W, "a.txt"), size="1000x600", args=["--clean"])
     t.check("neither ran, and the start says why", (any("ran" in l and "--clean" not in l for l in out), any("Started with --clean" in l for l in out)), (False, True))
+
+
+def test_fs_edit(t):
+    # blit.fs.edit: several files' texts set at once, all or none (a file not
+    # there made; an open one's in its tab, saved or not as it was), one
+    # change to files that "Undo the last change to files" takes back.
+    fresh(t)
+    a, b, c = (os.path.join(t.W, n) for n in ("a.txt", "b.md", "new/c.txt"))
+    got = run(t, "lua:print(blit.fs.edit({[%r] = 'ONE\\n', [%r] = '# NOTES\\n', [%r] = 'made\\n'}, 'the rename'));"
+                 "lua:print(blit.lines(0, 1, 1)[1], (blit.fs.read(%r):gsub('\\n', '|')), (blit.fs.read(%r):gsub('\\n', '|')));"
+                 "command:Undo the last change to files;"
+                 "lua:print(blit.lines(0, 1, 1)[1], (blit.fs.read(%r):gsub('\\n', '|')), blit.fs.read(%r) == nil)" % (a, b, c, b, c, b, c))
+    t.check("done, the open file in its tab; undone whole", got,
+            "true ; ONE\t# NOTES|\tmade| ; Undone: the rename: 2 files changed and 1 file made ; one\t# notes|\ttrue")
+    os.chmod(b, 0o444)
+    try:
+        got = run(t, "lua:print(blit.fs.edit({[%r] = 'ONE\\n', [%r] = 'x\\n'}));lua:print(blit.lines(0, 1, 1)[1])" % (a, b))
+    finally:
+        os.chmod(b, 0o644)
+    t.check("one that cannot be written: none is", got, "nil\tnothing changed, as 1 file cannot be: b.md (read-only) ; one")

@@ -208,14 +208,14 @@ FileTx dired_tx(const std::string& dir, const std::vector<DirOp>& ops) {
     return tx;
 }
 
-bool DirDisk::trash(const std::string& path, std::string* why) {
+bool DirDisk::trash(const std::string& path, std::string* into, std::string* why) {
     if (is_remote(path)) {
         std::string there;
         const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
         if (!r) return *why = remote_error(path), false;
-        return r->trash(there, why);
+        return r->trash(there, why);  // (where it went not known: not taken back)
     }
-    return trash_here(path, fs_kind(path) == 2, why);
+    return trash_here(path, fs_kind(path) == 2, why, into);
 }
 
 }  // namespace blit

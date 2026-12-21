@@ -23,7 +23,7 @@ struct FileStep {
         kMake,     // path made, a file with `after` in it
         kMakeDir,  // path made, a folder
         kDelete,   // path, a file with `before` in it, deleted (made again when taken back)
-        kTrash,    // path sent to the Trash: not taken back (it is there to take back by hand), last of all
+        kTrash,    // path sent to the Trash, last of all; `to`: where in it (once done), from where it is taken back (if not known, it is not)
     };
     Kind kind = kText;
     std::string path, to, before, after;
@@ -48,8 +48,10 @@ public:
     virtual bool move(const std::string& from, const std::string& to, std::string* why) = 0;
     virtual bool make_dir(const std::string& path, std::string* why) = 0;
     virtual bool remove(const std::string& path, std::string* why) = 0;  // (a file, or an empty folder)
-    virtual bool trash(const std::string& path, std::string* why) {
-        (void)path;
+    // (*into: where in the Trash it went, if that is known: else it is not
+    // taken back, and stays in the Trash.)
+    virtual bool trash(const std::string& path, std::string* into, std::string* why) {
+        (void)path, (void)into;
         return *why = "there is no Trash here", false;
     }
     // (May it be written? Asked of each text first, so that a read-only file
@@ -79,8 +81,15 @@ enum class TxWay : u8 { kDo, kUndo, kRedo };
 // it was before; kUndo: taken back, the last first, each checked to be as
 // it was left). All or none: when one cannot be, those done are put back,
 // and *failed says which and why ("main.cpp (changed since)"). A step to
-// the Trash is done last (kDo) and never taken back or done again.
-bool filetx_run(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed);
+// the Trash is done last (kDo, kRedo), and where it went kept in its `to`;
+// undone first, moved back from there (its desktop note of where it came
+// from let go once all of it is done). One whose place in the Trash is not
+// known (on another machine) stays there: not taken back, nor done again.
+bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed);
+inline bool filetx_run(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
+    FileTx t = tx;
+    return filetx_run(t, way, disk, failed);
+}
 
 // Whether each step is as it should be for `way` (texts as they were, a
 // move's source there and its place free...), as far as can be told

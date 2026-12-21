@@ -183,7 +183,7 @@ public:
     // all or none (*failed: those that could not be, and why; their open
     // tabs read again, moved files' tabs following them); the whole change
     // kept for "Undo the last change to files"; file names said ("a, b and c").
-    virtual bool files_do(const FileTx& tx, std::vector<std::string>* failed) = 0;
+    virtual bool files_do(FileTx& tx, std::vector<std::string>* failed) = 0;
     virtual void files_undo_keep(FilesUndo undo) = 0;
     virtual std::string files_said(const std::vector<std::string>& names) = 0;
 

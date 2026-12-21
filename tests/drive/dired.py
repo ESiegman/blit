@@ -55,6 +55,48 @@ def test_a_folder_edited_as_text(t):
     t.check("what went: in the Trash", os.listdir(t.path("trash")), ["b.txt"])
 
 
+def test_the_edit_undone_and_redone(t):
+    # The folder's edit is one change to files (src/app/appfiletx.cpp):
+    # undone whole, what went to the Trash taken back out of it; redone,
+    # sent there again.
+    setup(t, "work")
+    w = t.path("work")
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
+    out = t.once(
+        "command:Edit the folder as text;remotewait;"
+        "vim:3GIdocs/<Esc>;vim:4Gdd;vim:Gonew.txt<Esc>omade/<Esc>;key:cmd+s;asked;remotewait;"
+        "command:Undo the last change to files;remotewait;frame",
+        w + "/a.txt", env=env,
+    )
+    t.check("undone, said", [l for l in out if l.startswith("blit: ")][-1],
+            "blit: Undone: the folder's edit: 1 file moved, 2 files made and 1 file sent to the Trash")
+    t.check("the folder as it was (but the folder the move made)", tree(t, "work"), [".hidden", "a.txt", "b.txt", "docs/", "sub/inner.txt"])
+    t.check("the Trash empty again", os.listdir(t.path("trash")), [])
+    t.once("command:Redo the last change to files;remotewait;frame", w + "/sub/inner.txt", env=env)
+    t.check("redone after a restart", tree(t, "work"), [".hidden", "docs/a.txt", "made/", "new.txt", "sub/inner.txt"])
+    t.check("in the Trash again", os.listdir(t.path("trash")), ["b.txt"])
+
+
+def test_all_or_nothing(t):
+    # One that cannot be done (a folder that cannot be written in): none is,
+    # and nothing goes to the Trash.
+    setup(t, "work")
+    w = t.path("work")
+    os.makedirs(t.path("work/locked"))
+    os.chmod(t.path("work/locked"), 0o555)
+    try:
+        out = t.once(
+            "command:Edit the folder as text;remotewait;"
+            "vim:4Gcclocked/a.txt<Esc>;vim:5Gdd;vim:Gonew.txt<Esc>;key:cmd+s;asked;remotewait;frame",
+            w + "/a.txt",
+        )
+    finally:
+        os.chmod(t.path("work/locked"), 0o755)
+    t.check("said: nothing done", [l for l in out if l.startswith("blit: Nothing")], ["blit: Nothing done, as 1 cannot be: a.txt (Permission denied)"])
+    t.check("the folder as it was", tree(t, "work"), [".hidden", "a.txt", "b.txt", "locked/", "sub/inner.txt"])
+    t.check("nothing in the Trash", os.listdir(t.path("trash")), [])
+
+
 def test_what_is_not_done(t):
     setup(t, "work")
     w = t.path("work")

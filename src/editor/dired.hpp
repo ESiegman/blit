@@ -75,7 +75,7 @@ FileTx dired_tx(const std::string& dir, const std::vector<DirOp>& ops);
 // through its agent, with the system's Trash (that machine's, there).
 class DirDisk final : public FileDisk {
 public:
-    bool trash(const std::string& path, std::string* why) override;
+    bool trash(const std::string& path, std::string* into, std::string* why) override;
 };
 
 // How it is said in the question asked before they are done: "Rename a.txt to b.txt".

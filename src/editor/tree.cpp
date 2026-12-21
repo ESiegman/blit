@@ -900,10 +900,31 @@ bool FileTree::has_trash() {
 #endif
 }
 
+namespace {
+
+// The name trash_into (vfs.cpp) will give `path` in a trash: the first not
+// taken in `files` (nor its note in `info`), "notes.txt", "notes 2.txt"...
+// Read before it is moved, and checked to be there after: where it went.
+std::string trash_name(const TrashBin& bin, const std::string& path, bool plain) {
+    const std::string leaf = path.substr(path.find_last_of('/') + 1);
+    const size_t dot = plain ? std::string::npos : leaf.rfind('.');
+    const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
+    const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
+    struct stat st;
+    std::string name = leaf;
+    for (int n = 2; n < 10000; ++n) {
+        if (::lstat((bin.files + "/" + name).c_str(), &st) != 0 && (bin.info.empty() || ::lstat((bin.info + "/" + name + ".trashinfo").c_str(), &st) != 0)) return bin.files + "/" + name;
+        name = stem + " " + std::to_string(n) + ext;
+    }
+    return {};
+}
+
+}  // namespace
+
 // A thing here moved to the system's Trash (where there is one; else
 // deleted: a file, or an empty folder). `plain`: its name has no extension
 // to keep at its end when another of that name is in the Trash already (a folder's).
-bool trash_here(const std::string& from, bool plain, std::string* err) {
+bool trash_here(const std::string& from, bool plain, std::string* err, std::string* into) {
     // (BLIT_TRASH_DIR names another folder to use as the Trash: the tests
     // must not put things in the real one. It takes the things straight, as
     // a Mac's does.)
@@ -921,19 +942,31 @@ bool trash_here(const std::string& from, bool plain, std::string* err) {
         if (!SDL_RemovePath(from.c_str())) return *err = std::string("cannot delete (a folder has to be empty): ") + SDL_GetError(), false;
         return true;
     }
+    std::string guess;  // (where it will go: kept in *into once it is there)
     if (other && *other) {
+        guess = trash_name({other, ""}, from, plain);
         why = trash_into({other, ""}, from, from, plain);
     } else {
 #if defined(__APPLE__)
+        guess = trash_name({std::string(home) + "/.Trash", ""}, from, plain);
         why = trash_into({std::string(home) + "/.Trash", ""}, from, from, plain);
 #elif defined(__linux__)
         // The desktop's Trash: the thing itself in files/, where it came
         // from in info/ (and on another file system than the home folder's,
         // /tmp's tmpfs, a USB stick's, that one's own: vfs.hpp).
+        // (The home folder's Trash; one on another file system's is not
+        // known here, and what goes there is not taken back.)
+        const char* data = std::getenv("XDG_DATA_HOME");
+        const std::string base = (data && *data ? std::string(data) : std::string(home) + "/.local/share") + "/Trash";
+        guess = trash_name({base + "/files", base + "/info"}, from, plain);
         why = trash_freedesktop(from, plain, &vol, &vwhy);
 #endif
     }
-    if (why == 0) return true;
+    if (why == 0) {
+        struct stat st;
+        if (into && !guess.empty() && ::lstat(guess.c_str(), &st) == 0) *into = guess;
+        return true;
+    }
     *err = "cannot move it to the Trash: " + errno_text(why);
     if (!vol.empty()) *err += " (nor to " + vol + ")";
     return false;

@@ -88,9 +88,9 @@ namespace {
 // (Undoing a step is doing its opposite: a text back, a move the other
 // way, what was made deleted.)
 struct Act {
-    enum Op : u8 { kNone, kWrite, kMove, kMakeDir, kRemove, kTrash };
+    enum Op : u8 { kNone, kWrite, kMove, kMakeDir, kRemove, kTrash, kUntrash };
     Op op = kNone;
-    std::string path, to, text;  // (kWrite's text; kMove from path to `to`)
+    std::string path, to, text;  // (kWrite's text; kMove from path to `to`; kUntrash: kMove out of the Trash)
 };
 
 // The disk as the steps before would leave it, without changing it: what
@@ -136,7 +136,8 @@ struct Sim {
             case Act::kMakeDir: over[a.path] = {2, {}, false}; break;
             case Act::kRemove:
             case Act::kTrash: over[a.path] = {0, {}, false}; break;
-            case Act::kMove: {
+            case Act::kMove:
+            case Act::kUntrash: {
                 V v;
                 if (const V* o = own(a.path)) v = *o;
                 else v.kind = disk.kind(real(a.path));
@@ -206,7 +207,14 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
             }
             return true;
         case FileStep::kTrash:
-            if (way != TxWay::kDo) return true;  // (it stays in the Trash)
+            if (back) {
+                if (s.to.empty()) return true;  // (where it went not known: it stays in the Trash)
+                if (see.kind(s.to) == 0) return *why = "no longer in the Trash", false;
+                if (see.kind(s.path) != 0) return *why = "is there again", false;
+                *act = {Act::kUntrash, s.to, s.path, {}};
+                return true;
+            }
+            if (way == TxWay::kRedo && s.to.empty()) return true;  // (never taken back: still in the Trash)
             if (see.kind(s.path) == 0) return *why = "not there", false;
             *act = {Act::kTrash, s.path, {}, {}};
             return true;
@@ -214,13 +222,17 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
     return true;
 }
 
-bool act_do(TxDisk& disk, const Act& a, std::string* why) {
+bool act_do(TxDisk& disk, const Act& a, std::string* why, std::string* into = nullptr) {
     switch (a.op) {
         case Act::kWrite: return disk.write(a.path, a.text, why);
-        case Act::kMove: return disk.move(a.path, a.to, why);
+        case Act::kMove:
+        case Act::kUntrash: return disk.move(a.path, a.to, why);
         case Act::kMakeDir: return disk.make_dir(a.path, why);
         case Act::kRemove: return disk.remove(a.path, why);
-        case Act::kTrash: return disk.trash(a.path, why);
+        case Act::kTrash: {
+            std::string where;
+            return disk.trash(a.path, into ? into : &where, why);
+        }
         case Act::kNone: return true;
     }
     return true;
@@ -235,7 +247,8 @@ Act act_back(TxDisk& disk, const Act& a) {
             (void)disk.read(a.path, &was, &why);
             return {Act::kWrite, a.path, {}, was};
         }
-        case Act::kMove: return {Act::kMove, a.to, a.path, {}};
+        case Act::kMove:
+        case Act::kUntrash: return {Act::kMove, a.to, a.path, {}};  // (back into the Trash where it was)
         case Act::kMakeDir: return {Act::kRemove, a.path, {}, {}};
         case Act::kRemove: {
             if (disk.kind(a.path) == 2) return {Act::kMakeDir, a.path, {}, {}};
@@ -249,19 +262,35 @@ Act act_back(TxDisk& disk, const Act& a) {
     return {};
 }
 
-// The steps in the order `way` takes them: backwards to undo; doing them,
-// those to the Trash last.
-std::vector<const FileStep*> in_order(const FileTx& tx, TxWay way) {
-    std::vector<const FileStep*> out;
+// The steps in the order `way` takes them (their places in tx): doing
+// them, those to the Trash last; undoing them, backwards, those to the
+// Trash first.
+std::vector<size_t> in_order(const FileTx& tx, TxWay way) {
+    std::vector<size_t> out;
+    const size_t n = tx.steps.size();
+    auto trash = [&](size_t i) { return tx.steps[i].kind == FileStep::kTrash; };
     if (way == TxWay::kUndo) {
-        for (auto it = tx.steps.rbegin(); it != tx.steps.rend(); ++it) out.push_back(&*it);
+        for (size_t i = n; i-- > 0;)
+            if (trash(i)) out.push_back(i);
+        for (size_t i = n; i-- > 0;)
+            if (!trash(i)) out.push_back(i);
         return out;
     }
-    for (const FileStep& s : tx.steps)
-        if (s.kind != FileStep::kTrash) out.push_back(&s);
-    for (const FileStep& s : tx.steps)
-        if (s.kind == FileStep::kTrash) out.push_back(&s);
+    for (size_t i = 0; i < n; ++i)
+        if (!trash(i)) out.push_back(i);
+    for (size_t i = 0; i < n; ++i)
+        if (trash(i)) out.push_back(i);
     return out;
+}
+
+// A desktop Trash's note of where a thing in it came from (freedesktop's
+// info/NAME.trashinfo, beside files/NAME), if it has one.
+std::string trash_note(const std::string& in_trash) {
+    const size_t slash = in_trash.rfind('/');
+    if (slash == std::string::npos) return {};
+    const std::string dir = in_trash.substr(0, slash);
+    if (leaf(dir) != "files") return {};
+    return dir.substr(0, dir.size() - 5) + "info/" + in_trash.substr(slash + 1) + ".trashinfo";
 }
 
 }  // namespace
@@ -269,7 +298,8 @@ std::vector<const FileStep*> in_order(const FileTx& tx, TxWay way) {
 bool filetx_check(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
     const size_t before = failed->size();
     Sim sim{disk, {}, {}};
-    for (const FileStep* s : in_order(tx, way)) {
+    for (const size_t i : in_order(tx, way)) {
+        const FileStep* s = &tx.steps[i];
         Act a;
         std::string why;
         if (!step_act(*s, way, sim, &a, &why)) {
@@ -282,24 +312,38 @@ bool filetx_check(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::st
     return failed->size() == before;
 }
 
-bool filetx_run(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
+bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
     if (!filetx_check(tx, way, disk, failed)) return false;
     std::vector<Act> undo;  // (what puts back each act done, in the order done)
-    for (const FileStep* s : in_order(tx, way)) {
+    std::vector<std::pair<size_t, std::string>> trashed;  // (each step sent to the Trash: where it went)
+    std::vector<std::string> notes;  // (the Trash's notes of what was taken out of it)
+    for (const size_t i : in_order(tx, way)) {
+        const FileStep* s = &tx.steps[i];
         Act a;
-        std::string why;
+        std::string why, into;
         bool ok = step_act(*s, way, disk, &a, &why);
         if (ok && a.op != Act::kNone) {
             Act back = act_back(disk, a);
-            ok = act_do(disk, a, &why);
+            ok = act_do(disk, a, &why, &into);
+            if (ok && a.op == Act::kTrash) {
+                trashed.emplace_back(i, into);
+                if (!into.empty()) back = {Act::kMove, into, a.path, {}};  // (a later one to the Trash failing: this taken back out)
+            }
+            if (ok && a.op == Act::kUntrash) notes.push_back(trash_note(a.path));
             if (ok) undo.push_back(std::move(back));
         }
         if (ok) continue;
-        failed->push_back(leaf(s->path) + " (" + why + ")");
+        failed->push_back(leaf(way == TxWay::kUndo && s->kind == FileStep::kMove ? s->to : s->path) + " (" + why + ")");
         for (auto it = undo.rbegin(); it != undo.rend(); ++it)  // (those done put back, the last first)
-            if (std::string back_why; !act_do(disk, *it, &back_why)) failed->push_back(leaf(it->path) + " not put back (" + back_why + ")");
+            if (it->op != Act::kNone)
+                if (std::string back_why; !act_do(disk, *it, &back_why)) failed->push_back(leaf(it->path) + " not put back (" + back_why + ")");
+        for (const auto& [j, into] : trashed)  // (those taken back out of the Trash: its notes of them let go)
+            if (const std::string note = trash_note(into); !note.empty() && disk.kind(note) == 1 && disk.kind(into) == 0) (void)disk.remove(note, &why);
         return false;
     }
+    for (auto& [i, into] : trashed) tx.steps[i].to = std::move(into);
+    for (const std::string& note : notes)
+        if (std::string why; !note.empty() && disk.kind(note) == 1) (void)disk.remove(note, &why);
     return true;
 }
 
@@ -405,7 +449,9 @@ std::string filetx_said(const FileTx& tx) {
     for (const FileStep& s : tx.steps) {
         switch (s.kind) {
             case FileStep::kText: ++texts; break;
-            case FileStep::kMove: ++moves; break;
+            case FileStep::kMove:
+                if (!leaf(s.to).starts_with(".blit-trash-")) ++moves;  // (one moved aside on its way to the Trash: filetx_trash_last's)
+                break;
             case FileStep::kMake:
             case FileStep::kMakeDir: ++made; break;
             case FileStep::kDelete: ++gone; break;

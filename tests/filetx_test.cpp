@@ -81,8 +81,20 @@ struct MemDisk : TxDisk {
             if (f.starts_with(p + "/")) return *why = "has files in it", false;
         return dirs.erase(p) ? true : (*why = "not there", false);
     }
-    bool trash(const std::string& p, std::string*) override {
+    bool bin = false;          // (a Trash to take things back from: /T/files, its notes in /T/info, as a desktop's)
+    std::string fail_trash;    // (sending this to the Trash fails)
+    bool trash(const std::string& p, std::string* into, std::string* why) override {
+        if (p == fail_trash) return *why = "the Trash is full", false;
         trashed.insert(p);
+        if (bin) {
+            const std::string name = p.substr(p.rfind('/') + 1);
+            std::string to = "/T/files/" + name;
+            for (int n = 2; kind(to) != 0; ++n) to = "/T/files/" + name + " " + std::to_string(n);
+            dirs.insert("/T"), dirs.insert("/T/files"), dirs.insert("/T/info");
+            files["/T/info/" + to.substr(9) + ".trashinfo"] = "Path=" + p;
+            *into = to;
+            return move(p, to, why);
+        }
         files.erase(p), dirs.erase(p);
         std::erase_if(files, [&](const auto& f) { return f.first.starts_with(p + "/"); });
         return true;
@@ -202,6 +214,48 @@ static void test_trash_last() {
     check("undoing it leaves the Trash be", filetx_run(FileTx{"", 0, {{FileStep::kTrash, "/d/x", {}, {}, {}}}}, TxWay::kUndo, d, &why));
 }
 
+// What went to the Trash taken back from it (and its note let go), sent
+// there again when redone; one whose place is not known left there.
+static void test_trash_taken_back() {
+    MemDisk d;
+    d.bin = true;
+    d.dirs = {"/d"};
+    d.files = {{"/d/a", "a"}, {"/d/b", "b"}};
+    FileTx tx{"the folder's edit", 0, {{FileStep::kTrash, "/d/a", {}, {}, {}}, {FileStep::kMove, "/d/b", "/d/c", {}, {}}}};
+    std::vector<std::string> why;
+    check("done", filetx_run(tx, TxWay::kDo, d, &why));
+    check("where it went kept", tx.steps[0].to, "/T/files/a");
+    check("in the Trash, with its note", d.dump(), "/T/ /T/files/ /T/info/ /d/ /T/files/a=a /T/info/a.trashinfo=Path=/d/a /d/c=b ");
+    check("undone: taken back, its note gone", filetx_run(tx, TxWay::kUndo, d, &why) ? d.dump() : joined(why), "/T/ /T/files/ /T/info/ /d/ /d/a=a /d/b=b ");
+    d.files["/T/files/a"] = "another a";  // (another of that name sent there since)
+    check("redone: sent there again", filetx_run(tx, TxWay::kRedo, d, &why) ? tx.steps[0].to : joined(why), "/T/files/a 2");
+    check("undone again", filetx_run(tx, TxWay::kUndo, d, &why) ? d.files["/d/a"] : joined(why), "a");
+    (void)filetx_run(tx, TxWay::kRedo, d, &why);
+    d.files.erase(tx.steps[0].to);  // (emptied from the Trash by hand)
+    why.clear();
+    check("no longer in the Trash: undo refused, nothing done", !filetx_run(tx, TxWay::kUndo, d, &why) && d.kind("/d/c") == 1);
+    check("and why", joined(why), "a (no longer in the Trash)");
+
+    // A second sent to the Trash fails: the first taken back out, its note let go.
+    d = MemDisk{};
+    d.bin = true;
+    d.dirs = {"/d"};
+    d.files = {{"/d/a", "a"}, {"/d/b", "b"}};
+    d.fail_trash = "/d/b";
+    FileTx two{"", 0, {{FileStep::kTrash, "/d/a", {}, {}, {}}, {FileStep::kTrash, "/d/b", {}, {}, {}}}};
+    why.clear();
+    check("one fails: none sent", !filetx_run(two, TxWay::kDo, d, &why) && d.files.size() == 2 && d.files["/d/a"] == "a" && two.steps[0].to.empty());
+
+    // Where it went not known (another machine's): left in the Trash, not done again.
+    d = MemDisk{};
+    d.dirs = {"/d"};
+    d.files = {{"/d/a", "a"}};
+    FileTx one{"", 0, {{FileStep::kTrash, "/d/a", {}, {}, {}}}};
+    check("done", filetx_run(one, TxWay::kDo, d, &why) && one.steps[0].to.empty());
+    check("undone: it stays in the Trash", filetx_run(one, TxWay::kUndo, d, &why) && d.kind("/d/a") == 0);
+    check("redone: nothing to do", filetx_run(one, TxWay::kRedo, d, &why) && d.trashed.size() == 1);
+}
+
 static void test_bytes() {
     const FileTx tx = sample();
     FileTx back;
@@ -262,6 +316,7 @@ int main() {
     test_do_undo_redo();
     test_all_or_none();
     test_trash_last();
+    test_trash_taken_back();
     test_bytes();
     test_real_files();
     std::printf(failed ? "%d failed\n" : "filetx: all passed\n", failed);
