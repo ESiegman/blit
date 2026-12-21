@@ -293,7 +293,9 @@ a block design, a Graphviz file, an import graph, a Simulink model, a
 module's block diagram, the architecture checked, the debugger's graph
 of a value) each open in a tab of their own, laid out and drawn by blit
 itself as the Mermaid diagrams below are, with no Markdown page between:
-a heading and a line on what the diagram shows, then the diagram, zoomed
+a heading and a line on what the diagram shows, then the diagram (its
+words in the UI's face, its boxes a neutral grey that the chosen one's
+accent stands out from), zoomed
 and moved about as a picture is (`+` `-` `0`, the wheel, a drag). One too
 wide for its split is not shrunk past reading (70% of its words' size): it
 opens at its top left, the rest of it a drag away. `j`

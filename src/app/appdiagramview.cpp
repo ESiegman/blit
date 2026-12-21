@@ -20,6 +20,7 @@
 #include "docsaccess.hpp"
 #include "dot.hpp"
 #include "imagetabs.hpp"
+#include "uipaint.hpp"
 #include "look.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
@@ -111,6 +112,13 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
 }
 
 
+// The face a diagram tab's words are in: the UI's (an application's
+// drawing, not code), else the code font's.
+const std::string& diagram_face() {
+    static const std::string face = ui_face_file();  // (the same while blit runs)
+    return face;
+}
+
 u64 look_of(const TabLooks& lk) {
     u64 h = 1469598103934665603ull;
     auto mix = [&](const void* p, size_t n) {
@@ -201,8 +209,11 @@ void DiagramViewFeature::paint(Doc& d) {
     DiagramPalette pal;
     md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
-    const std::string font_path = lk.font->path();
-    const int font_index = lk.font->index();
+    // (Boxes in a neutral grey, their words in the UI face: the chosen one,
+    // lit in the accent, is what stands out.)
+    std::copy(pal.ink[kMdMuted], pal.ink[kMdMuted] + 3, pal.ink[kMdBorder]);
+    const std::string font_path = diagram_face().empty() ? lk.font->path() : diagram_face();
+    const int font_index = diagram_face().empty() ? lk.font->index() : 0;
     const float density = std::max(1.0f, lk.density);
     const float size = lk.font->px() / density;
     std::vector<FontFile> fallbacks = font_fallbacks();

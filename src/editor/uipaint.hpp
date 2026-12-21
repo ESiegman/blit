@@ -46,6 +46,10 @@ struct UiChrome {
     bool dark = true;
 };
 
+// The UI face's file (SF Pro on a Mac; Inter, Cantarell, Noto Sans, DejaVu
+// Sans or the desktop's sans elsewhere); empty where there is none.
+std::string ui_face_file();
+
 class UiPaint {
 public:
     UiPaint();

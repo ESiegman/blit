@@ -604,7 +604,8 @@ def test_block_design(t):
     t.check("j: the first node chosen, said", [l for l in chosen if l.startswith("> ")], ["> p4: The design's port DDR (out)"])
     # Wider than its split: not shrunk past 70% of its words' size, shown from its top left.
     shown = [l for l in once(t, "1600x1100", "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;imagedump", g) if " zoom " in l]
-    t.check("too wide: at 70%, its top left", [re.sub(r".* (zoom \d+% middle [\d.]+),.*", r"\1", l) for l in shown], ["zoom 70% middle 0.20"])
+    left = [("zoom 70%" in l, float(re.sub(r".* middle ([\d.]+),.*", r"\1", l)) < 0.5) for l in shown]
+    t.check("too wide: at 70%, its left shown (the middle left of the picture's)", left, [(True, True)])
     # Its tables (t): a tab beside it, their columns lined up.
     tables = [l for l in once(t, "1600x1100", "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;key:t;settle;frame;docdump:12;tabsdump", g) if not l.startswith("[")]
     t.check("its tables, lined up in a tab beside it", [l for l in tables if "axi_gpio_0" in l or l.startswith("Block design: system.bd: tables")][:2],

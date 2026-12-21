@@ -83,7 +83,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
     }
 
     // Above it: the heading, the line on what it shows, the part's name.
-    const float room = std::max(drawn ? chart.w : 0.0f, size * 40);
+    const float room = std::clamp(drawn ? chart.w : 0.0f, size * 40, size * 64);  // (the words as wide as the chart, but a line one reads at a glance)
     float y = margin;
     float wide = 0;
     auto line = [&](const std::string& text, float at, u8 ink, bool bold) {
@@ -102,12 +102,13 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         for (const std::string& l : diagram_wrap(lines, room, at, font)) line(l, at, ink, bold);
         y += at * 0.5f;
     };
-    para(page.heading, size * 1.4f, kMdHeading1, true);
+    para(page.heading, size * 1.6f, kMdText, true);
+    if (!page.heading.empty()) y += size * 0.3f;
     para(page.about, size, kMdMuted, false);
     if (p && page.diagrams.size() > 1)
-        para(p->name + "  (" + std::to_string(part + 1) + " of " + std::to_string(page.diagrams.size()) + ")", size * 1.15f, kMdHeading2, true);
-    if (p) para(p->about, size, kMdText, false);
-    if (y > margin) y += size * 0.5f;
+        para(p->name + "  (" + std::to_string(part + 1) + " of " + std::to_string(page.diagrams.size()) + ")", size * 1.15f, kMdText, true);
+    if (p) para(p->about, size, kMdMuted, false);
+    if (y > margin) y += size * 1.2f;
 
     if (!drawn) {
         para(why, size, p && p->source.empty() ? kMdMuted : kMdError, false);
