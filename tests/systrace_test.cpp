@@ -155,10 +155,33 @@ int main() {
         check("nothing of fs_usage's", read_fs_usage("fs_usage: must be run as root\n", clock, &ix, &about, &why), 0);
     }
     {
+        // fs_usage 2026's own lines (macOS 27.2, `-w -f filesys -f network -f
+        // exec ls`, 2026-12-21; paths cut short): an errno after F=, a path
+        // from a descriptor ("[3]/..."), exit's status, a disk write of
+        // another process's (fs_usage reports those whatever it watches).
+        const char* fs = "14:16:03.074281    WrData[S]       D=0x01982d10  B=0x1000   /dev/disk3s5  /Users/u/Cache_Data/cd2d_0          0.000442 W Claude Helper.9529\n"
+                         "14:16:03.563305  exit                                                              0.000003   ls.4316984\n"
+                         "14:16:03.563539  openat            F=4        (R______________)  [3]/../../System/Volumes/Preboot/Cryptexes/OS     0.000008   ls.4316985\n"
+                         "14:16:03.563679  ioctl             F=3  [ 13] <CMD=0x80086804>                                                 0.000002   ls.4316985\n"
+                         "14:16:03.563690  access                 [  2] (___F)    /AppleInternal/XBS/.isChrooted                         0.000004   ls.4316985\n"
+                         "14:16:03.564283  exit                   [  1]                                                                  0.000003   ls.4316985\n";
+        TraceIndex ix;
+        TraceAbout about;
+        std::string why;
+        SysClock clock;
+        clock.ref_ns = 1797880800LL * 1'000'000'000;
+        check("fs_usage's own: known", looks_like_fs_usage(fs), 1);
+        check("fs_usage's own: read", read_fs_usage(fs, clock, &ix, &about, &why), 1);
+        check("fs_usage's own: the processes", tracks(ix), "Claude Helper | thread 9529<Claude Helper | ls | thread 4316984<ls | thread 4316985<ls");
+        std::string names;
+        for (const TraceSpan& sp : ix.spans()) names += ix.name_of(sp.name) + ", ";
+        check("fs_usage's own: errors, not a path's descriptor nor exit's status", names, "WrData[S], exit, openat, ioctl EACCES, access ENOENT, exit, ");
+    }
+    {
         check("strace's command line", strace_command("/c/strace-x.txt", "./app --n 'a b'"), "strace -f -ttt -T -yy -s 96 -o /c/strace-x.txt -- sh -c './app --n '\\''a b'\\'''");
         check("attached, as root", strace_attach_command("/c/s.txt", 42, true), "sudo strace -f -ttt -T -yy -s 96 -o /c/s.txt -p 42");
         check("fs_usage's: sudo asked first, fs_usage behind the command by its name, stopped after it", fs_usage_command("/c/f s.txt", "./build/app -v"),
-              "sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > '/c/f s.txt' 2>&1 & p=$!; sleep 1; sh -c './build/app -v'; s=$?; sleep 0.5; sudo -n kill -INT $p; wait $p; exit $s)");
+              "sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > '/c/f s.txt' 2>&1 & p=$!; sleep 1; sh -c './build/app -v'; s=$?; sleep 0.5; sudo -n pkill -INT -P $p; wait $p; exit $s)");
         check("fs_usage attached", fs_usage_attach_command("/c/f.txt", 7), "sudo fs_usage -w -f filesys -f network -f exec 7 > /c/f.txt");
         check("the name watched", fs_usage_name("./build/app --x"), "app");
         check("past env's settings and runners", fs_usage_name("env A=1 nice -n 5 python3 x.py"), "python3");

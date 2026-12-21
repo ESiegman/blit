@@ -374,12 +374,13 @@ FS_USAGE_LINES = (
     "10:15:32.124001  stat64            [  2]           /nonexist                              0.000004   app.4822\n"
 )
 
-# (Stand-ins: sudo runs what it is given, asking nothing; strace writes a
+# (Stand-ins: sudo runs what it is given as its child, as the real one does
+# (fs_usage is stopped as sudo's child), asking nothing; strace writes a
 # canned trace to its -o file and runs the command; fs_usage prints its
 # lines and waits for SIGINT; bpftrace writes JSON lines to its -o file.)
 FAKE_SUDO = """#!/bin/sh
 while [ $# -gt 0 ]; do case $1 in -v) exit 0 ;; -*) shift ;; *) break ;; esac; done
-exec "$@"
+"$@"
 """
 FAKE_STRACE = """#!/bin/sh
 out=

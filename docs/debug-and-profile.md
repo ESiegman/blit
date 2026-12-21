@@ -1099,7 +1099,9 @@ its fields (`K`). Signals and exits are instants.
   (its file-system, network and exec calls, with the paths): it needs
   root, so `sudo` asks for your password in the terminal first.
   fs_usage names a thread but not its process's number, and a child
-  with another name is not watched.
+  with another name is not watched. It also reports the disk writes
+  other processes made meanwhile (`WrData`), each process a group of
+  its own.
 
 "Trace a running program's system calls…" (`\pA`) lists your processes and
 traces the one chosen (`strace -p`, as root where the kernel's Yama

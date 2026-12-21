@@ -373,9 +373,15 @@ bool fs_usage_line(std::string_view line, FsLine* f) {
         f->thread = to_u64(proc.substr(pd + 1));
         f->call = std::string(call);
         std::string_view mid = trim(s.substr(0, words[k].first));
-        if (mid.starts_with('[')) {  // ("[  2]": the error's number)
-            const size_t close = mid.find(']');
-            if (close != std::string_view::npos && all_digits(trim(mid.substr(1, close - 1)))) f->err = mac_errno(trim(mid.substr(1, close - 1)));
+        // The error's number, "[  2]" (three wide: not "[3]/path", a path
+        // from a file descriptor); exit's is its status, not an error.
+        for (size_t b = mid.find('['); b != std::string_view::npos && call != "exit"; b = mid.find('[', b + 1)) {
+            if (b + 4 >= mid.size() || mid[b + 4] != ']' || (b + 5 < mid.size() && mid[b + 5] != ' ')) continue;
+            const std::string_view n = trim(mid.substr(b + 1, 3));
+            if (all_digits(n)) {
+                f->err = mac_errno(n);
+                break;
+            }
         }
         f->detail = std::string(call) + "  " + std::string(mid);
         return true;
@@ -452,10 +458,13 @@ constexpr std::string_view kFsModes = "-w -f filesys -f network -f exec";
 
 std::string fs_usage_command(const std::string& file, const std::string& command) {
     // (sudo asked first, in front: fs_usage then runs as root behind the
-    // command, without asking, until a moment after it ends.)
+    // command, without asking, until a moment after it ends. It is stopped
+    // by its own number, the child of the sudo that runs it: that sudo
+    // passes on no signal from a process of its command's group, as a
+    // second sudo's kill is here, a Mac's sudo 1.9 showed.)
     const std::string f = sh_word(file);
     return "sudo -v && (sudo -n fs_usage " + std::string(kFsModes) + " " + sh_word(fs_usage_name(command)) + " > " + f + " 2>&1 & p=$!; sleep 1; sh -c " + sh_quote(command) +
-           "; s=$?; sleep 0.5; sudo -n kill -INT $p; wait $p; exit $s)";
+           "; s=$?; sleep 0.5; sudo -n pkill -INT -P $p; wait $p; exit $s)";
 }
 
 std::string fs_usage_attach_command(const std::string& file, i64 pid) {
