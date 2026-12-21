@@ -23,6 +23,7 @@
 
 #include "apphdl.hpp"
 #include "diagram.hpp"
+#include "diagramtab.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
 #include "filelist.hpp"
@@ -697,22 +698,6 @@ bool HdlFeature::schematic_node_at(const std::string& name, float* x, float* y) 
     return false;
 }
 
-namespace {
-
-// A picture painted clear around what is drawn, put over the theme's
-// background (the picture tab would show a checkerboard through it).
-void over_background(RasterImage& img, const DiagramPalette& pal) {
-    std::vector<u8>& px = img.pixels();
-    const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
-    for (size_t k = 0; k + 3 < px.size(); k += 4) {
-        const float a = px[k + 3] / 255.f;
-        for (int c = 0; c < 3; ++c) px[k + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[k + static_cast<size_t>(c)] + bg[c] * (1 - a)));
-        px[k + 3] = 255;
-    }
-}
-
-}  // namespace
-
 // The view's module laid out (when it is another) and painted with its
 // chosen node lit, on a thread; its picture comes back as Wake::kSchematic.
 void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
@@ -770,7 +755,7 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
                 const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
                 RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
                 diagram_paint(dr, scale, font, &img);
-                over_background(img, pal);
+                diagram_opaque(img, pal);
                 r.w = img.w(), r.h = img.h();
                 r.rgba = std::move(img.pixels());
             }
@@ -796,7 +781,7 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
             const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
             RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
             diagram_paint(dr, scale, font, &img);
-            over_background(img, pal);
+            diagram_opaque(img, pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
             r.sch = std::move(sch);

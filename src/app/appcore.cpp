@@ -78,6 +78,8 @@
 #include "appprojects.hpp"
 #include "appstack.hpp"
 #include "appkconfig.hpp"
+#include "appdiagramview.hpp"
+#include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appble.hpp"
@@ -381,7 +383,6 @@ struct App::Lent final : AppCore {
         app.markdown().open();
         return true;
     }
-    void arch_report(const std::string& name, const std::string& text) override { app.arch().report(name, text); }
     std::string front_chosen(u64 most, u64* first_line, bool* selected) override {
         *first_line = 0, *selected = false;
         if (!app.pane_ || !app.pane_->doc) return {};
@@ -412,6 +413,9 @@ struct App::Lent final : AppCore {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
+    void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
+    bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
+    void diagram_beside() override { app.diagram_tabs().beside(); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -816,7 +820,7 @@ struct App::Lent final : AppCore {
         Doc& tab = app.hexdiffs().tab_for(title);
         app.hexdiffs().run(tab, std::move(sa), std::move(sb), kDiffText);
     }
-    void markdown_view() override { app.markdown().open(); }
+    void markdown_view() override { app.markdown().open(); }  // (a Graphviz file's or a block design's: its diagram tab, appmarkdown.cpp)
     bool wave_go_time(const TextPlace& time) override { return app.wave_go_time(time); }
     WaveView* wave_in_use(u64* doc) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -874,7 +878,6 @@ struct App::Lent final : AppCore {
     void git_busy(bool more) override { app.git().busy(more); }
     u64 git_gen() override { return app.git().gen(); }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
-    void hdl_blocks_show(const std::string& module) override { app.hdl().hdl_blocks_show(module); }
     void pictures_recheck() override { app.images().recheck(); }
     void matlab_figure_asked(long pid) override { app.matlab().figure_asked(pid); }
     Doc* new_doc_beside() override {
@@ -2047,7 +2050,7 @@ struct App::Features {
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     EditorConfigFeature editorconfig{core, core};
-    PyImportsFeature py_imports{core, core, core, core, core, core, core};
+    PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core};
@@ -2089,11 +2092,11 @@ struct App::Features {
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
     TclFeature tcl{core, core, core, core, core, core, core};
-    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
-    ArchFeature arch{core, core, core, core, core, core, core, core, core, core};
+    ArchFeature arch{core, core, core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
     NotebookFeature notebooks{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2119,6 +2122,7 @@ struct App::Features {
     RttFeature rtt{core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2266,6 +2270,7 @@ FlashFeature& App::flashing() { return features().flashing; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
+DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }
 PluginsFeature& App::plugins() { return features().plugin_ui; }
@@ -2329,6 +2334,7 @@ bool App::feature_busy(std::string_view which) const {
     if (!features_) return false;
     if (which == "ppk2") return features_->ppk2.busy();
     if (which == "pictures") return features_->pictures.busy();
+    if (which == "diagrams") return features_->diagram_tabs.busy();
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "can") return features_->can_bus.busy();

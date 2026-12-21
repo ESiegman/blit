@@ -1481,8 +1481,10 @@ that matches wins). It draws the sketch again from the code (a reflexion
 model): an arrow as it was where the code has it, a red arrow where the
 code has a dependency the sketch does not allow (its lines listed, and
 in Problems), a dotted one where the sketch allows one the code never
-uses. With no sketch it writes one to start from, a part for each top
-folder.
+uses. It opens in a [diagram tab](files.md#diagram-tabs): a part chosen
+says what it may depend on and what it does that it may not, and its
+tables (`t`) list the lines of each dependency not in the sketch. With
+no sketch it writes one to start from, a part for each top folder.
 
 ### The hotspot map
 

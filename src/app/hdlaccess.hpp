@@ -113,10 +113,6 @@ public:
     // was written).
     virtual std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) = 0;
 
-    // A block diagram of the HDL design (a module's, "": the one at the
-    // cursor, else the top).
-    virtual void hdl_blocks_show(const std::string& module) = 0;
-
     // A click on a schematic's node (window pixels).
     virtual bool schematic_click(Doc& d, float px, float py) = 0;
 

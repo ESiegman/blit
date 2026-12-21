@@ -4,7 +4,7 @@ Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, t
 
 On this page:
 
-- [Markdown preview](#markdown-preview)
+- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
@@ -127,10 +127,11 @@ folder (`~/Library/Caches/blit/pictures`), fetching one again after a day;
 one that cannot be fetched then is shown from the copy kept.
 
 **Graphviz's DOT** files (`.dot`, `.gv`: CMake's `--graphviz`, a
-compiler's call graph) preview as the flowchart they say, drawn as Mermaid's
-are (below): their nodes with their shapes and labels, their edges with
-theirs, `rankdir`, and each `cluster` subgraph as a subgraph. A file that
-is not a graph says why.
+compiler's call graph) preview in a [diagram tab](#diagram-tabs) beside
+them, not the Markdown preview: the flowchart they say, drawn as Mermaid's
+are (below), their nodes with their shapes and labels, their edges with
+theirs, `rankdir`, and each `cluster` subgraph as a subgraph, painted
+again as the file is edited. A file that is not a graph says why.
 
 **Mermaid diagrams** (` ```mermaid ` blocks) are laid out and drawn by
 blit itself, with no browser, no JavaScript and no SVG library.
@@ -284,6 +285,25 @@ A diagram source that is WaveJSON in a `mermaid` block is drawn the same.
 A diagram with a mistake in it shows its code, under a line that says
 what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
 line that says so.
+
+### Diagram tabs
+
+The diagrams blit makes of what it reads (a trace as a sequence diagram,
+a block design, a Graphviz file, an import graph, a Simulink model, a
+module's block diagram, the architecture checked, the debugger's graph
+of a value) each open in a tab of their own, laid out and drawn by blit
+itself as the Mermaid diagrams below are, with no Markdown page between:
+a heading and a line on what the diagram shows, then the diagram, zoomed
+and moved about as a picture is (`+` `-` `0`, the wheel, a drag). `j`
+and `k` (or `Tab`) choose its boxes in reading order, as does a click;
+the box chosen is lit, and the tab's bottom row says what it is (a
+block's IP, a module's imports, an instance's clock). `Enter` goes into
+the diagram a box holds (a subsystem's, a submodule's) and `Backspace`
+back out, else to the box's place in the source (`s` goes to its source
+when it holds a diagram too). `]` and `[` go through a page's other
+diagrams. Where there is more than a diagram (a block design's address
+map, the import cycles' lines), `t` opens it beside as a page of tables.
+Mermaid blocks in Markdown files stay in the Markdown preview.
 
 ## Pictures
 

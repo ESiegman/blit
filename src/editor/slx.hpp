@@ -5,12 +5,16 @@
 // parameters, a subsystem's own system) and lines (each from a block's
 // output port to one or more blocks' input ports, branches and all). An
 // older model keeps its systems inline in blockdiagram.xml: read too.
-// The page: each system's blocks and their connections drawn, the
-// parameters set on each listed.
+// The page (a diagram tab's: diagrampage.hpp): each system's blocks and
+// their connections drawn, a subsystem's block going into its system's
+// diagram, each block's parameters said when it is chosen and listed in
+// its tables.
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "diagrampage.hpp"
 
 namespace blit {
 
@@ -39,6 +43,6 @@ struct SlxModel {
 SlxModel slx_from_parts(const std::map<std::string, std::string>& parts, const std::string& name);
 // From its bytes; false, and why, if it is not one.
 bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::string* why);
-std::string slx_markdown(const SlxModel& m, const std::string& path);
+DiagramPage slx_page(const SlxModel& m, const std::string& path);
 
 }  // namespace blit

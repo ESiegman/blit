@@ -1615,10 +1615,10 @@ def test_block_diagram(t):
     t.write("b/top.sv", BLOCKS)
     t.write("b/files.f", "top.sv\n")
     p = t.path("b")
-    run(t, "workdir:%s;command:Show the block diagram (instances and the bundles between them);frame;mdwait" % p, p + "/top.sv", cwd=p)
-    found = glob.glob(t.dir + "/**/block-top.md", recursive=True)
-    md = open(found[0]).read() if found else ""
-    mermaid = md.split("```mermaid\n")[-1].split("```")[0].strip().split("\n")
+    out = [l for l in t.once("workdir:%s;command:Show the block diagram (instances and the bundles between them);frame;diagramwait;diagramtab;key:t;settle;frame;docdump:60" % p, p + "/top.sv",
+                             size="1400x900", cwd=p) if not l.startswith("[")]
+    md = "\n".join(out)
+    mermaid = [l[2:] for l in out if l.startswith("| ")]
     t.check(
         "the boxes, the bundles thick with protocol and width, led to top's ports, the borders by clock",
         mermaid,
@@ -1637,16 +1637,16 @@ def test_block_diagram(t):
             "    style B3 stroke:#3e63dd,stroke-width:3px",
         ],
     )
-    t.check("the clocks named", "Clocks: clk (red), clk2 (blue)." in md, True)
-    conns = [re.sub(r"\]\([^)]*\)", "]", l) for l in md.split("## Connections")[-1].strip().split("\n")]
+    t.check("the clocks named", "about Clocks: clk (red), clk2 (blue)." in md, True)
+    t.check("in a diagram tab, its instances' places Enter goes to", "  B1: u_src: src, clock clk, reset rst_n (top.sv:17)" in md and "diagram painted" in md, True)
     t.check(
-        "the connections, each at its place",
-        conns,
-        [
-            "- u\\_src \u2192 u\\_fifo: **m\\_axis** (AXI-Stream), 10 bits on a\\_data, a\\_ready, a\\_valid. [top.sv:17]",
-            "- u\\_fifo \u2192 u\\_sink: **m\\_axis** (AXI-Stream), 10 bits on b\\_data, b\\_ready, b\\_valid. [top.sv:20]",
-            "- u\\_sink \u2192 top's ports: **led**, 1 bit on led. [top.sv:21]",
-        ],
+        "the connections in its tables (t), each at its place",
+        [c for c in [
+            "- u_src \u2192 u_fifo: m_axis (AXI-Stream), 10 bits on a_data, a_ready, a_valid. [top.sv:17]",
+            "- u_fifo \u2192 u_sink: m_axis (AXI-Stream), 10 bits on b_data, b_ready, b_valid. [top.sv:20]",
+            "- u_sink \u2192 top's ports: led, 1 bit on led. [top.sv:21]",
+        ] if c not in re.sub(r"\]\([^)]*\)", "]", md)],
+        [],
     )
 
 

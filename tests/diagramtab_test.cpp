@@ -1,0 +1,92 @@
+// A diagram tab's picture (diagramtab.hpp): a page's diagram laid out with
+// its heading and its line above it, its nodes' places for choosing one,
+// the chosen node lit, a diagram that cannot be drawn said in its place.
+// No font file: text is measured as a monospace font's would be, the same
+// on every system.
+#include <cstdio>
+#include <string>
+
+#include "diagramtab.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    got:  %s\n    want: %s\n", what, got.c_str(), want.c_str());
+    ++failed;
+}
+
+static std::string texts(const Drawing& d) {
+    std::string out;
+    for (const DiagramItem& it : d.items)
+        if (it.kind == DiagramItem::kText) out += it.text + "|";
+    return out;
+}
+
+int main() {
+    DiagramFont font;  // (not opened)
+    DiagramStyle st;
+    st.font = &font;
+    st.size = 13;
+    st.room = 1e6f;
+    for (auto& ink : st.palette.ink) ink[0] = ink[1] = ink[2] = 0.8f;
+    st.palette.ink[kMdAccent][0] = 1, st.palette.ink[kMdAccent][1] = 0.5f, st.palette.ink[kMdAccent][2] = 0;
+
+    DiagramPage page;
+    page.title = "Test";
+    page.heading = "Two boxes";
+    page.about = "One arrow between them.";
+    page.diagrams.push_back({"first", "flowchart TD\n  A[\"top\"] --> B[\"bottom\"]\n", {}, {}});
+    page.diagrams.push_back({"second", "", "Nothing here to draw", {}});
+    page.nodes.push_back({0, "B", "the bottom box", "/p/b.c", 3, -1});
+    page.nodes.push_back({0, "A", "the top box", {}, 0, 1});
+    page.nodes.push_back({1, "C", "in the second", {}, 0, -1});
+
+    Drawing d;
+    std::vector<DiagramPlaced> placed;
+    std::string err;
+    const bool drawn = diagram_tab_draw(page, 0, -1, st, &d, &placed, &err);
+    check("drawn", std::to_string(drawn) + err, "1");
+    const std::string t = texts(d);
+    check("heading, line and the part's name above it", std::to_string(t.starts_with("Two boxes|One arrow between them.|first  (1 of 2)|")), "1");
+    check("the boxes' text", std::to_string(t.find("top|") != std::string::npos) + std::to_string(t.find("bottom|") != std::string::npos), "11");
+    // (reading order: A above B, whatever order the page lists them in)
+    check("placed, in reading order", std::to_string(placed.size()) + " " + std::to_string(placed.size() == 2 ? placed[0].node : -9) + " " + std::to_string(placed.size() == 2 ? placed[1].node : -9), "2 1 0");
+    if (placed.size() == 2) {
+        check("below the words", std::to_string(placed[0].y > st.size * 3), "1");
+        check("inside the drawing", std::to_string(placed[1].x + placed[1].w <= d.w && placed[1].y + placed[1].h <= d.h), "1");
+        const DiagramPlaced& b = placed[1];
+        check("a point in a box: its node", std::to_string(diagram_tab_at(placed, b.x + b.w / 2, b.y + b.h / 2)), "0");
+        check("a point in none", std::to_string(diagram_tab_at(placed, 1, 1)), "-1");
+    }
+    check("the first, then on, round", std::to_string(diagram_tab_step(placed, -1, 1)) + std::to_string(diagram_tab_step(placed, 1, 1)) + std::to_string(diagram_tab_step(placed, 0, 1)), "101");
+    check("back: the last, then back", std::to_string(diagram_tab_step(placed, -1, -1)) + std::to_string(diagram_tab_step(placed, 0, -1)), "01");
+    check("none to step through", std::to_string(diagram_tab_step({}, -1, 1)), "-1");
+
+    // The chosen node lit: a style line of its own.
+    check("lit", diagram_lit("flowchart TD\n  A --> B", "B", "#112233", "#445566"), "flowchart TD\n  A --> B\n    style B fill:#112233,stroke:#445566,stroke-width:3px\n");
+    check("a state diagram lit too", std::to_string(diagram_lit("stateDiagram-v2\n  s1 --> s2\n", "s1", "#000000", "#ffffff").find("style s1 fill:#000000") != std::string::npos), "1");
+    check("a sequence diagram as it is", diagram_lit("sequenceDiagram\n  a->>b: hi\n", "a", "#000000", "#ffffff"), "sequenceDiagram\n  a->>b: hi\n");
+    check("hex", diagram_hex({1, 0.5f, 0, 1}), "#ff8000");
+    Drawing lit;
+    (void)diagram_tab_draw(page, 0, 0, st, &lit, nullptr, &err);
+    bool accent = false;
+    for (const DiagramItem& it : lit.items)
+        if (it.kind == DiagramItem::kShape && it.stroke.r > 0.99f && it.stroke.g > 0.49f && it.stroke.g < 0.51f && it.stroke.b < 0.01f) accent = true;
+    check("the chosen box outlined in the accent", std::to_string(accent), "1");
+
+    // A part with nothing to draw: why, in its place.
+    Drawing none;
+    std::vector<DiagramPlaced> none_placed;
+    err.clear();
+    const bool second = diagram_tab_draw(page, 1, -1, st, &none, &none_placed, &err);
+    check("not drawn, and why", std::to_string(second) + " " + err + " " + std::to_string(none_placed.size()), "0 Nothing here to draw 0");
+    check("why, said", std::to_string(texts(none).find("second  (2 of 2)|Nothing here to draw|") != std::string::npos), "1");
+    check("a size for its picture", std::to_string(none.w > 0 && none.h > 0), "1");
+
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("diagramtab: all passed\n");
+    return failed ? 1 : 0;
+}

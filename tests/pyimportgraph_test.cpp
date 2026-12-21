@@ -72,8 +72,14 @@ int main() {
     check("siblings", broken, "Layered:shop.db.t>shop.util;");
 
     g = py_graph(imports, 0, c);
-    const std::string md = py_graph_markdown(g, c, 0, "/p");
-    check("mermaid", std::to_string(md.find("```mermaid") != std::string::npos) + std::to_string(md.find("mshop_db_tables --> mshop_domain_orders") != std::string::npos), "11");
+    const DiagramPage page = py_graph_page(g, c, 0, "/p");
+    const std::string& md = page.details;
+    const std::string chart = page.diagrams.empty() ? std::string() : page.diagrams[0].source;
+    check("mermaid", std::to_string(chart.starts_with("graph LR\n")) + std::to_string(chart.find("mshop_db_tables --> mshop_domain_orders") != std::string::npos) +
+                         std::to_string(md.find("mermaid") == std::string::npos), "111");
+    std::string nodes;
+    for (const DiagramNode& n : page.nodes) nodes += n.id + " " + n.about + " " + n.file + ":" + std::to_string(n.line) + "\n";
+    check("a module's node", std::to_string(nodes.find("mshop_db_tables shop.db.tables: imports ") != std::string::npos) + std::to_string(nodes.find(" /p/shop/") != std::string::npos), "11");
     check("cycle page", std::to_string(md.find("[shop/db/tables.py:9](/p/shop/db/tables.py#L9)") != std::string::npos), "1");
     check("kept or broken", std::to_string(md.find("**Layered** (layers): broken by 2 imports") != std::string::npos), "1");
     if (failed) std::printf("%d failed\n", failed);

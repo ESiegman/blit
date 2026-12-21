@@ -15,6 +15,7 @@
 #include <set>
 
 #include "apparch.hpp"
+#include "diagrampage.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "remote.hpp"
@@ -257,8 +258,22 @@ void ArchFeature::reflexion_show() {
     ArchUi& u = ui();
     u.edges.clear();
     std::vector<BuildProblem> problems;
-    std::string md = "# The architecture, checked\n\nThe sketch in [" + leaf_of(sketch_path) + "](" + sketch_path + ") against the code: an arrow as drawn where the code has it, " +
-                     "red where the code has a dependency the sketch does not allow, dotted where the sketch allows one the code never uses.\n\n```mermaid\n" + arch_reflexion_mermaid(s, r) + "```\n\n";
+    DiagramPage page;
+    page.title = page.heading = "The architecture, checked";
+    page.about = "The sketch in " + leaf_of(sketch_path) + " against the code: an arrow as drawn where the code has it, " +
+                 "red where the code has a dependency the sketch does not allow, dotted where the sketch allows one the code never uses. " + std::to_string(r.convergent.size()) +
+                 " as sketched, " + std::to_string(r.divergent.size()) + " not in the sketch, " + std::to_string(r.absent.size()) + " never used.";
+    page.diagrams.push_back({"", arch_reflexion_mermaid(s, r), {}, {}});
+    for (const std::string& b : s.boxes) {  // (each part: what it may depend on, and what it does that it may not)
+        std::string allowed, not_allowed;
+        for (const auto& e : s.edges)
+            if (e.first == b) allowed += (allowed.empty() ? "" : ", ") + e.second;
+        for (const auto& [e, ds] : r.divergent)
+            if (e.first == b) not_allowed += (not_allowed.empty() ? "" : ", ") + e.second + " (" + std::to_string(ds.size()) + ")";
+        page.nodes.push_back({0, b, b + ": may depend on " + (allowed.empty() ? std::string("nothing") : allowed) + (not_allowed.empty() ? "" : "; not in the sketch: " + not_allowed), {}, 0, -1});
+    }
+    std::string& md = page.details;
+    md = "# The architecture, checked\n\nThe sketch in [" + leaf_of(sketch_path) + "](" + sketch_path + ") against the code.\n\n";
     md += std::to_string(r.convergent.size()) + " as sketched, " + std::to_string(r.divergent.size()) + " not in the sketch, " + std::to_string(r.absent.size()) + " never used.\n\n";
     if (!r.divergent.empty()) {
         md += "## Not in the sketch\n\n";
@@ -289,12 +304,11 @@ void ArchFeature::reflexion_show() {
     }
     if (!u.arch_problems) u.arch_problems = layout_.new_id();
     build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
-    report("architecture", md);
+    panels_.open_diagram(std::move(page));
     status_.notify(r.divergent.empty() ? "The code keeps to the architecture's sketch" : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between parts is" : " dependencies between parts are") + " not in the sketch");
 }
 
 void ArchFeature::link(const std::string& link) {
-    if (link.starts_with("blit-arch:block:")) return hdl_tools_.hdl_blocks_show(link.substr(16));  // (a block diagram's box: a level down)
     ArchUi& u = ui();
     const std::string* root = workspace_.open_folder();
     if (!root) return;

@@ -103,8 +103,11 @@ std::string seq_duration(u64 ns) {
     return t;
 }
 
-std::string seq_page(const std::string& heading, const std::string& about, const std::string& diagram) {
-    return "# " + heading + "\n\n" + about + "\n\n```mermaid\n" + diagram + "```\n";
+DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& about, const std::string& diagram) {
+    DiagramPage p;
+    p.title = title, p.heading = heading, p.about = about;
+    p.diagrams.push_back({"", diagram, {}, {}});
+    return p;
 }
 
 std::string seq_mermaid(const std::vector<std::string>& participants, const std::vector<SeqMessage>& msgs, size_t most) {

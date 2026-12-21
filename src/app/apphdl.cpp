@@ -854,17 +854,17 @@ void HdlFeature::hdl_go_path(const std::string& path, const std::string& file, u
 }
 
 // "Show the block design…": a Vivado block design (.bd) drawn, its IP
-// and its address map, in its preview (blockdesign.hpp): the one in
-// front, else one of the project's chosen.
+// and its address map, in a diagram tab beside it (blockdesign.hpp,
+// appdiagramview.cpp): the one in front, else one of the project's chosen.
 void HdlFeature::bd_show() {
-    if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".bd")) return pages_.markdown_view();
+    if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".bd")) return panels_.diagram_beside();
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open the project's folder first", 1);
     const std::vector<std::string> found = files_under(*root, {".bd"}, 8, 200);
     if (found.empty()) return status_.notify("No block design (.bd) in " + *root, 1);
     auto show = [this](const std::string& path) {
         if (!docs_.open_file(path.c_str())) return;
-        pages_.markdown_view();
+        panels_.diagram_beside();
     };
     if (found.size() == 1) return show(found[0]);
     std::vector<std::string> items;

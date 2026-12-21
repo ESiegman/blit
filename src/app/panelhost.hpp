@@ -1,7 +1,7 @@
 #pragma once
 // PanelHost: what the window shows besides the text being edited. Tabs
-// of a feature's own (a view of coloured text, a page of Markdown, the
-// waves, a picture, a table, a PDF, a report), a tab by its number, the
+// of a feature's own (a view of coloured text, a page of Markdown, a
+// page of diagrams, the waves, a picture, a table, a PDF, a report), a tab by its number, the
 // Problems and quickfix lists, the side panel and the Docs tab, keys a
 // view takes, a web address opened.
 // One of the narrow interfaces AppCore is made of (appcore.hpp): a
@@ -20,6 +20,7 @@ namespace blit {
 
 class TableSource;
 struct BuildProblem;
+struct DiagramPage;
 struct Doc;
 struct Pane;
 struct TermLines;
@@ -51,6 +52,14 @@ public:
     // a dump's waves (in a split, in the place of its tab `in_at`, if one is
     // given); a trace in the Profile tab.
     virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
+    // A feature's diagrams in a tab of their own, drawn by blit
+    // (appdiagramview.cpp); a click on a diagram tab's picture (window
+    // pixels): true where it chose a node.
+    virtual void open_diagram(DiagramPage page) = 0;
+    virtual bool diagram_click(Doc& d, float px, float py) = 0;
+    // The front tab's file drawn natively beside it (diagram_file: a
+    // Graphviz file, a block design), following its edits.
+    virtual void diagram_beside() = 0;
     virtual void open_waves(const std::string& path, Pane* in = nullptr, size_t in_at = 0) = 0;
     virtual void open_trace(const std::string& path) = 0;
     // A dump that is being written shown in the Waves tab (front: brought

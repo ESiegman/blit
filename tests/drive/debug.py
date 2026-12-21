@@ -160,11 +160,12 @@ def test_a_linked_list_as_a_graph(t):
     here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
     for a in adapters():
         P = a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::21:18;key:Return;"
-        out = t.once(P + "command:Show the value at the cursor as a graph of its links;messagewait:list: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
+        out = t.once(P + "command:Show the value at the cursor as a graph of its links;messagewait:list: ;frame;diagramwait;diagramtab", t.path("here/links.c"), size="1600x900")
         t.check(a + "said", [l for l in out if l.startswith("blit: list:")], ["blit: list: 3 nodes, 4 links"])
-        nodes = sorted(re.sub(r"0x[0-9a-f]+", "0x", l.strip()) for l in out if re.match(r"\s*n[0-9]+\[", l.strip()))
+        t.check(a + "in a diagram tab, painted", [l for l in out if l.startswith(("tab ", "diagram "))], ["tab Graph: list", "diagram 1 of 1", "diagram painted"])
+        nodes = sorted(re.sub(r"0x[0-9a-f]+", "0x", l[2:].strip()) for l in out if re.match(r"\| +n[0-9]+\[", l))
         t.check(a + "each node, with its value", nodes, ['n0["node @ 0x<br/>value = 1<br/>prev = NULL"]', 'n1["node @ 0x<br/>value = 2"]', 'n2["node @ 0x<br/>value = 3<br/>next = NULL"]'])
-        edges = sorted(l.strip() for l in out if "-->" in l)
+        edges = sorted(l[2:].strip() for l in out if l.startswith("| ") and "-->" in l)
         t.check(a + "the links", edges, ["n0 -->|next| n1", "n1 -->|next| n2", "n1 -->|prev| n0", "n2 -->|prev| n1"])
 
 

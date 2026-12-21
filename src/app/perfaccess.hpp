@@ -23,10 +23,6 @@ class PerfAccess {
 public:
     virtual ~PerfAccess() = default;
 
-    // A report on the project's shape (Markdown) written to its state's
-    // arch folder as `name`.md and opened so.
-    virtual void arch_report(const std::string& name, const std::string& text) = 0;
-
     // The assembly tab beside a file's (the file's own if it is one; null:
     // none).
     virtual Doc* asm_tab_of(Doc* d) = 0;

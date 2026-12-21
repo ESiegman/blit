@@ -474,11 +474,13 @@ between two instances is one thick edge, labelled with its protocol
 (AXI-Stream, AXI, AXI-Lite, APB, Wishbone, valid/ready, req/ack, or the
 interface's name, from the ports' last words) and its width, pointing
 the way most of its bits go. Each box's border is its clock's colour,
-named under the diagram. Clocks and resets (`clk`, `aclk`, `*_clk`,
-`rst_n`, `aresetn`, ...) aren't drawn as edges. The lists below the
-diagram link each instance and each connection to its place in the
-source, and an instance whose module has instances of its own has a link
-a level down. It is read from the sources, not elaborated, so a width
+named above the diagram. Clocks and resets (`clk`, `aclk`, `*_clk`,
+`rst_n`, `aresetn`, ...) aren't drawn as edges. It opens in a [diagram
+tab](files.md#diagram-tabs): an instance chosen says its module, clock
+and reset, `Enter` on one whose module has instances of its own goes a
+level down (`Backspace` back up), else to its place in the source (`s`
+always does), and its tables (`t`) list each instance and each
+connection with a link to its place. It is read from the sources, not elaborated, so a width
 written with a parameter (`[W-1:0]`) counts as `?`.
 
 **Show the clock domains and their crossings** (`\hvK`) has yosys
@@ -1222,7 +1224,8 @@ once overridden; "Trace uvm_config_db's sets and gets" (`\hud`) each
 `get` with the `set`s of its field whose path could reach it (the set's
 path a glob against where the getter is made); "Show the UVM TLM
 connections" (`\hut`) each `connect()` of a `connect_phase` as a diagram
-and a table in a Markdown preview.
+in a [diagram tab](files.md#diagram-tabs) (a component chosen: `Enter`
+goes to where it is first connected) and as its table (`t`).
 
 #### Constraints
 
