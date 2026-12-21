@@ -1932,6 +1932,8 @@ BLIT_LUA(hardware, 2700, kHardware)
 // Lua of blit's own, run with the table `blit` once it is made.
 const char* const kPrelude = R"lua(
 local blit = ...
+-- blit.profile{...}: blit.profile.add, called on the table itself.
+setmetatable(blit.profile, { __call = function(_, spec) return blit.profile.add(spec) end })
 -- A panel's menu: what its menu function gave, offered; the one chosen called with the row.
 -- Items are {label, fn} or {label = , run = }.
 function blit.panel._menu(items, row, i, id)
