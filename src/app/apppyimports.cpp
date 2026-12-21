@@ -53,7 +53,7 @@ void PyImportsFeature::show() {
         problems.push_back(std::move(b));
     }
     panels_.problems(&problems_, "Import contracts", std::move(problems));
-    perf_.arch_report("python-imports", py_graph_markdown(g, contracts, depth, root));
+    panels_.open_diagram(py_graph_page(g, contracts, depth, root));
     std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
     if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
     status_.notify(say);

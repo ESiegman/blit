@@ -111,9 +111,11 @@ rtl/** -> RTL
 def test_architecture_against_its_sketch(t):
     p = project(t)
     t.write("p/docs/architecture.md", SKETCH)
-    got = run(t, "command:Check the architecture against its sketch;frame;mdwait;mddump;problemsdump", p + "/app/main.c")
+    got = run(t, "command:Check the architecture against its sketch;frame;diagramwait;diagramtab;key:t;settle;frame;docdump:60;problemsdump", p + "/app/main.c")
     flat = re.sub(r"\s+", " ", " | ".join(got))
     t.check("said", "1 dependency between parts is not in the sketch" in flat, True)
+    t.check("in a diagram tab, the sketch drawn again with what the code does", "tab The architecture, checked" in flat and "diagram painted" in flat and "-->|1 dependency not in the sketch| App" in flat, True)
+    t.check("each part, what it may depend on and what it does that it may not", "Drivers: may depend on HAL; not in the sketch: App (1)" in flat, True)
     t.check("the dependency the sketch does not allow, and the line that makes it", "Drivers → App" in flat and "drivers/spi.c:3" in flat, True)
     t.check("the one it allows that the code never uses", "Model → HAL" in flat, True)
     t.check("in Problems too", "Drivers depends on App, which the architecture does not allow" in flat, True)

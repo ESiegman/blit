@@ -11,7 +11,6 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "gitaccess.hpp"
-#include "hdlaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -24,9 +23,8 @@ namespace blit {
 class ArchFeature {
 public:
     ArchFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
-                HdlAccess& hdl_tools, LayoutAccess& layout, ViewAccess& views)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), hdl_tools_(hdl_tools),
-          layout_(layout), views_(views) {}
+                LayoutAccess& layout, ViewAccess& views)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), layout_(layout), views_(views) {}
     std::string note(const std::string& path);
     void report(const std::string& name, const std::string& text);
     void coupling_show();
@@ -52,7 +50,6 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     GitAccess& repo_;
-    HdlAccess& hdl_tools_;
     LayoutAccess& layout_;
     ViewAccess& views_;
     std::shared_ptr<ArchUi> arch_;

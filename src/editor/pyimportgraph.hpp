@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "diagrampage.hpp"
 
 namespace blit {
 
@@ -38,6 +39,8 @@ struct PyGraph {
 };
 // `depth`: the dotted name's parts kept (0: whole).
 PyGraph py_graph(const std::vector<PyImport>& imports, int depth, const std::vector<PyContract>& contracts);
-std::string py_graph_markdown(const PyGraph& g, const std::vector<PyContract>& contracts, int depth, const std::string& root);
+// The graph in a diagram tab (each module's node: its imports, and where it
+// first imports), its cycles and contracts as its tables.
+DiagramPage py_graph_page(const PyGraph& g, const std::vector<PyContract>& contracts, int depth, const std::string& root);
 
 }  // namespace blit

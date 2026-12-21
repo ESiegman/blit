@@ -1,10 +1,14 @@
 // "Show the block diagram" (hdlblocks.hpp): a module's instances and the
-// bundles between them, as a Mermaid flowchart in a report, each box and
-// connection linked to its place, a box's module a level down.
+// bundles between them, as a flowchart in a diagram tab (appdiagramview.cpp),
+// each box's place its source, a box's module a level down a diagram of the
+// same tab (Enter goes into it); its instances and connections, linked to
+// their places, as its tables.
+#include <map>
 #include <memory>
 
 #include "apphdl.hpp"
 #include "cdc.hpp"
+#include "diagrampage.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "hdlblocks.hpp"
@@ -47,38 +51,64 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
     const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : std::string();
     static const char* const kNames[] = {"red", "blue", "green", "orange", "purple", "teal", "pink", "brown"};
-    std::string md = "# Block diagram: " + md_esc(module) + "\n\nOne box per instance, from the sources (not elaborated). Ports sharing a prefix are one bundle, drawn thick, with its protocol and width; "
-                     "widths not written with numbers count as ?. A box's border is its clock's colour.\n\n```mermaid\n" + hdl_blocks_mermaid(b) + "```\n\n";
-    if (!b.clocks.empty()) {
-        md += "Clocks:";
-        for (size_t k = 0; k < b.clocks.size(); ++k) md += std::string(k ? "," : "") + " " + md_esc(b.clocks[k]) + " (" + kNames[k % std::size(kNames)] + ")";
-        md += ".\n\n";
+    DiagramPage page;
+    page.title = "Block diagram: " + module;
+    page.heading = "Block diagram: " + module;
+    page.about = "One box per instance, from the sources (not elaborated). Ports sharing a prefix are one bundle, drawn thick, with its protocol and width; "
+                 "widths not written with numbers count as ?. A box's border is its clock's colour.";
+    std::string& md = page.details;
+    md = "# Block diagram: " + md_esc(module) + "\n\n";
+    // The module, then each module a level down that has instances of its
+    // own, a diagram each (Enter on a box goes into its module's).
+    std::vector<HdlBlocks> parts;
+    std::map<std::string, size_t> part_of;
+    parts.push_back(b);
+    part_of[module] = 0;
+    for (size_t at = 0; at < parts.size() && parts.size() < 64; ++at)
+        for (size_t k = 1; k < parts[at].boxes.size(); ++k) {
+            const std::string& sub = parts[at].boxes[k].module;
+            const auto it = ix->modules.find(sub);
+            if (part_of.contains(sub) || it == ix->modules.end() || it->second.instances.empty()) continue;
+            HdlBlocks down = hdl_blocks(*ix, sub);
+            if (!down.why.empty() || down.boxes.size() < 2) continue;
+            part_of[sub] = parts.size();
+            parts.push_back(std::move(down));
+        }
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+        const HdlBlocks& pb = parts[pi];
+        DiagramPart dp;
+        dp.name = pb.module;
+        dp.source = hdl_blocks_mermaid(pb);
+        if (!pb.clocks.empty()) {
+            dp.about = "Clocks:";
+            for (size_t k = 0; k < pb.clocks.size(); ++k) dp.about += std::string(k ? "," : "") + " " + pb.clocks[k] + " (" + kNames[k % std::size(kNames)] + ")";
+            dp.about += ".";
+        }
+        page.diagrams.push_back(std::move(dp));
+        page.nodes.push_back({pi, "P", pb.module + "'s own ports", {}, 0, -1});
+        if (pi) md += "\n# " + md_esc(pb.module) + "\n\n";
+        md += "## Instances\n\n";
+        for (size_t k = 1; k < pb.boxes.size(); ++k) {
+            const HdlBox& x = pb.boxes[k];
+            const std::string said = x.name + ": " + x.module + (x.clock.empty() ? "" : ", clock " + x.clock) + (x.reset.empty() ? "" : ", reset " + x.reset) +
+                                     (x.has_module ? std::string() : " (its module isn't in the sources)");
+            const auto down = part_of.find(x.module);
+            page.nodes.push_back({pi, "B" + std::to_string(k), said, x.at.file, x.at.line, down == part_of.end() ? -1 : static_cast<int>(down->second)});
+            md += "- **" + md_esc(x.name) + "**: " + md_esc(x.module) + (x.clock.empty() ? "" : ", clock " + md_esc(x.clock)) + (x.reset.empty() ? "" : ", reset " + md_esc(x.reset)) + ". " +
+                  place_link(x.at, root) + (x.has_module ? "" : " (its module isn't in the sources)") + "\n";
+        }
+        md += "\n## Connections\n\n";
+        if (pb.edges.empty()) md += "None between the instances.\n";
+        for (const HdlEdge& e : pb.edges) {
+            const std::string from = e.from ? pb.boxes[e.from].name : pb.module + "'s ports", to = e.to ? pb.boxes[e.to].name : pb.module + "'s ports";
+            std::string nets;
+            for (size_t k = 0; k < e.nets.size() && k < 8; ++k) nets += (k ? ", " : "") + e.nets[k];
+            if (e.nets.size() > 8) nets += ", \xE2\x80\xA6";
+            md += "- " + md_esc(from) + " \xE2\x86\x92 " + md_esc(to) + ": **" + md_esc(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_esc(e.protocol) + ")") + ", " +
+                  (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(e.at, root) + "\n";
+        }
     }
-    md += "## Instances\n\n";
-    for (size_t k = 1; k < b.boxes.size(); ++k) {
-        const HdlBox& x = b.boxes[k];
-        md += "- **" + md_esc(x.name) + "**: " + md_esc(x.module) + (x.clock.empty() ? "" : ", clock " + md_esc(x.clock)) + (x.reset.empty() ? "" : ", reset " + md_esc(x.reset)) + ". " + place_link(x.at, root);
-        const auto it = ix->modules.find(x.module);
-        if (it != ix->modules.end() && !it->second.instances.empty()) md += " \xC2\xB7 [a level down](blit-arch:block:" + x.module + ")";
-        else if (!x.has_module) md += " (its module isn't in the sources)";
-        md += "\n";
-    }
-    md += "\n## Connections\n\n";
-    if (b.edges.empty()) md += "None between the instances.\n";
-    for (const HdlEdge& e : b.edges) {
-        const std::string from = e.from ? b.boxes[e.from].name : module + "'s ports", to = e.to ? b.boxes[e.to].name : module + "'s ports";
-        std::string nets;
-        for (size_t k = 0; k < e.nets.size() && k < 8; ++k) nets += (k ? ", " : "") + e.nets[k];
-        if (e.nets.size() > 8) nets += ", \xE2\x80\xA6";
-        md += "- " + md_esc(from) + " \xE2\x86\x92 " + md_esc(to) + ": **" + md_esc(e.bundle) + "**" + (e.protocol.empty() ? "" : " (" + md_esc(e.protocol) + ")") + ", " +
-              (e.width_known ? std::to_string(e.width) : std::string("?")) + (e.width == 1 && e.width_known ? " bit" : " bits") + " on " + md_esc(nets) + ". " + place_link(e.at, root) + "\n";
-    }
-    const std::string dir = project_state(root.empty() ? parent_of(full_path(docs_.front_doc()->ed.path)) : root, "hdl");
-    std::string err;
-    if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
-    const std::string path = dir + "/block-" + module + ".md";
-    if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-    if (!panels_.open_report(path, nullptr)) return;
+    panels_.open_diagram(std::move(page));
 }
 
 // "Show the clock domains and their crossings" (cdc.hpp): the design

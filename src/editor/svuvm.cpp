@@ -456,27 +456,31 @@ std::vector<CdbMatch> uvm_config_match(const std::vector<UvmCall>& calls) {
     return out;
 }
 
-std::string uvm_tlm_mermaid(const std::vector<UvmCall>& calls) {
+std::string uvm_tlm_mermaid(const std::vector<UvmCall>& calls, std::vector<DiagramNode>* nodes) {
     std::string out = "flowchart LR\n";
     std::map<std::string, std::string> ids;
-    auto node = [&](const std::string& in_class, const std::string& port) {
+    auto node = [&](const UvmCall& c, const std::string& port) {
         // (the component: the port's path without its last part, in the class that connects them)
         const size_t dot = port.rfind('.');
-        std::string comp = dot == std::string::npos ? in_class : port.substr(0, dot);
+        std::string comp = dot == std::string::npos ? c.in_class : port.substr(0, dot);
         if (comp.empty()) comp = "this";
         const auto [it, fresh] = ids.try_emplace(comp, "n" + std::to_string(ids.size()));
-        if (fresh) out += "  " + it->second + "[\"" + comp + "\"]\n";
+        if (fresh) {
+            out += "  " + it->second + "[\"" + comp + "\"]\n";
+            if (nodes) nodes->push_back({0, it->second, comp + ", connected in " + c.in_class, c.at.file, c.at.line, -1});
+        }
         return it->second;
     };
     bool any = false;
     for (const UvmCall& c : calls) {
         if (c.kind != UvmCall::kConnect) continue;
-        const std::string a = node(c.in_class, c.a), b = node(c.in_class, c.b);
+        const std::string a = node(c, c.a), b = node(c, c.b);
         const std::string pa = c.a.substr(c.a.rfind('.') == std::string::npos ? 0 : c.a.rfind('.') + 1);
         const std::string pb = c.b.substr(c.b.rfind('.') == std::string::npos ? 0 : c.b.rfind('.') + 1);
         out += "  " + a + " -->|\"" + pa + " to " + pb + "\"| " + b + "\n";
         any = true;
     }
+    if (!any && nodes) nodes->clear();
     return any ? out : std::string();
 }
 

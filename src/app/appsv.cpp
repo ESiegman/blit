@@ -1409,20 +1409,16 @@ void SvFeature::uvm_config_db() {
 void SvFeature::uvm_tlm() {
     const std::vector<SvFile> files = sources();
     const std::vector<UvmCall> calls = uvm_calls(files);
-    const std::string chart = uvm_tlm_mermaid(calls);
+    DiagramPage page;
+    const std::string chart = uvm_tlm_mermaid(calls, &page.nodes);
     if (chart.empty()) return status_.notify("No TLM connections in the sources (a port's connect() in a connect_phase)", 1);
-    std::string md = "# TLM connections\n\nAs each `connect_phase` connects them: each box a component, each arrow a port and what it is connected to.\n\n```mermaid\n" + chart +
-                     "```\n\n| Port | Connected to | In | Where |\n|---|---|---|---|\n";
+    page.title = page.heading = "TLM connections";
+    page.about = "As each connect_phase connects them: each box a component, each arrow a port and what it is connected to.";
+    page.diagrams.push_back({"", chart, {}, {}});
+    page.details = "# TLM connections\n\n| Port | Connected to | In | Where |\n|---|---|---|---|\n";
     for (const UvmCall& c : calls)
-        if (c.kind == UvmCall::kConnect) md += "| `" + c.a + "` | `" + c.b + "` | " + c.in_class + " | " + leaf(c.at.file) + ":" + std::to_string(c.at.line) + " |\n";
-    const std::string dir = cache_dir() + "/sv";
-    std::string err;
-    (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
-    const std::string* root = workspace_.open_folder();
-    const std::string path = dir + "/tlm-" + std::to_string(std::hash<std::string>{}(root ? *root : std::string())) + ".md";
-    if (!fs_write(path, md, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-    if (!docs_.open_file(path.c_str())) return;
-    pages_.markdown_view();
+        if (c.kind == UvmCall::kConnect) page.details += "| `" + c.a + "` | `" + c.b + "` | " + c.in_class + " | " + leaf(c.at.file) + ":" + std::to_string(c.at.line) + " |\n";
+    panels_.open_diagram(std::move(page));
 }
 
 // ---------------------------------------------------------------- constraints

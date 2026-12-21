@@ -51,10 +51,9 @@
 #include "grammars.hpp"
 #include "picturestore.hpp"
 #include "uipaint.hpp"
-#include "blockdesign.hpp"
-#include "dot.hpp"
 #include "fsio.hpp"
 #include "diagram.hpp"
+#include "diagrampage.hpp"
 #include "markdown.hpp"
 #include "nbview.hpp"
 #include "remote.hpp"
@@ -641,6 +640,9 @@ void MarkdownFeature::open() {
     Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
+    // A Graphviz file (.dot, .gv) or a block design (.bd): drawn natively
+    // beside it, in a diagram tab of its own (appdiagramview.cpp).
+    if (src.diagram || diagram_file(src.ed.path)) return panels_.diagram_beside();
     if (src.md) {
         Pane* p = nullptr;
         size_t at = 0;
@@ -780,18 +782,6 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             j.view = on.doc->id;
             j.rev = src->ed.revision(), j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
-            // Graphviz's DOT (.dot, .gv): drawn as the flowchart it says (dot.hpp), or why not.
-            if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {
-                std::string why;
-                const std::string chart = dot_to_mermaid(j.text, &why);
-                j.text = chart.empty() ? "*" + why + "*\n" : "```mermaid\n" + chart + "```\n";
-            }
-            // A Vivado block design (.bd): its blocks drawn, their IP, its address map (blockdesign.hpp).
-            if (src->ed.path.ends_with(".bd")) {
-                std::string why;
-                const std::string page = bd_markdown(j.text, &why);
-                j.text = page.empty() ? "*" + why + "*\n" : page;
-            }
             j.base = v.base;
             j.web = workspace_.config().markdown_web_pictures;
             j.density = frame_.density(), j.cw = cw, j.ch = ch;
@@ -1419,12 +1409,6 @@ std::string MarkdownFeature::diagram_dump() {
         std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, st.palette.bg);
         st.today = worker_ ? worker_->today() : diagram_today();
         std::string text = src->ed.buf.text(0, src->ed.buf.size());
-        if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {  // (as the preview has it: the flowchart it says)
-            std::string why;
-            const std::string chart = dot_to_mermaid(text, &why);
-            text = chart.empty() ? std::string() : "```mermaid\n" + chart + "```\n";
-        }
-        if (src->ed.path.ends_with(".bd")) text = bd_markdown(text, nullptr);
         std::string out = "laid out " + std::to_string(worker_ ? worker_->laid.load() : 0) + "\n", block;
         // The pictures on show: their sizes and a hash of their pixels (the
         // same on every system, for the same font file).

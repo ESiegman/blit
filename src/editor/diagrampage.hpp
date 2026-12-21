@@ -1,0 +1,46 @@
+#pragma once
+// A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp):
+// each a Mermaid source that blit lays out and paints itself
+// (diagramtab.hpp), in a tab of its own, with no Markdown page between.
+// A heading and a line on what it shows above the diagram; what is known
+// of its nodes (said when one is chosen, its source gone to, or another
+// of the page's diagrams gone into); and what is not a diagram (a table
+// of blocks, an address map) as Markdown, opened beside it on a key.
+// Plain data: any feature's logic may make one.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct DiagramNode {
+    size_t diagram = 0;  // which of the page's diagrams it is in
+    std::string id;      // its id in that diagram's Mermaid source
+    std::string about;   // what the tab's bottom row says of it, chosen
+    std::string file;    // its source (Enter goes there), or none
+    u32 line = 0;        // (1 the first)
+    int into = -1;       // a diagram of the page Enter goes into (Backspace back out), or -1; s then goes to its source
+};
+
+struct DiagramPart {
+    std::string name;    // (above it, where a page has more than one)
+    std::string source;  // Mermaid's; empty: not drawn, `why` said in its place
+    std::string why;
+    std::string about;   // (under its name: what is its own, such as its clocks' colours)
+};
+
+struct DiagramPage {
+    std::string title;  // the tab's
+    std::string heading, about;
+    std::vector<DiagramPart> diagrams;  // the first shown first
+    std::vector<DiagramNode> nodes;
+    std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
+};
+
+// A file whose preview is a diagram tab following it (Graphviz's .dot and
+// .gv, a Vivado block design's .bd), not the Markdown preview.
+inline bool diagram_file(std::string_view path) { return path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd"); }
+
+}  // namespace blit

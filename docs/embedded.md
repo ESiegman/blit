@@ -1191,9 +1191,9 @@ in hex, `01ff`, or `"text"`), and `n` turns its notifications on or off,
 the values coming in as they change, with a count. One device at a time:
 connecting to another lets the first go, as does closing the tab. This is
 for checking an ESP32's or a Pico W's GATT server from the machine you
-work on. **Show the BLE exchange as a sequence diagram** (`\ h h B`) opens a page of
-the last 2,000 lines passed with the device, drawn as a sequence diagram
-(Mermaid, in the Markdown preview): the reads, writes and notifications
+work on. **Show the BLE exchange as a sequence diagram** (`\ h h B`) opens a
+[diagram tab](files.md#diagram-tabs) of the last 2,000 lines passed with
+the device, drawn by blit as a sequence diagram: the reads, writes and notifications
 turned on and off as blit's, the device's answers and the values it
 notified, connecting and errors as notes, each characteristic by its name
 (else the first 8 of its UUID) and each message after the first by its
@@ -1350,9 +1350,9 @@ as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
 **Stop watching the CAN bus**) stops watching.
 
-**Show the CAN bus as a sequence diagram** (`\ h q d`) opens a page of the last 2,000
-frames, watched or from the log, drawn as a sequence diagram (Mermaid, in
-the Markdown preview): each from the node that sends its message, as the
+**Show the CAN bus as a sequence diagram** (`\ h q d`) opens a [diagram
+tab](files.md#diagram-tabs) of the last 2,000 frames, watched or from
+the log, drawn by blit as a sequence diagram: each from the node that sends its message, as the
 DBC has it, to each node that reads one of its signals (to the bus when
 none does, or when there is no DBC), with its message's name and its
 signals' values (`Engine Speed=1500 rpm, Gear=Drive`), else its id and
@@ -2054,7 +2054,7 @@ the one on show, else the only one open):
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
 | Reset the board through DTR (Arduino) | DTR and RTS off for 0.25 s, then on: the auto-reset capacitor's edge, as avrdude makes it |
 | Send a break to the serial port | a break condition |
-| Show the serial port as a sequence diagram | a page of the lines sent to the port and those it sent back (the last 64 KB each way), drawn as a sequence diagram: a line ends at LF, CR LF or CR, or where the direction turns or the port is quiet for 50 ms, and its bytes that are not text are shown as `\x07` |
+| Show the serial port as a sequence diagram | a [diagram tab](files.md#diagram-tabs) of the lines sent to the port and those it sent back (the last 64 KB each way), drawn as a sequence diagram: a line ends at LF, CR LF or CR, or where the direction turns or the port is quiet for 50 ms, and its bytes that are not text are shown as `\x07` |
 
 **Crash dumps** the board prints are decoded in place, as in a run's
 output (see "Crash dumps decoded"): each address of an ESP-IDF panic's

@@ -196,25 +196,45 @@ PyGraph py_graph(const std::vector<PyImport>& imports, int depth, const std::vec
     return g;
 }
 
-std::string py_graph_markdown(const PyGraph& g, const std::vector<PyContract>& contracts, int depth, const std::string& root) {
-    std::string md = "# Python imports\n\n" + std::to_string(g.modules.size()) + " modules" + (depth > 0 ? " (packages to " + std::to_string(depth) + " levels)" : std::string()) + ", " +
-                     std::to_string(g.edges.size()) + " imports between them, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " cycle" : " cycles") + ".\n\n";
+DiagramPage py_graph_page(const PyGraph& g, const std::vector<PyContract>& contracts, int depth, const std::string& root) {
+    DiagramPage page;
+    page.title = "Python imports";
+    page.heading = "Python imports";
+    page.about = std::to_string(g.modules.size()) + " modules" + (depth > 0 ? " (packages to " + std::to_string(depth) + " levels)" : std::string()) + ", " +
+                 std::to_string(g.edges.size()) + " imports between them, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " cycle" : " cycles") +
+                 (g.cycles.empty() ? std::string(".") : ", their imports in red.");
+    std::string& md = page.details;
+    md = "# Python imports\n\n" + page.about + "\n\n";
     std::set<std::string> cyclic;
     for (const auto& c : g.cycles) cyclic.insert(c.begin(), c.end());
+    DiagramPart part;
     if (g.modules.size() <= 80) {
-        md += "```mermaid\ngraph LR\n";
-        for (const std::string& m : g.modules) md += "  " + mermaid_id(m) + "[\"" + m + "\"]\n";
+        part.source = "graph LR\n";
+        for (const std::string& m : g.modules) part.source += "  " + mermaid_id(m) + "[\"" + m + "\"]\n";
         size_t k = 0;
         std::string red;
         for (const auto& [e, why] : g.edges) {
-            md += "  " + mermaid_id(e.first) + " --> " + mermaid_id(e.second) + "\n";
+            part.source += "  " + mermaid_id(e.first) + " --> " + mermaid_id(e.second) + "\n";
             if (cyclic.contains(e.first) && cyclic.contains(e.second)) red += (red.empty() ? "" : ",") + std::to_string(k);
             ++k;
         }
-        if (!red.empty()) md += "  linkStyle " + red + " stroke:#d33\n";
-        md += "```\n\n";
+        if (!red.empty()) part.source += "  linkStyle " + red + " stroke:#d33\n";
     } else {
-        md += "Too many to draw (" + std::to_string(g.modules.size()) + "): ask for fewer levels.\n\n";
+        part.why = "Too many to draw (" + std::to_string(g.modules.size()) + "): ask for fewer levels.";
+    }
+    page.diagrams.push_back(std::move(part));
+    for (const std::string& m : g.modules) {  // (each module: what it imports, what imports it, where it first imports)
+        size_t out = 0, in = 0;
+        const PyImport* first = nullptr;
+        for (const auto& [e, why] : g.edges) {
+            if (e.first == m) {
+                ++out;
+                if (!first && !why.empty()) first = &why.front();
+            }
+            in += e.second == m;
+        }
+        page.nodes.push_back({0, mermaid_id(m), m + ": imports " + std::to_string(out) + ", imported by " + std::to_string(in) + (cyclic.contains(m) ? " \xC2\xB7 in a cycle" : ""),
+                              first ? root + "/" + first->path : std::string(), first ? first->line : 0, -1});
     }
     auto link = [&](const PyImport& i) { return "[" + i.path + ":" + std::to_string(i.line) + "](" + root + "/" + i.path + "#L" + std::to_string(i.line) + ")"; };
     if (!g.cycles.empty()) {
@@ -243,7 +263,7 @@ std::string py_graph_markdown(const PyGraph& g, const std::vector<PyContract>& c
         }
         md += "\n";
     }
-    return md;
+    return page;
 }
 
 }  // namespace blit

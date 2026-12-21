@@ -152,34 +152,54 @@ bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::st
     return true;
 }
 
-std::string slx_markdown(const SlxModel& m, const std::string& path) {
+DiagramPage slx_page(const SlxModel& m, const std::string& path) {
     size_t nb = 0;
     for (const SlxSystem& s : m.systems) nb += s.blocks.size();
-    std::string md = "# Simulink model " + m.name + "\n\n" + std::to_string(m.systems.size()) + (m.systems.size() == 1 ? " system, " : " systems, ") + std::to_string(nb) +
-                     " blocks, read from [" + path.substr(path.rfind('/') + 1) + "](" + path + ") (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").\n\n";
-    for (const SlxSystem& s : m.systems) {
+    DiagramPage page;
+    page.title = "Simulink: " + m.name;
+    page.heading = "Simulink model " + m.name;
+    page.about = std::to_string(m.systems.size()) + (m.systems.size() == 1 ? " system, " : " systems, ") + std::to_string(nb) + " blocks, read from " +
+                 path.substr(path.rfind('/') + 1) + " (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").";
+    std::map<std::string, int> part_of;  // a system's id -> its diagram
+    for (size_t k = 0; k < m.systems.size(); ++k) part_of[m.systems[k].id] = static_cast<int>(k);
+    std::string& md = page.details;
+    md = "# Simulink model " + m.name + "\n\n" + page.about + "\n\n";
+    for (size_t si = 0; si < m.systems.size(); ++si) {
+        const SlxSystem& s = m.systems[si];
+        DiagramPart part;
+        part.name = s.path;
         md += "## " + s.path + "\n\n";
         if (s.blocks.empty()) {
+            part.why = "No blocks.";
+            page.diagrams.push_back(std::move(part));
             md += "No blocks.\n\n";
             continue;
         }
         std::map<std::string, const SlxBlock*> by_sid;
         for (const SlxBlock& b : s.blocks) by_sid[b.sid] = &b;
         if (s.blocks.size() <= 60) {
-            md += "```mermaid\ngraph LR\n";
+            part.source = "graph LR\n";
             for (const SlxBlock& b : s.blocks) {
                 const std::string text = label(b.name) + "<br/><i>" + label(b.type) + "</i>";
-                md += "  " + mid(b.sid) + (b.system.empty() ? "[\"" + text + "\"]" : "[[\"" + text + "\"]]") + "\n";
+                part.source += "  " + mid(b.sid) + (b.system.empty() ? "[\"" + text + "\"]" : "[[\"" + text + "\"]]") + "\n";
             }
             for (const SlxLine& l : s.lines) {
                 const std::string a = l.src.substr(0, l.src.find('#')), b = l.dst.substr(0, l.dst.find('#'));
                 if (!by_sid.contains(a) || !by_sid.contains(b)) continue;
                 const size_t pa = l.src.find(':'), pb = l.dst.find(':');
                 const std::string ports = (pa == std::string::npos ? "" : l.src.substr(pa + 1)) + "\xE2\x86\x92" + (pb == std::string::npos ? "" : l.dst.substr(pb + 1));
-                md += "  " + mid(a) + " -->|" + ports + "| " + mid(b) + "\n";
+                part.source += "  " + mid(a) + " -->|" + ports + "| " + mid(b) + "\n";
             }
-            md += "```\n\n";
+        } else {
+            part.why = "Too many blocks to draw (" + std::to_string(s.blocks.size()) + "): its blocks are in its tables (t).";
         }
+        for (const SlxBlock& b : s.blocks) {
+            std::string ps;
+            for (const auto& [k, v] : b.params) ps += (ps.empty() ? "" : "; ") + k + " = " + v;
+            const auto into = b.system.empty() ? part_of.end() : part_of.find(b.system);
+            page.nodes.push_back({si, mid(b.sid), b.name + ": " + b.type + (ps.empty() ? std::string() : " \xC2\xB7 " + ps), {}, 0, into == part_of.end() ? -1 : into->second});
+        }
+        page.diagrams.push_back(std::move(part));
         md += "| Block | Type | Parameters |\n|---|---|---|\n";
         for (const SlxBlock& b : s.blocks) {
             std::string ps;
@@ -188,7 +208,7 @@ std::string slx_markdown(const SlxModel& m, const std::string& path) {
         }
         md += "\n";
     }
-    return md;
+    return page;
 }
 
 }  // namespace blit

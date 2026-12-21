@@ -57,10 +57,17 @@ int main() {
                                         "old");
     check("inline", std::to_string(old.systems.size()) + (old.systems.size() == 2 ? " " + old.systems[1].path + " " + old.systems[1].blocks[0].name : ""), "2 old/S G");
 
-    const std::string md = slx_markdown(m, "/p/plant.slx");
-    check("summary", md.substr(0, md.find('\n', md.find('\n') + 2)), "# Simulink model plant\n\n2 systems, 6 blocks, read from [plant.slx](/p/plant.slx) (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").");
-    check("drawn", std::to_string(md.find("  b1 -->|1\xE2\x86\x92" "1| b3\n") != std::string::npos) + std::to_string(md.find("b3[[\"Controller<br/><i>SubSystem</i>\"]]") != std::string::npos), "11");
-    check("parameters", std::to_string(md.find("| Sine Wave | Sin | Amplitude = 2; Frequency = 2*pi*50 |") != std::string::npos), "1");
+    const DiagramPage page = slx_page(m, "/p/plant.slx");
+    check("summary", page.heading + "\n" + page.about, "Simulink model plant\n2 systems, 6 blocks, read from plant.slx (Simulink not needed to read it; to run it, \"Run the Simulink model (sim)\").");
+    const std::string md = page.diagrams.empty() ? std::string() : page.diagrams[0].source;
+    check("drawn", std::to_string(page.diagrams.size()) + std::to_string(md.find("  b1 -->|1\xE2\x86\x92" "1| b3\n") != std::string::npos) +
+                       std::to_string(md.find("b3[[\"Controller<br/><i>SubSystem</i>\"]]") != std::string::npos),
+          "211");
+    std::string nodes;
+    for (const DiagramNode& n : page.nodes) nodes += std::to_string(n.diagram) + " " + n.id + " " + std::to_string(n.into) + " " + n.about + "\n";
+    check("the subsystem goes into its system", std::to_string(nodes.find("0 b3 1 Controller: SubSystem") != std::string::npos), "1");
+    check("a block's parameters, said", std::to_string(nodes.find(" Sine Wave: Sin \xC2\xB7 Amplitude = 2; Frequency = 2*pi*50\n") != std::string::npos), "1");
+    check("parameters", std::to_string(page.details.find("| Sine Wave | Sin | Amplitude = 2; Frequency = 2*pi*50 |") != std::string::npos), "1");
     SlxModel none;
     std::string why;
     const bool read = slx_read("not a zip", "x", &none, &why);

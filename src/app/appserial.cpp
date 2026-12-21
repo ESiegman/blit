@@ -369,8 +369,8 @@ void SerialFeature::sequence() {
     const std::vector<SeqBytes> chunks = s->exchange();
     if (chunks.empty()) return status_.notify("Nothing has gone either way on " + s->name() + " yet", 1);
     const std::string name = s->name();
-    panels_.open_page("Serial: sequence",
-                      seq_page(name + " as a sequence diagram",
+    panels_.open_diagram(seq_page("Serial: sequence",
+                               name + " as a sequence diagram",
                                "The lines sent to the port and those it sent back, oldest first, from the last 64 KB each way; each after the first by its time.",
                                seq_mermaid({"blit", name}, seq_from_bytes(chunks, "blit", name))));
 }

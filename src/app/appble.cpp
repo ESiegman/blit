@@ -368,8 +368,8 @@ void BleFeature::sequence() {
     if (!ui_ || ui_->log.empty()) return status_.notify("Nothing said with a BLE device yet: scan for one and connect first", 1);
     const BleUi& u = *ui_;
     const std::string device = u.name.empty() ? u.addr : u.name;
-    panels_.open_page("BLE: sequence",
-                      seq_page("BLE: " + device + " as a sequence diagram",
+    panels_.open_diagram(seq_page("BLE: sequence",
+                               "BLE: " + device + " as a sequence diagram",
                                "What blit asked of the device (reads, writes, notifications turned on and off), its answers and the values it notified, the last " +
                                    std::to_string(u.log.size()) + " lines, each after the first by its time.",
                                seq_mermaid({"blit", device}, ble_sequence({u.log.begin(), u.log.end()}, device))));

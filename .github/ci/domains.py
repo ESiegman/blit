@@ -82,12 +82,12 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
-        seqtrace timebus refslot""",
+        seqtrace timebus refslot diagrampage""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql xmltree chart diagram flowchart sequence gantt pie mindmap classdiagram markdown
+    "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram markdown
         htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview",
@@ -143,7 +143,7 @@ DOMAINS = {
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
-        appcompare""",
+        appcompare appdiagramview""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",

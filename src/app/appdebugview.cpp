@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "appdebug.hpp"
+#include "diagrampage.hpp"
 #include "doc.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
@@ -77,6 +78,7 @@ void tree_lines(const Node& n, int depth, std::string& out, u32& lines) {
 struct Graph {
     std::map<u64, std::string> ids;  // a place's node
     std::vector<std::string> nodes, edges;
+    std::vector<std::pair<std::string, std::string>> said;  // (each node's id, and what the diagram tab says of it chosen)
     std::set<std::string> drawn;
     std::string id_of(u64 at) {
         const auto [it, fresh] = ids.try_emplace(at, "n" + std::to_string(ids.size()));
@@ -118,14 +120,18 @@ struct Graph {
         for (size_t i = 0; i < lines.size() && i < 12; ++i) text += "<br/>" + label(lines[i]);
         if (lines.size() > 12) text += "<br/>\xE2\x80\xA6";
         nodes.push_back("    " + id + "[\"" + text + "\"]");
+        std::string about = type_name(n.type) + (at ? std::string(" at ") + where : std::string());
+        for (size_t i = 0; i < lines.size() && i < 4; ++i) about += (i ? ", " : ": ") + lines[i];
+        if (lines.size() > 4) about += ", \xE2\x80\xA6";
+        said.emplace_back(id, std::move(about));
     }
 };
 
 }  // namespace
 
 // "Show the value at the cursor in its own view" (graph: "...as a graph of
-// its links"): the expression at the cursor read whole while paused, and a
-// report made of it.
+// its links", in a diagram tab: appdiagramview.cpp): the expression at the
+// cursor read whole while paused, and a report made of it.
 void DebugFeature::value_view(bool graph) {
     if (!ui_) return status_.notify("Nothing is being debugged", 1);
     const std::string expr = notebooks_.nb_expr_at_cursor();
@@ -151,11 +157,18 @@ void DebugFeature::value_view(bool graph) {
                     std::snprintf(where, sizeof where, "0x%llx", static_cast<unsigned long long>(place));
                     g.nodes.push_back("    " + nid + "[\"" + std::string(where) + "\"]");
                 }
-            md += "```mermaid\nflowchart LR\n";
-            for (const std::string& n : g.nodes) md += n + "\n";
-            for (const std::string& e : g.edges) md += e + "\n";
-            md += "```\n";
-            said = expr + ": " + std::to_string(g.drawn.size()) + (g.drawn.size() == 1 ? " node, " : " nodes, ") + std::to_string(g.edges.size()) + (g.edges.size() == 1 ? " link" : " links");
+            DiagramPage page;
+            page.title = "Graph: " + expr;
+            page.heading = expr;
+            page.about = (v->type.empty() ? std::string() : type_name(v->type) + ". ") + "Each box a place in memory, each arrow a pointer to another, by its member's name.";
+            std::string chart = "flowchart LR\n";
+            for (const std::string& n : g.nodes) chart += n + "\n";
+            for (const std::string& e : g.edges) chart += e + "\n";
+            page.diagrams.push_back({"", std::move(chart), {}, {}});
+            for (auto& [nid, about] : g.said) page.nodes.push_back({0, nid, std::move(about), {}, 0, -1});
+            panels_.open_diagram(std::move(page));
+            status_.notify(expr + ": " + std::to_string(g.drawn.size()) + (g.drawn.size() == 1 ? " node, " : " nodes, ") + std::to_string(g.edges.size()) + (g.edges.size() == 1 ? " link" : " links"));
+            return;
         } else {
             // A script's view of its type, the first given; else the tree.
             int fn = script::kNoRef;

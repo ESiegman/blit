@@ -286,7 +286,7 @@ if(BLIT_DEV)
   add_executable(blit_timebus_test tests/timebus_test.cpp src/editor/timebus.cpp)
   target_link_libraries(blit_timebus_test PRIVATE blit_core)
   add_test(NAME timebus COMMAND blit_timebus_test)
-  # A Vivado block design as Markdown and a Mermaid chart (tests/blockdesign_test.cpp).
+  # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
   add_test(NAME blockdesign COMMAND blit_blockdesign_test ${CMAKE_SOURCE_DIR}/tests/blockdesign)
@@ -370,6 +370,11 @@ if(BLIT_DEV)
   add_executable(blit_can_test tests/can_test.cpp src/editor/can.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
+  # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
+  add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME diagramtab COMMAND blit_diagramtab_test)
+
   # Traces as sequence diagrams: CAN, BLE, a serial port, the agent's messages (tests/seqtrace_test.cpp).
   add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/ble.cpp)
   target_link_libraries(blit_seqtrace_test PRIVATE blit_core)

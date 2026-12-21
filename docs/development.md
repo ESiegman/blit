@@ -183,6 +183,7 @@ src/editor/pie.cpp          pie charts laid out: wedges, their shares, a legend,
 src/editor/gantt.cpp        Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
 src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, as drawings
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
+src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)

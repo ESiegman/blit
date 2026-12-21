@@ -570,8 +570,9 @@ def test_simulink_model(t):
                    '<Block BlockType="SubSystem" Name="Controller" SID="3"><System Ref="system_3"/></Block><Block BlockType="Scope" Name="Scope" SID="2"/>'
                    '<Line><P Name="Src">1#out:1</P><Branch><P Name="Dst">3#in:1</P></Branch><Branch><P Name="Dst">2#in:1</P></Branch></Line></System>')
         z.writestr("simulink/systems/system_3.xml", '<System><Block BlockType="Gain" Name="Kp" SID="5"><P Name="Gain">0.5</P></Block></System>')
-    got = run(t, "workdir:%s;frame;command:Show the Simulink model;settle;frame;docdump:40" % P, P + "/main.m", n=40)
-    t.check("the page: the model, its systems, a block's parameters", "Simulink model plant" in got and "plant/Controller" in got and "Amplitude = 2" in got and "Gain = 0.5" in got, True)
+    got = run(t, "workdir:%s;frame;command:Show the Simulink model;settle;frame;diagramwait;diagramtab;key:Tab;key:Return;frame;diagramwait;diagramtab" % P, P + "/main.m", n=80)
+    t.check("a diagram tab: the model's first system, a block's parameters", "tab Simulink: plant" in got and "diagram 1 of 2 plant" in got and "Sine Wave: Sin \u00b7 Amplitude = 2" in got, True)
+    t.check("Enter on the subsystem: into its system", "diagram 2 of 2 plant/Controller" in got and "Kp: Gain \u00b7 Gain = 0.5" in got, True)
 
 
 def test_run_configuration(t):

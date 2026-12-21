@@ -544,7 +544,9 @@ of its links" (`\ d G`) reads it the same way and draws a diagram: each
 place a box (its type, address and the members that are not pointers),
 and each pointer an arrow to the place it points at, named by the
 member. A list's next and prev, a tree's children and parent, a graph's
-edges: each node once, however many point at it (60 at most).
+edges: each node once, however many point at it (60 at most). It opens
+in a [diagram tab](files.md#diagram-tabs): a box chosen says its type,
+address and first members.
 
 ### Memory as values
 

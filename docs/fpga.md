@@ -390,14 +390,15 @@ on a one-bit output flips it; on a wider one it asks for the value
 ### Block designs
 
 A Vivado block design (`.bd`, the JSON Vivado has written since 2017)
-opens in the Markdown preview as a picture and tables. **Show the block
-design…** (`\hvu`) opens the one in front, else the project's (a list to
-choose from when there are several). The picture is a flowchart: each
-block with its IP (`axi_gpio_0 · axi_gpio`; a hierarchy said so), the
-design's own ports in round boxes, its interface connections (AXI, GPIO,
-DDR) as thick arrows and its single nets to three pins or fewer as thin
-ones, labelled with the pin. Under it: the blocks with their IP and
-version, the address map (each master's address space, what is in it,
+previews in a [diagram tab](files.md#diagram-tabs) beside it, drawn by
+blit and painted again as it is edited. **Show the block design…**
+(`\hvu`) opens the one in front, else the project's (a list to choose
+from when there are several). The diagram is a flowchart: each block
+with its IP (`axi_gpio_0 · axi_gpio`; a hierarchy said so), the design's
+own ports in round boxes, its interface connections (AXI, GPIO, DDR) as
+thick arrows and its single nets to three pins or fewer as thin ones,
+labelled with the pin; a block chosen says its IP and version. Its
+tables (`t`): the blocks with their IP and version, the address map (each master's address space, what is in it,
 its offset and range, by offset) and the nets to more pins (clocks and
 resets), each with its driver and where it goes. An XML block design
 (Vivado before 2017) is said to be one, to open in Vivado and save again.

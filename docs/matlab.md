@@ -276,9 +276,11 @@ product typed by name. Your license must include the product.
 "Show the Simulink model" (`\ m k`) reads the `.slx` in
 front, or the project's (one picked when it has several), without
 Simulink: each system, the top one first and then each subsystem under
-it, drawn as its blocks and the lines between their ports, with a table
-of each block's type and the parameters set on it (where it is drawn left
-out). "Run the Simulink model (sim)" (`\ m K`) has the MATLAB kept at its
+it, drawn as its blocks and the lines between their ports in a [diagram
+tab](files.md#diagram-tabs). A block chosen says its type and the
+parameters set on it (where it is drawn left out), `Enter` on a
+subsystem goes into its system (`Backspace` back out), `]` and `[` go
+through the systems, and its tables (`t`) list every block's. "Run the Simulink model (sim)" (`\ m K`) has the MATLAB kept at its
 prompt run `sim` on it, its folder on the path: each signal it logs
 (`logsout`) and each output (`yout`) is plotted, a figure each, in the
 Plots tab, and the run's output is left in `blit_out`. Running it needs

@@ -14,6 +14,7 @@
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
+#include "appdiagramview.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
@@ -2271,6 +2272,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     markdown().layout(fd);    // (and a Markdown preview's)
+    diagram_tabs().sync();    // (a diagram tab whose file was edited, or a new look: painted again)
     images().layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
     tables().layout(fd);  // (and a table's)
@@ -3002,6 +3004,10 @@ void App::handle_event(const SDL_Event& e) {
                 size_view().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kDiagram)) {  // a diagram tab's picture painted
+                diagram_tabs().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 hdl().schematic_done();
                 hdl().hdl_net_done();
@@ -3286,6 +3292,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
+        if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
         if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)
         if (tables().key(k)) return;  // a table's (apptable.cpp)
@@ -3867,6 +3874,7 @@ std::vector<std::string> App::busy_now() const {
     add(grammars_->busy(), "grammars");
     add(build_first_busy(), "build first");
     add(feature_busy("pictures"), "pictures");
+    add(feature_busy("diagrams"), "diagrams");
     add(feature_busy("pdfs"), "pdfs");
     add(feature_busy("tables"), "tables");
     add(waves_busy(), "waves");

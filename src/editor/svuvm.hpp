@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "diagrampage.hpp"
 #include "hdlindex.hpp"
 
 namespace blit {
@@ -64,8 +65,9 @@ struct CdbMatch {
 std::vector<CdbMatch> uvm_config_match(const std::vector<UvmCall>& calls);
 bool glob_ends(std::string_view glob, std::string_view tail);  // (some path ending with tail matches glob)
 
-// The connects as a Mermaid flowchart: the components, each port's link.
-std::string uvm_tlm_mermaid(const std::vector<UvmCall>& calls);
+// The connects as a Mermaid flowchart: the components, each port's link;
+// each component's node for a diagram tab (where it is first connected).
+std::string uvm_tlm_mermaid(const std::vector<UvmCall>& calls, std::vector<DiagramNode>* nodes = nullptr);
 
 // A class's random variables and constraint blocks.
 struct SvRandVar {

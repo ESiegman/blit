@@ -103,11 +103,12 @@ def test_can_bus(t):
     t.check("its signals, the last frame's", re.search(r"Speed = 1000 rpm / +Coolant = -50 degC / +Gear = Park", got) is not None, True)
     t.check("an id the DBC has not", "7FF  ?  ×     1    [1] 01" in got, True)
     t.check("a wave tab beside it", re.search(r"can-\d+-\d+\.vcd", got) is not None, True)
-    # The same frames as a sequence diagram, in a page.
-    out = t.once("workdir:%s;command:Show the CAN bus as a sequence diagram;settle;frame;tabsdump;command:Open a CAN log…;text:drive.log;key:Return;settle;command:Show the CAN bus as a sequence diagram;settle;frame;docdump:40" % p, p + "/main.c")
+    # The same frames as a sequence diagram, in a diagram tab drawn by blit.
+    out = t.once("workdir:%s;command:Show the CAN bus as a sequence diagram;settle;frame;tabsdump;command:Open a CAN log…;text:drive.log;key:Return;settle;command:Show the CAN bus as a sequence diagram;settle;frame;diagramwait;diagramtab" % p, p + "/main.c")
     got = " / ".join(out)
     t.check("no frames yet: said", "No CAN frames yet" in got, True)
-    t.check("the page's diagram", "sequenceDiagram" in got and "participant p0 as ECU" in got and "Engine Speed=1500 rpm" in got, True)
+    t.check("the diagram tab's diagram", "tab CAN bus: sequence" in got and "| sequenceDiagram" in got and "participant p0 as ECU" in got and "Engine Speed=1500 rpm" in got, True)
+    t.check("painted", "diagram painted" in got and "why " not in got, True)
     out = t.once("workdir:%s;command:Watch the CAN bus…;key:Return;settle;frame;docdump:20;key:s;text:123#7F;key:Return;settle" % p, p + "/main.c")
     got = " / ".join(out)
     t.check("watched: the frames candump wrote", "CAN: can0  · car.dbc  · 3 frames, 2 ids" in got and "    Speed = 1000 rpm" in got, True)
