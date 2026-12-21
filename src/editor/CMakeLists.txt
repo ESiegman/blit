@@ -129,6 +129,7 @@ target_sources(blit PRIVATE
   notify.cpp
   omniprobe.cpp
   packs.cpp
+  patchfiles.cpp
   pathmap.cpp
   pdftabs.cpp
   perfhud.cpp

@@ -18,6 +18,7 @@
 #include "doc.hpp"
 #include "config.hpp"
 #include "git.hpp"
+#include "blitstate.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "provlog.hpp"
@@ -164,15 +165,12 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
             fs_run(root, git_guard_sh(root) + "git status --porcelain --untracked-files=no", &out, 5000);
             r.dirty = out.find_first_not_of(" \n") != std::string::npos;
         }
-        const std::string state = project_state(root, "runs");
-        std::string err;
-        (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)
-        std::string all;
-        fs_read(state + "/runs.jsonl", &all, 64u << 20);
-        // (The last thousand runs kept.)
-        size_t n = static_cast<size_t>(std::ranges::count(all, '\n'));
-        while (n >= 1000) all.erase(0, all.find('\n') + 1), --n;
-        (void)fs_write(state + "/runs.jsonl", all + prov_line(r) + "\n", &err);  // (the provenance log: the run itself is done)
+        // (The provenance log, in the project's state: blitstate.hpp's runs,
+        // the last thousand kept. The run itself is done: a failure here is let be.)
+        if (const std::shared_ptr<StateDb> db = project_state_db(root)) {
+            (void)db->exec("INSERT INTO runs(line) VALUES (?)", {StateValue(prov_line(r))});
+            db->trim();
+        }
         return nullptr;
     });
 }
@@ -187,7 +185,11 @@ void VariantFeature::prov_where() {
     const std::string* top = workspace_.open_folder();
     const std::string root = top && path.starts_with(*top + "/") ? *top : path.substr(0, path.rfind('/'));
     std::string text;
-    fs_read(project_state(root, "runs") + "/runs.jsonl", &text, 64u << 20);
+    if (const std::shared_ptr<StateDb> db = project_state_db(root))
+        (void)db->query("SELECT line FROM runs ORDER BY id", {}, [&](const StateRow& row) {
+            text += row[0].text() + "\n";
+            return true;
+        });
     std::vector<const ProvRun*> wrote;
     const std::vector<ProvRun> runs = prov_runs_read(text);
     for (const ProvRun& r : runs)
@@ -240,7 +242,7 @@ void VariantFeature::prov_where() {
     const std::string dir = project_state(root, "runs");
     std::string err;
     const std::string out = dir + "/where-" + leaf + ".md";
-    if (!fs_write(out, md, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
+    if (!fs_mkdirs(dir, &err) || !fs_write(out, md, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
     if (!panels_.open_report(out, nullptr)) return;
 }
 

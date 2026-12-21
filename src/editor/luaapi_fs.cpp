@@ -124,6 +124,34 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         return 1;
     }
 
+    // blit.fs.edit({[path] = text, ...} or {{path = ..., text = ...}, ...}, what):
+    // several files' texts set at once, all or none, as one change to files
+    // that "Undo the last change to files" takes back (appfiletx.cpp).
+    static int fs_edit(lua_State* L) {
+        if (!lua_istable(L, 1)) return fail("blit.fs.edit: a table of paths and their texts is wanted");
+        std::vector<std::pair<std::string, std::string>> texts;
+        lua_pushnil(L);
+        while (lua_next(L, 1) != 0) {
+            if (lua_type(L, -2) == LUA_TSTRING && is_str(L, -1)) {
+                texts.emplace_back(std::string(str_at(L, -2)), std::string(str_at(L, -1)));
+            } else if (lua_istable(L, -1)) {
+                lua_getfield(L, -1, "path");
+                lua_getfield(L, -2, "text");
+                if (is_str(L, -2) && is_str(L, -1)) texts.emplace_back(std::string(str_at(L, -2)), std::string(str_at(L, -1)));
+                lua_pop(L, 2);
+            }
+            lua_pop(L, 1);
+        }
+        std::string why;
+        if (!app(L).files_edit(texts, is_str(L, 2) ? std::string(str_at(L, 2)) : std::string(), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
     static int fs_mkdir(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.fs.mkdir: a path is wanted");
         const std::string path(str_at(L, 1));
@@ -149,7 +177,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
 namespace {
 using Api = ScriptApi::Area<FsLua>;
 const luaL_Reg kFs[] = {{"list", api<Api::fs_list>},   {"exists", api<Api::fs_exists>}, {"read", api<Api::fs_read>},
-                        {"write", api<Api::fs_write>}, {"mkdir", api<Api::fs_mkdir>},   {nullptr, nullptr}};
+                        {"write", api<Api::fs_write>}, {"mkdir", api<Api::fs_mkdir>},   {"edit", api<Api::fs_edit>}, {nullptr, nullptr}};
 const luaL_Reg kSecret[] = {{"get", api<Api::secret_get>}, {"set", api<Api::secret_set>}, {"delete", api<Api::secret_delete>}, {nullptr, nullptr}};
 }  // namespace
 

@@ -1,6 +1,6 @@
 #pragma once
-// The provenance log (appprov.cpp keeps it, runs.jsonl in the project's
-// state): each run written as a line of JSON, and read back.
+// The provenance log (appprov.cpp keeps it, the runs table of the project's
+// state.db, blitstate.hpp): each run written as a line of JSON, and read back.
 #include <string>
 #include <vector>
 
@@ -27,7 +27,7 @@ struct ProvRun {
 // A run as a line of the log (JSON), as prov_runs_read reads it back.
 std::string prov_line(const ProvRun& r);
 
-// The log's lines (runs.jsonl), each a run; a line that is not one left out.
+// The log's lines, each a run; a line that is not one left out.
 std::vector<ProvRun> prov_runs_read(const std::string& text);
 
 }  // namespace blit

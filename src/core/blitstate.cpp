@@ -1,0 +1,131 @@
+// blit's own databases (blitstate.hpp).
+#include "blitstate.hpp"
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <mutex>
+#include <utility>
+
+#include "fsio.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+namespace {
+
+// The undo files kept before (path, a line; the hash of its text, a line;
+// then the history) moved in, the oldest first, and taken away.
+bool undo_move_in(StateDb& db, const std::string& dir, std::string* why) {
+    if (dir.empty() || fs_kind(dir) != 2) return true;
+    std::vector<std::string> done;
+    for (const FsEntry& f : fs_list(dir)) {
+        if (f.dir || !f.name.ends_with(".undo")) continue;
+        const std::string file = dir + "/" + f.name;
+        std::string kept;
+        struct stat st;
+        if (::stat(file.c_str(), &st) != 0 || !fs_read(file, &kept, 8u << 20)) continue;
+        const size_t a = kept.find('\n'), b = a == std::string::npos ? a : kept.find('\n', a + 1);
+        if (b != std::string::npos &&
+            !db.exec("INSERT OR REPLACE INTO undo(path, hash, history, written) VALUES (?, ?, ?, ?)",
+                     {StateValue(kept.substr(0, a)), StateValue(kept.substr(a + 1, b - a - 1)), StateValue::blob(std::string_view(kept).substr(b + 1)), StateValue(static_cast<i64>(st.st_mtime))},
+                     why))
+            return false;
+        done.push_back(file);
+    }
+    for (const std::string& file : done) std::remove(file.c_str());
+    ::rmdir(dir.c_str());  // (only if nothing else is in it)
+    return true;
+}
+
+bool runs_move_in(StateDb& db, const std::string& file, std::string* why) {
+    std::string text;
+    if (file.empty() || fs_kind(file) != 1 || !fs_read(file, &text, 64u << 20)) return true;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        if (end > at && !db.exec("INSERT INTO runs(line) VALUES (?)", {StateValue(std::string_view(text).substr(at, end - at))}, why)) return false;
+        at = end + 1;
+    }
+    std::remove(file.c_str());
+    return true;
+}
+
+std::mutex g_mu;
+std::string g_path, g_old_undo, g_note;
+bool g_tried = false;
+std::unique_ptr<StateDb> g_db;
+std::map<std::string, std::shared_ptr<StateDb>> g_projects;
+
+}  // namespace
+
+StateSchema blit_state_schema(const std::string& old_undo_dir) {
+    StateSchema s;
+    s.name = "blit's state";
+    s.migrations.push_back({1,
+                            "CREATE TABLE undo(path TEXT PRIMARY KEY, hash TEXT NOT NULL, history BLOB NOT NULL, written INTEGER NOT NULL);"
+                            "CREATE INDEX undo_written ON undo(written);",
+                            [old_undo_dir](StateDb& db, std::string* why) { return undo_move_in(db, old_undo_dir, why); }});
+    s.migrations.push_back({2,
+                            "CREATE TABLE file_tx(id INTEGER PRIMARY KEY, made INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0, what TEXT NOT NULL, tx BLOB NOT NULL);",
+                            {}});
+    s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
+    s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
+    s.file_bytes = 192u << 20;
+    return s;
+}
+
+StateSchema project_state_schema(const std::string& old_runs) {
+    StateSchema s;
+    s.name = "the project's state";
+    s.migrations.push_back({1, "CREATE TABLE runs(id INTEGER PRIMARY KEY, line TEXT NOT NULL);",
+                            [old_runs](StateDb& db, std::string* why) { return runs_move_in(db, old_runs, why); }});
+    s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
+    s.file_bytes = 64u << 20;
+    return s;
+}
+
+void blit_state_use(const std::string& path, const std::string& old_undo_dir) {
+    std::lock_guard lock(g_mu);
+    const char* own = std::getenv("BLIT_STATE_DB");
+    g_path = own && *own ? std::string(own) : path;
+    g_old_undo = old_undo_dir;
+    g_tried = false;
+    g_db.reset();
+}
+
+StateDb* blit_state() {
+    std::lock_guard lock(g_mu);
+    if (!g_tried) {
+        g_tried = true;
+        if (g_path.empty())
+            if (const char* own = std::getenv("BLIT_STATE_DB"); own && *own) g_path = own;  // (a run that never said: the tests' own)
+        if (!g_path.empty()) {
+            std::string why, note;
+            g_db = StateDb::open(g_path, blit_state_schema(g_old_undo), &why, &note);
+            g_note = g_db ? note : "blit's state is not kept: " + why;
+        }
+    }
+    return g_db.get();
+}
+
+std::string blit_state_note() {
+    std::lock_guard lock(g_mu);
+    return std::exchange(g_note, {});
+}
+
+std::shared_ptr<StateDb> project_state_db(const std::string& root) {
+    if (root.empty() || is_remote(root)) return nullptr;
+    std::lock_guard lock(g_mu);
+    if (auto it = g_projects.find(root); it != g_projects.end()) return it->second;
+    std::string why;
+    std::shared_ptr<StateDb> db = StateDb::open(project_state(root, "state.db"), project_state_schema(project_state(root, "runs") + "/runs.jsonl"), &why);
+    g_projects[root] = db;  // (null too: not tried again)
+    return db;
+}
+
+}  // namespace blit

@@ -388,6 +388,7 @@ front):
 | `blit.open(path)`, `blit.save(buf)`, `blit.close(buf, force)` | |
 | `blit.workdir()`, `blit.set_workdir(dir)`, `blit.fs.list(dir)`, `blit.fs.exists(path)` | |
 | `blit.fs.read(path, most)`, `blit.fs.write(path, text)`, `blit.fs.mkdir(path)` | a file's text, written, a folder made (with those above it); here or `ssh://`; nil and why when they cannot |
+| `blit.fs.edit({[path] = text, ...}, what)` | several files' texts set at once, all or none (a file not there made; an open file's in its tab, in one undo step), as one change to files that "Undo the last change to files" takes back, said as `what`; true, or nil and why |
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](build-and-test.md#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](build-and-test.md#patterns-of-your-own) |
 | `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](c-cpp.md#one-c-or-c-file) |

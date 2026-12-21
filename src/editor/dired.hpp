@@ -9,6 +9,7 @@
 
 #include "common.hpp"
 #include "editor.hpp"
+#include "filetx.hpp"
 #include "fsio.hpp"
 
 namespace blit {
@@ -64,9 +65,18 @@ private:
     std::vector<Mark> marks_;
 };
 
-// One of them, in the folder `dir` (another machine's through its agent: a
-// worker's call, it waits for the connection). False, and why.
-bool dired_do(const std::string& dir, const DirOp& op, std::string* why);
+// All of them as one change to files (filetx.hpp), in their order: each
+// rename a move, each new line a file (or folder) made, each line gone a
+// step to the Trash. Done all or none (filetx_trash_last puts the Trash's
+// last), and taken back as one but for what went to the Trash.
+FileTx dired_tx(const std::string& dir, const std::vector<DirOp>& ops);
+
+// The files as the folder's edit does them: here, or another machine's
+// through its agent, with the system's Trash (that machine's, there).
+class DirDisk final : public FileDisk {
+public:
+    bool trash(const std::string& path, std::string* into, std::string* why) override;
+};
 
 // How it is said in the question asked before they are done: "Rename a.txt to b.txt".
 std::string dired_said(const DirOp& op);

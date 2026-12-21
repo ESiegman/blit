@@ -192,11 +192,22 @@ struct LspFileEdit {
     std::string path;
     std::vector<LspTextEdit> edits;
 };
+// A file made, renamed (or moved) or deleted by a workspace edit.
+struct LspFileOp {
+    enum Kind : u8 { kCreate, kRename, kDelete };
+    Kind kind = kCreate;
+    std::string path, to;  // (to: a rename's)
+    bool overwrite = false;   // (what is there already replaced)
+    bool ignore = false;      // (create, rename: nothing done if it is there already; delete: if it is not there)
+    bool recursive = false;   // (delete: a folder and what is in it)
+    size_t at = 0;            // (its place: before files[at], among the files' edits)
+};
 struct LspWorkspaceEdit {
     std::vector<LspFileEdit> files;
+    std::vector<LspFileOp> ops;  // in order, each at its place among `files` (a file's edits all at its first)
     bool utf16 = true;
-    std::string unsupported;  // what it asked that is not done (creating, renaming or deleting a file)
-    bool empty() const { return files.empty(); }
+    std::string unsupported;  // what it asked that is not done
+    bool empty() const { return files.empty() && ops.empty(); }
 };
 
 // A fix or a refactoring a server offers (a code action).

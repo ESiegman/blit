@@ -319,6 +319,9 @@ if(BLIT_DEV)
   target_link_libraries(blit_shellint_test PRIVATE blit_base)
   add_test(NAME shellint COMMAND blit_shellint_test)
 
+  # The files a patch changes (tests/patchfiles_test.cpp).
+  add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
+  add_test(NAME patchfiles COMMAND blit_patchfiles_test)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
@@ -328,6 +331,15 @@ if(BLIT_DEV)
     add_executable(blit_safewrite_test tests/safewrite_test.cpp)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
+    # blit's state in SQLite: WAL, migrations, caps, a damaged file moved
+    # aside (tests/statedb_test.cpp); changes to many files as one
+    # transaction, undone and redone (tests/filetx_test.cpp).
+    add_executable(blit_statedb_test tests/statedb_test.cpp)
+    target_link_libraries(blit_statedb_test PRIVATE blit_core)
+    add_test(NAME statedb COMMAND blit_statedb_test)
+    add_executable(blit_filetx_test tests/filetx_test.cpp)
+    target_link_libraries(blit_filetx_test PRIVATE blit_core)
+    add_test(NAME filetx COMMAND blit_filetx_test)
   endif()
   # The performance HUD's figures and the ring of the last commands, and a
   # crash report carrying them (tests/perfhud_test.cpp).

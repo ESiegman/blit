@@ -170,6 +170,9 @@ void App::qf_close() {
 // there as if typed after ":". A file's entries are gone through from its
 // last up, so that lines a command takes out or adds do not move those
 // still to come. What changes is left unsaved, as in Vim (:wa saves it).
+// All or nothing: stopped by an error (or a file that cannot be opened),
+// the files it changed are taken back; done, it is one change to files
+// (appfiletx.cpp) that "Undo the last change to files" takes back whole.
 void App::qf_do(const std::string& cmd, bool per_file) {
     if (cmd.empty()) return qf_say("E471: Argument required", true);
     if (qf_.items.empty()) return qf_say("E42: No Errors", true);
@@ -183,6 +186,25 @@ void App::qf_do(const std::string& cmd, bool per_file) {
     if (cfg_.modal) vim_attach();
     u64 ran = 0;
     std::string failed;
+    std::vector<FilesUndo::Open> touched;  // (each file's tab as it was before the first command ran in it)
+    auto touch = [&](Doc& d) {
+        if (std::ranges::none_of(touched, [&](const FilesUndo::Open& o) { return o.doc == d.id; })) touched.push_back(files_open_before(d));
+    };
+    auto end = [&](const std::string& error) {
+        FilesUndo undo{FileTx{std::string(per_file ? "the :cfdo" : "the :cdo"), 0, {}}, {}, {}};
+        for (FilesUndo::Open& o : touched) {
+            Doc* d = find_doc(o.doc);
+            if (!d || d->ed.save_point() == o.before) continue;
+            if (!error.empty()) {
+                (void)d->ed.undo_to(o.before);  // (taken back: all or nothing)
+                continue;
+            }
+            files_open_after(o, *d);
+            undo.open.push_back(std::move(o));
+        }
+        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+        if (undo.open.size() > 1) files_keep(std::move(undo));
+    };
     for (const std::string& file : files) {
         std::vector<size_t> list = by_file[file];
         std::ranges::sort(list, [&](size_t a, size_t b) { return qf_.items[a].line != qf_.items[b].line ? qf_.items[a].line > qf_.items[b].line : qf_.items[a].col > qf_.items[b].col; });
@@ -199,19 +221,24 @@ void App::qf_do(const std::string& cmd, bool per_file) {
             }
             vim_attach();
             vim_->say({});
+            touch(*pane_->doc);
             vim_->ex(pane_->doc->ed, cmd);
             vim_after(Vim::kHandled);
             ++ran;
             qf_.at = static_cast<i64>(i);
-            const std::string& said = vim_->message();
+            const std::string said = vim_->message();
             if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) {  // (a pattern not found on one line is no reason to stop)
-                qf_say(said, true);
+                end(said);
+                qf_say(said + " (nothing changed)", true);
                 return;
             }
         }
+        if (!failed.empty()) break;
     }
+    end(failed);
+    if (!failed.empty()) return qf_say(std::string(per_file ? ":cfdo" : ":cdo") + " stopped at " + failed + ", which cannot be opened: nothing changed", true);
     qf_say(std::string(per_file ? ":cfdo" : ":cdo") + " ran " + std::to_string(ran) + (ran == 1 ? " time" : " times") + " in " + std::to_string(files.size()) +
-           (files.size() == 1 ? " file" : " files") + (failed.empty() ? std::string() : "; stopped at " + failed) + " (not saved: :wa saves them)");
+           (files.size() == 1 ? " file" : " files") + " (not saved: :wa saves them)");
 }
 
 // :cfilter /pat/ (or 'pat', or pat): the entries whose text or file name
