@@ -13,32 +13,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # (packages: the Linux image, kept in the GitHub Container Registry;
-# actions: the pass rates workflow's latest test times, read.)
+# actions: the pass rates workflow's latest test times, read, and the
+# ccache entries a newer one has replaced, deleted.)
 permissions:
   contents: read
   packages: write
-  actions: read
+  actions: write
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
 
-# Built once, then the suites run on four machines at once, each a part
+# Built once, then the suites run on eight machines at once, each a part
 # of them about as long as the others (.github/ci/part.py: every test ctest
 # knows is in one part, a suite added too, without anyone listing it), and
 # `macos` is red if any part is. What one machine did in about 35 minutes
-# (10 to build, 18 to test), in about 10. The longest suites are each two
-# tests (blit_drive_test's PARTS), so that none is a part by itself; the
-# times part.py goes by are the last runs' (.github/ci/times.py writes them).
+# (10 to build, 18 to test), in about 10 on four, and less on eight.
+# The longest suites are each two tests (blit_drive_test's PARTS), so
+# that none is a part by itself; the times part.py goes by are the last runs' (.github/ci/times.py writes them).
 #
 # The build goes through ccache, kept between runs (a pull request starts
-# from main's), so a run compiles only what changed. The grammars are kept
+# from its own last run's, or else main's, and keeps its own), so a run
+# compiles only what changed. The grammars are kept
 # the same way, fetched and built again when the list of them changes.
 jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 60
+    env:
+      CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -57,14 +61,18 @@ jobs:
             echo "CCACHE_COMPILERCHECK=content"
           } >> "$GITHUB_ENV"
 
-      # (ccache's last state restored on every run, but saved only by main's:
-      # a pull request's would each be another 1 GB in the cache's 10 GB,
-      # pushing out main's and the fuzz corpus.)
+      # (ccache's last state: a pull request's own last run's, else main's.
+      # Each run saves its own (.github/ci/ccache-prune.sh then deletes the
+      # entries it replaced, main's or that pull request's), so the cache's
+      # 10 GB hold main's latest and one for each open pull request, about
+      # 0.7 GB each, under CCACHE_MAXSIZE.)
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
-          key: ccache-macos-26-debugopt-${{ github.sha }}
-          restore-keys: ccache-macos-26-debugopt-
+          key: ccache-macos-26-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
+          restore-keys: |
+            ccache-macos-26-debugopt-${{ env.CCACHE_SCOPE }}
+            ccache-macos-26-debugopt-
 
       # (-mcpu=apple-m1 by hand, as BLIT_NATIVE gives on GitHub's machines,
       # so the code is the same whichever chip builds it and runs on
@@ -88,11 +96,17 @@ jobs:
           cmake --build build-debug -j 3
           ccache --show-stats
 
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
-          key: ccache-macos-26-debugopt-${{ github.sha }}
+          key: ccache-macos-26-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
+
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+        name: Older ccache entries out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/ci/ccache-prune.sh "ccache-macos-26-debugopt-$CCACHE_SCOPE" "${{ github.sha }}"
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -123,8 +137,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
-    name: test (${{ matrix.part }} of 4)
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: test (${{ matrix.part }} of 8)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -220,10 +234,10 @@ jobs:
       # before changing -j or the number of parts.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 8)
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
-          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/4" -j 4 || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/8" -j 4 || rc=$?
           kill "$cpu" || true
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
           exit $rc
@@ -263,10 +277,12 @@ jobs:
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC
   # 16 and the tools the suites drive (.github/ci/linux.Dockerfile), built
-  # once and run in four parts, as on the Mac. `linux` is the one check.
+  # once and run in eight parts, as on the Mac. `linux` is the one check.
   linux-build:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -280,8 +296,10 @@ jobs:
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
-          key: ccache-linux-debugopt-${{ github.sha }}
-          restore-keys: ccache-linux-debugopt-
+          key: ccache-linux-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
+          restore-keys: |
+            ccache-linux-debugopt-${{ env.CCACHE_SCOPE }}
+            ccache-linux-debugopt-
 
       - name: Build
         run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
@@ -302,11 +320,17 @@ jobs:
       - name: The source's layout
         run: python3 .github/ci/layout.py build-debug --check
 
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
-          key: ccache-linux-debugopt-${{ github.sha }}
+          key: ccache-linux-debugopt-${{ env.CCACHE_SCOPE }}${{ github.sha }}
+
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
+        name: Older ccache entries out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/ci/ccache-prune.sh "ccache-linux-debugopt-$CCACHE_SCOPE" "${{ github.sha }}"
 
       - name: Pack
         run: tar -cf blit-build-linux.tar --exclude '*.o' build-debug .ci-home
@@ -325,8 +349,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
-    name: linux test (${{ matrix.part }} of 4)
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: linux test (${{ matrix.part }} of 8)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -369,7 +393,7 @@ jobs:
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
           --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
           -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_CI_EXPECT
-          blit-ci .github/ci/linux.sh test ${{ matrix.part }} 4
+          blit-ci .github/ci/linux.sh test ${{ matrix.part }} 8
         # (The tools the image has for the suites' "real tool" cases: a case
         # skipped for want of one of them fails, .github/ci/ctest.py.)
         env:

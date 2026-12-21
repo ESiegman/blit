@@ -682,7 +682,7 @@ does not finish and takes all the memory the machine has.
 The workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
-  the suites split across four Macs at once, each part about as long as the
+  the suites split across eight Macs at once, each part about as long as the
   others (`.github/ci/part.py`, from the last runs' times). Linux builds and
   runs them in a container made from `.github/ci/linux.Dockerfile`, with the
   real tools in it (Icarus, Verilator, yosys, QEMU, gdb, perf, rr, GHDL
@@ -746,8 +746,10 @@ only the publishing job can write.
 ### Caching
 
 Builds go through ccache, kept between runs (a pull request
-starts from main's, and only main's runs save it), so a run compiles only
-what changed. The tree-sitter
+starts from its own last run's, or else main's, and saves its own; an
+entry a newer one replaced is deleted, `.github/ci/ccache-prune.sh`, so
+the cache holds main's latest and one for each open pull request), so a
+run compiles only what changed. The tree-sitter
 grammars are kept the same way and built again only when their list
 changes. The Linux image is kept in the GitHub Container Registry, tagged
 with a hash of its Dockerfile, so it is built once per version of the
