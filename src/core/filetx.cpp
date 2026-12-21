@@ -337,8 +337,8 @@ bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* f
         for (auto it = undo.rbegin(); it != undo.rend(); ++it)  // (those done put back, the last first)
             if (it->op != Act::kNone)
                 if (std::string back_why; !act_do(disk, *it, &back_why)) failed->push_back(leaf(it->path) + " not put back (" + back_why + ")");
-        for (const auto& [j, into] : trashed)  // (those taken back out of the Trash: its notes of them let go)
-            if (const std::string note = trash_note(into); !note.empty() && disk.kind(note) == 1 && disk.kind(into) == 0) (void)disk.remove(note, &why);
+        for (const auto& [j, went] : trashed)  // (those taken back out of the Trash: its notes of them let go)
+            if (const std::string note = trash_note(went); !note.empty() && disk.kind(note) == 1 && disk.kind(went) == 0) (void)disk.remove(note, &why);
         return false;
     }
     for (auto& [i, into] : trashed) tx.steps[i].to = std::move(into);

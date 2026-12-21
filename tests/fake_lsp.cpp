@@ -922,11 +922,11 @@ void rename(Value id, Value params) {
         r += by_changes ? "]" : "]}";
     }
     if (rename_file && !by_changes) {  // (the document's file named after it, its extension kept)
-        const std::string uri(params["textDocument"]["uri"].str());
-        const size_t slash = uri.rfind('/'), dot = uri.rfind('.');
-        std::string to_uri = uri.substr(0, slash + 1) + to + (dot != std::string::npos && dot > slash ? uri.substr(dot) : "");
+        const std::string doc(params["textDocument"]["uri"].str());
+        const size_t slash = doc.rfind('/'), dot = doc.rfind('.');
+        std::string to_uri = doc.substr(0, slash + 1) + to + (dot != std::string::npos && dot > slash ? doc.substr(dot) : "");
         r += ",{\"kind\":\"rename\",\"oldUri\":";
-        json::quote(r, uri);
+        json::quote(r, doc);
         r += ",\"newUri\":";
         json::quote(r, to_uri);
         r += "}";
