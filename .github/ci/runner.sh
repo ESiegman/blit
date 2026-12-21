@@ -78,13 +78,9 @@ make_user() {
         fi
         mkdir -p "$home"
         chown "$user:$user" "$home"
-        # (The debugger suites: lldb's debugserver asks a user outside
-        # _developer for a password, which a daemon cannot give, so each
-        # waited out its time. DevToolsSecurity lets that group debug
-        # without asking; on a Mac with nobody else in it, that is the
-        # runner alone.)
-        dseditgroup -o edit -a "$user" -t user _developer
-        DevToolsSecurity -enable >/dev/null
+        # (Not the debugger suites: macOS lets a program debug another
+        # only with a password or a user at the screen, and a daemon has
+        # neither, so those run on GitHub's Macs: .github/ci/part.py.)
     else
         # (Not pacman -Sy here: a refreshed database with the rest left as
         # it is, a partial upgrade, is what Arch says never to do.)

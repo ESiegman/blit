@@ -775,7 +775,11 @@ own user with its own home (`_blitci`, a launchd daemon on macOS; `blitci`,
 a systemd service that cannot see `/home`, its containers rootless Podman,
 on Arch), so its jobs cannot touch anyone's files, and it runs at nice 5.
 Its ccache and grammars stay in that home between runs. On the Mac its
-tools are Homebrew's, installed by hand: the jobs install nothing there.
+tools are Homebrew's, installed by hand: the jobs install nothing there. The
+suites that run programs under lldb (build and debug) still go to one of
+GitHub's Macs, which builds for them alongside: macOS lets one program debug
+another only with a password or a user at the screen, and a daemon has
+neither.
 
 ```bash
 sudo .github/ci/runner.sh install      # register this machine and start it (gh signed in as the owner)

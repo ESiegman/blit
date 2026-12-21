@@ -82,9 +82,18 @@ jobs:
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "linux=$linux" >> "$GITHUB_OUTPUT"
 
+  # (When the Mac's own runner runs the tests, GitHub's Mac builds too, for
+  # the debugger suites alone: the runner is a daemon, and macOS lets a
+  # program debug another only with a password or a user at the screen.
+  # Not the Mac's build sent over: it is for the Mac's own macOS version.)
   build:
     needs: runners
-    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '["self", "hosted"]' || '["hosted"]') }}
+    name: build${{ needs.runners.outputs.mac == 'self' && matrix.machine == 'hosted' && ' (debugger)' || '' }}
+    runs-on: ${{ matrix.machine == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
     timeout-minutes: 60
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
@@ -195,13 +204,12 @@ jobs:
 
   test:
     needs: [runners, build]
-    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
-    timeout-minutes: ${{ needs.runners.outputs.mac == 'self' && 90 || 45 }}
+    runs-on: ${{ matrix.machine == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
+    timeout-minutes: ${{ matrix.machine == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '[1]' || '[1, 2, 3, 4]') }}
-    name: test (${{ matrix.part }} of ${{ strategy.job-total }})
+      matrix: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '{"include":[{"part":1,"machine":"self","which":"nodebugger"}, {"part":1,"machine":"hosted","which":"debugger"}]}' || '{"part":[1, 2, 3, 4],"machine":["hosted"],"which":[""]}') }}
+    name: ${{ matrix.which == 'debugger' && 'test (debugger)' || format('test ({0} of {1})', matrix.part, matrix.which == '' && 4 || 1) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -307,10 +315,10 @@ jobs:
       # before changing -j or the number of parts.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ strategy.job-total }})
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ matrix.which == '' && strategy.job-total || 1 }} ${{ matrix.which }})
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
-          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/${{ strategy.job-total }}" -j ${{ runner.environment == 'self-hosted' && 14 || 4 }} || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.which == 'debugger' && 'debugger' || format('{0}/{1}', matrix.part, matrix.which == '' && strategy.job-total || 1) }}" -j ${{ runner.environment == 'self-hosted' && 14 || 4 }} || rc=$?
           kill "$cpu" || true
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
           exit $rc
@@ -320,7 +328,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: results-macos-${{ matrix.part }}
+          name: results-macos-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
           path: build-debug/ci-results.json
           if-no-files-found: ignore
           retention-days: 90
@@ -329,7 +337,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-output-${{ matrix.part }}
+          name: test-output-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
           path: |
             build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
