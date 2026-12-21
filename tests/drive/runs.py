@@ -79,3 +79,40 @@ def test_where_a_file_came_from(t):
     t.check("the variants named", rows[0][1:] if rows else (), ("double", "triple"))
     out = t.once("workdir:%s;frame;open:%s/data.csv;command:Where did this file come from?" % (P, P), P + "/plot.py")
     t.check("a file no run wrote", out[-1] if out else "", "blit: No run kept wrote data.csv (runs of tasks and scripts from blit are kept as they end)")
+
+
+def git_in(t, where, *args):
+    """git in t.dir/WHERE, as a person with a name: its output."""
+    e = dict(t.env)
+    e.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+    return subprocess.run(["git", "-C", t.path(where)] + list(args), env=e, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
+
+
+def test_recent_runs_and_what_changed(t):
+    # A build and the tests run at one commit (the tests failing), then at
+    # the next (passing): the Recent Runs feed lists them newest first with
+    # how each ended, and "What changed since the last commit" names the
+    # tests' outcome that changed and the runs at each commit.
+    setup(t)
+    t.tool("git")
+    P = t.path("r")
+    t.write("r/a.txt", "1\n")
+    t.write("r/.blit/tasks.json", '{ "tasks": [ { "label": "Build app", "command": "echo built" }, { "label": "Run tests", "command": "test -f pass.txt" } ] }\n')
+    git_in(t, "r", "init", "-q", "-b", "main")
+    git_in(t, "r", "add", "-A")
+    git_in(t, "r", "commit", "-q", "-m", "one")
+    first = git_in(t, "r", "rev-parse", "HEAD")
+    out = t.once("workdir:%s;frame;buildrun:Build app;buildwait;buildrun:Run tests;buildwait;runsdump" % P, P + "/a.txt")
+    t.check("the runs, newest first, each with how it ended", [l for l in out if l.startswith("runs: ")], ["runs: test Run tests exit 1 | build Build app ok"])
+    t.write("r/pass.txt", "\n")
+    git_in(t, "r", "add", "-A")
+    git_in(t, "r", "commit", "-q", "-m", "two")
+    second = git_in(t, "r", "rev-parse", "HEAD")
+    time.sleep(1.1)  # (a second later: the commits' runs told apart by when they ended)
+    out = t.once("workdir:%s;frame;buildrun:Build app;buildwait;buildrun:Run tests;buildwait;runsdump;command:What changed since the last commit;runswait;lsptext" % P, P + "/a.txt")
+    t.check("both commits' runs listed", [l for l in out if l.startswith("runs: ")], ["runs: test Run tests ok | build Build app ok | test Run tests exit 1 | build Build app ok"])
+    md = out[-1] if out else ""
+    t.check("the commits named", "`%s` against `%s`" % (second[:10], first[:10]) in md, True)
+    t.check("the tests' outcome changed", "| test: Run tests | failed (1) | ok |" in md, True)
+    t.check("the runs at each", re.findall(r"Runs at `([0-9a-f]+)`: (2 runs(?: \(1 failed\))?)", md), [(second[:10], "2 runs"), (first[:10], "2 runs (1 failed)")])
+    t.check("the builds' numbers kept", "build time: Build app" in md or "warnings: Build app" in md or "the same at both" in md, True)

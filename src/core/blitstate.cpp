@@ -84,8 +84,20 @@ StateSchema project_state_schema(const std::string& old_runs) {
     s.name = "the project's state";
     s.migrations.push_back({1, "CREATE TABLE runs(id INTEGER PRIMARY KEY, line TEXT NOT NULL);",
                             [old_runs](StateDb& db, std::string* why) { return runs_move_in(db, old_runs, why); }});
+    // (The Recent Runs feed and the numbers kept at each commit: runfeed.hpp.)
+    s.migrations.push_back({2,
+                            "CREATE TABLE feed(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, cmd TEXT NOT NULL, dir TEXT NOT NULL,"
+                            " commit_id TEXT NOT NULL, branch TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER NOT NULL, seconds REAL NOT NULL,"
+                            " status INTEGER NOT NULL, stopped INTEGER NOT NULL, errors INTEGER NOT NULL, warnings INTEGER NOT NULL, summary TEXT NOT NULL, log TEXT NOT NULL);"
+                            "CREATE INDEX feed_commit ON feed(commit_id);"
+                            "CREATE TABLE telemetry(id INTEGER PRIMARY KEY, commit_id TEXT NOT NULL, branch TEXT NOT NULL, run_id INTEGER NOT NULL, at INTEGER NOT NULL,"
+                            " metric TEXT NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL);"
+                            "CREATE INDEX telemetry_commit ON telemetry(commit_id, metric);",
+                            {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
-    s.file_bytes = 64u << 20;
+    s.caps.push_back({"feed", "id", "length(log) + length(cmd)", 2000, 32u << 20});
+    s.caps.push_back({"telemetry", "id", "", 50000, 0});
+    s.file_bytes = 128u << 20;
     return s;
 }
 

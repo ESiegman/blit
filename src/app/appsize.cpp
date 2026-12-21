@@ -22,6 +22,7 @@
 #include "build.hpp"
 #include "doc.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "strutil.hpp"
 #include "appsize.hpp"
 #include "diagram.hpp"
@@ -148,7 +149,9 @@ void SizeFeature::read_elf(const std::string& elf, const std::string& map, const
     ui.map = map, ui.elf = elf, ui.compared = before;
     ++ui.busy;
     status_.notify("Reading where the bytes are\xE2\x80\xA6");
-    ui.threads.emplace_back([keep, elf, map, before, keep_in](std::stop_token stop) {
+    // (A build's own sizes, not an earlier one's: its numbers kept at the commit, runfeed.hpp.)
+    const std::string proj = before.empty() && !keep_in.empty() ? feed_root(workspace_.build_root(), workspace_.open_folder()) : std::string();
+    ui.threads.emplace_back([keep, elf, map, before, keep_in, proj](std::stop_token stop) {
         SizeUi::Done r;
         std::string why, bytes, text;
         std::shared_ptr<const Elf> e;
@@ -197,6 +200,7 @@ void SizeFeature::read_elf(const std::string& elf, const std::string& map, const
                 else r.why = base_name(before) + ": " + (why.empty() ? std::string("it could not be read") : why);
             }
             size_sort(t.get(), false, !before.empty());
+            if (!proj.empty()) feed_keep_metrics(proj, size_metrics(*t));
             r.tree = std::move(t);
             if (e) r.src = std::make_shared<AddrSource>(e);
         }

@@ -148,7 +148,7 @@ DOMAINS = {
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize",
+    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's

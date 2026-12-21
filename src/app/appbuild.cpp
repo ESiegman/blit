@@ -31,6 +31,7 @@
 #include "appslurm.hpp"
 #include "appsim.hpp"
 #include "appfuzz.hpp"
+#include "appruns.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
 #include "appcrash.hpp"
@@ -151,6 +152,7 @@ struct App::BuildUi final : Builds::Host {
         app.coz().ended(dir, name, status);
         app.omniprobe().ended(dir, name, status);
     }
+    void run_over(const RunOver& o) override { app.runs().over(o); }
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
@@ -464,6 +466,12 @@ BLIT_COMMANDS(Build, 1200) {
     cmds.own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     cmds.own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });
     cmds.own("Where did this file come from?", {}, [this] { variants().prov_where(); });
+    cmds.own("Show the recent runs", {}, [this] {
+        panel_show_named("Runs");
+        runs().refresh();
+    });
+    cmds.own("What changed since the last commit", {}, [this] { runs().digest(); });
+    cmds.own("What changed since a commit\xE2\x80\xA6", {}, [this] { runs().digest_pick(); });
     cmds.own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { builds().build_run(-1); });
     cmds.renamed("Run the build task", "Run the chosen task");  // (it runs a run configuration too, once one is chosen)
     cmds.own("Build the project", {}, [this] { builds().build_default(); });
@@ -488,6 +496,20 @@ BLIT_PANEL(Build, 600) {
         return true;
     };
     tab.draw = [this](PanelDraw& d) { builds().build_panel_draw(d.box, d.focus); };
+}
+
+// The side panel's Runs tab: the Recent Runs feed (appruns.cpp).
+BLIT_PANEL(Runs, 900) {
+    tab.icon = 0xF1DA;  // (a clock turning back: history)
+    tab.mark = "R";
+    tab.shown = [this] { runs().refresh(); };
+    tab.gen = [this] { return std::array<u64, 2>{runs().gen(), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return runs().panel_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        runs().panel_click(row, col, b);
+        return true;
+    };
+    tab.draw = [this](PanelDraw& d) { runs().panel_draw(d.box, d.focus); };
 }
 
 }  // namespace blit

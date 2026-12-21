@@ -455,6 +455,9 @@ std::vector<Leaf> leader_tree() {
     cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
     cmd("rd", "build document (LaTeX, Typst)", "Build the document (LaTeX or Typst)");
     cmd("rP", "place in the PDF (SyncTeX)", "Show the place in the PDF (SyncTeX)");
+    cmd("ri", "recent runs", "Show the recent runs");
+    cmd("rD", "what changed", "What changed since the last commit");
+    cmd("rG", "what changed since\xE2\x80\xA6", "What changed since a commit\xE2\x80\xA6");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");

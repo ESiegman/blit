@@ -1,0 +1,105 @@
+#pragma once
+// The Recent Runs feed (appruns.cpp shows it): every build, flash,
+// simulation, benchmark and test run from blit kept in the project's
+// state.db (blitstate.hpp's feed table) with its commit and branch, its
+// times, how it ended and the end of its output; the numbers measured at
+// each commit (telemetry: a build's time and warnings, the program's size,
+// a firmware's regions, an FPGA's resources and timing, benchmarks); and
+// "what changed": one commit's numbers and runs set against another's, as
+// a pure function. The commit is read from git's own files, no git run.
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+class StateDb;
+
+// A run as the feed keeps it. `kind`: "build", "flash", "sim", "bench",
+// "test" or "run" (feed_kind). `log`: the end of its output (feed_get only).
+struct FeedRun {
+    i64 id = 0;
+    std::string kind, name, cmd, dir, commit, branch, summary, log;
+    i64 started = 0, ended = 0;  // (seconds since 1970)
+    int status = 0;
+    bool stopped = false;
+    u32 errors = 0, warnings = 0;
+    double seconds = 0;  // (how long it ran, measured: finer than ended - started)
+};
+
+// A number measured at a commit: "build time: app" 12.5 "s".
+struct FeedMetric {
+    std::string name;
+    double value = 0;
+    std::string unit;
+};
+
+// The commit checked out in the repository `dir` is in (its full hash) and
+// the branch (empty: detached), read from git's files: a worktree's .git
+// file, HEAD, a loose ref or packed-refs. Empty commit: not in git, or a
+// branch with no commit yet.
+struct GitHead {
+    std::string commit, branch;
+};
+GitHead git_head_read(const std::string& dir);
+
+// What kind of run a task's run is, by its kind (BuildTask::kind), name and command.
+std::string feed_kind(std::string_view task_kind, std::string_view name, std::string_view cmd);
+// How it ended, in a few words: "ok", "exit 2 · 3 errors, 1 warning", "stopped".
+std::string feed_summary(const FeedRun& r);
+// The numbers a run itself gives (a build's time, warnings and errors).
+std::vector<FeedMetric> feed_run_metrics(const FeedRun& r);
+
+// The most output kept with a run (its end).
+inline constexpr size_t kFeedLogBytes = 64u << 10;
+
+// A run kept (its id set), with the numbers it gives (feed_run_metrics).
+bool feed_add(StateDb& db, FeedRun& r, std::string* why = nullptr);
+// Numbers measured at `commit` (run_id 0: by no run of the feed's).
+bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string& branch, i64 run_id, i64 at, const std::vector<FeedMetric>& m, std::string* why = nullptr);
+// The newest runs first, `most` at most (their logs left out).
+std::vector<FeedRun> feed_recent(StateDb& db, size_t most);
+// One run, its log with it.
+std::optional<FeedRun> feed_get(StateDb& db, i64 id);
+// The commits anything was kept at, the most recently seen first.
+std::vector<std::string> feed_commits(StateDb& db);
+// A commit's numbers, the last measured of each name; and its runs, oldest first.
+std::vector<FeedMetric> feed_metrics_of(StateDb& db, const std::string& commit);
+std::vector<FeedRun> feed_runs_of(StateDb& db, const std::string& commit);
+// The commit recorded before `commit` (by when each was last seen): "" none.
+std::string feed_commit_before(const std::vector<std::string>& commits, const std::string& commit);
+
+// The project a run in `dir` is of: the folder open (`folder`, null: none)
+// if dir is in it, else dir itself (its state.db is the one kept in).
+std::string feed_root(const std::string& dir, const std::string* folder);
+
+// Numbers kept at the commit checked out in `root` (a worker's call: the
+// project's state.db written; nothing kept on another machine).
+void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m);
+
+// "What changed" from `base` to `commit`.
+struct FeedDelta {
+    std::string name, unit;
+    double before = 0, now = 0;
+    bool had = false, has = false;  // measured at the base, at the commit
+};
+struct FeedStatusChange {
+    std::string kind, name;
+    int before = 0, now = 0;  // (each the last run's: 0 went well)
+    bool had = false, has = false;
+};
+struct FeedDigest {
+    std::string commit, base;
+    std::vector<FeedDelta> metrics;        // each name measured at either, by name
+    std::vector<FeedStatusChange> runs;    // each task run at either whose outcome changed, or that is new or gone
+    u32 runs_now = 0, runs_before = 0, failed_now = 0, failed_before = 0;
+};
+FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>& now, const std::vector<FeedRun>& runs_now, const std::string& base,
+                       const std::vector<FeedMetric>& before, const std::vector<FeedRun>& runs_before);
+// The digest as a page of Markdown.
+std::string feed_digest_markdown(const FeedDigest& d);
+
+}  // namespace blit

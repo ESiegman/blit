@@ -1,0 +1,305 @@
+// The Recent Runs feed (runfeed.hpp), in a folder of its own under /tmp: a
+// project's state.db brought up from the schema before the feed (its runs
+// kept); runs kept, newest first, their output's end kept and their numbers
+// with them; the commits in the order last seen, and the one before; the
+// last of each number at a commit; the feed's cap; the commit and branch
+// read from git's files (a branch's loose ref, packed-refs, a detached
+// HEAD, a worktree's .git file and commondir); the kinds of runs; and the
+// "what changed" digest and its page.
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "blitstate.hpp"
+#include "fpgaresults.hpp"
+#include "runfeed.hpp"
+#include "sizemap.hpp"
+#include "statedb.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+static void check(const char* what, i64 got, i64 want) { check(what, std::to_string(got), std::to_string(want)); }
+static void check(const char* what, bool got) { check(what, got ? "true" : "false", "true"); }
+
+static void write(const std::string& path, const std::string& text) {
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+}
+
+static FeedRun run(const char* kind, const char* name, const char* commit, i64 ended, int status, double secs, u32 warnings = 0) {
+    FeedRun r;
+    r.kind = kind, r.name = name, r.cmd = std::string("do ") + name, r.dir = "/p", r.commit = commit, r.branch = "main";
+    r.started = ended - 1, r.ended = ended, r.status = status, r.seconds = secs, r.warnings = warnings;
+    return r;
+}
+
+static void test_store(const std::string& dir) {
+    const std::string path = dir + "/state.db";
+    // (The schema as it was before the feed: a runs line kept there survives.)
+    {
+        StateSchema old = project_state_schema("");
+        old.migrations.resize(1);
+        std::string why;
+        std::unique_ptr<StateDb> db = StateDb::open(path, old, &why);
+        check("old schema opens", db != nullptr);
+        if (!db) return;
+        check("old version", db->version(), 1);
+        db->exec("INSERT INTO runs(line) VALUES ('{\"name\":\"old\"}')");
+    }
+    std::string why;
+    std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
+    check("opens", db != nullptr);
+    if (!db) return;
+    check("version", db->version(), 2);
+    check("runs kept", db->one("SELECT count(*) FROM runs")->integer(), 1);
+
+    FeedRun a = run("build", "app", "aaaa", 100, 0, 12.5, 3);
+    a.log = std::string(kFeedLogBytes, 'x') + "\nlast line\n";
+    check("add a", feed_add(*db, a, &why));
+    check("a's id", a.id > 0);
+    check("a's summary", a.summary, "ok \xC2\xB7 3 warnings");
+    FeedRun t = run("test", "unit", "aaaa", 110, 1, 2);
+    t.errors = 1;
+    check("add t", feed_add(*db, t));
+    FeedRun b = run("build", "app", "bbbb", 200, 0, 10.0, 1);
+    check("add b", feed_add(*db, b));
+    FeedRun t2 = run("test", "unit", "bbbb", 210, 0, 2.5);
+    check("add t2", feed_add(*db, t2));
+    FeedRun s = run("flash", "board", "bbbb", 220, 0, 4);
+    s.stopped = true;
+    check("add s", feed_add(*db, s));
+
+    const std::vector<FeedRun> recent = feed_recent(*db, 3);
+    check("recent count", static_cast<i64>(recent.size()), 3);
+    if (recent.size() == 3) {
+        check("newest first", recent[0].name, "board");
+        check("then", recent[1].name, "unit");
+        check("stopped kept", recent[0].stopped);
+        check("stopped summary", recent[0].summary, "stopped");
+        check("no log in the list", recent[0].log, "");
+        check("seconds kept", recent[2].seconds == 10.0);
+        check("commit kept", recent[2].commit, "bbbb");
+    }
+    const std::optional<FeedRun> got = feed_get(*db, a.id);
+    check("get", got.has_value());
+    if (got) {
+        check("log's end kept", got->log.ends_with("last line\n"));
+        check("log capped", got->log.size() <= kFeedLogBytes);
+        check("log from a line's start", got->log.front() == 'l');
+    }
+    check("get none", !feed_get(*db, 9999).has_value());
+
+    // (Numbers: the runs' own, then one measured later at bbbb, then again.)
+    check("metrics add", feed_metrics_add(*db, "bbbb", "main", 0, 230, {{"size: FLASH", 4096, "B"}, {"fpga: LUT", 120, ""}}));
+    check("metrics again", feed_metrics_add(*db, "bbbb", "main", 0, 231, {{"size: FLASH", 4000, "B"}}));
+    check("no commit: nothing", feed_metrics_add(*db, "", "", 0, 1, {{"x", 1, ""}}));
+    const std::vector<FeedMetric> mb = feed_metrics_of(*db, "bbbb");
+    auto find = [](const std::vector<FeedMetric>& m, const std::string& name) -> const FeedMetric* {
+        for (const FeedMetric& x : m)
+            if (x.name == name) return &x;
+        return nullptr;
+    };
+    check("build time kept", find(mb, "build time: app") && find(mb, "build time: app")->value == 10.0);
+    check("warnings kept", find(mb, "warnings: app") && find(mb, "warnings: app")->value == 1);
+    check("last of a name", find(mb, "size: FLASH") && find(mb, "size: FLASH")->value == 4000);
+    check("unit kept", find(mb, "size: FLASH") && find(mb, "size: FLASH")->unit == "B");
+    check("failed run: no time", find(feed_metrics_of(*db, "aaaa"), "test time: unit") == nullptr);
+    check("stopped run: no numbers", find(mb, "flash time: board") == nullptr);
+
+    const std::vector<std::string> commits = feed_commits(*db);
+    check("commits", static_cast<i64>(commits.size()), 2);
+    if (commits.size() == 2) check("last seen first", commits[0], "bbbb");
+    check("before b", feed_commit_before(commits, "bbbb"), "aaaa");
+    check("before a", feed_commit_before(commits, "aaaa"), "");
+    check("before one not kept", feed_commit_before(commits, "cccc"), "bbbb");
+    check("runs of a", static_cast<i64>(feed_runs_of(*db, "aaaa").size()), 2);
+
+    // (The cap: the oldest runs go.)
+    for (int i = 0; i < 2010; ++i) {
+        FeedRun x = run("run", "x", "", 300 + i, 0, 0);
+        feed_add(*db, x);
+    }
+    db->trim();
+    check("feed capped", db->one("SELECT count(*) FROM feed")->integer(), 2000);
+    check("oldest went", !feed_get(*db, a.id).has_value());
+}
+
+static void test_git(const std::string& dir) {
+    const std::string repo = dir + "/repo";
+    write(repo + "/.git/HEAD", "ref: refs/heads/main\n");
+    write(repo + "/.git/refs/heads/main", "1111111111111111111111111111111111111111\n");
+    std::filesystem::create_directories(repo + "/src/deep");
+    GitHead h = git_head_read(repo + "/src/deep");
+    check("loose ref commit", h.commit, "1111111111111111111111111111111111111111");
+    check("loose ref branch", h.branch, "main");
+    // (packed)
+    write(repo + "/.git/HEAD", "ref: refs/heads/feature/x\n");
+    write(repo + "/.git/packed-refs", "# pack-refs with: peeled fully-peeled sorted\n2222222222222222222222222222222222222222 refs/heads/feature/x\n^3333\n");
+    h = git_head_read(repo);
+    check("packed commit", h.commit, "2222222222222222222222222222222222222222");
+    check("packed branch", h.branch, "feature/x");
+    // (detached)
+    write(repo + "/.git/HEAD", "4444444444444444444444444444444444444444\n");
+    h = git_head_read(repo);
+    check("detached commit", h.commit, "4444444444444444444444444444444444444444");
+    check("detached branch", h.branch, "");
+    // (a worktree: .git a file, its git folder's commondir back to the repository's)
+    write(repo + "/.git/HEAD", "ref: refs/heads/main\n");
+    write(repo + "/.git/worktrees/wt/HEAD", "ref: refs/heads/topic\n");
+    write(repo + "/.git/worktrees/wt/commondir", "../..\n");
+    write(repo + "/.git/refs/heads/topic", "5555555555555555555555555555555555555555\n");
+    write(dir + "/wt/.git", "gitdir: " + repo + "/.git/worktrees/wt\n");
+    h = git_head_read(dir + "/wt");
+    check("worktree commit", h.commit, "5555555555555555555555555555555555555555");
+    check("worktree branch", h.branch, "topic");
+    // (none)
+    std::filesystem::create_directories(dir + "/plain");
+    check("not in git", git_head_read(dir + "/plain").commit, "");
+    write(dir + "/nohead/.git/HEAD", "ref: refs/heads/new\n");
+    h = git_head_read(dir + "/nohead");
+    check("no commit yet", h.commit, "");
+    check("no commit yet: branch", h.branch, "new");
+}
+
+static void test_kinds() {
+    check("flash task", feed_kind("flash", "x", "y"), "flash");
+    check("program task", feed_kind("program", "x", "y"), "flash");
+    check("simulation task", feed_kind("simulation", "x", "y"), "sim");
+    check("synthesis task", feed_kind("synthesis", "x", "y"), "build");
+    check("build by name", feed_kind("", "Build app", "sh go.sh"), "build");
+    check("build by command", feed_kind("", "all", "/usr/bin/ninja -C build"), "build");
+    check("cargo build", feed_kind("", "x", "cargo build --release"), "build");
+    check("test by name", feed_kind("", "Run tests", "sh go.sh"), "test");
+    check("ctest", feed_kind("", "check", "ctest --test-dir b"), "test");
+    check("pytest module", feed_kind("", "check", "python3 -m pytest -q"), "test");
+    check("bench", feed_kind("", "check", "./build/bench --benchmark_out=b.json"), "bench");
+    check("hyperfine", feed_kind("", "time it", "hyperfine 'ls'"), "bench");
+    check("esptool", feed_kind("", "write", "esptool.py write_flash 0x0 a.bin"), "flash");
+    check("idf flash", feed_kind("", "go", "idf.py flash"), "flash");
+    check("iverilog", feed_kind("", "tb", "iverilog -o tb tb.v"), "sim");
+    check("other", feed_kind("", "Run app", "./app"), "run");
+}
+
+static void test_summary() {
+    FeedRun r;
+    check("ok", feed_summary(r), "ok");
+    r.status = 2, r.errors = 1;
+    check("exit", feed_summary(r), "exit 2 \xC2\xB7 1 error");
+    r.warnings = 2;
+    check("both", feed_summary(r), "exit 2 \xC2\xB7 1 error, 2 warnings");
+    r.status = -11, r.errors = 0, r.warnings = 0;
+    check("signal", feed_summary(r), "failed (-11)");
+    r.stopped = true;
+    check("stopped", feed_summary(r), "stopped");
+}
+
+static void test_digest() {
+    const std::vector<FeedMetric> before = {{"build time: app", 10, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 2, ""}, {"gone", 1, ""}};
+    const std::vector<FeedMetric> now = {{"build time: app", 12.5, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 0, ""}, {"bench: fft", 3.5, "ms"}};
+    const std::vector<FeedRun> rb = {run("build", "app", "a", 1, 0, 1), run("test", "unit", "a", 2, 1, 1), run("test", "lint", "a", 3, 0, 1)};
+    std::vector<FeedRun> rn = {run("build", "app", "b", 4, 0, 1), run("test", "unit", "b", 5, 1, 1), run("test", "unit", "b", 6, 0, 1), run("test", "lint", "b", 7, 2, 1),
+                               run("sim", "tb", "b", 8, 0, 1), run("flash", "board", "b", 9, 3, 1)};
+    rn.back().stopped = true;
+    const FeedDigest d = feed_digest("bbbbbbbbbbbbbbbb", now, rn, "aaaaaaaaaaaaaaaa", before, rb);
+    check("metric names", static_cast<i64>(d.metrics.size()), 5);
+    for (const FeedDelta& x : d.metrics) {
+        if (x.name == "build time: app") check("delta", x.now - x.before == 2.5);
+        if (x.name == "gone") check("gone", x.had && !x.has);
+        if (x.name == "bench: fft") check("new", !x.had && x.has);
+    }
+    check("runs now (stopped left out)", d.runs_now, 5);
+    check("failed now", d.failed_now, 2);
+    check("runs before", d.runs_before, 3);
+    check("failed before", d.failed_before, 1);
+    // unit: failed then ok (last run wins) -> changed; lint ok -> failed; tb new; app unchanged.
+    check("changes", static_cast<i64>(d.runs.size()), 3);
+    std::string names;
+    for (const FeedStatusChange& c : d.runs) names += c.name + ",";
+    check("which changed", names, "unit,lint,tb,");
+    const std::string md = feed_digest_markdown(d);
+    check("title", md.starts_with("# What changed"));
+    check("commits short", md.find("`bbbbbbbbbb` against `aaaaaaaaaa`") != std::string::npos);
+    check("percent row", md.find("| build time: app | 10 s | 12.5 s | +25.0% |") != std::string::npos);
+    check("zero base row", md.find("| warnings: app | 2 | 0 | -100.0% |") != std::string::npos);
+    check("new row", md.find("| bench: fft | - | 3.5 ms | new |") != std::string::npos);
+    check("gone row", md.find("| gone | 1 | - | gone |") != std::string::npos);
+    check("same counted", md.find("1 number is the same at both.") != std::string::npos);
+    check("run row", md.find("| test: lint | ok | failed (2) |") != std::string::npos);
+    check("new run row", md.find("| sim: tb | not run | ok |") != std::string::npos);
+    check("runs line", md.find("- Runs at `bbbbbbbbbb`: 5 runs (2 failed)") != std::string::npos);
+    // (Nothing before: only its own.)
+    const std::string alone = feed_digest_markdown(feed_digest("cc", {}, {}, "", {}, {}));
+    check("alone", alone.find("Nothing was kept at a commit before") != std::string::npos);
+    check("alone: no numbers", alone.find("No numbers were measured") != std::string::npos);
+    check("alone: no runs changed", alone.find("No task's outcome changed.") != std::string::npos);
+}
+
+static void test_fpga() {
+    FpgaResults r;
+    r.use.push_back({"Slice LUTs", "LUT", 120, 20800});
+    r.use.push_back({"Slice Registers", "FF", 64, 41600});
+    r.timing = true, r.wns = 1.25, r.whs = 0.05;
+    r.clocks.push_back({"clk", false, 0, 0, 0, 0, 0, 100});  // (no fastest said: none kept)
+    r.clocks.push_back({"sys", false, 0, 0, 0, 0, 87.5, 100});
+    r.power = true, r.watts = 0.25;
+    const std::vector<FeedMetric> m = fpga_results_metrics(r, "synth");
+    std::string all;
+    for (const FeedMetric& x : m) {
+        char v[32];
+        std::snprintf(v, sizeof v, "%g", x.value);
+        all += x.name + "=" + v + x.unit + ";";
+    }
+    check("fpga metrics", all, "synth: Slice LUTs=120;synth: Slice Registers=64;synth: WNS=1.25ns;synth: WHS=0.05ns;synth: Fmax sys=87.5MHz;synth: power=0.25W;");
+    check("fpga no task", fpga_results_metrics(r, "").front().name, "fpga: Slice LUTs");
+}
+
+static void test_size() {
+    SizeTree t;
+    t.nodes.push_back({});
+    t.nodes[0].size = 5000;
+    check("size: whole", size_metrics(t).front().name, "size: total");
+    check("size: whole's bytes", size_metrics(t).front().value == 5000);
+    t.regions.push_back({"FLASH", 0x8000000, 1u << 20, 4096});
+    t.regions.push_back({"RAM", 0x20000000, 1u << 17, 1024});
+    t.regions.push_back({"CCM", 0x10000000, 1u << 16, 0});  // (unused: none kept)
+    const std::vector<FeedMetric> m = size_metrics(t);
+    check("size: regions", static_cast<i64>(m.size()), 2);
+    if (m.size() == 2) {
+        check("size: flash", m[0].name, "size: FLASH");
+        check("size: flash bytes", m[0].value == 4096 && m[0].unit == "B");
+        check("size: ram", m[1].name, "size: RAM");
+    }
+}
+
+int main() {
+    char tmpl[] = "/tmp/blit-runfeed-XXXXXX";
+    const char* made = ::mkdtemp(tmpl);
+    if (!made) return 1;
+    const std::string dir = made;
+    test_store(dir);
+    test_git(dir);
+    test_kinds();
+    test_summary();
+    test_digest();
+    test_fpga();
+    test_size();
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("runfeed: all passed\n");
+    return failed ? 1 : 0;
+}
