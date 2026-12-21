@@ -2367,6 +2367,8 @@ void App::run_script(const char* script) {
             settle_until([&] { return !tcl().busy() && (arg.empty() || tcl().dump().find(arg) != std::string::npos); }, 20'000);
         } else if (verb == "tclsays") {  // tclsays:TEXT, the Tcl console's lines (tcldump's) have TEXT, its command still running or not (20 s at most)
             if (!settle_until([&] { return tcl().dump().find(arg) != std::string::npos; }, 20'000)) std::fprintf(stderr, "tclsays: no \"%s\"\n", arg.c_str());
+        } else if (verb == "timebusdump") {  // the time bus (apptimebus.cpp): the shared cursor, then each tab's clock, its numbers as they are
+            std::fprintf(stderr, "%s\n", time_bus_dump().c_str());
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");

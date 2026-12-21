@@ -198,6 +198,7 @@ target_sources(blit PRIVATE
   texdata.cpp
   tfevents.cpp
   timingpaths.cpp
+  timebus.cpp
   todos.cpp
   topdown.cpp
   tracecsv.cpp

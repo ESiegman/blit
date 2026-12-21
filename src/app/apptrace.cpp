@@ -492,6 +492,18 @@ bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {
     return true;
 }
 
+bool ProfileFeature::trace_cursor(const Doc& d, i64* ns) {
+    if (!d.trace || d.trace->loading || !d.trace->v.ix) return false;
+    *ns = std::llround(d.trace->v.cursor);
+    return true;
+}
+
+void ProfileFeature::trace_go(Doc& d, i64 ns) {
+    if (!d.trace || d.trace->loading || !d.trace->v.ix) return;
+    d.trace->v.go_time(static_cast<double>(ns));
+    ++d.trace->gen;
+}
+
 std::string ProfileFeature::trace_dump(const std::string& what) {
     if (!docs_.front_doc() || !docs_.front_doc()->trace) return "no trace tab in front";
     TraceTab& t = *docs_.front_doc()->trace;

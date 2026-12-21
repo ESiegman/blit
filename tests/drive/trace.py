@@ -109,6 +109,24 @@ def test_moving_about(t):
     t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
 
 
+def test_on_the_time_bus(t):
+    # The time bus (apptimebus.cpp): a trace's clock is its own (from its
+    # start), so its tab neither moves nor follows the shared cursor until it
+    # is linked; linked by hand with a simulation's dump (whose clock is its
+    # own too), the two share their time from 0: w in the trace moves the
+    # dump's cursor, n in the dump moves the trace's.
+    setup(t)
+    t.write("proj/s.vcd", "$timescale 1ns $end\n$scope module top $end\n$var wire 1 ! sig $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n#500000\n1!\n#9000000\n")
+    link = "command:Link this tab's time cursor (on or off);frame"
+    got = opened(t, t.path("proj/run_results.db"), "timebusdump;key:w;frame;timebusdump;%s;key:w;frame;timebusdump" % link)
+    buses = [l for l in got if "run_results.db" in l and ";; " in l or l.startswith("no cursor")]
+    t.check("its own clock: on the bus, not linked; w moves no shared cursor", [b.split(" ;; ")[0] for b in buses[:2]], ["no cursor", "no cursor"])
+    t.check("linked: w moves the shared cursor (the next call, 2.3 ms from the trace's start)", buses[2].split(" ;; ")[0] if len(buses) > 2 else got, "cursor 2300000 from Trace: run_results.db")
+    got = opened(t, t.path("proj/run_results.db"), "%s;open:%s;frame;wavewait;%s;key:j;key:n;frame;frame;timebusdump" % (link, t.path("proj/s.vcd"), link))
+    trace = [l for l in got[-1].split(" ;; ") if l.startswith("Trace: ")]
+    t.check("the dump's cursor moved (500 us): the trace's goes there", [re.sub(r".*, shows ", "shows ", l) for l in trace], ["shows 500000"])
+
+
 def test_cpu_samples(t):
     setup(t)
     make_rocpd(t, t.path("proj/sampled.db"), samples=True)

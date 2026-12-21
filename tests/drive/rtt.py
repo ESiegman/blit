@@ -454,6 +454,10 @@ def test_swo(t):
         main = [l.split()[0] for l in syms.splitlines() if l.split()[-1:] == ["main"]][0]
         got = s.run("command:Open the board's RTT;rttwait:SWO: open;rttwait:of fw kept 23;command:Show the SWO trace's exceptions and PC samples;frame;fwdump", path=s.path, env={"FAKE_SWO_PC": "0x" + main})
         t.check("Show the SWO trace: its tab, the PC samples by function", [l for l in got.split("|") if "main" in l], ["   60.0%         3  main"])
+        got = s.run("command:Open the board's RTT;rttwait:SWO: open;rttwait:of fw kept 23;timebusdump", path=s.path)
+        t.check("its local timestamps beside the host's: the board's clock on the time bus (timebus.hpp)",
+                re.sub(r"offset -?[0-9]+, drift -?[0-9.]+ ppm, pairs [1-9][0-9]*", "offset O, drift D, pairs N", [l for l in got.split(" ;; ") if "clock" in l][0] if "clock" in got else got),
+                "SWO: the board's clock: unlinked, known, offset O, drift D, pairs N")
     finally:
         s.end()
 
@@ -504,6 +508,10 @@ def test_defmt_over_rtt(t):
             % (p + 1),
         )
         t.check("the block where the board says (its size unknown: OpenOCD reads the header there)", s.logged("^tcl rtt setup"), "tcl rtt setup 0x20000100 1024 {SEGGER RTT}")
+        got = s.run("command:Open the board's RTT;rttwait:records 6;timebusdump", path=s.path, env={"FAKE_RTT_FRAMES": os.path.join(t.here, "rtt/defmt-qemu.frames")})
+        t.check("the records' target timestamps beside the host's: the board's clock on the time bus, fitted (timebus.hpp)",
+                re.sub(r"offset -?[0-9]+, drift -?[0-9.]+ ppm", "offset O, drift D", [l for l in got.split(" ;; ") if "clock" in l][0] if "clock" in got else got),
+                "RTT 1: defmt: the board's clock: unlinked, known, offset O, drift D, pairs 6")
     finally:
         s.end()
 

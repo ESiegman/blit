@@ -32,6 +32,7 @@
 #include "sysview.hpp"
 #include "rtt.hpp"
 #include "streamtab.hpp"
+#include "timebus.hpp"
 
 namespace blit {
 
@@ -76,6 +77,13 @@ public:
     // SWO's (plan.kind "swo"): what its DWT packets have said so far, as
     // swo_report writes it (itm.hpp); and dropped (a session begun again).
     bool swo() const { return spec_.plan.kind == "swo"; }
+    // The board's clock as heard, for the time bus (timebus.hpp): defmt's
+    // target timestamps, or the SWO trace's local timestamps, each beside
+    // the host's time it came at (a tab with neither has none). Its pairs
+    // copied when they have changed since *gen (brought up to date): false
+    // if they have not.
+    bool has_clock() const { return spec_.plan.defmt || swo(); }
+    bool clock_pairs(u64* gen, std::vector<TimePair>* out);
     std::string swo_report(const std::function<std::string(u32)>& function_of);
     void swo_clear();
     // SystemView's channel: its packets kept (the tab shows how many have
@@ -128,6 +136,10 @@ private:
     SysviewDecoder sv_dec_{false};
     bool sv_full_ = false;  // (256 MB kept: no more)
     void sysview_start();  // (the target told to start recording, and asked for its tasks and its description)
+
+    // The board's clock heard (defmt's thread, or the link's for SWO).
+    std::mutex clock_mu_;
+    ClockTrack clock_;
 
     // SWO: its packets decoded on the link's thread; the stimulus ports' text to the tab.
     std::mutex swo_mu_;
