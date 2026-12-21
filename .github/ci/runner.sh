@@ -71,7 +71,12 @@ make_user() {
         mkdir -p "$home"
         chown "$user:$user" "$home"
     else
-        pacman -S --needed --noconfirm podman
+        # (Not pacman -Sy here: a refreshed database with the rest left as
+        # it is, a partial upgrade, is what Arch says never to do.)
+        pacman -S --needed --noconfirm podman || {
+            echo "runner.sh: pacman could not install podman. If its mirrors said 404, the package list is older than theirs: run sudo pacman -Syu, then this again." >&2
+            exit 1
+        }
         # (A user, not a system one: those get no subordinate ids, which
         # rootless Podman needs.)
         id "$user" >/dev/null 2>&1 || useradd -m -d "$home" -s /usr/bin/nologin -c "blit CI" "$user"
