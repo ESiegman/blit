@@ -98,9 +98,11 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `missing.cpp, missing.hpp`: A program a feature runs that is not on the machine it runs on, said the same way wherever that feature shows what went wrong
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
+- `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
 - `profile.cpp, profile.hpp`: Profiling a program: where its time goes, from the system's sampling profiler (perf on Linux, Instruments' Time Profiler through xctrace on macOS), run here...
+- `profilematch.cpp, profilematch.hpp`: Which theme and font profiles apply (overrides.hpp's SettingsProfile)
 - `remarks.cpp, remarks.hpp`: Optimisation remarks
 - `remote.cpp, remote.hpp`: Working on another machine's files, over ssh.
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
@@ -117,6 +119,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)
 - `waveanalog.cpp, waveanalog.hpp`: A lane drawn as a plot (the wave tab's plots)
+- `workspacefile.cpp, workspacefile.hpp`: A workspace as blit keeps it
 
 ## src/view
 
@@ -283,7 +286,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_embedded.cpp`: blit.serial and blit.vivado
 - `luaapi_fs.cpp`: blit.fs and blit.secret
 - `luaapi_git.cpp`: blit.git: the repository's status and branches, as a script reads them.
-- `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree and blit.theme
+- `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace, blit.perspective and blit.profile
 - `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
 - `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
@@ -569,6 +572,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp, appprofile.hpp`: "Record a profile", the Profile tab, profiles opened and compared, and traces (appprofile.cpp, apptrace.cpp)
+- `appprofiles.cpp`: Theme and font profiles
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
 - `appprojbox.hpp`: "Show the values beside the function (projection boxes)" (appproj.cpp)
 - `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)
@@ -593,7 +597,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
-- `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value and what the template says of it.
+- `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value, where it was set (init.lua's line, over...
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
@@ -639,6 +643,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
 - `appworkbench.cpp`: The workbench's tabs (milestone 24) woken from their workers as one (Wake::kWorkbench)
 - `appworkset.cpp, appworkset.hpp`: A working set per branch (workset.hpp)
+- `appworkspaces.cpp`: Workspaces and their perspectives.
 - `appwrap.cpp`: Soft wrap in the window
 - `appzoom.cpp`: A split's own text size
 - `boardaccess.hpp`: BoardAccess: the board as the embedded tools see it

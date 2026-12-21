@@ -7,6 +7,12 @@
 -- focus. A setting that is wrong is reported with its line number, and the
 -- default stays.
 --
+-- The settings screen (Cmd+,) never rewrites this file: what it changes goes
+-- into overrides.conf beside it (key = value lines, read as data), which
+-- wins over what is set here. A workspace's own settings, the theme and font
+-- profiles that apply and a project's .blit/init.lua come after it, in that
+-- order (docs/plugins.md, "The layers").
+--
 -- `blit --info` prints what blit ended up using. docs/plugins.md, "Scripts and
 -- plugins", lists everything else this file can do: mappings, commands,
 -- events, timers, programs, boxes, plugins.
@@ -29,6 +35,13 @@
 -- while it is in light mode. blit.opt.theme = "NAME" sets both.
 -- blit.opt.theme.dark = "blit-dark"
 -- blit.opt.theme.light = "blit-light"
+
+-- Profiles: theme and font settings made only while their conditions hold
+-- (the display the focused window is on, by name or a glob; a time of day,
+-- crossing midnight if it must; days). Every one that holds applies, a
+-- later one winning. "Show active profiles" says which apply now.
+-- blit.profile{ name = "night", from = "20:00", to = "07:00", set = { ["theme.dark"] = "graphite" } }
+-- blit.profile{ name = "desk", monitor = "DELL*", days = "weekdays", set = { font = { size = 16 } } }
 
 -- A theme of your own. Naming a built-in theme changes just the colours
 -- listed. Colours are "#rrggbb".
