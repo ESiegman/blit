@@ -1,0 +1,39 @@
+#pragma once
+// blit's own databases (statedb.hpp). Its own, state.db in its state
+// folder: each file's undo history kept between sessions (appundo.cpp) and
+// the changes to many files kept for undoing and redoing them
+// (appfiletx.cpp). Each project's, state.db beside the project's other
+// state (project_state): the runs kept for "Where did this file come
+// from?" (appprov.cpp). Their schemas (migrations, each moving in what was
+// kept in files before it), their caps, and each opened once and shared.
+#include <memory>
+#include <string>
+
+#include "statedb.hpp"
+
+namespace blit {
+
+// blit's own: undo (each file's history, 64 MB in all), file_tx (changes
+// to files, the last 200 and 64 MB), 192 MB for the whole file. The undo
+// files kept before in `old_undo_dir` (one a file, named by a hash of its
+// path) are moved in, and their folder taken away.
+StateSchema blit_state_schema(const std::string& old_undo_dir);
+// A project's: runs (the last 1,000), runs.jsonl's lines moved in from
+// `old_runs` (then taken away).
+StateSchema project_state_schema(const std::string& old_runs);
+
+// Where blit's own is (empty: none is kept, as in a run with no window),
+// set once as blit starts; `old_undo_dir` where the undo files were kept.
+// BLIT_STATE_DB, when set, names the file for any run (the tests).
+void blit_state_use(const std::string& path, const std::string& old_undo_dir);
+// blit's own, opened on first use (null: none kept, or it cannot be
+// opened: blit_state_note says why), for any thread.
+StateDb* blit_state();
+// What opening it had to say, once (moved aside, could not be opened): "" for nothing.
+std::string blit_state_note();
+
+// A project's, here (null: on another machine, or it cannot be opened),
+// opened on first use and kept.
+std::shared_ptr<StateDb> project_state_db(const std::string& root);
+
+}  // namespace blit

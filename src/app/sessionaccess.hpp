@@ -7,6 +7,7 @@
 // needs no more than these takes them, not the whole of AppCore. App lends
 // it (App::Lent, appcore.cpp); calls are from the main thread.
 #include <functional>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "filetx.hpp"
 
 namespace blit {
 
@@ -22,22 +24,30 @@ struct Pane;  // (a split: a token here, kept and given back)
 struct InstanceAsk;     // (instance.hpp)
 struct RemoteAsk;       // (remote.hpp)
 
-// Changes made to many files at once (Replace in files, a rename's
-// workspace edit): the text each file not open had before and has after,
-// and the undo states of each open one, so that "Undo the last change to
-// files" puts all of them back (appfind.cpp).
+// A change made to many files at once (Replace in files, a rename's
+// workspace edit, a folder edited as text, a patch, :cdo...): what it did
+// to the files on disk not open in a tab (a FileTx: texts, moves, files
+// made or deleted, in order, all or none), and the undo states of each
+// open one it changed, so that "Undo the last change to files" and "Redo
+// the last change to files" take all of it back or do it again, as one
+// (appfiletx.cpp). Kept in blit's state, it outlasts a restart.
 struct FilesUndo {
-    std::string what;  // ("the replace in files", "the rename")
-    struct File {
-        std::string path, before, after;
-    };
-    std::vector<File> files;
+    FileTx tx;  // (tx.what: "the replace in files", "the rename")
     struct Open {
         u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
         bool saved = false;                  // (and saved after, as it had no changes of its own)
+        std::string path;                    // (its file, whole)
+        bool texts = false;                  // (its texts kept, when small: the tab closed, or blit started again, it is undone as a file)
+        std::string text_before, text_after;
     };
     std::vector<Open> open;
+    std::shared_ptr<i64> row;  // (its row in blit's state, once written there)
+    bool empty() const { return tx.empty() && open.empty(); }
 };
+// An open tab about to be changed as part of one (its undo state, and its
+// text when small); and once it has been (saved: saved after, too).
+FilesUndo::Open files_open_before(Doc& d);
+void files_open_after(FilesUndo::Open& o, Doc& d, bool saved = false);
 
 class SessionAccess {
 public:
@@ -169,10 +179,11 @@ public:
     // The tab in front to a window of its own.
     virtual void window_new() = 0;
 
-    // Changes to many files (FilesUndo): those not open written (all: none
-    // if one cannot be), kept for "Undo the last change to files", and
-    // file names said ("a, b and c").
-    virtual bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed) = 0;
+    // Changes to many files (FilesUndo): what it does to files on disk done,
+    // all or none (*failed: those that could not be, and why; their open
+    // tabs read again, moved files' tabs following them); the whole change
+    // kept for "Undo the last change to files"; file names said ("a, b and c").
+    virtual bool files_do(const FileTx& tx, std::vector<std::string>* failed) = 0;
     virtual void files_undo_keep(FilesUndo undo) = 0;
     virtual std::string files_said(const std::vector<std::string>& names) = 0;
 

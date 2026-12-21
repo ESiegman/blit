@@ -63,6 +63,7 @@ add_executable(blit
   appemb.cpp
   appencoding.cpp
   appesp.cpp
+  appfiletx.cpp
   appfind.cpp
   appfirmware.cpp
   appflash.cpp

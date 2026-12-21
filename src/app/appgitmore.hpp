@@ -6,14 +6,15 @@
 #include "bufferaccess.hpp"
 #include "forgeaccess.hpp"
 #include "gitaccess.hpp"
+#include "sessionaccess.hpp"
 #include "status.hpp"
 
 namespace blit {
 
 class GitMoreFeature {
 public:
-    GitMoreFeature(BufferAccess& docs, Status& status, GitAccess& repo, ForgeAccess& forge)
-        : docs_(docs), status_(status), repo_(repo), forge_(forge) {}
+    GitMoreFeature(BufferAccess& docs, Status& status, GitAccess& repo, ForgeAccess& forge, SessionAccess& session)
+        : docs_(docs), status_(status), repo_(repo), forge_(forge), session_(session) {}
     void reflog();
     void undo();
     void fixup_pick();
@@ -36,6 +37,7 @@ private:
     Status& status_;
     GitAccess& repo_;
     ForgeAccess& forge_;
+    SessionAccess& session_;
 };
 
 }  // namespace blit

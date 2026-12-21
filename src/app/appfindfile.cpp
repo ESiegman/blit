@@ -322,10 +322,12 @@ void FindFeature::files_ask() {
     status_.redraw();
 }
 
-// Every hit replaced. A file open in a tab is changed there (one undo step)
-// and saved, unless it had changes of its own, which are not written for
-// it (the bottom line names it); any other is read, changed and written,
-// here or on another machine, what it had kept: "Undo the last change to
+// Every hit replaced, all or nothing: a file open in a tab is changed
+// there (one undo step) and saved, unless it had changes of its own, which
+// are not written for it (the bottom line names it); any other is read,
+// changed and written, here or on another machine. If one cannot be (read
+// only, still loading, too large, not readable or writable), none is
+// changed. One change to files (appfiletx.cpp): "Undo the last change to
 // files" puts every one of them back.
 void FindFeature::files_replace() {
     FindBox& f = box();
@@ -341,65 +343,57 @@ void FindFeature::files_replace() {
     const u64 most = f.walked_opt.max_file_bytes;
     u64 hits = 0, changed = 0;
     std::vector<std::string> failed;
-    std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
-    FilesUndo undo{"the replace in files", {}, {}};
-    std::vector<u64> counts;  // (the hits in each of undo.files)
+    FilesUndo undo{FileTx{"the replace in files", 0, {}}, {}, {}};
+    std::vector<std::pair<u64, Pane*>> tabs;  // (the open files to change, once the others are written)
     for (const u32 i : files) {
         const std::string rel(r->index->path(i));
         const std::string full = index_path(*r->index, rel);
         Pane* where = nullptr;
-        u64 n = 0;
         if (Doc* open = layout_.tab_of_file(full_path(full), &where)) {
-            Doc& d = *open;
-            if (d.read_only || d.loading) {
-                failed.push_back(rel + (d.read_only ? " (read only)" : " (still loading)"));
-                continue;
-            }
-            const bool had_changes = d.ed.modified();
-            const u64 before = d.ed.save_point();
-            n = Vim::replace_all(d.ed, p, with, rules, 0, d.ed.buf.size() + 1);
-            layout_.split_stale(where);
-            if (n) {
-                (had_changes ? dirty : clean).push_back(d.id);
-                undo.open.push_back({d.id, before, d.ed.save_point(), !had_changes});
-            }
-        } else {
-            std::string text;
-            if (!fs_read(full, &text, most + 1) || text.size() > most) {
-                failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
-                continue;
-            }
-            std::string out = Vim::replace_text(text, p, with, rules, &n);
-            if (n) {
-                undo.files.push_back({full, std::move(text), std::move(out)});
-                counts.push_back(n);
-            }
+            if (open->read_only || open->loading) failed.push_back(rel + (open->read_only ? " (read only)" : " (still loading)"));
+            else tabs.emplace_back(open->id, where);
             continue;
         }
-        hits += n;
-        changed += n ? 1 : 0;
-    }
-    {
-        std::vector<FilesUndo::File> want = undo.files;
-        std::vector<std::string> unwritten;
-        session_.files_write(undo.files, false, &unwritten);
-        for (size_t k = 0, w = 0; k < want.size(); ++k) {  // (the hits of those written counted)
-            if (w < undo.files.size() && undo.files[w].path == want[k].path) {
-                hits += counts[k];
-                ++changed;
-                ++w;
-            }
+        std::string text;
+        if (!fs_read(full, &text, most + 1) || text.size() > most) {
+            failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
+            continue;
         }
-        for (std::string& u : unwritten) failed.push_back(std::move(u));
+        u64 n = 0;
+        std::string out = Vim::replace_text(text, p, with, rules, &n);
+        if (!n) continue;
+        undo.tx.steps.push_back({FileStep::kText, full, {}, std::move(text), std::move(out)});
+        hits += n;
+        ++changed;
+    }
+    if (failed.empty()) session_.files_do(undo.tx, &failed);
+    if (!failed.empty()) {
+        input_.find_close(true);
+        say("Nothing replaced, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(failed));
+        return;
+    }
+    std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
+    for (const auto& [id, where] : tabs) {
+        Doc* d = docs_.find_doc(id);
+        if (!d) continue;
+        const bool had_changes = d->ed.modified();
+        FilesUndo::Open o = files_open_before(*d);
+        const u64 n = Vim::replace_all(d->ed, p, with, rules, 0, d->ed.buf.size() + 1);
+        layout_.split_stale(where);
+        if (!n) continue;
+        (had_changes ? dirty : clean).push_back(d->id);
+        files_open_after(o, *d, !had_changes);
+        undo.open.push_back(std::move(o));
+        hits += n;
+        ++changed;
     }
     input_.find_close(true);
     const std::string unsaved = session_.save_changed(clean, dirty);
     for (FilesUndo::Open& o : undo.open)
         if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
-    if (!undo.files.empty() || !undo.open.empty()) session_.files_undo_keep(std::move(undo));
+    session_.files_undo_keep(std::move(undo));
     if (workspace_.config().modal) docs_.vim_attach();
-    say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + session_.files_said(failed)) + unsaved);
+    say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
 }
 
 // Search in files' hits for a results tab (appresults.cpp): those on show

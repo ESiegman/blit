@@ -1,11 +1,13 @@
 // Persistent undo and the undo tree's list (editor.hpp's undo tree).
 //
 // A file's undo history is kept when its tab closes and when it is saved,
-// in blit's cache folder (undo/, a file for each file, named by a hash of
-// its path), with a hash of the text it goes with: opened again with that
-// same text, the history comes back (u and Cmd+Z go on past the opening);
-// opened with any other text (changed elsewhere), the kept history is
-// dropped. Each is capped (editor.persistent_undo turns it off).
+// in blit's state (blitstate.hpp: state.db's undo table, a row for each
+// file by its path), with a hash of the text it goes with: opened again
+// with that same text, the history comes back (u and Cmd+Z go on past the
+// opening); opened with any other text (changed elsewhere), the kept
+// history is dropped. Each is capped, and all of them together (the
+// oldest go first: the table's cap); editor.persistent_undo turns it off.
+// (The files kept in the cache folder before are moved in the first time.)
 //
 // "Edit: Show the undo tree" lists every state the text has been in, the
 // branches an edit after undos left among them; moving through the list
@@ -16,11 +18,10 @@
 #include <cstdlib>
 #include <ctime>
 
-#include <sys/stat.h>
-
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "apphistory.hpp"
+#include "blitstate.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -31,54 +32,18 @@ namespace blit {
 
 namespace {
 
-constexpr size_t kUndoMost = 4u << 20;     // a file's kept history, at most
-constexpr u64 kUndoLargest = 16u << 20;    // files larger than this keep none
-constexpr u64 kUndoFolderMost = 64u << 20;  // and all of them together: the oldest go
-
-// In blit's cache folder, undo/; for a run with no window (the tests),
-// only where BLIT_UNDO_DIR says.
-std::string undo_file(const std::string& path, bool window) {
-    const char* own = std::getenv("BLIT_UNDO_DIR");
-    if (!window && !(own && *own)) return {};
-    const std::string dir = own && *own ? std::string(own) : cache_dir().empty() ? std::string() : cache_dir() + "/undo";
-    if (dir.empty()) return {};
-    char name[32];
-    std::snprintf(name, sizeof name, "/%016llx.undo", static_cast<unsigned long long>(history_hash(path)));
-    return dir + name;
-}
+constexpr size_t kUndoMost = 4u << 20;   // a file's kept history, at most
+constexpr u64 kUndoLargest = 16u << 20;  // files larger than this keep none
 
 // A document's text's hash, from its pieces (no copy of the text made).
-u64 text_hash(const Buffer& b) {
+std::string text_hash(const Buffer& b) {
     std::vector<Piece> pieces;
     b.snapshot(&pieces);
     u64 h = history_hash_start();
     for (const Piece& p : pieces) h = history_hash_more(h, std::string_view(p.p, p.len));
-    return h;
-}
-
-// The folder kept under its cap: the files least lately written go first.
-void undo_folder_trim(const std::string& dir) {
-    struct Kept {
-        std::string path;
-        u64 size = 0;
-        i64 when = 0;
-    };
-    std::vector<Kept> all;
-    u64 total = 0;
-    for (const FsEntry& f : fs_list(dir)) {
-        struct stat st;
-        const std::string p = dir + "/" + f.name;
-        if (f.dir || ::stat(p.c_str(), &st) != 0) continue;
-        all.push_back({p, static_cast<u64>(st.st_size), static_cast<i64>(st.st_mtime)});
-        total += static_cast<u64>(st.st_size);
-    }
-    if (total <= kUndoFolderMost) return;
-    std::ranges::sort(all, [](const Kept& a, const Kept& b) { return a.when < b.when; });
-    for (const Kept& k : all) {
-        if (total <= kUndoFolderMost) break;
-        std::remove(k.path.c_str());
-        total -= std::min(total, k.size);
-    }
+    char head[32];
+    std::snprintf(head, sizeof head, "%016llx", static_cast<unsigned long long>(h));
+    return head;
 }
 
 }  // namespace
@@ -90,26 +55,21 @@ bool App::undo_wanted(const Doc& d) const {
 
 // The document's history kept, if its text is the file's (it is saved).
 void App::undo_keep(const Doc& d) {
-    if (!undo_wanted(d) || d.ed.modified()) return;
-    const std::string file = undo_file(full_path(d.ed.path), win_ != nullptr);
-    if (file.empty()) return;
+    if (!undo_wanted(d) || d.ed.modified() || !blit_state()) return;
     if (d.ed.undo_states().size() <= 1) return;  // (nothing to keep; one kept before stays, for the text it goes with)
     std::string blob = d.ed.undo_save(kUndoMost);
     if (blob.empty()) return;
-    char head[64];
-    std::snprintf(head, sizeof head, "%016llx\n", static_cast<unsigned long long>(text_hash(d.ed.buf)));
-    std::string out = full_path(d.ed.path) + "\n" + head + blob;
-    // (Written, and the folder kept under its cap, on the session's writer:
-    // a save, a tab closed or quitting does not wait for the disk, nor for
-    // the folder's thousands of files to be looked at, which is done once
-    // a minute at most.)
+    // (Written, and the table kept under its cap, on the session's writer:
+    // a save, a tab closed or quitting does not wait for the disk. The cap
+    // is seen to once a minute at most.)
     const bool trim = now_ns() - undo_trimmed_ns_ >= 60'000'000'000ull;
     if (trim) undo_trimmed_ns_ = now_ns();
-    state_run([file, out = std::move(out), trim] {
-        const std::string dir = parent_of(file);
-        std::string err;
-        if (fs_kind(dir) == 0 && !fs_mkdirs(dir, &err)) return;
-        if (state_file_write(file, out) && trim) undo_folder_trim(dir);
+    state_run([path = full_path(d.ed.path), hash = text_hash(d.ed.buf), blob = std::move(blob), trim] {
+        StateDb* db = blit_state();
+        if (!db) return;
+        (void)db->exec("INSERT INTO undo(path, hash, history, written) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, history = excluded.history, written = excluded.written",
+                       {StateValue(path), StateValue(hash), StateValue::blob(blob), StateValue(static_cast<i64>(std::time(nullptr)))});
+        if (trim) db->trim();
     });
 }
 
@@ -129,17 +89,18 @@ void App::undo_later_take() {
 // A file just read: its kept history back, if it was kept with this text.
 void App::undo_restore(Doc& d) {
     if (!undo_wanted(d)) return;
-    const std::string full = full_path(d.ed.path), file = undo_file(full, win_ != nullptr);
-    std::string kept;
-    if (file.empty() || !fs_read(file, &kept, kUndoMost + 4096)) return;
-    const size_t a = kept.find('\n'), b = a == std::string::npos ? a : kept.find('\n', a + 1);
-    if (b == std::string::npos || kept.compare(0, a, full) != 0) return;
-    char head[32];
-    std::snprintf(head, sizeof head, "%016llx", static_cast<unsigned long long>(text_hash(d.ed.buf)));
-    if (kept.compare(a + 1, b - a - 1, head) != 0 || !d.ed.undo_load(std::string_view(kept).substr(b + 1))) {
-        std::remove(file.c_str());  // (the file has changed since: what was kept is of no use)
-        return;
-    }
+    StateDb* db = blit_state();
+    if (!db) return;
+    const std::string full = full_path(d.ed.path);
+    std::string hash, history;
+    bool found = false;
+    (void)db->query("SELECT hash, history FROM undo WHERE path = ?", {StateValue(full)}, [&](const StateRow& r) {
+        hash = r[0].text(), history = r[1].text(), found = true;
+        return false;
+    });
+    if (!found) return;
+    if (hash != text_hash(d.ed.buf) || !d.ed.undo_load(history))
+        (void)db->exec("DELETE FROM undo WHERE path = ?", {StateValue(full)});  // (the file has changed since: what was kept is of no use)
 }
 
 namespace {
@@ -230,7 +191,6 @@ void App::undo_tree_show() {
 BLIT_COMMANDS(Undo, 420) {
     cmds.own("Show the file's local history", {}, [this] { history().show(); });
     cmds.own("Show the undo tree", {}, [this] { undo_tree_show(); });
-    cmds.own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     cmds.own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
 }
 

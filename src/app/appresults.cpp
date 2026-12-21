@@ -379,62 +379,81 @@ void App::results_replace() {
                      (lines.size() == 1 ? " file?" : " files?"),
                  "Replace"))
         return;
+    // (All or nothing, as one change to files: each file looked at first,
+    // those not open written, then the open ones changed.)
     const u64 tab = d->id;
     u64 hits = 0, changed = 0;
-    std::string failed;
+    std::vector<std::string> failed;
     std::vector<u64> clean, dirty;
+    FilesUndo undo{FileTx{"the replace in the hits left", 0, {}}, {}, {}};
+    std::vector<std::pair<u64, const std::vector<u32>*>> tabs;
     for (const auto& [path, ls] : lines) {
         Pane* where = nullptr;
         size_t at = 0;
-        u64 n = 0;
         if (find_open(path, &where, &at)) {
-            Doc& od = *where->docs[at];
-            if (od.read_only || od.loading) {
-                failed = leaf_of(path);
-                continue;
-            }
-            const bool had = od.ed.modified();
-            od.ed.begin_group(od.ed.cursor());
-            for (size_t i = ls.size(); i-- > 0;) {  // (the last first: the places before stay where they are)
-                if (ls[i] >= od.ed.buf.line_count()) continue;
-                const u64 lo = od.ed.buf.line_start(ls[i]), hi = od.ed.line_end(ls[i]);
-                n += Vim::replace_all(od.ed, t.replace.pattern, t.replace.with, t.replace.rules, lo, hi);
-            }
-            od.ed.end_group();
-            where->cache_rev = ~0ull;
-            if (n) (had ? dirty : clean).push_back(od.id);
-        } else {
-            std::string text, err;
-            if (!fs_read(path, &text)) {
-                failed = leaf_of(path);
-                continue;
-            }
-            std::vector<u64> starts = {0};
-            for (size_t i = 0; i < text.size(); ++i)
-                if (text[i] == '\n') starts.push_back(i + 1);
-            std::string out;
-            size_t from = 0;
-            for (const u32 l : ls) {
-                if (l >= starts.size()) continue;
-                size_t s = starts[l], e = text.find('\n', s);
-                if (e == std::string::npos) e = text.size();
-                if (e > s && text[e - 1] == '\r') --e;
-                u64 k = 0;
-                const std::string now = Vim::replace_text(std::string_view(text).substr(s, e - s), t.replace.pattern, t.replace.with, t.replace.rules, &k);
-                out += text.substr(from, s - from) + now;
-                from = e;
-                n += k;
-            }
-            out += text.substr(from);
-            if (n && !fs_write(path, out, &err)) {
-                failed = leaf_of(path) + " (" + err + ")";
-                continue;
-            }
+            const Doc& od = *where->docs[at];
+            if (od.read_only || od.loading) failed.push_back(leaf_of(path) + (od.read_only ? " (read only)" : " (still loading)"));
+            else tabs.emplace_back(od.id, &ls);
+            continue;
         }
+        std::string text;
+        if (!fs_read(path, &text)) {
+            failed.push_back(leaf_of(path) + " (cannot be read)");
+            continue;
+        }
+        std::vector<u64> starts = {0};
+        for (size_t i = 0; i < text.size(); ++i)
+            if (text[i] == '\n') starts.push_back(i + 1);
+        std::string out;
+        size_t from = 0;
+        u64 n = 0;
+        for (const u32 l : ls) {
+            if (l >= starts.size()) continue;
+            size_t s0 = starts[l], e = text.find('\n', s0);
+            if (e == std::string::npos) e = text.size();
+            if (e > s0 && text[e - 1] == '\r') --e;
+            u64 k = 0;
+            const std::string now = Vim::replace_text(std::string_view(text).substr(s0, e - s0), t.replace.pattern, t.replace.with, t.replace.rules, &k);
+            out += text.substr(from, s0 - from) + now;
+            from = e;
+            n += k;
+        }
+        out += text.substr(from);
+        if (!n) continue;
+        undo.tx.steps.push_back({FileStep::kText, path, {}, std::move(text), std::move(out)});
         hits += n;
-        changed += n ? 1 : 0;
+        ++changed;
+    }
+    if (failed.empty()) files_do(undo.tx, &failed);
+    if (!failed.empty()) return notify("Nothing replaced, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + files_said(failed), 1);
+    for (const auto& [id, ls] : tabs) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!find_doc(id, &where, &at)) continue;
+        Doc& od = *where->docs[at];
+        const bool had = od.ed.modified();
+        FilesUndo::Open o = files_open_before(od);
+        u64 n = 0;
+        od.ed.begin_group(od.ed.cursor());
+        for (size_t i = ls->size(); i-- > 0;) {  // (the last first: the places before stay where they are)
+            const u32 l = (*ls)[i];
+            if (l >= od.ed.buf.line_count()) continue;
+            const u64 lo = od.ed.buf.line_start(l), hi = od.ed.line_end(l);
+            n += Vim::replace_all(od.ed, t.replace.pattern, t.replace.with, t.replace.rules, lo, hi);
+        }
+        od.ed.end_group();
+        where->cache_rev = ~0ull;
+        if (!n) continue;
+        (had ? dirty : clean).push_back(od.id);
+        files_open_after(o, od, !had);
+        undo.open.push_back(std::move(o));
+        hits += n;
+        ++changed;
     }
     const std::string unsaved = save_changed(clean, dirty);
+    for (FilesUndo::Open& o : undo.open)
+        if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
+    files_keep(std::move(undo));
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;
         size_t at = 0;
@@ -445,8 +464,7 @@ void App::results_replace() {
         results_fill(*back, static_cast<i64>(back->ed.buf.line_of(back->ed.cursor())));
     }
     if (cfg_.modal) vim_attach();
-    notify("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-           (failed.empty() ? std::string() : "; not in " + failed) + unsaved);
+    notify("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
 }
 
 // Edited in place, or read only again (what was changed and not saved going).
@@ -505,11 +523,16 @@ bool App::results_save(Doc& d) {
         notify("Nothing changed");
         return true;
     }
+    // (All or nothing, as one change to files: each file looked at first,
+    // its lines still as the tab showed them, those not open written, then
+    // the open ones changed.)
     const u64 tab = d.id;
     u64 lines = 0, files = 0;
-    std::string failed;
+    std::vector<std::string> failed;
     std::vector<u64> clean, dirty;
     std::vector<size_t> written;
+    FilesUndo undo{FileTx{"the results edited in place", 0, {}}, {}, {}};
+    std::vector<std::pair<u64, std::vector<Change>*>> tabs;
     for (auto& [fi, changes] : by_file) {
         const std::string& path = t.files[static_cast<size_t>(fi)];
         std::sort(changes.begin(), changes.end(), [](const Change& a, const Change& b) { return a.line > b.line; });  // (the last first)
@@ -518,7 +541,7 @@ bool App::results_save(Doc& d) {
         if (find_open(path, &where, &at)) {
             Doc& od = *where->docs[at];
             if (od.read_only || od.loading) {
-                failed = leaf_of(path);
+                failed.push_back(leaf_of(path) + (od.read_only ? " (read only)" : " (still loading)"));
                 continue;
             }
             bool same = true;
@@ -527,67 +550,83 @@ bool App::results_save(Doc& d) {
                     same = false;
                     break;
                 }
-                const u64 s = od.ed.buf.line_start(c.line);
-                std::string now = od.ed.buf.text(s, od.ed.line_end(c.line) - s);
+                const u64 s0 = od.ed.buf.line_start(c.line);
+                std::string now = od.ed.buf.text(s0, od.ed.line_end(c.line) - s0);
                 if (!now.empty() && now.back() == '\r') now.pop_back();
                 same = same && now == c.was;
             }
-            if (!same) {
-                failed = leaf_of(path) + " (changed since)";
-                continue;
-            }
-            const bool had = od.ed.modified();
-            od.ed.begin_group(od.ed.cursor());
-            for (const Change& c : changes) {
-                const u64 s = od.ed.buf.line_start(c.line);
-                u64 e = od.ed.line_end(c.line);
-                if (e > s && od.ed.buf.text(e - 1, 1) == "\r") --e;
-                od.ed.replace(s, e, c.now);
-            }
-            od.ed.end_group();
-            where->cache_rev = ~0ull;
-            (had ? dirty : clean).push_back(od.id);
-        } else {
-            std::string text, err;
-            if (!fs_read(path, &text)) {
-                failed = leaf_of(path);
-                continue;
-            }
-            std::vector<u64> starts = {0};
-            for (size_t i = 0; i < text.size(); ++i)
-                if (text[i] == '\n') starts.push_back(i + 1);
-            bool same = true;
-            for (const Change& c : changes) {
-                if (c.line >= starts.size()) {
-                    same = false;
-                    break;
-                }
-                size_t s = starts[c.line], e = text.find('\n', s);
-                if (e == std::string::npos) e = text.size();
-                if (e > s && text[e - 1] == '\r') --e;
-                same = same && text.compare(s, e - s, c.was) == 0;
-            }
-            if (!same) {
-                failed = leaf_of(path) + " (changed since)";
-                continue;
-            }
-            for (const Change& c : changes) {  // (the last first)
-                const size_t s = starts[c.line];
-                size_t e = text.find('\n', s);
-                if (e == std::string::npos) e = text.size();
-                if (e > s && text[e - 1] == '\r') --e;
-                text.replace(s, e - s, c.now);
-            }
-            if (!fs_write(path, text, &err)) {
-                failed = leaf_of(path) + " (" + err + ")";
-                continue;
-            }
+            if (!same) failed.push_back(leaf_of(path) + " (changed since)");
+            else tabs.emplace_back(od.id, &changes);
+            continue;
         }
+        std::string text;
+        if (!fs_read(path, &text)) {
+            failed.push_back(leaf_of(path) + " (cannot be read)");
+            continue;
+        }
+        std::vector<u64> starts = {0};
+        for (size_t i = 0; i < text.size(); ++i)
+            if (text[i] == '\n') starts.push_back(i + 1);
+        bool same = true;
+        for (const Change& c : changes) {
+            if (c.line >= starts.size()) {
+                same = false;
+                break;
+            }
+            size_t s0 = starts[c.line], e = text.find('\n', s0);
+            if (e == std::string::npos) e = text.size();
+            if (e > s0 && text[e - 1] == '\r') --e;
+            same = same && text.compare(s0, e - s0, c.was) == 0;
+        }
+        if (!same) {
+            failed.push_back(leaf_of(path) + " (changed since)");
+            continue;
+        }
+        std::string out = text;
+        for (const Change& c : changes) {  // (the last first)
+            const size_t s0 = starts[c.line];
+            size_t e = out.find('\n', s0);
+            if (e == std::string::npos) e = out.size();
+            if (e > s0 && out[e - 1] == '\r') --e;
+            out.replace(s0, e - s0, c.now);
+        }
+        undo.tx.steps.push_back({FileStep::kText, path, {}, std::move(text), std::move(out)});
         for (const Change& c : changes) written.push_back(c.row);
         lines += changes.size();
         ++files;
     }
+    if (failed.empty()) files_do(undo.tx, &failed);
+    if (!failed.empty()) {
+        notify("Nothing written, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + files_said(failed), 1);
+        return false;
+    }
+    for (const auto& [id, changes] : tabs) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (!find_doc(id, &where, &at)) continue;
+        Doc& od = *where->docs[at];
+        const bool had = od.ed.modified();
+        FilesUndo::Open o = files_open_before(od);
+        od.ed.begin_group(od.ed.cursor());
+        for (const Change& c : *changes) {
+            const u64 s0 = od.ed.buf.line_start(c.line);
+            u64 e = od.ed.line_end(c.line);
+            if (e > s0 && od.ed.buf.text(e - 1, 1) == "\r") --e;
+            od.ed.replace(s0, e, c.now);
+        }
+        od.ed.end_group();
+        where->cache_rev = ~0ull;
+        (had ? dirty : clean).push_back(od.id);
+        files_open_after(o, od, !had);
+        undo.open.push_back(std::move(o));
+        for (const Change& c : *changes) written.push_back(c.row);
+        lines += changes->size();
+        ++files;
+    }
     const std::string unsaved = save_changed(clean, dirty);
+    for (FilesUndo::Open& o : undo.open)
+        if (o.saved && find_doc(o.doc) && find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
+    if (!undo.tx.empty() || undo.open.size() > 1) files_keep(std::move(undo));
     if (Doc* back = find_doc(tab)) {
         Pane* where = nullptr;
         size_t at = 0;
@@ -602,10 +641,8 @@ bool App::results_save(Doc& d) {
         }
         if (failed.empty()) back->ed.mark_saved();
     }
-    notify("Wrote " + std::to_string(lines) + (lines == 1 ? " line to " : " lines to ") + std::to_string(files) + (files == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not to " + failed) + unsaved,
-           failed.empty() ? 0 : 1);
-    return failed.empty();
+    notify("Wrote " + std::to_string(lines) + (lines == 1 ? " line to " : " lines to ") + std::to_string(files) + (files == 1 ? " file" : " files") + unsaved);
+    return true;
 }
 
 BLIT_COMMANDS(Results, 340) {

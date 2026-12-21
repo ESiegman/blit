@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <span>
 #include <unordered_set>
@@ -1426,25 +1427,97 @@ void LspFeature::sync_lsp() {
 
 // ---------------------------------------------------------------- changes to files
 
-// A workspace edit (a rename, a fix): a file open in a tab is changed there,
-// as one step that undo takes back; any other is read, changed and written,
-// here or on another machine, what it had kept for "Undo the last change to
-// files". All or nothing: each file is read, changed and looked at first,
-// and if one cannot be (read-only, not readable, still loading), none is
-// changed; one whose write then fails has those written before it put
-// back. *said: how much changed, in words.
+// A workspace edit (a rename, a fix, a refactoring): a file open in a tab
+// is changed there, as one step that undo takes back; any other is read,
+// changed and written, here or on another machine; files are made, renamed
+// and deleted as it asks, in its order (a renamed file's tab follows it).
+// All or nothing, as one change to files (FilesUndo, appfiletx.cpp) that
+// "Undo the last change to files" takes back: each file is read, changed
+// and looked at first, and if one cannot be (read-only, not readable,
+// still loading, a name taken), none is changed; one whose write then fails
+// has those done before it put back. *said: how much changed, in words.
 bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
     size_t edits = 0, files = 0;
     std::vector<std::string> failed;
-    std::vector<FilesUndo::File> closed;
-    for (const LspFileEdit& f : e.files) {
-        if (const Doc* d = lsp_edit_doc(f.path)) {
-            if (d->read_only || d->loading) failed.push_back(std::string(base_name(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
+    FileTx tx{"the language server's edit", 0, {}};
+    std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
+    std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
+    std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
+    auto name = [](const std::string& p) { return std::string(base_name(p)); };
+    auto real = [&](std::string p) {
+        for (auto it = from.find(p); it != from.end(); it = from.find(p)) p = it->second;
+        return p;
+    };
+    auto there = [&](const std::string& p) { return texts.contains(p) || fs_kind(real(p)) != 0; };
+    auto text_of = [&](const std::string& p, std::string* out) {
+        if (auto it = texts.find(p); it != texts.end()) return *out = it->second, true;
+        if (!fs_read(real(p), out, 64u << 20)) return false;
+        texts[p] = *out;
+        return true;
+    };
+    auto op_steps = [&](const LspFileOp& op) {
+        switch (op.kind) {
+            case LspFileOp::kCreate:
+                if (there(op.path)) {
+                    if (op.ignore && !op.overwrite) return;
+                    std::string was;
+                    if (!op.overwrite || !text_of(op.path, &was)) return failed.push_back(name(op.path) + " (is there already)");
+                    tx.steps.push_back({FileStep::kText, op.path, {}, was, {}});
+                } else {
+                    tx.steps.push_back({FileStep::kMake, op.path, {}, {}, {}});
+                }
+                texts[op.path] = {};
+                ++files;
+                return;
+            case LspFileOp::kRename: {
+                if (there(op.to)) {
+                    if (op.ignore && !op.overwrite) return;
+                    std::string was;
+                    if (!op.overwrite || fs_kind(real(op.to)) != 1 || !text_of(op.to, &was)) return failed.push_back(name(op.to) + " (is there already)");
+                    tx.steps.push_back({FileStep::kDelete, op.to, {}, was, {}});
+                    texts.erase(op.to);
+                }
+                if (!there(op.path)) return failed.push_back(name(op.path) + " (not there)");
+                tx.steps.push_back({FileStep::kMove, op.path, op.to, {}, {}});
+                if (auto it = texts.find(op.path); it != texts.end()) texts[op.to] = std::move(it->second), texts.erase(op.path);
+                from[op.to] = op.path;
+                ++files;
+                return;
+            }
+            case LspFileOp::kDelete: {
+                if (!there(op.path)) {
+                    if (!op.ignore) failed.push_back(name(op.path) + " (not there)");
+                    return;
+                }
+                if (const Doc* d = lsp_edit_doc(real(op.path)); d && d->ed.modified()) return failed.push_back(name(op.path) + " (has changes not saved)");
+                std::string was;
+                if (fs_kind(real(op.path)) == 2) {
+                    if (!op.recursive && !fs_list(real(op.path)).empty()) return failed.push_back(name(op.path) + " (has files in it)");
+                    tx.steps.push_back({FileStep::kTrash, op.path, {}, {}, {}});  // (a folder: to the Trash, to be taken back by hand)
+                } else if (!text_of(op.path, &was)) {
+                    return failed.push_back(name(op.path) + " (cannot be read)");
+                } else {
+                    tx.steps.push_back({FileStep::kDelete, op.path, {}, was, {}});
+                }
+                texts.erase(op.path);
+                ++files;
+                return;
+            }
+        }
+    };
+    size_t op = 0;
+    for (size_t k = 0; k <= e.files.size(); ++k) {
+        for (; op < e.ops.size() && e.ops[op].at <= k; ++op) op_steps(e.ops[op]);
+        if (k == e.files.size()) break;
+        const LspFileEdit& f = e.files[k];
+        if (Doc* d = lsp_edit_doc(real(f.path))) {
+            if (d->read_only || d->loading) failed.push_back(name(f.path) + (d->read_only ? " (read only)" : " (still loading)"));
+            else tabs.emplace_back(d, &f);
             continue;
         }
         std::string text;
-        if (!fs_read(f.path, &text, 64u << 20)) {
-            failed.push_back(std::string(base_name(f.path)) + " (cannot be read)");
+        if (!text_of(f.path, &text)) {
+            failed.push_back(name(f.path) + " (cannot be read)");
             continue;
         }
         std::vector<Change> c;
@@ -1456,29 +1529,32 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         sort_changes(c);
         std::string out = text;
         for (const Change& x : c) out.replace(x.start, x.end - x.start, x.text);
-        closed.push_back({f.path, std::move(text), std::move(out)});
+        // (A file made or changed by a step before: that step's text becomes this one.)
+        auto same = std::ranges::find_if(tx.steps, [&](const FileStep& s) { return s.path == f.path && (s.kind == FileStep::kMake || s.kind == FileStep::kText); });
+        if (same != tx.steps.end()) same->after = out;
+        else tx.steps.push_back({FileStep::kText, f.path, {}, std::move(text), out});
+        texts[f.path] = std::move(out);
         edits += c.size();
         ++files;
     }
-    if (failed.empty()) session_.files_write(closed, true, &failed);
+    if (failed.empty()) session_.files_do(tx, &failed);
     if (!failed.empty()) {
         *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + session_.files_said(failed);
         if (!e.unsupported.empty()) *said += "; not done either: " + e.unsupported;
         return false;
     }
-    FilesUndo undo{"the language server's edit", std::move(closed), {}};
-    for (const LspFileEdit& f : e.files) {
-        Doc* d = lsp_edit_doc(f.path);
-        if (!d) continue;
+    FilesUndo undo{std::move(tx), {}, {}};
+    for (const auto& [d, f] : tabs) {
+        if (!docs_.find_doc(d->id)) continue;
         std::vector<Change> c;
-        for (const LspTextEdit& t : f.edits) {
+        for (const LspTextEdit& t : f->edits) {
             const u64 a0 = Lsp::offset_at(d->ed.buf, t.l0, t.c0, e.utf16), a1 = Lsp::offset_at(d->ed.buf, t.l1, t.c1, e.utf16);
             if (a1 >= a0) c.push_back({a0, a1, t.text});
         }
         if (c.empty()) continue;
         sort_changes(c);
         Editor& ed = d->ed;
-        const u64 before = ed.save_point();
+        FilesUndo::Open o = files_open_before(*d);
         u64 cur = ed.cursor();
         ed.begin_group();
         for (const Change& x : c) {
@@ -1488,12 +1564,13 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         }
         ed.end_group();
         ed.move_to(std::min(cur, ed.buf.size()), false);
-        undo.open.push_back({d->id, before, ed.save_point(), false});
+        files_open_after(o, *d);
+        undo.open.push_back(std::move(o));
         edits += c.size();
         ++files;
     }
-    const bool closed_changed = !undo.files.empty();
-    if (closed_changed || undo.open.size() > 1) session_.files_undo_keep(std::move(undo));
+    // (One open file changed and nothing else: its own undo is enough.)
+    if (!undo.tx.empty() || undo.open.size() > 1) session_.files_undo_keep(std::move(undo));
     frame_.splits_relaid();
     if (workspace_.config().modal) docs_.vim_attach();
     input_.find_stale();

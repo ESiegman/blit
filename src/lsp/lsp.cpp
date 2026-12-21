@@ -1585,7 +1585,7 @@ struct Lsp::Conn::Worker {
                  R"("tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async",)"
                  R"("modification","documentation","defaultLibrary"],"overlappingTokenSupport":false,"multilineTokenSupport":false},)"
                  R"("diagnostic":{"relatedDocumentSupport":false}},)"
-                 R"("workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},)"
+                 R"("workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true,"resourceOperations":["create","rename","delete"],"failureHandling":"transactional"},)"
                  R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
@@ -2163,7 +2163,21 @@ struct Lsp::Conn::Worker {
             for (Value ch : changes) {
                 const std::string_view kind = ch["kind"].str();
                 if (!kind.empty()) {  // create, rename or delete a file
-                    edit.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
+                    LspFileOp op;
+                    op.kind = kind == "create" ? LspFileOp::kCreate : kind == "rename" ? LspFileOp::kRename : LspFileOp::kDelete;
+                    if (kind != "create" && kind != "rename" && kind != "delete") {
+                        edit.unsupported = std::string(kind) + " " + uri_to_path(ch["uri"].str());
+                        continue;
+                    }
+                    op.path = from_uri(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
+                    if (kind == "rename") op.to = from_uri(ch["newUri"].str());
+                    const Value o = ch["options"];
+                    op.overwrite = o["overwrite"].boolean(false);
+                    op.ignore = o[kind == "delete" ? "ignoreIfNotExists" : "ignoreIfExists"].boolean(false);
+                    op.recursive = o["recursive"].boolean(false);
+                    op.at = edit.files.size();
+                    if (op.path.empty() || (kind == "rename" && op.to.empty())) continue;
+                    edit.ops.push_back(std::move(op));
                     continue;
                 }
                 const std::string path = from_uri(ch["textDocument"]["uri"].str());

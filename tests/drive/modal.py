@@ -530,7 +530,7 @@ def test_undo_kept_and_the_tree(t):
     tree lists a branch and goes to a state."""
     setup(t)
     fresh(t)
-    env = {"BLIT_UNDO_DIR": t.path("undo")}
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
     t.write("u.txt", "one\n")
     t.once("frame;text:A;text: two;key:Escape;text::;text:w;key:Return;frame", t.path("u.txt"), size="1200x700", env=env)
     out = t.once("frame;text:u;vimdump", t.path("u.txt"), size="1200x700", env=env)

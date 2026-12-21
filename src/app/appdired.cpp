@@ -178,41 +178,29 @@ bool DiredFeature::apply(Doc& d) {
         if (const std::optional<PyFound> py = python_.python_known(e.dir); py && !py->root.empty()) py_root = py->root;
         else py_root = python_project_root(e.dir);
     }
+    // (All of it or none, as one change to files: the renames and what is
+    // made first, what goes to the Trash last, so that a failure part way
+    // puts back all that was done. "Undo the last change to files" takes it
+    // back but for what went to the Trash.)
     session_.copy_thread([this, held, id, ops = std::move(ops), py_root](std::stop_token stop) {
-        size_t done = 0;
-        std::string failed;
-        for (const DirOp& op : ops) {
-            if (stop.stop_requested()) {  // (blit is going: the rest not done)
-                failed = "stopped as blit quit";
-                break;
-            }
-            if (!dired_do(held->dir, op, &failed)) {
-                failed = dired_said(op) + ": " + failed;
-                break;
-            }
-            ++done;
-        }
-        {  // (Open files renamed: their tabs go by the new names, before the watcher tells of the old ones gone.)
-            std::vector<std::pair<std::string, std::string>> moved;
-            for (size_t i = 0; i < done; ++i)
-                if (ops[i].kind == DirOp::kRename) {
-                    auto full = [&](std::string name) {
-                        while (!name.empty() && name.back() == '/') name.pop_back();
-                        return held->dir + (held->dir.ends_with('/') ? "" : "/") + name;
-                    };
-                    moved.emplace_back(full(ops[i].from), full(ops[i].to));
-                }
-            if (!moved.empty()) {
-                tasks_.main_queue().post([this, moved] { session_.files_renamed(moved); });
-            }
-        }
+        FileTx tx = dired_tx(held->dir, ops);
+        std::vector<std::string> failed;
+        DirDisk disk;
+        const bool ok = !stop.stop_requested() && filetx_run(filetx_trash_last(tx), TxWay::kDo, disk, &failed);
+        if (stop.stop_requested() && failed.empty()) failed.push_back("stopped as blit quit");
+        std::vector<std::pair<std::string, std::string>> moved;  // (open files renamed: their tabs go by the new names)
+        if (ok)
+            for (const FileStep& s : tx.steps)
+                if (s.kind == FileStep::kMove) moved.emplace_back(s.path, s.to);
         std::shared_ptr<LspWorkspaceEdit> imports;
-        if (failed.empty() && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
-        tasks_.main_queue().post([this, held, id, done, total = ops.size(), failed, imports] {
+        if (ok && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
+        tasks_.main_queue().post([this, held, id, ok, total = ops.size(), failed, moved, imports, tx = std::move(tx)]() mutable {
             --busy_;
             held->busy = false;
-            if (!failed.empty()) status_.notify(failed + (done ? " (" + std::to_string(done) + " of " + std::to_string(total) + " done before it)" : ""), 2);
+            if (!moved.empty()) session_.files_renamed(moved);
+            if (!ok) status_.notify("Nothing done, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " cannot be: " : " of them cannot be: ") + session_.files_said(failed), 2);
             else status_.notify(total == 1 ? std::string("Done") : "All " + std::to_string(total) + " done");
+            if (ok) session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
             if (Doc* t = docs_.find_doc(id)) read(*t);  // (as it is now: what was done, and the rest of the edit gone)
             if (imports && !imports->empty()) py_offer_imports(imports);
         });
