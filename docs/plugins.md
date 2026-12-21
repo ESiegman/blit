@@ -69,7 +69,10 @@ What they set with
 `blit.opt` is over init.lua's while that folder is the working folder,
 and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
-project's file again too.
+project's file again too. A folder added beside the first in a session
+does not run its files: only their `blit.opt.lsp` settings are read, for
+its own files' language servers
+([Several folders, their own servers](code.md#several-folders-their-own-servers)).
 
 ### Trusting a folder
 

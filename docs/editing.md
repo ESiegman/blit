@@ -99,6 +99,14 @@ files take in its files too, named by their path from the first folder
 (`../fpga/rtl/top.sv`). The Git tab is the repository of the file in
 front: the first folder's, or the other's while one of its files is in
 front (a terminal or another tab of no file's leaves it as it was). The
+build follows the file in front the same way: the Build tab, Run and the
+build keys use the tasks, run configurations and CMake choices of that
+file's folder, and the Build tab names it on its first line ("fw's
+tasks"). The task chosen for the Run button is remembered for each
+folder. Each folder's files have that folder's language servers: one
+added beside the first uses its own `.blit/init.lua`'s language server
+settings ([Language servers](code.md#several-folders-their-own-servers)),
+and clangd reads its own compile database. The
 folders added are kept in the first folder's session and come back with
 it; opening another folder takes them away with the last one's session.
 "Remove a folder added beside the project…" (`\` f D) takes one out, its tabs

@@ -127,6 +127,7 @@ public:
     // Every tab with text a server could have is open on one (didOpen and
     // didClose follow the tabs); and a document about to go is let go of.
     void lsp_reconcile();
+    std::string why_none(const Doc& d);  // (why it has no server, in words)
     void lsp_forget(const Doc& d);
     void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
     // Shift+F12 (Vim's gr): the references to the name at the cursor, in a

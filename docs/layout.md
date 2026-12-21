@@ -219,6 +219,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
 - `flowchart.cpp`: Flowcharts (graph, flowchart) and state diagrams, laid out in layers (Sugiyama's way, as Mermaid's own dagre does)
 - `foldercmp.cpp, foldercmp.hpp`: Two folders compared, read (appcompare.cpp runs diff and shows it)
+- `folderopts.cpp, folderopts.hpp`: A folder's own language server settings, read from its .blit/init.lua or .blit/local.lua without running them as blit's scripts are
 - `folds.cpp, folds.hpp`: What is folded in a document
 - `forgeread.cpp, forgeread.hpp`: What the forges answer, read (apppr.cpp, appci.cpp, appissues.cpp and appgitlab.cpp show it)
 - `formal.cpp, formal.hpp`: Formal runs (SymbiYosys's .sby files)

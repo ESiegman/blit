@@ -223,22 +223,8 @@ struct GitFeature::Ui final : GitPanel::Host {
         return d.id;
     }
     // (With other folders in the session: the one the file in front is in,
-    // else the one it was last; a tab of no file's keeps it.)
-    std::string folder() override {
-        const std::string* root = git.workspace_.open_folder();
-        if (!root) return {};
-        if (git.workspace_.extra_folders().empty()) return *root;
-        const Doc& d = *git.docs_.front_doc();
-        if (!d.ed.path.empty() && d.title.empty()) {
-            const std::string full = full_path(d.ed.path);
-            if (!last_file.empty() && full == last_file) return last_top.empty() ? *root : last_top;
-            last_file = full;
-            if (std::string top = git.layout_.folder_top(full); !top.empty()) last_top = std::move(top);
-        }
-        if (last_top.empty() || git.layout_.folder_top(last_top) != last_top) last_top = *root;
-        return last_top;
-    }
-    std::string last_file, last_top;
+    // else the one it was last.)
+    std::string folder() override { return git.workspace_.front_folder(); }
     std::string default_workdir() override { return git.workspace_.default_workdir(); }
     void init_repo(const std::string& dir) override { git.tasks_.run_command(dir, "git init -q", "git init"); }
     void set_workdir(const std::string& dir) override { git.session_.set_workdir(dir); }

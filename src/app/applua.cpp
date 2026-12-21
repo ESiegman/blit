@@ -50,6 +50,9 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "folderopts.hpp"
+#include "vfs.hpp"
+#include <sys/stat.h>
 #include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
@@ -914,6 +917,37 @@ void App::project_script(const std::string& dir) {
     }
     project_running_ = false;
     settings_relay();
+}
+
+std::vector<LspServer> App::folder_lsp_servers(const std::string& folder) {
+    const std::string* root = panel_root();
+    if (folder.empty() || (root && folder == *root) || is_remote(folder)) return cfg_.lsp ? lsp_server_list(cfg_.lsp_servers) : std::vector<LspServer>();
+    const bool ok = folder_scripts_ok(folder);
+    // (What the list is made from: the folder's trust, its two files as
+    // they are on disk, init.lua's settings.)
+    std::string key = ok ? "trusted" : "not trusted";
+    static constexpr const char* kFiles[] = {"/.blit/init.lua", "/.blit/local.lua"};
+    for (const char* f : kFiles) {
+        struct stat st{};
+        if (::stat((folder + f).c_str(), &st) != 0) key += "|-";
+        else key += "|" + std::to_string(st.st_size) + "@" + std::to_string(mtime_ns(st));
+    }
+    for (const ConfigSetting& c : script_settings_) key += "\n" + c.key + "=" + c.value;
+    FolderLsp& had = folder_lsp_[folder];
+    if (had.key == key) return had.servers;
+    had.key = std::move(key);
+    std::vector<ConfigSetting> settings = script_settings_;
+    if (ok)
+        for (const char* f : kFiles) {
+            std::string text, err;
+            if (!fs_read(folder + f, &text, 1u << 20)) continue;
+            std::vector<ConfigSetting> own = folder_lsp_settings(text, folder + f, &err);
+            settings.insert(settings.end(), std::make_move_iterator(own.begin()), std::make_move_iterator(own.end()));
+            if (!err.empty()) notify("Language servers of " + folder + ": " + err, 1);
+        }
+    const Config c = make_config(settings);
+    had.servers = c.lsp ? lsp_server_list(c.lsp_servers) : std::vector<LspServer>();
+    return had.servers;
 }
 
 std::vector<ConfigSetting> App::all_settings() const {

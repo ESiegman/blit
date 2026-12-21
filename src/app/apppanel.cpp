@@ -682,6 +682,22 @@ const std::string* App::panel_root() const { return side_->rooted ? &side_->tree
 std::vector<std::string> App::panel_extras() const { return side_->tree.extras(); }
 bool App::panel_has_extras() const { return !side_->tree.extras().empty(); }
 std::string App::panel_extras_top(const std::string& path) const { return side_->rooted ? side_->tree.top_of(path) : std::string(); }
+std::string App::front_folder() const {
+    const std::string* root = panel_root();
+    if (!root) return {};
+    if (side_->tree.extras().empty()) return *root;
+    if (pane_ && pane_->doc) {
+        const Doc& d = *pane_->doc;
+        if (!d.ed.path.empty() && d.title.empty()) {
+            const std::string full = full_path(d.ed.path);
+            if (!front_file_.empty() && full == front_file_ && !front_top_.empty() && side_->tree.top_of(front_top_) == front_top_) return front_top_;
+            front_file_ = full;
+            if (std::string top = side_->tree.top_of(full); !top.empty()) front_top_ = std::move(top);
+        }
+    }
+    if (front_top_.empty() || side_->tree.top_of(front_top_) != front_top_) front_top_ = *root;
+    return front_top_;
+}
 void App::panel_extras_set(const std::vector<std::string>& paths) {
     Side& s = *side_;
     if (!s.rooted && !paths.empty()) panel_set_workdir(default_workdir());

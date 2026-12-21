@@ -247,6 +247,13 @@ struct Builds::State {
     std::string current;       // the task the Run button runs (task_key)
     bool current_auto = false; // current was blit's default, not chosen: chosen again as the tasks change (a CMake build's Run rows)
     std::string current_lost;  // the one it ran before a task file that was not JSON hid it: chosen again once it is back
+    // The task each folder had chosen (and whether blit chose it), taken
+    // back when the build comes back to that folder (several in a session).
+    struct Chosen {
+        std::string current;
+        bool current_auto = false;
+    };
+    std::unordered_map<std::string, Chosen> chosen_in;
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
     // The program the build made (built_program), looked for again once the folder or its runs change.
     std::string program, program_for;
@@ -332,6 +339,7 @@ struct Builds::State {
 #if BLIT_DEV
     std::vector<std::string> drawn_rows;  // (tests) each task's row as the Build tab last drew it: its name, then its words
     std::vector<std::string> drawn_shown;  // (and its words as they fitted)
+    std::string drawn_heading;  // (tests) the line above the rows as last drawn: the folder's
 #endif
     // What the open runs' output said was wrong, and a file read's: each
     // run's together, in their order; in a run, a file's together, the files
@@ -715,6 +723,14 @@ void Builds::build_sync() {
         u.cmake_type.clear();
         u.taken.clear();
         host_.folder_left(u.root, f->root);
+        // (The task chosen is the folder's: kept for when the build comes
+        // back to it, and the new folder's own taken back, if it had one.)
+        if (!u.current.empty()) u.chosen_in[u.root] = {u.current, u.current_auto};
+        u.current_lost.clear();
+        if (auto it = u.chosen_in.find(f->root); it != u.chosen_in.end()) {
+            u.current = it->second.current;
+            u.current_auto = it->second.current_auto;
+        }
     }
     u.root = f->root;
     if (u.cmake_for != u.root) {  // (a project's build type, target and options, as it last had them)
@@ -2053,11 +2069,24 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         if (rows > r + 1 && hints_width(kAgain, font) <= cols) put_hints(box, font, rows - 1, 0, kAgain);
         return;
     }
-    {  // (another machine's folder: the machine named whole, the path cut at its start, never the host)
+    if (host_.several_folders()) {  // (several folders in the session: whose tasks these are, by its name, then where it is)
+        std::string name = where;
+        while (name.size() > 1 && name.back() == '/') name.pop_back();
+        name = name.substr(name.find_last_of("/:") + 1);
+        const std::string head = name + "\xE2\x80\x99s tasks";
+        const u32 c = put(box, font, 1, 0, fit_text(head, cols), ink::kHeading);
+        if (c + 4 < cols) put(box, font, 1, c + 2, fit_text(where, cols - c - 2, true), ink::kMuted);
+#if BLIT_DEV
+        u.drawn_heading = head + "  " + where;
+#endif
+    } else {  // (another machine's folder: the machine named whole, the path cut at its start, never the host)
         std::string host, there;
         const std::string head = split_remote(where, &host, &there) ? "In " + host.substr(host.find('@') + 1) + ": " : std::string("In ");
         const std::string path = host.empty() ? where : there;
         put(box, font, 1, 0, head + fit_text(path, cols > width_of(head) ? cols - width_of(head) : 1, true), ink::kMuted);
+#if BLIT_DEV
+        u.drawn_heading = head + path;
+#endif
     }
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
@@ -2634,6 +2663,12 @@ std::string Builds::build_dump(const std::string& what) {
         std::string out;
         for (const std::string& r : what == "rows" ? u.drawn_rows : u.drawn_shown) out += (out.empty() ? "" : " | ") + r;
         return out.empty() ? "no rows" : out;
+    }
+    if (what == "heading") {  // the line above the rows (the folder's), as drawn at the next frame
+        build_settle();
+        ++c_.gen;
+        host_.frame();
+        return u.drawn_heading.empty() ? "none" : u.drawn_heading;
     }
 #endif
     if (!what.empty()) {  // a run's output: the last run's ("text"), or a long task's by its name; its lines after "|"

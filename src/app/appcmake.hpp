@@ -25,7 +25,7 @@ public:
         : tasks_(tasks), status_(status), workspace_(workspace), build_(build), code_(code), tests_(tests), perf_(perf), input_(input) {}
     std::vector<std::string> programs();  // every program the build makes that is there: the one it made, CMake's executables
     void choose();
-    void server_args(LspServer* s);
+    void server_args(LspServer* s, const std::string& folder);
     std::string dump(const std::string& what = {});
 
 private:

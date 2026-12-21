@@ -149,7 +149,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize",
-    "scripts": "luavalues scripthooks appplugin appplugins",
+    "scripts": "luavalues scripthooks folderopts appplugin appplugins",
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,

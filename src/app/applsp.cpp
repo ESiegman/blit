@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <span>
 #include <unordered_set>
@@ -257,7 +258,7 @@ std::string program_of(const LspServer& s) {
 // Why a key that asks the language server for something (completion,
 // hover, definition) got nothing, in words for the bottom line: the server
 // that would serve the file and what keeps it, where that is known.
-std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, const std::vector<std::string>& failed, const Doc& d) {
+std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, const std::vector<std::string>& failed, const Doc& d, const std::vector<LspServer>& servers) {
     if (following && lsp.attached() && !lsp.ready()) return lsp.server_name() + " is still starting";
     const std::string why = "No language server for this file: ";
     if (!cfg.lsp) return why + "language servers are off (lsp.enabled in Settings)";
@@ -274,7 +275,6 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
     const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, cfg.grammars));
     if (lang.empty()) return why + "its language is not one blit knows";
-    const std::vector<LspServer> servers = lsp_server_list(cfg.lsp_servers);
     const LspServer *missing = nullptr, *broke = nullptr;
     for (const LspServer& s : servers) {
         if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), lang) == s.languages.end()) continue;
@@ -432,6 +432,9 @@ u32 symbol_kinds_typed(const std::string& typed, std::string* name) {
 }  // namespace
 
 struct LspFeature::Assist {
+    // Each folder added beside the first: its language servers as its
+    // settings made them at the last reconcile (lsp_reconcile).
+    std::map<std::string, std::vector<LspServer>> folder_servers;
     // The completion list.
     bool comp_open = false, comp_pending = false;
     u64 comp_anchor = 0;  // where the word being completed starts
@@ -670,15 +673,52 @@ void LspFeature::lsp_reconcile() {
     Assist& a = *assist_;
     if (!workspace_.config().lsp) return lsp_->shutdown();
     const std::vector<LspServer> all = lsp_server_list(workspace_.config().lsp_servers);
-    std::vector<LspServer> here;  // (another machine's are filtered by its own failures, below)
-    for (const LspServer& s : all)
-        if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
-            here.push_back(s);
-            hdl_tools_.hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
-            code_.cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
-            code_.clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
+    // (With folders added beside the first, each session folder has a list
+    // of its own: the first's from the settings, made for its project; an
+    // added one's from init.lua and its own .blit/init.lua's lsp settings.
+    // A file outside them all, and every file without them, has today's.)
+    const std::vector<std::string> extras = workspace_.extra_folders();
+    const std::string* open = workspace_.open_folder();
+    const std::string first = open && !extras.empty() ? *open : std::string();
+    if (!extras.empty()) {
+        // (An added folder's settings changed (its init.lua edited, or
+        // init.lua's): its servers start again with them, as the settings'
+        // do when they change (every server, as there).)
+        std::map<std::string, std::vector<LspServer>> now;
+        bool changed = false;
+        for (const std::string& f : extras) {
+            if (f == first || is_remote(f)) continue;
+            std::vector<LspServer> own = code_.folder_lsp_servers(f);
+            if (const auto was = a.folder_servers.find(f); was != a.folder_servers.end() && was->second != own) changed = true;
+            now[f] = std::move(own);
         }
-    lsp_->start_commands(here);
+        a.folder_servers = std::move(now);
+        if (changed) {
+            stop_lsp();
+            lsp_forgive();
+        }
+    } else {
+        a.folder_servers.clear();
+    }
+    // Each folder's list, with what the folder's project gives its servers
+    // (another machine's are filtered by its own failures, below).
+    std::map<std::string, std::vector<LspServer>> lists;
+    auto list_of = [&](const std::string& folder) -> const std::vector<LspServer>& {
+        if (const auto it = lists.find(folder); it != lists.end()) return it->second;
+        const auto own = a.folder_servers.find(folder);
+        const std::vector<LspServer>& from = own != a.folder_servers.end() ? own->second : all;
+        std::vector<LspServer>& out = lists[folder];
+        for (const LspServer& s : from)
+            if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
+                out.push_back(s);
+                hdl_tools_.hdl_server_args(&out.back(), folder);  // (a Verilog project's file list, for its server)
+                code_.cmake_server_args(&out.back(), folder);  // (clangd: the active CMake configuration's commands and compilers)
+                code_.clangd_overrides(&out.back(), folder);   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
+            }
+        return out;
+    };
+    const std::vector<LspServer>& here = list_of(first);
+    lsp_->start_commands(here, first);  // (with added folders, the first's servers: each other folder's are told its own, below)
     const double most = static_cast<double>(workspace_.config().lsp_max_mb) * 1048576.0;
     a.waiting = false;
     for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
@@ -697,16 +737,19 @@ void LspFeature::lsp_reconcile() {
             if (std::ranges::any_of(a.tried, [&](const auto& t) { return t.first == d.id && t.second == d.ed.path; })) continue;
             char head[128];
             const u64 n = d.ed.buf.read(0, head, sizeof head);
-            const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-            const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, workspace_.config().grammars));
+            const std::string_view first_line(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
+            const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first_line, workspace_.config().grammars));
             std::string host, there;
             const bool remote = split_remote(d.ed.path, &host, &there);
             std::vector<LspServer> theirs;
             if (remote)
                 for (const LspServer& s : all)
                     if (std::find(a.failed.begin(), a.failed.end(), s.name + "@" + host) == a.failed.end()) theirs.push_back(s);
+            // (Its session folder's servers: "" outside them all, and without added folders.)
+            const std::string folder = extras.empty() || remote ? std::string() : code_.folder_of(d.ed.path);
+            const std::vector<LspServer>& mine = folder.empty() ? list_of(std::string()) : list_of(folder);
             bool wait = false;
-            if (lsp_->open(d.id, d.ed, d.ed.path, lang, remote ? theirs : here, &wait)) {
+            if (lsp_->open(d.id, d.ed, d.ed.path, lang, remote ? theirs : mine, &wait)) {
                 if (!remote && (lang == "c" || lang == "cpp" || lang == "cuda")) code_.cdb_check(d.ed.path);  // (clangd without its command: said once)
                 continue;
             }
@@ -719,14 +762,14 @@ void LspFeature::lsp_reconcile() {
             if (remote || lang.empty() || a.said_missing.contains(lang)) continue;
             std::vector<std::string> names;
             bool installed = false;
-            for (const LspServer& s : here)
+            for (const LspServer& s : mine)
                 if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, lang) != s.languages.end())
                     names.push_back(program_of(s)), installed = installed || !Lsp::find_program(s.command[0]).empty();
             if (names.empty() || installed) continue;
             a.said_missing.insert(lang);
             // (Said once for a project, not each time it is opened: the
             // status bar and the Settings still say it.)
-            const std::string* root = workspace_.open_folder();
+            const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
             if (root && !root->empty()) {
                 std::string key = "no server said: " + lang;
                 for (const std::string& server : names) key += " " + server;
@@ -735,6 +778,16 @@ void LspFeature::lsp_reconcile() {
             }
             status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
         }
+    for (const auto& [folder, list] : lists)
+        if (!folder.empty() && folder != first) lsp_->start_commands(list, folder);
+}
+
+// Why a file has no server, by its session folder's servers (a folder
+// added beside the first has its own: lsp_reconcile).
+std::string LspFeature::why_none(const Doc& d) {
+    const std::string folder = workspace_.extra_folders().empty() || is_remote(d.ed.path) ? std::string() : code_.folder_of(d.ed.path);
+    const std::vector<LspServer> servers = folder.empty() ? lsp_server_list(workspace_.config().lsp_servers) : code_.folder_lsp_servers(folder);
+    return why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), assist_->failed, d, servers);
 }
 
 // The document in front is the one the questions are about. Any tab that
@@ -754,7 +807,8 @@ void LspFeature::start_lsp() {
             *vars = e.vars;
             return true;
         });
-        lsp_->set_folder_source([this] {  // (the folder worked in: a MATLAB server's root where nothing else marks one)
+        lsp_->set_folder_source([this](const std::string& dir) {  // (the session folder holding it: a MATLAB server's root where nothing else marks one)
+            if (std::string top = code_.folder_of(dir); !top.empty() && !is_remote(top)) return top;
             const std::string* root = workspace_.open_folder();
             return root && !root->empty() && !is_remote(*root) ? *root : std::string();
         });
@@ -1518,7 +1572,7 @@ void LspFeature::lsp_references() {
     Assist& a = *assist_;
     if (!lsp_->ready() || !lsp_->can_references()) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -1528,10 +1582,9 @@ void LspFeature::lsp_references() {
 
 // Alt+Shift+F12: where the definition is, asked for a peek (apppeek.cpp).
 void LspFeature::peek_open() {
-    Assist& a = *assist_;
     if (!lsp_->ready() || !lsp_->can_define()) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find definitions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find definitions" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -1671,7 +1724,7 @@ void LspFeature::lsp_places(Lsp::PlaceKind kind) {
     Assist& a = *assist_;
     static const char* const kWhat[] = {"implementations", "type definitions", "declarations", "definitions"};
     if (!lsp_->ready() || lsp_doc_ != docs_.front_doc()) {
-        if (server_text(*docs_.front_doc())) status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+        if (server_text(*docs_.front_doc())) status_.notify(why_none(*docs_.front_doc()));
         return;
     }
     if (!lsp_->can_place(kind)) {
@@ -1897,7 +1950,7 @@ void LspFeature::lsp_outline() {
             lsp_close(kPopAll);
             outline_show(tree_symbols(d, all), ~0ull);
         } else if (server_text(d)) {
-            status_.notify(lsp_->ready() && lsp_doc_ == docs_.front_doc() ? lsp_->server_name() + " gives no outline" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, d));
+            status_.notify(lsp_->ready() && lsp_doc_ == docs_.front_doc() ? lsp_->server_name() + " gives no outline" : why_none(d));
         }
         return;
     }
@@ -1978,7 +2031,7 @@ void LspFeature::lsp_find_symbols() {
             return;
         }
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -2071,7 +2124,7 @@ void LspFeature::lsp_source_action(const std::string& kind) {
     Assist& a = *assist_;
     if (!lsp_->ready() || lsp_doc_ != docs_.front_doc() || !lsp_->can_act()) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -2126,7 +2179,7 @@ void LspFeature::lsp_rename() {
     a.rename_preview = false;
     if (!lsp_->ready() || !lsp_->can_rename()) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not rename" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not rename" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -2193,7 +2246,7 @@ void LspFeature::lsp_format_lines(u64 l0, u64 l1) {
     const bool whole = l0 == ~0ull;
     if (!lsp_->ready() || !lsp_->can_format(!whole)) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not format" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not format" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -2243,7 +2296,7 @@ void LspFeature::lsp_actions() {
     if (code_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+            status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);
@@ -2758,7 +2811,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     const std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
     if (at_cursor && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
-        status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+        status_.notify(why_none(*docs_.front_doc()));
         return;
     }
     u64 w0 = off, w1 = off;
@@ -2996,7 +3049,7 @@ void LspFeature::goto_definition() {
     if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
         if (code_.bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
-        if (server_text(*docs_.front_doc())) status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+        if (server_text(*docs_.front_doc())) status_.notify(why_none(*docs_.front_doc()));
         return;
     }
     const LspLocation loc = lsp_->definition_target();
@@ -3245,7 +3298,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
             }
         }
         if (!asks || !server_text(*docs_.front_doc())) return false;
-        status_.notify(why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+        status_.notify(why_none(*docs_.front_doc()));
         return true;
     }
     // Ctrl+Space, or Option+Escape as macOS has it: complete here.
@@ -4116,7 +4169,7 @@ void LspFeature::hier_show(u8 kind) {
     if (!lsp_->ready() || !lsp_->can_hierarchy(types)) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + (types ? " has no type hierarchy" : " has no call hierarchy")
-                                : why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), a.failed, *docs_.front_doc()));
+                                : why_none(*docs_.front_doc()));
         return;
     }
     lsp_close(kPopAll);

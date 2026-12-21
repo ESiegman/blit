@@ -60,8 +60,16 @@ public:
     // The language servers told a folder's Python (its interpreter, as found).
     virtual void lsp_set_python(const std::string& dir, const std::string& exe) = 0;
 
-    // The clangd command CMake's build would have (its database, its query driver).
-    virtual void cmake_server_args(LspServer* s) = 0;
+    // The clangd command CMake's build would have (its database, its query
+    // driver), for a session folder's project ("": the folder open's).
+    virtual void cmake_server_args(LspServer* s, const std::string& folder) = 0;
+
+    // A session folder's language servers: a folder added beside the
+    // first has init.lua's with its own .blit/init.lua's lsp settings over
+    // them; the first's (and "") the settings'. The session folder a file
+    // is in ("" outside every one).
+    virtual std::vector<LspServer> folder_lsp_servers(const std::string& folder) = 0;
+    virtual std::string folder_of(const std::string& path) = 0;
 
     // A connection come up: the language servers that failed on its machine
     // (their names end in `suffix`) may be tried again, and are, with the
@@ -126,7 +134,7 @@ public:
     virtual void servers_show() = 0;
     virtual std::vector<std::string> number_hover(u64 off) = 0;
     virtual bool spelling_fix() = 0;
-    virtual void clangd_overrides(LspServer* s) = 0;
+    virtual void clangd_overrides(LspServer* s, const std::string& folder) = 0;  // (folder: a session folder's project, "" the build's)
 
     // The language servers' popups shut (LspFeature::kPop*), whether a
     // completion list is open, a key and text typed there told to them.

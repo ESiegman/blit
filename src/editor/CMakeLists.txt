@@ -48,6 +48,7 @@ target_sources(blit PRIVATE
   flash.cpp
   flowchart.cpp
   foldercmp.cpp
+  folderopts.cpp
   folds.cpp
   forgeread.cpp
   formal.cpp

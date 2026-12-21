@@ -572,11 +572,12 @@ void ClangFeature::header_context_tell(const std::string& header) {
 // clangd, as it starts: the headers' contexts in its initializationOptions,
 // and the define set chosen laid over its database (a copy in blit's
 // cache; with none, its fallbackFlags).
-void ClangFeature::clangd_overrides(LspServer* s) {
+void ClangFeature::clangd_overrides(LspServer* s, const std::string& folder) {
     if (s->name != "clangd" || s->command.empty()) return;
     // (build_root: the folder open, else the project of the file in front:
-    // clangd can start before a folder is chosen, and isn't told again.)
-    const std::string root = workspace_.build_root();
+    // clangd can start before a folder is chosen, and isn't told again. A
+    // session folder's server: that folder's.)
+    const std::string root = folder.empty() ? workspace_.build_root() : folder;
     if (root.empty() || is_remote(root)) return;
     if (const auto m = header_contexts(root); !m.empty()) {
         const std::string changes = database_changes(root, m);
