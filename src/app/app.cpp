@@ -2238,6 +2238,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
         events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
     }
+    time_bus_sync();  // (the tabs' time cursors: one moved by hand moves the linked others, apptimebus.cpp)
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)

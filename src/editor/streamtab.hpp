@@ -108,6 +108,13 @@ public:
     // A dim line of blit's own, now (a Lua decoder's frame, a macro sent).
     void add_note(const std::string& text);
     void clear();  // what is kept and shown goes (Cmd+K), but a gap still open
+    // The time bus's (timebus.hpp): the wall-clock time of the device's
+    // line on the Term's line `line` (counted as copy mode counts them, from
+    // the first the terminal ever had: the last line that came starting at or
+    // before it), and the Term's line of the last that came at or before
+    // `ns`. False when there is none on the Term.
+    bool line_time(u64 line, u64* ns);
+    bool time_line(u64 ns, u64* line);
 
     // ---- the reader's thread
 
@@ -183,6 +190,7 @@ private:
     void render_hex(const char* p, size_t n, u64 ns);
     void hex_end_row();
     void end_line();  // (the drawing at the start of a line)
+    void line_begins(u64 ns);  // (a device's line starts here: its Term line kept, for the time bus)
     void stamp(u64 ns);
     void dim_line(const std::string& text, bool open);
     void rebuild();
@@ -207,6 +215,7 @@ private:
     bool line_start_ = true, after_cr_ = false;
     std::string utf8_open_;  // (text mode: a character's first bytes, the rest to come)
     u64 render_at_ = 0;
+    std::deque<std::pair<u64, u64>> line_rows_;  // each device line's first Term line (as copy mode counts), and when it came
     bool hex_open_ = false;
     std::string hex_row_;
     size_t hex_n_ = 16;  // (the bytes in the row being filled: 16, or 8 where the tab is too narrow for 16)

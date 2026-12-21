@@ -41,9 +41,13 @@ def test_recording(t):
     setup(t)
     b = t.blit(size="1600x1000")
     try:
+        began = time.time_ns()
         b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:Return")
         time.sleep(1.5)  # (deliberate: a second and a half of recording, the stand-in's samples made as time goes)
         b("frame;wavewait;frame;wavewait")
+        bus = b.last("timebusdump")
+        origin = re.search(r"ppk2-[^:;]*\.vcd: linked, known, offset ([0-9]+)", bus)
+        t.check("its VCD says when it began by the wall clock: on the time bus, linked, lined up with the logs", bool(origin) and began <= int(origin.group(1)) <= time.time_ns(), True)
         dump = b("wavedump")
         rows = [re.sub(r" = [^,]*", "", l).strip(">").strip() for l in dump[1:]]
         t.check(

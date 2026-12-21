@@ -3250,6 +3250,28 @@ bool WaveTabs::bits_at(const WaveView& v, u32 var, u64 t, std::string* out, u64*
 
 u64 WaveTabs::cursor_time(const WaveView& v) { return v.cursor; }
 
+bool WaveTabs::unit_ns(const WaveView& v, double* ns) {
+    if (!v.started) return false;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock() || v.wave->samples) return false;
+    *ns = static_cast<double>(v.wave->unit_mult) * std::pow(10.0, v.wave->unit_exp + 9);
+    return true;
+}
+
+bool WaveTabs::set_cursor_time(WaveView& v, u64 t) {
+    if (!v.started) return false;
+    {
+        std::shared_lock lock(v.wave->mu);
+        const Wave& w = *v.wave;
+        if ((w.done || w.settled) && (t < w.start || t > w.end)) return false;
+    }
+    v.cursor = t;
+    v.show_time(t);
+    v.touched = true;
+    ++v.gen;
+    return true;
+}
+
 std::shared_ptr<const Wave> WaveTabs::dump(const WaveView& v) { return v.wave; }
 
 std::pair<u64, u64> WaveTabs::stretch(const WaveView& v) {

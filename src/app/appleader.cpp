@@ -1056,6 +1056,13 @@ std::vector<Leaf> leader_tree() {
     cmd("W<", "narrower names", "Waves: narrow the names column");
     cmd("W>", "wider names", "Waves: widen the names column");
 
+    group("T", "time (shared cursor)");
+    cmd("Ta", "align with the cursor", "Align this tab's time with the shared cursor");
+    cmd("Tl", "link (on / off)", "Link this tab's time cursor (on or off)");
+    cmd("Ts", "shift\xE2\x80\xA6", "Shift this tab's time by\xE2\x80\xA6");
+    cmd("Tc", "clear alignment", "Clear this tab's time alignment");
+    cmd("Tt", "the time bus", "Show the time bus");
+
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
     cmd("Rr", "reconnect", "Reconnect to the servers that dropped");

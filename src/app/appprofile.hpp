@@ -82,6 +82,11 @@ public:
     bool trace_mouse_down(const SDL_MouseButtonEvent& b);
     bool trace_wheel(const SDL_MouseWheelEvent& w);
     std::string trace_dump(const std::string& what);
+    // The time bus's (apptimebus.cpp): a trace tab's cursor, ns from the
+    // trace's start (false: still being read, or not read); and the cursor
+    // moved there.
+    static bool trace_cursor(const Doc& d, i64* ns);
+    static void trace_go(Doc& d, i64 ns);
     void prof_toggle_labels();
 
 private:

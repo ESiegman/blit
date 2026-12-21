@@ -319,6 +319,12 @@ largest first, with its address, size, GPU and the call that allocated it
 CSV files written to rocprofv3's documented columns, not from a real
 multi-GPU run.)
 
+A trace tab's time cursor can be shared with the other tabs that show
+time (waves, other traces, a board's serial and RTT logs): **Align this
+tab's time with the shared cursor** or **Link this tab's time cursor (on
+or off)**, as [One time cursor across
+tabs](embedded.md#one-time-cursor-across-tabs) says.
+
 ## The Compute tab
 
 A rocprof-compute analysis database (`rocprof-compute analyze

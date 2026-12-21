@@ -1216,3 +1216,74 @@ def test_virtual_signals(t):
     t.check("a bus: as wide as what it reads", row(lines, r"virtual\."), ">virtual.wide[3:0] = 3 hex in accent")
     lines = run(t, "1600x900", add % "bad = nosuch + 1", vcd)
     t.check("a name the dump has not: said, and no row", ("said" if any("Not made" in l and "nosuch" in l for l in lines) else J(lines)), "said")
+
+
+ORIGIN = 1_766_000_000_000_000_000  # (a time origin in Unix ns: December 2025)
+
+
+def time_vcd(origin, changes, end):
+    """A dump of one signal, top.sig, toggling at each of `changes` (ns), to
+    `end`; its time 0 at `origin` by the wall clock, if one is given."""
+    text = "$timescale 1ns $end\n"
+    if origin is not None:
+        text += "$comment blit time origin unix_ns=%d $end\n" % origin
+    text += "$scope module top $end\n$var wire 1 ! sig $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n"
+    v = 0
+    for c in changes:
+        v ^= 1
+        text += "#%d\n%d!\n" % (c, v)
+    return text + "#%d\n" % end
+
+
+def test_time_bus(t):
+    # The time bus (apptimebus.cpp, timebus.hpp): two dumps whose VCDs say
+    # when their time 0 was by the wall clock (b's 5 us after a's) share one
+    # time cursor: a's moved by hand moves b's to the same moment. A
+    # simulation's dump states none: it stays where it is until it is
+    # aligned with the shared cursor (once: its offset), then follows; aligned
+    # again at another place (unlinked meanwhile, so that it can be moved
+    # alone), its drift is fitted too; cleared, it is its own again.
+    W = setup(t)
+    t.write("work/a.vcd", time_vcd(ORIGIN, [5100, 6000, 8100], 10000))
+    t.write("work/b.vcd", time_vcd(ORIGIN + 5000, [50, 100, 2000, 3000], 4000))
+    t.write("work/sim.vcd", time_vcd(None, [100, 1000, 3000], 5000))
+    fresh(t)
+    b = t.blit(W + "/a.vcd", W + "/b.vcd", W + "/sim.vcd", size="1600x900")
+    try:
+        def cursor(name):
+            return re.sub(r", view .*", "", head1(b("open:%s/%s;frame;wavewait;wavedump" % (W, name))))
+
+        def bus():
+            return [re.sub(r"[0-9]{19}", lambda m: "O%+d" % (int(m.group(0)) - ORIGIN), re.sub(r", shows -?[0-9]+$", "", l)) for l in b.last("timebusdump").split(" ;; ")]
+
+        b("frame;wavewait")
+        for name in ("a.vcd", "b.vcd", "sim.vcd"):
+            cursor(name)
+        t.check("each joins the bus: the two that say when they began, linked", bus(),
+                ["no cursor", "a.vcd: linked, known, offset O+0, drift 0.000 ppm, pairs 0", "b.vcd: linked, known, offset O+5000, drift 0.000 ppm, pairs 0",
+                 "sim.vcd: unlinked, offset 0, drift 0.000 ppm, pairs 0"])
+        b("open:%s/a.vcd;frame;wavewait;key:j;key:n;frame" % W)
+        t.check("a's cursor moved by hand: the shared cursor", bus()[0], "cursor O+5100 from a.vcd")
+        t.check("b's follows, in its own time", cursor("b.vcd"), "b.vcd: read, cursor 100 ns")
+        t.check("the simulation's stays where it was: its time is its own", cursor("sim.vcd"), "sim.vcd: read, cursor 0 ns")
+        align = "command:Align this tab's time with the shared cursor"
+        got = b("open:%s/sim.vcd;frame;key:j;key:n;%s;frame" % (W, align))
+        t.check("aligned: its 100 ns is a's 5100", [l for l in got if l.startswith("blit:")][-1:],
+                ["blit: Lined up with the shared cursor (1 place: align again somewhere else to fit its drift too)"])
+        b("open:%s/a.vcd;frame;key:n;frame" % W)
+        t.check("aligned once, it follows: a at 6000 ns, it at 1000", cursor("sim.vcd"), "sim.vcd: read, cursor 1 us")
+        b("open:%s/sim.vcd;frame;command:Link this tab's time cursor (on or off);key:n;frame" % W)
+        t.check("unlinked, moved alone: the shared cursor stays", bus()[0], "cursor O+6000 from a.vcd")
+        b("open:%s/a.vcd;frame;key:n;frame" % W)
+        t.check("and it does not follow", cursor("sim.vcd"), "sim.vcd: read, cursor 3 us")
+        b("open:%s/sim.vcd;frame;%s;frame" % (W, align))
+        t.check("aligned again (its 3000 ns at a's 8100): its drift fitted", bus()[3], "sim.vcd: linked, known, offset O+4997, drift 34482.759 ppm, pairs 2, at 3000")
+        b("open:%s/a.vcd;frame;key:shift+N;frame" % W)
+        t.check("a back at 6000 ns: it at 970, its clock slower", cursor("sim.vcd"), "sim.vcd: read, cursor 970 ns")
+        t.check("b at 1000", cursor("b.vcd"), "b.vcd: read, cursor 1 us")
+        b("open:%s/sim.vcd;frame;command:Clear this tab's time alignment;frame" % W)
+        t.check("cleared: its own again", bus()[3], "sim.vcd: unlinked, offset 0, drift 0.000 ppm, pairs 0, at O+6000")
+        got = b("command:Show the time bus;frame;dump")
+        t.check("Show the time bus: a page of each tab's clock", "shown" if any("Docs: The time bus" in l for l in got) else got, "shown")
+    finally:
+        b.close()
