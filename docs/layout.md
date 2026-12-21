@@ -370,6 +370,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tex.cpp, tex.hpp`: LaTeX and Typst documents (apptex.cpp)
 - `texdata.cpp, texdata.hpp`: Pictures as data (milestone 9)
 - `textbox.hpp`: Text as cells: what popups and the side panel are made of.
+- `textscan.cpp, textscan.hpp`: What a file's text is like as it opens, found in one pass over its bytes (fed in pieces, as a piece tree gives them)
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
@@ -424,6 +425,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
+- `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.

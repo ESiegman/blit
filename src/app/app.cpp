@@ -582,6 +582,7 @@ bool App::init(std::string* err) {
             stop_syntax();
             start_syntax(0);
         }
+        text_note(*pane_->doc);  // (a large file, invisible characters, mixed line ends: said)
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
@@ -1101,6 +1102,7 @@ bool App::open_place(const OpenAsk& f) {
 // A file from another machine is in its tab: what opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     d.loading = d.read_only = false;
+    text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
     pane_ = &p;
@@ -1197,6 +1199,7 @@ bool App::open_path(const char* p, bool must_exist) {
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
+        text_note(*fresh);  // (a large file, invisible characters, mixed line ends: said)
         // (Its undo history, kept when it was last closed with this text:
         // a session's tabs' read once the window is up, a few a frame, not
         // all before the first; each reads its file through to hash it.)

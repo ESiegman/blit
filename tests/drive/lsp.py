@@ -278,6 +278,21 @@ def test_the_status_bar(t):
     t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd")
 
 
+def test_a_large_file(t):
+    # A file with a line past editor.long_line (minified code) gets no server
+    # until "Use the language server and soft wrap in this large file".
+    setup(t)
+
+    def status(script):
+        P = fresh(t)
+        t.write("proj/min.cpp", "int m = 1; " * 1200 + "\n")
+        out = t.once("workdir:%s;frame;lspsettle;%s;frame;statusdump" % (P, script), P + "/min.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+        return [l for l in out if not l.startswith("blit: ")][-1]
+
+    t.check("a minified file: no server", status("frame"), "min.cpp | Ln 1, Col 1 Spaces: 4 LF C++")
+    t.check("allowed: its server", status("command:Use the language server and soft wrap in this large file;frame;lspsettle"), "min.cpp | Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
+
+
 def test_problems_for_the_whole_project(t):
     # Problems for the whole project, by file; F8 walks them across files.
     setup(t)

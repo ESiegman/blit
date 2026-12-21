@@ -373,6 +373,8 @@ const Plain kPlain[] = {
     {"syntax.max_file_mb", &Config::syntax_max_mb, 0, 2047},
     {"editor.clipboard_history", &Config::clipboard_history, 0, 1000},
     {"lsp.max_file_mb", &Config::lsp_max_mb, 0, 2047},
+    {"editor.large_file_mb", &Config::large_file_mb, 0, 2047},
+    {"editor.long_line", &Config::long_line, 0, 1u << 30},
     {"lsp.hover_ms", &Config::lsp_hover_ms, 0, 10000},
     {"test.max_runs", &Config::test_repeat, 2, 100000},
     {"panel.width", &Config::panel_width, 12, 200},

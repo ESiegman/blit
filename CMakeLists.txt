@@ -497,6 +497,10 @@ if(BLIT_DEV)
   add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp)
   target_link_libraries(blit_redact_test PRIVATE blit_lsp blit_core)
   add_test(NAME redact COMMAND blit_redact_test)
+  # A file's text as it opens: long lines, mixed line ends, invisible characters (tests/textscan_test.cpp).
+  add_executable(blit_textscan_test tests/textscan_test.cpp src/editor/textscan.cpp)
+  target_link_libraries(blit_textscan_test PRIVATE blit_base)
+  add_test(NAME textscan COMMAND blit_textscan_test)
   # Tokens kept in the keychain (through tests/fake-secret-tool.sh) and
   # handed to a program in its environment, not its arguments (tests/tokens_test.cpp).
   add_executable(blit_tokens_test tests/tokens_test.cpp src/editor/tokens.cpp src/editor/secret.cpp)

@@ -15,6 +15,7 @@ add_executable(blit
   appbitfields.cpp
   appble.cpp
   appblitcrash.cpp
+  appbigfile.cpp
   appblocks.cpp
   appbuild.cpp
   appcallorder.cpp

@@ -27,6 +27,7 @@ bool App::wrap_wanted(const Pane& p, const Doc* doc) const {
     const Doc& d = *doc;
     if (d.drawn_over() || d.marks || d.loading || d.ed.buf.size() > kLargest) return false;
     if (d.wrap_choice >= 0) return d.wrap_choice == 1;
+    if (d.large && !d.large_allowed) return false;  // (a large file, or minified code: until allowed, appbigfile.cpp)
     if (debug().console_doc(d)) return true;  // (the debug console: a long value, an error, read whole)
     if (cfg_.soft_wrap) return true;
     if (cfg_.soft_wrap_languages.empty()) return false;

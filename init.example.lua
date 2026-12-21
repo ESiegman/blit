@@ -239,6 +239,8 @@
 -- blit.opt.editor.minimap = true        -- the file small down the right of a wide enough split
 -- blit.opt.editor.soft_wrap = false     -- long lines go on in the rows under them, in every file
 -- blit.opt.editor.soft_wrap_languages = { "markdown" }  -- and in these languages' files
+-- blit.opt.editor.large_file_mb = 8     -- larger files open with no language server and no soft wrap (0: none by size)
+-- blit.opt.editor.long_line = 10000     -- and files with a line longer than this many bytes (0: none by lines)
 -- blit.opt.editor.local_history = true  -- each file's text kept at its saves and while it is typed in
 -- blit.opt.editor.spell_check = true    -- the words of comments, strings and prose checked, in English
 -- blit.opt.editor.start_screen = true   -- started with no file: what to do first, and what was opened lately

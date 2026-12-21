@@ -1221,6 +1221,9 @@ private:
     std::string vendor_reason(const std::string& full, std::string_view head) const;
     void vendor_note(Doc& d);
     bool vendor_refuse(Doc& d);
+    void text_note(Doc& d);  // a file as it opens: large (no server, no wrap), invisible characters, mixed line ends, said once (appbigfile.cpp)
+    void large_allow();
+    void invisible_next();
     void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
