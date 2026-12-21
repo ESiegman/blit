@@ -54,6 +54,10 @@ public:
         (void)path, (void)into;
         return *why = "there is no Trash here", false;
     }
+    // What trash sent to the Trash, at `into` in it, moved back to `path`
+    // (which must be free), and the Trash's note of it (a desktop's
+    // info/NAME.trashinfo) let go. (By default: move, then remove the note.)
+    virtual bool untrash(const std::string& into, const std::string& path, std::string* why);
     // (May it be written? Asked of each text first, so that a read-only file
     // stops it before anything is changed.)
     virtual bool writable(const std::string& path, std::string* why) {
@@ -63,7 +67,8 @@ public:
 };
 
 // The files themselves: here, and on other machines through blit's agent
-// (fsio.hpp, remote.hpp). No Trash (trash: the editor's, tree.hpp).
+// (fsio.hpp, remote.hpp). The Trash of another machine (its agent's) but
+// not this one's (trash here: the editor's, tree.hpp).
 class FileDisk : public TxDisk {
 public:
     int kind(const std::string& path) override;
@@ -73,6 +78,8 @@ public:
     bool make_dir(const std::string& path, std::string* why) override;
     bool remove(const std::string& path, std::string* why) override;
     bool writable(const std::string& path, std::string* why) override;
+    bool trash(const std::string& path, std::string* into, std::string* why) override;
+    bool untrash(const std::string& into, const std::string& path, std::string* why) override;
 };
 
 enum class TxWay : u8 { kDo, kUndo, kRedo };
@@ -83,8 +90,9 @@ enum class TxWay : u8 { kDo, kUndo, kRedo };
 // and *failed says which and why ("main.cpp (changed since)"). A step to
 // the Trash is done last (kDo, kRedo), and where it went kept in its `to`;
 // undone first, moved back from there (its desktop note of where it came
-// from let go once all of it is done). One whose place in the Trash is not
-// known (on another machine) stays there: not taken back, nor done again.
+// from let go). One whose place in the Trash is not known (sent there by
+// an older agent on another machine) stays there: not taken back, nor done
+// again.
 bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed);
 inline bool filetx_run(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
     FileTx t = tx;

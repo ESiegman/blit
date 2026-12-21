@@ -156,6 +156,56 @@ def test_a_folder_on_another_machine(t):
                 pass
 
 
+def test_undone_on_another_machine(t):
+    # The folder's edit there undone: what went to that machine's Trash taken
+    # back out of it by its agent (kUntrash), its note let go; redone, sent
+    # there again. An older agent (BLIT_AGENT_LEVEL) says nothing of where
+    # it put it: it stays there, and that is said.
+    there = t.path("there")
+    setup(t, "there/work")
+    t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "HOME": t.path("home"), "BLIT_STATE_DB": t.path("state/state.db")})
+    t.env.pop("XDG_DATA_HOME", None)
+    bin_files, bin_info = t.path("there/.local/share/Trash/files"), t.path("there/.local/share/Trash/info")
+    w = "ssh://box" + t.path("there/work")
+
+    def listed(d):
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+    try:
+        t.once("remotewait;command:Edit the folder as text;remotewait;frame;vim:3Gccc.txt<Esc>;vim:4Gdd;key:cmd+s;asked;remotewait;frame", w + "/a.txt")
+        t.check("done there: b.txt in its Trash, with its note", (tree(t, "there/work"), listed(bin_files), listed(bin_info)),
+                ([".hidden", "c.txt", "sub/inner.txt"], ["b.txt"], ["b.txt.trashinfo"]))
+        out = t.once("remotewait;command:Undo the last change to files;remotewait;frame", w + "/sub/inner.txt")
+        t.check("undone there: taken back out of its Trash", (tree(t, "there/work"), listed(bin_files), listed(bin_info)),
+                ([".hidden", "a.txt", "b.txt", "sub/inner.txt"], [], []))
+        t.check("said", [l for l in out if l.startswith("blit: Undone")], ["blit: Undone: the folder's edit: 1 file moved and 1 file sent to the Trash"])
+        t.once("remotewait;command:Redo the last change to files;remotewait;frame", w + "/sub/inner.txt")
+        t.check("redone: in its Trash again", (tree(t, "there/work"), listed(bin_files)), ([".hidden", "c.txt", "sub/inner.txt"], ["b.txt"]))
+        # An older agent there.
+        t.env["BLIT_AGENT_LEVEL"] = "13"
+        t.once("remotewait;command:Undo the last change to files;remotewait;frame", w + "/sub/inner.txt")  # (where it went known: taken back by an agent of 14 only)
+        for f in listed(bin_files):
+            os.remove(os.path.join(bin_files, f))
+        for f in listed(bin_info):
+            os.remove(os.path.join(bin_info, f))
+        t.write("there/work/b.txt", "b\n")
+        if os.path.exists(t.path("there/work/c.txt")):
+            os.rename(t.path("there/work/c.txt"), t.path("there/work/a.txt"))
+        t.once("remotewait;command:Edit the folder as text;remotewait;frame;vim:4Gdd;key:cmd+s;asked;remotewait;frame", w + "/a.txt")
+        out = t.once("remotewait;command:Undo the last change to files;remotewait;frame", w + "/sub/inner.txt")
+        t.check("an older agent: it stays in the Trash there, and that is said", ([l for l in out if l.startswith("blit: Undone")], listed(bin_files)),
+                (["blit: Undone: the folder's edit: 1 file sent to the Trash (b.txt stays in the Trash there: blit's agent on that machine is an older one, which did not say where it put it)"], ["b.txt"]))
+    finally:
+        import signal
+        import subprocess
+        for p in subprocess.run(["pgrep", "-f", os.path.join(there, ".cache")], stdout=subprocess.PIPE, text=True).stdout.split():
+            try:
+                os.kill(int(p), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 def test_a_python_module_renamed(t):
     t.init(INIT)
     t.write("work/pyproject.toml", "[project]\nname = \"work\"\n")

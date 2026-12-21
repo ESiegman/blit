@@ -9,7 +9,9 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -18,6 +20,7 @@
 
 #include "filetx.hpp"
 #include "fsio.hpp"
+#include "vfs.hpp"
 
 using namespace blit;
 
@@ -312,6 +315,47 @@ static void test_real_files() {
     }
 }
 
+// A desktop's Trash on the disk (files/ and info/, as the agent's is):
+// where a thing went said, taken back out of it with its note let go (the
+// agent's kUntrash, trash_take_back; FileDisk's untrash here), sent there
+// again when redone.
+struct BinDisk : FileDisk {
+    TrashBin bin;
+    bool trash(const std::string& path, std::string* into, std::string* why) override {
+        const int e = trash_into(bin, path, path, false, into);
+        return e == 0 ? true : (*why = std::strerror(e), false);
+    }
+};
+
+static void test_real_trash() {
+    char tmpl[] = "/tmp/blit-filetx-XXXXXX";
+    if (!mkdtemp(tmpl)) return check("a folder", false);
+    const std::string dir = tmpl;
+    std::string err, into;
+    (void)fs_write(dir + "/a.txt", "a\n", &err);
+    const TrashBin bin{dir + "/T/files", dir + "/T/info"};
+    check("trash_into says where", trash_into(bin, dir + "/a.txt", dir + "/a.txt", false, &into) == 0 ? into : std::string("failed"), dir + "/T/files/a.txt");
+    check("with its note", fs_kind(dir + "/T/info/a.txt.trashinfo") == 1);
+    (void)fs_write(dir + "/a.txt", "another\n", &err);
+    check("taken back to a name in use: refused", trash_take_back(into, dir + "/a.txt") == EEXIST && fs_kind(into) == 1);
+    (void)std::remove((dir + "/a.txt").c_str());
+    check("taken back", trash_take_back(into, dir + "/a.txt") == 0 && fs_kind(dir + "/a.txt") == 1 && fs_kind(into) == 0);
+    check("its note let go", fs_kind(dir + "/T/info/a.txt.trashinfo") == 0);
+
+    BinDisk disk;
+    disk.bin = bin;
+    (void)fs_write(dir + "/b.txt", "b\n", &err);
+    FileTx tx{"the folder's edit", 0, {{FileStep::kTrash, dir + "/b.txt", {}, {}, {}}}};
+    std::vector<std::string> why;
+    check("sent to the Trash", filetx_run(tx, TxWay::kDo, disk, &why) && tx.steps[0].to == dir + "/T/files/b.txt");
+    check("undone: back, its note gone", filetx_run(tx, TxWay::kUndo, disk, &why) && fs_kind(dir + "/b.txt") == 1 && fs_kind(dir + "/T/files/b.txt") == 0 && fs_kind(dir + "/T/info/b.txt.trashinfo") == 0);
+    check("redone: in the Trash again", filetx_run(tx, TxWay::kRedo, disk, &why) && fs_kind(dir + "/b.txt") == 0 && fs_kind(tx.steps[0].to) == 1);
+    if (!failed) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+}
+
 int main() {
     test_do_undo_redo();
     test_all_or_none();
@@ -319,6 +363,7 @@ int main() {
     test_trash_taken_back();
     test_bytes();
     test_real_files();
+    test_real_trash();
     std::printf(failed ? "%d failed\n" : "filetx: all passed\n", failed);
     return failed ? 1 : 0;
 }

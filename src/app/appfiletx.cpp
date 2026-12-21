@@ -129,11 +129,7 @@ struct App::FilesDisk final : FileDisk {
         return true;
     }
     bool trash(const std::string& path, std::string* into, std::string* why) override {
-        if (is_remote(path)) {
-            std::string there;
-            const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
-            return r ? r->trash(there, why) : (*why = remote_error(path), false);  // (where it went not known: not taken back)
-        }
+        if (is_remote(path)) return FileDisk::trash(path, into, why);  // (that machine's, through its agent)
         return trash_here(path, fs_kind(path) == 2, why, into);
     }
 };
@@ -264,8 +260,18 @@ bool App::files_step(bool back, bool quiet) {
             if (bytes.empty()) (void)db->exec("UPDATE file_tx SET undone = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue(*row)});
             else (void)db->exec("UPDATE file_tx SET undone = ?, tx = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue::blob(bytes), StateValue(*row)});  // (and where in the Trash its things are now)
         });
+    // (What went to the Trash where it is not known where: an older agent's,
+    // on another machine. It stays there, and that is said.)
+    std::vector<std::string> kept_there;
+    if (back)
+        for (const FileStep& s : u.tx.steps)
+            if (s.kind == FileStep::kTrash && s.to.empty() && is_remote(s.path)) kept_there.push_back(std::string(base_name(s.path)));
     to.push_back(std::move(u));
-    if (!quiet) notify(std::string(back ? "Undone: " : "Redone: ") + said);
+    std::string stays;
+    if (!kept_there.empty())
+        stays = " (" + files_said(kept_there) + (kept_there.size() == 1 ? " stays" : " stay") + " in the Trash there: blit's agent on that machine is an older one, which did not say where it put " +
+                (kept_there.size() == 1 ? "it)" : "them)");
+    if (!quiet) notify(std::string(back ? "Undone: " : "Redone: ") + said + stays, stays.empty() ? 0 : 1);
     return true;
 }
 

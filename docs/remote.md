@@ -91,7 +91,8 @@ over the one ssh connection:
   if it has.
 - **The tree** lists folders there; new, rename and delete work as they do
   here (delete moves to the freedesktop Trash of the user the agent runs
-  as), on the tree's own thread: the tree shows them when they are done,
+  as; "Undo the last change to files" takes a change's things back out
+  of it, editing.md), on the tree's own thread: the tree shows them when they are done,
   and one that fails says why on the bottom line. A folder there in the
   tree, and in the boxes that open files and folders, says *Listing…*
   until its names come. One that cannot be listed for want of the

@@ -2380,10 +2380,34 @@ bool Remote::rename(const std::string& from, const std::string& to, std::string*
     w.str(from).str(to);
     return ok_or(*impl_, kRename, w.b, err, host_);
 }
-bool Remote::trash(const std::string& path, std::string* err) {
+bool Remote::trash(const std::string& path, std::string* err, std::string* into) {
     Writer w;
     w.str(path);
-    return ok_or(*impl_, kTrash, w.b, err, host_);
+    std::string a;
+    if (!impl_->call(kTrash, w.b, &a)) {
+        if (err) *err = std::format("no connection to {}", host_);
+        return false;
+    }
+    Reader r(a.data(), a.size());
+    if (r.u8() == 0) {
+        if (err) *err = r.str();
+        return false;
+    }
+    (void)r.str();
+    if (into && agent_level() >= 14) {  // (an older agent says nothing of where it went)
+        std::string where = r.str();
+        if (r.ok) *into = std::move(where);
+    }
+    return true;
+}
+bool Remote::untrash(const std::string& into, const std::string& path, std::string* err) {
+    if (agent_level() < 14) {
+        if (err) *err = std::format("blit's agent on {} is an older one, which cannot take things back out of its trash", host_);
+        return false;
+    }
+    Writer w;
+    w.str(into).str(path);
+    return ok_or(*impl_, kUntrash, w.b, err, host_);
 }
 
 std::string Remote::realpath(const std::string& path) {

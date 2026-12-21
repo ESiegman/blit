@@ -73,6 +73,25 @@ bool FileDisk::remove(const std::string& path, std::string* why) {
     return *why = errno == ENOTEMPTY || errno == EEXIST ? std::string("has files in it") : std::string(std::strerror(errno)), false;
 }
 
+bool FileDisk::trash(const std::string& path, std::string* into, std::string* why) {
+    std::string there, host, where;
+    if (!is_remote(path) || !split_remote(path, &host, &there)) return TxDisk::trash(path, into, why);
+    const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+    if (!r) return *why = remote_error(path), false;
+    if (!r->trash(there, why, &where)) return false;
+    if (!where.empty()) *into = remote_path(host, where);  // (else an older agent: not known, not taken back)
+    return true;
+}
+
+bool FileDisk::untrash(const std::string& into, const std::string& path, std::string* why) {
+    if (!is_remote(path)) return TxDisk::untrash(into, path, why);
+    std::string there, host, from_host, from;
+    if (!split_remote(path, &host, &there) || !split_remote(into, &from_host, &from) || from_host != host) return *why = "not in that machine's Trash", false;
+    const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+    if (!r) return *why = remote_error(path), false;
+    return r->untrash(from, there, why);
+}
+
 bool FileDisk::writable(const std::string& path, std::string* why) {
     if (is_remote(path)) return true;
     if (file_read_only(path)) return *why = "read-only", false;
@@ -225,8 +244,8 @@ bool step_act(const FileStep& s, TxWay way, See& see, Act* act, std::string* why
 bool act_do(TxDisk& disk, const Act& a, std::string* why, std::string* into = nullptr) {
     switch (a.op) {
         case Act::kWrite: return disk.write(a.path, a.text, why);
-        case Act::kMove:
-        case Act::kUntrash: return disk.move(a.path, a.to, why);
+        case Act::kMove: return disk.move(a.path, a.to, why);
+        case Act::kUntrash: return disk.untrash(a.path, a.to, why);
         case Act::kMakeDir: return disk.make_dir(a.path, why);
         case Act::kRemove: return disk.remove(a.path, why);
         case Act::kTrash: {
@@ -247,8 +266,8 @@ Act act_back(TxDisk& disk, const Act& a) {
             (void)disk.read(a.path, &was, &why);
             return {Act::kWrite, a.path, {}, was};
         }
-        case Act::kMove:
-        case Act::kUntrash: return {Act::kMove, a.to, a.path, {}};  // (back into the Trash where it was)
+        case Act::kMove: return {Act::kMove, a.to, a.path, {}};
+        case Act::kUntrash: return {Act::kTrash, a.to, {}, {}};  // (sent to the Trash again)
         case Act::kMakeDir: return {Act::kRemove, a.path, {}, {}};
         case Act::kRemove: {
             if (disk.kind(a.path) == 2) return {Act::kMakeDir, a.path, {}, {}};
@@ -295,6 +314,16 @@ std::string trash_note(const std::string& in_trash) {
 
 }  // namespace
 
+bool TxDisk::untrash(const std::string& into, const std::string& path, std::string* why) {
+    if (kind(path) != 0) return *why = "is there again", false;
+    if (!move(into, path, why)) return false;
+    if (const std::string note = trash_note(into); !note.empty() && kind(note) == 1) {
+        std::string ignored;
+        (void)remove(note, &ignored);
+    }
+    return true;
+}
+
 bool filetx_check(const FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* failed) {
     const size_t before = failed->size();
     Sim sim{disk, {}, {}};
@@ -316,7 +345,6 @@ bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* f
     if (!filetx_check(tx, way, disk, failed)) return false;
     std::vector<Act> undo;  // (what puts back each act done, in the order done)
     std::vector<std::pair<size_t, std::string>> trashed;  // (each step sent to the Trash: where it went)
-    std::vector<std::string> notes;  // (the Trash's notes of what was taken out of it)
     for (const size_t i : in_order(tx, way)) {
         const FileStep* s = &tx.steps[i];
         Act a;
@@ -327,9 +355,8 @@ bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* f
             ok = act_do(disk, a, &why, &into);
             if (ok && a.op == Act::kTrash) {
                 trashed.emplace_back(i, into);
-                if (!into.empty()) back = {Act::kMove, into, a.path, {}};  // (a later one to the Trash failing: this taken back out)
+                if (!into.empty()) back = {Act::kUntrash, into, a.path, {}};  // (a later one to the Trash failing: this taken back out)
             }
-            if (ok && a.op == Act::kUntrash) notes.push_back(trash_note(a.path));
             if (ok) undo.push_back(std::move(back));
         }
         if (ok) continue;
@@ -337,13 +364,9 @@ bool filetx_run(FileTx& tx, TxWay way, TxDisk& disk, std::vector<std::string>* f
         for (auto it = undo.rbegin(); it != undo.rend(); ++it)  // (those done put back, the last first)
             if (it->op != Act::kNone)
                 if (std::string back_why; !act_do(disk, *it, &back_why)) failed->push_back(leaf(it->path) + " not put back (" + back_why + ")");
-        for (const auto& [j, went] : trashed)  // (those taken back out of the Trash: its notes of them let go)
-            if (const std::string note = trash_note(went); !note.empty() && disk.kind(note) == 1 && disk.kind(went) == 0) (void)disk.remove(note, &why);
         return false;
     }
     for (auto& [i, into] : trashed) tx.steps[i].to = std::move(into);
-    for (const std::string& note : notes)
-        if (std::string why; !note.empty() && disk.kind(note) == 1) (void)disk.remove(note, &why);
     return true;
 }
 

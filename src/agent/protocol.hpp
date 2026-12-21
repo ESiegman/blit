@@ -36,7 +36,9 @@ enum Op : uint8_t {
     kMkdir,      // str path, u8 parents -> u8 ok, str error
     kCreate,     // str path -> u8 ok, str error (a new empty file; fails if there is one)
     kRename,     // str from, str to -> u8 ok, str error
-    kTrash,      // str path -> u8 ok, str error (into the freedesktop trash of the agent's user)
+    kTrash,      // str path -> u8 ok, str error, [str where] (into the freedesktop trash of the agent's user; from
+                 //   agent 14, where in it it went: what kUntrash takes it back from. An older blit reads no further
+                 //   than the error)
     kRealpath,   // str path -> u8 ok, str real path
     kWalk,       // str root, u8 gitignore, u8 hidden, u32 most, u32 rules, * str -> u32 walk, u8 truncated, u32 n, n * str path (from the root)
     kGrep,       // u32 walk, u32 n (0: every file), n * u32 file, str typed, u64 most bytes, u32 most lines
@@ -120,6 +122,9 @@ enum Op : uint8_t {
                  //   u32 n, n * (str name, u8 folder, i64 modified, i64 size)) (from agent 13: what a folder holds, each
                  //   entry's time and size, and with deep the folders under it too (not .git, nor those named), no more
                  //   than `most` entries in all: the language servers' file watching, filewatch.hpp, for a project there)
+    kUntrash,    // str where, str path -> u8 ok, str error (from agent 14: what kTrash sent to a trash, at `where` in it,
+                 //   moved back to `path`, which must be free, and the trash's note of it let go: an undo of it.
+                 //   An older agent answers "unknown request")
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -196,13 +201,14 @@ constexpr size_t kQueryMost = 256u << 20;
 // kWaveOpen, kWaveLanes, kWaveClose, a dump's lanes sent as they are
 // asked for; 13: kPing, kCancel, kSnapshot, kChangedPolled, a network file system's
 // folders polled, file work off its loop (a hung NFS mount holds up no
-// terminal), and each volume's own trash), so that
+// terminal), and each volume's own trash; 14: kTrash says where it went,
+// kUntrash), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 13;
+constexpr uint32_t kAgentLevel = 14;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

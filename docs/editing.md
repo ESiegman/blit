@@ -1034,9 +1034,11 @@ undone, redoes on to it). In the command menu they are `\EF`, `\Ed` and
 
 They are kept in blit's state (`state.db`), so that they can be undone
 after blit quits and starts again: the last 200, up to 64 MB of texts in
-all, the oldest let go first. Something sent to the Trash on another
-machine stays in its Trash when the change is undone (where it went there
-is not known).
+all, the oldest let go first. On another machine, blit's agent there
+sends things to that machine's Trash and takes them back out of it the
+same way. (An agent from before blit-agent 14 does not say where it put
+them: what it sent there stays in the Trash when the change is undone,
+and the bottom line says so.)
 
 #### Undo in one place only
 
