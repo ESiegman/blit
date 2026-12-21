@@ -101,6 +101,7 @@ class PacksFeature;
 class CaptureFeature;
 class ValidUsageFeature;
 class FuzzFeature;
+class RunsFeature;
 class EncodingFeature;
 class FpgaMsgFeature;
 class SysviewFeature;
@@ -1744,6 +1745,7 @@ private:
     CaptureFeature& frame_capture();
     ValidUsageFeature& valid_usage();
     FuzzFeature& fuzz();
+    RunsFeature& runs();  // (appruns.hpp: the Recent Runs feed, the Runs tab, what changed)
     EncodingFeature& encodings();
     FpgaMsgFeature& fpga_msgs();
     SysviewFeature& sysview_rec();

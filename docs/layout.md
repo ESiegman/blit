@@ -105,6 +105,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `remote.cpp, remote.hpp`: Working on another machine's files, over ssh.
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
+- `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
 - `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
@@ -584,6 +585,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)
+- `appruns.cpp, appruns.hpp`: The Recent Runs feed (appruns.cpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)

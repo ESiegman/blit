@@ -148,6 +148,7 @@ add_executable(blit
   appproj.cpp
   appprojects.cpp
   appprov.cpp
+  appruns.cpp
   apppyasync.cpp
   apppyconsole.cpp
   apppyimports.cpp

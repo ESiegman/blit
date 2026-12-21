@@ -1,0 +1,370 @@
+// The Recent Runs feed and the numbers kept at each commit (runfeed.hpp).
+#include "runfeed.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <map>
+#include <utility>
+
+#include "blitstate.hpp"
+#include "fsio.hpp"
+#include "remote.hpp"
+#include "statedb.hpp"
+
+namespace blit {
+
+namespace {
+
+std::string trimmed(std::string s) {
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
+    size_t a = 0;
+    while (a < s.size() && (s[a] == ' ' || s[a] == '\t')) ++a;
+    return s.substr(a);
+}
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+// A path's folder ("" for one with no slash).
+std::string folder_of(const std::string& p) {
+    const size_t at = p.find_last_of('/');
+    return at == std::string::npos ? std::string() : at == 0 ? std::string("/") : p.substr(0, at);
+}
+
+std::string joined(const std::string& base, const std::string& rel) { return !rel.empty() && rel[0] == '/' ? rel : base + "/" + rel; }
+
+// A ref's commit: the loose file in the worktree's git folder or the
+// common one, else packed-refs' line for it.
+std::string ref_commit(const std::string& gitdir, const std::string& common, const std::string& ref) {
+    std::string text;
+    for (const std::string& d : {gitdir, common})
+        if (fs_read(d + "/" + ref, &text, 4096)) {
+            text = trimmed(text);
+            if (!text.empty() && !text.starts_with("ref:")) return text;
+        }
+    if (!fs_read(common + "/packed-refs", &text, 64u << 20)) return {};
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        const std::string_view line(text.data() + at, end - at);
+        if (const size_t sp = line.find(' '); sp != std::string_view::npos && line[0] != '#' && line[0] != '^' && trimmed(std::string(line.substr(sp + 1))) == ref)
+            return std::string(line.substr(0, sp));
+        at = end + 1;
+    }
+    return {};
+}
+
+std::string number_text(double v, const std::string& unit) {
+    char b[64];
+    if (std::fabs(v - std::round(v)) < 1e-9 && std::fabs(v) < 1e15) std::snprintf(b, sizeof b, "%lld", static_cast<long long>(std::llround(v)));
+    else std::snprintf(b, sizeof b, "%.4g", v);
+    return unit.empty() ? std::string(b) : std::string(b) + " " + unit;
+}
+
+std::string short_commit(const std::string& c) { return c.substr(0, 10); }
+
+std::string outcome_text(int status) { return status == 0 ? std::string("ok") : "failed (" + std::to_string(status) + ")"; }
+
+}  // namespace
+
+GitHead git_head_read(const std::string& dir) {
+    GitHead h;
+    std::string at = dir;
+    std::string dotgit;
+    for (int up = 0; !at.empty() && up < 64; ++up) {
+        const int k = fs_kind(at + "/.git");
+        if (k == 1 || k == 2) {
+            dotgit = at + "/.git";
+            break;
+        }
+        if (at == "/") break;
+        at = folder_of(at);
+    }
+    if (dotgit.empty()) return h;
+    std::string gitdir = dotgit, text;
+    if (fs_kind(dotgit) == 1) {  // (a worktree's, or a submodule's: "gitdir: PATH")
+        if (!fs_read(dotgit, &text, 4096)) return h;
+        text = trimmed(text);
+        if (!text.starts_with("gitdir:")) return h;
+        gitdir = joined(at, trimmed(text.substr(7)));
+    }
+    std::string common = gitdir;
+    if (fs_read(gitdir + "/commondir", &text, 4096)) common = joined(gitdir, trimmed(text));
+    if (!fs_read(gitdir + "/HEAD", &text, 4096)) return h;
+    text = trimmed(text);
+    if (text.starts_with("ref:")) {
+        const std::string ref = trimmed(text.substr(4));
+        if (ref.starts_with("refs/heads/")) h.branch = ref.substr(11);
+        h.commit = ref_commit(gitdir, common, ref);
+    } else {
+        h.commit = text;
+    }
+    return h;
+}
+
+std::string feed_kind(std::string_view task_kind, std::string_view name, std::string_view cmd) {
+    if (task_kind == "flash" || task_kind == "program") return "flash";
+    if (task_kind == "simulation") return "sim";
+    if (task_kind == "synthesis") return "build";
+    const std::string n = lower(name), c = lower(cmd);
+    // (The command's first word, its folder taken off.)
+    std::string first = c.substr(0, c.find_first_of(" \t;&|"));
+    if (const size_t s = first.rfind('/'); s != std::string::npos) first = first.substr(s + 1);
+    auto in = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view w) { return first == w; }); };
+    auto has = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view w) { return c.find(w) != std::string::npos; }); };
+    if (n.find("bench") != std::string::npos || c.find("bench") != std::string::npos || in({"hyperfine"})) return "bench";
+    if (n.find("test") != std::string::npos || in({"ctest", "pytest", "tox", "nox"}) || has({"cargo test", "go test", "npm test", "make test", "ninja test", "meson test", "-m pytest", "-m unittest"}))
+        return "test";
+    if (n.find("flash") != std::string::npos || n.find("upload") != std::string::npos || in({"st-flash", "esptool", "esptool.py", "openfpgaloader", "picotool", "dfu-util", "avrdude", "nrfjprog"}) ||
+        has({"idf.py flash", "pio run -t upload", "--target upload", "probe-rs download", "pyocd flash", "program_flash"}))
+        return "flash";
+    if (n.find("sim") == 0 || in({"iverilog", "vvp", "verilator", "ghdl", "xsim", "vsim"})) return "sim";
+    if (n.find("build") != std::string::npos || n.find("compile") != std::string::npos || n.find("make") != std::string::npos ||
+        in({"make", "gmake", "ninja", "cmake", "meson", "scons", "bazel", "gradle", "msbuild", "xcodebuild", "gcc", "g++", "cc", "c++", "clang", "clang++", "latexmk", "typst", "yosys", "nextpnr-ice40", "nextpnr-ecp5", "vivado"}) ||
+        has({"cargo build", "go build", "cmake --build", "npm run build", "idf.py build", "pio run"}))
+        return "build";
+    return "run";
+}
+
+std::string feed_summary(const FeedRun& r) {
+    std::string s = r.stopped ? std::string("stopped") : r.status == 0 ? std::string("ok") : r.status > 0 ? "exit " + std::to_string(r.status) : "failed (" + std::to_string(r.status) + ")";
+    if (r.errors || r.warnings) {
+        s += " \xC2\xB7 ";
+        if (r.errors) s += std::to_string(r.errors) + (r.errors == 1 ? " error" : " errors");
+        if (r.errors && r.warnings) s += ", ";
+        if (r.warnings) s += std::to_string(r.warnings) + (r.warnings == 1 ? " warning" : " warnings");
+    }
+    return s;
+}
+
+std::vector<FeedMetric> feed_run_metrics(const FeedRun& r) {
+    std::vector<FeedMetric> m;
+    if (r.stopped || r.name.empty()) return m;
+    if (r.status == 0 && r.seconds > 0) m.push_back({r.kind + " time: " + r.name, r.seconds, "s"});
+    if (r.kind == "build") {
+        m.push_back({"warnings: " + r.name, static_cast<double>(r.warnings), ""});
+        m.push_back({"errors: " + r.name, static_cast<double>(r.errors), ""});
+    }
+    return m;
+}
+
+bool feed_add(StateDb& db, FeedRun& r, std::string* why) {
+    if (r.summary.empty()) r.summary = feed_summary(r);
+    std::string log = r.log;
+    if (log.size() > kFeedLogBytes) {  // (its end, from a line's start)
+        log = log.substr(log.size() - kFeedLogBytes);
+        if (const size_t nl = log.find('\n'); nl != std::string::npos && nl + 1 < log.size()) log = log.substr(nl + 1);
+    }
+    return db.transaction(
+        [&] {
+            if (!db.exec("INSERT INTO feed(kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary, log) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         {StateValue(r.kind), StateValue(r.name), StateValue(r.cmd), StateValue(r.dir), StateValue(r.commit), StateValue(r.branch), StateValue(r.started),
+                          StateValue(r.ended), StateValue(r.seconds), StateValue(r.status), StateValue(r.stopped ? 1 : 0), StateValue(static_cast<i64>(r.errors)),
+                          StateValue(static_cast<i64>(r.warnings)), StateValue(r.summary), StateValue(log)},
+                         why))
+                return false;
+            r.id = db.last_id();
+            return r.commit.empty() || feed_metrics_add(db, r.commit, r.branch, r.id, r.ended, feed_run_metrics(r), why);
+        },
+        why);
+}
+
+bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string& branch, i64 run_id, i64 at, const std::vector<FeedMetric>& m, std::string* why) {
+    if (commit.empty() || m.empty()) return true;
+    return db.transaction(
+        [&] {
+            for (const FeedMetric& x : m)
+                if (std::isfinite(x.value) &&
+                    !db.exec("INSERT INTO telemetry(commit_id, branch, run_id, at, metric, value, unit) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             {StateValue(commit), StateValue(branch), StateValue(run_id), StateValue(at), StateValue(x.name), StateValue(x.value), StateValue(x.unit)}, why))
+                    return false;
+            return true;
+        },
+        why);
+}
+
+namespace {
+
+constexpr const char* kRunColumns = "id, kind, name, cmd, dir, commit_id, branch, started, ended, seconds, status, stopped, errors, warnings, summary";
+
+FeedRun run_of(const StateRow& row) {
+    FeedRun r;
+    r.id = row[0].integer();
+    r.kind = row[1].text(), r.name = row[2].text(), r.cmd = row[3].text(), r.dir = row[4].text();
+    r.commit = row[5].text(), r.branch = row[6].text();
+    r.started = row[7].integer(), r.ended = row[8].integer();
+    r.seconds = row[9].kind == StateValue::kReal ? row[9].r : static_cast<double>(row[9].integer());
+    r.status = static_cast<int>(row[10].integer());
+    r.stopped = row[11].integer() != 0;
+    r.errors = static_cast<u32>(row[12].integer()), r.warnings = static_cast<u32>(row[13].integer());
+    r.summary = row[14].text();
+    if (row.size() > 15) r.log = row[15].text();
+    return r;
+}
+
+}  // namespace
+
+std::vector<FeedRun> feed_recent(StateDb& db, size_t most) {
+    std::vector<FeedRun> out;
+    (void)db.query(std::string("SELECT ") + kRunColumns + " FROM feed ORDER BY id DESC LIMIT ?", {StateValue(static_cast<i64>(most))}, [&](const StateRow& row) {
+        out.push_back(run_of(row));
+        return true;
+    });
+    return out;
+}
+
+std::optional<FeedRun> feed_get(StateDb& db, i64 id) {
+    std::optional<FeedRun> out;
+    (void)db.query(std::string("SELECT ") + kRunColumns + ", log FROM feed WHERE id = ?", {StateValue(id)}, [&](const StateRow& row) {
+        out = run_of(row);
+        return false;
+    });
+    return out;
+}
+
+std::vector<std::string> feed_commits(StateDb& db) {
+    std::vector<std::string> out;
+    (void)db.query(
+        "SELECT c FROM (SELECT commit_id AS c, ended AS at, id AS n FROM feed UNION ALL SELECT commit_id, at, run_id FROM telemetry) "
+        "WHERE c <> '' GROUP BY c ORDER BY MAX(at) DESC, MAX(n) DESC",
+        {}, [&](const StateRow& row) {
+            out.push_back(row[0].text());
+            return true;
+        });
+    return out;
+}
+
+std::vector<FeedMetric> feed_metrics_of(StateDb& db, const std::string& commit) {
+    std::vector<FeedMetric> out;
+    (void)db.query("SELECT metric, value, unit FROM telemetry WHERE id IN (SELECT MAX(id) FROM telemetry WHERE commit_id = ? GROUP BY metric) ORDER BY metric", {StateValue(commit)},
+                   [&](const StateRow& row) {
+                       out.push_back({row[0].text(), row[1].kind == StateValue::kReal ? row[1].r : static_cast<double>(row[1].integer()), row[2].text()});
+                       return true;
+                   });
+    return out;
+}
+
+std::vector<FeedRun> feed_runs_of(StateDb& db, const std::string& commit) {
+    std::vector<FeedRun> out;
+    (void)db.query(std::string("SELECT ") + kRunColumns + " FROM feed WHERE commit_id = ? ORDER BY id", {StateValue(commit)}, [&](const StateRow& row) {
+        out.push_back(run_of(row));
+        return true;
+    });
+    return out;
+}
+
+std::string feed_commit_before(const std::vector<std::string>& commits, const std::string& commit) {
+    const auto it = std::ranges::find(commits, commit);
+    if (it == commits.end()) return commits.empty() ? std::string() : commits.front();  // (nothing kept at it yet: the last one that has)
+    return it + 1 == commits.end() ? std::string() : *(it + 1);
+}
+
+std::string feed_root(const std::string& dir, const std::string* folder) {
+    return folder && !folder->empty() && (dir == *folder || dir.starts_with(*folder + "/")) ? *folder : dir;
+}
+
+void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m) {
+    if (m.empty() || root.empty() || is_remote(root)) return;
+    const GitHead h = git_head_read(root);
+    if (h.commit.empty()) return;
+    if (const std::shared_ptr<StateDb> db = project_state_db(root)) {
+        (void)feed_metrics_add(*db, h.commit, h.branch, 0, static_cast<i64>(std::time(nullptr)), m);
+        db->trim();
+    }
+}
+
+FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>& now, const std::vector<FeedRun>& runs_now, const std::string& base,
+                       const std::vector<FeedMetric>& before, const std::vector<FeedRun>& runs_before) {
+    FeedDigest d;
+    d.commit = commit, d.base = base;
+    std::map<std::string, FeedDelta> by;
+    for (const FeedMetric& m : before) {
+        FeedDelta& x = by[m.name];
+        x.name = m.name, x.unit = m.unit, x.before = m.value, x.had = true;
+    }
+    for (const FeedMetric& m : now) {
+        FeedDelta& x = by[m.name];
+        x.name = m.name, x.unit = m.unit, x.now = m.value, x.has = true;
+    }
+    for (auto& [name, x] : by) d.metrics.push_back(std::move(x));
+    // (Each task's last run at either, those stopped left out.)
+    std::vector<FeedStatusChange> tasks;
+    auto take = [&](const std::vector<FeedRun>& runs, bool is_now) {
+        for (const FeedRun& r : runs) {
+            if (r.stopped) continue;
+            auto it = std::ranges::find_if(tasks, [&](const FeedStatusChange& t) { return t.kind == r.kind && t.name == r.name; });
+            if (it == tasks.end()) {
+                tasks.push_back({r.kind, r.name, 0, 0, false, false});
+                it = tasks.end() - 1;
+            }
+            (is_now ? it->now : it->before) = r.status;
+            (is_now ? it->has : it->had) = true;
+            ++(is_now ? d.runs_now : d.runs_before);
+            if (r.status != 0) ++(is_now ? d.failed_now : d.failed_before);
+        }
+    };
+    take(runs_before, false);
+    take(runs_now, true);
+    for (const FeedStatusChange& t : tasks)
+        if (t.has && (!t.had || (t.before == 0) != (t.now == 0))) d.runs.push_back(t);
+    return d;
+}
+
+std::string feed_digest_markdown(const FeedDigest& d) {
+    const std::string now = d.commit.empty() ? std::string("the working tree") : "`" + short_commit(d.commit) + "`";
+    const std::string was = d.base.empty() ? std::string() : "`" + short_commit(d.base) + "`";
+    std::string md = "# What changed\n\n";
+    if (d.base.empty()) {
+        md += "Nothing was kept at a commit before " + now + ": only its own numbers are shown.\n\n";
+    } else {
+        md += now + " against " + was + ".\n\n";
+    }
+    auto runs_line = [](u32 n, u32 failed) { return std::to_string(n) + (n == 1 ? " run" : " runs") + (failed ? " (" + std::to_string(failed) + " failed)" : std::string()); };
+    md += "- Runs at " + now + ": " + runs_line(d.runs_now, d.failed_now) + "\n";
+    if (!d.base.empty()) md += "- Runs at " + was + ": " + runs_line(d.runs_before, d.failed_before) + "\n";
+    std::vector<const FeedDelta*> changed;
+    size_t same = 0;
+    for (const FeedDelta& x : d.metrics) {
+        if (x.had && x.has && x.before == x.now) ++same;
+        else changed.push_back(&x);
+    }
+    md += "\n## Numbers\n\n";
+    if (changed.empty()) {
+        md += d.metrics.empty() ? "No numbers were measured at either commit (builds, sizes, FPGA results and benchmarks keep them as they end).\n"
+                                : "None changed.\n";
+    } else {
+        md += "| | " + (d.base.empty() ? std::string("Before") : was) + " | " + now + " | Change |\n|---|---|---|---|\n";
+        for (const FeedDelta* x : changed) {
+            std::string change;
+            if (x->had && x->has) {
+                char b[48];
+                if (x->before != 0) std::snprintf(b, sizeof b, "%+.1f%%", (x->now - x->before) / std::fabs(x->before) * 100.0);
+                else std::snprintf(b, sizeof b, "%+.4g", x->now - x->before);
+                change = b;
+            } else {
+                change = x->has ? "new" : "gone";
+            }
+            md += "| " + x->name + " | " + (x->had ? number_text(x->before, x->unit) : std::string("-")) + " | " + (x->has ? number_text(x->now, x->unit) : std::string("-")) + " | " + change + " |\n";
+        }
+    }
+    if (same) md += "\n" + std::to_string(same) + (same == 1 ? " number is" : " numbers are") + " the same at both.\n";
+    md += "\n## Runs\n\n";
+    if (d.runs.empty()) {
+        md += "No task's outcome changed.\n";
+    } else {
+        md += "| Task | Before | Now |\n|---|---|---|\n";
+        for (const FeedStatusChange& t : d.runs)
+            md += "| " + t.kind + ": " + t.name + " | " + (t.had ? outcome_text(t.before) : std::string("not run")) + " | " + outcome_text(t.now) + " |\n";
+    }
+    return md;
+}
+
+}  // namespace blit

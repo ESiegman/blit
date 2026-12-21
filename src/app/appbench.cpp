@@ -20,6 +20,7 @@
 
 #include "app.hpp"
 #include "appvim.hpp"
+#include "appruns.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -2427,6 +2428,13 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug().target().c_str(), profiling().prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
             std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
+        } else if (verb == "runswait") {  // the Recent Runs feed's work done (a run kept, a page made: 10 s at most)
+            settle_until([&] { return runs().idle(); }, 10'000);
+        } else if (verb == "runsdump") {  // the Recent Runs feed's rows, once the runs that ended are kept (kind name summary | ...)
+            settle_until([&] { return runs().idle(); }, 10'000);
+            runs().refresh();
+            settle_until([&] { return runs().idle(); }, 10'000);
+            std::fprintf(stderr, "runs: %s\n", runs().dump().c_str());
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
             if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
