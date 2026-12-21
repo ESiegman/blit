@@ -660,10 +660,9 @@ like) or a build's hardware step (`idf.py flash`, `pio run -t upload`,
 `west flash`, `make flash`). Writing a device file (`/dev/ttyUSB0`) with
 `blit.fs.write`, `io.open` or `io.output` needs it too. Refused, blit says
 "A script tried to flash the board: hardware is not armed for scripts",
-with a button that arms it. **Arm hardware for scripts** in the command
-search arms it for `blit.opt.script.hardware_arm_minutes` (10), with
+with a button that arms it. **Arm hardware for scripts** (`\ h h a`) arms it for `blit.opt.script.hardware_arm_minutes` (10), with
 "hardware armed" and the minutes left on the status bar, and **Disarm
-hardware for scripts** ends it early; blit says when it runs out. Only you
+hardware for scripts** (`\ h h d`) ends it early; blit says when it runs out. Only you
 can arm it: a script that runs either command is refused, and
 `blit.hardware.armed()` only reads it. What you do yourself (a key, a
 command, a click) never needs it.
