@@ -911,6 +911,7 @@ std::vector<Leaf> leader_tree() {
     cmd("wp", "pin as reference", "Pin to the reference slot");
     cmd("wu", "unpin reference", "Unpin the reference");
     cmd("wN", "next reference", "Show the next reference");
+    cmd("wB", "reference before", "Show the reference before");
     cmd("wg", "to reference / back", "Go to the reference slot (or back)");
     cmd("wX", "close reference slot", "Close the reference slot");
 

@@ -352,6 +352,7 @@ void App::ref_pin() {
                 return notify("The tab is pinned already", 1);
             }
         name = d->title.empty() ? d->ed.path.substr(d->ed.path.find_last_of('/') + 1) : d->title;
+        if (name.empty()) name = "untitled";
         if (shareable(*d)) {  // a file: shown there too, the same text
             size_t index = from->tab;
             Pane* const keep = pane_;

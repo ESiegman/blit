@@ -1203,7 +1203,7 @@ can stay on screen beside the code. The slot makes itself the first time
 something is pinned, and holds up to eight (one more lets the first go).
 
 - "Show the next reference" (`\ wN`) and "Show the reference before"
-  cycle through what is pinned, the keyboard staying where it is.
+  (`\ wB`) cycle through what is pinned, the keyboard staying where it is.
 - "Go to the reference slot (or back)" (`\ wg`) moves the keyboard there
   and back. A file opened or gone to while the keyboard is in the slot
   opens in the split it came from, so what is pinned stays put.
