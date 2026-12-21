@@ -38,7 +38,6 @@ int main() {
     DiagramPage page;
     page.title = "Test";
     page.heading = "Two boxes";
-    page.about = "One arrow between them.";
     page.diagrams.push_back({"first", "flowchart TD\n  A[\"top\"] --> B[\"bottom\"]\n", {}, {}});
     page.diagrams.push_back({"second", "", "Nothing here to draw", {}});
     page.nodes.push_back({0, "B", "the bottom box", "/p/b.c", 3, -1});
@@ -51,7 +50,7 @@ int main() {
     const bool drawn = diagram_tab_draw(page, 0, -1, st, &d, &placed, &err);
     check("drawn", std::to_string(drawn) + err, "1");
     const std::string t = texts(d);
-    check("heading, line and the part's name above it", std::to_string(t.starts_with("Two boxes|One arrow between them.|first  (1 of 2)|")), "1");
+    check("the heading and the part's name above it", std::to_string(t.starts_with("Two boxes|first  (1 of 2)|")), "1");
     check("the boxes' text", std::to_string(t.find("top|") != std::string::npos) + std::to_string(t.find("bottom|") != std::string::npos), "11");
     // (reading order: A above B, whatever order the page lists them in)
     check("placed, in reading order", std::to_string(placed.size()) + " " + std::to_string(placed.size() == 2 ? placed[0].node : -9) + " " + std::to_string(placed.size() == 2 ? placed[1].node : -9), "2 1 0");

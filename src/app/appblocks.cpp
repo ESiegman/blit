@@ -54,8 +54,6 @@ void HdlFeature::hdl_blocks_show(const std::string& want) {
     DiagramPage page;
     page.title = "Block diagram: " + module;
     page.heading = "Block diagram: " + module;
-    page.about = "One box per instance, from the sources (not elaborated). Ports sharing a prefix are one bundle, drawn thick, with its protocol and width; "
-                 "widths not written with numbers count as ?. A box's border is its clock's colour.";
     std::string& md = page.details;
     md = "# Block diagram: " + md_esc(module) + "\n\n";
     // The module, then each module a level down that has instances of its

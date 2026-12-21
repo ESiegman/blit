@@ -101,7 +101,6 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     p.heading = name;
-    p.about = "Graphviz's DOT, drawn by blit as the flowchart it says.";
     std::string why;
     std::vector<DotNode> nodes;
     std::string chart = dot_to_mermaid(text, &why, &nodes);

@@ -159,8 +159,7 @@ void DebugFeature::value_view(bool graph) {
                 }
             DiagramPage page;
             page.title = "Graph: " + expr;
-            page.heading = expr;
-            page.about = (v->type.empty() ? std::string() : type_name(v->type) + ". ") + "Each box a place in memory, each arrow a pointer to another, by its member's name.";
+            page.heading = expr + (v->type.empty() ? std::string() : "  \xC2\xB7  " + type_name(v->type));
             std::string chart = "flowchart LR\n";
             for (const std::string& n : g.nodes) chart += n + "\n";
             for (const std::string& e : g.edges) chart += e + "\n";

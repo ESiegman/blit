@@ -301,8 +301,6 @@ void RemoteFeature::sequence() {
         if (frames.empty()) return status_.notify("Nothing has passed between blit and its agent on " + r->host() + " yet", 1);
         panels_.open_diagram(seq_page("Agent: sequence",
                                    "blit and its agent on " + r->host(),
-                                   "The messages blit and its agent passed, the last " + std::to_string(frames.size()) +
-                                       " of them: each request with its number and size, its reply with the round trip, and what the agent sent unasked (a program's output, its end), each after the first by its time.",
                                    seq_mermaid({"blit", "agent on " + r->host()}, agent_sequence(frames, r->host()))));
     };
     const std::vector<std::shared_ptr<Remote>> all = Remote::all();

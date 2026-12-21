@@ -200,11 +200,11 @@ DiagramPage py_graph_page(const PyGraph& g, const std::vector<PyContract>& contr
     DiagramPage page;
     page.title = "Python imports";
     page.heading = "Python imports";
-    page.about = std::to_string(g.modules.size()) + " modules" + (depth > 0 ? " (packages to " + std::to_string(depth) + " levels)" : std::string()) + ", " +
+    const std::string about = std::to_string(g.modules.size()) + " modules" + (depth > 0 ? " (packages to " + std::to_string(depth) + " levels)" : std::string()) + ", " +
                  std::to_string(g.edges.size()) + " imports between them, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " cycle" : " cycles") +
                  (g.cycles.empty() ? std::string(".") : ", their imports in red.");
     std::string& md = page.details;
-    md = "# Python imports\n\n" + page.about + "\n\n";
+    md = "# Python imports\n\n" + about + "\n\n";
     std::set<std::string> cyclic;
     for (const auto& c : g.cycles) cyclic.insert(c.begin(), c.end());
     DiagramPart part;

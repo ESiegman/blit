@@ -1413,7 +1413,6 @@ void SvFeature::uvm_tlm() {
     const std::string chart = uvm_tlm_mermaid(calls, &page.nodes);
     if (chart.empty()) return status_.notify("No TLM connections in the sources (a port's connect() in a connect_phase)", 1);
     page.title = page.heading = "TLM connections";
-    page.about = "As each connect_phase connects them: each box a component, each arrow a port and what it is connected to.";
     page.diagrams.push_back({"", chart, {}, {}});
     page.details = "# TLM connections\n\n| Port | Connected to | In | Where |\n|---|---|---|---|\n";
     for (const UvmCall& c : calls)

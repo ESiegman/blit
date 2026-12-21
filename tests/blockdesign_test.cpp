@@ -34,7 +34,6 @@ int main(int argc, char** argv) {
     const std::string& tables = page.details;
     has("title", page.title, "Block design: system");
     has("heading", page.heading, "system");
-    has("what it is", page.about, "xc7z020clg400-1 \xC2\xB7 Vivado 2026.2 \xC2\xB7 4 blocks \xC2\xB7 validated. ");
     has("the tables' heading", tables, "# system\n\nxc7z020clg400-1 \xC2\xB7 Vivado 2026.2 \xC2\xB7 4 blocks \xC2\xB7 validated\n");
     if (tables.find("mermaid") != std::string::npos) std::printf("FAIL: a diagram in the tables\n"), ++failed;
     {

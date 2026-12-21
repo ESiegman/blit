@@ -104,7 +104,6 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
     };
     para(page.heading, size * 1.6f, kMdText, true);
     if (!page.heading.empty()) y += size * 0.3f;
-    para(page.about, size, kMdMuted, false);
     if (p && page.diagrams.size() > 1)
         para(p->name + "  (" + std::to_string(part + 1) + " of " + std::to_string(page.diagrams.size()) + ")", size * 1.15f, kMdText, true);
     if (p) para(p->about, size, kMdMuted, false);

@@ -103,9 +103,9 @@ std::string seq_duration(u64 ns) {
     return t;
 }
 
-DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& about, const std::string& diagram) {
+DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& diagram) {
     DiagramPage p;
-    p.title = title, p.heading = heading, p.about = about;
+    p.title = title, p.heading = heading;
     p.diagrams.push_back({"", diagram, {}, {}});
     return p;
 }

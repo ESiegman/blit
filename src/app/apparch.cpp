@@ -260,10 +260,7 @@ void ArchFeature::reflexion_show() {
     std::vector<BuildProblem> problems;
     DiagramPage page;
     page.title = page.heading = "The architecture, checked";
-    page.about = "The sketch in " + leaf_of(sketch_path) + " against the code: an arrow as drawn where the code has it, " +
-                 "red where the code has a dependency the sketch does not allow, dotted where the sketch allows one the code never uses. " + std::to_string(r.convergent.size()) +
-                 " as sketched, " + std::to_string(r.divergent.size()) + " not in the sketch, " + std::to_string(r.absent.size()) + " never used.";
-    page.diagrams.push_back({"", arch_reflexion_mermaid(s, r), {}, {}});
+    page.diagrams.push_back({"", arch_reflexion_mermaid(s, r), {}, "Red: not allowed by the sketch \xC2\xB7 dotted: allowed, never used."});
     for (const std::string& b : s.boxes) {  // (each part: what it may depend on, and what it does that it may not)
         std::string allowed, not_allowed;
         for (const auto& e : s.edges)
