@@ -19,7 +19,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "overrides.hpp"
 #include "appvim.hpp"
+#include "appruns.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
 #include "appdebug.hpp"
@@ -1543,6 +1545,14 @@ void App::run_script(const char* script) {
         } else if (verb == "askgone") {  // askgone[:MS], the question's box closed by itself (it was given up, or its program went): 20 s at most
             if (!settle_until([&] { return find_ask_id() == 0; }, arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str()))))
                 std::fprintf(stderr, "askgone: still asking\n");
+        } else if (verb == "profiledisplay") {  // profiledisplay:NAME, the focused window taken to be on a display of that name (the theme and font profiles asked again)
+            profile_display_fake_ = arg;
+            profile_display_faked_ = true;
+            profiles_check();
+        } else if (verb == "profileclock") {  // profileclock:D HH:MM, the local time taken to be that (D 0 Sunday .. 6 Saturday; the profiles asked again)
+            const int m = arg.size() > 2 ? clock_parse(arg.substr(2)) : -1;
+            if (m < 0 || arg[0] < '0' || arg[0] > '6') std::fprintf(stderr, "profileclock: D HH:MM\n");
+            else profile_clock_fake_ = (arg[0] - '0') * 1440 + m % 1440, profiles_check();
         } else if (verb == "focus") {  // the window brought to the front (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
@@ -2427,6 +2437,13 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug().target().c_str(), profiling().prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
             std::fprintf(stderr, "%s\n", builds().build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
+        } else if (verb == "runswait") {  // the Recent Runs feed's work done (a run kept, a page made: 10 s at most)
+            settle_until([&] { return runs().idle(); }, 10'000);
+        } else if (verb == "runsdump") {  // the Recent Runs feed's rows, once the runs that ended are kept (kind name summary | ...)
+            settle_until([&] { return runs().idle(); }, 10'000);
+            runs().refresh();
+            settle_until([&] { return runs().idle(); }, 10'000);
+            std::fprintf(stderr, "runs: %s\n", runs().dump().c_str());
         } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
             if (!settle_until([&] { return builds().build_dump("text").find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), builds().build_dump("text").c_str());
@@ -2905,7 +2922,6 @@ void App::run_script(const char* script) {
             fx_live_ = true;
             continue;
         } else if (verb == "frame") {
-            settings_tick(true);  // (the settings screen's changes: init.lua run again now, as a pause would)
             settle_syntax();
             frame();
         } else if (verb == "col") {

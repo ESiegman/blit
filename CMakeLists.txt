@@ -246,6 +246,15 @@ if(BLIT_DEV)
   add_executable(blit_folderopts_test tests/folderopts_test.cpp src/editor/folderopts.cpp)
   target_link_libraries(blit_folderopts_test PRIVATE blit_core)
   add_test(NAME folderopts COMMAND blit_folderopts_test)
+  add_executable(blit_overrides_test tests/overrides_test.cpp)
+  target_link_libraries(blit_overrides_test PRIVATE blit_core)
+  add_test(NAME overrides COMMAND blit_overrides_test)
+  add_executable(blit_profilematch_test tests/profilematch_test.cpp)
+  target_link_libraries(blit_profilematch_test PRIVATE blit_core)
+  add_test(NAME profilematch COMMAND blit_profilematch_test)
+  add_executable(blit_workspacefile_test tests/workspacefile_test.cpp)
+  target_link_libraries(blit_workspacefile_test PRIVATE blit_core)
+  add_test(NAME workspacefile COMMAND blit_workspacefile_test)
   add_executable(blit_ioc_test tests/ioc_test.cpp)
   target_link_libraries(blit_ioc_test PRIVATE blit_core)
   add_executable(blit_stackdepth_test tests/stackdepth_test.cpp)
@@ -331,6 +340,12 @@ if(BLIT_DEV)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
+    # The Recent Runs feed: its tables in a project's state.db, the commit
+    # read from git's files, the "what changed" digest, an FPGA build's
+    # numbers (tests/runfeed_test.cpp).
+    add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
+    target_link_libraries(blit_runfeed_test PRIVATE blit_core)
+    add_test(NAME runfeed COMMAND blit_runfeed_test)
   endif()
   # The performance HUD's figures and the ring of the last commands, and a
   # crash report carrying them (tests/perfhud_test.cpp).
@@ -686,6 +701,8 @@ if(BLIT_DEV)
     blit_drive_test(dired)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
+    blit_drive_test(profiles)
+    blit_drive_test(workspaces)
     # Updates, against a release made in a scratch folder (file:// URLs).
     blit_drive_test(update)
     # Dev containers, with a stand-in for docker.

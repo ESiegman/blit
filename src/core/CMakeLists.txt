@@ -37,8 +37,10 @@ add_library(blit_core STATIC
   memview.cpp
   missing.cpp
   netlog.cpp
+  overrides.cpp
   paste.cpp
   pio.cpp
+  profilematch.cpp
   remarks.cpp
   rtos.cpp
   sizemap.cpp
@@ -49,6 +51,7 @@ add_library(blit_core STATIC
   vcpkgstate.cpp
   vim.cpp
   waveanalog.cpp
+  workspacefile.cpp
 )
 target_include_directories(blit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # (What blit and its agent are both built with: src/agentcore, the buffer,
@@ -67,6 +70,7 @@ if(NOT WIN32)
     remote.cpp
     remotewatch.cpp
     blitstate.cpp
+    runfeed.cpp
     statedb.cpp
     term.cpp
     topology.cpp

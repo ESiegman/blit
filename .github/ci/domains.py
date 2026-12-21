@@ -45,7 +45,7 @@ APP = """app appbench appbigfile appbuild appchrome appclip appcommands appcomma
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
-appperfhud appresults appright appsession appsettings appshape appsource appsplit appstart appstatus apptabs
+appperfhud appprofiles appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
 apptargets appterm.cpp appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
 
@@ -148,7 +148,7 @@ DOMAINS = {
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize",
+    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's

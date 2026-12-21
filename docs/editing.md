@@ -698,7 +698,7 @@ and its frame is the window manager's own (server-side decorations) where
 there is one.
 
 **The left strip** has the side panel's tools: Project, Targets, Git,
-Problems, Build, Debug, Tests and Profile, each with its count or lamp
+Problems, Build, Debug, Tests, Profile and Runs, each with its count or lamp
 (Git's changed files, Problems' errors). A click shows that tool in the
 side panel, a second click hides the panel. At its foot, Terminal, Serial
 and Console show the bottom panel's terminals, the serial monitor and the
@@ -1216,16 +1216,38 @@ it in the split with the keyboard too; closing one of its tabs asks
 nothing while another split still shows it. A terminal, a profile, a
 preview, a picture or a PDF has one view: choosing it goes to its tab.
 
-### Layouts by name
+### Workspaces and perspectives
 
-"Keep the layout as…" (`\ wS`) keeps the splits, the
-files in each, the side panel (open, its tab, its width) and whether the
-dock is open, under a name, for the working folder (in blit's cache, so
-nothing is written into the project). "Switch to a layout…" (`\ wr`) puts
-one back: its files open in its splits, and the files open now that it
-does not have stay open, in the split with the keyboard. "Forget a
-layout…" (`\ wD`) drops one. `blit.layout.save(name)` and the rest do the
-same from Lua.
+A **perspective** is a layout by name: the splits, the files in each, the
+side panel (open, its tab, its width) and whether the dock is open. "Save
+perspective as…" (`\ wS`) keeps the arrangement as it is under a name,
+"Switch perspective…" (`\ wr`) puts one back (its files open in its
+splits, and the files open now that it does not have stay open, in the
+split with the keyboard), and "Delete perspective…" (`\ wD`) drops one.
+
+Perspectives belong to a **workspace**: the folders worked in (the root
+folder and those added beside it), settings of its own, and the
+perspective last put in place. Until you name one, each root folder has a
+workspace of its own. "Save workspace as…" (`\ wWs`) names the one in use, with its
+folders, its settings and copies of its perspectives; opening the root
+folder again works in it as that workspace. "Open workspace…" (`\ wWo`) opens a
+named workspace's root folder, adds its other folders beside it and puts
+its last perspective back; "Delete workspace…" (`\ wWd`) deletes one (its settings
+and perspectives, never its folders).
+
+"Set a setting for this workspace…" (`\ wWe`) picks a setting and takes its value
+as Lua writes it (`true`, `3`, `"Menlo"`); "Remove a setting of this
+workspace…" (`\ wWx`) takes one away. A workspace's settings are over overrides.conf's
+and under the project's own files ([the layers](plugins.md#the-layers)),
+and the settings screen says `workspace NAME` beside them.
+
+Workspaces and perspectives are kept in blit's state folder
+(`workspaces` in `~/.local/state/blit`, `~/Library/Application
+Support/blit` on a Mac, or `$BLIT_STATE_DIR`), never in the
+project. The layouts kept by name before there were workspaces become the
+perspectives of the folder's own workspace the first time it is used.
+`blit.workspace` and `blit.perspective` do all of this from Lua, and
+`blit.layout.save(name)` and the rest still work.
 
 ### A split's own text size
 
@@ -1255,10 +1277,10 @@ size it had. A zoomed split in a window on a display of another scale (a
 Retina laptop's beside a monitor) is drawn at that display's scale, and
 drawn again at the new one when its window or its tab moves to another.
 
-When a debug session starts, blit switches to the folder's layout called
-`debug` if there is one, else opens the side panel on its Debug tab; when
-the session ends it puts back the layout from before. Keep a layout as
-`debug` to choose what debugging looks like; `blit.opt.layout.debug =
+When a debug session starts, blit switches to the workspace's perspective
+called `debug` if there is one, else opens the side panel on its Debug
+tab; when the session ends it puts back the layout from before. Save a
+perspective as `debug` to choose what debugging looks like; `blit.opt.layout.debug =
 false` leaves the layout alone.
 
 ## Scrolling

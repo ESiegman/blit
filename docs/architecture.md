@@ -177,6 +177,8 @@ Quick lookup for the most common targets:
 | Program start, command-line flags | src/app/main.cpp |
 | Main loop, events, window | src/app/app.cpp, app.hpp; wake-ups from threads: src/editor/wake.hpp (`Wake::k...`), handled in `App::handle` |
 | Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; user docs: init.example.lua, docs/plugins.md |
+| Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
+| Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
 | Command menu (the leader key) | src/app/appleader.cpp |
 | Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
 | Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |
@@ -210,7 +212,7 @@ Quick lookup for the most common targets:
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |
-| What blit keeps (persistent undo, changes to files, the provenance log) | src/core/statedb.* (a SQLite store: WAL, migrations by `user_version`, caps with the oldest let go, a broken file moved aside), src/core/blitstate.* (blit's `state.db` and a project's, their schemas) |
+| What blit keeps (persistent undo, changes to files, the provenance log, the Recent Runs feed) | src/core/statedb.* (a SQLite store: WAL, migrations by `user_version`, caps with the oldest let go, a broken file moved aside), src/core/blitstate.* (blit's `state.db` and a project's, their schemas), src/core/runfeed.* (the runs and the numbers kept at each commit, "what changed"), src/app/appruns.cpp (the Runs tab) |
 | Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
 

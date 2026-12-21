@@ -19,7 +19,8 @@
 // BLIT_RECENT_FILE names a file for scripted runs (the sessions go beside it).
 //
 // Also the folder's own: trusting it (its own files wait until it is
-// trusted), .blit/local.lua kept out of git, and layouts kept by name.
+// trusted) and .blit/local.lua kept out of git. Layouts by name are the
+// workspace's perspectives: appworkspaces.cpp.
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1448,120 +1449,6 @@ void App::local_settings_open() {
     open_path(file.c_str());
 }
 
-// ---------------------------------------------------------------- layouts by name
-
-namespace {
-
-// Where a project's layouts are kept: blit's cache, by a hash of the folder.
-std::string layouts_dir(const std::string& folder) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-    char name[32];
-    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(h));
-    return cache_dir() + "/layouts/" + name;
-}
-
-bool layout_name_ok(const std::string& name) {
-    if (name.empty() || name.size() > 60 || name[0] == '.') return false;
-    for (const char c : name)
-        if (c == '/' || c == '\\' || c == '\n' || static_cast<unsigned char>(c) < 0x20) return false;
-    return true;
-}
-
-}  // namespace
-
-std::vector<std::string> App::layout_names() {
-    std::vector<std::string> out;
-    const std::string* root = panel_root();
-    for (const FsEntry& e : fs_list(layouts_dir(root ? *root : std::string())))
-        if (!e.dir && e.name.ends_with(".layout")) out.push_back(e.name.substr(0, e.name.size() - 7));
-    return out;
-}
-
-bool App::layout_save(const std::string& name) {
-    if (!layout_name_ok(name)) return notify("A layout's name is a word or a few, with no slash", 1), false;
-    const std::string* root = panel_root();
-    const std::string dir = layouts_dir(root ? *root : std::string());
-    std::string err;
-    if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/" + name + ".layout", layout_text(), &err)) return notify("The layout could not be kept: " + err, kError), false;
-    notify("Layout \"" + name + "\" kept");
-    return true;
-}
-
-bool App::layout_restore(const std::string& name) {
-    const std::string* root = panel_root();
-    std::string text;
-    if (!layout_name_ok(name) || !fs_read(layouts_dir(root ? *root : std::string()) + "/" + name + ".layout", &text)) return notify("No layout called \"" + name + "\"", 1), false;
-    if (!layout_apply_text(text)) return notify("The layout \"" + name + "\" could not be read", 1), false;
-    return true;
-}
-
-bool App::layout_delete(const std::string& name) {
-    const std::string* root = panel_root();
-    if (!layout_name_ok(name)) return false;
-    return ::unlink((layouts_dir(root ? *root : std::string()) + "/" + name + ".layout").c_str()) == 0;
-}
-
-void App::layout_save_ask() {
-    find_choose(kFindInput, "Keep the layout as", {}, [this](const std::string& name) {
-        if (!name.empty()) layout_save(name);
-    });
-}
-
-void App::layout_choose() {
-    const std::vector<std::string> names = layout_names();
-    if (names.empty()) return notify("No layouts kept for this folder yet (Keep the layout as\xE2\x80\xA6)");
-    find_choose_item("Layout", names, [this, names](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < names.size()) layout_restore(names[static_cast<size_t>(i)]);
-    });
-}
-
-void App::layout_delete_choose() {
-    const std::vector<std::string> names = layout_names();
-    if (names.empty()) return notify("No layouts kept for this folder");
-    find_choose_item("Forget the layout", names, [this, names](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < names.size() && layout_delete(names[static_cast<size_t>(i)])) notify("Forgot the layout \"" + names[static_cast<size_t>(i)] + "\"");
-    });
-}
-
-// A debug session begun: the layout called "debug" (one kept for the
-// folder; else the side panel on its Debug tab), the one before kept; the
-// session ended: that one back. layout.debug off: neither.
-void App::layout_debug_follow() {
-    if (!debug().made()) return;
-    const bool on = cfg_.layout_debug && dbg().debug_running();
-    if (on == layout_debugging_) return;
-    layout_debugging_ = on;
-    if (on) {
-        layout_before_debug_ = layout_text();
-        const std::vector<std::string> names = layout_names();
-        if (std::ranges::find(names, std::string("debug")) != names.end()) {
-            layout_restore("debug");
-        } else {
-            bool open = false;
-            std::string tab;
-            int cols = 0;
-            panel_session(&open, &tab, &cols);
-            panel_session_set(true, "Debug", cols);
-            place_panes(px_w_, px_h_);
-        }
-    } else if (!layout_before_debug_.empty()) {
-        // (The layout before back, but the file and line the session
-        // stopped at kept in front: ending the session is no jump away
-        // from where it was looked at.)
-        std::string path;
-        u64 at = 0;
-        if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug().console_doc(*pane_->doc))
-            path = pane_->doc->ed.path, at = pane_->doc->ed.cursor();
-        layout_apply_text(std::exchange(layout_before_debug_, std::string()));
-        if (!path.empty() && open_path(path.c_str()) && pane_->doc && !pane_->doc->loading) {
-            pane_->doc->ed.move_to(std::min<u64>(at, pane_->doc->ed.buf.size()), false);
-            scroll_to_cursor(true);
-        }
-    }
-    dirty_ = true;
-}
-
 BLIT_COMMANDS(Files, 200) {
     cmds.own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
         if (!desktop().native_dialog(kFindFolder)) find_open(kFindFolder);
@@ -1585,9 +1472,6 @@ BLIT_COMMANDS(Files, 200) {
 BLIT_COMMANDS(Session, 1800) {
     cmds.own("Trust this folder", {}, [this] { trust_here(); });
     cmds.own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
-    cmds.own("Keep the layout as\xE2\x80\xA6", {}, [this] { layout_save_ask(); });
-    cmds.own("Switch to a layout\xE2\x80\xA6", {}, [this] { layout_choose(); });
-    cmds.own("Forget a layout\xE2\x80\xA6", {}, [this] { layout_delete_choose(); });
 }
 
 }  // namespace blit

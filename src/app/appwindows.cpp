@@ -154,7 +154,7 @@ bool App::window_event(const SDL_Event& e) {
     };
     if (win <= 0) {  // the first window
         if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && pane_ && pane_->win != 0)
-            if (Pane* p = last_in(0)) focus_pane(p);
+            if (Pane* p = last_in(0)) focus_pane(p);  // (the profiles then: App::handle)
         if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {  // (with a window more, closing the first sends no SDL_EVENT_QUIT)
             request_quit();
             return true;
@@ -169,7 +169,9 @@ bool App::window_event(const SDL_Event& e) {
             front_ = true;
             if (pane_ && pane_->win != w->id)
                 if (Pane* p = last_in(w->id)) focus_pane(p);
+            profiles_check();  // (this window may be on another display: appprofiles.cpp)
             break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED: profiles_check(); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             desktop().ime_clear();
             drag_cancel();

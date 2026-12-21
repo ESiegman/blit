@@ -9,6 +9,7 @@
 
 #include "strutil.hpp"
 #include "json.hpp"
+#include "runfeed.hpp"
 
 namespace blit {
 
@@ -953,6 +954,20 @@ bool fpga_results_parse(std::string_view text, FpgaResults* r) {
     }
     for (const json::Value f : v["from"]) r->from.emplace_back(f.str());
     return true;
+}
+
+std::vector<FeedMetric> fpga_results_metrics(const FpgaResults& r, std::string_view task) {
+    std::vector<FeedMetric> m;
+    const std::string pre = std::string(task.empty() ? std::string_view("fpga") : task) + ": ";
+    for (const FpgaUse& u : r.use) m.push_back({pre + u.name, u.used, ""});
+    if (r.timing) {
+        m.push_back({pre + "WNS", r.wns, "ns"});
+        m.push_back({pre + "WHS", r.whs, "ns"});
+    }
+    for (const FpgaClock& c : r.clocks)
+        if (c.mhz > 0) m.push_back({pre + "Fmax " + c.name, c.mhz, "MHz"});
+    if (r.power) m.push_back({pre + "power", r.watts, "W"});
+    return m;
 }
 
 }  // namespace blit

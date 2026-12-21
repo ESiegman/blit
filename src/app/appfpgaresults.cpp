@@ -22,6 +22,7 @@
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "simrun.hpp"
 #include "termtabs.hpp"
 #include "timingpaths.hpp"
@@ -38,6 +39,7 @@ i64 wall_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono:
 struct FpgaLook {
     u64 term = 0;
     std::string key, name, dir;
+    std::string root;  // (the project's: its numbers kept at its commit, runfeed.hpp)
     i64 started = 0;
     u32 errors = 0, warnings = 0;
     std::string output;
@@ -113,6 +115,7 @@ FpgaRead read_results(const FpgaLook& l) {
         if (before) (void)fs_write(kept.substr(0, kept.size() - 5) + ".before.json", was_text, &err);  // (a cache, as below)
         (void)fs_write(kept, fpga_results_json(r), &err);  // (a cache, for "what changed since": the results are shown either way)
     }
+    if (!is_remote(l.root)) feed_keep_metrics(l.root, fpga_results_metrics(r, l.name));  // (its numbers at the commit: "what changed")
     out.words = fpga_results_words(r, before ? &was : nullptr);
     out.page = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name);
     return out;
@@ -181,6 +184,7 @@ void FpgaResultsFeature::ended(u64 term, const std::string& key, const std::stri
     if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
     FpgaLook l;
     l.term = term, l.key = key, l.name = name, l.dir = dir, l.started = started, l.errors = errors, l.warnings = warnings;
+    l.root = feed_root(dir, workspace_.open_folder());
     fpgaui_->ended.push_back(std::move(l));
     post_wake(Wake::kResults);
 }

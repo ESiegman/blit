@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
@@ -151,6 +152,15 @@ void VariantFeature::bench_keep_text(const std::string& from, const std::string&
     const std::string power = bench_power();
     (void)fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);  // (a note beside the results, which are kept: without it they show no commit)
     status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
+    // (Its numbers kept at the commit too, for "What changed": the last run's.)
+    if (root && !is_remote(*root)) {
+        std::vector<FeedMetric> m;
+        for (const BenchRow& row : runs.back().rows) m.push_back({"bench: " + row.name, row.value, row.unit});
+        tasks_.job([proj = *root, m = std::move(m)](std::stop_token) -> std::function<void()> {
+            feed_keep_metrics(proj, m);
+            return nullptr;
+        });
+    }
 }
 
 // A task's run has ended well (Builds' bench_ended): the benchmark results it

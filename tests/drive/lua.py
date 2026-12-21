@@ -100,9 +100,9 @@ def test_settings(t):
 
 def test_choosing_a_theme(t):
     # Every theme in a list; each is put on as the choice comes to it, Esc puts
-    # the one there was back, Enter keeps it and writes it into init.lua (in
-    # its tab, not saved): over the line that sets it, else over the template's
-    # commented-out one, else at the end.
+    # the one there was back, Enter keeps it: written into overrides.conf
+    # beside init.lua (as the settings screen writes), which wins over
+    # init.lua's line; init.lua is left as it was.
     fresh(t)
     t.check(
         "the list, the one in use chosen; each put on as it is come to, Esc puts it back",
@@ -111,25 +111,17 @@ def test_choosing_a_theme(t):
     )
     fresh(t)
     init(t, '\n  blit.opt.theme.dark = "blit-light" -- for now\n')
+    was = open(os.path.join(t.C, "init.lua")).read()
     t.check(
-        "Enter: put on, and the line that sets it changed, in init.lua's tab, unsaved",
-        run(t, "command:Choose a theme;key:Down;key:Return;frame;dump;vimdump;lua:print(blit.opt.theme.dark, blit.info(0).modified)"),
-        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "graphite" -- for now ; graphite\ttrue',
+        "Enter: put on, over init.lua's line, and kept in overrides.conf",
+        run(t, "command:Choose a theme;key:Down;key:Return;frame;dump;lua:print(blit.opt.theme.dark)"),
+        ">[a.txt*] ; graphite",
     )
-    fresh(t)
-    got = run(t, "command:Choose a theme;text:moon;key:Return;vimdump")
-    path = os.path.join(t.C, "init.lua")
-    n = ""
-    if os.path.exists(path):
-        with open(path) as f:
-            n = str(sum(1 for l in f if 'theme.dark = "blit-dark"' in l))
-    # The template's commented-out line, wherever the template has it.
-    with open(os.path.join(t.here, "..", "init.example.lua")) as f:
-        line = next(i for i, l in enumerate(f, 1) if l.startswith('-- blit.opt.theme.dark = '))
-    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | %d:1 | blit.opt.theme.dark = "rose-pine-moon" / 1' % line)
-    fresh(t)
-    init(t, 'print("hello")\n')
-    t.check("an init.lua without it: a line at the end", run(t, "command:Choose a theme;text:dawn;key:Return;vimdump"), 'hello ; NORMAL |  | 2:1 | blit.opt.theme.dark = "rose-pine-dawn"')
+    with open(os.path.join(t.C, "overrides.conf")) as f:
+        lines = [l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")]
+    t.check("its line in overrides.conf", lines, ['theme.dark = "graphite"'])
+    t.check("init.lua as it was", open(os.path.join(t.C, "init.lua")).read(), was)
+    t.check("and again at the next start", run(t, "lua:print(blit.opt.theme.dark)"), "graphite")
 
 
 def test_helpers(t):
@@ -912,15 +904,17 @@ def test_key_conflicts(t):
 
 
 def test_named_layouts(t):
+    # blit.layout.save and the rest: the workspace's perspectives, by their
+    # names of before.
     fresh(t)
     show = "lua:local l = blit.layout.get() print(l.panel.open, l.panel.tab, #blit.bufs())"
     t.check(
         "kept by name, changed, put back; the names",
         run(t, "lua:blit.layout.set({ panel = 'git' });frame;lua:blit.open('%s/b.md');frame;lua:print(blit.layout.save('mine'));lua:blit.layout.set({ panel = false });lua:blit.close(blit.buf());frame;%s;lua:print(blit.layout.restore('mine'));frame;%s;lua:print(table.concat(blit.layout.names(), ','))" % (t.W, show, show)),
-        'Layout "mine" kept ; true ; false\tgit\t1 ; true ; true\tgit\t2 ; mine',
+        'Perspective "mine" kept ; true ; false\tgit\t1 ; true ; true\tgit\t2 ; mine',
     )
-    t.check("one that is not there", run(t, "lua:print(blit.layout.restore('nothing'))"), 'No layout called "nothing" ; false')
-    t.check("forgotten", run(t, "lua:print(blit.layout.save('a'), blit.layout.delete('a'), #blit.layout.names())"), 'Layout "a" kept ; true\ttrue\t0')
+    t.check("one that is not there", run(t, "lua:print(blit.layout.restore('nothing'))"), 'No perspective called "nothing" ; false')
+    t.check("forgotten", run(t, "lua:print(blit.layout.save('a'), blit.layout.delete('a'), #blit.layout.names())"), 'Perspective "a" kept ; true\ttrue\t0')
 
 
 def test_a_plugin_that_never_ends(t):
@@ -1052,7 +1046,7 @@ def test_every_area_s_table_and_tab(t):
     names = ", ".join("'%s'" % n for n in tables)
     got = run(t, "lua:local gone = {} for _, n in ipairs({%s}) do local k = 0 for _, f in pairs(type(blit[n]) == 'table' and blit[n] or {}) do if type(f) == 'function' then k = k + 1 end end if k == 0 then gone[#gone + 1] = n end end print('missing:' .. table.concat(gone, ' '))" % names)
     t.check("every area's table, with its functions", got, "missing:")
-    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets"]
+    tabs = ["files", "problems", "git", "profile", "debug", "build", "tests", "targets", "runs"]
     got = run(t, "lua:local out = {} for _, n in ipairs({%s}) do blit.layout.set({panel = n}) out[#out + 1] = blit.layout.get().panel.tab end print(table.concat(out, ' '))" % ", ".join("'%s'" % n for n in tabs))
     t.check("every area's tab, by its name", got, " ".join(tabs))
     step = "key:ctrl+Tab;lua:print(blit.layout.get().panel.tab)"

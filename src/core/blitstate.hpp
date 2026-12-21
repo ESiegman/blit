@@ -4,7 +4,8 @@
 // the changes to many files kept for undoing and redoing them
 // (appfiletx.cpp). Each project's, state.db beside the project's other
 // state (project_state): the runs kept for "Where did this file come
-// from?" (appprov.cpp). Their schemas (migrations, each moving in what was
+// from?" (appprov.cpp), and the Recent Runs feed with the numbers kept at
+// each commit (runfeed.hpp). Their schemas (migrations, each moving in what was
 // kept in files before it), their caps, and each opened once and shared.
 #include <memory>
 #include <string>
@@ -19,7 +20,9 @@ namespace blit {
 // path) are moved in, and their folder taken away.
 StateSchema blit_state_schema(const std::string& old_undo_dir);
 // A project's: runs (the last 1,000), runs.jsonl's lines moved in from
-// `old_runs` (then taken away).
+// `old_runs` (then taken away); feed (the Recent Runs feed, the last 2,000
+// and 32 MB of their output) and telemetry (the numbers kept at each
+// commit, the last 50,000), runfeed.hpp's.
 StateSchema project_state_schema(const std::string& old_runs);
 
 // Where blit's own is (empty: none is kept, as in a run with no window),
