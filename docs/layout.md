@@ -378,6 +378,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `textbox.hpp`: Text as cells: what popups and the side panel are made of.
 - `textscan.cpp, textscan.hpp`: What a file's text is like as it opens, found in one pass over its bytes (fed in pieces, as a piece tree gives them)
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
+- `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
@@ -619,6 +620,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
+- `apptimebus.cpp`: The time bus in the app (timebus.hpp)
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)
 - `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)

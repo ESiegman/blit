@@ -193,6 +193,7 @@ add_executable(blit
   apptargets.cpp
   apptcl.cpp
   appterm.cpp
+  apptimebus.cpp
   appterms.cpp
   appfindfile.cpp
   appvimfeature.cpp

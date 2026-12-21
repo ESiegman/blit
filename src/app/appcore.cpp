@@ -1559,6 +1559,7 @@ struct App::Lent final : AppCore {
     bool plot_mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) override { return app.plots().mouse_down(doc, b, px, py); }
     bool plot_mouse_motion(float px, float py, bool held) override { return app.plots().mouse_motion(px, py, held); }
     bool plot_mouse_up() override { return app.plots().mouse_up(); }
+    TimeBus& time_bus() override { return app.time_bus(); }
     bool schematic_click(Doc& d, float px, float py) override { return app.hdl().schematic_click(d, px, py); }
     bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang, std::shared_ptr<const std::map<std::string, std::string>>* widgets) override {
         return app.notebooks().model(d, gen, cells, lang, widgets);
