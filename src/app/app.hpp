@@ -1272,6 +1272,9 @@ private:
     std::string vendor_reason(const std::string& full, std::string_view head) const;
     void vendor_note(Doc& d);
     bool vendor_refuse(Doc& d);
+    void text_note(Doc& d);  // a file as it opens: large (no server, no wrap), invisible characters, mixed line ends, said once (appbigfile.cpp)
+    void large_allow();
+    void invisible_next();
     void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
@@ -2023,6 +2026,11 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
+    // The session folder the file in front is in, with folders added beside
+    // (else the one it was last: a tab of no file's keeps it); without them
+    // the file tree's; "" with none open.
+    std::string front_folder() const;
+    mutable std::string front_file_, front_top_;  // (front_folder()'s last file and its answer)
     std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
     void messages_show();
 
@@ -2412,6 +2420,16 @@ private:
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text, int level = 0);
+    // Hardware for scripts (applua.cpp): Status::hardware_armed; armed by
+    // the user for script.hardware_arm_minutes, or disarmed; its word on
+    // the bottom line while armed; said once it lapses.
+    bool hardware_armed(const std::string& what);
+    void hardware_arm(bool on);
+    std::string hardware_word() const;
+    int hardware_wait_ms() const;
+    void hardware_tick();
+    u64 hw_armed_until_ = 0;  // (0: not armed)
+    u64 hw_minute_shown_ = 0;  // (the minutes left last drawn)
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);
@@ -2469,6 +2487,18 @@ private:
     std::string project_lua_;
     std::vector<ConfigSetting> project_settings_;
     bool project_running_ = false;
+    // The language servers of a folder added beside the first in the
+    // session: init.lua's settings with that folder's own lsp.* settings
+    // over them (from its .blit/init.lua and local.lua, read by
+    // folderopts.hpp, not run); the first folder's, another machine's or
+    // one not trusted: cfg_'s. Each kept while its files, its trust and
+    // init.lua's settings are as they were.
+    std::vector<LspServer> folder_lsp_servers(const std::string& folder);
+    struct FolderLsp {
+        std::string key;  // (what it was made from)
+        std::vector<LspServer> servers;
+    };
+    std::map<std::string, FolderLsp> folder_lsp_;
     void project_script(const std::string& dir);
     std::vector<ConfigSetting> all_settings() const;
     std::string setting_from(const std::string& key) const;  // where a setting was last set ("init.lua:12", ".blit/init.lua:3"); "" if by none

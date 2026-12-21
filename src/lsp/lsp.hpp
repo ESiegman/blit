@@ -317,9 +317,10 @@ public:
     // servers started for its files: false while it is being asked (the
     // file waits, as for a server finding its project), else its variables.
     void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source);
-    // The folder worked in (the file tree's), where a server whose files
-    // nothing else marks a project of is started (MATLAB's: root_for).
-    void set_folder_source(std::function<std::string()> source);
+    // The folder worked in that holds a folder (the file tree's, or one
+    // added beside it in the session), where a server whose files nothing
+    // else marks a project of is started (MATLAB's: root_for).
+    void set_folder_source(std::function<std::string(const std::string& dir)> source);
     void set_python(const std::string& root, const std::string& path);
 
     // The first server in the list that handles the language and whose
@@ -609,8 +610,10 @@ public:
     // The document's URI as its server knows it ("": none).
     std::string uri_of(u64 key) const;
     // The servers' calls once up (LspServer::start_commands) as the list has
-    // them now: a running server whose are other is told them.
-    void start_commands(const std::vector<LspServer>& servers);
+    // them now: a running server whose are other is told them. `top`: only
+    // the servers of projects in that folder (a session folder's list, each
+    // folder's its own), "" every one.
+    void start_commands(const std::vector<LspServer>& servers, const std::string& top = {});
     const std::string& command_result() const;
     bool command_failed() const;
     std::vector<std::pair<std::string, u32>> commands() const;

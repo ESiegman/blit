@@ -319,6 +319,8 @@ struct Config {
     float ui_scale = 1;              // the interface (bars, panels, menus, messages) this many times its size; the text has its own (Cmd+=)
     bool soft_wrap = false;          // long lines go on in the rows under them, in every file (appwrap.cpp)
     std::vector<std::string> soft_wrap_languages = {"markdown"};  // and in these languages' files
+    float large_file_mb = 8;         // a larger file opens with no language server and no soft wrap, until asked (appbigfile.cpp); 0: none by its size
+    u32 long_line = 10000;           // and one with a line longer than this many bytes (minified code); 0: none by its lines
     bool minimap = true;             // the file's lines small down the right of a wide enough split (appminimap.cpp)
     bool local_history = true;       // each file's text kept at its saves and while it is typed in (apphistory.cpp)
     bool persistent_undo = true;     // a file's undo history (and the undo tree's branches) kept when it is closed, and read back when it is opened as it was (appundo.cpp)
@@ -414,6 +416,8 @@ struct Config {
     std::string key_leader = " ";     // what <leader> in a mapping stands for (Space, as most Vim setups have it)
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
     float script_input_timeout_ms = 200;  // and a handler on the way of typing (CursorMoved, TextChanged, completion and hover sources), sooner
+    int script_memory_mb = 256;       // the most memory the scripts' Lua may hold: a script that needs more is stopped
+    int script_hardware_arm_minutes = 10;  // how long "Arm hardware for scripts" lets scripts flash, reset or write to boards and instruments
 
     // [notify], [layout], [trust], [diag] (applua.cpp, appsession.cpp, appdiag.cpp).
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()

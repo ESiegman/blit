@@ -1,0 +1,32 @@
+#pragma once
+// Which commands and paths write to hardware: flashers, programmers and
+// debug probes (openocd, esptool, probe-rs, JLinkExe...), build tools
+// asked for a hardware step (idf.py flash, pio run -t upload, make flash,
+// west flash), and device files (/dev/ttyUSB0). Scripts may run these only
+// while the user has armed hardware for scripts (App::hardware_armed):
+// blit.system, os.execute, io.popen, blit.fs.write and the build tasks a
+// script runs ask here first. Pure functions, tested by tests/hwtools_test.cpp.
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace blit {
+
+// The hardware tool a program and its arguments run, as words for a
+// message ("openocd", "idf.py flash", "make flash"); "" when it is not one.
+// A shell given a command (sh -c "...") is looked into, as are the
+// programs that run another (env, sudo, nice, timeout, python -m ...).
+std::string hardware_tool(const std::vector<std::string>& argv);
+
+// The same for a command line as sh runs it: each command in it (after
+// |, ;, &, &&, ||, a newline, ( or `) looked at in turn; the first
+// hardware tool found, "" when none is.
+std::string hardware_tool_in_shell(std::string_view line);
+
+// Whether writing to this path writes to hardware: a device under /dev/
+// (but /dev/null, /dev/zero, /dev/std*, /dev/fd/, /dev/tty, /dev/shm/ and
+// the random devices) or a GPIO or bus under /sys/. The path is taken as
+// it is written, "." and ".." resolved in it.
+bool hardware_path(std::string_view path);
+
+}  // namespace blit

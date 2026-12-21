@@ -113,6 +113,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
     static int fs_write(lua_State* L) {
         if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.fs.write: a path and the text are wanted");
         const std::string path(str_at(L, 1));
+        if (!hardware_write_ok(L, path)) return fail("blit.fs.write: %s is a device, and hardware is not armed for scripts (Arm hardware for scripts)", path.c_str());
         std::string err;
         if (!::blit::fs_write(path, str_at(L, 2), &err)) {
             lua_pushnil(L);

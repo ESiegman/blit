@@ -300,10 +300,12 @@ bool CanFeature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_
 // One frame sent ("123#DEADBEEF", "18FEF100#01", "123#R"), on the bus
 // watched (else the one typed).
 void CanFeature::send() {
+    if (!status_.hardware_armed("send on the CAN bus")) return;
     std::string iface = ui_ && !ui_->iface.empty() ? ui_->iface : std::string("can0");
     status_.ask("Send on " + iface + " (ID#DATA, e.g. 123#DEADBEEF; IFACE ID#DATA for another bus)", {}, [this, iface](const std::string& typed) {
         std::string bus = iface, frame = typed;
         if (const size_t sp = typed.rfind(' '); sp != std::string::npos) bus = typed.substr(0, sp), frame = typed.substr(sp + 1);
+        if (!status_.hardware_armed("send on the CAN bus")) return;  // (typed by a script's keys)
         CanFrame f;
         if (!can_frame_read("(0) x " + frame, &f)) return status_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
         std::string interface, channel;

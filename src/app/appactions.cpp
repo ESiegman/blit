@@ -284,6 +284,7 @@ void BoardActionsFeature::actions() {
 }
 
 void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) {
+    if (!status_.hardware_armed(a.title.empty() ? std::string("run a board action") : "run the board action \"" + a.title + "\"")) return;
     // (A board session's gdb server holds the probe: ended first, asked.)
     if (debug_.debug_board_holding(a.title.empty() ? std::string("then do it") : "then " + std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(a.title[0])))) + a.title.substr(1), false,
                             [this, config, a] { action(config, a); }))
@@ -343,6 +344,7 @@ void BoardActionsFeature::table(const BuildTask& config, const std::string& kind
 }
 
 void BoardActionsFeature::table_read(const std::string& write) {
+    if (!write.empty() && !status_.hardware_armed(ui_ && ui_->kind == "efuses" ? "burn an eFuse" : "write the option bytes")) return;
     ActionUi& ui = *ui_;
     ui.busy = true;
     ui.done = false;

@@ -39,7 +39,7 @@ public:
     // The HDL project's index (its modules, ports and signals) as it is now;
     // its list of files (*path: the list's own file in blit's cache).
     virtual std::shared_ptr<const HdlIndex> hdl_index_now() = 0;
-    virtual std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr) = 0;
+    virtual std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr, const std::string& folder = {}) = 0;  // (folder: one added beside the working folder, "" the working folder's)
 
     // An HDL file's testbenches: each one's line and name.
     virtual const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d) = 0;
@@ -125,7 +125,7 @@ public:
     virtual bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) = 0;
     virtual bool xdc_goto_port(bool beside) = 0;
     virtual bool fpga_outline() = 0;
-    virtual void hdl_server_args(LspServer* s) = 0;
+    virtual void hdl_server_args(LspServer* s, const std::string& folder) = 0;  // (folder: a session folder's, "" the folder open's)
 
     // Whether a wave tab is open.
     virtual bool wave_any() = 0;

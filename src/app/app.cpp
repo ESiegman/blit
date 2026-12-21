@@ -582,6 +582,7 @@ bool App::init(std::string* err) {
             stop_syntax();
             start_syntax(0);
         }
+        text_note(*pane_->doc);  // (a large file, invisible characters, mixed line ends: said)
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
@@ -1101,6 +1102,7 @@ bool App::open_place(const OpenAsk& f) {
 // A file from another machine is in its tab: what opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     d.loading = d.read_only = false;
+    text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
     pane_ = &p;
@@ -1197,6 +1199,7 @@ bool App::open_path(const char* p, bool must_exist) {
         if (!fresh->nb && !fresh->mlx) encodings().detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
+        text_note(*fresh);  // (a large file, invisible characters, mixed line ends: said)
         // (Its undo history, kept when it was last closed with this text:
         // a session's tabs' read once the window is up, a few a frame, not
         // all before the first; each reads its file through to hash it.)
@@ -3710,7 +3713,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3757,6 +3760,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
     if (script_) {
         const u64 t0 = now_ns();
         const perf::Scope lua_time(perf::kLua);

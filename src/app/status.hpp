@@ -72,6 +72,16 @@ public:
     // Whether the box at the top is asking a question (sudo's password).
     virtual bool asking() = 0;
 
+    // Whether what is being done may write to a board, a chip, an
+    // instrument or a bus (`what`: "flash the board", "send to the CAN
+    // bus"): true when no script is doing it (the user's own key, command
+    // or click), or the user armed hardware for scripts ("Arm hardware for
+    // scripts") and it has not lapsed; otherwise false, and the user told
+    // "A script tried to <what>: hardware is not armed for scripts", with a
+    // button that arms it. Every entry point that writes to hardware asks
+    // first and does nothing when the answer is false.
+    virtual bool hardware_armed(const std::string& what) = 0;
+
     // A missing program offered in a message with Install on it (text: what it
     // says), or on the message that said it was missing already, if one did.
     virtual void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) = 0;

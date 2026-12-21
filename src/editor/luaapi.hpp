@@ -27,16 +27,30 @@
 #include <string_view>
 #include <vector>
 
+#include <unistd.h>
+
+#include <cstdlib>
+
 #include "applua.hpp"
+#include "hwtools.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 // Calls F, and raises the error it found (once F's variables are gone),
 // with the place in the script that called: the first Lua on the stack.
+// While F runs, script::g_in_api counts it: Lua is never refused memory
+// then (the error would jump over F's C++), only the count hook checks.
 template <int (*F)(lua_State*)>
 int api(lua_State* L) {
-    const int n = F(L);
+    int n;
+    {
+        struct In {
+            In() { ++script::g_in_api; }
+            ~In() { --script::g_in_api; }
+        } in;
+        n = F(L);
+    }
     if (n >= 0) return n;
     lua_Debug ar;
     for (int level = 1; lua_getstack(L, level, &ar); ++level) {
@@ -61,6 +75,23 @@ struct ScriptApi {
     static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth = 0);  // a setting set as blit.opt sets it (blit.theme's)
 
     static App& app(lua_State* L) { return *app_of(L); }
+
+    // Whether a script may write to this path: anything but hardware (a
+    // device, /dev/ttyUSB0, hwtools.hpp), and that too while the user has
+    // armed hardware for scripts (App::hardware_armed says so if not).
+    static bool hardware_write_ok(lua_State* L, const std::string& path) {
+        std::string full = path;
+        if (!full.starts_with('/')) {
+            char here[4096];
+            if (::getcwd(here, sizeof here)) full = std::string(here) + "/" + full;
+        }
+        bool hw = hardware_path(full);
+        if (!hw) {  // (a link to a device)
+            char real[4096];
+            if (::realpath(full.c_str(), real)) hw = hardware_path(real);
+        }
+        return !hw || app(L).hardware_armed("write to " + path);
+    }
 
     static App::ScriptUi& ui(lua_State* L) { return *app_of(L)->script_; }
 

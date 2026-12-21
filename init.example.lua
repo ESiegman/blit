@@ -252,6 +252,8 @@
 -- blit.opt.editor.minimap = true        -- the file small down the right of a wide enough split
 -- blit.opt.editor.soft_wrap = false     -- long lines go on in the rows under them, in every file
 -- blit.opt.editor.soft_wrap_languages = { "markdown" }  -- and in these languages' files
+-- blit.opt.editor.large_file_mb = 8     -- larger files open with no language server and no soft wrap (0: none by size)
+-- blit.opt.editor.long_line = 10000     -- and files with a line longer than this many bytes (0: none by lines)
 -- blit.opt.editor.local_history = true  -- each file's text kept at its saves and while it is typed in
 -- blit.opt.editor.spell_check = true    -- the words of comments, strings and prose checked, in English
 -- blit.opt.editor.start_screen = true   -- started with no file: what to do first, and what was opened lately
@@ -398,6 +400,8 @@
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
 -- blit.opt.script.input_timeout_ms = 200  -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
+-- blit.opt.script.memory_mb = 256     -- the most memory the scripts' Lua may hold: a script that needs more is stopped
+-- blit.opt.script.hardware_arm_minutes = 10  -- how long "Arm hardware for scripts" lets scripts flash, reset or write to boards
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
 -- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)

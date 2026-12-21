@@ -41,7 +41,7 @@ public:
     void includers_show();
     void include_tree_show();
     void header_context_pick();
-    void clangd_overrides(LspServer* s);
+    void clangd_overrides(LspServer* s, const std::string& folder);
     void define_set_pick();
     void macro_expand_here();
     void struct_layout_show();

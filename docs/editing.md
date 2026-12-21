@@ -99,6 +99,14 @@ files take in its files too, named by their path from the first folder
 (`../fpga/rtl/top.sv`). The Git tab is the repository of the file in
 front: the first folder's, or the other's while one of its files is in
 front (a terminal or another tab of no file's leaves it as it was). The
+build follows the file in front the same way: the Build tab, Run and the
+build keys use the tasks, run configurations and CMake choices of that
+file's folder, and the Build tab names it on its first line ("fw's
+tasks"). The task chosen for the Run button is remembered for each
+folder. Each folder's files have that folder's language servers: one
+added beside the first uses its own `.blit/init.lua`'s language server
+settings ([Language servers](code.md#several-folders-their-own-servers)),
+and clangd reads its own compile database. The
 folders added are kept in the first folder's session and come back with
 it; opening another folder takes them away with the last one's session.
 "Remove a folder added beside the project…" (`\` f D) takes one out, its tabs
@@ -890,6 +898,37 @@ blit.opt.editor.ruler = 0              -- a column: a faint line down the text a
 blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- one to six colours, first level first
 ```
 
+### Large files, invisible characters and mixed line ends
+
+A file larger than 8 MB (`blit.opt.editor.large_file_mb`), or one with a
+line longer than 10,000 bytes (`blit.opt.editor.long_line`, as minified
+JavaScript or JSON has), opens with no language server and no soft wrap,
+and says so once. "Use the language server and soft wrap in this large
+file" (`\uH`) turns both on for it; "Soft wrap (on or off)" turns wrapping on by
+itself. Either setting at 0 makes no file large that way. Past
+`blit.opt.lsp.max_file_mb` a file gets no language server even when it
+is not large, until that same command.
+
+As a file opens, blit counts the characters in it that draw as nothing:
+zero width spaces and joiners (U+200B to U+200D), the word joiner
+(U+2060), a byte order mark past the start (U+FEFF), the soft hyphen
+(U+00AD), and the bidi controls (U+202A to U+202E, U+2066 to U+2069) that
+can make code read other than it runs. A zero width joiner or non-joiner
+after a letter that is not ASCII, as in Persian or an emoji, is part of
+the text and not counted. It says how many there are and where the first
+is; "Go to the next invisible character" (`\uI`) moves the cursor to each
+in turn, then round to the first.
+
+A file whose lines end some in CRLF and some in LF says how many of each
+as it opens. "Make the line ends LF" (`\f-`) and "Make the line ends
+CRLF" (`\f=`) make them all one kind, as one step to undo (the same as the status bar's LF
+or CRLF). For a file past 16 MB both counts cover its first 16 MB.
+
+```lua
+blit.opt.editor.large_file_mb = 8      -- larger files: no language server, no soft wrap (0: none by size)
+blit.opt.editor.long_line = 10000      -- and files with a line longer than this many bytes (0: none by lines)
+```
+
 ### Secrets hidden on screen
 
 Secrets are drawn as dots, a dot for each column, so that a screen share
@@ -1221,7 +1260,9 @@ open (`blit.opt.editor.soft_wrap_languages = {"markdown"}`, a list of
 languages as the status bar names them, `text` for plain text);
 `blit.opt.editor.soft_wrap = true` wraps every file, and **Option+Z**
 ("Soft wrap (on or off)", Alt+Z on Linux) turns it on or off for the file in
-front, whatever the settings say. A file larger than 16 MB does not wrap.
+front, whatever the settings say. A file larger than 16 MB does not wrap,
+and a large one or one with a very long line does not until asked ([Large
+files](#large-files-invisible-characters-and-mixed-line-ends)).
 While a file wraps, nothing scrolls sideways.
 
 A wrapped line's rows are moved through as rows: the arrows up and down,

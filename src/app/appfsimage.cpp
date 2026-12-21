@@ -141,6 +141,7 @@ void EspFeature::fs_build() {
 }
 
 void EspFeature::fs_flash() {
+    if (!status_.hardware_armed("flash the filesystem image")) return;
     if (fs_last_.out.empty()) return status_.notify("Build the filesystem image first (Build the filesystem image…)", 1);
     if (fs_kind(fs_last_.out) != 1) return status_.notify(fs_last_.out + " is not there: build it again", 1);
     std::string chip, port;

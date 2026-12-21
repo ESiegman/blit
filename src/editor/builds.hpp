@@ -62,10 +62,14 @@ public:
         virtual bool front() = 0;  // the window is in front
         virtual bool toolbar() = 0;  // the frame's toolbar shows the chosen task (in place of the Run button: appstudio.cpp)
         virtual std::string root() = 0;  // the folder worked in (else the default one)
+        virtual bool several_folders() { return false; }  // folders are added beside the first in the session (the Build tab names whose tasks it shows)
         virtual TaskVars vars() = 0;     // what a task's command may name, from the file in front
         virtual bool notify_runs() = 0;      // (build.notify: a run that ends behind another window said by the system)
         virtual bool inline_problems() = 0;  // (lsp.inline: the cursor line's first error in words after it)
         virtual void notify(const std::string& text, int level = 0) = 0;
+        // Whether a task that writes to hardware may run now: false when a
+        // script asked and hardware is not armed for scripts (said so).
+        virtual bool hardware_armed(const std::string& what) = 0;
         virtual bool confirm(const std::string& question, const std::string& yes) = 0;
         virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
         virtual void ask_text(const std::string&, const std::string&, std::function<void(const std::string&)>) {}  // (a line typed, from what is there now)

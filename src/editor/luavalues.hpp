@@ -29,6 +29,9 @@ static_assert(kNoRef == LUA_NOREF);
 // What went wrong in the function Lua called, for api<>() to raise once
 // that function has returned.
 inline char g_err[1024];
+// How many of blit's API functions are running, one inside another (api<>):
+// while one is, the allocator never refuses Lua memory (applua.cpp).
+inline int g_in_api = 0;
 [[gnu::format(printf, 1, 2)]] inline int fail(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

@@ -48,6 +48,7 @@ target_sources(blit PRIVATE
   flash.cpp
   flowchart.cpp
   foldercmp.cpp
+  folderopts.cpp
   folds.cpp
   forgeread.cpp
   formal.cpp
@@ -203,6 +204,7 @@ target_sources(blit PRIVATE
   tracereaders.cpp
   tracerocpd.cpp
   traceview.cpp
+  textscan.cpp
   tree.cpp
   triton.cpp
   trust.cpp

@@ -264,6 +264,13 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 [tests/drive/README.md](../tests/drive/README.md) for `t.blit`, scripts,
 `layoutdump` and the fakes.
 
+**Something that writes to hardware** (flashes, resets or programs a board,
+sends to a port, a bus or an instrument). Start its entry point with
+`if (!status_.hardware_armed("flash the board")) return;` (src/app/status.hpp):
+a script may do it only while the user has armed hardware for scripts. A
+new flasher or probe program goes in src/core/hwtools.cpp's lists, so that
+`blit.system` and build tasks run by scripts are checked for it too.
+
 **Running a program from a feature.** Use `TaskRunner` (a terminal tab, a
 program on a machine, or work on a worker thread) or src/editor/engine.*
 for a run with no terminal. Underneath, it's always process.hpp.

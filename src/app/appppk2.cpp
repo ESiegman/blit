@@ -189,6 +189,7 @@ struct Ppk2Feature::Ppk2Ui {
 };
 
 void Ppk2Feature::record() {
+    if (!status_.hardware_armed("record with the PPK2 (it can power the board)")) return;
     if (ui_ && ui_->running) return status_.notify("The PPK2 is recording already (\"Stop recording the PPK2\" stops it)");
     std::vector<std::string> items = {
         "Ampere meter: the board powered on its own, at 3.3 V",
@@ -221,6 +222,7 @@ void Ppk2Feature::record() {
 }
 
 void Ppk2Feature::start(bool source, int mv) {
+    if (!status_.hardware_armed("start the PPK2 (it can power the board)")) return;
     const std::string dir = helper_dir(), python = helper_python();
     if (dir.empty() || cache_dir().empty()) return status_.notify("No HOME: nowhere to keep the PPK2's helper", 1);
     std::string why;

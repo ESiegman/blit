@@ -135,6 +135,8 @@ std::vector<Leaf> leader_tree() {
     cmd("fX", "open as hex", "Open the file as hex");
     cmd("fE", "encoding\xE2\x80\xA6", "Change the encoding\xE2\x80\xA6");
     cmd("fl", "line endings\xE2\x80\xA6", "Change the line endings\xE2\x80\xA6");
+    cmd("f-", "line ends all LF", "Make the line ends LF");
+    cmd("f=", "line ends all CRLF", "Make the line ends CRLF");
     cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
     cmd("fe", "edit folder (dired)", "Edit the folder as text");
@@ -704,6 +706,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hhs", "send the lines", "Send the lines to the instrument");
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
+    cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
+    cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");
@@ -1072,6 +1076,8 @@ std::vector<Leaf> leader_tree() {
     cmd("uS", "smaller interface", "Make the interface smaller");
     cmd("uR", "reset interface size", "Reset the interface size");
     cmd("uh", "highlight large file", "Highlight this large file anyway");
+    cmd("uH", "large file: server and wrap", "Use the language server and soft wrap in this large file");
+    cmd("uI", "next invisible character", "Go to the next invisible character");
     cmd("ui", "inspector", "Show or hide the Inspector");
 
     group("H", "help");

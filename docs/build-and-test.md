@@ -520,7 +520,10 @@ file read, or the next run, takes their place.
 
 Commands of the project's own (flash the board, program the FPGA, run
 the simulation) live beside it in `.blit/tasks.json`, read with the rest
-when the folder is looked at (Cmd+R in the Build tab looks again). They
+when the folder is looked at (Cmd+R in the Build tab looks again). In a
+session of several folders, the Build tab shows the tasks of the folder
+the file in front is in, and says whose they are on its first line
+([Several folders in one session](editing.md#several-folders-in-one-session)). They
 are the Build tab's first tasks, under **Tasks**:
 
 ```json

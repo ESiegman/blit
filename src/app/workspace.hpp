@@ -39,6 +39,10 @@ public:
     // (the file tree shown with them).
     virtual std::vector<std::string> extra_folders() = 0;
     virtual void set_extra_folders(const std::vector<std::string>& paths, bool show) = 0;
+    // With folders added beside: the session folder the file in front is in,
+    // else the one it was last (a tab of no file's keeps it). Without them,
+    // the file tree's folder; "" with none open.
+    virtual std::string front_folder() = 0;
     // Whether blit has a window (false: a test run's, which starts nothing
     // apart).
     virtual bool windowed() = 0;

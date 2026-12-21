@@ -977,6 +977,49 @@ def test_slow_and_failing_scripts(t):
     t.check("debug.sethook is refused", "debug.sethook is not available in blit" in run(t, "lua:debug.sethook()"), True)
 
 
+def test_a_script_that_takes_too_much_memory(t):
+    # A plugin that keeps growing a table is stopped at script.memory_mb,
+    # named, and blit carries on; blit.memory says what Lua holds.
+    fresh(t)
+    settings(t, "blit.opt.script.memory_mb = 32")
+    init(t, "")
+    demo(t, 'blit.map("n", "L", function() local t = {} for i = 1, 1e9 do t[i] = ("x"):rep(100) .. i end end)\n')
+    t.check(
+        "stopped, the plugin named, blit still there",
+        run(t, "text:L;lua:print('still here');lua:local m = blit.memory() print(m.limit == 32 * 1024 * 1024, m.peak > 24 * 1024 * 1024, m.used < m.limit)"),
+        "mapping L: stopped: the plugin demo used more than script.memory_mb (32 MB) ; still here ; true\ttrue\ttrue",
+    )
+    # A script's own pcall catches it, as Lua's own "not enough memory".
+    t.check(
+        "caught by the script's pcall",
+        run(t, "lua:local ok, e = pcall(function() local t = {} for i = 1, 1e9 do t[i] = ('y'):rep(100) .. i end end) print(ok, e)"),
+        "false\tnot enough memory",
+    )
+
+
+def test_hardware_for_scripts(t):
+    # A script may not run a flasher (openocd here, a stand-in) until the
+    # user arms hardware for scripts; only the user can arm it.
+    fresh(t)
+    t.write("bin/openocd", '#!/bin/sh\necho "openocd ran $*"\n', 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    init(t, "")
+    got = run(t, "lua:print(pcall(blit.system, {'openocd', '-f', 'x.cfg'}))")
+    t.check("not armed: refused, and the user told", ("A script tried to run openocd: hardware is not armed for scripts" in got, "blit.system: openocd writes to hardware, and hardware is not armed for scripts" in got), (True, True))
+    got = run(t, "lua:print(pcall(os.execute, 'openocd -f x.cfg'))")
+    t.check("os.execute too", "os.execute: openocd writes to hardware" in got, True)
+    got = run(t, "lua:print(pcall(blit.fs.write, '/dev/ttyFAKE0', 'x'))")
+    t.check("a device written with blit.fs.write too", "blit.fs.write: /dev/ttyFAKE0 is a device, and hardware is not armed for scripts" in got, True)
+    t.check("anything else runs", run(t, "lua:print(blit.system({'echo', 'hi'}).stdout)"), "hi ; ")
+    got = run(t, "lua:blit.run('Arm hardware for scripts');lua:print(blit.hardware.armed())")
+    t.check("a script cannot arm it", got, "A script tried to arm hardware for scripts: only you can, with Arm hardware for scripts ; false\t0")
+    got = run(t, "command:Arm hardware for scripts;lua:local on, left = blit.hardware.armed() print(on, left > 590);lua:print(blit.system({'openocd', '-f', 'x.cfg'}).stdout);frame;statusdump")
+    t.check("armed by the user: the script's openocd runs", "true\ttrue ; openocd ran -f x.cfg" in got, True)
+    t.check("and the bottom line says so", "hardware armed 10 min" in got, True)
+    got = run(t, "command:Arm hardware for scripts;command:Disarm hardware for scripts;lua:print(blit.hardware.armed())")
+    t.check("disarmed", got.endswith("Hardware disarmed for scripts ; false\t0"), True)
+
+
 def test_version_git_and_diagnostics(t):
     # blit.version and blit.has, for a plugin that must work with an older
     # blit; blit.git (nil with git off); and a linter's problems put in the

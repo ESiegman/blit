@@ -134,3 +134,16 @@ def test_efuses(t):
     t.check("espefuse on the board's port", logged(t), ["espefuse --chip esp32s3 -p /dev/ttyFAKE0 summary"])
     t.check("Enter: refused", run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return")[-1],
             "blit: Burning WR_DIS is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to hello's board in .blit/run.json")
+
+
+def test_a_script_needs_hardware_armed(t):
+    # A board action run by a script (blit.run, then its keys) is refused
+    # until the user arms hardware for scripts; the user's own runs.
+    p = setup(t, STM32 % "")
+    script = "lua:blit.run('Board actions…') blit.feed('Reset the board<CR>');buildwait"
+    got = run(t, p, script)
+    t.check("a script's reset: refused, and the user told", ("A script tried to run the board action \"Reset the board (probe-rs reset)\": hardware is not armed for scripts" in " ".join(got), logged(t)), (True, []))
+    run(t, p, "command:Arm hardware for scripts;" + script)
+    t.check("armed: the script's reset runs", logged(t), ["probe-rs reset --chip STM32F103C8 --probe 0483:374b:066D"])
+    run(t, p, OPEN + ";text:Reset the board;key:Return;buildwait")
+    t.check("the user's own: runs, not armed", logged(t), ["probe-rs reset --chip STM32F103C8 --probe 0483:374b:066D"])

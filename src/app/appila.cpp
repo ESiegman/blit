@@ -148,6 +148,7 @@ void IlaFeature::read(bool connect) {
 
 // A change sent to Vivado (a probe's condition, a setting), then the state read again.
 void IlaFeature::send_set(const std::string& tcl) {
+    if (!status_.hardware_armed("set the ILA's trigger on the FPGA")) return;
     IlaUi& u = *ui_;
     if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
     u.busy = IlaUi::kSetting;
@@ -202,6 +203,7 @@ void IlaFeature::capture(bool now) {
 // p: the FPGA programmed with the bitstream beside the probes file (its
 // configuration memory: a power cycle brings back what the board's flash has).
 void IlaFeature::program() {
+    if (!status_.hardware_armed("program the FPGA")) return;
     IlaUi& u = *ui_;
     if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
     if (u.bit.empty()) return status_.notify("No bitstream (.bit) in the project", 1);

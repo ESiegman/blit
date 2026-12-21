@@ -53,6 +53,7 @@ struct DebugFeature::Host final : Debugger::Host {
     bool debuginfod() override { return f.workspace_.config().debug_debuginfod; }
     std::vector<std::string> tokens(const std::string& command) override { return token_env(command); }
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }
+    bool hardware_armed(const std::string& what) override { return f.status_.hardware_armed(what); }
     void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
         if (what == kFolder) return f.status_.ask_folder(prompt, typed, std::move(answer));
         if (what == kText) return f.status_.ask(prompt, typed, std::move(answer));

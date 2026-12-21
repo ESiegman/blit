@@ -287,7 +287,8 @@ def test_the_command_menu_without_modes(t):
     t.check("Vim's rows are left out with modes off", " ww=" in run(t, "frame;key:cmd+semicolon;text:w;leader:?"), False)
     t.check("a click on a row goes into its group", run(t, "frame;key:cmd+semicolon;frame;leaderclick:g;leader:?").startswith("\\g: "), True)
     t.check("a click on the heading's first key goes back to the top", run(t, "frame;key:cmd+semicolon;text:g;frame;leaderclick:;leader:?")[:3], "\\: ")
-    t.check("a click on a command's row runs it (u + : bigger text)", run(t, "frame;key:cmd+semicolon;text:u;frame;leaderclick:+;leader:?"), "closed")
+    # (A row on the menu's first page, however many pages the window makes of it.)
+    t.check("a click on a command's row runs it (u e: the side panel)", run(t, "frame;key:cmd+semicolon;text:u;frame;leaderclick:e;leader:?"), "closed")
     t.check("a click outside the card shuts it", run(t, "frame;key:cmd+semicolon;frame;click:5,300;leader:?"), "closed")
     studio = [l for l in lines(t, "frame;studiodump") if " | commands@" in l]
     at = studio[-1].split(" | commands@")[1].split(" |")[0] if studio else "0,0"

@@ -43,6 +43,9 @@
 namespace blit {
 
 BLIT_COMMANDS(Embedded, 2500) {
+    // (Only the user's: a script running either is refused, App::hardware_arm.)
+    cmds.own("Arm hardware for scripts", {}, [this] { hardware_arm(true); });
+    cmds.own("Disarm hardware for scripts", {}, [this] { hardware_arm(false); });
     cmds.own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
     cmds.own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
     cmds.own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
