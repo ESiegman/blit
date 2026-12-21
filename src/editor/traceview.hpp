@@ -79,6 +79,7 @@ struct TraceView {
     void pan(double views);       // by a part of the window (the cursor goes with it)
     void zoom(double by);         // about the cursor (by < 1: in)
     void nudge(int cols);         // the cursor by columns
+    void go_time(double ns);      // the cursor at a time (held inside the trace), in view
     void move_line(int by);
     bool step_span(bool forward);       // w, b
     bool step_same(bool forward);       // n, N: the next found, or of the same name as the span at the cursor

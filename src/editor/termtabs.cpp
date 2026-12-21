@@ -3545,6 +3545,33 @@ void TermTabs::view_line(TermView& v, u64 line, bool near_top) {
     }
 }
 
+bool TermTabs::time_cursor_line(TermView& v, u64* line) {
+    std::lock_guard lock(v.mu);
+    if (v.vi.on) return *line = v.vi.line, true;
+    if (!v.selected) return false;
+    *line = vi_gone(v.term) + v.sel_line0;
+    return true;
+}
+
+void TermTabs::time_mark_line(TermView& v, u64 line) {
+    {
+        std::lock_guard lock(v.mu);
+        const Term& t = v.term;
+        if (v.vi.on) {
+            v.vi.line = line;
+            v.vi.col = 0;
+            vi_settle(v);
+            return;
+        }
+        const u64 first = vi_gone(t);
+        if (line < first || line - first >= t.history() + t.rows()) return;
+        v.selecting = false, v.selected = true;
+        v.sel_line0 = v.sel_line1 = line - first;
+        v.sel_col0 = 0, v.sel_col1 = t.cols();
+    }
+    view_line(v, line);
+}
+
 // For the tests' driver: a terminal tab's screen, as JSON members (its
 // size, its rows as text), after a comma.
 std::string TermTabs::state_json(TermView& v) {

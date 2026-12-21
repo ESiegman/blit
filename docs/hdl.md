@@ -874,6 +874,16 @@ too old to read dumps, the dump itself is fetched, under the same limit.) A `.cs
 as its tab opens: an ILA capture's then opens as its waves, fetched as
 any dump there is, and any other as text.
 
+#### One cursor with other tabs
+
+A wave tab's cursor is shared with the other tabs that show time (other
+dumps, traces, the serial and RTT monitors): see [One time cursor across
+tabs](embedded.md#one-time-cursor-across-tabs). A simulation's dump keeps
+its own time until it is aligned or linked: **Align this tab's time with
+the shared cursor** lines it up with another tab's moment (twice, and its
+drift is fitted too), and **Link this tab's time cursor (on or off)** on
+two simulations' dumps moves their cursors together, time for time.
+
 #### Run again
 
 A dump written again while its tab is open (the

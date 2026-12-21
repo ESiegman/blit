@@ -251,6 +251,13 @@ public:
     // its view scrolled to show one of them (~0: back to the screen).
     static bool lines(TermView& v, TermLines* out);
     static void view_line(TermView& v, u64 line, bool near_top = false);  // (near_top: a few rows under the view's top, not in its middle)
+    // The time bus's (timebus.hpp), for a monitor's tab: the line chosen
+    // (copy mode's cursor, else the first line selected; counted from the
+    // first the terminal ever had), false if none; and a line marked as the
+    // shared cursor's (copy mode's cursor put there, else the line selected),
+    // in view.
+    static bool time_cursor_line(TermView& v, u64* line);
+    static void time_mark_line(TermView& v, u64 line);
 
     // The commands its shell marked (OSC 133): the view to the prompt before
     // the one at its top (by -1) or the one after (by 1, back to the screen

@@ -92,14 +92,17 @@ def main():
     per = max(1, KHZ * 1000 // max(1, a.rate))  # samples a bin
     us_per = 1000 // KHZ  # us a sample
     out = open(a.out, "w")
-    out.write("$version blit plot $end\n$comment blit ppk2 mode=%s mv=%d $end\n$timescale 1us $end\n$scope module ppk2 $end\n" % (a.mode, a.mv))
+    ppk.start_measuring()
+    # (When its first sample was by the wall clock: blit's time bus lines the
+    # recording up with the serial and RTT logs by it, timebus.hpp.)
+    origin = time.time_ns()
+    out.write("$version blit plot $end\n$comment blit ppk2 mode=%s mv=%d $end\n$comment blit time origin unix_ns=%d $end\n$timescale 1us $end\n$scope module ppk2 $end\n" % (a.mode, a.mv, origin))
     out.write("$var real 64 a current_uA $end\n$var real 64 b lowest_uA $end\n$var real 64 c highest_uA $end\n")
     for k in range(8):
         out.write("$var wire 1 %s D%d $end\n" % (chr(ord("d") + k), k))
     out.write("$upscope $end\n$enddefinitions $end\n")
     out.flush()
     print("recording %s, %s at %d mV" % (port, "source meter" if a.mode == "source" else "ampere meter", a.mv), flush=True)
-    ppk.start_measuring()
     n = 0  # samples so far
     acc, lo, hi, count = 0.0, None, None, 0
     bits_was = None

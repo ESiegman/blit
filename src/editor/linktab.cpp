@@ -245,6 +245,7 @@ void LinkTab::got(const char* p, size_t n) {
     if (swo()) {
         // (The ITM's packets: the stimulus ports' writes the tab's text, what the DWT says counted.)
         std::string text;
+        u64 stamped = 0;
         {
             std::lock_guard lock(swo_mu_);
             swo_events_.clear();
@@ -252,7 +253,12 @@ void LinkTab::got(const char* p, size_t n) {
             for (const ItmEvent& e : swo_events_) {
                 if (e.kind == ItmEvent::kStim) swo_text(e, &swo_pending_, &text);
                 else swo_stats_.take(e);
+                if (e.time) stamped = e.time;
             }
+        }
+        if (stamped) {  // (the last local timestamp beside the host's time: the board's clock, for the time bus)
+            std::lock_guard lock(clock_mu_);
+            clock_.add(stamped, static_cast<i64>(wall_ns()));
         }
         if (!text.empty()) (void)take(text.data(), text.size(), wall_ns());
         if (told) told();
@@ -261,6 +267,14 @@ void LinkTab::got(const char* p, size_t n) {
     const std::string reply = take(p, n, wall_ns());
     if (!reply.empty() && link_ && spec_.plan.input) link_->send(reply);  // (the Term's answers: where the cursor is)
     if (told) told();
+}
+
+bool LinkTab::clock_pairs(u64* gen, std::vector<TimePair>* out) {
+    std::lock_guard lock(clock_mu_);
+    if (clock_.gen == *gen) return false;
+    *gen = clock_.gen;
+    *out = clock_.pairs;
+    return true;
 }
 
 std::string LinkTab::swo_report(const std::function<std::string(u32)>& function_of) {
@@ -273,6 +287,10 @@ std::string LinkTab::swo_report(const std::function<std::string(u32)>& function_
 }
 
 void LinkTab::swo_clear() {
+    {
+        std::lock_guard lock(clock_mu_);
+        clock_.reset();  // (a session begun again: the board's clock from its start)
+    }
     std::lock_guard lock(swo_mu_);
     swo_stats_ = {};
     swo_pending_.clear();
@@ -448,6 +466,10 @@ void LinkTab::defmt_run(std::stop_token stop) {
 }
 
 void LinkTab::defmt_record(const DefmtRecord& r) {
+    if (r.host_ns && !r.target_ts.empty()) {  // (the target's time beside the host's: the board's clock, for the time bus)
+        std::lock_guard lock(clock_mu_);
+        clock_track_add(clock_, r.target_ts, static_cast<i64>(r.host_ns));
+    }
     std::lock_guard order(order_);
     std::string line;
     u64 ns;

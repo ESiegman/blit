@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
 
 ## ESP-IDF and PlatformIO
 
@@ -1804,7 +1804,9 @@ in microamps (`current_uA`), with the lowest and highest sample of each
 shows; each is a plot (see "Plots" under Waves), and the logic inputs
 are `D0` to `D7`. The markers, `v` and the cursor measure between
 edges as in any dump; the recording is a VCD in blit's cache
-(`numbers/`, dropped after a day).
+(`numbers/`, dropped after a day). Its VCD says when it began by the
+wall clock, so its cursor and the serial and RTT monitors' lines move
+together ([One time cursor across tabs](#one-time-cursor-across-tabs)).
 
 The PPK2 is talked to through [ppk2-api](https://github.com/IRNAS/ppk2-api-python)
 (IRNAS, GPL-2.0), run by a helper of blit's (`blit_ppk2.py`, written to
@@ -1839,6 +1841,60 @@ well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
 and STM32, since it needs only a GPIO. Energy per function, from the
 SWO's PC samples lined up against the current, isn't done yet: blit's
 SWO reader hasn't been tried on a board.
+
+## One time cursor across tabs
+
+The tabs that show time share one time cursor, the time bus: a wave tab
+(a PPK2 recording among them), a trace tab, and a serial, RTT or
+semihosting monitor. Move the cursor in one, and every linked tab moves
+to the same moment, each in its own time: a spike in the board's current
+marks the line the board printed just before it, and choosing a line in
+the monitor puts the current trace's cursor where that line came.
+
+- In a wave tab and a trace tab, the cursor is the tab's own (moved by
+  the mouse or the keys as always).
+- In a monitor, it is the line chosen: copy mode's cursor (**Copy mode
+  in the terminal (Vim's keys over its lines)**), or the first line
+  selected. Each line keeps the time it came by the host's clock, the
+  times **Show or hide the serial port's times** shows. When the shared
+  cursor moves elsewhere, the monitor selects the last line that came at
+  or before it, and scrolls it into view (copy mode's cursor goes there
+  instead, while copy mode is on).
+
+The bus's time is the host's wall clock. A tab whose clock blit knows by
+it is linked as it opens: a monitor, by its lines' times, and a PPK2
+recording, whose VCD says when its first sample was (a `$comment` with
+`unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
+too). So the current and the board's log line up with no setting.
+
+A simulation's dump and a trace keep their own time, from their start,
+and neither move nor follow the shared cursor until you line them up:
+
+- **Align this tab's time with the shared cursor** (`\Ta`): the tab's cursor now
+  is the shared cursor's moment. Do it once, at a moment you know in
+  both tabs (an edge in the waves, the line the firmware prints at it),
+  and the tab follows from then on. Do it again somewhere else, and its
+  clock's drift is fitted too, against the bus's (the report gives it in
+  parts per million).
+- **Link this tab's time cursor (on or off)** (`\Tl`) lets a tab go its own way,
+  and back. Linking two tabs that both keep their own time (two
+  simulations, a simulation and a trace) shares their time from 0.
+- **Shift this tab's time by…** (`\Ts`) moves the tab's time on the bus by a
+  length you type (`1.5 ms`, `-20 us`): later on the bus for a positive
+  one.
+- **Clear this tab's time alignment** (`\Tc`) forgets its alignment.
+- **Show the time bus** (`\Tt`) opens a page with the shared cursor and, for
+  each tab, its clock, its offset, its drift, the moments it was lined up
+  at, and where the cursor is in its own time.
+
+A board's own clock is on the bus too, fitted as its records come: defmt's
+target timestamps (each beside the host's time defmt-print gave it), and
+the SWO trace's local timestamps (beside the time they came). Its counter
+is unwrapped as it wraps (a 32-bit microsecond count every 71 minutes),
+and a reading far off the fit so far (the board was reset) starts the fit
+again. The page shows its offset and drift against the host's clock, or
+the nanoseconds a tick where the timestamps are counts of a clock whose
+rate is not given.
 
 ## Crash dumps decoded
 
@@ -2138,7 +2194,10 @@ stream, in the terminals' split, its ANSI colours drawn, Cmd+click on a
 `file:line`, the host's times, hex, a log to a file and Cmd+K as the
 serial tab's commands give them (those commands act on whichever of
 these tabs is in front), and crash dumps decoded in place with the
-board's ELF, their crashes in Problems under the tab's heading.
+board's ELF, their crashes in Problems under the tab's heading. Their
+lines share the time cursor with the wave and trace tabs, and defmt's and
+SWO's timestamps put the board's own clock on it ([One time cursor across
+tabs](#one-time-cursor-across-tabs)).
 
 ![RTT: defmt logs decoded with the firmware's ELF, one record a line, each at its level](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/rtt.png)
 
