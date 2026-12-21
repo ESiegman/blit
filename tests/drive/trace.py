@@ -474,7 +474,7 @@ def test_tracing_a_commands_system_calls(t):
         t.check("fs_usage's command line", line[0].startswith("line sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > "), True)
         t.check("its trace opened", any(l.startswith("Trace: fs_usage-app-") for l in got), True)
     else:
-        t.check("strace's command line", line[0].startswith("line strace -f -ttt -T -yy -s 96 -o ") and line[0].endswith(" -- sh -c ./app ;; pending 0"), True)
+        t.check("strace's command line", line[0].startswith("line strace -f -ttt -T -yy -s 96 -o ") and line[0].endswith(" -- sh -c './app' ;; pending 0"), True)
         t.check("its trace opened", any(l.startswith("Trace: strace-app-") for l in got), True)
     t.check("the command ran, in the folder", open(t.path("ran.txt")).read().strip() if os.path.exists(t.path("ran.txt")) else None, os.path.realpath(t.path("proj")))
 
@@ -488,21 +488,22 @@ def test_real_strace(t):
     t.write("proj/hello.txt", "hello\n")
     got = t.once("workdir:%s;frame;command:Trace a command's system calls…;key:ctrl+U;text:cat hello.txt;key:Return;systracewait;frame;tracedump;timebusdump" % t.path("proj"), size="1400x900")
     labels = [label(l) for l in got if label(l)]
-    t.check("cat's process, named by its execve", any(l.startswith("▾ cat ") for l in labels), True)
+    t.check("cat's process, named by the programs it ran (sh, which ran cat)", any(l.startswith("▾ sh → cat ") for l in labels), True)
     t.check("on the time bus by the wall clock", "linked, known" in bus_line(got, "Trace: strace-cat-"), True)
 
 
 def test_bpftrace_plotted(t):
     # "Plot a bpftrace program's numbers…" (Linux): its maps and printf's
     # numbers as they come, each a variable of a plot that a wave tab
-    # follows, on the time bus by the wall clock.
+    # follows, on the time bus by the wall clock. (The program has no ';':
+    # a script's verbs are apart by them.)
     if t.mac:
         t.skip("bpftrace is Linux's")
     systrace_setup(t)
-    got = t.once("workdir:%s;frame;command:Plot a bpftrace program's numbers…;key:ctrl+U;text:kprobe:vfs_read { @reads = count(); };key:Return;systracewait;wavewait;frame;systracedump;timebusdump" % t.path("proj"), size="1400x900")
+    got = t.once("workdir:%s;frame;command:Plot a bpftrace program's numbers…;key:ctrl+U;text:kprobe:vfs_read { @reads = count() };key:Return;systracewait;wavewait;frame;systracedump;timebusdump" % t.path("proj"), size="1400x900")
     dump = [l for l in got if l.startswith("line ")]
     cmd = dump[0].split(" ;; ")[0]
-    t.check("its command line: as root, its JSON to a file", cmd.startswith("line sudo bpftrace -f json -o ") and cmd.endswith(" -e 'kprobe:vfs_read { @reads = count(); }'"), True)
+    t.check("its command line: as root, its JSON to a file", cmd.startswith("line sudo bpftrace -f json -o ") and cmd.endswith(" -e 'kprobe:vfs_read { @reads = count() }'"), True)
     t.check("the plot's variables, as they came", dump[0].split(" ;; ")[2:], ["plot reads lat size by_bash by_cat", "lines 4"])
     t.check("what it said", any("bpftrace: Attached 2 probes" in l for l in got), True)
     t.check("its wave tab on the time bus, its clock known", "linked, known" in bus_line(got, "bpftrace plot"), True)
