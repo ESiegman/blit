@@ -191,6 +191,7 @@ Quick lookup for the most common targets:
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |
 | Look and motion | src/app/appfx.cpp, appchrome.cpp, src/editor/look.* |
 | Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
+| Side panel tabs as tabs (torn off), the reference slot | src/app/appreference.cpp, src/editor/refslot.* (its list, a session's lines) |
 | Status bar, start screen, session | src/app/appstatus.cpp, appstart.cpp, appsession.cpp |
 | Finding files and text | src/agentcore/finder.*, fuzzy.*; src/core/findmore.*; src/app/appfind.cpp, appfindfile.cpp |
 | Syntax highlighting | src/syntax/syntax.*, grammars.*; src/core/highlight.hpp |

@@ -906,6 +906,13 @@ std::vector<Leaf> leader_tree() {
     cmd("wo", "close the others", "Close the other splits");
     cmd("wn", "tab to new window", "Move the tab to a new window");
     cmd("wb", "tab to first window", "Move the tab to the first window");
+    cmd("wT", "panel tab to new window", "Move the side panel tab to a new window");
+    cmd("wd", "tool tab \xE2\x86\x92 panel", "Dock the tool tab in the side panel");
+    cmd("wp", "pin as reference", "Pin to the reference slot");
+    cmd("wu", "unpin reference", "Unpin the reference");
+    cmd("wN", "next reference", "Show the next reference");
+    cmd("wg", "to reference / back", "Go to the reference slot (or back)");
+    cmd("wX", "close reference slot", "Close the reference slot");
 
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");

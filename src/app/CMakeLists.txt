@@ -113,6 +113,7 @@ add_executable(blit
   applintwaive.cpp
   applog.cpp
   applsp.cpp
+  appreference.cpp
   appsource.cpp
   applua.cpp
   appheadless.cpp

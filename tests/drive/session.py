@@ -223,6 +223,17 @@ def test_one_file_in_two_splits(t):
     check(t, "a file two splits showed: two views of it again, each with its own cursor", run(t, "folder:%s;frame;dump;views" % W), "H([long.txt*] | >[long.txt*])0.50 ;; views: [long.txt#3 2:0 line 3] [long.txt#3 5:0 line 6]<")
 
 
+def test_the_reference_slot(t):
+    # What was pinned in the reference slot: its files and tool tabs, the
+    # one on show; the slot's lines, not a split's (appreference.cpp).
+    setup(t)
+    W = t.path("work")
+    pin = "command:Pin to the reference slot"
+    run(t, "folder:{W};open:{W}/long.txt;open:{W}/notes.txt;{p};command:Show Problems;{p};key:Escape;open:{W}/src/main.cpp;{p};command:Show the reference before;quit".format(W=W, p=pin))
+    check(t, "kept as the slot's lines", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("ref")), "ref\tfile\t~/work/notes.txt ;; ref\ttool\tProblems ;; ref\tfile\t~/work/src/main.cpp ;; reffront\t1")
+    check(t, "brought back: the slot along the right, the one on show", run(t, "folder:%s;frame;refdump;dump" % W), "ref: notes.txt *@Problems main.cpp ;; H(>[long.txt notes.txt main.cpp*] | [notes.txt Problems* main.cpp])0.66")
+
+
 def test_a_notebook(t):
     # A notebook: its view beside it again, the keyboard on its script.
     setup(t)

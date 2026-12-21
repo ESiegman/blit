@@ -54,6 +54,8 @@ namespace blit {
 struct ComputeModel;
 struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
+struct RefSlot;       // refslot.hpp
+struct TextBox;       // textbox.hpp
 struct FileList;
 struct HdlIndex;
 class UlpFeature;
@@ -2092,8 +2094,39 @@ private:
         bool group = false, placed = false;
         int x = 0, y = 0;
         bool home = false;  // (the tab in front to the first window)
+        std::string tool{};  // (a tool tab docked from another window: the keyboard to this side panel tab)
     };
     std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
+
+    // Tool tabs and the reference slot (appreference.cpp): a side panel tab
+    // shown as a split's tab (and so in a window of its own, torn off), and
+    // a split along the right that keeps what is pinned there in view.
+    Doc* tool_open(Pane* into, const std::string& tab);  // a tool tab of the side panel's tab named `tab`, in front in `into` (that one, if it has it)
+    void tool_layout(FrameDesc& fd);
+    bool tool_key(const SDL_KeyboardEvent& k);
+    bool tool_text(std::string_view text);
+    bool tool_mouse_down(const SDL_MouseButtonEvent& b);
+    bool tool_wheel(const SDL_MouseWheelEvent& w);
+    u64 tool_gen(const Pane& p);  // what a split's tool tab shows (another window's drawn again as it changes)
+    std::string tool_panel_tab(bool keyboard_only);  // the side panel's tab a tool tab can be made of ("" none, said why)
+    void tool_tear();  // the side panel's tab, as a tool tab in a window of its own
+    void tool_dock();  // the tool tab in front, back in the side panel
+    void tool_docked(const std::string& tab);  // (then the keyboard on that tab of the side panel, in the first window)
+    Pane* ref_pane() const;  // the reference slot's split, on show (else nullptr)
+    Pane* ref_make();        // on show: that one, or a new one along the right of the first window (nullptr: no room)
+    void ref_pin();          // the side panel's tab (it has the keyboard) or the tab in front, pinned there
+    void ref_unpin();        // the one on show there let go
+    void ref_cycle(int by);  // the next one pinned on show
+    void ref_go();           // the keyboard to the slot, or back from it
+    void ref_close();        // all unpinned, and the slot gone
+    void ref_trim(Pane* r);  // (its first empty tab gone; past RefSlot::kMax, the first pinned)
+    std::string ref_text();  // the slot as a session's lines (refslot.hpp)
+    void ref_restore(const RefSlot& slot);  // a session's slot put back
+    std::string ref_dump();  // (the tests': what is pinned, the one on show starred)
+    std::string tool_dump();  // (the tests': the tool tab in front, as last drawn: the row chosen in it, from 1)
+    u64 ref_id_ = 0;         // the slot's split (Pane::id)
+    bool ref_filling_ = false;  // (a file opened into the slot itself: ref_restore)
+
     bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
     void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
     void for_each_pane(function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
@@ -2113,6 +2146,7 @@ private:
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target
+    Pane* pane_right_of(std::unique_ptr<SplitNode>& node);  // a new pane with no files yet, along the right of all of node (the first window's)
     Pane* pane_under_all(std::unique_ptr<Pane>* away);  // a pane along the window's bottom, under every split (away's, put back, else a new one)
     void split_room(Pane* p, float room);       // the share of the room it and its other half have that it gets
     void move_doc(Pane* from, size_t index, Pane* to, size_t at);
@@ -2149,6 +2183,9 @@ private:
     std::string panel_tab_name(u32 tab) const;       // a tab's name, by its number ("" for a plugin's)
     int panel_tab_numbered(std::string_view name, bool lower = false) const;  // a tab's number, by its name (lower: as blit.layout says it); -1 if none
     void panel_show_named(std::string_view name);  // that tab, with the keyboard
+    PanelTab* panel_tab_of(std::string_view name);  // an area's tab that draws its own rows, by its name (nullptr: none)
+    void panel_tool_draw(PanelTab& t, TextBox& box, bool focus);  // its rows, drawn into a tool tab's box (appreference.cpp)
+    void panel_tool_look(const PanelTab& t, Popup& p, float (&tones)[8][4], float (&values)[32][4]);  // and the box it is drawn in
     void panel_create();
     int panel_px() const;
     void panel_apply_config(bool at_start);

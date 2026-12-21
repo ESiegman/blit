@@ -337,6 +337,12 @@ Pane* App::dock_pane() const {
 // for the terminals' split, whose rows are few: the split the keyboard came
 // from, else the one it is below, else another.
 Pane* App::open_target() {
+    if (Pane* const r = ref_pane(); r && pane_ == r && !ref_filling_) {  // (the reference slot keeps what is pinned: the split the keyboard came from, the one last focused)
+        Pane* back = nullptr;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p.get() != r && p.get() != dock_pane() && !p->floating && p->doc && (!back || p->focused_ns > back->focused_ns)) back = p.get();
+        return back ? back : pane_;
+    }
     Pane* const d = dock_pane();
     if (!d || pane_ != d) return pane_;
     for (const u64 id : {dock_->back, dock_->below})

@@ -1174,8 +1174,46 @@ a window to the front, moves the keyboard there. "Move the tab to the first
 window" brings a tab back. A window goes when its last tab closes, and its
 close button moves its tabs back to the first window. A session does not
 keep windows: tabs that were in another window come back beside the first
-window's splits. The side panel's tool windows (the debugger's, Git, the
-tree) cannot move to another window yet.
+window's splits.
+
+### Side panel tabs as tabs
+
+The side panel's tabs that list things of their own (Git, Debug,
+Problems, Build, Tests, Profile, Targets) can be shown as a tab, a tool
+tab, drawn as the panel draws them and answering the same keys (j and k,
+Enter, the Git tab's commit message), clicks and wheel. "Move the side
+panel tab to a new window" (`\ wT`) tears the tab the side panel shows off
+into a window of its own (the debugger on the second monitor, say); being
+a tab, it can then be dragged between splits and windows as any tab is.
+"Dock the tool tab in the side panel" (`\ wd`) closes the tool tab in
+front (its window with it, if it was the last tab there) and shows that
+tab in the side panel again, with the keyboard. The file tree and a
+plugin's tab stay in the side panel.
+
+### The reference slot
+
+The reference slot is a split along the right of the first window (beside
+the terminals' split, not over it) that keeps what is pinned there in view
+while you work and move about elsewhere. "Pin to the reference slot"
+(`\ wp`) pins the tab in front: a file shows there too (the same text, as
+in one file in two splits), and a preview, a picture, a PDF or a tool tab
+moves there. With the side panel holding the keyboard it pins the panel's
+tab as a tool tab instead, so the debugger's variables or Git's changes
+can stay on screen beside the code. The slot makes itself the first time
+something is pinned, and holds up to eight (one more lets the first go).
+
+- "Show the next reference" (`\ wN`) and "Show the reference before"
+  cycle through what is pinned, the keyboard staying where it is.
+- "Go to the reference slot (or back)" (`\ wg`) moves the keyboard there
+  and back. A file opened or gone to while the keyboard is in the slot
+  opens in the split it came from, so what is pinned stays put.
+- "Unpin the reference" (`\ wu`) lets go of the one on show, and "Close
+  the reference slot" (`\ wX`) of them all (a file with unsaved changes
+  shown nowhere else asks first). The slot goes with its last tab.
+
+The session keeps the slot, and so does a perspective ("Save perspective
+as…"): its files by their paths, its tool tabs by their names, and the one
+on show. A preview or a terminal pinned there is not brought back.
 
 ### One file in two splits
 
@@ -1191,7 +1229,8 @@ preview, a picture or a PDF has one view: choosing it goes to its tab.
 ### Workspaces and perspectives
 
 A **perspective** is a layout by name: the splits, the files in each, the
-side panel (open, its tab, its width) and whether the dock is open. "Save
+side panel (open, its tab, its width), the reference slot and whether the
+dock is open. "Save
 perspective as…" (`\ wS`) keeps the arrangement as it is under a name,
 "Switch perspective…" (`\ wr`) puts one back (its files open in its
 splits, and the files open now that it does not have stay open, in the
