@@ -175,6 +175,7 @@ EOF
 </plist>
 EOF
         launchctl bootout system "$plist" 2>/dev/null || true
+        pkill -u "$user" 2>/dev/null || true
         launchctl bootstrap system "$plist"
     else
         cat > "$unit" <<EOF
@@ -195,16 +196,19 @@ ProtectHome=yes
 Nice=5
 Restart=always
 RestartSec=10
-KillMode=process
 KillSignal=SIGTERM
 TimeoutStopSec=5min
 
 [Install]
 WantedBy=multi-user.target
 EOF
+        # (The whole runner stopped, its listener too: one left from before
+        # holds GitHub's session, with the PATH it started with.)
+        systemctl stop blit-runner.service 2>/dev/null || true
+        pkill -u "$user" 2>/dev/null || true
         systemctl daemon-reload
         systemctl enable blit-runner.service
-        systemctl restart blit-runner.service
+        systemctl start blit-runner.service
     fi
     # (Registered within a minute; its log says why not.)
     i=0
