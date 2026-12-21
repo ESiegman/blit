@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "elf.hpp"
+#include "runfeed.hpp"
 #include "squarify.hpp"
 
 namespace blit {
@@ -554,6 +555,14 @@ std::vector<SizeBox> size_treemap(const SizeTree& t, u32 node, float w, float h,
     std::erase_if(kids, [&](u32 k) { return t.nodes[k].kind == SizeNode::kDiscarded; });
     squarify_nodes(t, kids, 0, 0, w, h, 1, depth, &out);
     return out;
+}
+
+std::vector<FeedMetric> size_metrics(const SizeTree& t) {
+    std::vector<FeedMetric> m;
+    for (const SizeRegion& r : t.regions)
+        if (r.used) m.push_back({"size: " + r.name, static_cast<double>(r.used), "B"});
+    if (m.empty() && !t.nodes.empty()) m.push_back({"size: total", static_cast<double>(t.nodes[0].size), "B"});
+    return m;
 }
 
 }  // namespace blit

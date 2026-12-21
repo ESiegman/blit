@@ -925,6 +925,14 @@ void App::term_send_lines() {
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     if (text.empty()) return notify("Nothing to send: the line is blank");
     if (chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
+    term_send_text(text);
+}
+
+// Text to the terminal that last had the keyboard, as a paste, and run (a
+// terminal opened in the split along the bottom if there is none); the
+// keyboard stays where it is. ("Send the lines to the terminal" and "Pipe
+// the selection to…".)
+void App::term_send_text(const std::string& text) {
     Doc* d = terms().doc(term_last_);
     if (d && (TermTabs::ended(*d->term) || TermTabs::keep(*d->term) || TermTabs::follow(*d->term))) d = nullptr;
     if (!d) {  // (none: one in the terminals' split, the keyboard back in the file)
