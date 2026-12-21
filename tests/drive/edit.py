@@ -317,6 +317,39 @@ def ln_col(line):
     return re.sub(r".*\| Ln ([0-9]*), Col ([0-9]*).*", r"\1:\2", line)
 
 
+def test_large_files_and_hidden_characters(t):
+    # A file with a line past editor.long_line opens with no soft wrap (said
+    # once, with how to have it); invisible characters (a zero width space,
+    # bidi controls) and mixed line ends are said as a file opens, and the
+    # commands find the one and fix the other.
+    setup(t)
+    t.write("wrapall.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.soft_wrap = true\n")
+    t.write("short.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.soft_wrap = true\nblit.opt.editor.long_line = 0\n")
+    mini = t.write("min.js", "var a = 1; " * 1200 + "\n")
+    out = t.once("frame;wrapdump", mini, size="900x500", env={"BLIT_INIT": t.path("wrapall.lua")})
+    t.check("a minified file: said why", [l for l in out if l.startswith("blit: ")][-1:],
+            ['blit: min.js is large (line 1 is 13200 bytes long): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on.'])
+    t.check("and it does not wrap", out[-1], "off")
+    t.check("allowed: it wraps", re.sub(r"^width .*", "on", wr(t, "command:Use the language server and soft wrap in this large file;frame;wrapdump", mini, "wrapall")[-1]), "on")
+    t.check("editor.long_line = 0: none is large by its lines", re.sub(r"^width .*", "on", wr(t, "wrapdump", mini, "short")[-1]), "on")
+    inv = t.write("inv.c", "int a;\nint b\u200b = 1; /* \u202e } \u2066 */\n")
+    said = [l for l in t.once("frame", inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
+    t.check("invisible characters: counted, the first named, bidi said", said[-1:],
+            ['blit: 3 invisible characters, the first a zero width space (U+200B) on line 2 (bidi controls can make code read other than it runs). "Go to the next invisible character" finds them.'])
+    out = wr(t, "command:Go to the next invisible character;frame;statusdump;command:Go to the next invisible character;frame;statusdump;vim:G$;command:Go to the next invisible character;frame;statusdump", inv)
+    t.check("go to the next: each in turn, then round to the first", [ln_col(l) for l in out[-3:]], ["2:6", "2:15", "2:6"])
+    t.check("none: said", t.once("frame;command:Go to the next invisible character", t.write("plain.c", "int a;\n"), size="900x500", env={"BLIT_INIT": t.path("vim.lua")})[-1], "blit: No invisible characters in this file")
+    mixed = t.write("mixed.txt", "one\r\ntwo\r\nthree\nfour\r\n")
+    said = [l for l in t.once("frame", mixed, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
+    t.check("mixed line ends: counted", said[-1:], ['blit: Mixed line ends: 3 CRLF, 1 LF. "Make the line ends LF" (or CRLF) makes them one kind.'])
+    wr(t, "command:Make the line ends LF;key:cmd+s", mixed)
+    with open(mixed, "rb") as f:
+        t.check("made LF and saved", f.read(), b"one\ntwo\nthree\nfour\n")
+    wr(t, "command:Make the line ends CRLF;key:cmd+s", mixed)
+    with open(mixed, "rb") as f:
+        t.check("and CRLF", f.read(), b"one\r\ntwo\r\nthree\r\nfour\r\n")
+
+
 def test_soft_wrap(t):
     # Soft wrap: a Markdown file wraps (each break after a space), a C file
     # not until Option+Z; gj and gk go by rows along the row, j by lines; a

@@ -41,7 +41,7 @@ viewaccess""".split()
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's
 # tabs as each area registers them, main.cpp.
-APP = """app appbench appbuild appchrome appclip appcommands appcommands_code appcommands_debug
+APP = """app appbench appbigfile appbuild appchrome appclip appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
@@ -80,7 +80,7 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap tree
+    "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,

@@ -47,7 +47,16 @@ def setup(t):
 def run(t, text, script):
     """What the script prints, on one line ("blit: " and tabs taken out)."""
     t.write("u.txt", text + "\n")
-    out = t.once("frame;" + script, t.path("u.txt"), size="1200x700")
+    # (Only what the script printed: not what was said as the file opened,
+    # such as its invisible characters counted.)
+    b = t.blit(t.path("u.txt"), size="1200x700")
+    try:
+        out = b._send({"script": "frame;" + script})
+    finally:
+        b.close()
+    if "error" in out:
+        t.check("the script ran", out["error"], "")
+    out = out.get("log", []) + out.get("out", [])
     return " ".join(l[len("blit: ") :].replace("\t", ":") for l in out if l.startswith("blit: "))
 
 
@@ -141,8 +150,9 @@ def test_what_is_drawn(t):
     shot(t, "marked_on", E + digits, "col:4")
     shot(t, "plain_on", "e" + digits, "col:4")
     same(t, "marked_on", "plain_on", "a combining mark took a cell of its own (the text after it moved)")
-    shot(t, "selected", CHECK + VS16 + "a" + ZWSP + "b")
-    shot(t, "unselected", CHECK + "ab")
+    # (Esc: the message that counts the zero width space shut first.)
+    shot(t, "selected", CHECK + VS16 + "a" + ZWSP + "b", "frame;key:Escape")
+    shot(t, "unselected", CHECK + "ab", "frame;key:Escape")
     same(t, "selected", "unselected", "a variation selector or a zero width space was drawn")
 
 

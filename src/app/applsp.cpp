@@ -683,7 +683,9 @@ void LspFeature::lsp_reconcile() {
     a.waiting = false;
     for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
-            const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() && static_cast<double>(d.ed.buf.size()) <= most;
+            // (A large file, or one with a very long line: none until allowed, appbigfile.cpp.)
+            const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() &&
+                                (d.large_allowed || (!d.large && static_cast<double>(d.ed.buf.size()) <= most));
             if (const std::string* as = lsp_->opened_as(d.id)) {
                 if (wanted && *as == d.ed.path) {
                     lsp_->refresh(d.id);  // (read again from disk meanwhile: sent again)

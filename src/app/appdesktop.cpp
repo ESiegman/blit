@@ -792,6 +792,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
     if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
     if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
+    if (read) text_note(d);  // (large or not, as it is now)
     if (read) {
         const u64 last = d.ed.buf.line_count() - 1;
         d.ed.move_to(d.ed.off_at(std::min(line, last), col), false);

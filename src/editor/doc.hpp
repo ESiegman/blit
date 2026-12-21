@@ -140,6 +140,11 @@ struct Doc {
     // A file too large to highlight: said once (big_noted), and highlighted
     // anyway once asked (syntax_forced).
     bool big_noted = false, syntax_forced = false;
+    // What its text is like as it opened (textscan.hpp, appbigfile.cpp): a
+    // large file (editor.large_file_mb, or a line past editor.long_line) has
+    // no language server and does not wrap until allowed; its invisible
+    // characters and mixed line ends are said once.
+    bool large = false, large_allowed = false, text_noted = false;
     bool read_only = false;
     // Vendored or generated code (search.vendor, or its first lines say it
     // was generated): why ("third_party/", "generated"), and whether the
