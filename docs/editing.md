@@ -896,7 +896,7 @@ A file larger than 8 MB (`blit.opt.editor.large_file_mb`), or one with a
 line longer than 10,000 bytes (`blit.opt.editor.long_line`, as minified
 JavaScript or JSON has), opens with no language server and no soft wrap,
 and says so once. "Use the language server and soft wrap in this large
-file" turns both on for it; "Soft wrap (on or off)" turns wrapping on by
+file" (`\uH`) turns both on for it; "Soft wrap (on or off)" turns wrapping on by
 itself. Either setting at 0 makes no file large that way. Past
 `blit.opt.lsp.max_file_mb` a file gets no language server even when it
 is not large, until that same command.
@@ -908,12 +908,12 @@ zero width spaces and joiners (U+200B to U+200D), the word joiner
 can make code read other than it runs. A zero width joiner or non-joiner
 after a letter that is not ASCII, as in Persian or an emoji, is part of
 the text and not counted. It says how many there are and where the first
-is; "Go to the next invisible character" moves the cursor to each in
-turn, then round to the first.
+is; "Go to the next invisible character" (`\uI`) moves the cursor to each
+in turn, then round to the first.
 
 A file whose lines end some in CRLF and some in LF says how many of each
-as it opens. "Make the line ends LF" and "Make the line ends CRLF" make
-them all one kind, as one step to undo (the same as the status bar's LF
+as it opens. "Make the line ends LF" (`\f-`) and "Make the line ends
+CRLF" (`\f=`) make them all one kind, as one step to undo (the same as the status bar's LF
 or CRLF). For a file past 16 MB both counts cover its first 16 MB.
 
 ```lua
