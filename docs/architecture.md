@@ -353,7 +353,7 @@ Run these locally before pushing when your change touches what they check:
 | `shaders/build.sh --check` | shaders/gen matches the sources | you touch shaders/ |
 
 The tests workflow (`.github/workflows/tests.yml`) builds and tests on
-macOS (4 parts) and Linux (the container). A failing test is retried
+macOS (4 parts: GitHub runs at most five Macs at once) and Linux (the container, 8 parts). A failing test is retried
 once, and a pass on retry is a "flaky" warning, not red. A case skipped
 for a tool the Linux image has is red (`BLIT_CI_EXPECT`).
 

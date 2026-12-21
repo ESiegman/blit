@@ -718,6 +718,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hhw", "simulate in wokwi", "Simulate the board in Wokwi");
     cmd("hhW", "wokwi scenario\xE2\x80\xA6", "Run a Wokwi scenario\xE2\x80\xA6");
     cmd("hhb", "BLE devices\xE2\x80\xA6", "Scan for BLE devices\xE2\x80\xA6");
+    cmd("hhB", "BLE as a sequence", "Show the BLE exchange as a sequence diagram");
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
     cmd("hhs", "send the lines", "Send the lines to the instrument");
@@ -740,6 +741,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
+    cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");
@@ -806,6 +808,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hie", "reset (ESP32)", "Reset the board through DTR/RTS (ESP32)");
     cmd("hia", "reset (Arduino)", "Reset the board through DTR (Arduino)");
     cmd("hib", "send break", "Send a break to the serial port");
+    cmd("hiq", "as a sequence", "Show the serial port as a sequence diagram");
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
@@ -1061,6 +1064,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Rr", "reconnect", "Reconnect to the servers that dropped");
     cmd("Rl", "remote log", "Show the remote log");
     cmd("Rs", "stop agent", "Stop the agent on the server");
+    cmd("RA", "agent's messages", "Show the agent's messages as a sequence diagram");
     cmd("Rd", "dev container", "Open in the dev container");
     cmd("RD", "rebuild container", "Rebuild the dev container");
     cmd("Rp", "forward port\xE2\x80\xA6", "Reach a port on the project's machine\xE2\x80\xA6");

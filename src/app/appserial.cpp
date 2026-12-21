@@ -31,6 +31,7 @@
 #include "linktab.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "seqtrace.hpp"
 #include "serialtab.hpp"
 #include "streamplot.hpp"
 #include "strutil.hpp"
@@ -360,6 +361,18 @@ void SerialFeature::return_pick() {
 void SerialFeature::stamps() {
     if (const std::shared_ptr<StreamTab> s = stream_here()) s->set_stamps(!s->stamps());
     status_.redraw();
+}
+
+void SerialFeature::sequence() {
+    const std::shared_ptr<SerialTab> s = here(nullptr, false);
+    if (!s) return status_.notify("Not a serial monitor: open a serial port first", 1);
+    const std::vector<SeqBytes> chunks = s->exchange();
+    if (chunks.empty()) return status_.notify("Nothing has gone either way on " + s->name() + " yet", 1);
+    const std::string name = s->name();
+    panels_.open_page("Serial: sequence",
+                      seq_page(name + " as a sequence diagram",
+                               "The lines sent to the port and those it sent back, oldest first, from the last 64 KB each way; each after the first by its time.",
+                               seq_mermaid({"blit", name}, seq_from_bytes(chunks, "blit", name))));
 }
 
 void SerialFeature::hex() {

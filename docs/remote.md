@@ -174,6 +174,15 @@ small every three seconds, and the time the answer took is after the
 host's name on the status bar (`box 38 ms`), in the warning colour from
 300 ms.
 
+*Show the agent's messages as a sequence diagram* (`\ R A`, or Command search) opens
+a page of the last 2,000 messages blit and the agent passed, drawn as a
+sequence diagram (Mermaid, in the Markdown preview): each request with its
+number and size (`stat #12 (40 B)`), its reply with the time it took
+(`stat #12 reply (1.2 KB, 1.4 ms)`), and what the agent sent unasked, a
+program's output or its end, a run of the same message shown once with a
+count (`output ×40`). It is for the machine of the tab in front (or of the
+folder), else the only connection, else the one you pick.
+
 ### Each machine's colour
 
 Each machine has a colour, made from its name

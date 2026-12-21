@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -40,6 +41,8 @@ struct CanFeature::CanUi {
     };
     std::map<std::pair<bool, u32>, Row> rows;  // (standard ids first, then extended ones)
     u64 frames = 0, unread = 0;
+    std::deque<CanFrame> trail;  // the last kTrailMost frames (sequence)
+    static constexpr size_t kTrailMost = 2000;
     u64 tab = 0;
     // A watch:
     std::unique_ptr<Jobs> jobs;
@@ -117,6 +120,7 @@ void CanFeature::dbc_then(std::function<void()> fn) {
 bool CanFeature::begin(const std::string& source) {
     CanUi& u = *ui_;
     u.rows.clear(), u.frames = 0, u.unread = 0, u.source = source;
+    u.trail.clear();
     u.vcd = std::make_unique<CanVcd>(u.dbc);
     const std::string dir = cache_dir() + "/numbers";
     std::string why;
@@ -153,6 +157,8 @@ void CanFeature::feed(std::string_view text) {
         if (const DbcMessage* m = u.dbc.find(f.id, f.extended)) r.values = can_decode(*m, f.data);
         ++u.frames;
         vcd += u.vcd->frame(f);
+        if (u.trail.size() >= CanUi::kTrailMost) u.trail.pop_front();
+        u.trail.push_back(std::move(f));
     }
     if (!vcd.empty() && !u.vcd_path.empty()) {
         if (FILE* fp = std::fopen(u.vcd_path.c_str(), "ab")) {
@@ -209,6 +215,19 @@ void CanFeature::open_log() {
             if (!ui_->frames) status_.notify("No CAN frames in " + path + " (candump's, python-can's or an ASC log's)", 1);
         });
     });
+}
+
+void CanFeature::sequence() {
+    if (!ui_ || ui_->trail.empty()) return status_.notify("No CAN frames yet: watch the bus or open a log first", 1);
+    const CanUi& u = *ui_;
+    std::vector<std::string> nodes;
+    const std::vector<SeqMessage> msgs = can_sequence({u.trail.begin(), u.trail.end()}, u.dbc, &nodes);
+    panels_.open_page("CAN bus: sequence",
+                      seq_page("CAN bus: " + u.source + " as a sequence diagram",
+                               "Each frame from the node that sends it to those that read its signals (" +
+                                   (u.dbc_name.empty() ? std::string("no DBC: to the bus, its bytes") : u.dbc_name) +
+                                   "), the last " + std::to_string(u.trail.size()) + " frames, each after the first by its time.",
+                               seq_mermaid(nodes, msgs)));
 }
 
 void CanFeature::watch() {

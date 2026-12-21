@@ -8,7 +8,7 @@ On this page:
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
 - [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
-- [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
+- [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Own runners](#own-runners) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
 
 ## blit's own state
 
@@ -748,14 +748,42 @@ only the publishing job can write.
 ### Caching
 
 Builds go through ccache, kept between runs (a pull request
-starts from main's, and only main's runs save it), so a run compiles only
-what changed. The tree-sitter
+starts from its own last run's, or else main's, and saves its own; an
+entry a newer one replaced is deleted, `.github/ci/ccache-prune.sh`, so
+the cache holds main's latest and one for each open pull request), so a
+run compiles only what changed. The tree-sitter
 grammars are kept the same way and built again only when their list
 changes. The Linux image is kept in the GitHub Container Registry, tagged
 with a hash of its Dockerfile, so it is built once per version of the
 Dockerfile and every run after pulls it
 (`.github/actions/linux-image`). To rebuild it with newer packages and
 nothing else changed, edit the Dockerfile; a comment is enough.
+
+### Own runners
+
+The owner's Mac and Arch box run the tests workflow's jobs when they are
+online and idle, as self-hosted runners (labels `blit-mac` and
+`blit-arch`): the workflow's first job asks GitHub which are (the
+`RUNNERS_TOKEN` secret, a fine-grained token that can only read the
+repository's administration) and sends the macOS jobs to the Mac, built once
+and tested in one part, and the Linux ones to the Arch box. Only for a push
+to main, a run by hand, or a pull request from the repository's own
+branches, never a fork's; otherwise, or when a machine is busy, asleep or
+cannot be asked, GitHub's machines run them as before. Each runner is its
+own user with its own home (`_blitci`, a launchd daemon on macOS; `blitci`,
+a systemd service that cannot see `/home`, its containers rootless Podman,
+on Arch), so its jobs cannot touch anyone's files, and it runs at nice 5.
+Its ccache and grammars stay in that home between runs. On the Mac its
+tools are Homebrew's, installed by hand: the jobs install nothing there.
+
+```bash
+sudo .github/ci/runner.sh install      # register this machine and start it (gh signed in as the owner)
+sudo .github/ci/runner.sh uninstall    # stop it, unregister it, remove its user
+sudo .github/ci/runner.sh pause        # stop it for now (resume to start it again)
+.github/ci/runner.sh status
+gh variable set BLIT_RUNNERS_OFF -b all # or mac, or arch: off by hand, from anywhere
+gh variable delete BLIT_RUNNERS_OFF     # on again
+```
 
 ### Signing a release
 

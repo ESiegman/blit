@@ -76,10 +76,31 @@ runs:
     # (Built from the layers the last build left in the registry, so a tool
     # added at the end builds only that tool; and, until the registry has
     # some, from the Actions cache the workflows used before.)
-    - if: steps.pull.outputs.pulled != 'true'
+    # (On the Arch box's own runner, docker is rootless Podman
+    # (.github/ci/runner.sh), which Buildx does not drive: built there with
+    # podman build, from the Dockerfile alone. Images of other Dockerfiles
+    # are let go, so that its disk keeps only the one in use.)
+    - name: Build (self-hosted)
+      if: steps.pull.outputs.pulled != 'true' && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.ref.outputs.image }}
+      run: docker build -q -t blit-ci -t "$IMAGE" -f .github/ci/linux.Dockerfile .github/ci
+
+    - name: Older images out
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        REPO: ${{ steps.ref.outputs.repo }}
+        IMAGE: ${{ steps.ref.outputs.image }}
+      run: |
+        docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$REPO:" | grep -vx "$IMAGE" | xargs -r docker rmi -f >/dev/null || true
+        docker image prune -f >/dev/null || true
+
+    - if: steps.pull.outputs.pulled != 'true' && runner.environment == 'github-hosted'
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-    - if: steps.pull.outputs.pulled != 'true'
+    - if: steps.pull.outputs.pulled != 'true' && runner.environment == 'github-hosted'
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .github/ci

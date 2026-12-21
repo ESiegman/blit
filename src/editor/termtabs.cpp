@@ -899,6 +899,7 @@ struct TermView {
             link->send(s);
             return;
         }
+        if (serial) serial->sent(s, StreamTab::wall_ns());  // (kept with what came: the port as a sequence diagram)
         if (pump) return put(pump_escape(s));  // (a serial port on another machine: its pump takes each 0xFF doubled)
         put(s);
     }
