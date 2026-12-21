@@ -109,18 +109,38 @@ print("url=%s sum=%s" % (a["browser_download_url"], a["digest"].split(":", 1)[1]
 
 install() {
     [ "$(id -u)" = 0 ] || { echo "runner.sh: run install with sudo" >&2; exit 1; }
+    cd /    # (the runner's user cannot see the folder sudo was run from)
     tok=$(token registration)
     make_user
-    [ -x "$runner/config.sh" ] || fetch_runner
+    # (A runner not registered yet, or left half done, starts again from a
+    # fresh copy.)
+    [ -f "$runner/.runner" ] || fetch_runner
     if [ "$os" = Darwin ]; then
         path=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+        log=/Library/Logs/blit-runner.log
     else
         path=$home/bin:/usr/local/bin:/usr/bin:/bin
     fi
+    # The service registers the runner itself, the first time it starts (in
+    # its own context, not sudo's: config.sh run through sudo -u on the Mac
+    # waited forever), with the registration token left for it here, then
+    # runs it.
     as_user "cd '$runner' && printf '%s\n' '$path' > .path && printf 'LANG=en_US.UTF-8\n' > .env \
-        && ./config.sh --unattended --replace --url 'https://github.com/$repo' --token '$tok' \
-           --name \"\$(uname -n)\" --labels '$label' --work _work"
+        && umask 077 && printf '%s\n' '$tok' > '$home/.registration'"
+    as_user "cat > '$home/start.sh' && chmod 755 '$home/start.sh'" <<EOF
+#!/bin/sh
+# The runner of $repo's $label jobs, started by its service (.github/ci/runner.sh).
+cd '$runner' || exit 1
+if [ ! -f .runner ]; then
+    [ -s '$home/.registration' ] || { echo "no registration token: run sudo .github/ci/runner.sh install again"; sleep 600; exit 1; }
+    ./config.sh --unattended --replace --url 'https://github.com/$repo' --token "\$(cat '$home/.registration')" \\
+        --name "\$(uname -n)" --labels '$label' --work _work </dev/null || { sleep 60; exit 1; }
+fi
+rm -f '$home/.registration'
+exec ./run.sh
+EOF
     if [ "$os" = Darwin ]; then
+        touch "$log" && chown "$user:$user" "$log" && chmod 644 "$log"
         cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -129,7 +149,7 @@ install() {
   <key>Label</key><string>com.github.esiegman.blit-runner</string>
   <key>UserName</key><string>$user</string>
   <key>GroupName</key><string>$user</string>
-  <key>ProgramArguments</key><array><string>$runner/run.sh</string></array>
+  <key>ProgramArguments</key><array><string>$home/start.sh</string></array>
   <key>WorkingDirectory</key><string>$runner</string>
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$home</string>
@@ -139,8 +159,8 @@ install() {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>Nice</key><integer>5</integer>
-  <key>StandardOutPath</key><string>$home/runner.log</string>
-  <key>StandardErrorPath</key><string>$home/runner.log</string>
+  <key>StandardOutPath</key><string>$log</string>
+  <key>StandardErrorPath</key><string>$log</string>
 </dict>
 </plist>
 EOF
@@ -157,7 +177,7 @@ Wants=network-online.target
 User=$user
 Group=$user
 WorkingDirectory=$runner
-ExecStart=$runner/run.sh
+ExecStart=$home/start.sh
 Environment=HOME=$home XDG_RUNTIME_DIR=/run/$user
 RuntimeDirectory=$user
 RuntimeDirectoryMode=0700
@@ -173,26 +193,40 @@ TimeoutStopSec=5min
 WantedBy=multi-user.target
 EOF
         systemctl daemon-reload
-        systemctl enable --now blit-runner.service
+        systemctl enable blit-runner.service
+        systemctl restart blit-runner.service
     fi
-    echo "runner.sh: $(uname -n) runs $repo's $label jobs as $user"
+    # (Registered within a minute; its log says why not.)
+    i=0
+    while [ ! -f "$runner/.runner" ] && [ "$i" -lt 60 ]; do sleep 2; i=$((i + 1)); done
+    if [ -f "$runner/.runner" ]; then
+        echo "runner.sh: $(uname -n) runs $repo's $label jobs as $user"
+    else
+        echo "runner.sh: not registered yet; see ${log:-journalctl -u blit-runner}" >&2
+        exit 1
+    fi
 }
 
 uninstall() {
     [ "$(id -u)" = 0 ] || { echo "runner.sh: run uninstall with sudo" >&2; exit 1; }
+    cd /
     if [ "$os" = Darwin ]; then
         launchctl bootout system "$plist" 2>/dev/null || true
-        rm -f "$plist"
+        rm -f "$plist" /Library/Logs/blit-runner.log
     else
         systemctl disable --now blit-runner.service 2>/dev/null || true
         rm -f "$unit"
         systemctl daemon-reload
     fi
-    if [ -x "$runner/config.sh" ]; then
-        tok=$(token remove)
-        as_user "cd '$runner' && ./config.sh remove --token '$tok'" || true
+    # (Taken off GitHub's list by name, with gh as the user who ran sudo.)
+    if gh=$(command -v gh) && [ -n "${SUDO_USER:-}" ]; then
+        name=$(uname -n)
+        for id in $(sudo -u "$SUDO_USER" "$gh" api "repos/$repo/actions/runners" --jq ".runners[] | select(.name == \"$name\") | .id"); do
+            sudo -u "$SUDO_USER" "$gh" api -X DELETE "repos/$repo/actions/runners/$id" && echo "runner.sh: $name taken off GitHub"
+        done
     fi
     if [ "$os" = Darwin ]; then
+        pkill -u "$user" 2>/dev/null || true
         dscl . -delete "/Users/$user" 2>/dev/null || true
         dscl . -delete "/Groups/$user" 2>/dev/null || true
         rm -rf "$home"
@@ -206,6 +240,7 @@ uninstall() {
 status() {
     if [ "$os" = Darwin ]; then
         launchctl print system/com.github.esiegman.blit-runner 2>/dev/null | grep -E '^\s*(state|pid|last exit code) =' || echo "not loaded"
+        tail -5 /Library/Logs/blit-runner.log 2>/dev/null || true
     else
         systemctl is-active blit-runner.service || true
     fi
