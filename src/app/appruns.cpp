@@ -229,13 +229,18 @@ void RunsFeature::panel_draw(TextBox& box, bool focused) {
         const FeedRun& f = (*runs_)[list[top_ + r]];
         const u32 y = list_y_ + r;
         put(box, font, y, 0, mark_of(f), f.stopped ? ink::kMuted : f.status == 0 ? ink::kAdded : ink::kError);
-        const u32 kc = put(box, font, y, 2, f.kind, ink::kMuted);
-        const std::string right = took_text(f.seconds) + (f.commit.empty() ? std::string() : " \xC2\xB7 " + f.commit.substr(0, 7)) + " \xC2\xB7 " + ago_text(f.ended);
+        put(box, font, y, 2, f.kind, ink::kMuted);
+        // (On the right, as much as leaves the name 12 columns: how long, its commit, when.)
+        constexpr u32 x = 9;  // (two columns after the longest kind: the UI typeface sets words one space apart as one run)
+        const std::string took = took_text(f.seconds), ago = ago_text(f.ended), dot = " \xC2\xB7 ";
+        std::string right = took + (f.commit.empty() ? std::string() : dot + f.commit.substr(0, 7)) + dot + ago;
+        if (cols < x + 12 + width_of(right) + 2) right = took + dot + ago;
+        if (cols < x + 12 + width_of(right) + 2) right = ago;
+        if (cols < x + 12 + width_of(right) + 2) right.clear();
         const u32 rw = width_of(right);
-        const u32 x = std::max<u32>(kc + 1, 8);
-        const u32 room = cols > x + rw + 2 ? cols - x - rw - 2 : (cols > x ? cols - x : 1);
+        const u32 room = cols > x + rw + (rw ? 2 : 0) ? cols - x - rw - (rw ? 2 : 0) : 1;
         put(box, font, y, x, fit_text(f.name, room), f.status != 0 && !f.stopped ? ink::kError : ink::kText);
-        if (cols > x + rw + 2) put(box, font, y, cols - rw, right, ink::kMuted);
+        if (rw) put(box, font, y, cols - rw, right, ink::kMuted);
         if (top_ + r == sel_) {
             if (focused) box.select_row(y);
             else
