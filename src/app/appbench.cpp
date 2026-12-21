@@ -30,6 +30,7 @@
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
+#include "appdiagramview.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
@@ -2214,6 +2215,10 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
+        } else if (verb == "diagramwait") {  // every diagram tab painted as it is now (they are painted on a thread; 20 s at most)
+            if (!settle_until([&] { return !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
+        } else if (verb == "diagramtab") {  // the diagram tab in front: its diagram, its nodes placed (the chosen one >), its picture
+            std::fputs(diagram_tabs().dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)
             markdown().set_today(std::atoll(arg.c_str()));
         } else if (verb == "imagewait") {  // every picture asked for has been read (10 s at most)

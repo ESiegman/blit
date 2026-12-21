@@ -35,7 +35,7 @@ void SlxFeature::show() {
         name = name.substr(0, name.size() - 4);
         SlxModel m;
         if (!slx_read(std::move(bytes), name, &m, &why)) return status_.notify(path.substr(path.rfind('/') + 1) + ": " + why, 1);
-        panels_.open_page("Simulink: " + m.name, slx_markdown(m, path));
+        panels_.open_diagram(slx_page(m, path));
     });
 }
 

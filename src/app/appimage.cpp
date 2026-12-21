@@ -203,6 +203,7 @@ bool ImagesFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     status_.redraw();
     if (views_.plot_mouse_down(d, b, px, py)) return true;  // (a live figure's axes: panned in its process)
     if (b.button == SDL_BUTTON_LEFT && hdl_tools_.schematic_click(*d, px, py)) return true;  // (a schematic's node: chosen)
+    if (b.button == SDL_BUTTON_LEFT && panels_.diagram_click(*d, px, py)) return true;     // (a diagram tab's node: chosen)
     pictures().tabs.mouse_down(*d->image, b, px, py);
     return true;
 }

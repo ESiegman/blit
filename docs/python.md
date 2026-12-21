@@ -133,7 +133,10 @@ These are in the `\` leader's **y** (python) group and the command palette:
   import in them, and the contracts of an import-linter configuration
   (`.importlinter`, `setup.cfg`, or `pyproject.toml`'s
   `[[tool.importlinter.contracts]]`: `layers` and `forbidden`), each kept
-  or broken. The imports that break one are errors in Problems.
+  or broken. The imports that break one are errors in Problems. The graph
+  opens in a [diagram tab](files.md#diagram-tabs) (a module chosen: its
+  imports, and `Enter` goes to its first), the cycles' imports in red;
+  the cycles and contracts are its tables (`t`).
 - **Try a regular expression (Python's re)…** (`\` y R) asks for a
   pattern and runs it with the project's Python's own `re` over the
   selection, else the whole file: a page of each match with its line

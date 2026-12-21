@@ -185,6 +185,7 @@ struct Doc {
     signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
+    std::shared_ptr<struct DiagramView> diagram;  // a diagram tab (appdiagramview.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
@@ -200,7 +201,7 @@ struct Doc {
         if (prof) return DocKind::kProfile;
         if (trace) return DocKind::kTrace;
         if (md) return DocKind::kMarkdown;
-        if (image) return DocKind::kImage;  // (a schematic's too: its picture is image's)
+        if (image) return DocKind::kImage;  // (a schematic's and a diagram tab's too: their pictures are image's)
         if (pdf) return DocKind::kPdf;
         if (table) return DocKind::kTable;
         if (wave) return DocKind::kWave;

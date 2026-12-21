@@ -39,7 +39,7 @@ std::string label(std::string s) {
 
 }  // namespace
 
-std::string bd_markdown(std::string_view text, std::string* why) {
+DiagramPage bd_page(std::string_view text, std::string* why) {
     json::Doc doc;
     if (!doc.parse(std::string(text))) {
         if (why) *why = text.find("<?xml") != std::string_view::npos ? "an XML block design (Vivado before 2017): open it in Vivado to save it as JSON" : "not a block design (not JSON)";
@@ -57,6 +57,7 @@ std::string bd_markdown(std::string_view text, std::string* why) {
     std::map<std::string, std::string> id;  // block or port name -> node id
     std::string chart = "flowchart LR\n";
     std::vector<std::vector<std::string>> blocks;
+    DiagramPage page;
     int n = 0;
     for (const json::Value c : d["components"]) {
         const std::string b(c.key());
@@ -68,6 +69,7 @@ std::string bd_markdown(std::string_view text, std::string* why) {
         if (hier)
             for (const json::Value k : c["components"]) (void)k, ++inner;
         blocks.push_back({b, hier ? "hierarchy of " + std::to_string(inner) + (inner == 1 ? " block" : " blocks") : ip, ver});
+        page.nodes.push_back({0, id[b], b + " \xC2\xB7 " + blocks.back()[1] + (ver.empty() ? std::string() : " " + ver), {}, 0, -1});
     }
     // (A port of the design's: in or out by its mode or direction.)
     std::map<std::string, bool> port_out;
@@ -78,6 +80,7 @@ std::string bd_markdown(std::string_view text, std::string* why) {
             port_out[pn] = mode == "Master" || dir == "O";
             id[pn] = "p" + std::to_string(n++);
             chart += "  " + id[pn] + "([\"" + label(pn) + "\"])\n";
+            page.nodes.push_back({0, id[pn], "The design's port " + pn + (port_out[pn] ? " (out)" : " (in)"), {}, 0, -1});
         }
     auto node_of = [&](std::string_view pin, std::string* port) -> std::string {
         const size_t slash = pin.find('/');
@@ -126,15 +129,17 @@ std::string bd_markdown(std::string_view text, std::string* why) {
         }
     }
 
-    std::string md = "# " + name + "\n\n";
     std::string about;
     if (!info["device"].str().empty()) about += std::string(info["device"].str());
     if (!info["tool_version"].str().empty()) about += (about.empty() ? "" : " \xC2\xB7 ") + std::string("Vivado ") + std::string(info["tool_version"].str());
     about += (about.empty() ? "" : " \xC2\xB7 ") + std::to_string(blocks.size()) + (blocks.size() == 1 ? " block" : " blocks");
     if (info["validated"].str() == "true") about += " \xC2\xB7 validated";
-    md += about + "\n\n```mermaid\n" + chart + "```\n\n";
-    md += "Thick lines are interfaces (AXI, GPIO, DDR...), thin ones single nets; nets to more than three pins are listed below.\n\n";
+    page.title = "Block design: " + name;
+    page.heading = name;
+    page.about = about + ". Thick lines are interfaces (AXI, GPIO, DDR...), thin ones single nets; nets to more than three pins are in its tables (t).";
+    page.diagrams.push_back({"", chart, {}, {}});
 
+    std::string md = "# " + name + "\n\n" + about + "\n\n";
     md += "## Blocks\n\n| Block | IP | Version |\n|---|---|---|\n";
     for (const auto& b : blocks) md += "| " + cell(b[0]) + " | " + cell(b[1]) + " | " + cell(b[2]) + " |\n";
     md += "\n";
@@ -165,7 +170,8 @@ std::string bd_markdown(std::string_view text, std::string* why) {
         for (const auto& w : wide) md += "| " + cell(w[0]) + " | " + cell(w[1]) + " | " + cell(w[2]) + " |\n";
         md += "\n";
     }
-    return md;
+    page.details = std::move(md);
+    return page;
 }
 
 }  // namespace blit

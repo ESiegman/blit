@@ -35,6 +35,7 @@ target_sources(blit PRIVATE
   debugger.cpp
   debugtext.cpp
   diagram.cpp
+  diagramtab.cpp
   dired.cpp
   diskuse.cpp
   doclib.cpp

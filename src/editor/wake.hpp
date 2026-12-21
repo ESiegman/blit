@@ -48,6 +48,7 @@ enum class Wake : std::int32_t {
     kInstall = 87,      // an install's plan has been made, or its steps have run
     kCompare = 88,      // workloads to compare with have been listed, or rocprof-compute has compared two
     kSchematic = 89,    // yosys has made a netlist, or a schematic has been painted
+    kDiagram = 150,     // a diagram tab's picture has been painted (appdiagramview.cpp)
     kCdb = 90,          // whether a C or C++ file has a compile command has been looked at
     kLspFiles = 91,     // files the language servers watch have been made, changed or taken away
     kDocs = 93,         // a man page has been read (the Docs tab)

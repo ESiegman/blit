@@ -561,34 +561,47 @@ def test_wavedrom(t):
     t.check("WaveDrom: a picture, and the mistake under its code", "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"wavedrom: not WaveJSON")), "1,1")
 
 
+def tab(t, size, file, edit="", keys=""):
+    """A file's diagram tab beside it (Graphviz's, a block design's), as
+    painted: `edit` typed into the file first, `keys` into the tab."""
+    script = "frame;mdpreview;frame;diagramwait;%s;frame;diagramwait;command:Go to the split on the right;frame;%s;frame;diagramwait;diagramtab" % (edit, keys)
+    return [l for l in once(t, size, script, file) if not l.startswith("[")]
+
+
 def test_dot(t):
-    # Graphviz's DOT (.dot, .gv): its preview the flowchart it says, its
-    # nodes, edges (a label on one) and a cluster as a subgraph; not a
-    # graph, said so.
+    # Graphviz's DOT (.dot, .gv): drawn by blit in a diagram tab beside it
+    # (not the Markdown preview), the flowchart it says, its nodes, edges (a
+    # label on one) and a cluster as a subgraph; not a graph, said so.
     setup(t)
     g = t.write("deps.dot", 'digraph "app" {\n  rankdir=LR;\n  node [shape=box];\n  // CMake --graphviz\n  "app" -> "core" [label="links"];\n  "app" -> "SDL3";\n  subgraph cluster_t { label="third"; "SDL3"; }\n}\n')
-    layout = dump(t, "1600x1100", g)
-    got = "%d laid, nodes %s, %d edges, %d label, %d cluster" % (laid(layout), " ".join(sorted(l.split()[1] for l in layout if l.startswith("node "))), count(layout, r"^edge "), count(layout, r"^label "), count(layout, r"^cluster "))
-    t.check("a DOT graph drawn as a flowchart", got, "1 laid, nodes n0 n1 n2, 2 edges, 1 label, 1 cluster")
+    layout = tab(t, "1600x1100", g)
+    got = "%s, nodes %s, %d edges, %d label, %d cluster" % (" ".join(l for l in layout if l.startswith(("tab ", "follows "))), " ".join(sorted(l.split()[1] for l in layout if l.startswith("node "))),
+                                                        count(layout, r"^edge "), count(layout, r"^label "), count(layout, r"^cluster "))
+    t.check("a DOT graph drawn as a flowchart, in a diagram tab following its file", got, "tab Diagram: deps.dot follows its file, nodes n0 n1 n2, 2 edges, 1 label, 1 cluster")
+    t.check("painted", count(layout, r"^diagram painted$"), 1)
+    # Edited: painted again (a node more).
+    again = tab(t, "1600x1100", g, edit='key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Home;text:app -> zlib;key:Return')
+    t.check("edited: painted again", sorted(l.split()[1] for l in again if l.startswith("node ")), ["n0", "n1", "n2", "n3"])
     bad = t.write("bad.gv", "hello\n")
-    t.check("not a graph: why", "said" if any("not a DOT graph" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
+    t.check("not a graph: why", "said" if any(l.startswith("why ") and "not a DOT graph" in l for l in tab(t, "1600x1100", bad)) else tab(t, "1600x1100", bad), "said")
 
 
 def test_block_design(t):
-    # A Vivado block design (.bd, JSON): its preview a flowchart of its
-    # blocks and the design's ports, interfaces and nets as edges, and its
-    # blocks and address map as tables. (tests/blockdesign/system.bd is
-    # written by hand in Vivado 2026.2's shape: see its README.)
+    # A Vivado block design (.bd, JSON): drawn in a diagram tab beside it,
+    # a flowchart of its blocks and the design's ports, interfaces and nets
+    # as edges, each block said when chosen (its IP and version); its
+    # blocks and address map as its tables (t). (tests/blockdesign/system.bd
+    # is written by hand in Vivado 2026.2's shape: see its README.)
     setup(t)
     with open(os.path.join(t.here, "blockdesign", "system.bd")) as f:
         g = t.write("system.bd", f.read())
-    layout = dump(t, "1600x1100", g)
-    got = "%d laid, %d nodes, %d edges" % (laid(layout), count(layout, r"^node "), count(layout, r"^edge "))
-    t.check("a block design drawn as a flowchart: 4 blocks and 4 ports, 9 connections", got, "1 laid, 8 nodes, 9 edges")
-    lines = run(t, "1600x1100", g)
-    t.check("its blocks and address map", "said" if "Address map" in lines and any("smartconnect" in l for l in lines) and any("0x41200" in l for l in lines) else lines, "said")
+    layout = tab(t, "1600x1100", g)
+    got = "%d nodes, %d edges, %d tables" % (count(layout, r"^node "), count(layout, r"^edge "), count(layout, r"^tables$"))
+    t.check("a block design drawn as a flowchart: 4 blocks and 4 ports, 9 connections", got, "8 nodes, 9 edges, 1 tables")
+    chosen = tab(t, "1600x1100", g, keys="key:j")
+    t.check("j: the first node chosen, said", [l for l in chosen if l.startswith("> ")], ["> p4: The design's port DDR (out)"])
     bad = t.write("old.bd", '<?xml version="1.0"?>\n<bd:repository/>\n')
-    t.check("an XML block design: why", "said" if any("before 2017" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
+    t.check("an XML block design: why", "said" if any(l.startswith("why ") and "before 2017" in l for l in tab(t, "1600x1100", bad)) else tab(t, "1600x1100", bad), "said")
 
 
 def test_today(t):

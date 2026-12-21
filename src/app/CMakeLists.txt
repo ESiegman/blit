@@ -55,6 +55,7 @@ add_executable(blit
   appdiag.cpp
   appdoctor.cpp
   appdired.cpp
+  appdiagramview.cpp
   appdiskuse.cpp
   appdoccomment.cpp
   appdocs.cpp
