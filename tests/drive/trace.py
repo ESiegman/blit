@@ -364,3 +364,145 @@ def test_rocprof_csv_ranks(t):
     t.check("memory: each process's peak and what was left", "| 3 | 5.0 MiB | 1.0 MiB |" in text and "| 2 | 5.0 MiB | 0 B |" in text, True)
     t.check("memory: what one never freed, and the call that made it", "| `0x7f0000400000` | 1.0 MiB | 3 | `hipMalloc` | 2 |" in text, True)
     t.check("memory: the other freed everything", "Everything allocated was freed." in text, True)
+
+
+# System calls on a timeline (src/editor/systrace.hpp, src/app/appsystrace.cpp).
+
+FS_USAGE_LINES = (
+    "10:15:32.123456  open              F=3        (R_____________)  /etc/hosts                0.000021   app.4821\n"
+    "10:15:32.123460  read              F=3    B=0x2a                                          0.000009   app.4821\n"
+    "10:15:32.124001  stat64            [  2]           /nonexist                              0.000004   app.4822\n"
+)
+
+# (Stand-ins: sudo runs what it is given, asking nothing; strace writes a
+# canned trace to its -o file and runs the command; fs_usage prints its
+# lines and waits for SIGINT; bpftrace writes JSON lines to its -o file.)
+FAKE_SUDO = """#!/bin/sh
+while [ $# -gt 0 ]; do case $1 in -v) exit 0 ;; -*) shift ;; *) break ;; esac; done
+exec "$@"
+"""
+FAKE_STRACE = """#!/bin/sh
+out=
+while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; --) shift; break ;; -p) shift 2 ;; *) shift ;; esac; done
+cp "%s" "$out"
+[ $# -gt 0 ] && exec "$@"
+exit 0
+"""
+FAKE_FS_USAGE = """#!/usr/bin/env python3
+import signal, sys, time
+done = []
+signal.signal(signal.SIGINT, lambda *a: done.append(1))
+sys.stdout.write(%r)
+sys.stdout.flush()
+while not done:
+    time.sleep(0.05)
+"""
+FAKE_BPFTRACE = """#!/usr/bin/env python3
+import sys, time
+out = sys.argv[sys.argv.index("-o") + 1]
+lines = [
+    '{"type": "attached_probes", "count": 2, "data": {"probes": 2}}',
+    '{"type": "map", "data": {"@reads": 3}}',
+    '{"type": "printf", "data": "lat=12 size=4096\\\\n"}',
+    '{"type": "map", "data": {"@by": {"bash": 3, "cat": 1}}}',
+    '{"type": "map", "data": {"@reads": 5}}',
+]
+with open(out, "w") as f:
+    for l in lines:
+        f.write(l + "\\n")
+        f.flush()
+        time.sleep(0.15)
+"""
+
+
+def systrace_setup(t):
+    setup(t)
+    t.write("bin/sudo", FAKE_SUDO, 0o755)
+    t.write("bin/strace", FAKE_STRACE % os.path.join(t.here, "trace", "strace-sh-ls-python.txt"), 0o755)
+    t.write("bin/fs_usage", FAKE_FS_USAGE % FS_USAGE_LINES, 0o755)
+    t.write("bin/bpftrace", FAKE_BPFTRACE, 0o755)
+    t.write("proj/app", "#!/bin/sh\npwd > %s\n" % t.path("ran.txt"), 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+
+
+def bus_line(got, name):
+    """The time bus's line for a tab whose name has `name` in it."""
+    for l in got:
+        if " ;; " not in l:
+            continue
+        for part in l.split(" ;; ")[1:]:
+            if name in part:
+                return part
+    return ""
+
+
+def test_an_strace_file(t):
+    # strace's output opened as a trace: each process a group (named by its
+    # execve) with its threads; its times the wall clock's, so its tab joins
+    # the time bus linked, its offset its first call's time since the epoch.
+    setup(t)
+    shutil.copy(os.path.join(t.here, "trace", "strace-sh-ls-python.txt"), t.path("proj/s.txt"))
+    got = opened(t, t.path("proj/s.txt"), "tracedump;timebusdump")
+    t.check("the tab named for its file", got[0], "Trace: s.txt")
+    t.check("the heading: strace's, its failures", "strace, " in got[1] and "failed calls" in got[1], True)
+    labels = [label(l) for l in got[5:] if label(l)]  # (cut to the column's width)
+    for want in ("▾ sh → sleep 289", "▾ ls 2900", "▾ python3 2901", "thread 2902"):
+        t.check("a track: " + want, any(l.startswith(want) for l in labels), True)
+    t.check("on the time bus by the wall clock: linked, known, from its first call", bus_line(got, "Trace: s.txt").split(", shows")[0], "Trace: s.txt: linked, known, offset 1797877327382497000, drift 0.000 ppm, pairs 0")
+    got = opened(t, t.path("proj/s.txt"), "tracedump:status")
+    t.check("the cursor on sh's first call", got[-1].split(" · ")[0:2], ["execve", "142 µs"])
+
+
+def test_an_fs_usage_file(t):
+    setup(t)
+    t.write("proj/f.txt", FS_USAGE_LINES)
+    got = opened(t, t.path("proj/f.txt"), "tracedump;timebusdump")
+    t.check("the heading: fs_usage's", "fs_usage, 1 failed calls" in got[1], True)
+    labels = [label(l) for l in got[5:] if label(l)]
+    t.check("the process and its threads", labels[:3], ["▾ app", "thread 4821", "thread 4822"])
+    t.check("on the time bus, linked by the wall clock", bus_line(got, "Trace: f.txt").startswith("Trace: f.txt: linked, known, offset "), True)
+
+
+def test_tracing_a_commands_system_calls(t):
+    # "Trace a command's system calls…": the command run in a terminal tab
+    # under strace (Linux) or watched by fs_usage (a Mac's, sudo asking in
+    # the terminal), its trace opened when it ends.
+    systrace_setup(t)
+    got = t.once("workdir:%s;frame;command:Trace a command's system calls…;key:ctrl+U;text:./app;key:Return;systracewait;frame;systracedump;tracedump" % t.path("proj"), size="1400x900")
+    line = [l for l in got if l.startswith("line ")]
+    if t.mac:
+        t.check("fs_usage's command line", line[0].startswith("line sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > "), True)
+        t.check("its trace opened", any(l.startswith("Trace: fs_usage-app-") for l in got), True)
+    else:
+        t.check("strace's command line", line[0].startswith("line strace -f -ttt -T -yy -s 96 -o ") and line[0].endswith(" -- sh -c ./app ;; pending 0"), True)
+        t.check("its trace opened", any(l.startswith("Trace: strace-app-") for l in got), True)
+    t.check("the command ran, in the folder", open(t.path("ran.txt")).read().strip() if os.path.exists(t.path("ran.txt")) else None, os.path.realpath(t.path("proj")))
+
+
+def test_real_strace(t):
+    # The real strace, where there is one (Linux): a command's processes.
+    if t.mac:
+        t.skip("strace is Linux's")
+    t.tool("strace")
+    setup(t)
+    t.write("proj/hello.txt", "hello\n")
+    got = t.once("workdir:%s;frame;command:Trace a command's system calls…;key:ctrl+U;text:cat hello.txt;key:Return;systracewait;frame;tracedump;timebusdump" % t.path("proj"), size="1400x900")
+    labels = [label(l) for l in got if label(l)]
+    t.check("cat's process, named by its execve", any(l.startswith("▾ cat ") for l in labels), True)
+    t.check("on the time bus by the wall clock", "linked, known" in bus_line(got, "Trace: strace-cat-"), True)
+
+
+def test_bpftrace_plotted(t):
+    # "Plot a bpftrace program's numbers…" (Linux): its maps and printf's
+    # numbers as they come, each a variable of a plot that a wave tab
+    # follows, on the time bus by the wall clock.
+    if t.mac:
+        t.skip("bpftrace is Linux's")
+    systrace_setup(t)
+    got = t.once("workdir:%s;frame;command:Plot a bpftrace program's numbers…;key:ctrl+U;text:kprobe:vfs_read { @reads = count(); };key:Return;systracewait;wavewait;frame;systracedump;timebusdump" % t.path("proj"), size="1400x900")
+    dump = [l for l in got if l.startswith("line ")]
+    cmd = dump[0].split(" ;; ")[0]
+    t.check("its command line: as root, its JSON to a file", cmd.startswith("line sudo bpftrace -f json -o ") and cmd.endswith(" -e 'kprobe:vfs_read { @reads = count(); }'"), True)
+    t.check("the plot's variables, as they came", dump[0].split(" ;; ")[2:], ["plot reads lat size by_bash by_cat", "lines 4"])
+    t.check("what it said", any("bpftrace: Attached 2 probes" in l for l in got), True)
+    t.check("its wave tab on the time bus, its clock known", "linked, known" in bus_line(got, "bpftrace plot"), True)

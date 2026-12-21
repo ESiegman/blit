@@ -54,6 +54,9 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
     cmds.own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
     cmds.own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); }).needs |= kNeedGpu;
+    cmds.own("Trace a command's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_pick(); });
+    cmds.own("Trace a running program's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_attach_pick(); });
+    cmds.own("Plot a bpftrace program's numbers\xE2\x80\xA6", {}, [this] { profiling().bpftrace_pick(); });
     cmds.own("Record a profile of the Profile tab's program", {}, [this] {
         Commands::show_tab(*this, Commands::kProfile, false);
         profiling().prof_record();

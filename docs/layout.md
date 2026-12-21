@@ -374,6 +374,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svuvm.cpp, svuvm.hpp`: What a SystemVerilog testbench's sources say of UVM and of randomization, read from their text (no elaboration; appsv.cpp shows it)
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
+- `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
@@ -623,6 +624,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
+- `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)
 - `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
 - `apptable.cpp, apptable.hpp`: Tables (apptable.cpp; tabletabs.hpp)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.

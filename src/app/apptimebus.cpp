@@ -1,6 +1,7 @@
 // The time bus in the app (timebus.hpp): each frame, every tab that shows
-// time joins it (a wave tab, the PPK2's recording among them, by its
-// dump's unit and the wall clock its VCD states; a trace tab; a serial,
+// time joins it (a wave tab, the PPK2's recording and bpftrace's plots
+// among them, by its dump's unit and the wall clock its VCD states; a trace
+// tab, by the wall clock where its times were the wall clock's; a serial,
 // RTT or semihosting monitor, by its lines' wall-clock times; a board's
 // clock heard through defmt or SWO), a cursor moved by hand is published,
 // and the linked tabs are moved to the shared cursor. The commands that
@@ -80,7 +81,11 @@ void App::time_bus_sync() {
             } else if (d->trace) {
                 alive.push_back(d->id);
                 if (i64 at = 0; !ProfileFeature::trace_cursor(*d, &at)) continue;
-                if (!bus.find(d->id)) bus.join(d->id, d->title, TimeBus::Kind::kTrace, {});
+                if (!bus.find(d->id)) {
+                    TimeMap m;  // (unknown, but where its times were the wall clock's: strace's, fs_usage's)
+                    if (i64 o = 0; ProfileFeature::trace_origin(*d, &o)) m.offset = o, m.known = true;
+                    bus.join(d->id, d->title, TimeBus::Kind::kTrace, m);
+                }
                 viewers.push_back({d->id, [d](i64* ns) { return ProfileFeature::trace_cursor(*d, ns); }, [this, d](i64 ns) { ProfileFeature::trace_go(*d, ns), dirty_ = true; }});
             }
         }

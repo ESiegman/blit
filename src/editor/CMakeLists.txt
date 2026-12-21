@@ -191,6 +191,7 @@ target_sources(blit PRIVATE
   svxtrace.cpp
   syntaxdiff.cpp
   sysview.cpp
+  systrace.cpp
   tabletabs.cpp
   tclsession.cpp
   termtabs.cpp

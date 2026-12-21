@@ -23,6 +23,7 @@ struct TraceAbout {
     u64 samples = 0;  // (the CPU's, rocprof-sys's)
     u64 skipped = 0;  // events of kinds blit does not show (an async span never ended, an object's snapshot): said
     std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
+    bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);

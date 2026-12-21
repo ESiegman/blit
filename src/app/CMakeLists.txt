@@ -206,6 +206,7 @@ add_executable(blit
   apptiming.cpp
   apptodos.cpp
   apptrace.cpp
+  appsystrace.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp

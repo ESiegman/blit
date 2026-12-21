@@ -115,8 +115,9 @@ bool plot_parse(std::string_view line, std::vector<std::pair<std::string, double
     return true;
 }
 
-StreamPlot::StreamPlot(std::string path, std::string scope) : path_(std::move(path)), scope_(name_of(scope)) {
+StreamPlot::StreamPlot(std::string path, std::string scope, u64 origin_ns) : path_(std::move(path)), scope_(name_of(scope)), origin_(origin_ns) {
     if (scope_.empty()) scope_ = "plot";
+    if (origin_) t0_ = origin_, started_ = true;
     if (std::FILE* f = std::fopen(path_.c_str(), "wb")) std::fclose(f);
     else error_ = std::string("cannot write ") + path_ + ": " + std::strerror(errno);
 }
@@ -154,7 +155,8 @@ void StreamPlot::restart() {
     std::lock_guard lock(mu_);
     rows_.clear();
     dropped_ = 0;
-    started_ = false;
+    started_ = origin_ != 0;  // (from the same origin, where it has one)
+    t0_ = origin_;
     write_whole();
 }
 
@@ -206,6 +208,7 @@ bool StreamPlot::write_whole() {
     // (Its numbers at the top, in no scope: named as the lines name them,
     // the port they come from the tab's name.)
     std::string head = "$version blit plot $end\n$timescale 1us $end\n";
+    if (origin_) head += "$comment unix_ns=" + std::to_string(origin_) + " $end\n";  // (its time 0 by the wall clock: the time bus's, vcd_time_origin)
     for (u32 v = 0; v < names_.size(); ++v) head += "$var real 64 " + id_of(v) + " " + names_[v] + " $end\n";
     head += "$enddefinitions $end\n";
     std::fwrite(head.data(), 1, head.size(), out_);
