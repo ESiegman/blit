@@ -282,6 +282,10 @@ if(BLIT_DEV)
   add_executable(blit_openmp_test tests/openmp_test.cpp)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
   add_test(NAME openmp COMMAND blit_openmp_test)
+  # The time-axis bus: clocks fitted, counters unwrapped, the shared cursor (tests/timebus_test.cpp).
+  add_executable(blit_timebus_test tests/timebus_test.cpp src/editor/timebus.cpp)
+  target_link_libraries(blit_timebus_test PRIVATE blit_core)
+  add_test(NAME timebus COMMAND blit_timebus_test)
   # A Vivado block design as Markdown and a Mermaid chart (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)

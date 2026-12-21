@@ -157,6 +157,12 @@ public:
     // cursor's time (none: the dump's end).
     static bool bits_at(const WaveView& v, u32 var, u64 t, std::string* out, u64* since);
     static u64 cursor_time(const WaveView& v);
+    // The time bus's (timebus.hpp, apptimebus.cpp): ns a unit of the dump's
+    // time (false: not read far enough to know, or an ILA capture's sample
+    // numbers, no time); the cursor put at time t (false: outside the dump
+    // once it is read to its end), the view brought to it.
+    static bool unit_ns(const WaveView& v, double* ns);
+    static bool set_cursor_time(WaveView& v, u64 t);
     // The dump itself (hold its mu shared while reading it), and the
     // stretch of time a question is asked over: the one chosen with v,
     // else the whole run.

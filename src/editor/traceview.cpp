@@ -174,6 +174,11 @@ void TraceView::nudge(int cols) {
     keep_in_view();
 }
 
+void TraceView::go_time(double ns) {
+    cursor = std::clamp(ns, 0.0, static_cast<double>(ix->length()));
+    keep_in_view();
+}
+
 void TraceView::move_line(int by) {
     if (lines.empty()) return;
     line = static_cast<u32>(std::clamp<i64>(static_cast<i64>(line) + by, 0, static_cast<i64>(lines.size()) - 1));

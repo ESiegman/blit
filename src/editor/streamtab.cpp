@@ -440,9 +440,10 @@ void StreamTab::render_text(const char* p_in, size_t n_in, u64 ns) {
     out.clear();
     size_t i = 0;
     while (i < n) {
-        if (line_start_ && stamps_) {
+        if (line_start_) {
             if (!out.empty()) term_.feed(out), out.clear();
-            stamp(ns);
+            line_begins(ns);
+            if (stamps_) stamp(ns);
         }
         line_start_ = false;
         const void* nl = std::memchr(p + i, '\n', n - i);
@@ -490,10 +491,9 @@ void StreamTab::render_hex(const char* p, size_t n, u64 ns) {
     for (size_t i = 0; i < n; ++i) {
         const u8 b = static_cast<u8>(p[i]);
         if (!hex_open_) {
-            if (stamps_) {
-                if (!out.empty()) term_.feed(out), out.clear();
-                stamp(ns);
-            }
+            if (!out.empty()) term_.feed(out), out.clear();
+            line_begins(ns);
+            if (stamps_) stamp(ns);
             char at[24];
             std::snprintf(at, sizeof at, "%08llx  ", static_cast<unsigned long long>(render_at_ + i));
             out += at;
@@ -533,6 +533,31 @@ void StreamTab::end_line() {
     }
     line_start_ = true;
     after_cr_ = false;
+}
+
+void StreamTab::line_begins(u64 ns) {
+    const u64 row = term_.lines_gone() + term_.history() + term_.cursor_row();
+    if (!line_rows_.empty() && line_rows_.back().first >= row) line_rows_.pop_back();  // (a line drawn over: a status line's place)
+    line_rows_.emplace_back(row, ns);
+    // (Those gone from the Term's history let go of, now and then.)
+    if (line_rows_.size() % 4096 == 0)
+        while (!line_rows_.empty() && line_rows_.front().first < term_.lines_gone()) line_rows_.pop_front();
+}
+
+bool StreamTab::line_time(u64 line, u64* ns) {
+    std::lock_guard lock(mu_);
+    auto it = std::upper_bound(line_rows_.begin(), line_rows_.end(), line, [](u64 l, const std::pair<u64, u64>& r) { return l < r.first; });
+    if (it == line_rows_.begin()) return false;
+    *ns = std::prev(it)->second;
+    return true;
+}
+
+bool StreamTab::time_line(u64 ns, u64* line) {
+    std::lock_guard lock(mu_);
+    auto it = std::upper_bound(line_rows_.begin(), line_rows_.end(), ns, [](u64 t, const std::pair<u64, u64>& r) { return t < r.second; });
+    if (it == line_rows_.begin()) return false;
+    *line = std::prev(it)->first;
+    return true;
 }
 
 // The host's time before a line, dim, the device's own pen put back after it.
@@ -599,6 +624,7 @@ std::string StreamTab::gap_text(const Event& e, const std::string& waiting) cons
 void StreamTab::rebuild() {
     term_.feed("\x1b" "c");
     term_.clear_history();
+    line_rows_.clear();
     line_start_ = true, after_cr_ = false, hex_open_ = false;
     utf8_open_.clear();
     status_row_ = ~0ull;

@@ -1,6 +1,7 @@
 #pragma once
 // ViewAccess: views of data a feature opens: tables (of a source, a file, a
-// JSON tree), pictures and live plots, results tabs, files compared.
+// JSON tree), pictures and live plots, results tabs, files compared, and the
+// time bus their time cursors share.
 // One of the interfaces AppCore is made of (appcore.hpp): a feature that
 // needs no more than these takes them, not the whole of AppCore. App lends
 // it (App::Lent, appcore.cpp); calls are from the main thread.
@@ -23,6 +24,7 @@ struct Pane;  // (a split: a token here, kept and given back)
 struct ImageView;
 struct PictureInfo;
 struct InspectRemote;   // (inspect.hpp)
+class TimeBus;          // (timebus.hpp)
 
 class ViewAccess {
 public:
@@ -102,6 +104,12 @@ public:
     virtual bool plot_mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, float px, float py) = 0;
     virtual bool plot_mouse_motion(float px, float py, bool held) = 0;
     virtual bool plot_mouse_up() = 0;
+
+    // The time bus (timebus.hpp): one shared time cursor for every tab that
+    // shows time. A feature with a time cursor of its own joins it, observes
+    // its cursor and follows the bus's as timebus.hpp's first comment says;
+    // App does so for the wave, trace and log tabs each frame (apptimebus.cpp).
+    virtual TimeBus& time_bus() = 0;
 };
 
 }  // namespace blit

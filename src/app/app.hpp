@@ -1545,6 +1545,15 @@ private:
     bool wave_sharp() const;
     bool wave_any() const;  // a wave tab open, in front or not
     bool wave_go_time(const TextPlace& time);  // its cursor to a time read from text (place_in_text)
+    // The time bus (apptimebus.cpp, timebus.hpp): one shared time cursor for
+    // the wave, trace and log tabs, synced each frame (each tab's cursor moved
+    // by hand published, and the others moved to it); its commands and page.
+    TimeBus& time_bus();
+    void time_bus_sync();
+    void time_bus_show();
+    std::string time_bus_dump();
+    std::shared_ptr<TimeBus> time_bus_;  // (made on first use: a shared_ptr, so that app.hpp need not know it whole)
+    std::map<u64, u64> time_bus_clock_gen_;  // (each board clock's pairs as last taken: its tab's link tab's gen)
     // A dump that changes (a rerun, or a simulation still writing it): read
     // again or read on, once its tab is on show; one shown or read again
     // for a run that ended (appsim.cpp).

@@ -21,6 +21,7 @@ import signal
 import struct
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
@@ -718,4 +719,57 @@ def test_plotting_its_numbers(t):
         got = run(t, dev, o + ";" + plot + ";command:Stop plotting the tab's numbers")
         t.check("plotting stopped", got, "blit: No longer plotting ttyACM9 (the plot stays as it is)")
     finally:
+        dev.stop()
+
+
+# ---------------------------------------------------------------- the time bus
+
+
+def test_lines_on_the_time_bus(t):
+    # The time bus (apptimebus.cpp): a serial tab's lines are on it by the
+    # times they came. A recording whose VCD says when it began (as the
+    # PPK2's does) moved by hand marks the last line that came at or before
+    # that moment (selected, in view); a line chosen in the tab (copy mode's
+    # cursor) moves the recording's cursor to when it came. No device but
+    # the fake, and no calibration.
+    dev = setup(t)
+    dev.start()
+    b = t.blit(size="1200x1400")
+    try:
+        b("workdir:%s;frame;%s" % (t.path("proj"), opened(dev)))
+        before_one = time.time_ns()
+        dev.tell("say one\\n")
+        b("termwait:one")
+        after_one = time.time_ns()
+        time.sleep(0.2)
+        origin = time.time_ns()  # (the recording's time 0: after "one" came, before "two")
+        time.sleep(0.2)
+        before_two = time.time_ns()
+        dev.tell("say two\\n")
+        b("termwait:two")
+        after_two = time.time_ns()
+        vcd = t.write("proj/rec.vcd", "$timescale 1ns $end\n$comment blit time origin unix_ns=%d $end\n$scope module ppk2 $end\n$var wire 1 ! D0 $end\n$upscope $end\n"
+                      "$enddefinitions $end\n#0\n0!\n#1000\n1!\n#10000000000\n" % origin)
+
+        def bus():
+            return {l.split(":")[0]: l for l in b.last("timebusdump").split(" ;; ")}
+
+        def number(line, word):
+            m = re.search(word + r" (-?[0-9]+)", line)
+            return int(m.group(1)) if m else None
+
+        b("open:%s;frame;wavewait;key:j;key:n;frame;frame" % vcd)
+        now = bus()
+        t.check("the recording's cursor moved by hand (1 us in): the shared cursor", [k for k in now if k.startswith("cursor ")], ["cursor %d from rec.vcd" % (origin + 1000)])
+        shown = number(now.get("ttyACM9", ""), "shows")
+        t.check("the serial tab marks the last line that came before it: one", shown is not None and before_one <= shown <= after_one, True)
+        b("command:Go to the previous tab;frame;command:Copy mode in the terminal (Vim's keys over its lines);frame;frame")
+        now = bus()
+        moved = [l for l in now.values() if l.startswith("cursor ")]
+        at = number(moved[0], "cursor") if moved and "from ttyACM9" in moved[0] else None
+        t.check("a line chosen in the tab (copy mode's cursor on two): the shared cursor at when it came", at is not None and before_two <= at <= after_two, True)
+        went = number(now.get("rec.vcd", ""), "shows")
+        t.check("and the recording's cursor there, in its own time", went is not None and before_two - origin <= went <= after_two - origin, True)
+    finally:
+        b.close()
         dev.stop()
