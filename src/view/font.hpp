@@ -15,6 +15,11 @@
 // by one wide glyph that reaches back over the spacers. A cell still holds
 // exactly one slot, so such a glyph is cut into cell-wide slices, one slot
 // each. ligate() rewrites a row of cells accordingly.
+//
+// Eviction: when the atlas fills, the rows of slots used least recently
+// (in the fewest recent frames: frame_tick(), touch()) are let go, not the
+// whole atlas, so a screen's glyphs stay where they are while new ones
+// take the rows of glyphs not seen for a while.
 #include <memory>
 #include <string>
 #include <string_view>
@@ -117,7 +122,11 @@ public:
     static constexpr u32 kJoin = 0x4000, kPict = 0x2000;
     u32 cell_glyph(u32 cp) {
         if (cp < 128) return cp;
-        if (cp < 0x10000 && bmp_[cp]) return bmp_[cp];
+        if (cp < 0x10000)
+            if (const u32 g = bmp_[cp]) {
+                use(g);
+                return g;
+            }
         return lookup(cp);
     }
     // The slot of a cell showing `base` (a slot) with the character of no
@@ -247,12 +256,32 @@ public:
     // A change starts the atlas over.
     void set_gamma(float g);
     float gamma() const { return gamma_; }
-    // A frame's last try (render.cpp): the atlas starts over first, and may
-    // not start over again while held. A glyph that does not fit then is a
-    // box, never a slot another glyph had earlier in the frame. full() says
-    // whether any did not fit.
+    // A frame's last try (render.cpp): the atlas may not start over while
+    // held, and lets go only of rows no glyph of this frame is in (none at
+    // all, unless it already did in this frame: cells kept from before
+    // were made with slots it has not been asked for again). A glyph that
+    // does not fit then is a box, never a slot another glyph had earlier in
+    // the frame. full() says whether any did not fit.
     void hold_atlas(bool on);
     bool full() const { return full_; }
+
+    // Least recently used rows first (see the top). A frame begins with
+    // frame_tick(); each slot handed out or asked for is marked used in it,
+    // and touch() marks the slots of the frame's cells (those kept from an
+    // earlier frame without asking again). When the atlas is full, a
+    // quarter of the rows (the oldest of those not used in this frame) are
+    // let go, generation() changes and the frame is made again; where every
+    // row has been used in this frame, the atlas starts over (with no
+    // frame_tick() ever, as before: a font that no frame draws).
+    void frame_tick() {
+        ++tick_;
+        tick_gen_ = generation_;
+    }
+    void touch(const u32* cells, size_t n) {
+        u32* const used = used_.data();
+        for (size_t i = 0; i < n; ++i) used[(cells[i] & (kPict - 1)) >> shift_] = tick_;
+    }
+    u32 evictions() const { return evictions_; }  // (rows let go so far: the tests', the HUD's)
 
     // Rows of atlas pixels changed since the last call: [y0, y1).
     bool take_dirty(int* y0, int* y1);
@@ -291,6 +320,9 @@ private:
     void draw_lines(u32 slot, u32 width, u32 lines);
     u32 compose_mark(u32 base, u32 cp, u32 half);
     u32 alloc_slots(u32 width);
+    bool next_row();  // (alloc_slots: its run of slots used up)
+    bool evict();     // the least recently used rows let go (see frame_tick)
+    void use(u32 packed) { used_[(packed & (kPict - 1)) >> shift_] = tick_; }
     void reset_atlas();
     void reset_colour();  // the colour glyphs' rows alone started over (theirs full: the rest of the atlas kept)
     bool render(const Style& st, u32 gid);
@@ -361,6 +393,14 @@ private:
     u32 first_slot_ = 128, next_slot_ = 128;  // slots below first_slot_ are the ASCII blocks
     u32 tofu_wide_ = 0;  // a box two cells wide, for a wide character that did not fit while held
     bool hold_ = false, full_ = false;
+    // Eviction (see frame_tick). Slots are handed out from a run: at first
+    // all of them up to the colour glyphs', then one row let go at a time.
+    u32 row_end_ = 0;                // (one past the run next_slot_ is in)
+    u32 lru_row0_ = 0;               // the first row that can be let go: those above it hold the ASCII blocks and the boxes
+    std::vector<u32> used_;          // each row: the frame (tick_) a slot of it was last used in
+    std::vector<u32> free_rows_;     // rows let go, not yet taken again
+    u32 tick_ = 0, tick_gen_ = 0;    // (the frame, and generation_ as it began)
+    u32 evictions_ = 0;
     u8* pixels_ = nullptr;
     int dirty_y0_ = 0, dirty_y1_ = 0;
     u32 generation_ = 0;

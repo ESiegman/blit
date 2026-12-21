@@ -409,6 +409,13 @@ draws, each the one triangle that covers the window cut to a rectangle,
 through one of eight pipelines, and pictures, each a texture of its own. SDL has the window, the keyboard, the mouse
 and input methods.
 
+The glyph atlas (`src/view/font.hpp`) is a grid of cell-sized slots. When
+it fills, it lets go of the rows of slots least recently used, a quarter
+of them at a time and never one a glyph of the frame being made is in, so
+the glyphs on screen keep their slots and only the new ones are drawn and
+copied; the frame is then made again. It starts over only when the frame
+needs about all of it.
+
 - **Metal** (macOS, `src/gpu/gpu_metal.m`): Objective-C, compiled by Apple's
   clang next to GCC's C++ and reached through a C interface, so the two
   compilers' C++ libraries never meet. The cells are written straight into

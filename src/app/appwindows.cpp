@@ -425,6 +425,7 @@ Font* App::window_font(AppWindow& w) {
         if (w.font) {
             w.font.reset();
             zoom_sync(false);
+            zoom_fit();  // (its zoomed splits at the first window's scale now)
         }
         return nullptr;
     }
@@ -452,6 +453,7 @@ Font* App::window_font(AppWindow& w) {
         return nullptr;
     }
     w.dirty = true;
+    zoom_fit();  // (its zoomed splits at its scale)
     return w.font.get();
 }
 

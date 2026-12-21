@@ -786,11 +786,13 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     const u64 wait = early ? 0 : gt.target_ns;  // (waited in this call)
     const u64 t_begin = now_ns();
 
-    // The layout is asked again if the glyph atlas restarted while the
-    // cells were being made (it filled up), since slots handed out before
-    // that are gone. The second time the atlas starts empty and is held: a
-    // screen that needs more glyphs than it has shows boxes for the rest,
-    // never a glyph in a slot another took.
+    // The layout is asked again if the glyph atlas let go of glyphs while
+    // the cells were being made (it filled up: its least recently used
+    // rows, or all of it), since slots handed out before that may be gone.
+    // The second time the atlas is held: it lets go only of rows no glyph
+    // of this frame is in, and never starts over, so a screen that needs
+    // more glyphs than it has shows boxes for the rest, never a glyph in a
+    // slot another took.
     FrameDesc& fd = *fd_;
     u32 text_total = 0, total = 0;
     u32* cells = nullptr;  // the frame's cells, in the memory the GPU reads them from
@@ -805,6 +807,8 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             if (pages_[k].font->generation() != page_gens[k]) return true;
         return false;
     };
+    font.frame_tick();  // (a frame of its own for each font: whose rows it uses, see Font::frame_tick)
+    for (size_t k = 0; k < paged; ++k) pages_[k].font->frame_tick();
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (attempt > 0) font.hold_atlas(true);
         for (size_t k = 0; k < paged; ++k) {
@@ -898,6 +902,18 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     }
     font.hold_atlas(false);
     for (size_t k = 0; k < paged; ++k) pages_[k].font->hold_atlas(false);
+    // Each font's rows the frame's cells are in, used in this frame (the
+    // ones kept from an earlier frame too): the last its atlas lets go of.
+    for (u32 i = 0; i < fd.view_count; ++i) {
+        Font& vf = fd.views[i].font && page_of(fd.views[i].font) ? *fd.views[i].font : font;
+        vf.touch(cells + view_base[i], static_cast<size_t>(fd.views[i].grid.cols) * fd.views[i].grid.rows);
+    }
+    for (u32 i = 0, at = text_total; i < fd.popup_count; ++i) {
+        const u32 n = fd.popups[i].cols * fd.popups[i].rows;
+        Font& pf = fd.popups[i].font && page_of(fd.popups[i].font) ? *fd.popups[i].font : font;
+        pf.touch(cells + at, n);
+        at += n;
+    }
     find_emoji(font, fd, cells, view_base, row_base);
     if (keep_view_ >= 0 && static_cast<u32>(keep_view_) < fd.view_count) [[unlikely]] {  // (the tests')
         const GridSpec& g = fd.views[keep_view_].grid;

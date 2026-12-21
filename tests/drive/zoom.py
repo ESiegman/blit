@@ -2,8 +2,9 @@
 zoomed in or out draws larger or smaller cells (layoutdump's cell for each
 split), a click in it lands on the row and column under the mouse, its line
 numbers keep to its rows, the folder's session keeps its size, it goes back
-to the window's, and blit.pane does the same from Lua. Through the real key
-and mouse events.
+to the window's, and blit.pane does the same from Lua. A split in a window
+on a display of another scale (windowscale) is drawn at that scale. Through
+the real key and mouse events.
 """
 
 import drive
@@ -110,6 +111,21 @@ def test_kept_in_the_session(t):
     back = lines(t, "frame;zoomdump;layoutdump;statusdump", W)
     t.check("the folder opened again: the split's size", [l for l in back if l.startswith("zoom ")], ["zoom +0=13pt/16x31 *+3=16pt/20x38 fonts 1"])
     t.check("its cells", cells(back), "16x31 20x38")
+
+
+def test_a_window_on_a_display_of_another_scale(t):
+    # The first window draws at scale 2 (two pixels a point); the second is
+    # put on a display of scale 1, then moved to one of scale 2. A split's
+    # cell is the BLIT_CELL one (16x31 at 26 pixels) in proportion.
+    setup(t)
+    b = t.blit(t.path("work/a.txt"), size="1400x800")
+    sizes = lambda: b.last("zoomdump").split(" fonts")[0]
+    b("open:%s;frame;command:Move the tab to a new window;window:1;windowscale:1;frame" % t.path("work/b.txt"))
+    b("key:cmd+alt+=;key:cmd+alt+=;frame")
+    t.check("zoomed in the window of scale 1: its 15 points are 15 pixels", sizes(), "zoom +0=13pt/16x31 *+2=15pt/9x18")
+    t.check("the first window bigger (Cmd+= there): the other's split stays at its scale", (b("window:0;key:cmd+=;frame"), sizes())[1], "zoom +0=14pt/17x33 *+2=16pt/10x19")
+    t.check("Cmd+= in the window of scale 1: the first window's text still at 2", (b("window:1;key:cmd+=;frame"), sizes())[1], "zoom +0=15pt/18x36 *+2=17pt/10x20")
+    t.check("the window moved to a display of scale 2: its split drawn again at 2", (b("windowscale:2;frame"), sizes())[1], "zoom +0=15pt/18x36 *+2=17pt/21x41")
 
 
 def test_a_terminal_zoomed(t):

@@ -43,7 +43,6 @@ char g_reason[512];  // (an exception's what(), set as std::terminate is called)
 volatile sig_atomic_t g_in = 0;
 constinit bool g_installed = false;
 alignas(16) char g_stack[64 * 1024];  // (its own stack: a stack overflow leaves none)
-std::terminate_handler g_old_terminate = nullptr;
 
 // Writing without allocating: a string, a number in decimal or hex.
 struct Out {
@@ -256,7 +255,7 @@ void crash_watch(const std::string& dir, const std::string& version) {
     // (buffer.cpp's handler for a mapped file cut short is put in later, and
     // hands a fault not its own to this one.)
     for (const int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) ::sigaction(sig, &sa, nullptr);
-    g_old_terminate = std::set_terminate(on_terminate);
+    std::set_terminate(on_terminate);
 }
 
 std::vector<std::string> crash_reports_new(const std::string& dir) {

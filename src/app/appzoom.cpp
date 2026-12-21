@@ -28,17 +28,35 @@ constexpr u32 kSlots = 2048;  // a zoomed size's slots in the atlas: a screen of
 
 float App::pane_pt(const Pane& p) const { return std::clamp(pt_ + static_cast<float>(p.zoom), 6.0f, 96.0f); }
 
-// The font of a size: one kept, or made (the window's family, style and
-// features, the italic and bold faces it has ready, and no colour glyphs:
-// those are the window's font's alone).
-Font* App::zoom_font(float pt, std::string* err) {
-    const float px = pt * scale_;
+// While a window on a display of another scale is laid out or handled its
+// font and scale are font_ and scale_, the first window's put aside in its
+// AppWindow (WindowScope).
+float App::pane_scale(const Pane& p) {
+    const AppWindow* const on = scoped_ && scope_ && scope_->swapped ? window_of(win_on_) : nullptr;
+    if (on && p.win == win_on_) return scale_;
+    if (const AppWindow* w = window_of(p.win); w && w != on && w->font && w->scale > 0) return w->scale;
+    return on ? on->scale : scale_;
+}
+
+std::vector<Pane*> App::all_panes() {
+    std::vector<Pane*> out;
+    for (const std::unique_ptr<Pane>& p : panes_) out.push_back(p.get());
+    if (scoped_ && scope_)
+        for (const auto& [i, p] : scope_->aside) out.push_back(p.get());
+    return out;
+}
+
+// The font of a size at a display scale: one kept, or made (the window's
+// family, style and features, the italic and bold faces it has ready, and
+// no colour glyphs: those are the window's font's alone).
+Font* App::zoom_font(float pt, float scale, std::string* err) {
+    const float px = pt * scale;
     for (ZoomFont& z : zoom_fonts_)
         if (z.px == px) {
             z.used_ns = now_ns();
             return z.font.get();
         }
-    FontSpec s = font_spec(scale_);
+    FontSpec s = font_spec(scale);
     s.px = px;
     s.max_slots = kSlots;
     s.colour = false;
@@ -54,10 +72,12 @@ Font* App::zoom_font(float pt, std::string* err) {
 
 // The sizes splits have, and those used lately (the newest first, up to
 // kKept in all), each a page of the atlas. A font let go goes only once
-// the renderer has no page of it.
+// the renderer has no page of it. (Every window's splits: those a
+// WindowScope has put aside too, whose fonts are in use as much.)
 bool App::zoom_sync(bool tight) {
     const u64 now = now_ns();
-    auto in_use = [&](const Font* f) { return std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p->font == f; }); };
+    const std::vector<Pane*> panes = all_panes();
+    auto in_use = [&](const Font* f) { return std::ranges::any_of(panes, [&](const Pane* p) { return p->font == f; }); };
     for (ZoomFont& z : zoom_fonts_)
         if (in_use(z.font.get())) z.used_ns = now;
     std::ranges::stable_sort(zoom_fonts_, [](const ZoomFont& a, const ZoomFont& b) { return a.used_ns > b.used_ns; });
@@ -86,10 +106,44 @@ bool App::zoom_sync(bool tight) {
 // left unused long enough is let go.
 void App::zoom_tick() {
     if (zoom_fonts_.empty()) return;
+    zoom_fit();
     const u64 now = now_ns();
     if (now - zoom_tick_ns_ < 1'000'000'000ull) return;
     zoom_tick_ns_ = now;
     zoom_sync(false);
+}
+
+// A zoomed split whose font is not at its window's scale (the window moved
+// to a display of another scale, or the split's tab to another window)
+// gets one that is, its view kept on its text; with no room for it in the
+// atlas, the window's size.
+void App::zoom_fit() {
+    bool changed = false;
+    for (Pane* p : all_panes()) {
+        if (!p->font) continue;
+        const float pt = pane_pt(*p), scale = pane_scale(*p);
+        if (p->font->px() == pt * scale) continue;
+        const int cw = p->font->cell_w(), ch = p->font->cell_h();
+        std::string err;
+        Font* const f = zoom_font(pt, scale, &err);
+        if (!f) p->zoom = 0;  // (as zoom_refont: the window's size)
+        p->font = f;
+        rescale_pane(*p, cw, ch);
+        changed = true;
+    }
+    if (!changed) return;
+    if (!zoom_sync(false) && !zoom_sync(true)) {
+        for (Pane* p : all_panes())
+            if (p->font && p->font->px() != pane_pt(*p) * pane_scale(*p)) {
+                const int cw = p->font->cell_w(), ch = p->font->cell_h();
+                p->zoom = 0, p->font = nullptr;
+                rescale_pane(*p, cw, ch);
+            }
+        zoom_sync(true);
+        notify("No room in the glyph atlas for a split's text size at this display's scale: it has the window's", 1);
+    }
+    windows_touch();
+    dirty_ = true;
 }
 
 // Scroll positions are in pixels of a split's cells: when its cells change
@@ -121,7 +175,7 @@ bool App::pane_zoom(Pane& p, int zoom) {
     Font* f = nullptr;
     if (zoom != 0 && pane_pt(p) != pt_) {
         std::string err;
-        if (!(f = zoom_font(pane_pt(p), &err))) {
+        if (!(f = zoom_font(pane_pt(p), pane_scale(p), &err))) {
             p.zoom = old_zoom;
             notify("Cannot make the text that size: " + err, 1);
             return false;
@@ -145,29 +199,31 @@ void App::pane_zoom_step(int d) {
     if (pane_) pane_zoom(*pane_, d == 0 ? 0 : pane_->zoom + d);  // (the split with the keyboard: the terminals' too)
 }
 
-std::vector<std::tuple<Pane*, int, int>> App::zoom_cells() const {
+std::vector<std::tuple<Pane*, int, int>> App::zoom_cells() {
     std::vector<std::tuple<Pane*, int, int>> out;
     if (!font_) return out;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        if (p->zoom) out.emplace_back(p.get(), pane_font(*p).cell_w(), pane_font(*p).cell_h());
+    for (Pane* p : all_panes())
+        if (p->zoom) out.emplace_back(p, pane_font(*p).cell_w(), pane_font(*p).cell_h());
     return out;
 }
 
 // The window's font changed (its size, its family, the display's scale):
 // each zoomed split's font made again from it, the same points more or
-// fewer, and its view kept on its text. (The renderer let go of the old
-// pages with the window's old font.)
+// fewer, at its own window's scale, and its view kept on its text. (The
+// renderer let go of the old pages with the window's old font.) Every
+// window's splits, those a WindowScope has put aside too.
 void App::zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was) {
     if (zoom_fonts_.empty() && was.empty()) return;
     std::vector<ZoomFont> old = std::move(zoom_fonts_);
     zoom_fonts_.clear();
-    for (const std::unique_ptr<Pane>& p : panes_) {
+    const std::vector<Pane*> panes = all_panes();
+    for (Pane* p : panes) {
         p->font = nullptr;
         std::string err;
-        if (p->zoom && pane_pt(*p) != pt_ && !(p->font = zoom_font(pane_pt(*p), &err))) p->zoom = 0;
+        if (p->zoom && pane_pt(*p) != pt_ && !(p->font = zoom_font(pane_pt(*p), pane_scale(*p), &err))) p->zoom = 0;
     }
     if (!zoom_sync(true)) {  // (no room for them all now: the window's size for each)
-        for (const std::unique_ptr<Pane>& p : panes_) p->zoom = 0, p->font = nullptr;
+        for (Pane* p : panes) p->zoom = 0, p->font = nullptr;
         zoom_fonts_.clear();
         notify("No room in the glyph atlas for the splits' text sizes: each has the window's again", 1);
     }

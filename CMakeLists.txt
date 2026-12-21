@@ -275,6 +275,11 @@ if(BLIT_DEV)
   add_executable(blit_base_test tests/base_test.cpp)
   target_link_libraries(blit_base_test PRIVATE blit_base)
   add_test(NAME base COMMAND blit_base_test)
+  # The glyph atlas lets go of its least recently used rows when it fills
+  # (tests/font_test.cpp).
+  add_executable(blit_font_test tests/font_test.cpp)
+  target_link_libraries(blit_font_test PRIVATE blit_view)
+  add_test(NAME font COMMAND blit_font_test)
   # The squarified treemap the size view and the disk use draw (tests/squarify_test.cpp).
   add_executable(blit_squarify_test tests/squarify_test.cpp)
   target_link_libraries(blit_squarify_test PRIVATE blit_base)
