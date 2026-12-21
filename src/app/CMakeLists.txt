@@ -137,6 +137,7 @@ add_executable(blit
   apppdf.cpp
   apppeek.cpp
   appperfhud.cpp
+  apppipe.cpp
   apppgo.cpp
   apppins.cpp
   apppio.cpp
@@ -150,6 +151,7 @@ add_executable(blit
   appproj.cpp
   appprojects.cpp
   appprov.cpp
+  appruns.cpp
   apppyasync.cpp
   apppyconsole.cpp
   apppyimports.cpp

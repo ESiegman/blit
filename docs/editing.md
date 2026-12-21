@@ -670,6 +670,45 @@ any of them), one place left is gone to at once, and Enter goes to the
 nearest. After an operator it is a motion (`dgs` and the letter deletes up
 to there), and in Visual mode it takes the selection there. Esc gives up.
 
+### Piping the selection to another tool
+
+**Pipe the selection to…** (`\E>>`) sends the text selected (in Vim,
+Visual mode's; with nothing selected, the whole file) on to another of
+blit's tools, chosen from a list. Each choice is also a command of its own,
+under `\E>` in the command menu:
+
+- **The terminal**: run in the terminal that had the keyboard last, as
+  **Send the lines to the terminal** (`\E>t`, and `\tr`) does.
+- **Plot the selected numbers** (`\E>p`): the numbers in the lines become
+  columns, which open in the table view with each column plotted against
+  the rows' places. A line's numbers may be apart by commas, tabs,
+  semicolons or spaces (whichever most lines use), each alone or as
+  `name=value` or `name:value` (a column per name). A line of words before
+  the first line of numbers names the columns, a cell that is not a number
+  is left empty, and a column with no numbers at all is dropped. One line
+  of several numbers is plotted as one column. The CSV is kept in blit's
+  cache folder (`numbers/`).
+- **Decode the selected bytes as a C struct…** (`\E>s`): the hex bytes
+  selected (`de ad be ef`, `0xde, 0xad`, a C array's `{ 0x7f, 0x45 }`,
+  `\x7f\x45`, a run like `DEADBEEF`, or a hex view's rows) with a struct
+  laid over them from their start, in a tab beside: each field's offset,
+  type, name and value. Type the struct as for **Lay a C struct over the
+  bytes…** in a hex view: `struct { u32 magic; u16 ver; }`, or a name that
+  the tabs open or the project's sources declare, with `big` after it to
+  read it big-endian.
+- **Send the selection to a Python scratch tab** (`\E>y`) and **Send the
+  selection to a MATLAB scratch tab** (`\E>m`): the text added at the end
+  of an untitled tab in that language (the same tab again while it is
+  open, else a new one), to run from there with **Send the lines to the
+  Python console** or **Run the lines in MATLAB**.
+- **Compare the selection with the clipboard** (`\E>c`) and **Compare the
+  file with the clipboard** (`\E>f`): what is on the clipboard against the
+  selection or the whole file, in a tab beside it, as **Compare with disk**
+  shows a file.
+- Two selections: **Mark the selection to compare** (`\E>v`) keeps the
+  first; select the second (in the same file or another) and **Compare the
+  selection with the one marked** (`\E>d`) shows the two in a tab beside.
+
 ## The window
 
 The window is framed by a toolbar along its top, a strip of tool buttons
@@ -698,7 +737,7 @@ and its frame is the window manager's own (server-side decorations) where
 there is one.
 
 **The left strip** has the side panel's tools: Project, Targets, Git,
-Problems, Build, Debug, Tests and Profile, each with its count or lamp
+Problems, Build, Debug, Tests, Profile and Runs, each with its count or lamp
 (Git's changed files, Problems' errors). A click shows that tool in the
 side panel, a second click hides the panel. At its foot, Terminal, Serial
 and Console show the bottom panel's terminals, the serial monitor and the

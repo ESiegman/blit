@@ -94,6 +94,42 @@ each input's hash, and the file's own. When only the file differs, what
 it depends on is something blit does not see. `blit.opt.build.provenance
 = false` keeps no runs.
 
+### Recent runs and what changed
+
+Every run from blit on this machine (builds, flashes, simulations,
+benchmarks, tests and other tasks) is kept as it ends in the project's
+state folder, whether it went well, failed or was stopped. Each is kept
+with its kind, its command, the git commit and branch checked out, when
+it started, how long it took, how it ended (its errors and warnings
+counted) and the last 64 KB of its output. The last 2,000 runs are kept.
+"Show the recent runs" (`\` r i) opens the side panel's Runs tab, which
+lists them newest first: a mark for how each ended, its kind, its name,
+and on the right how long it took, its commit and how long ago it ended.
+Enter, or a double click, opens a run's output: its own tab while that is
+still open, else the output kept, under a heading that says what ran,
+where, at which commit and how it ended. **k** shows one kind of run at a
+time in turn (build, flash, sim, bench, test, run, then all again) and
+**r** reads the list again.
+
+Numbers are kept at each commit as well, the last 50,000 of them: each
+build's time, warnings and errors, and the size of the program a build
+that went well made; each task's time when it goes well; each memory
+region's bytes used when the size view reads a firmware ("Show where the
+bytes are"); an FPGA build's resources, its worst slacks, each clock's
+fastest frequency and its power (as its Results tab reads them); and
+each benchmark's result as benchmark results are kept. "What changed since
+the last commit" (`\` r D) sets the commit
+checked out against the commit kept before it. It opens a page with each
+number at both commits and its change in percent, those that are new or
+gone, how many stayed the same, and the tasks whose outcome changed (one
+that went well and now fails, or the other way round, and those run for
+the first time). "What changed since a commit…" (`\` r G) lists the other
+commits kept, with their branch, their runs and when, to set the commit
+checked out against the one you choose. In the Runs tab, **d** and **D**
+do the same.
+The commit is read from git's own files, so nothing is run for it. Runs
+in a folder on another machine are not kept.
+
 What the build prints is read for problems as it comes, on the terminal's
 own reading thread (nothing per frame): GCC's and Clang's
 `path:line:col: error: message` (and `warning`, `fatal error`; Clang's

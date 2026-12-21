@@ -33,6 +33,8 @@
 
 namespace blit {
 
+struct FeedMetric;
+
 struct FpgaClock {
     std::string name;
     bool slack = false;  // wns..ths are given (Vivado's)
@@ -102,6 +104,11 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
 // The Results tab, as Markdown: timing per clock, the resources used, the
 // run's problems, each set against the run before; and the files read.
 std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title);
+
+// Its numbers as the Recent Runs feed keeps them at the commit (runfeed.hpp),
+// each named after the task: "synth: Slice LUTs" (used), "synth: WNS" (ns),
+// "synth: Fmax clk" (MHz), "synth: power" (W).
+std::vector<FeedMetric> fpga_results_metrics(const FpgaResults& r, std::string_view task);
 
 // Kept between sessions as JSON (what the next run is set against).
 std::string fpga_results_json(const FpgaResults& r);
