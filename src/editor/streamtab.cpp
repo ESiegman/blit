@@ -165,6 +165,7 @@ std::string StreamTab::log_path() {
 void StreamTab::clear() {
     std::lock_guard lock(mu_);
     forget();
+    exchange_.clear(), exchange_bytes_ = 0;
 }
 
 void StreamTab::forget() {
@@ -223,6 +224,27 @@ void StreamTab::set_scan(std::unique_ptr<StreamScan> scan) {
 
 // ---------------------------------------------------------------- the reader's
 
+void StreamTab::exchange_add(bool out, std::string_view bytes, u64 ns) {
+    if (bytes.empty()) return;
+    if (!exchange_.empty() && exchange_.back().out == out && exchange_.back().ns == ns) exchange_.back().bytes.append(bytes);
+    else exchange_.push_back({ns, out, std::string(bytes)});
+    exchange_bytes_ += bytes.size();
+    while (exchange_bytes_ > kExchangeMost && exchange_.size() > 1) {
+        exchange_bytes_ -= exchange_.front().bytes.size();
+        exchange_.pop_front();
+    }
+}
+
+void StreamTab::sent(std::string_view bytes, u64 ns) {
+    std::lock_guard lock(mu_);
+    exchange_add(true, bytes, ns);
+}
+
+std::vector<SeqBytes> StreamTab::exchange() {
+    std::lock_guard lock(mu_);
+    return {exchange_.begin(), exchange_.end()};
+}
+
 std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     // The lines looked at first, with the tab's mutex free (the drawing is
     // not held up while a crash dump's ELF is read); what they added goes
@@ -250,6 +272,7 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     }
     std::lock_guard lock(mu_);
     keep(p, n, ns);
+    exchange_add(false, std::string_view(p, n), ns);
     size_t at = 0;
     for (auto& [end, text] : notes_) {
         log_bytes(p + at, end - at, ns);

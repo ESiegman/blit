@@ -351,6 +351,10 @@ if(BLIT_DEV)
   add_executable(blit_can_test tests/can_test.cpp src/editor/can.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
+  # Traces as sequence diagrams: CAN, BLE, a serial port, the agent's messages (tests/seqtrace_test.cpp).
+  add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/ble.cpp)
+  target_link_libraries(blit_seqtrace_test PRIVATE blit_core)
+  add_test(NAME seqtrace COMMAND blit_seqtrace_test)
   # A chip's SVD: registers whose read changes them, sizes too large to be real, derivedFrom chains (tests/svd_test.cpp).
   add_executable(blit_svd_test tests/svd_test.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_svd_test PRIVATE blit_core)

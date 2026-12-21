@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "seqtrace.hpp"
 
 namespace blit {
 
@@ -24,6 +25,7 @@ struct DbcSignal {
     int mux = -1;            // (mN: only when the message's multiplexer is N)
     bool multiplexer = false;  // (M: it is the multiplexer)
     std::map<i64, std::string> values;  // VAL_: a raw value's name
+    std::vector<std::string> receivers;  // the nodes that read it (Vector__XXX: none)
 };
 
 struct DbcMessage {
@@ -65,6 +67,14 @@ std::vector<CanValue> can_decode(const DbcMessage& m, std::string_view data);
 u64 can_raw(const DbcSignal& s, std::string_view data);
 
 std::string can_id_text(u32 id, bool extended);  // "123", "18FEF100"
+
+// Frames as a sequence diagram (seqtrace.hpp): each from its DBC message's
+// sender ("?" when it has none) to each node that reads one of its
+// signals, or to the bus (the frame's interface, else "bus") when none
+// does; what it says is the message's name and its values decoded, or its
+// id and bytes without a message. participants: the nodes in order of
+// first use.
+std::vector<SeqMessage> can_sequence(const std::vector<CanFrame>& frames, const Dbc& dbc, std::vector<std::string>* participants);
 
 // A VCD of the bus: its header (each message's signals as reals, and the
 // last frame's id, length and data, for frames no message has), then a

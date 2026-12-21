@@ -168,6 +168,12 @@ struct BleFeature::BleUi {
     BleLink link;  // what it said
     int asked = 0;  // (the main thread's: commands written whose answer, one each, has not come yet: what settle waits for)
     std::vector<i64> char_of_line;
+    std::deque<BleLogLine> log;  // (the main thread's: the last kLogMost lines each way, for sequence)
+    static constexpr size_t kLogMost = 2000;
+    void logged(bool sent, const std::string& line) {
+        if (log.size() >= kLogMost) log.pop_front();
+        log.push_back({now_ns(), sent, line});
+    }
     ~BleUi() {
         if (to >= 0) {
             (void)!::write(to, "quit\n", 5);
@@ -333,6 +339,7 @@ void BleFeature::done() {
                 --u.asked;
                 break;
             }
+        u.logged(false, line);
         if (const std::string said = ble_take(&u.link, line); !said.empty()) status_.notify(said);
     }
     if (ended) {
@@ -352,8 +359,20 @@ void BleFeature::command(const std::string& line) {
     if (!ui_ || ui_->to < 0 || ui_->ended) return status_.notify("Not connected to a BLE device", 1);
     if (line != "quit" && !status_.hardware_armed("send to the BLE device")) return;
     const std::string l = line + "\n";
-    if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) status_.notify("BLE: the helper is not listening", 1);
-    else if (line != "quit") ++ui_->asked;
+    if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) return status_.notify("BLE: the helper is not listening", 1);
+    ui_->logged(true, line);
+    if (line != "quit") ++ui_->asked;
+}
+
+void BleFeature::sequence() {
+    if (!ui_ || ui_->log.empty()) return status_.notify("Nothing said with a BLE device yet: scan for one and connect first", 1);
+    const BleUi& u = *ui_;
+    const std::string device = u.name.empty() ? u.addr : u.name;
+    panels_.open_page("BLE: sequence",
+                      seq_page("BLE: " + device + " as a sequence diagram",
+                               "What blit asked of the device (reads, writes, notifications turned on and off), its answers and the values it notified, the last " +
+                                   std::to_string(u.log.size()) + " lines, each after the first by its time.",
+                               seq_mermaid({"blit", device}, ble_sequence({u.log.begin(), u.log.end()}, device))));
 }
 
 bool BleFeature::key(const SDL_KeyboardEvent& k) {

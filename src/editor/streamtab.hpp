@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "seqtrace.hpp"
 
 namespace blit {
 
@@ -108,6 +109,12 @@ public:
     // A dim line of blit's own, now (a Lua decoder's frame, a macro sent).
     void add_note(const std::string& text);
     void clear();  // what is kept and shown goes (Cmd+K), but a gap still open
+    // Bytes sent to the device, at this wall-clock time (TermView::send):
+    // kept with what came, for exchange.
+    void sent(std::string_view bytes, u64 wall_ns);
+    // The last 64 KB or so each way, as it came and went, oldest first (the
+    // port as a sequence diagram).
+    std::vector<SeqBytes> exchange();
 
     // ---- the reader's thread
 
@@ -201,6 +208,11 @@ private:
     u64 base_ = 0;
     std::deque<Chunk> chunks_;
     std::deque<Event> events_;
+    // Both ways, for exchange(): the last kExchangeMost bytes.
+    static constexpr size_t kExchangeMost = 64u << 10;
+    std::deque<SeqBytes> exchange_;
+    size_t exchange_bytes_ = 0;
+    void exchange_add(bool out, std::string_view bytes, u64 ns);
 
     // Drawing: at the start of a line; the last byte drawn a CR; the hex
     // row being filled (its place, its time, its bytes so far).

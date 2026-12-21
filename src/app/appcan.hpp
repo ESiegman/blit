@@ -21,6 +21,7 @@ public:
     void done();
     bool busy() const;
     void send();
+    void sequence();  // the frames as a sequence diagram
     bool key(const SDL_KeyboardEvent& k);
 
 private:

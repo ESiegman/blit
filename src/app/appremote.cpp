@@ -24,6 +24,7 @@
 #include "remotefiles.hpp"
 #include "scripthooks.hpp"
 #include "secret.hpp"
+#include "seqtrace.hpp"
 #include "tabletabs.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
@@ -289,6 +290,34 @@ void RemoteFeature::stop_agent() {
     if (!status_.confirm("Stop blit's agent on " + host + "? Everything it runs there ends, for every blit." + jobs, "Stop")) return;
     if (!conn->stop_agent()) return status_.notify("blit's agent on " + host + " ends with the connection already");
     status_.notify("blit's agent on " + host + " was stopped");
+}
+
+// blit's messages with its agent as a sequence diagram: the agent on the
+// machine of the tab in front (or the folder's), else the only connection,
+// else the one chosen.
+void RemoteFeature::sequence() {
+    auto show = [this](const std::shared_ptr<Remote>& r) {
+        const std::vector<RemoteFrame> frames = r->frames();
+        if (frames.empty()) return status_.notify("Nothing has passed between blit and its agent on " + r->host() + " yet", 1);
+        panels_.open_page("Agent: sequence",
+                          seq_page("blit and its agent on " + r->host(),
+                                   "The messages blit and its agent passed, the last " + std::to_string(frames.size()) +
+                                       " of them: each request with its number and size, its reply with the round trip, and what the agent sent unasked (a program's output, its end), each after the first by its time.",
+                                   seq_mermaid({"blit", "agent on " + r->host()}, agent_sequence(frames, r->host()))));
+    };
+    const std::vector<std::shared_ptr<Remote>> all = Remote::all();
+    if (all.empty()) return status_.notify("Not connected to a server");
+    const Doc* d = docs_.front_doc();
+    std::string host = d ? doc_host(*d) : std::string();
+    if (std::string there; host.empty() && workspace_.open_folder() && !split_remote(*workspace_.open_folder(), &host, &there)) host.clear();
+    for (const std::shared_ptr<Remote>& r : all)
+        if (!host.empty() && r->host() == host) return show(r);
+    if (all.size() == 1) return show(all.front());
+    std::vector<std::string> items;
+    for (const std::shared_ptr<Remote>& r : all) items.push_back(r->host());
+    status_.choose("Whose agent", std::move(items), [all, show](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) show(all[static_cast<size_t>(i)]);
+    });
 }
 
 // The connections that failed are made again, and what was asked of them is asked again.
