@@ -1870,20 +1870,20 @@ too). So the current and the board's log line up with no setting.
 A simulation's dump and a trace keep their own time, from their start,
 and neither move nor follow the shared cursor until you line them up:
 
-- **Align this tab's time with the shared cursor**: the tab's cursor now
+- **Align this tab's time with the shared cursor** (`\Ta`): the tab's cursor now
   is the shared cursor's moment. Do it once, at a moment you know in
   both tabs (an edge in the waves, the line the firmware prints at it),
   and the tab follows from then on. Do it again somewhere else, and its
   clock's drift is fitted too, against the bus's (the report gives it in
   parts per million).
-- **Link this tab's time cursor (on or off)** lets a tab go its own way,
+- **Link this tab's time cursor (on or off)** (`\Tl`) lets a tab go its own way,
   and back. Linking two tabs that both keep their own time (two
   simulations, a simulation and a trace) shares their time from 0.
-- **Shift this tab's time by…** moves the tab's time on the bus by a
+- **Shift this tab's time by…** (`\Ts`) moves the tab's time on the bus by a
   length you type (`1.5 ms`, `-20 us`): later on the bus for a positive
   one.
-- **Clear this tab's time alignment** forgets its alignment.
-- **Show the time bus** opens a page with the shared cursor and, for
+- **Clear this tab's time alignment** (`\Tc`) forgets its alignment.
+- **Show the time bus** (`\Tt`) opens a page with the shared cursor and, for
   each tab, its clock, its offset, its drift, the moments it was lined up
   at, and where the cursor is in its own time.
 
