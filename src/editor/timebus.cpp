@@ -220,9 +220,10 @@ void ClockTrack::reset() {
     ++gen;
 }
 
-void ClockTrack::add(u64 raw, i64 host_ns) {
+void ClockTrack::add(u64 raw, i64 host_ns, u64 ns_per) {
     const CounterUnwrap before = unwrap;
-    TimePair p{static_cast<i64>(unwrap.next(raw)), host_ns};
+    ns_per = std::max<u64>(ns_per, 1);
+    TimePair p{static_cast<i64>(unwrap.next(raw) * ns_per), host_ns};
     // (A reset of the device: far off the fit, once there is enough to fit
     // well, two seconds of eight readings or more.)
     if (pairs.size() >= 8 && host_ns - pairs.front().bus >= 2'000'000'000ll) {
@@ -234,7 +235,7 @@ void ClockTrack::add(u64 raw, i64 host_ns) {
             unwrap.bits = bits;
             pairs.clear();
             ++resets;
-            p.local = static_cast<i64>(unwrap.next(raw));
+            p.local = static_cast<i64>(unwrap.next(raw) * ns_per);
         }
     }
     pairs.push_back(p);
@@ -281,6 +282,14 @@ bool target_time_parse(std::string_view text, u64* value, bool* seconds) {
     *value = ns;
     *seconds = true;
     return true;
+}
+
+void clock_track_add(ClockTrack& track, std::string_view target_ts, i64 host_ns) {
+    u64 v = 0;
+    bool seconds = false;
+    if (!target_time_parse(target_ts, &v, &seconds)) return;
+    if (seconds && v % 1000 == 0) track.add(v / 1000, host_ns, 1000);
+    else track.add(v, host_ns);
 }
 
 bool vcd_time_origin(std::string_view head, i64* unix_ns) {

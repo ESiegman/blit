@@ -83,10 +83,11 @@ u64 ticks_to_ns(u64 ticks, u64 hz);
 
 // A device's clock heard beside the host's (a reader thread's: it locks
 // nothing itself): each reading of the device's counter (or time) with the
-// host's wall-clock time it came at, unwrapped, kept as pairs (thinned to
-// kMost, every other dropped, so they still span the whole time), gen
-// counting changes. A reading far off the fit so far (a quarter second:
-// the device was reset) starts it again.
+// host's wall-clock time it came at, unwrapped (in its own units: `ns_per`
+// ns each, so that a microsecond count wraps as one), kept as pairs in ns
+// (thinned to kMost, every other dropped, so they still span the whole
+// time), gen counting changes. A reading far off the fit so far (a quarter
+// second: the device was reset) starts it again.
 struct ClockTrack {
     CounterUnwrap unwrap;
     std::vector<TimePair> pairs;
@@ -94,7 +95,7 @@ struct ClockTrack {
     TimeMap fit;     // (the fit a reading is checked against: again every 32)
     u32 since = 0;
     static constexpr size_t kMost = 2048;
-    void add(u64 raw, i64 host_ns);
+    void add(u64 raw, i64 host_ns, u64 ns_per = 1);
     void reset();
 };
 
@@ -103,6 +104,10 @@ struct ClockTrack {
 // true), "00:01:02.345" hours, minutes and seconds (as ns). False for
 // anything else.
 bool target_time_parse(std::string_view text, u64* value, bool* seconds);
+// And into a ClockTrack: a count as it is; a time in seconds as the
+// microseconds it was counted in, where it is whole ones (defmt's
+// {=u32:us} wraps as a 32-bit count of them), else as ns.
+void clock_track_add(ClockTrack& track, std::string_view target_ts, i64 host_ns);
 
 // The wall-clock time a dump's time 0 was, from a VCD's header: a $comment
 // with unix_ns=NANOSECONDS in it (the PPK2's helper writes one) before

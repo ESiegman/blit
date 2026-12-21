@@ -186,6 +186,19 @@ static void tracks() {
     same("a reset starts it again", static_cast<long long>(t.resets), 1);
     same("one pair after the reset", static_cast<long long>(t.pairs.size()), 1);
 
+    // defmt's {=u32:us} printed as seconds: whole microseconds, wrapping as a 32-bit count of them.
+    ClockTrack us;
+    for (i64 i = 0; i < 40; ++i) {
+        const u64 count = (4'294'000'000ull + static_cast<u64>(i) * 100'000) & 0xffffffffull;  // (0.1 s apart, over the wrap)
+        char text[32];
+        std::snprintf(text, sizeof text, "%llu.%06llu", static_cast<unsigned long long>(count / 1'000'000), static_cast<unsigned long long>(count % 1'000'000));
+        clock_track_add(us, text, kT0 + i * 100'000'000ll);
+    }
+    same("seconds as whole microseconds: no reset over the wrap", static_cast<long long>(us.resets), 0);
+    same("a 32-bit count of them learned", us.unwrap.bits, 32);
+    near("their clock the host's", time_fit(us.pairs).drift_ppm(), 0, 1e-6);
+    same("in ns", us.pairs.back().local - us.pairs.front().local, 39 * 100'000'000ll);
+
     ClockTrack many;
     for (i64 i = 0; i < 5000; ++i) many.add(static_cast<u64>(i) * 1000, kT0 + i * 1000);
     check("thinned to at most kMost", many.pairs.size() <= ClockTrack::kMost);

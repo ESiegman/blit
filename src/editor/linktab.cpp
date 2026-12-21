@@ -466,12 +466,9 @@ void LinkTab::defmt_run(std::stop_token stop) {
 }
 
 void LinkTab::defmt_record(const DefmtRecord& r) {
-    if (u64 v = 0; r.host_ns && !r.target_ts.empty()) {
-        bool seconds = false;
-        if (target_time_parse(r.target_ts, &v, &seconds)) {
-            std::lock_guard lock(clock_mu_);
-            clock_.add(v, static_cast<i64>(r.host_ns));
-        }
+    if (r.host_ns && !r.target_ts.empty()) {  // (the target's time beside the host's: the board's clock, for the time bus)
+        std::lock_guard lock(clock_mu_);
+        clock_track_add(clock_, r.target_ts, static_cast<i64>(r.host_ns));
     }
     std::lock_guard order(order_);
     std::string line;
