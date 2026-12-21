@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The tests one CI machine runs: .github/ci/part.py BUILD_DIR PART PARTS
+"""The tests one CI machine runs: .github/ci/part.py BUILD_DIR PART PARTS [debugger|nodebugger]
 
 Every test ctest knows in BUILD_DIR goes to exactly one of PARTS parts, the
 longest first, each to the part that would end soonest (by this kind of
@@ -10,15 +10,22 @@ same on every machine, so the parts together are every test, whatever was
 added since the times were written. Prints the regular expression for
 ctest -R that is part PART (from 1), and writes the times into the build
 folder's CTestCostData.txt, so ctest starts the long ones first.
+
+With debugger, only the suites that run programs under lldb; with
+nodebugger, every test but those. (The Mac's own runner is a daemon, and
+macOS lets a program debug another only with a password or a user at the
+screen, so those suites go to GitHub's Macs when it runs the rest.)
 """
 
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
 
 JOBS = 3.5  # (how many at once a machine's -j 4 is worth, on its 3 cores)
+DEBUGGER = re.compile(r"build|debug(:\d+/\d+)?")
 
 
 def main(argv):
@@ -28,6 +35,9 @@ def main(argv):
     for t in shown["tests"]:
         props = {p["name"]: p["value"] for p in t.get("properties", [])}
         tests.append((t["name"], bool(props.get("RUN_SERIAL"))))
+    which = argv[4] if len(argv) > 4 else ""
+    if which:
+        tests = [t for t in tests if bool(DEBUGGER.fullmatch(t[0])) == (which == "debugger")]
     seconds = {}
     kind = "macos" if sys.platform == "darwin" else "linux"
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-seconds-%s.txt" % kind)) as f:

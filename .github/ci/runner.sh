@@ -78,17 +78,9 @@ make_user() {
         fi
         mkdir -p "$home"
         chown "$user:$user" "$home"
-        # (The debugger suites: debugserver needs task_for_pid, and macOS
-        # asks for a password before granting it, which a daemon with no
-        # screen cannot give: each suite failed with "a non-interactive
-        # debug session". DevToolsSecurity alone is not enough, since
-        # system.privilege.taskport still asks members of _developer to
-        # authenticate. The is-developer rule grants it to them without
-        # asking: the runner and the Mac's admins, each still only for its
-        # own processes.)
-        dseditgroup -o edit -a "$user" -t user _developer
-        DevToolsSecurity -enable >/dev/null
-        security authorizationdb write system.privilege.taskport is-developer >/dev/null 2>&1
+        # (Not the debugger suites: macOS lets a program debug another
+        # only with a password or a user at the screen, and a daemon has
+        # neither, so those run on GitHub's Macs: .github/ci/part.py.)
     else
         # (Not pacman -Sy here: a refreshed database with the rest left as
         # it is, a partial upgrade, is what Arch says never to do.)
