@@ -19,8 +19,9 @@ class Workspace {
 public:
     virtual ~Workspace() = default;
 
-    // The settings (settings.toml and the folder's own), to be read; this
-    // blit's version.
+    // The settings as they are now (every layer: init.lua, overrides.conf,
+    // the named workspace's, the profiles that apply, the project's
+    // .blit/init.lua; App::all_settings), to be read; this blit's version.
     virtual const Config& config() = 0;
     virtual std::string version() = 0;
 

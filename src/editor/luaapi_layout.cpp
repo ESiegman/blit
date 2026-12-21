@@ -1,9 +1,13 @@
-// blit.layout, blit.pane, blit.doc, blit.tree and blit.theme: the window's
-// layout and splits, a plugin's documents, the file tree and the theme.
+// blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace,
+// blit.perspective and blit.profile: the window's layout and splits, a
+// plugin's documents, the file tree, the theme, workspaces and their
+// perspectives (layouts by name), and theme and font profiles.
 // (Each area's table: luaapi.hpp, BLIT_LUA.)
 #include "luaapi.hpp"
 
 #include "appplugins.hpp"
+#include "overrides.hpp"
+#include "workspacefile.hpp"
 
 namespace blit {
 
@@ -187,30 +191,231 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         return 0;
     }
 
-    // Layouts by name, the folder's: kept (the splits, their files, the side
-    // panel and the dock), put back, the names, forgotten.
-    static int layout_save(lua_State* L) {
-        lua_pushboolean(L, app(L).layout_save(std::string(str_at(L, 1))));
-        return 1;
-    }
-
-    static int layout_restore(lua_State* L) {
-        lua_pushboolean(L, app(L).layout_restore(std::string(str_at(L, 1))));
-        return 1;
-    }
-
-    static int layout_names(lua_State* L) {
-        const std::vector<std::string> names = app(L).layout_names();
+    static void push_names(lua_State* L, const std::vector<std::string>& names) {
         lua_createtable(L, static_cast<int>(names.size()), 0);
         for (size_t i = 0; i < names.size(); ++i) {
             lua_pushlstring(L, names[i].data(), names[i].size());
             lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
         }
+    }
+
+    // A Lua value as a setting's: true, a number, a string, a list of strings.
+    static bool value_at(lua_State* L, int i, ConfigValue* v) {
+        *v = ConfigValue{};
+        switch (lua_type(L, i)) {
+            case LUA_TBOOLEAN: v->kind = ConfigValue::kBool, v->flag = lua_toboolean(L, i); return true;
+            case LUA_TNUMBER: v->kind = ConfigValue::kNumber, v->number = lua_tonumber(L, i); return true;
+            case LUA_TSTRING: v->kind = ConfigValue::kText, v->text = std::string(str_at(L, i)); return true;
+            case LUA_TTABLE: {
+                v->kind = ConfigValue::kList;
+                const lua_Unsigned n = lua_rawlen(L, i);
+                for (lua_Unsigned k = 1; k <= n; ++k) {
+                    const bool ok = lua_rawgeti(L, i, static_cast<lua_Integer>(k)) == LUA_TSTRING;
+                    if (ok) v->list.emplace_back(str_at(L, -1));
+                    lua_pop(L, 1);
+                    if (!ok) return false;
+                }
+                return true;
+            }
+            default: return false;
+        }
+    }
+
+    // Perspectives, the workspace's layouts by name: kept (the splits, their
+    // files, the side panel and the dock), put in place, the names, deleted.
+    // (blit.layout.save and the rest are the same, by their names of before.)
+    static int layout_save(lua_State* L) {
+        lua_pushboolean(L, app(L).perspective_save(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    static int layout_restore(lua_State* L) {
+        lua_pushboolean(L, app(L).perspective_restore(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    static int layout_names(lua_State* L) {
+        push_names(L, app(L).perspective_names());
         return 1;
     }
 
     static int layout_delete(lua_State* L) {
-        lua_pushboolean(L, app(L).layout_delete(std::string(str_at(L, 1))));
+        lua_pushboolean(L, app(L).perspective_delete(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    // blit.perspective.current() -> the name of the one last put in place or kept, or nil.
+    static int perspective_current(lua_State* L) {
+        const std::string& p = app(L).perspective_;
+        if (p.empty()) lua_pushnil(L);
+        else lua_pushlstring(L, p.data(), p.size());
+        return 1;
+    }
+
+    // ------------------------------------------------ workspaces
+    // blit.workspace.current() -> {name = (nil: the folder's own), shown =,
+    // root =, folders = {...}, perspective =, settings = {key = value}}.
+    static int workspace_current(lua_State* L) {
+        App& a = app(L);
+        WorkspaceFile w;
+        a.workspace_read(&w);
+        lua_createtable(L, 0, 6);
+        if (!a.workspace_name_.empty()) {
+            lua_pushlstring(L, a.workspace_name_.data(), a.workspace_name_.size());
+            lua_setfield(L, -2, "name");
+        }
+        const std::string shown = a.workspace_shown();
+        lua_pushlstring(L, shown.data(), shown.size());
+        lua_setfield(L, -2, "shown");
+        lua_pushlstring(L, a.workspace_root_.data(), a.workspace_root_.size());
+        lua_setfield(L, -2, "root");
+        std::vector<std::string> folders;
+        if (!a.workspace_root_.empty()) folders.push_back(a.workspace_root_);
+        for (const std::string& f : a.panel_extras()) folders.push_back(f);
+        push_names(L, folders);
+        lua_setfield(L, -2, "folders");
+        if (!a.perspective_.empty()) {
+            lua_pushlstring(L, a.perspective_.data(), a.perspective_.size());
+            lua_setfield(L, -2, "perspective");
+        }
+        lua_createtable(L, 0, static_cast<int>(w.settings.size()));
+        for (const WorkspaceFile::Setting& st : w.settings) {
+            push_value(L, st.value);
+            lua_setfield(L, -2, st.key.c_str());
+        }
+        lua_setfield(L, -2, "settings");
+        return 1;
+    }
+
+    static int workspace_list(lua_State* L) {
+        push_names(L, app(L).workspace_names());
+        return 1;
+    }
+
+    static int workspace_save(lua_State* L) {
+        lua_pushboolean(L, app(L).workspace_save(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    static int workspace_open(lua_State* L) {
+        lua_pushboolean(L, app(L).workspace_open(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    static int workspace_delete(lua_State* L) {
+        lua_pushboolean(L, app(L).workspace_delete(std::string(str_at(L, 1))));
+        return 1;
+    }
+
+    // blit.workspace.set(key, value): one of the workspace's own settings
+    // (nil: taken out), over overrides.conf's.
+    static int workspace_set(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.workspace.set: a setting's name is a string");
+        ConfigValue v;
+        const bool none = lua_isnoneornil(L, 2);
+        if (!none && !value_at(L, 2, &v)) return fail("blit.workspace.set: a setting is true or false, a number, a string or a list of strings");
+        if (const std::string wrong = app(L).workspace_set(std::string(str_at(L, 1)), none ? nullptr : &v); !wrong.empty()) return fail("blit.workspace.set: %s", wrong.c_str());
+        return 0;
+    }
+
+    // ------------------------------------------------ profiles
+    // blit.profile{ name =, monitor =, from =, to =, days =, set = {...} }
+    // (blit.profile.add): a theme and font profile (appprofiles.cpp).
+    static int profile_add(lua_State* L) {
+        if (!lua_istable(L, 1)) return fail("blit.profile: a table, { name = \"night\", from = \"20:00\", to = \"07:00\", set = { [\"theme.dark\"] = \"...\" } }");
+        SettingsProfile p;
+        p.name = field_str(L, 1, "name");
+        p.monitor = field_str(L, 1, "monitor");
+        p.where = where_of(L);
+        for (const char* f : {"from", "to"}) {
+            const std::string t = field_str(L, 1, f);
+            if (t.empty()) continue;
+            const int m = clock_parse(t);
+            if (m < 0) return fail("blit.profile: %s is a time of day, \"20:00\"", f);
+            (std::string_view(f) == "from" ? p.from : p.to) = m;
+        }
+        lua_getfield(L, 1, "days");
+        if (!lua_isnil(L, -1)) {
+            std::vector<std::string> words;
+            if (is_str(L, -1)) words.emplace_back(str_at(L, -1));
+            else if (lua_istable(L, -1)) words = strings_at(L, lua_absindex(L, -1));
+            std::string why;
+            if (words.empty() || !days_parse(words, &p.days, &why)) {
+                lua_pop(L, 1);
+                return fail("blit.profile: %s", why.empty() ? "days is { \"mon\", \"fri\" }, \"weekdays\" or \"weekends\"" : why.c_str());
+            }
+        }
+        lua_pop(L, 1);
+        // What it sets: { ["font.size"] = 15 } or { font = { size = 15 } }.
+        lua_getfield(L, 1, "set");
+        const int set = lua_absindex(L, -1);
+        if (!lua_istable(L, set)) {
+            lua_pop(L, 1);
+            return fail("blit.profile: set is a table of settings, { [\"theme.dark\"] = \"...\" }");
+        }
+        std::vector<std::pair<std::string, int>> todo;
+        std::string bad;
+        auto walk = [&](auto&& self, const std::string& prefix, int t, int depth) -> void {
+            if (depth > 8) return;
+            lua_pushnil(L);
+            while (lua_next(L, t)) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const std::string key = (prefix.empty() ? "" : prefix + ".") + std::string(lua_tostring(L, -2));
+                    const bool table = lua_istable(L, -1);
+                    const bool list = table && lua_rawgeti(L, -1, 1) != LUA_TNIL;
+                    if (table) lua_pop(L, 1);
+                    if (table && !list) {
+                        self(self, key, lua_absindex(L, -1), depth + 1);
+                    } else {
+                        std::string text;
+                        if (!toml_of(L, -1, &text)) bad = key + ": a setting is true or false, a number, a string or a list of strings";
+                        else p.set.push_back({key, text, p.where});
+                    }
+                }
+                lua_pop(L, 1);
+            }
+        };
+        walk(walk, "", set, 0);
+        lua_pop(L, 1);
+        if (!bad.empty()) return fail("blit.profile: %s", bad.c_str());
+        if (const std::string wrong = app(L).profile_add(std::move(p)); !wrong.empty()) return fail("blit.profile: %s", wrong.c_str());
+        return 0;
+    }
+
+    // blit.profile.active() -> the names of those that apply now, in order.
+    static int profile_active(lua_State* L) {
+        app(L).profiles_check();
+        push_names(L, app(L).profiles_active_);
+        return 1;
+    }
+
+    // blit.profile.list() -> {{name =, monitor =, from =, to =, where =, active =}, ...}
+    static int profile_list(lua_State* L) {
+        App& a = app(L);
+        a.profiles_check();
+        const std::vector<SettingsProfile> all = a.profiles_all();
+        lua_createtable(L, static_cast<int>(all.size()), 0);
+        for (size_t i = 0; i < all.size(); ++i) {
+            const SettingsProfile& p = all[i];
+            lua_createtable(L, 0, 6);
+            lua_pushlstring(L, p.name.data(), p.name.size());
+            lua_setfield(L, -2, "name");
+            if (!p.monitor.empty()) lua_pushlstring(L, p.monitor.data(), p.monitor.size()), lua_setfield(L, -2, "monitor");
+            if (p.from >= 0) lua_pushstring(L, clock_format(p.from).c_str()), lua_setfield(L, -2, "from");
+            if (p.to >= 0) lua_pushstring(L, clock_format(p.to).c_str()), lua_setfield(L, -2, "to");
+            lua_pushlstring(L, p.where.data(), p.where.size());
+            lua_setfield(L, -2, "where");
+            lua_pushboolean(L, std::ranges::find(a.profiles_active_, p.name) != a.profiles_active_.end());
+            lua_setfield(L, -2, "active");
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return 1;
+    }
+
+    // blit.profile.display() -> the name of the display the focused window is on ("" none).
+    static int profile_display(lua_State* L) {
+        const std::string d = app(L).profile_display();
+        lua_pushlstring(L, d.data(), d.size());
         return 1;
     }
 
@@ -286,7 +491,8 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         lua_Debug ar;
         for (int level = 1; lua_getstack(L, level, &ar); ++level) {
             lua_getinfo(L, "Sl", &ar);
-            if (ar.currentline > 0) return std::string(ar.short_src) + ":" + std::to_string(ar.currentline);
+            if (ar.currentline > 0 && !(ar.source && std::string_view(ar.source) == "=blit"))  // (not blit's own Lua: blit.profile{} is called through it)
+                return std::string(ar.short_src) + ":" + std::to_string(ar.currentline);
         }
         return "script";
     }
@@ -381,12 +587,18 @@ const luaL_Reg kTree[] = {{"decorate", api<Api::tree_decorate>}, {"clear", api<A
 const luaL_Reg kDoc[] = {{"_new", api<Api::doc_new>}, {"show", api<Api::doc_show>}, {"is_open", api<Api::doc_is_open>}, {nullptr, nullptr}};
 const luaL_Reg kLayout[] = {{"get", api<Api::layout_get>}, {"set", api<Api::layout_set>}, {"equalize", api<Api::layout_equalize>}, {"save", api<Api::layout_save>}, {"restore", api<Api::layout_restore>}, {"names", api<Api::layout_names>}, {"delete", api<Api::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kPane[] = {{"zoom", api<Api::pane_zoom>}, {"get", api<Api::pane_get>}, {nullptr, nullptr}};
+const luaL_Reg kPerspective[] = {{"list", api<Api::layout_names>}, {"save", api<Api::layout_save>}, {"switch", api<Api::layout_restore>}, {"delete", api<Api::layout_delete>}, {"current", api<Api::perspective_current>}, {nullptr, nullptr}};
+const luaL_Reg kWorkspace[] = {{"current", api<Api::workspace_current>}, {"list", api<Api::workspace_list>}, {"open", api<Api::workspace_open>}, {"save", api<Api::workspace_save>}, {"delete", api<Api::workspace_delete>}, {"set", api<Api::workspace_set>}, {nullptr, nullptr}};
+const luaL_Reg kProfile[] = {{"add", api<Api::profile_add>}, {"active", api<Api::profile_active>}, {"list", api<Api::profile_list>}, {"display", api<Api::profile_display>}, {nullptr, nullptr}};
 }  // namespace
 
 BLIT_LUA(theme, 1000, kTheme)
 BLIT_LUA(tree, 1200, kTree)
 BLIT_LUA(doc, 1300, kDoc)
 BLIT_LUA(layout, 1600, kLayout)
+BLIT_LUA(perspective, 1610, kPerspective)
+BLIT_LUA(workspace, 1620, kWorkspace)
+BLIT_LUA(profile, 1630, kProfile)
 BLIT_LUA(pane, 2200, kPane)
 
 }  // namespace blit

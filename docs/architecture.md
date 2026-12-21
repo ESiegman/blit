@@ -177,6 +177,8 @@ Quick lookup for the most common targets:
 | Program start, command-line flags | src/app/main.cpp |
 | Main loop, events, window | src/app/app.cpp, app.hpp; wake-ups from threads: src/editor/wake.hpp (`Wake::k...`), handled in `App::handle` |
 | Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; user docs: init.example.lua, docs/plugins.md |
+| Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
+| Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
 | Command menu (the leader key) | src/app/appleader.cpp |
 | Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
 | Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |

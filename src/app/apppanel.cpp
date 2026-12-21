@@ -569,6 +569,7 @@ std::string App::default_workdir() const {
 void App::panel_set_workdir(const std::string& path) {
     Side& s = *side_;
     if (path.empty()) return;
+    workspace_follow(path);  // (its workspace: settings of its own, its perspectives; appworkspaces.cpp)
     if (script_) script_dir(path);  // (DirChanged, at the next tick)
     s.tree.set_root(path);
     s.rooted = true;

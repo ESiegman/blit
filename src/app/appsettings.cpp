@@ -1,13 +1,14 @@
 // The settings screen: a tab of every setting, under the headings
-// init.example.lua groups them by, each with its value and what the
-// template says of it. Enter changes one (a switch is flipped, a theme
-// picked, anything else typed); Delete puts it back to its default; O opens
-// init.lua at its line. A change is written into init.lua as a line
-// (`blit.opt.KEY = VALUE`), which is what counts: the statement that sets
-// it changed, else the template's commented-out one taken in, else one at
-// the end; it is saved and run again at once (unless init.lua is open with
-// changes not saved: then the line is put there, for those to be saved
-// with it).
+// init.example.lua groups them by, each with its value, where it was set
+// (init.lua's line, overrides.conf's, the workspace's, a profile's, the
+// project's) and what the template says of it. Enter changes one (a switch
+// is flipped, a theme picked, anything else typed); Delete takes its line
+// out of overrides.conf; O opens overrides.conf at its line, else init.lua
+// at its. A change is written into overrides.conf beside init.lua
+// (overrides.hpp: `KEY = VALUE`, read as data and never run), which wins
+// over init.lua; init.lua itself is never rewritten. It is saved and put
+// into effect at once (unless overrides.conf is open with changes not
+// saved: then the line is put there, for those to be saved with it).
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -17,6 +18,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "applsp.hpp"
 #include "appinstance.hpp"
 #include "appupdate.hpp"
 #include "appterm.hpp"
@@ -24,6 +26,7 @@
 #include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
+#include "overrides.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -77,207 +80,6 @@ bool setting_line(std::string_view t, std::string* key, size_t* value) {
     *key = std::string(s.substr(0, n));
     *value = static_cast<size_t>(rest.data() + eq + 1 - t.data());
     return true;
-}
-
-// The length of the long bracket that opens at i ("[[", "[==["), else 0.
-size_t long_open(std::string_view t, size_t i) {
-    if (i >= t.size() || t[i] != '[') return 0;
-    size_t j = i + 1;
-    while (j < t.size() && t[j] == '=') ++j;
-    return j < t.size() && t[j] == '[' ? j + 1 - i : 0;
-}
-
-// Past the Lua string, long string or comment that starts at i (npos: it
-// never ends), else just past i. (A line comment ends at its newline.)
-size_t lua_past(std::string_view t, size_t i) {
-    const char c = t[i];
-    if (c == '"' || c == '\'') {
-        for (size_t j = i + 1; j < t.size(); ++j) {
-            if (t[j] == '\\') ++j;
-            else if (t[j] == c) return j + 1;
-            else if (t[j] == '\n') return j;  // (not closed: it ends with its line)
-        }
-        return t.size();
-    }
-    size_t at = i;
-    if (c == '-' && i + 1 < t.size() && t[i + 1] == '-') {
-        at = i + 2;
-        if (!long_open(t, at)) return std::min(t.find('\n', at), t.size());
-    }
-    const size_t open = long_open(t, at);
-    if (!open) return i + 1;
-    const std::string close = "]" + std::string(open - 2, '=') + "]";
-    const size_t end = t.find(close, at + open);
-    return end == std::string_view::npos ? std::string_view::npos : end + close.size();
-}
-
-// The start of the line after the one at `at`, past any long string or
-// comment that carries on from it (the lines in one set nothing).
-size_t next_line(std::string_view t, size_t at) {
-    for (size_t i = at; i < t.size();) {
-        if (t[i] == '\n') return i + 1;
-        i = lua_past(t, i);
-    }
-    return t.size();
-}
-
-// A token of Lua's: where it starts and ends, and its kind ('n' a name or
-// a keyword, '0' a number, 's' a string, 'p' punctuation; 0: the text has
-// ended).
-struct LuaTok {
-    size_t at = 0, end = 0;
-    char kind = 0;
-};
-
-// The token at i or after it (past spaces and comments).
-LuaTok lua_tok(std::string_view t, size_t i) {
-    auto u = [](char c) { return static_cast<unsigned char>(c); };
-    for (;;) {
-        while (i < t.size() && std::isspace(u(t[i]))) ++i;
-        if (i >= t.size()) return {t.size(), t.size(), 0};
-        if (t.compare(i, 2, "--") != 0) break;
-        if ((i = lua_past(t, i)) == std::string_view::npos) return {t.size(), t.size(), 0};
-    }
-    const char c = t[i];
-    if (std::isalpha(u(c)) || c == '_') {
-        size_t j = i + 1;
-        while (j < t.size() && (std::isalnum(u(t[j])) || t[j] == '_')) ++j;
-        return {i, j, 'n'};
-    }
-    if (std::isdigit(u(c)) || (c == '.' && i + 1 < t.size() && std::isdigit(u(t[i + 1])))) {
-        const bool hex = t.compare(i, 2, "0x") == 0 || t.compare(i, 2, "0X") == 0;
-        size_t j = i + 1;
-        auto exponent = [&](char e) { return hex ? e == 'p' || e == 'P' : e == 'e' || e == 'E'; };
-        while (j < t.size() && (std::isalnum(u(t[j])) || t[j] == '.' || ((t[j] == '+' || t[j] == '-') && exponent(t[j - 1])))) ++j;
-        return {i, j, '0'};
-    }
-    if (c == '"' || c == '\'' || long_open(t, i)) {
-        const size_t j = lua_past(t, i);
-        return {i, j == std::string_view::npos ? t.size() : j, 's'};
-    }
-    for (const std::string_view p : {"...", "==", "~=", "<=", ">=", "..", "::", "//", "<<", ">>"})
-        if (t.substr(i, p.size()) == p) return {i, i + p.size(), 'p'};
-    return {i, i + 1, 'p'};
-}
-
-bool lua_keyword(std::string_view w) {
-    for (const std::string_view k : {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil", "not", "or",
-                                     "repeat", "return", "then", "true", "until", "while"})
-        if (w == k) return true;
-    return false;
-}
-
-// Lua's grammar, as far as where an expression ends needs it: each step
-// takes what it knows, and says false if what is there is not that.
-struct LuaScan {
-    std::string_view t;
-    LuaTok tok;
-    size_t last = 0;  // where the last token taken ends
-
-    LuaScan(std::string_view text, size_t at) : t(text), tok(lua_tok(text, at)), last(at) {}
-    std::string_view word() const { return t.substr(tok.at, tok.end - tok.at); }
-    bool is(char kind, std::string_view w) const { return tok.kind == kind && word() == w; }
-    bool name() const { return tok.kind == 'n' && !lua_keyword(word()); }
-    void next() {
-        last = tok.end;
-        tok = lua_tok(t, tok.end);
-    }
-    // Past the bracket here and the one that closes it.
-    bool brackets() {
-        int depth = 0;
-        do {
-            if (!tok.kind) return false;
-            if (is('p', "(") || is('p', "[") || is('p', "{")) ++depth;
-            else if (is('p', ")") || is('p', "]") || is('p', "}")) --depth;
-            next();
-        } while (depth > 0);
-        return true;
-    }
-    // Past "function" here, its parameters and body, to its "end".
-    bool function() {
-        int depth = 0;
-        do {
-            if (!tok.kind) return false;
-            if (tok.kind == 'n') {
-                const std::string_view w = word();
-                if (w == "function" || w == "if" || w == "do" || w == "repeat") ++depth;
-                else if (w == "end" || w == "until") --depth;
-            }
-            next();
-        } while (depth > 0);
-        return true;
-    }
-    // A value: a literal, a function, a table, or a name (or an expression
-    // in brackets) with its fields, indexes and calls.
-    bool simple() {
-        if (!tok.kind) return false;
-        if (tok.kind == '0' || tok.kind == 's' || is('n', "nil") || is('n', "true") || is('n', "false") || is('p', "...")) return next(), true;
-        if (is('n', "function")) return function();
-        if (is('p', "{")) return brackets();
-        if (is('p', "(")) {
-            if (!brackets()) return false;
-        } else if (name()) {
-            next();
-        } else {
-            return false;
-        }
-        for (;;) {
-            if (is('p', ".") || is('p', ":")) {
-                next();
-                if (!name()) return false;
-                next();
-            } else if (tok.kind == 's') {
-                next();
-            } else if (is('p', "[") || is('p', "(") || is('p', "{")) {
-                if (!brackets()) return false;
-            } else {
-                return true;
-            }
-        }
-    }
-    bool unary() const { return is('n', "not") || is('p', "-") || is('p', "#") || is('p', "~"); }
-    bool binary() const {
-        if (tok.kind == 'n') return word() == "and" || word() == "or";
-        if (tok.kind != 'p') return false;
-        for (const std::string_view op : {"+", "-", "*", "/", "//", "%", "^", "..", "==", "~=", "<", "<=", ">", ">=", "&", "|", "~", "<<", ">>"})
-            if (word() == op) return true;
-        return false;
-    }
-    bool expression() {
-        for (;;) {
-            while (unary()) next();
-            if (!simple()) return false;
-            if (!binary()) return true;
-            next();
-        }
-    }
-    // Expressions with commas between (all that an assignment takes).
-    bool expressions() {
-        if (!expression()) return false;
-        while (is('p', ",")) {
-            next();
-            if (!expression()) return false;
-        }
-        return true;
-    }
-};
-
-// Where a value that starts at i ends: where Lua's grammar ends its
-// expression (a table can take lines; what follows it, on its line or not,
-// is not of it). npos if it is not one.
-size_t value_end(std::string_view t, size_t i) {
-    LuaScan s(t, i);
-    return s.expressions() ? s.last : std::string_view::npos;
-}
-
-// Whether a statement can start after this token: after a ";", a keyword
-// that a block starts or ends with, or anything an expression ends with.
-bool statement_after(std::string_view t, const LuaTok& p) {
-    const std::string_view w = t.substr(p.at, p.end - p.at);
-    if (p.kind == '0' || p.kind == 's') return true;
-    if (p.kind == 'n')
-        return !lua_keyword(w) || w == "then" || w == "do" || w == "else" || w == "repeat" || w == "end" || w == "break" || w == "true" || w == "false" || w == "nil";
-    return w == ";" || w == ")" || w == "]" || w == "}" || w == "::" || w == "...";
 }
 
 bool is_key(std::string_view k) {
@@ -362,25 +164,6 @@ std::vector<SettingsView::Item> items_of_template() {
     return out;
 }
 
-// A value as a setting's literal (as :set and the settings file take it).
-std::string literal(const ConfigValue& v) {
-    switch (v.kind) {
-        case ConfigValue::kBool: return v.flag ? "true" : "false";
-        case ConfigValue::kNumber: {
-            char buf[48];
-            std::snprintf(buf, sizeof buf, "%.17g", v.number);
-            return buf;
-        }
-        case ConfigValue::kText: return toml_quote(v.text);
-        case ConfigValue::kList: {
-            std::string out = "[";
-            for (size_t i = 0; i < v.list.size(); ++i) out += (i ? ", " : "") + toml_quote(v.list[i]);
-            return out + "]";
-        }
-        default: return {};
-    }
-}
-
 // As it is typed in the box: the text itself, a list's items with commas.
 std::string typed_of(const ConfigValue& v) {
     switch (v.kind) {
@@ -400,130 +183,6 @@ std::string typed_of(const ConfigValue& v) {
 }
 
 }  // namespace
-
-// init.lua's text with a setting's line: `line` in place of the last
-// statement that sets it (its comment kept), else of the template's
-// commented-out line, else at the end. With no line: each statement that
-// sets it commented out, so that it is the default again. A statement is
-// found wherever one can start (a line of its own, after another on the
-// line, inside an if), and its value ends where Lua's grammar ends the
-// expression; it can take lines (a table), and what follows it (a comment,
-// another statement) is kept. Nothing in a string or a comment counts
-// (lines inside a long one, --[[ ]], set nothing), but for the template's
-// commented-out lines.
-std::string App::init_with(std::string text, const std::string& key, const std::string& line) {
-    struct Found {
-        size_t start, stop;  // the statement's start (a commented-out line's: the line's), and where what follows its value starts
-        bool comment;
-    };
-    std::vector<Found> found;
-    auto line_start = [&](size_t at) { return at == 0 ? 0 : text.rfind('\n', at - 1) + 1; };
-    auto line_end = [&](size_t at) { return std::min(text.find('\n', at), text.size()); };
-    // The statements, Lua's tokens read in turn: "blit.opt.KEY =" where a
-    // statement can start, then its value.
-    LuaScan s(text, 0);
-    LuaTok prev;  // (kind 0: none yet)
-    while (s.tok.kind) {
-        if (s.is('n', "blit") && (!prev.kind || statement_after(text, prev))) {
-            const LuaScan back = s;
-            const size_t start = s.tok.at;
-            std::string k;
-            s.next();
-            bool ok = s.is('p', ".");
-            if (ok) s.next(), ok = s.is('n', "opt");
-            if (ok) s.next(), ok = s.is('p', ".");
-            while (ok && s.is('p', ".")) {
-                s.next();
-                if (!(ok = s.tok.kind == 'n')) break;
-                k += (k.empty() ? "" : ".") + std::string(s.word());
-                s.next();
-            }
-            if (ok && !k.empty() && s.is('p', "=")) {
-                s.next();
-                size_t stop = s.last;
-                if (LuaScan v = s; v.expressions()) {
-                    stop = v.last;
-                    s = v;
-                } else {  // (not a value Lua would take: to the end of its line)
-                    stop = line_end(start);
-                    s = LuaScan(text, stop);
-                }
-                if (k == key) found.push_back({start, stop, false});
-                prev = {stop, stop, '0'};  // (an expression has ended)
-                continue;
-            }
-            s = back;
-        }
-        prev = s.tok;
-        s.next();
-    }
-    // The template's commented-out lines ("-- blit.opt.KEY = VALUE").
-    for (size_t at = 0; at < text.size(); at = next_line(text, at)) {
-        const size_t end = line_end(at);
-        const std::string_view l(text.data() + at, end - at);
-        std::string k;
-        size_t value = 0;
-        if (!trim(l).starts_with("--") || !setting_line(l, &k, &value) || k != key) continue;
-        size_t stop = value_end(text, at + value);
-        if (stop == std::string::npos || stop > end) stop = end;  // (a commented-out line is one line)
-        found.push_back({at, stop, true});
-    }
-    std::ranges::sort(found, {}, &Found::start);
-    // Its line's indent.
-    auto indent_of = [&](const Found& f) {
-        const size_t from = line_start(f.start);
-        return text.substr(from, std::min(text.find_first_not_of(" \t", from), f.stop) - from);
-    };
-    // Where more code after its value on that line starts (past a ";"), or
-    // npos if there is none (only a comment, or nothing).
-    auto more_code = [&](const Found& f, bool* semicolon) {
-        const size_t eol = line_end(f.stop);
-        size_t at = std::min(text.find_first_not_of(" \t", f.stop), eol);
-        *semicolon = at < eol && text[at] == ';';
-        if (*semicolon) at = std::min(text.find_first_not_of(" \t", at + 1), eol);
-        if (at == eol || text.compare(at, 2, "--") == 0 || text.compare(at, eol - at, "\r") == 0) return std::string::npos;
-        return at;
-    };
-    auto replace_line = [&](const Found& f) {
-        const size_t from = line_start(f.start), eol = line_end(f.stop);
-        const size_t line0 = line_start(f.stop);  // (its value's last line)
-        const std::string rest = text.substr(f.stop, eol - f.stop);
-        size_t c = rest.find_first_not_of(" \t");
-        if (c != std::string::npos && rest[c] == ';') c = rest.find_first_not_of(" \t", c + 1);
-        // (What is before it on its line kept: a commented-out line's indent.)
-        std::string now = (f.comment ? indent_of(f) : text.substr(from, f.start - from)) + line;
-        bool semicolon = false;
-        if (c != std::string::npos && rest.compare(c, 2, "--") == 0) {
-            // (the comment where it was, if the line is no longer than that)
-            const size_t col = f.stop + c - line0;
-            now += now.size() + 1 < col ? std::string(col - now.size(), ' ') : std::string("  ");
-            now += rest.substr(c);
-        } else if (more_code(f, &semicolon) != std::string::npos) {
-            now += f.comment ? "  --" + rest : rest;  // (another statement after it, as it was: in a commented-out line, still in the comment)
-        }
-        text.replace(from, eol - from, now);
-    };
-    if (line.empty()) {
-        for (auto it = found.rbegin(); it != found.rend(); ++it) {
-            if (it->comment) continue;
-            // More code after it on its line goes to a line of its own, not
-            // commented out with it.
-            bool semicolon = false;
-            if (const size_t more = more_code(*it, &semicolon); more != std::string::npos)
-                text.replace(it->stop, more - it->stop, (semicolon ? ";\n" : "\n") + indent_of(*it));
-            std::vector<size_t> starts{it->start};
-            for (size_t nl = text.find('\n', it->start); nl < it->stop; nl = text.find('\n', nl + 1)) starts.push_back(nl + 1);
-            for (auto st = starts.rbegin(); st != starts.rend(); ++st) text.insert(std::min(text.find_first_not_of(" \t", *st), text.size()), "-- ");
-        }
-        return text;
-    }
-    for (auto it = found.rbegin(); it != found.rend(); ++it)
-        if (!it->comment) return replace_line(*it), text;
-    for (const Found& f : found)
-        if (f.comment) return replace_line(f), text;
-    if (!text.empty() && text.back() != '\n') text += '\n';
-    return text + line + "\n";
-}
 
 // The tab, or the one there is already.
 void App::settings_open() {
@@ -723,7 +382,7 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     const std::string key = settings_key_here();
     switch (k.key) {
         // (Space and Backspace are Vim's motions, and the leader's: a stray
-        // one never changes init.lua. d and Delete ask first.)
+        // one never changes a setting. d and Delete ask first.)
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (!key.empty()) settings_change(key);
@@ -732,13 +391,18 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
         case SDLK_DELETE:
             if (k.mod & SDL_KMOD_SHIFT) return false;
             if (key.empty()) break;
-            if (confirm("Put " + key + " back to its default (" + config_lua(config_get(defaults(), key)) + ")? Its line in init.lua goes.", "Reset to the default"))
+            if (std::string text; !fs_read(overrides_path(), &text, 4u << 20) || !overrides_line_of(text, key)) {
+                const std::string from = setting_from(key);
+                notify(key + " has no line in overrides.conf" + (from.empty() ? ": it is the default" : "; it is set in " + from));
+                break;
+            }
+            if (confirm("Take " + key + "'s line out of overrides.conf?", "Take it out"))
                 settings_write(key, nullptr);
             break;
         case SDLK_O:
             if (k.mod & SDL_KMOD_SHIFT) return false;
             if (key.empty()) open_config();
-            else open_setting(key);
+            else open_override(key);
             break;
         default: return false;
     }
@@ -815,29 +479,76 @@ void App::settings_change(const std::string& key) {
     });
 }
 
-// The setting made (nullptr: back to its default) in init.lua, and that
-// run again.
+std::string App::overrides_path() const {
+    const std::string init = init_path_.empty() ? default_init_path() : init_path_;
+    return parent_of(init) + "/overrides.conf";
+}
+
+// overrides.conf read again: its settings (each said to be its line's)
+// and its profiles; a line it cannot read is said, with its number.
+void App::overrides_load() {
+    override_settings_.clear();
+    override_profiles_.clear();
+    const std::string path = overrides_path();
+    overrides_stamp_ = stamp_of(path);
+    if (opt_.clean) return;
+    std::string text;
+    if (!fs_read(path, &text, 4u << 20)) return;
+    OverridesFile f = overrides_parse(text);
+    for (const OverridesFile::Line& l : f.settings) override_settings_.push_back({l.key, config_literal(l.value), "overrides.conf:" + std::to_string(l.line)});
+    override_profiles_ = std::move(f.profiles);
+    for (const std::string& e : f.errors) notify(e, kError);
+}
+
+bool App::overrides_check() {
+    if (opt_.clean || stamp_of(overrides_path()) == overrides_stamp_) return false;
+    overrides_load();
+    profiles_check(false);
+    apply_config(make_config(all_settings()));
+    settings_relay();
+    return true;
+}
+
+// The override's line in overrides.conf, else init.lua's line for it (where
+// it is set there, or its template's line).
+void App::open_override(const std::string& key) {
+    std::string text;
+    const std::string path = overrides_path();
+    const u32 line = fs_read(path, &text, 4u << 20) ? overrides_line_of(text, key) : 0;
+    if (!line) return open_setting(key);
+    lsp().remember_place();  // (Ctrl-O comes back from it)
+    if (!open_path(path.c_str()) || pane_->doc->loading) return;
+    Editor& ed = pane_->doc->ed;
+    const u64 start = ed.buf.line_start(std::min<u64>(line - 1, ed.buf.line_count() - 1));
+    const std::string here = ed.buf.text(start, std::min<u64>(ed.line_end(ed.buf.line_of(start)) - start, 4096));
+    size_t at = here.find('=');  // (at its value, as init.lua's line is opened)
+    at = at == std::string::npos ? 0 : std::min(here.find_first_not_of(' ', at + 1), here.size());
+    ed.move_to(start + at, false);
+    scroll_to_cursor(true);
+    dirty_ = true;
+}
+
+// The setting made (nullptr: its line taken out) in overrides.conf, which
+// is data: read again and put into effect at once, no script run. Where a
+// layer above it (a workspace's, a profile, the project's) or, taken out,
+// init.lua still makes it otherwise, that is said.
 void App::settings_write(const std::string& key, const ConfigValue* v) {
-    std::string line;
     if (v) {
         Config probe = cfg_;
-        if (const std::string wrong = config_set(probe, {key, literal(*v), "Settings"}); !wrong.empty()) return notify(wrong, kError);
-        line = "blit.opt." + key + " = " + config_lua(*v);
+        if (const std::string wrong = config_set(probe, {key, config_literal(*v), "Settings"}); !wrong.empty()) return notify(wrong, kError);
     }
-    // (What it should be now; if init.lua, or a plugin, makes it otherwise
-    // where its lines do not show it, that is said.)
-    const std::string want = config_lua(v ? *v : config_get(defaults(), key));
-    // init.lua open in a tab: the line put there (and saved, if it had no
-    // changes of its own).
+    const std::string path = overrides_path();
+    // overrides.conf open in a tab: the line put there (and saved, if it
+    // had no changes of its own).
     Doc* open = nullptr;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (!d->ed.path.empty() && !d->read_only && full_path(d->ed.path) == full_path(init_path_)) open = d.get();
+            if (!d->ed.path.empty() && !d->read_only && full_path(d->ed.path) == full_path(path)) open = d.get();
     if (open) {
         Editor& ed = open->ed;
         const bool changes = ed.modified();
         const std::string was = ed.buf.text(0, ed.buf.size());
-        const std::string now = init_with(was, key, line);
+        const std::string now = overrides_set(was, key, v);
         if (now != was) {
             size_t a = 0;
             while (a < was.size() && a < now.size() && was[a] == now[a]) ++a;
@@ -845,52 +556,27 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
             while (b < was.size() - a && b < now.size() - a && was[was.size() - 1 - b] == now[now.size() - 1 - b]) ++b;
             ed.replace(a, was.size() - b, now.substr(a, now.size() - a - b));
         }
-        if (changes) return notify("init.lua has changes not saved: the setting is put there, to be saved with them");
+        if (changes) return notify("overrides.conf has changes not saved: the setting is put there, to be saved with them");
         std::string err;
         if (now != was && !ed.save(&err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str());
         open->disk_stamp = stamp_of(full_path(ed.path));
     } else {
         std::string was;
-        std::string why;
-        if (!fs_read_whole(init_path_, &was, &why, 16u << 20, {})) was = std::string(init_template());
-        const std::string now = init_with(was, key, line);
-        const size_t slash = init_path_.find_last_of('/');
-        if (now != was && slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        // (Beside it and then in its place, through a link to it (a dotfile
-        // manager's) to the file it names: a crash never leaves half of it.)
-        if (std::string err; now != was && !fs_write(init_path_, now, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + init_path_ + " (" + err + ")").c_str());
+        fs_read(path, &was, 4u << 20);
+        const std::string now = overrides_set(was, key, v);
+        std::string err;
+        if (now != was && (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, now, &err))) return tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + path + " (" + err + ")").c_str());
     }
-    // In effect at once (the screen shows it); init.lua and the plugins are
-    // run again once the switches have been left alone for a moment, not for
-    // each one flipped. (Run again even when init.lua already said so: what
-    // :set changed since goes, and it is what init.lua says.)
-    if (v) {
-        Config next = cfg_;
-        if (config_set(next, {key, literal(*v), "Settings"}).empty()) apply_config(std::move(next));
-    }
+    overrides_load();
+    profiles_check(false);
+    apply_config(make_config(all_settings()));
     settings_relay();
-    settings_unlike_.emplace_back(key, want);
-    settings_restart_due_ns_ = now_ns() + 700'000'000ull;
+    const std::string from = setting_from(key);
+    if (v && config_lua(config_get(cfg_, key)) != config_lua(*v) && !from.empty() && !from.starts_with("overrides.conf"))
+        notify(key + " is also set in " + from + ", which wins over overrides.conf");
+    else if (!v && !from.empty())
+        notify(key + " is still set in " + from + " (" + config_lua(config_get(cfg_, key)) + ")");
     dirty_ = true;
-}
-
-// The switches left alone (or now: a script's steps take no time, where a
-// person's pause would let it come): init.lua run again (which makes the
-// settings tabs again), and what it makes otherwise than the screen asked
-// said.
-void App::settings_tick(bool now) {
-    if (!settings_restart_due_ns_ || (!now && now_ns() < settings_restart_due_ns_)) return;
-    settings_restart_due_ns_ = 0;
-    script_restart();
-    for (const auto& [key, want] : std::exchange(settings_unlike_, {}))
-        if (config_lua(config_get(cfg_, key)) != want) notify(key + " is set in init.lua where the screen cannot change it, or by a plugin");
-    dirty_ = true;
-}
-
-int App::settings_wait_ms() const {
-    if (!settings_restart_due_ns_) return -1;
-    const u64 now = now_ns();
-    return settings_restart_due_ns_ <= now ? 0 : static_cast<int>((settings_restart_due_ns_ - now) / 1'000'000 + 1);
 }
 
 // For the tests: the setting under the cursor and its value as shown.
@@ -916,6 +602,12 @@ std::string App::settings_dump() {
 BLIT_COMMANDS(Settings, 1700) {
     cmds.sent("Settings", {key(SDLK_COMMA, kP)});
     cmds.own("Open init.lua", {}, [this] { open_config(); });
+    cmds.own("Open the settings screen's overrides (overrides.conf)", {}, [this] {
+        // (Made with its header the first time: every line a comment.)
+        const std::string path = overrides_path();
+        if (std::string err; fs_kind(path) != 1 && (!fs_mkdirs(parent_of(path), &err) || !fs_write(path, std::string(kOverridesHeader), &err))) return notify("cannot make " + path + ": " + err, kError);
+        open_path(path.c_str());
+    });
     cmds.own("Check for updates", {}, [this] { updates().check(true); });
     cmds.own("Choose a theme\xE2\x80\xA6", {}, [this] { theme_choose(); });
     cmds.own("Put the blit command on the PATH", {}, [this] { instances().install_command(); });

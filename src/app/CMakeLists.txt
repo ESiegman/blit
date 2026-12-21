@@ -143,6 +143,7 @@ add_executable(blit
   apppr.cpp
   appprobe.cpp
   appprofile.cpp
+  appprofiles.cpp
   appproj.cpp
   appprojects.cpp
   appprov.cpp
@@ -213,6 +214,7 @@ add_executable(blit
   appwokwi.cpp
   appworkbench.cpp
   appworkset.cpp
+  appworkspaces.cpp
   appwrap.cpp
   appzoom.cpp
   main.cpp

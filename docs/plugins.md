@@ -4,16 +4,18 @@ Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5
 
 On this page:
 
-- [Settings](#settings): [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
+- [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
 - [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover)
 - [Example: a droplets panel](#example-a-droplets-panel)
 
 ## Settings
 
-There is no settings file: settings are made in `init.lua`
+Settings are made in `init.lua`
 (`~/.config/blit/init.lua`; `$XDG_CONFIG_HOME` is honoured, and
 `--config FILE` or `$BLIT_INIT` names another), with `blit.opt` and the
-same names throughout. Without an `init.lua` everything is at its default.
+same names throughout, and by the settings screen, which keeps what it
+changes in `overrides.conf` beside init.lua (below). Without either
+everything is at its default.
 "Open init.lua" opens it in blit, making it the first time from a template in which
 every setting is listed with its default and commented out. Saving it in
 blit applies it at once, and the bottom line says "Settings applied", or
@@ -21,29 +23,90 @@ what is wrong and on which line (`init.lua:12: unknown setting
 editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
-![the settings screen: relative numbers turned off, then a theme picked, each written to init.lua](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/settings.gif)
+![the settings screen: relative numbers turned off, then a theme picked](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/settings.gif)
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
 default) and what it does, its keys on its first line. Enter changes the
 one under the cursor: a switch flips, a theme or a setting of a few words
 (`blit.opt.look.reduce_motion`'s "system", "on" and "off") is picked from a list,
-anything else is typed (a list's items with commas between). `d` (or
-Delete) puts it back to its default, once you say so, and O opens init.lua
-at its line. Space and Backspace only move, as they do in any text. A change is written into
-init.lua as a line, over the statement that sets it (on a line of its own,
-after another statement, or inside an `if`; the value as far as Lua takes
-it, over lines if it goes on), else over the template's commented-out one
-(its comment kept), else at the end, and applied at once; Delete comments
-the statement out (what follows it on its line goes to a line of its own).
-With init.lua open and changes in it not saved, the line is put there
-instead, to be saved with them. init.lua stays what counts: the screen
-only reads and writes it.
+anything else is typed (a list's items with commas between). A change is
+written into `overrides.conf` and applied at once; init.lua is never
+rewritten. `d` (or Delete) takes the setting's line out of overrides.conf,
+once you say so, and says if init.lua (or another layer) still sets it.
+O opens overrides.conf at the setting's line, or init.lua at its line
+where only init.lua sets it. Space and Backspace only move, as they do in
+any text. "Choose a theme…" keeps the theme it picks the same way.
 
 After a setting's value the screen says where it was set: `init.lua:12`,
-`.blit/init.lua:3` or `.blit/local.lua:2` for the project's own files, or
+`overrides.conf:3`, `workspace NAME`, `profile NAME`, `.blit/init.lua:3`
+or `.blit/local.lua:2` for the project's own files, or
 `system /etc/xdg/blit/init.lua:4` for the system's. `:set NAME?` says it
 too (`editor.tab_width=2 (set in .blit/local.lua:2)`).
+
+### The settings screen's file (overrides.conf)
+
+`overrides.conf`, beside init.lua, holds what the settings screen (and
+"Choose a theme…", and muting a kind of message) sets. It is read as
+data and never run as Lua: a line is `key = value`, the value as Lua
+writes it (`true`, `13`, `"Menlo"`, `{ "ss01", "zero" }`), and a line
+starting with `#` is a comment. The screen keeps its lines in order of
+their keys and leaves your comments where they are. A line it cannot read
+is reported with its number (`overrides.conf:3: a line that is not key =
+value`) and the rest still apply. What it sets wins over init.lua, so a
+change made on the screen holds even where init.lua sets the same
+setting; take it out with `d` to let init.lua's count again. It is read
+again when blit starts, when you save it in blit, and when a blit window
+gets focus after another program changed it. "Open the settings screen's
+overrides (overrides.conf)" (`\ fYo`) opens it (made with its header the first
+time). `blit --clean` reads it no more than init.lua.
+
+### The layers
+
+Each setting comes from the last of these that sets it:
+
+1. the system's init.lua ([The system's settings](#the-systems-settings));
+2. your init.lua and the plugins;
+3. overrides.conf;
+4. the workspace's own settings ([Workspaces and perspectives](editing.md#workspaces-and-perspectives));
+5. the theme and font profiles that apply now ([Theme and font profiles](#theme-and-font-profiles));
+6. the project's `.blit/init.lua`, then its `.blit/local.lua`
+   ([A project's own settings](#a-projects-own-settings)).
+
+### Theme and font profiles
+
+A profile is a named set of theme and font settings (`blit.opt.theme`,
+`blit.opt.theme.dark`, `blit.opt.theme.light`, the `font.*` settings,
+`blit.opt.look.ui_scale` and `blit.opt.look.colour_blind`; any other is
+refused, with why) made only while its
+conditions hold: the focused window is on a display whose name matches
+(exactly, or a glob with `*` and `?`, case ignored), the local time is
+between `from` and `to` (a window that crosses midnight, `"20:00"` to
+`"07:00"`, works, and its morning counts as the day it began), and it is
+one of its `days` (`"mon"`, `"tuesday"`, `"weekdays"`, `"weekends"`). A
+condition left out always holds. In init.lua:
+
+```lua
+blit.profile{ name = "night", from = "20:00", to = "07:00", set = { ["theme.dark"] = "graphite" } }
+blit.profile{ name = "desk", monitor = "DELL*", set = { font = { size = 16, line_height = 1.2 } } }
+```
+
+and in overrides.conf, under a heading of its own:
+
+```
+[profile laptop]
+monitor = "Built-in*"
+font.size = 12
+```
+
+Every profile that holds applies, in the order declared (init.lua's, then
+overrides.conf's), so a later one wins where two set the same thing. Which
+apply is asked again when the focused window moves to another display, a
+display is plugged in or taken away, another blit window is focused, and
+at the next minute one starts or ends (a timer to that minute, not a look
+at every frame). "Show active profiles" (`\ fYp`) lists every profile, whether it
+applies now, why not, the display's name and the time. `blit.profile.display()`
+gives the display's name as blit sees it, to write a profile's `monitor` from.
 
 ### The system's settings
 
@@ -170,10 +233,9 @@ five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
 search lists every theme, each marked light or dark (by its background)
 and the one in use so; each is put on as the choice comes to it, Esc
-puts back the one there was, and Enter keeps it and writes
-`blit.opt.theme.dark = "…"` (or `light`, by the system's appearance) into
-init.lua, in its tab and not saved: over the line that sets it, else over
-the template's commented-out one, else at the end.
+puts back the one there was, and Enter keeps it: `blit.opt.theme.dark`
+(or `light`, by the system's appearance) is written into overrides.conf, as the
+settings screen writes it, and wins over init.lua's line.
 
 **Ligatures** are shaped with HarfBuzz, compiled in; a font is read for it
 only when the font asks for them. `blit.opt.font.features = { "ss01", "zero" }` turns on other OpenType features.
@@ -351,7 +413,9 @@ front):
 | `blit.complete.add(id, fn_or_spec)`, `blit.complete.remove(id)` | words to complete with, beside the server's (or the file's words) |
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
-| `blit.layout.save(name)`, `blit.layout.restore(name)`, `blit.layout.names()`, `blit.layout.delete(name)` | layouts by name, the working folder's (see [Splits](editing.md#splits)); true if done |
+| `blit.perspective.save(name)`, `blit.perspective.switch(name)`, `blit.perspective.list()`, `blit.perspective.delete(name)`, `blit.perspective.current()` | the workspace's perspectives, layouts by name (see [Workspaces and perspectives](editing.md#workspaces-and-perspectives)); true if done; current gives the one last put in place or kept, or nil. `blit.layout.save`, `restore`, `names` and `delete` are the same, by their names of before |
+| `blit.workspace.current()`, `blit.workspace.list()`, `blit.workspace.save(name)`, `blit.workspace.open(name)`, `blit.workspace.delete(name)`, `blit.workspace.set(key, value)` | workspaces: current gives `name` (nil for the root folder's own), `shown`, `root`, `folders`, `perspective` and `settings`; set makes one of the workspace's own settings (nil takes it away), over overrides.conf's |
+| `blit.profile{ name =, monitor =, from =, to =, days =, set = {...} }` (`blit.profile.add`), `blit.profile.active()`, `blit.profile.list()`, `blit.profile.display()` | theme and font profiles (see [Theme and font profiles](#theme-and-font-profiles)): active gives the names of those that apply now, list every one with `name`, `monitor`, `from`, `to`, `where` and `active`, display the name of the display the focused window is on |
 | `blit.pane.zoom(n)` → n, `blit.pane.get()` | the split with the keyboard's own text size, n points more than the window's (fewer below 0; 0: the window's size; no n: as it is); get gives `zoom`, `size` (points) and `cell` (`w`, `h`, in pixels); see [Splits](editing.md#splits) |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
