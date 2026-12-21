@@ -25,13 +25,16 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
 
-# Built once, then the suites run on eight machines at once, each a part
+# Built once, then the suites run on four machines at once, each a part
 # of them about as long as the others (.github/ci/part.py: every test ctest
 # knows is in one part, a suite added too, without anyone listing it), and
 # `macos` is red if any part is. What one machine did in about 35 minutes
-# (10 to build, 18 to test), in about 10 on four, and less on eight.
-# The longest suites are each two tests (blit_drive_test's PARTS), so
-# that none is a part by itself; the times part.py goes by are the last runs' (.github/ci/times.py writes them).
+# (10 to build, 18 to test), in about 10. (Four, not more: GitHub runs at
+# most five Macs at once for the whole account, so a fifth part would take
+# the slot another pull request's build waits for. Linux, with 20 jobs at
+# once, runs eight.) The longest suites are each two tests (blit_drive_test's
+# PARTS), so that none is a part by itself; the times part.py goes by are
+# the last runs' (.github/ci/times.py writes them).
 #
 # The build goes through ccache, kept between runs (a pull request starts
 # from its own last run's, or else main's, and keeps its own), so a run
@@ -137,8 +140,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-    name: test (${{ matrix.part }} of 8)
+        part: [1, 2, 3, 4]
+    name: test (${{ matrix.part }} of 4)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -234,10 +237,10 @@ jobs:
       # before changing -j or the number of parts.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 8)
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
-          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/8" -j 4 || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/4" -j 4 || rc=$?
           kill "$cpu" || true
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
           exit $rc
@@ -277,7 +280,8 @@ jobs:
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC
   # 16 and the tools the suites drive (.github/ci/linux.Dockerfile), built
-  # once and run in eight parts, as on the Mac. `linux` is the one check.
+  # once and run in eight parts (20 Linux jobs may run at once, against five
+# Macs). `linux` is the one check.
   linux-build:
     runs-on: ubuntu-latest
     timeout-minutes: 75

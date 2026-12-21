@@ -682,7 +682,7 @@ does not finish and takes all the memory the machine has.
 The workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
-  the suites split across eight Macs at once, each part about as long as the
+  the suites split across four Macs at once, each part about as long as the
   others (`.github/ci/part.py`, from the last runs' times). Linux builds and
   runs them in a container made from `.github/ci/linux.Dockerfile`, with the
   real tools in it (Icarus, Verilator, yosys, QEMU, gdb, perf, rr, GHDL
