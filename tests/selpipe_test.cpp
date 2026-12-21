@@ -24,6 +24,14 @@ static std::string num(double v) {
     return b;
 }
 
+// Whether a cell is a number, and the number (each read in its own statement:
+// the operands of + are not read in an order C++ sets).
+static std::string number_of(const char* cell) {
+    double v = 0;
+    const bool ok = pipe_number(cell, &v);
+    return std::to_string(ok) + " " + num(v);
+}
+
 static std::string csv_of(const char* text) {
     PipeNumbers n;
     std::string why;
@@ -46,9 +54,9 @@ static std::string hex_of(const char* text) {
 int main() {
     // ---- numbers
     double v = 0;
-    check("decimal", std::to_string(pipe_number(" -1.5e2 ", &v)) + " " + num(v), "1 -150");
-    check("hex", std::to_string(pipe_number("0x1F", &v)) + " " + num(v), "1 31");
-    check("plus, quoted", std::to_string(pipe_number("\"+3\"", &v)) + " " + num(v), "1 3");
+    check("decimal", number_of(" -1.5e2 "), "1 -150");
+    check("hex", number_of("0x1F"), "1 31");
+    check("plus, quoted", number_of("\"+3\""), "1 3");
     check("not a number", std::to_string(pipe_number("12abc", &v)) + std::to_string(pipe_number("nan", &v)) + std::to_string(pipe_number("", &v)), "000");
 
     check("csv with a header", csv_of("t,volts,amps\n0,1.5,0.1\n1,1.6,0.2\n"), "t,volts,amps\n0,1.5,0.1\n1,1.6,0.2\n");
@@ -81,7 +89,8 @@ int main() {
     // ---- a struct laid over them
     StructLayout s;
     std::string why;
-    check("struct parsed", std::to_string(struct_parse("struct hdr { u32 magic; u16 ver; u8 flags[2]; }", &s, &why)) + why, "1");
+    const bool parsed = struct_parse("struct hdr { u32 magic; u16 ver; u8 flags[2]; }", &s, &why);
+    check("struct parsed", std::to_string(parsed) + why, "1");
     const std::string bytes("\x7f\x45\x4c\x46\x02\x00\x01\x02\x09", 9);
     const std::string t = pipe_struct_text(s, bytes);
     check("header", t.substr(0, t.find('\n')), "struct hdr (8 bytes) over 9 bytes selected");
