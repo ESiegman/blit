@@ -17,6 +17,13 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
+// A number as %g writes it (std::to_string(double) differs between libraries).
+static std::string num(double v) {
+    char b[40];
+    std::snprintf(b, sizeof b, "%g", v);
+    return b;
+}
+
 static std::string csv_of(const char* text) {
     PipeNumbers n;
     std::string why;
@@ -39,9 +46,9 @@ static std::string hex_of(const char* text) {
 int main() {
     // ---- numbers
     double v = 0;
-    check("decimal", std::to_string(pipe_number(" -1.5e2 ", &v)) + " " + std::to_string(v), "1 -150");
-    check("hex", std::to_string(pipe_number("0x1F", &v)) + " " + std::to_string(v), "1 31");
-    check("plus, quoted", std::to_string(pipe_number("\"+3\"", &v)) + " " + std::to_string(v), "1 3");
+    check("decimal", std::to_string(pipe_number(" -1.5e2 ", &v)) + " " + num(v), "1 -150");
+    check("hex", std::to_string(pipe_number("0x1F", &v)) + " " + num(v), "1 31");
+    check("plus, quoted", std::to_string(pipe_number("\"+3\"", &v)) + " " + num(v), "1 3");
     check("not a number", std::to_string(pipe_number("12abc", &v)) + std::to_string(pipe_number("nan", &v)) + std::to_string(pipe_number("", &v)), "000");
 
     check("csv with a header", csv_of("t,volts,amps\n0,1.5,0.1\n1,1.6,0.2\n"), "t,volts,amps\n0,1.5,0.1\n1,1.6,0.2\n");
