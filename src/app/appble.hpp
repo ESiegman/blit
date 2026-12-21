@@ -18,6 +18,7 @@ public:
     void done();
     bool busy() const;
     bool key(const SDL_KeyboardEvent& k);
+    void sequence();  // the exchange with the device as a sequence diagram
 
 private:
     struct BleUi;

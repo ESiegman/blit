@@ -165,6 +165,15 @@ struct RemoteProc {
     bool shell = false;
 };
 
+// A frame blit and its agent passed, its head only (Remote::frames).
+struct RemoteFrame {
+    u64 ns = 0;        // when (now_ns)
+    bool sent = false;  // blit's to the agent (else the agent's)
+    u8 op = 0;          // protocol.hpp's Op
+    u32 id = 0;         // its request's number (0: none)
+    u32 size = 0;       // what came after the head, in bytes
+};
+
 class Remote {
 public:
     enum State { kConnecting, kReady, kFailed };
@@ -374,6 +383,9 @@ public:
     // with its length (for the tests: from an agent of level 5, no more
     // than a kPart frame's 1 MB and its head, whatever it answered).
     u64 frame_most() const;
+    // The last 2,000 frames each way, oldest first, since the connection was
+    // first made (the agent's messages as a sequence diagram).
+    std::vector<RemoteFrame> frames() const;
 
     struct Impl;
 

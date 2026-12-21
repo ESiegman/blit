@@ -348,6 +348,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
 - `secretscan.cpp, secretscan.hpp`: Keys and tokens about to be committed
 - `selpipe.cpp, selpipe.hpp`: What "Pipe the selection to…" reads from the text selected (apppipe.cpp)
+- `seqtrace.cpp, seqtrace.hpp`: Traces as sequence diagrams
 - `sequence.cpp`: Sequence diagrams (sequenceDiagram), laid out as Mermaid lays them out
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
