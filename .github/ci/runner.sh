@@ -136,12 +136,17 @@ install() {
 #!/bin/sh
 # The runner of $repo's $label jobs, started by its service (.github/ci/runner.sh).
 cd '$runner' || exit 1
+# (The jobs' PATH is .path's, which config.sh writes from its own: so set
+# first, and written again after.)
+PATH='$path'
+export PATH
 if [ ! -f .runner ]; then
     [ -s '$home/.registration' ] || { echo "no registration token: run sudo .github/ci/runner.sh install again"; sleep 600; exit 1; }
     ./config.sh --unattended --replace --url 'https://github.com/$repo' --token "\$(cat '$home/.registration')" \\
         --name "\$(uname -n)" --labels '$label' --work _work </dev/null || { sleep 60; exit 1; }
 fi
 rm -f '$home/.registration'
+printf '%s\n' "\$PATH" > .path
 exec ./run.sh
 EOF
     if [ "$os" = Darwin ]; then

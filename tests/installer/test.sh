@@ -112,6 +112,9 @@ if [ "$os" = Darwin ]; then
     home_of=$HOME/Applications/blit.app
     prog=$home_of/Contents/MacOS/blit
     extra="--dir $HOME/Applications"
+    # (Only the test's own: never the machine's /Applications/blit.app.)
+    BLIT_APP_DIRS=$HOME/Applications
+    export BLIT_APP_DIRS
 else
     home_of=$HOME/.local/opt/blit
     prog=$home_of/bin/blit
@@ -280,6 +283,7 @@ if [ "${major:-0}" -ge 2 ]; then
     # shellcheck disable=SC2086
     install $extra --verify || { cat "$t/out"; exit 1; }
     check "signed: said good" "$(grep -c 'Signature good' "$t/out")" 1
+    check "with minisign 2.0: the key named" "$(grep -c '0ACB72C84297816A' "$t/out")" 1
     check "signed: installed" "$(yes_no "[ -x '$prog' ]")" yes
     # Another key's signature: refused, what was there kept.
     minisign -G -W -f -p "$t/other.pub" -s "$t/other.key" >/dev/null 2>&1
@@ -294,8 +298,8 @@ else
     echo "(no minisign 2.0 here: the signature's own checks skipped)"
     # shellcheck disable=SC2086
     install $extra || { cat "$t/out"; exit 1; }
+    check "without minisign 2.0: the key named" "$(grep -c '0ACB72C84297816A\|not signed' "$t/out")" 1
 fi
-check "without minisign 2.0, or with: the key named" "$(grep -c '0ACB72C84297816A\|not signed' "$t/out")" 1
 
 echo "$checks checks, $fails failed ($shell, $os)"
 [ "$fails" = 0 ]
