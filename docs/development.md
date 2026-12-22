@@ -199,8 +199,9 @@ src/editor/irgraph.*        a compiler's IR as diagrams: a function's control fl
 src/editor/sysblocks.*      systems of blocks (.blocks): their text read and checked, the canvas's edits as changes to it; sysblocksdraw.cpp lays them out on a grid, routes the wires and draws them
 src/app/appsyscanvas.*      the canvas: its keys and the mouse, over the diagram tab that follows the file
 src/editor/diagramsave.*    a diagram as a PNG's or an SVG's bytes
+src/editor/mathdraw.*       TeX's math as pictures: a formula tidied and checked, laid out by MicroTeX (third_party/microtex), painted, placed among a preview's cells
+src/editor/raster.*         the rasterizer of diagrams and math: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp  a chip's memory map: its text read and laid out, a linker script and a C header written, a script read back in, drawn as a diagram
-src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after

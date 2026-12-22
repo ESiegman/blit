@@ -98,6 +98,7 @@ public:
 
     int cell_w() const { return cell_w_; }
     int cell_h() const { return cell_h_; }
+    int baseline() const { return baseline_; }  // (from the top of the cell)
     int atlas_w() const { return atlas_w_; }
     int atlas_h() const { return atlas_h_; }
     u32 atlas_cols() const { return cols_; }

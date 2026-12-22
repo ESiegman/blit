@@ -38,6 +38,17 @@ struct EditHow {
     std::string moved_from, moved_to;
 };
 
+// A formula drawn for the hover over it (appmarkdown.cpp): its bytes in the
+// file (the dollars with it), the picture (its size and its place in pixels
+// from the first of the cells it takes); or why there is none ("" no: `why`).
+// `said`: it as text.
+struct MathHover {
+    u64 from = 0, to = 0;
+    std::string picture, said, why;
+    u32 cols = 0, rows = 0;
+    int dx = 0, dy = 0, w = 0, h = 0;
+};
+
 class LspAccess {
 public:
     virtual ~LspAccess() = default;
@@ -127,6 +138,11 @@ public:
     // one); a compiler definition file's (the name at a byte, ~0: at the
     // cursor; false: the file in front is none).
     virtual void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) = 0;
+    // The postfix templates (postfix.hpp) that go with the expression before
+    // the dot that ends at byte `at` of the file in front, none if there is
+    // no dot there. `members`: how many of them, last in the list, have the
+    // name of a member the file has.
+    virtual void postfix_items(u64 at, std::vector<CompletionItem>* out, size_t* members) = 0;
     virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
     virtual void cdb_check(const std::string& path) = 0;
     virtual bool bindings_definition(const LspLocation* server) = 0;
@@ -149,6 +165,11 @@ public:
     virtual bool note_peek(u64 at) = 0;
     virtual bool note_uses(u64 at) = 0;
     virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // The math at a byte of the file in front, when that is Markdown, drawn
+    // at most so many columns and rows large (`out` null: only whether there
+    // is any there); and that picture on the GPU (0: gone).
+    virtual bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) = 0;
+    virtual u32 math_image(const std::string& picture) = 0;
     virtual void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their

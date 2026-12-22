@@ -237,7 +237,7 @@ Markdown, and in it:
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | A picture, and one 480 wide |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done |
-| `$x^2$`, `$$ ... $$` | Math in a line, and on lines of its own |
+| `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
 | ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
 

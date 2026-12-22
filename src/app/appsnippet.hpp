@@ -49,6 +49,11 @@ public:
     void items(const std::string& lang, std::vector<CompletionItem>* out);
     void pick();
 
+    // Postfix templates (postfix.hpp) for the expression before the dot that
+    // ends at byte `at`, as completions that take its place; the last
+    // `members` have the name of a member the file has.
+    void postfix(u64 at, std::vector<CompletionItem>* out, size_t* members);
+
     // The stops still to come marked in the split with the keyboard; the
     // snippet under way, for the tests.
     void marks(FrameDesc& fd);

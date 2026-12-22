@@ -249,3 +249,9 @@ def test_the_borrow_error_as_it_is_written(t):
     t.check("its server, the crate's", last(out).split(" | ")[0], "rust-analyzer app 1")
     out = lines(t, "lspwait;problemswait:cannot borrow;vim:4G;key:End;key:Return;text:v.is_emp;key:ctrl+space;compwait:is_empty;compdump", P + "/src/main.rs")
     t.check("a Vec's methods completed", last(out).startswith("is_empty()"), True)
+    # Its postfix templates (`.if`, `.match` ...) and blit's: each listed once.
+    out = lines(t, "lspwait;problemswait:cannot borrow;vim:4G;key:End;key:Return;text:v.is_empty();text:.;compwait:match;compdump", P + "/src/main.rs")
+    rows = [r.split("  ")[0] for r in last(out).split(" || ")[0].split(" | ")]
+    t.check("a template both have: once", [rows.count(n) for n in ("if", "match", "not", "dbg")], [1, 1, 1, 1])
+    t.check("one that goes by two names: once", rows.count("ret") + rows.count("return"), 1)
+    t.check("one of blit's alone", rows.count("ifn"), 1)

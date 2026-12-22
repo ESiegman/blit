@@ -350,6 +350,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
+- `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
@@ -394,6 +395,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `plantumlplan.cpp`: PlantUML's plans (plantuml.hpp)
 - `plantumlsequence.cpp`: PlantUML's sequence and state diagrams, as Mermaid's (plantuml.hpp).
 - `plotfiles.cpp, plotfiles.hpp`: A live figure's files read (blit_mpl and blit_session write them beside its picture; appplots.cpp draws and brushes it)
+- `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...

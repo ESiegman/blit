@@ -21,6 +21,7 @@
 #include "fsio.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "postfix.hpp"
 #include "render.hpp"
 #include "scripthooks.hpp"
 #include "snippet.hpp"
@@ -255,6 +256,45 @@ void SnippetsFeature::items(const std::string& lang, std::vector<CompletionItem>
         it.snippet = true;
         it.kind = 15;  // (Snippet)
         it.detail = sn.desc.empty() ? "snippet" : sn.desc;
+        out->push_back(std::move(it));
+    }
+}
+
+void SnippetsFeature::postfix(u64 at, std::vector<CompletionItem>* out, size_t* members) {
+    out->clear();
+    *members = 0;
+    Doc& d = front();
+    if (!workspace_.config().postfix_completion || d.read_only || d.drawn_over() || d.ed.multi()) return;
+    char dot = 0;
+    if (at == 0 || d.ed.buf.read(at - 1, &dot, 1) != 1 || dot != '.') return;
+    // (Read from the file's start, to know a string or a comment; half a megabyte of it at most, from a line's start.)
+    constexpr u64 kMost = 512u << 10;
+    const u64 from = at > kMost ? d.ed.buf.line_start(d.ed.buf.line_of(at - kMost) + 1) : 0;
+    if (from >= at) return;
+    std::vector<PostfixTemplate> own;
+    if (scripts_.script_ui())
+        for (const ScriptUi::OwnPostfix& p : scripts_.script_ui()->postfixes) own.push_back(p.what);
+    std::vector<PostfixOffer> offers = postfix_offers(d.ed.buf.text(from, at - from), docs_.front_language(), own);
+    std::ranges::stable_partition(offers, [](const PostfixOffer& o) { return !o.member; });
+    // (A ; right after the cursor is a statement's own: `a.ret;` is not "return a;;".)
+    char after = 0;
+    const u64 cur = d.ed.cursor();
+    const bool semicolon = d.ed.buf.read(cur, &after, 1) == 1 && after == ';';
+    for (PostfixOffer& o : offers) {
+        CompletionItem it;
+        it.label = it.filter = o.name;
+        it.detail = o.desc.empty() ? "postfix" : std::move(o.desc);
+        Snippet s = parse_snippet(o.body);  // (beside the list: what it makes)
+        indent_snippet(s, {}, "    ");
+        it.doc = std::move(s.text);
+        it.insert = std::move(o.body);
+        it.snippet = true;
+        it.kind = 15;  // (Snippet)
+        it.replace_from = from + o.from;
+        it.replace_tail = o.statement && semicolon ? 1 : 0;
+        it.postfix = true;
+        it.also = std::move(o.also);
+        *members += o.member;
         out->push_back(std::move(it));
     }
 }

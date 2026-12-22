@@ -74,18 +74,41 @@ between the rows below the header keeps each row's lines apart; a table
 whose cells all fit on a line has none. Columns stay in line with wide
 characters and emoji (a family or a flag in one cell's width) in them.
 
-**Math** is drawn as text, in italics, by GitHub's rules: `$...$` and
-`` $`...`$ `` within a paragraph, not past a hard line break (not `$5
-and $6`, nor with a space just inside a `$`, nor in code), `\(...\)` too, and display math (`$$...$$` or
-`\[...\]`, on lines of their own) on rows of its own, each of its rows
-(TeX's `\\`) in the middle. Greek letters, operators, relations and
-arrows are Unicode's (`\alpha` α, `\le` ≤, `\to` →, `\int` ∫); a power or
-an index is raised or lowered where Unicode has a character for all of
-it and the font draws them (x², aᵢⱼ, ∑ₙ₌₁), else written `x^(n+1)`;
-`\frac{a}{b}` is a/b (in brackets where a part needs them), `\sqrt` √
-(∛, ∜), `\mathbb{R}` ℝ, `\binom{n}{k}` C(n,k), `\text{...}` its words, and
-accents go over one letter (x̂, v⃗). Sizing, `\left`/`\right` and
-environments' names go; what blit does not know stays as it was written.
+**Math** is drawn as TeX sets it (fractions, roots, matrices, integrals,
+`cases`, `align` and its kin, braces and accents over what they span),
+in the text's colour, in light and dark. blit has the parts of TeX that
+do this ([MicroTeX](https://github.com/NanoMichael/MicroTeX), with the
+font XITS Math) built in, so there is nothing to install. It is math by
+GitHub's rules: `$...$` and `` $`...`$ `` within a paragraph, not past a
+hard line break (not `$5 and $6`, nor with a space just inside a `$`,
+nor in code), `\(...\)` too, and display math (`$$...$$` or `\[...\]`,
+on lines of their own) on rows of its own, in the middle. A formula
+stands on the line's own baseline; one taller than a line of text (a
+fraction, a sum) has rows made for it above and below, in a list, a
+quote or a table's cell too, and one wider than the preview is made
+smaller, down to half its size. `\color` and `\textcolor` colour a part
+of it.
+
+In the file itself, resting the mouse on a formula, or `K` (Cmd+I,
+Ctrl+I on Linux) with the cursor in it, shows it drawn in a box, as it
+stands in the text, not yet saved too, with what is wrong with it where
+it can't be drawn.
+
+A formula is text, in italics, for the moment until it is drawn, and
+stays so where it can't be: a command MicroTeX has not got, a brace left
+open, a letter its font lacks, a definition (`\newcommand`, which would
+change the formulas after it). A notebook's Markdown cells draw theirs
+as well; the math in a cell's outputs is text. In that text, each of a
+display formula's rows (TeX's `\\`) is in the middle, and Greek letters,
+operators, relations and arrows are Unicode's (`\alpha` α, `\le` ≤,
+`\to` →, `\int` ∫); a power or an index is raised or lowered where
+Unicode has a character for all of it and the font draws them (x², aᵢⱼ,
+∑ₙ₌₁), else written `x^(n+1)`; `\frac{a}{b}` is a/b (in brackets where a
+part needs them), `\sqrt` √ (∛, ∜), `\mathbb{R}` ℝ, `\binom{n}{k}`
+C(n,k), `\text{...}` its words, and accents go over one letter (x̂, v⃗).
+Sizing, `\left`/`\right` and environments' names go; what blit does not
+know stays as it was written. (In the outline and in the links to
+headings a formula is this text too.)
 
 **HTML** in the text is drawn as GitHub draws it, in blit's own way:
 `<kbd>` is a key, on the code's tint; `<sub>` and `<sup>` are lowered and

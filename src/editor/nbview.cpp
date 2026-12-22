@@ -1026,7 +1026,7 @@ struct Drawer {
             if (cache && kept(key)) {
                 part = cache->rows[key];
             } else {
-                part = md_render(now.source, room, md_picture(), look.colour, {}, look.glyphs);
+                part = md_render(now.source, room, md_picture(), look.colour, {}, look.glyphs, look.math);
                 if (cache) cache->rows[key] = part;
             }
             for (MdRow& r : part) r.line = first + r.line;

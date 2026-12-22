@@ -338,6 +338,10 @@ if(BLIT_DEV)
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
   add_test(NAME notemd COMMAND blit_notemd_test)
+  # TeX's math drawn: laid out by MicroTeX, painted, its place in the preview's rows (tests/mathdraw_test.cpp).
+  add_executable(blit_mathdraw_test tests/mathdraw_test.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_mathdraw_test PRIVATE blit_core blit_microtex)
+  add_test(NAME mathdraw COMMAND blit_mathdraw_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
@@ -588,6 +592,11 @@ if(BLIT_DEV)
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
   add_test(NAME selpipe COMMAND blit_selpipe_test)
+  # Postfix completion: the expression before the dot, what each template
+  # makes of it (tests/postfix_test.cpp).
+  add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
+  target_link_libraries(blit_postfix_test PRIVATE blit_core)
+  add_test(NAME postfix COMMAND blit_postfix_test)
   # Names' cases and the text transforms (tests/texttransform_test.cpp).
   add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
   target_link_libraries(blit_texttransform_test PRIVATE blit_core)
