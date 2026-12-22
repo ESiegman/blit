@@ -29,6 +29,7 @@ struct DiagramPart {
     std::string source;  // Mermaid's; empty: not drawn, `why` said in its place
     std::string why;
     std::string about;   // (under its name: what is its own, such as its clocks' colours)
+    std::vector<u32> lines{};  // the file's line each of its statements is from (diagramlang.hpp), or none
 };
 
 struct DiagramPage {
@@ -38,9 +39,5 @@ struct DiagramPage {
     std::vector<DiagramNode> nodes;
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };
-
-// A file whose preview is a diagram tab following it (Graphviz's .dot and
-// .gv, a Vivado block design's .bd), not the Markdown preview.
-inline bool diagram_file(std::string_view path) { return path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd"); }
 
 }  // namespace blit

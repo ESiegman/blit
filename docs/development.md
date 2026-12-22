@@ -188,6 +188,10 @@ src/editor/pie.cpp          pie charts laid out: wedges, their shares, a legend,
 src/editor/gantt.cpp        Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
 src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, as drawings
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
+src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
+src/editor/diagramsay.hpp   what those readers share: statements with their lines, words as labels, a flowchart built up node by node
+src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind it is (plantuml.cpp), then sequence and state, class and component, activity, and mindmap, work breakdown and Gantt
+src/editor/d2*.cpp, c4.cpp  D2 read (its maps in d2parse.cpp), and C4's macros
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text

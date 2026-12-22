@@ -40,7 +40,16 @@ struct Style {
     float width = -1;  // Mermaid's pixels (at 16 pixel text)
     std::vector<float> dash;
     bool bold = false;
+    // A line's, for what other languages say of its ends (a DiagramHead
+    // each, 255 none said; the words beside them): linkStyle 0
+    // arrow-start:diamond,arrow-end:triangle,text-end:"0..*".
+    u8 head_from = 255, head_to = 255;
+    std::string word_from, word_to;
     void over(const Style& o) {
+        if (o.head_from != 255) head_from = o.head_from;
+        if (o.head_to != 255) head_to = o.head_to;
+        if (!o.word_from.empty()) word_from = o.word_from;
+        if (!o.word_to.empty()) word_to = o.word_to;
         if (!o.fill.none()) fill = o.fill;
         if (!o.stroke.none()) stroke = o.stroke;
         if (!o.text.none()) text = o.text;
@@ -50,16 +59,30 @@ struct Style {
     }
 };
 
+u8 head_named(std::string_view name) {
+    static const struct {
+        const char* name;
+        u8 head;
+    } kNames[] = {{"none", kHeadNone}, {"arrow", kHeadArrow}, {"open", kHeadOpen}, {"circle", kHeadCircle}, {"ring", kHeadRing}, {"cross", kHeadCross}, {"triangle", kHeadTriangle},
+                  {"diamond", kHeadDiamond}, {"hollow-diamond", kHeadHollowDiamond}, {"box", kHeadBox}, {"hollow-box", kHeadHollowBox}, {"one", kHeadOne},
+                  {"zero-or-one", kHeadZeroOrOne}, {"one-or-more", kHeadOneOrMore}, {"zero-or-more", kHeadZeroOrMore}};
+    for (const auto& n : kNames)
+        if (name == n.name) return n.head;
+    return 255;
+}
+
 // CSS as Mermaid takes it: fill:#f9f,stroke:#333,stroke-width:4px,color:#fff,stroke-dasharray: 5 5.
 Style parse_css(std::string_view css) {
     Style st;
     std::vector<std::string> parts;
     std::string cur;
     int depth = 0;
+    bool quoted = false;
     for (const char c : css) {
-        if (c == '(') ++depth;
-        if (c == ')') --depth;
-        if ((c == ',' || c == ';') && depth <= 0) {
+        if (c == '"') quoted = !quoted;
+        if (c == '(' && !quoted) ++depth;
+        if (c == ')' && !quoted) --depth;
+        if ((c == ',' || c == ';') && depth <= 0 && !quoted) {
             parts.push_back(cur), cur.clear();
             continue;
         }
@@ -98,6 +121,14 @@ Style parse_css(std::string_view css) {
                 if (x >= 0 && x < 1000) st.dash.push_back(x);
                 p = end;
             }
+        } else if (key == "arrow-start") {
+            st.head_from = head_named(value);
+        } else if (key == "arrow-end") {
+            st.head_to = head_named(value);
+        } else if (key == "text-start") {
+            st.word_from = diagram_label(value).front();
+        } else if (key == "text-end") {
+            st.word_to = diagram_label(value).front();
         } else if (key == "font-weight") {
             st.bold = value == "bold" || (value.size() >= 3 && value[0] >= '6');
         }
@@ -116,6 +147,7 @@ struct Node {
     Style style;
     int note_of = -1;  // a note: what it is beside
     bool note_left = false;
+    std::string beside;  // (its name, until all are known)
     float loop_room = 0;  // across, after it: its loops' (edges from it to itself) and their labels'
     float loop_back = 0;  // (before it, and how far from its middle along the ranks: the loops of a kind that draws its own, layered_loops())
     float loop_along = 0;
@@ -204,6 +236,30 @@ char direction(std::string_view d) {
     return l.starts_with("lr") ? 'R' : l.starts_with("rl") ? 'L' : l.starts_with("bt") ? 'U' : 'D';
 }
 
+// linkStyle lines, on the edges they number.
+void link_styles(Graph& g) {
+    for (const auto& [which, css] : g.link_styles)
+        for (const int n : which)
+            if (n >= 0 && static_cast<size_t>(n) < g.edges.size()) g.edges[static_cast<size_t>(n)].style.over(css);
+}
+
+// linkStyle 0,2 stroke:red (or default): kept until the edges are known.
+void link_style_line(Graph& g, std::string_view s) {
+    std::string_view rest = diagram_trim(s.substr(10));
+    const size_t sp = rest.find(' ');
+    if (sp == std::string_view::npos) return;
+    const Style css = parse_css(rest.substr(sp + 1));
+    const std::string_view which = rest.substr(0, sp);
+    if (diagram_lower(which) == "default") return g.link_default.over(css);
+    std::vector<int> nums;
+    for (size_t at = 0; at <= which.size();) {
+        const size_t c = std::min(which.find(',', at), which.size());
+        if (c > at) nums.push_back(std::atoi(std::string(which.substr(at, c - at)).c_str()));
+        at = c + 1;
+    }
+    g.link_styles.push_back({nums, css});
+}
+
 // ---------------------------------------------------------------- flowcharts
 
 bool id_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == ':' || static_cast<unsigned char>(c) >= 0x80; }
@@ -225,7 +281,15 @@ u8 shape_named(std::string_view name) {
                   {"trapezoid-bottom", kShapeTrapezoid}, {"priority", kShapeTrapezoid}, {"trap-t", kShapeTrapezoidAlt}, {"trapezoid-top", kShapeTrapezoidAlt},
                   {"manual", kShapeTrapezoidAlt}, {"odd", kShapeAsymmetric},      {"flag", kShapeAsymmetric},     {"sm-circ", kShapeStart},
                   {"small-circle", kShapeStart},  {"start", kShapeStart},          {"fr-circ", kShapeEnd},        {"stop", kShapeEnd},
-                  {"framed-circle", kShapeEnd},   {"fork", kShapeBar},             {"join", kShapeBar}};
+                  {"framed-circle", kShapeEnd},   {"fork", kShapeBar},             {"join", kShapeBar},           {"choice", kShapeDiamond},
+                  {"ellipse", kShapeEllipse},     {"oval", kShapeEllipse},         {"component", kShapeComponent}, {"folder", kShapeFolder},
+                  {"package", kShapeFolder},      {"cloud", kShapeCloud},          {"queue", kShapeQueue},        {"h-cyl", kShapeQueue},
+                  {"das", kShapeQueue},           {"horizontal-cylinder", kShapeQueue}, {"doc", kShapeDocument},  {"document", kShapeDocument},
+                  {"page", kShapePage},           {"file", kShapePage},            {"cube", kShapeCube},          {"person", kShapePerson},
+                  {"bow-rect", kShapeStored},     {"stored-data", kShapeStored},   {"step", kShapeStep},          {"callout", kShapeCallout},
+                  {"st-rect", kShapeStack},       {"procs", kShapeStack},          {"processes", kShapeStack},    {"text", kShapeText},
+                  {"table", kShapeTable},         {"actor", kShapeActor},          {"interface", kShapeInterface}, {"boundary", kShapeBoundary},
+                  {"control", kShapeControl},     {"entity", kShapeEntity},        {"note", kShapeNote}};
     const std::string l = diagram_lower(diagram_trim(name));
     for (const auto& n : kNames)
         if (l == n.name) return n.shape;
@@ -264,8 +328,10 @@ bool parse_node(std::string_view s, size_t& i, Graph& g, int cluster, int* out, 
                                       {"[/", "\\]", kShapeTrapezoid},     {"[\\", "/]", kShapeTrapezoidAlt}, {"[", "]", kShapeRect}, {"(", ")", kShapeRound},
                                       {"{", "}", kShapeDiamond},          {">", "]", kShapeAsymmetric}};
     if (s.substr(i).starts_with("@{")) {  // A@{ shape: ..., label: "..." }
-        const size_t close = s.find('}', i);
-        if (close == std::string_view::npos) {
+        size_t close = i;  // (its }, outside quotes)
+        for (bool quoted = false; close < s.size() && (quoted || s[close] != '}'); ++close)
+            if (s[close] == '"') quoted = !quoted;
+        if (close >= s.size()) {
             *err = "a } is wanted after \"" + std::string(s.substr(i, 12)) + "\"";
             return false;
         }
@@ -281,7 +347,13 @@ bool parse_node(std::string_view s, size_t& i, Graph& g, int cluster, int* out, 
             end = end == std::string_view::npos ? body.size() : body.find(',', end);
             if (end == std::string_view::npos) end = body.size();
             const std::string_view value = diagram_trim(body.substr(colon + 1, end - colon - 1));
-            if (key == "shape") nd.shape = shape_named(value), nd.given = true;
+            if (key == "shape") {
+                nd.shape = shape_named(value), nd.given = true;
+                if (nd.shape == kShapeStart || nd.shape == kShapeEnd || nd.shape == kShapeBar || value == "choice") nd.lines.clear();  // (marks, with no words)
+            }
+            // (a note, beside another node or a subgraph)
+            if (key == "beside") nd.beside = std::string(value);
+            if (key == "side") nd.note_left = value == "left";
             if (key == "label") nd.lines = diagram_label(value), nd.given = true;
             at = end + 1;
         }
@@ -441,22 +513,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
             continue;
         }
         if (l.starts_with("linkstyle ")) {
-            std::string_view rest = diagram_trim(s.substr(10));
-            const size_t sp = rest.find(' ');
-            if (sp == std::string_view::npos) continue;
-            const Style css = parse_css(rest.substr(sp + 1));
-            const std::string_view which = rest.substr(0, sp);
-            if (diagram_lower(which) == "default") {
-                g.link_default.over(css);
-                continue;
-            }
-            std::vector<int> nums;
-            for (size_t at = 0; at <= which.size();) {
-                const size_t c = std::min(which.find(',', at), which.size());
-                if (c > at) nums.push_back(std::atoi(std::string(which.substr(at, c - at)).c_str()));
-                at = c + 1;
-            }
-            g.link_styles.push_back({nums, css});
+            link_style_line(g, s);
             continue;
         }
         if (l == "subgraph" || l.starts_with("subgraph ")) {
@@ -532,9 +589,15 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
         if (e.from >= 0 && as[static_cast<size_t>(e.from)] != -1) e.from = as[static_cast<size_t>(e.from)];
         if (e.to >= 0 && as[static_cast<size_t>(e.to)] != -1) e.to = as[static_cast<size_t>(e.to)];
     }
-    for (size_t k = 0; k < g.link_styles.size(); ++k)
-        for (const int n : g.link_styles[k].first)
-            if (n >= 0 && static_cast<size_t>(n) < g.edges.size()) g.edges[static_cast<size_t>(n)].style.over(g.link_styles[k].second);
+    for (Node& n : g.nodes) {
+        if (n.beside.empty() || n.beside == n.id) continue;
+        if (const auto c = g.cluster_ids.find(n.beside); c != g.cluster_ids.end()) {
+            n.note_of = as_cluster(c->second), n.cluster = g.clusters[static_cast<size_t>(c->second)].parent;
+        } else if (const auto it = g.ids.find(n.beside); it != g.ids.end()) {
+            n.note_of = it->second, n.cluster = g.nodes[static_cast<size_t>(it->second)].cluster;
+        }
+    }
+    link_styles(g);
     return true;
 }
 
@@ -690,6 +753,10 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
             if (sp != std::string_view::npos) g.styles.push_back({std::string(rest.substr(0, sp)), parse_css(rest.substr(sp + 1))});
             continue;
         }
+        if (l.starts_with("linkstyle ")) {
+            link_style_line(g, s);
+            continue;
+        }
         if (l.starts_with("state ")) {
             std::string_view rest = diagram_trim(s.substr(6));
             const bool block = rest.ends_with('{');
@@ -708,7 +775,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
             if (const size_t lt = rest.find("<<"); lt != std::string_view::npos) {
                 const std::string kind = diagram_lower(rest.substr(lt));
                 name = diagram_trim(rest.substr(0, lt));
-                shape = kind.find("choice") != std::string::npos ? kShapeDiamond : (kind.find("fork") != std::string::npos || kind.find("join") != std::string::npos) ? kShapeBar : kShapeState;
+                shape = kind.find("history") != std::string::npos ? kShapeCircle : kind.find("choice") != std::string::npos ? kShapeDiamond : (kind.find("fork") != std::string::npos || kind.find("join") != std::string::npos) ? kShapeBar : kShapeState;
             }
             if (const size_t colon = name.find(':'); colon != std::string_view::npos && !name.substr(colon).starts_with(":::")) {
                 desc = diagram_label(name.substr(colon + 1));
@@ -762,6 +829,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
         if (s.ends_with('{') && is_cluster(r)) open.push_back(cluster_of(r));
     }
     if (deep) return too_deep(st.size());
+    link_styles(g);
     return true;
 }
 
@@ -1017,6 +1085,41 @@ struct Layout {
     }
     bool inside(int ref, int c) const { return item_of(ref, c) != kNowhere && !(is_cluster(ref) && cluster_of(ref) == c); }
 
+    // A table's columns (its cells' widest; a line with no tab is in none)
+    // and its size: a band for its name, a gap at each rule.
+    struct TableSize {
+        std::vector<float> cols;
+        float w = 0, h = 0;
+    };
+    static constexpr float kTableGap = 14, kTableRule = 9;
+    TableSize table_size(const Node& n) const {
+        TableSize t;
+        bool name = true;
+        float whole = 0;
+        for (const std::string& l : n.lines) {
+            if (l == "---") {
+                name = false, t.h += kTableRule * u;
+                continue;
+            }
+            t.h += line;
+            if (name || l.find('\t') == std::string::npos) {
+                whole = std::max(whole, font.width(l, size, name));
+                continue;
+            }
+            size_t k = 0;
+            for (size_t at = 0; at <= l.size(); ++k) {
+                const size_t tab = std::min(l.find('\t', at), l.size());
+                if (t.cols.size() <= k) t.cols.push_back(0);
+                t.cols[k] = std::max(t.cols[k], font.width(std::string_view(l).substr(at, tab - at), size));
+                at = tab + 1;
+            }
+        }
+        float across = 0;
+        for (const float c : t.cols) across += c + (across > 0 ? kTableGap * u : 0);
+        t.w = std::max(whole, across) + 1.6f * px, t.h += 1.2f * py;
+        return t;
+    }
+
     // The size of a node's shape round its text.
     void measure(Node& n, char dir) {
         if (n.fixed) return;
@@ -1029,12 +1132,17 @@ struct Layout {
                 n.h = vertical(dir) ? 8 * u : 72 * u;
                 return;
             case kShapeDiamond:
-                if (g.state && n.lines.empty()) {
+                if (n.lines.empty()) {
                     n.w = n.h = 26 * u;
                     return;
                 }
                 break;
             default: break;
+        }
+        if (n.shape == kShapeTable) {
+            const TableSize t = table_size(n);
+            n.w = std::max(t.w, 2 * line), n.h = t.h;
+            return;
         }
         // (a word no longer than the widest a line may be is not broken)
         float widest = n.shape == kShapeDiamond ? wrap * 0.9f : wrap;
@@ -2218,7 +2326,8 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
         if (dash.empty() && e.line == kDotted) dash = {2.2f * edge_w, 2.4f * edge_w};
         const float head = 8 * u + width * 1.6f;
         // Its tips: at the end the original arrow points to (to), and from.
-        const u8 head_a = e.reversed ? e.head_to : e.head_from, head_b = e.reversed ? e.head_from : e.head_to;
+        const u8 head_from = es.head_from != 255 ? es.head_from : e.head_from, head_to = es.head_to != 255 ? es.head_to : e.head_to;
+        const u8 head_a = e.reversed ? head_to : head_from, head_b = e.reversed ? head_from : head_to;
         if (e.from == e.to) {  // a loop, beside its node or subgraph
             const Loop lp = loop_of(g, e, u);
             const DiagramVec s = lp.s, t = lp.t, c1 = lp.c1, c2 = lp.c2;
@@ -2265,6 +2374,18 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
             geo->lines.push_back(std::move(gl));
         }
         d->shape(std::move(path), {}, colour, width, dash, dash.empty() ? RasterStroke::kButt : RasterStroke::kRound);
+        // The words beside its ends (how many: "1", "0..*"), out past the head.
+        auto word = [&](const std::string& text, DiagramVec tip, DiagramVec out, float back) {
+            if (text.empty()) return;
+            const float small = size * 0.88f, tw = font.width(text, small), along = std::max(back, 4 * u) + 3 * u;
+            const bool across = std::fabs(out.x) > std::fabs(out.y);  // (the line runs across: over it; down: right of it)
+            const float x = across ? tip.x + (out.x > 0 ? along : -along - tw) : tip.x + 7 * u;
+            const float y = across ? tip.y - 5 * u : tip.y + (out.y > 0 ? along + font.ascent(small) * 0.8f : -along);
+            d->text(text, x, y, small, ink.text, font);
+            if (geo) geo->boxes.push_back({"end", text, x, y - font.ascent(small), tw, font.line(small)});
+        };
+        word(e.reversed ? es.word_to : es.word_from, start, dir_a, back_a);
+        word(e.reversed ? es.word_from : es.word_to, end, {-dir_b.x, -dir_b.y}, back_b);
         if (!e.label.empty() && e.label_level >= -1 && e.label_w > 0) labels.push_back({&e, e.label_at});
     }
     // Notes' lines to what they are beside.
@@ -2295,6 +2416,48 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
         if (geo) geo->boxes.push_back({"title", cl.id, lo.x, lo.y, hi.x - lo.x, hi.y - lo.y});
     }
 
+    // A table's words: its name in a band, its lines from the left in their
+    // columns (all but the first quieter), its rules.
+    auto table = [&](const Node& n, const Layout& l, float x, float y, DiagramColour tc, DiagramColour stroke, float sw, DiagramColour band) {
+        const Layout::TableSize t = l.table_size(n);
+        const float lift = (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
+        const DiagramColour quiet = !n.style.text.none() || !n.style.fill.none() ? tc : p.tone(kMdText, dark ? 0.68f : 0.72f);
+        float yy = y + 0.6f * lay.py;
+        const size_t rule = static_cast<size_t>(std::find(n.lines.begin(), n.lines.end(), "---") - n.lines.begin());
+        if (rule < n.lines.size() && !band.none()) {
+            const float bh = yy - y + static_cast<float>(rule) * line + Layout::kTableRule * u / 2, r = 3 * u;
+            RasterPath b;
+            b.move_to(x, y + bh), b.line_to(x, y + r);
+            b.quad_to(x, y, x + r, y), b.line_to(x + n.w - r, y), b.quad_to(x + n.w, y, x + n.w, y + r), b.line_to(x + n.w, y + bh);
+            b.close();
+            d->shape(std::move(b), band, stroke, sw);
+        }
+        for (size_t k = 0; k < n.lines.size(); ++k) {
+            const std::string& s = n.lines[k];
+            if (s == "---") {
+                RasterPath r;
+                const float ry = yy + Layout::kTableRule * u / 2;
+                r.move_to(x, ry), r.line_to(x + n.w, ry);
+                d->shape(std::move(r), {}, stroke, sw * 0.85f);
+                yy += Layout::kTableRule * u;
+                continue;
+            }
+            if (k < rule && rule < n.lines.size()) {
+                d->text(s, n.x, yy + lift, size, tc, font, 1, true);
+            } else {
+                float cx = x + 0.8f * lay.px;
+                size_t c = 0;
+                for (size_t at = 0; at <= s.size(); ++c) {
+                    const size_t tab = std::min(s.find('\t', at), s.size());
+                    d->text(std::string_view(s).substr(at, tab - at), cx, yy + lift, size, c ? quiet : tc, font);
+                    if (c < t.cols.size()) cx += t.cols[c] + Layout::kTableGap * u;
+                    at = tab + 1;
+                }
+            }
+            yy += line;
+        }
+    };
+
     // Nodes.
     for (const Node& n : g.nodes) {
         if (n.dead) continue;
@@ -2305,14 +2468,21 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
         const float sw = n.style.width >= 0 ? n.style.width * u : stroke_w;
         std::vector<float> dash = n.style.dash;
         for (float& v : dash) v *= u;
+        // (a mark in a filled box: as its words are, to be seen on it)
+        DiagramColour mark = ink.dot;
+        for (int c = n.cluster; c >= 0; c = g.clusters[static_cast<size_t>(c)].parent)
+            if (const DiagramColour under = g.clusters[static_cast<size_t>(c)].style.fill; !under.none()) {
+                mark = readable_on(under, p);
+                break;
+            }
         switch (n.shape) {
             case kShapeStart:
-            case kShapeBar: d->shape(std::move(outline), !n.style.fill.none() ? n.style.fill : ink.dot); continue;
+            case kShapeBar: d->shape(std::move(outline), !n.style.fill.none() ? n.style.fill : mark); continue;
             case kShapeEnd: {
-                d->shape(std::move(outline), {}, !n.style.stroke.none() ? n.style.stroke : ink.dot, sw * 1.2f);
+                d->shape(std::move(outline), {}, !n.style.stroke.none() ? n.style.stroke : mark, sw * 1.2f);
                 RasterPath dot;
                 dot.ellipse(n.x, n.y, n.w * 0.3f, n.h * 0.3f);
-                d->shape(std::move(dot), !n.style.fill.none() ? n.style.fill : ink.dot);
+                d->shape(std::move(dot), !n.style.fill.none() ? n.style.fill : mark);
                 continue;
             }
             default: break;
@@ -2320,13 +2490,17 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
         const bool note = n.shape == kShapeNote;
         const DiagramColour fill = !n.style.fill.none() ? n.style.fill : note ? ink.note_fill : ink.node_fill;
         const DiagramColour stroke = !n.style.stroke.none() ? n.style.stroke : note ? ink.note_stroke : ink.node_stroke;
-        d->shape(std::move(outline), fill, stroke, sw, dash);
+        const DiagramColour tc = !n.style.text.none() ? n.style.text : !n.style.fill.none() && !diagram_marked(n.shape) ? readable_on(n.style.fill, p) : ink.text;
+        if (n.shape != kShapeText) d->shape(std::move(outline), fill, stroke, sw, dash);
+        else if (!n.style.fill.none()) d->shape(std::move(outline), fill);
+        if (n.shape == kShapeTable) {
+            table(n, lay, x, y, tc, stroke, sw, !n.style.fill.none() ? DiagramColour{} : p.tone(kMdBorder, dark ? 0.3f : 0.22f));
+            continue;
+        }
         RasterPath extra;
         if (diagram_shape_extra(n.shape, x, y, n.w, n.h, u, &extra)) d->shape(std::move(extra), {}, stroke, sw);
-        const DiagramColour tc = !n.style.text.none() ? n.style.text : !n.style.fill.none() ? readable_on(n.style.fill, p) : ink.text;
-        float cy = n.y;
-        if (n.shape == kShapeCylinder) cy += std::min(n.h / 4, n.w / 2 / (2.5f + n.w / (50 * u))) / 2;
-        text_block(n.lines, n.x, cy, tc, n.style.bold);
+        const DiagramVec mid = diagram_shape_middle(n.shape, x, y, n.w, n.h, u);
+        text_block(n.lines, mid.x, mid.y, tc, n.style.bold);
     }
 
     // Edges' labels, on a pill each.

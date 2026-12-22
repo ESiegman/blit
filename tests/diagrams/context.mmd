@@ -1,0 +1,10 @@
+C4Context
+  title System context
+  Enterprise_Boundary(b0, "The bank") {
+    Person(a, "Customer", "Has an account")
+    System(b, "Banking", "Shows accounts")
+    System_Ext(c, "Mainframe")
+  }
+  Rel(a, b, "Uses")
+  BiRel(b, c, "Reads", "XML")
+  UpdateElementStyle(c, $bgColor="grey")

@@ -17,7 +17,21 @@ namespace blit {
 
 namespace {
 
-enum PartKind : u8 { kParticipant, kActor, kDatabase, kCollections };
+enum PartKind : u8 {
+    kParticipant,
+    kActor,
+    kDatabase,
+    kCollections,
+    kQueue,
+    // (UML's, a mark with the name under it)
+    kBoundary,
+    kControl,
+    kEntity,
+    kNobody,  // the diagram's edge: where messages from no one shown come from, or go
+};
+
+// The shape a participant is drawn as, where it is one of the diagrams'.
+u8 shape_of(u8 kind) { return kind == kDatabase ? kShapeCylinder : kind == kQueue ? kShapeQueue : kind == kBoundary ? kShapeBoundary : kind == kControl ? kShapeControl : kShapeEntity; }
 
 struct Part {
     std::string id, name;
@@ -184,6 +198,11 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
                 if (type == "actor") kind = kActor;
                 else if (type == "database") kind = kDatabase;
                 else if (type == "collections") kind = kCollections;
+                else if (type == "queue") kind = kQueue;
+                else if (type == "boundary") kind = kBoundary;
+                else if (type == "control") kind = kControl;
+                else if (type == "entity") kind = kEntity;
+                else if (type == "nobody") kind = kNobody;
                 name = value("alias");
                 std::string tail = close == std::string_view::npos ? std::string() : std::string(rest.substr(close + 1));
                 rest = diagram_trim(rest.substr(0, at));
@@ -242,7 +261,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
             events_.push_back(std::move(e));
             continue;
         }
-        static const char* const kFrames[] = {"loop", "alt", "opt", "par", "critical", "break", "rect"};
+        static const char* const kFrames[] = {"loop", "alt", "opt", "par", "critical", "break", "rect", "group"};
         bool framed = false;
         for (const char* w : kFrames) {
             if (!is(w)) continue;
@@ -445,9 +464,14 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
                 p.w = std::max(tw + 8 * u, 44 * u);
                 head_h = std::max(head_h, 36 * u + 4 * u + th);
                 break;
+            case kNobody: p.w = 14 * u, p.lines.clear(); break;
+            case kBoundary:
+            case kControl:
+            case kEntity:
+            case kQueue:
             case kDatabase: {
-                const DiagramVec v = diagram_shape_size(kShapeCylinder, tw, th, px, py);
-                p.w = std::max(v.x, min_w), head_h = std::max(head_h, v.y);
+                const DiagramVec v = diagram_shape_size(shape_of(p.kind), tw, th, px, py);
+                p.w = diagram_marked(shape_of(p.kind)) ? v.x : std::max(v.x, min_w), head_h = std::max(head_h, v.y);
                 break;
             }
             default:
@@ -923,6 +947,7 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
     std::stable_sort(holes.begin(), holes.end(), [](const Hole& a, const Hole& b) { return a.y0 < b.y0; });
     for (size_t k = 0; k < n; ++k) {
         const Part& p = parts_[k];
+        if (p.kind == kNobody) continue;
         const float y0 = p.head_y + head_h, y1 = p.end_y >= 0 ? p.end_y : foot_y;
         float from = y0;
         for (const Hole& h : holes) {
@@ -1071,6 +1096,7 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
     }
     // The participants, at the top (or where they were made) and again at the foot.
     auto participant = [&](const Part& p, float y0, const std::string& name) {
+        if (p.kind == kNobody) return;
         const float x0 = p.x - p.w / 2;
         const float th = static_cast<float>(p.lines.size()) * line;
         if (geo) geo->boxes.push_back({"node", name, x0, y0, p.w, head_h});
@@ -1098,6 +1124,21 @@ void Sequence::lay_out(const Tight& t, Drawing* d, DiagramGeometry* geo) {
                 d->shape(std::move(rim), {}, node_stroke, stroke_w);
                 const float ry = std::min(head_h / 4, p.w / 2 / (2.5f + p.w / (50 * u)));
                 text_block(d, p.lines, p.x, y0 + (head_h - th) / 2 + ry / 2, text, 1);
+                break;
+            }
+            case kQueue:
+            case kBoundary:
+            case kControl:
+            case kEntity: {
+                // (a mark's box as tall as it needs, its foot on the row's)
+                const u8 shape = shape_of(p.kind);
+                const float h = diagram_marked(shape) ? diagram_shape_size(shape, 0, th, 15 * u, 9 * u).y : head_h, head_top = y0 + head_h - h;
+                RasterPath outline, extra;
+                diagram_shape(shape, x0, head_top, p.w, h, u, &outline);
+                d->shape(std::move(outline), node_fill, node_stroke, stroke_w);
+                if (diagram_shape_extra(shape, x0, head_top, p.w, h, u, &extra)) d->shape(std::move(extra), {}, node_stroke, stroke_w);
+                const DiagramVec mid = diagram_shape_middle(shape, x0, head_top, p.w, h, u);
+                text_block(d, p.lines, mid.x, mid.y - th / 2, text, 1);
                 break;
             }
             case kCollections: {

@@ -53,6 +53,7 @@
 #include "uipaint.hpp"
 #include "fsio.hpp"
 #include "diagram.hpp"
+#include "diagramlang.hpp"
 #include "diagrampage.hpp"
 #include "markdown.hpp"
 #include "nbview.hpp"
@@ -642,7 +643,8 @@ void MarkdownFeature::open() {
     Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
-    // A Graphviz file (.dot, .gv) or a block design (.bd): drawn natively
+    // A Graphviz file (.dot, .gv), a block design (.bd) or a diagram
+    // language's (.puml, .d2, .mmd...): drawn natively
     // beside it, in a diagram tab of its own (appdiagramview.cpp).
     if (src.diagram || diagram_file(src.ed.path)) return panels_.diagram_beside();
     if (src.md) {
@@ -819,7 +821,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 worker_->done.push_back(std::move(d));
             }
             const bool fences = j.text.find("```") != std::string::npos || j.text.find("~~~") != std::string::npos;
-            if (!first || v.notebook || (fences && (j.colour || j.text.find("mermaid") != std::string::npos))) {
+            if (!first || v.notebook || (fences && (j.colour || diagram_fences_in(j.text)))) {
                 std::lock_guard l(worker_->mu);
                 worker_->todo[j.view] = std::move(j);
                 ++worker_->posted;
@@ -1457,14 +1459,14 @@ std::string MarkdownFeature::diagram_dump() {
         std::sort(pics.begin(), pics.end());
         for (const std::string& l : pics) out += l;
         out += "kept " + std::to_string(views_.pictures_unmade([](const std::string&) { return true; })) + "\n";  // (made pictures held, none let go)
-        bool in = false;
+        const DiagramLanguage* in = nullptr;
         int n = 0;
         for (size_t at = 0; at < text.size();) {
             const size_t nl = std::min(text.find('\n', at), text.size());
             const std::string_view raw = std::string_view(text).substr(at, nl - at), line = diagram_trim(raw);
             at = nl + 1;
             if (!in) {
-                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid") || line.starts_with("```wavedrom") || line.starts_with("~~~wavedrom");
+                if (line.starts_with("```") || line.starts_with("~~~")) in = diagram_fence(line.substr(3, line.find(' ') - 3));
                 block.clear();
                 continue;
             }
@@ -1472,20 +1474,23 @@ std::string MarkdownFeature::diagram_dump() {
                 block += std::string(raw) + "\n";  // (as it is: a mindmap nests by indentation)
                 continue;
             }
-            in = false;
-            Drawing d;
-            DiagramGeometry geo;
-            std::string err;
-            const u8 made = diagram_make(block, st, &d, &err, &geo);
-            char head[96];
-            std::snprintf(head, sizeof head, "diagram %d ", ++n);
-            out += head;
-            if (made == kDiagramDrawn) {
-                std::snprintf(head, sizeof head, "%.0fx%.0f\n", static_cast<double>(d.w), static_cast<double>(d.h));
-                out += head + geo.dump();
-            } else {
-                out += made == kDiagramError ? "error: " + err + "\n" : std::string("cells\n");
+            for (const DiagramSaid& said : in->read(block)) {
+                Drawing d;
+                DiagramGeometry geo;
+                std::string err = said.why;
+                const u8 made = said.mermaid.empty() ? static_cast<u8>(kDiagramError) : diagram_make(said.mermaid, st, &d, &err, &geo);
+                char head[96];
+                std::snprintf(head, sizeof head, "diagram %d ", ++n);
+                out += head;
+                if (made == kDiagramDrawn) {
+                    std::snprintf(head, sizeof head, "%.0fx%.0f\n", static_cast<double>(d.w), static_cast<double>(d.h));
+                    out += head + geo.dump();
+                    for (const std::string& left : said.left_out) out += "left out " + left + "\n";
+                } else {
+                    out += made == kDiagramError ? "error: " + (said.mermaid.empty() ? err : diagram_mistake(said.mermaid, said.lines, err)) + "\n" : std::string("cells\n");
+                }
             }
+            in = nullptr;
         }
         return out;
     }

@@ -433,7 +433,7 @@ def test_the_same_pixels_everywhere(t):
     # rasterizer has a sine and cosine of its own).
     pat = re.compile(r"std::(hypot|sin|cos|tan|asin|acos|atan2?|pow|exp|log|log2|log10|cbrt|erf)\(|[^_a-z](hypotf?|sinf|cosf|atan2f?|powf|expf|logf)\(")
     found = []
-    for name in ("diagram", "flowchart", "raster", "classdiagram", "gantt", "mindmap", "sequence", "pie"):
+    for name in ("diagram", "flowchart", "raster", "classdiagram", "gantt", "mindmap", "sequence", "pie", "diagramlang", "plantumlplan", "d2"):
         path = os.path.join(t.here, "..", "src", "editor", name + ".cpp")
         with open(path, encoding="utf-8", errors="replace") as f:
             for k, l in enumerate(f, 1):
@@ -586,6 +586,60 @@ def test_dot(t):
     t.check("edited: painted again", sorted(l.split()[1] for l in again if l.startswith("node ")), ["n0", "n1", "n2", "n3"])
     bad = t.write("bad.gv", "hello\n")
     t.check("not a graph: why", "said" if any(l.startswith("why ") and "not a DOT graph" in l for l in tab(t, "1600x1100", bad)) else tab(t, "1600x1100", bad), "said")
+
+
+def fenced(t):
+    """tests/diagrams' files, each in a Markdown fence of its language."""
+    folder, out, names = os.path.join(t.here, "diagrams"), [], []
+    for f in sorted(os.listdir(folder)):
+        word = {"puml": "plantuml", "d2": "d2", "c4": "c4", "mmd": "mermaid"}[f.rsplit(".", 1)[1]]
+        with open(os.path.join(folder, f), encoding="utf-8") as fh:
+            out.append("%s:\n\n```%s\n%s```\n" % (f, word, fh.read()))
+        names.append(f)
+    return names, out
+
+
+def test_diagram_languages(t):
+    # PlantUML, D2 and C4 in Markdown fences: every kind a picture, its layout
+    # clean; what is not drawn said under it, at its line; a mistake, and a
+    # kind that is not drawn, said with its line over the code.
+    setup(t)
+    names, parts = fenced(t)
+    boards = 4  # (boards.d2 is five diagrams)
+    for half in (0, 1):
+        f = t.write("langs%d.md" % half, "\n".join(parts[half::2]))
+        layout = dump(t, "3600x1100", f)
+        want = len(parts[half::2]) + (boards if "boards.d2" in names[half::2] else 0)
+        t.check("diagram languages, part %d: laid out with nothing over anything" % (half + 1), layout_problems(layout), "")
+        t.check("diagram languages, part %d: every kind drawn" % (half + 1), laid(layout), want)
+    lines = run(t, "3600x1100", f)
+    t.check("diagram languages: a picture for each", count(lines, r"^picture: diagram:"), want)
+    f = t.write("wrong.md", "# Wrong\n\n```plantuml\n@startuml\nskinparam monochrome true\nA -> B : hi\n@enduml\n```\n\n```d2\na -> b\nb ->\n```\n\n```puml\n@startjson\n{}\n@endjson\n```\n")
+    lines = run(t, "1600x1100", f)
+    for what, pat in (("what is not drawn, at its line, under the picture", r"plantuml: line 2: skinparam is not drawn"), ("a mistake at its line", r"d2: line 2: something is wanted at the arrow's end"),
+                      ("a kind that is not drawn", r"puml: line 1: PlantUML's JSON diagrams are not drawn"), ("one picture", r"^picture: diagram:")):
+        t.check("diagram languages: " + what, count(lines, pat), 1)
+
+
+def test_diagram_language_files(t):
+    # A file of one (.puml, .d2, .mmd): a diagram tab beside it, as DOT's, its
+    # nodes at the lines they are first said on, painted again as it is edited;
+    # a mistake said at the file's line.
+    setup(t)
+    g = t.write("parts.puml", "@startuml\nskinparam shadowing false\n\n[Web] --> [Store]\ndatabase Rows\n[Store] --> Rows\n@enduml\n")
+    layout = tab(t, "1600x1100", g)
+    t.check("a PlantUML file in a diagram tab following it", " ".join(l for l in layout if l.startswith(("tab ", "follows "))) + " " + " ".join(sorted(l.split()[1] for l in layout if l.startswith("node "))), "tab Diagram: parts.puml follows its file n0 n1 n2")
+    t.check("a node chosen, its line", [l for l in tab(t, "1600x1100", g, keys="key:j;key:j;key:j") if l.startswith("> ")], ["> n2: Rows (parts.puml:5)"])
+    d = t.write("boxes.d2", "a -> b\nlayers: {\n  inside: {\n    x -> y\n  }\n}\n")
+    again = tab(t, "1600x1100", d, edit="text:c -> a;key:Return")
+    t.check("a D2 file, edited: painted again", sorted(l.split()[1] for l in again if l.startswith("node ")), ["n0", "n1", "n2"])
+    t.check("its layer, the next diagram", [l for l in tab(t, "1600x1100", d, keys="text:];frame;diagramwait;key:j") if l.startswith("> ")], ["> n0: x (boxes.d2:4)"])
+    m = t.write("flow.mmd", "flowchart TD\n  a --> b\n")
+    t.check("a Mermaid file", count(tab(t, "1600x1100", m), r"^node "), 2)
+    bad = t.write("bad.puml", "@startuml\nclass A\nA --|>\n@enduml\n")
+    t.check("a mistake, at its line", [l for l in tab(t, "1600x1100", bad) if l.startswith("why ")], ["why line 3: a class is wanted either side of the arrow"])
+    bad = t.write("bad.mmd", "flowchart TD\n  a -->\n")
+    t.check("a mistake in Mermaid, at its line", count(tab(t, "1600x1100", bad), r"^why The diagram has a mistake: line 2: "), 1)
 
 
 def test_block_design(t):

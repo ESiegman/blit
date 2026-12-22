@@ -1,0 +1,13 @@
+shape: sequence_diagram
+alice: Alice {shape: person}
+bob
+store: {shape: cylinder}
+alice -> bob: hello?
+bob."thinks about it"
+small talk: {
+  alice -> bob.t1: how are you
+  bob.t1 -> store: look up
+  store -> bob.t1: {style.stroke-dash: 3}
+  bob.t1 -> alice: fine
+}
+alice -> alice: smiles

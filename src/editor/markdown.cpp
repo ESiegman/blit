@@ -7,6 +7,7 @@
 #include <map>
 #include <span>
 
+#include "diagramlang.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
@@ -1943,32 +1944,41 @@ struct Layout {
 
     void code(const Block& b) {
         const u32 room_cols = room();
-        // A Mermaid diagram, drawn (a picture, in the middle); or the code,
-        // if it cannot be (or is not drawn yet).
+        // A diagram, drawn (a picture, in the middle; one to each of a
+        // source's own); or the code, if it cannot be (or is not drawn yet).
         const std::string kind = lower(b.info.substr(0, b.info.find(' ')));
-        if (kind == "mermaid" || kind == "wavedrom") {
+        if (const DiagramLanguage* language = diagram_fence(kind)) {
             std::string src;
             for (const std::string& l : b.text) src += l + "\n";
             auto line_of = [&](size_t k, size_t n) { return b.nos.empty() ? b.line : b.nos[std::min(k * b.nos.size() / std::max<size_t>(1, n), b.nos.size() - 1)]; };
-            std::string note;
-            MdPic pic;
             // (a line about it, wrapped to the room as a paragraph is)
             auto say = [&](const std::string& text, u8 ink) {
                 Span sp;
                 sp.text = text, sp.ink = ink, sp.style = kMdItalic;
                 for (std::vector<MdRun>& l : wrap({sp}, room_cols)) row(std::move(l), b.line);
             };
-            const u8 got = diagram && *diagram ? (*diagram)(src, room_cols, &pic, &note) : static_cast<u8>(kMdDiagramLater);
-            if (got == kMdDiagramPicture && pic.cols && pic.rows) {
-                pic.col = indent() + (room_cols > pic.cols ? (room_cols - pic.cols) / 2 : 0);
-                for (u32 r = 0; r < pic.rows; ++r) {
-                    MdRow& at = row({}, line_of(r, pic.rows));
-                    at.pics.push_back(pic);
-                    at.pics.back().part = r;
+            const std::vector<DiagramSaid> all = language->read(src);
+            bool drawn = false;
+            for (const DiagramSaid& d : all) {
+                std::string note = d.why;
+                MdPic pic;
+                const u8 got = d.mermaid.empty() ? static_cast<u8>(kMdDiagramError) : diagram && *diagram ? (*diagram)(d.mermaid, room_cols, &pic, &note) : static_cast<u8>(kMdDiagramLater);
+                if (got == kMdDiagramPicture && pic.cols && pic.rows) {
+                    drawn = true;
+                    if (all.size() > 1 && !d.name.empty()) say(d.name, kMdMuted);
+                    pic.col = indent() + (room_cols > pic.cols ? (room_cols - pic.cols) / 2 : 0);
+                    for (u32 r = 0; r < pic.rows; ++r) {
+                        MdRow& at = row({}, line_of(r, pic.rows));
+                        at.pics.push_back(pic);
+                        at.pics.back().part = r;
+                    }
+                    // What it has that is not drawn, each at its line.
+                    for (const std::string& left : d.left_out) say(kind + ": " + left, kMdMuted);
+                } else if (got != kMdDiagramLater && !note.empty()) {
+                    say(kind + ": " + (d.mermaid.empty() ? note : diagram_mistake(d.mermaid, d.lines, note)), kMdError);
                 }
-                return;
             }
-            if (got != kMdDiagramLater && !note.empty()) say(kind + ": " + note, kMdError);
+            if (drawn) return;
         }
         const u32 from = indent();
         auto fill = [&](MdRow& r) {

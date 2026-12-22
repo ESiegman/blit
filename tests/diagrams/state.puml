@@ -1,0 +1,18 @@
+@startuml
+[*] --> Idle
+state "Working hard" as Work #LightBlue {
+  [*] --> Load
+  Load --> Run : loaded / start
+  Run --> [*]
+  --
+  [*] --> Watch
+}
+state c <<choice>>
+Idle : waits for work
+Idle --> c : go
+c --> Work : [ready]
+c --> Idle : [else]
+Work --> [*] : done
+Work --> Work[H] : again
+note right of Idle : the first
+@enduml

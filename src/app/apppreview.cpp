@@ -21,7 +21,7 @@
 #include "appmarkdown.hpp"
 #include "appreport.hpp"
 #include "apptable.hpp"
-#include "diagrampage.hpp"
+#include "diagramlang.hpp"
 #include "imagetabs.hpp"
 #include "vim.hpp"
 

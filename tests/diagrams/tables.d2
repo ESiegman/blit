@@ -1,0 +1,19 @@
+users: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  name: text
+}
+orders: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  user_id: int {constraint: foreign_key}
+}
+orders.user_id -> users.id
+Parser: {
+  shape: class
+  +reader: io.Reader
+  -line: int
+  \#peek(n int): (s string, eof bool)
+  rewind()
+}
+Parser -> orders: fills
