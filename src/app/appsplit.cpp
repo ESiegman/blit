@@ -16,6 +16,7 @@
 #include "appserial.hpp"
 #include "appremote.hpp"
 #include "appdired.hpp"
+#include "apprefactor.hpp"
 #include "appnotebook.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -197,6 +198,7 @@ void App::forget_doc(const Doc* d) {
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
     modal().doc_closed(*d);   // (its marks kept by its file)
     dired().forget(*d);     // (a folder's tab: its lines no longer kept)
+    refactors().forget(*d); // (a preview put aside: whoever waits for it told)
 }
 
 Pane* App::split_pane(Pane* target, Edge edge) {

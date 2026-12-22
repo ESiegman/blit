@@ -254,6 +254,15 @@ bool compile_entry(std::string_view compile_commands, std::string_view file, std
     return false;
 }
 
+std::vector<CompileCommand> compile_commands_read(std::string_view compile_commands) {
+    std::vector<CompileCommand> out;
+    json::Doc doc;
+    if (!doc.parse(std::string(compile_commands))) return out;
+    for (const json::Value e : doc.root())
+        if (std::string f = entry_file(e); !f.empty()) out.push_back({std::move(f), std::string(e["directory"].str()), entry_words(e)});
+    return out;
+}
+
 std::vector<std::string> compile_files(std::string_view compile_commands) {
     std::vector<std::string> out;
     json::Doc doc;

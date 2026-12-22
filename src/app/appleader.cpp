@@ -95,6 +95,27 @@ constexpr Hint2 kHintsOperator[] = {
     {"t", "till char"}, {"f", "to char"}, {"G", "to last line"}, {"gg", "to first line"}, {"j", "this and next line"},
 };
 
+bool g_notes = false;  // (LeaderFeature::for_notes)
+
+// The Notes window's: what is done most with notes a key each at the top,
+// the groups and the item that had those keys on their capitals (none is
+// taken there).
+void tree_for_notes(std::vector<Leaf>& t) {
+    static constexpr std::pair<char, char> moved[] = {{'f', 'F'}, {'l', 'L'}, {'d', 'D'}, {'n', 'J'}};
+    for (Leaf& l : t)
+        for (const auto& [from, to] : moved)
+            if (l.keys[0] == from) {
+                l.keys[0] = to;
+                break;
+            }
+    const Leaf top[] = {{"n", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6", {}, nullptr},
+                        {"l", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6", {}, nullptr},
+                        {"d", "today's note", "Open today's note", {}, nullptr},
+                        {"f", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6", {}, nullptr},
+                        {"a", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6", {}, nullptr}};
+    t.insert(t.begin(), std::begin(top), std::end(top));
+}
+
 // The whole menu. (Names are the command search's: \\ : finds the rest.)
 std::vector<Leaf> leader_tree() {
     std::vector<Leaf> t;
@@ -406,6 +427,11 @@ std::vector<Leaf> leader_tree() {
     cmd("cu", "fix all in file", "Fix all in file");
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
+    cmd("cV", "code action, each edit shown", "Code actions, showing each edit first\xE2\x80\xA6");
+    group("cN", "changes shown first");
+    cmd("cNm", "make those ticked", "Preview: make the changes ticked");
+    cmd("cNt", "tick / untick", "Preview: tick the change, or untick it");
+    cmd("cNa", "tick all / none", "Preview: tick every change, or none");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
     cmd("cw", "completions", "Show completions");
     cmd("cW", "parameters", "Show the function's parameters");
@@ -530,6 +556,15 @@ std::vector<Leaf> leader_tree() {
     cmd("yA", "asyncio tasks\xE2\x80\xA6", "Show a Python program's asyncio tasks\xE2\x80\xA6");
     cmd("yI", "import graph", "Show the Python import graph");
     cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
+
+    group("N", "notes");
+    cmd("NN", "open the notes", "Open the notes");
+    cmd("Nn", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6");
+    cmd("Nf", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
+    cmd("Nl", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6");
+    cmd("Nd", "today's note", "Open today's note");
+    cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
+    cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
 
     group("n", "notebook / cells");
     cmd("nn", "run cell", "Run the cell (# %%)");
@@ -889,6 +924,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sg", "grep", "Search in files");
     cmd("sb", "in buffer", "Find in this file");
     cmd("sr", "replace in files", "Replace in files");
+    cmd("sY", "replace in files, shown first", "Replace in files, showing each change first");
     cmd("sR", "replace in buffer", "Replace in this file");
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");
@@ -1195,13 +1231,20 @@ std::vector<Leaf> leader_tree() {
     return t;
 }
 
+// The menu's own in this window, before the plugins' keys.
+std::vector<Leaf> own_tree() {
+    std::vector<Leaf> t = leader_tree();
+    if (g_notes) tree_for_notes(t);
+    return t;
+}
+
 // The menu as shown: blit's own, with the plugins' keys (blit.menu.add)
 // over it; made again when those change.
 std::vector<Leaf> g_tree;
 u64 g_tree_gen = ~u64{0};
 
 const std::vector<Leaf>& tree() {
-    if (g_tree.empty()) g_tree = leader_tree();
+    if (g_tree.empty()) g_tree = own_tree();
     return g_tree;
 }
 
@@ -1209,7 +1252,7 @@ void tree_sync(ScriptAccess& a) {
     const u64 gen = a.script_menu_gen();
     if (gen == g_tree_gen && !g_tree.empty()) return;
     g_tree_gen = gen;
-    g_tree = leader_tree();
+    g_tree = own_tree();
     for (const ScriptMenuKey& m : a.script_menu_keys()) {
         if (m.keys.empty()) continue;
         std::erase_if(g_tree, [&](const Leaf& l) { return l.keys == m.keys; });  // (a plugin's key is over blit's own)
@@ -1368,8 +1411,10 @@ void LeaderFeature::toggle() {
     begin();
 }
 
+void LeaderFeature::for_notes() { g_notes = true; }
+
 // Every command that has a key in the menu: its name and the keys after
-// the menu's own, with its groups (blit's own tree, the plugins' left out).
+// the menu's own, with its groups (blit's own tree, the plugins' left out; a code window's keys, in the Notes window too).
 std::vector<LeaderFeature::CommandLeaf> LeaderFeature::command_tree() {
     std::vector<CommandLeaf> out;
     for (const Leaf& l : leader_tree()) {
@@ -1447,7 +1492,7 @@ void LeaderFeature::take(const std::string& key) {
 // that is over one of blit's own, and what the menu's key itself shadows.
 std::string LeaderFeature::conflicts() {
     std::string out;
-    const std::vector<Leaf> own = leader_tree();
+    const std::vector<Leaf> own = own_tree();
     const std::string key = leader_char(workspace_.config().leader);
     const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
     for (const ScriptMenuKey& m : scripts_.script_menu_keys())

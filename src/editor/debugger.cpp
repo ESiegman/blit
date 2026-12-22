@@ -60,6 +60,7 @@
 #include "grid.hpp"
 #include "highlight.hpp"
 #include "json.hpp"
+#include "langdebug.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
 #include "matlab.hpp"
@@ -302,11 +303,22 @@ std::string laid_over(const std::string& base, const std::string& over) {
 // Python (uv's and pip's console scripts in .venv/bin: pytest, a project's
 // own command). Debugged with debugpy, as its file; lldb said "not a valid
 // executable". Here alone.
-bool python_script(const std::string& path) {
-    if (path.empty() || is_remote(path) || path.ends_with(".py") || path.find('/') == std::string::npos) return false;
+bool script_run_by(const std::string& path, std::string_view program) {
+    if (path.empty() || is_remote(path) || path.find('/') == std::string::npos) return false;
     std::string head;
     if (!fs_read(path, &head, 256) || !head.starts_with("#!")) return false;
-    return head.substr(0, head.find('\n')).find("python") != std::string::npos;
+    return head.substr(0, head.find('\n')).find(program) != std::string::npos;
+}
+bool python_script(const std::string& path) { return !path.ends_with(".py") && script_run_by(path, "python"); }
+
+// The language's debugger a program is debugged with: the run
+// configuration's, else by its file, or by its first line's #!.
+const ScriptDebugger* script_debugger(const std::string& program, const std::string& adapter) {
+    if (!adapter.empty()) return script_debugger_named(adapter);
+    if (const ScriptDebugger* d = script_debugger_for(program)) return d;
+    for (const ScriptDebugger& d : script_debuggers())
+        if (script_run_by(program, d.interpreter)) return &d;
+    return nullptr;
 }
 
 // Whether a program reads what is typed to it (its input given a terminal
@@ -324,6 +336,10 @@ bool reads_input(const std::string& path) {
         for (size_t at = text.find("input("); at != std::string::npos; at = text.find("input(", at + 1))
             if (at == 0 || !(std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_' || text[at - 1] == '.')) return true;
         return text.find("sys.stdin") != std::string::npos;
+    }
+    if (const ScriptDebugger* d = script_debugger_for(path)) {
+        std::string text;
+        return fs_read(path, &text, 1u << 20) && std::ranges::any_of(d->reads, [&](std::string_view w) { return text.find(w) != std::string::npos; });
     }
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
@@ -483,6 +499,8 @@ struct DebugSession {
     i64 overdue_seq = 0;  // (the request last asked about, its answer not come while stopped: not asked about again)
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
+    const ScriptDebugger* script = nullptr;  // or a language's debugger's (langdebug.hpp: Node's js-debug)
+    bool compiled() const { return python.empty() && !script; }  // (a native program's: gdb's or lldb's)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
     i64 process_id = 0;  // and its process, where the debugger says (debugpy's: what the native debugger attaches to)
     i64 thread = 0;      // the thread whose stack is shown (and which the steps step)
@@ -811,6 +829,8 @@ struct Debugger::State : DebugSession {
     // debugpy's child processes (its "debugpyAttach" event's arguments), each
     // a session of its own once the sessions have been heard from.
     std::vector<std::string> children;
+    // And those another language's adapter asks for (its "blitChild"'s arguments).
+    std::vector<std::pair<const ScriptDebugger*, std::string>> script_children;
     // "Debug Python and native together": the next Python session's process
     // attached to by the native debugger too, once debugpy says which it is.
     bool mixed_next = false;
@@ -914,7 +934,7 @@ struct Debugger::State : DebugSession {
     std::string refused(const Break& b) const {
         if (!b.log.empty() && !can.log_points) return "this debugger has no logpoints";
         if (!b.hits.empty() && !can.hit_counts) return "this debugger takes no hit count";
-        if (!b.hits.empty() && python.empty() && used != "debugpy" && !hit_number(b.hits)) return "this debugger takes a hit count as a number (the hit it stops from)";
+        if (!b.hits.empty() && python.empty() && !script && used != "debugpy" && !hit_number(b.hits)) return "this debugger takes a hit count as a number (the hit it stops from)";
         return {};
     }
     std::vector<std::string> functions;  // breakpoints by a function's name
@@ -1174,6 +1194,7 @@ struct Debugger::State : DebugSession {
     std::map<std::string, Choice> exceptions;
     Choice choice(const Filter& f) const {
         if (const auto it = exceptions.find(f.id); it != exceptions.end()) return it->second;
+        if (script && f.id == "uncaught") return {{}, true};  // (js-debug has it off: a program that ends by one would end unseen)
         if (!python.empty() && (f.id == "uncaught" || f.id == "raised")) return {{}, f.id == "uncaught"};  // (debugpy: uncaught on, raised off, whatever it says)
         return {{}, f.on};
     }
@@ -1340,11 +1361,12 @@ void Debugger::debug_toggle_break(i64 at) {
     // (A Python file's blank or comment line has no code to stop at, and
     // debugpy would take the line before, maybe another branch's: the next
     // line of code instead, as the cursor's line means.)
-    if (path.ends_with(".py") && !lines.contains(line)) {
+    const ScriptDebugger* const by = script_debugger_for(path);
+    if (const std::string_view comment = path.ends_with(".py") ? "#" : by ? by->comment : ""; !comment.empty() && !lines.contains(line)) {
         const Buffer& b = d.ed->buf;
         auto code = [&](u64 l) {
             const std::string t = trimmed(b.text(b.line_start(l), d.ed->line_end(l) - b.line_start(l)));
-            return !t.empty() && t[0] != '#';
+            return !t.empty() && !t.starts_with(comment);
         };
         u64 l = line;
         while (l + 1 < b.line_count() && !code(l) && l - line < 50) ++l;
@@ -1494,7 +1516,7 @@ void Debugger::debug_edit_break(int part) {
         host_.ask(Host::kText, "Hit count, 2 of 3: stops from the Nth time on (3, or >= 3, % 2 where the debugger takes it); empty for every time", hits, [this, take, log, cond = trimmed(cond)](const std::string& typed) {
             // (A number, the hit it stops from; an expression, debugpy's alone.)
             const State& w = *s_;
-            const bool python = !w.python.empty() || w.used == "debugpy" || (w.state == State::kIdle && w.program.ends_with(".py"));
+            const bool python = !w.python.empty() || w.used == "debugpy" || w.script || (w.state == State::kIdle && (w.program.ends_with(".py") || script_debugger_for(w.program)));
             if (const std::string h = trimmed(typed); !h.empty() && !State::hit_number(h) && !python)
                 return host_.notify(std::ranges::all_of(h, [](char c) { return c >= '0' && c <= '9'; })
                                         ? "Not changed: a hit count starts at 1 (it stops from that hit on)"
@@ -1606,6 +1628,7 @@ void Debugger::debug_send_breaks(const std::string& path) {
                 std::string hits = b.hits;
                 if (u.gdb && std::ranges::all_of(hits, [](char c) { return c >= '0' && c <= '9'; }) && hits.size() < 9)
                     hits = std::to_string(std::max(1, std::atoi(hits.c_str())) - 1);
+                if (u.script) hits = u.script->hits(hits);
                 a += ",\"hitCondition\":" + json::quoted(hits);
             }
             if (!b.log.empty()) a += ",\"logMessage\":" + json::quoted(b.log + "\n");
@@ -1750,7 +1773,7 @@ void Debugger::debug_send_functions() {
 // TSan's runtime in it).
 bool Debugger::debug_sanitized() {
     State& u = *s_;
-    if (!u.python.empty() || u.snapshot() || u.sanitize == 0) return false;
+    if (!u.compiled() || u.snapshot() || u.sanitize == 0) return false;
     if (u.sanitize == 1) return true;
     if (u.program.empty()) return false;
     debug_sanitized_look();
@@ -1807,7 +1830,7 @@ bool sanitizer_in(const std::string& dir, const std::string& program) {
 // when it has none.
 void Debugger::debug_sanitized_look() {
     State& u = *s_;
-    if (!u.python.empty() || u.snapshot() || u.program.empty() || u.sanitized_of == u.program) return;
+    if (!u.compiled() || u.snapshot() || u.program.empty() || u.sanitized_of == u.program) return;
     u.sanitized_of = u.program;
     u.sanitized = -1;
     auto look = std::make_shared<State::SanitizedLook>();
@@ -1875,7 +1898,7 @@ std::string signal_command(const std::string& name, const std::array<bool, 3>& s
 // of its own; s, p, a toggle the line's stop, print, pass to the program.
 void Debugger::debug_signals_open() {
     State& u = *s_;
-    if (!u.dap || !u.python.empty() || u.state == State::kStarting) return host_.notify("No native program is being debugged (the signals are gdb's and lldb's)", 1);
+    if (!u.dap || !u.compiled() || u.state == State::kStarting) return host_.notify("No native program is being debugged (the signals are gdb's and lldb's)", 1);
     host_.tab(u.signals_doc, "Signals", true);
     debug_signals_read();
 }
@@ -1946,7 +1969,7 @@ bool Debugger::debug_signals_key(const SDL_KeyboardEvent& k) {
 // What was changed in the table, given to a session as it starts.
 void Debugger::debug_signals_apply() {
     State& u = *s_;
-    if (!u.dap || !u.python.empty()) return;
+    if (!u.dap || !u.compiled()) return;
     for (const std::string& name : u.quiet_signals)
         if (!u.signals_set.contains(name))
             u.dap->request("evaluate", "{\"expression\":" + json::quoted((u.gdb ? "" : "`") + signal_command(name, {false, false, true}, u.gdb)) + ",\"context\":\"repl\"}");
@@ -2262,6 +2285,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
         launch = (base_name(first).find("gdb") != std::string::npos ? formatter_probe() + "echo 'blit-debugger: gdb' >&2; " : "") + adapter;  // (arm-none-eabi-gdb, gdb-multiarch: a gdb)
     }
     u.python.clear();
+    u.script = nullptr;  // (what opens a language's own says which, after)
     if (python) launch = host_.py_adapter(near.empty() ? dir : parent_of(near), &u.python);  // (the project's Python, with debugpy)
     if (!u.dap->start({"/bin/sh", "-c", exports + launch}, dir, wake, &err, remote ? std::vector<std::string>{} : host_.tokens(launch))) {
         u.error = err;
@@ -2862,6 +2886,27 @@ void Debugger::debug_py_child(const std::string& args) {
     u.name = !a["name"].str().empty() ? std::string(a["name"].str()) : parent + " (child " + std::to_string(pid) + ")";
     debug_begin("attach", args);
     u.pid = pid;
+}
+
+// A session a language's adapter asks for beside its own (its "blitChild"):
+// a worker or a process of the program's, debugged like it.
+void Debugger::debug_script_child(const ScriptDebugger& by, const std::string& args) {
+    State& u = *s_;
+    json::Doc doc;
+    if (!doc.parse(args)) return;
+    const json::Value a = doc.root();
+    const i64 port = a["port"].integer();
+    if (port <= 0) return;
+    const std::string dir = !u.cwd.empty() ? u.cwd : !host_.folder().empty() ? host_.folder() : host_.default_workdir();
+    const std::string parent = u.name;
+    debug_park();
+    if (!debug_open({}, dir, false, by.child(port))) return;
+    u.script = &by;
+    const std::string name(a["configuration"]["name"].str());
+    u.name = name.empty() ? parent + " (child)" : name;
+    std::string configuration;
+    json::dump(configuration, a["configuration"]);
+    debug_begin(a["request"].str() == "launch" ? "launch" : "attach", configuration);
 }
 
 // Linux's Yama lets a process be traced by its parent alone where
@@ -3997,8 +4042,8 @@ void Debugger::debug_start() {
 // as made), then any file; none known, the file box at once.
 void Debugger::choose_program(const std::string& start, std::function<void(const std::string&)> then) {
     std::vector<std::string> progs = host_.build_programs();
-    // (A Python file in front: it, first.)
-    if (const Front f = host_.front(); f.file && f.ed && f.ed->path.ends_with(".py")) progs.insert(progs.begin(), full_path(f.ed->path));
+    // (A Python or JavaScript file in front: it, first.)
+    if (const Front f = host_.front(); f.file && f.ed && (f.ed->path.ends_with(".py") || script_debugger_for(f.ed->path))) progs.insert(progs.begin(), full_path(f.ed->path));
     if (progs.empty()) return host_.ask(Host::kFile, "Program to debug", start, std::move(then));
     const std::string root = host_.folder();
     std::vector<std::string> items;
@@ -4019,15 +4064,19 @@ void Debugger::debug_launch() {
     const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module || python_script(u.program)));
     // (A Python file of the project's runs from the project's folder, as
     // its relative paths mean: as other IDEs run it. A program, from its own.)
+    // (A language's own debugger's runs from its package's folder.)
+    const ScriptDebugger* const script = python ? nullptr : script_debugger(u.program, how.adapter);
     const std::string folder = host_.folder();
-    const bool from_folder = as_module || (python && !folder.empty() && u.program.starts_with(folder + "/"));
-    const std::string dir = !u.cwd.empty() ? u.cwd : from_folder ? (!folder.empty() ? folder : host_.default_workdir()) : parent_of(u.program);
+    const bool from_folder = as_module || ((python || script) && !folder.empty() && u.program.starts_with(folder + "/"));
+    const std::string package = script && !is_remote(u.program) ? script->folder(u.program) : std::string();
+    const std::string dir = !u.cwd.empty() ? u.cwd : !package.empty() ? package : from_folder ? (!folder.empty() ? folder : host_.default_workdir()) : parent_of(u.program);
     if (python && !host_.py_debug_ready(as_module ? dir : parent_of(u.program), [this] { debug_launch(); })) return;  // (the project's Python, and debugpy for it, first: then here, built already)
     const bool attach = how.request == "attach";
     // (Its input and output in a terminal tab: as the run configuration says,
     // else where the program reads what is typed to it.)
     const bool terminal = !attach && (how.console == "terminal" || (how.console.empty() && reads_input(u.program)));
-    if (!debug_open(as_module ? std::string() : u.program, dir, python, python ? std::string() : how.adapter)) return;
+    if (!debug_open(as_module ? std::string() : u.program, dir, python, python ? std::string() : script ? script->adapter() : how.adapter)) return;
+    u.script = script;
     u.name = as_module ? trimmed(u.program.substr(3)) : base_name(u.program);
     u.again = [this] { debug_launch(); };  // (built again first by debug_restart)
     u.by_f5 = true;
@@ -4043,7 +4092,7 @@ void Debugger::debug_launch() {
     // nothing (what is typed is the program's; Ctrl+C is not the shell's);
     // else (debugpy, another machine, a debugger of the configuration's
     // own) the debugger asked to run it in one, which it asks of blit.
-    if (terminal && !python && u.remote.empty() && (how.adapter.empty() || how.adapter == "lldb-dap" || how.adapter == "gdb")) {
+    if (terminal && !python && !script && u.remote.empty() && (how.adapter.empty() || how.adapter == "lldb-dap" || how.adapter == "gdb")) {
         u.term_doc = host_.terminal(dir, "exec /bin/sh -c 'trap \"\" INT QUIT TSTP; trap \"exit 0\" TERM HUP; while :; do sleep 86400 & wait $!; done'", "Debug: " + u.name);
         u.tty = host_.term_tty(u.term_doc);
     }
@@ -4057,13 +4106,16 @@ void Debugger::debug_launch() {
         std::string word;
         bool any = false;
         char quote = 0;
+        bool escaped = false;
         auto end_word = [&] {
             if (any || !word.empty()) args += (args.size() > 1 ? "," : "") + json::quoted(word);
             word.clear();
             any = false;
         };
         for (const char c : u.args) {
-            if (quote) c == quote ? void(quote = 0) : void(word += c);
+            if (escaped) word += c, escaped = false;
+            else if (quote) c == quote ? void(quote = 0) : void(word += c);
+            else if (c == '\\') escaped = any = true;
             else if (c == '"' || c == '\'') quote = c, any = true;
             else if (c == ' ' || c == '\t') end_word();
             else word += c;
@@ -4071,6 +4123,11 @@ void Debugger::debug_launch() {
         end_word();
     }
     args += "]";
+    if (script) {
+        ScriptLaunch l{u.there(u.program), u.there(dir), args, terminal, {}};
+        if (u.remote.empty()) l.runtime = script->runtime(u.program);
+        return debug_begin("launch", script->launch(l));
+    }
     // (A Python module, "-m pkg.mod" as the program, or a "module" of the
     // configuration's arguments: run as python -m runs it, from the folder.)
     const bool module = python && (u.program.starts_with("-m ") || how.arguments.find("\"module\"") != std::string::npos);
@@ -5460,7 +5517,7 @@ void Debugger::debug_ask_source(const std::string& printed) {
         host_.source_chosen(from, to);
         host_.notify("Sources from " + from + " are looked for in " + to + " (kept for this project)");
         if (!v.dap) return;
-        if (v.python.empty()) debug_send_source_map(from, to);
+        if (v.compiled()) debug_send_source_map(from, to);
         for (State::Frame& fr : v.frames) {
             std::string& was = fr.path.empty() ? fr.away : fr.path;
             if (was.starts_with(from + "/") || was == from) {
@@ -5530,7 +5587,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                                     f["supportsCondition"].boolean()});
                        // (Only the languages the program can be in: gdb lists Ada's and
                        // C++'s for a C firmware, lldb Objective-C's off a Mac.)
-                       if (v.python.empty()) {
+                       if (v.compiled()) {
                            const std::string root = host_.build_root();
                            bool cxx = root.empty() || is_remote(root), ada = false;
                            if (!cxx)
@@ -5572,13 +5629,13 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        std::string args = arguments;
                        if (v.configured && args.ends_with('}')) {
                            std::string more;
-                           if (env_list.size() > 2) more += ",\"env\":" + (v.gdb || !v.python.empty() ? env_object : env_list);
+                           if (env_list.size() > 2) more += ",\"env\":" + (v.gdb || !v.compiled() ? env_object : env_list);
                            if (v.terminal && !v.tty.empty() && v.gdb) {  // (the device blit's terminal tab is: gdb's own word for it, before it runs the program)
                                v.after.insert(v.after.begin(), "set inferior-tty " + v.tty);
                            } else if (v.terminal && !v.tty.empty()) {  // (lldb's, before it launches it)
                                more += ",\"preRunCommands\":[";
                                for (const char* s : {"input", "output", "error"}) more += json::quoted("settings set target." + std::string(s) + "-path " + v.tty) + (*s == 'e' ? "]" : ",");
-                           } else if (v.terminal && !v.gdb && v.python.empty()) {  // (the debugger asked to run it in one: lldb-dap's old name for that and its new)
+                           } else if (v.terminal && !v.gdb && v.compiled()) {  // (the debugger asked to run it in one: lldb-dap's old name for that and its new)
                                more += ",\"runInTerminal\":true,\"console\":\"integratedTerminal\"";
                            }
                            args.insert(args.size() - 1, more);
@@ -5589,7 +5646,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // Only in a trusted folder (trust.hpp): their `shell`,
                        // `python` and `script` run any program, which is why gdb
                        // and lldb themselves never read a project's on their own.
-                       if (v.python.empty() && !v.board && args.ends_with('}')) {
+                       if (v.compiled() && !v.board && args.ends_with('}')) {
                            const std::string root = host_.folder();
                            const char* init = v.gdb ? ".gdbinit" : ".lldbinit";
                            std::string text;
@@ -5892,8 +5949,11 @@ void Debugger::debug_frame(u32 i, bool show) {
         if (gen != v.vars_gen || !m.success) return;
         bool first = true;
         for (json::Value s : m.body()["scopes"]) {
-            // (An expensive one, the debugger says, is listed shut, and read only when opened.)
-            if (s["expensive"].boolean()) {
+            // (An expensive one, the debugger says, is listed shut, and read
+            // only when opened; but a language's own debugger says so of a
+            // module's own variables too, which are where in a file, as the
+            // runtime's many globals are not.)
+            if (s["expensive"].boolean() && !(v.script && s["line"].integer() > 0)) {
                 v.vars.push_back({std::string(s["name"].str()), "(read when opened)", s["variablesReference"].integer(), 0, false, 0, 0, s["namedVariables"].integer()});
                 v.vars.back().indexed = s["indexedVariables"].integer();
                 continue;
@@ -5902,7 +5962,8 @@ void Debugger::debug_frame(u32 i, bool show) {
             v.vars.back().indexed = s["indexedVariables"].integer();
             // (The first open, the locals or the arguments; gdb has those two apart, and both are.)
             const std::string_view hint = s["presentationHint"].str();
-            if ((first && hint != "registers") || hint == "arguments" || hint == "locals" || v.reopen.contains(v.var_path(v.vars.size() - 1))) debug_expand(static_cast<u32>(v.vars.size() - 1));
+            // (A language's own debugger marks what is not worth reading; the rest, a block's, a function's and the file's, are all variables in reach.)
+            if ((first && hint != "registers") || v.script || hint == "arguments" || hint == "locals" || v.reopen.contains(v.var_path(v.vars.size() - 1))) debug_expand(static_cast<u32>(v.vars.size() - 1));
             first = false;
         }
         v.values_mark();
@@ -6026,7 +6087,7 @@ void Debugger::debug_stack() {
         while (!instructions && first < v.frames.size() && v.frames[first].path.empty()) ++first;
         // (A sanitizer's report: so said, and the frame shown the project's
         // own that it is of, past the runtime's.)
-        const bool report = thread == v.stopped_thread && !v.frames.empty() && sanitizer_hook(v.frames.front().name) && v.python.empty();
+        const bool report = thread == v.stopped_thread && !v.frames.empty() && sanitizer_hook(v.frames.front().name) && v.compiled();
         if (report && !v.reason.starts_with("sanitizer")) v.reason = "sanitizer report";
         // (Another thread chosen, not the one that stopped: its first frame
         // in the project's own files, past the library's it is waiting in,
@@ -6196,6 +6257,8 @@ void Debugger::debug_expand(u32 i) {
         const bool registers = v.vars[at].depth <= 1 && v.vars[at].name.find("egister") != std::string::npos;
         for (DebugVar& x : got) {
             std::string value = std::move(x.value);
+            for (size_t nl = 0; (nl = value.find_first_of("\r\n", nl)) != std::string::npos; ++nl)  // (one row: a JavaScript function's value is its source)
+                value.replace(nl, std::min(value.find_first_not_of(" \t\r\n", nl), value.size()) - nl, " ");
             if (registers && !value.empty() && std::ranges::all_of(value, [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '-'; })) {
                 u64 n = 0;
                 if (register_value(value, &n)) {
@@ -6329,6 +6392,13 @@ void Debugger::debug_sync() {
         u.background = false;
         if (!u.dap && !(u.snapshot() && u.state != State::kIdle)) {  // (ended; a dump stays until it is closed)
             std::swap(u.session(), u.others[i]);
+            // (A program that ended before a worker or process of its own shown
+            // now: what it printed stays to be read, before what that one did.)
+            if (std::vector<std::string>& said = u.others[i].output; u.script && u.others[i].script == u.script && !said.empty()) {
+                u.output.insert(u.output.begin(), std::make_move_iterator(said.begin()), std::make_move_iterator(said.end()));
+                ++gen_;
+                host_.redraw();
+            }
             u.others.erase(u.others.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
@@ -6337,6 +6407,7 @@ void Debugger::debug_sync() {
     }
     if (u.con_changed) debug_console_fill(false);
     for (std::string& args : std::exchange(u.children, {})) debug_py_child(args);
+    for (const auto& [by, args] : std::exchange(u.script_children, {})) debug_script_child(*by, args);
     debug_mix_sync();
     if (u.live_doc && u.live_state != static_cast<int>(u.state)) debug_live_refill();  // (the live watch's heading says running or stopped)
     ++gen_;
@@ -6359,13 +6430,13 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.state = State::kRunning;
             u.gdb = u.dap->errors().find(kGdbSays) != std::string::npos;  // (said before it started: here by now)
             u.rocm = u.dap->errors().find("blit-debugger: gdb (rocgdb)") != std::string::npos;
-            u.used = !u.python.empty() ? "debugpy" : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
+            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
             // A run configuration's commands for the debugger, before the
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
             if (u.how != "attach") debug_send_after();
-            if (nan_traps_ && u.how == "launch" && u.python.empty() && !u.board && !u.rr) debug_send_fpe();
-            if (u.remote.empty() && u.python.empty())  // (the sources the paths map says are here: the breakpoints set in them found)
+            if (nan_traps_ && u.how == "launch" && u.compiled() && !u.board && !u.rr) debug_send_fpe();
+            if (u.remote.empty() && u.compiled())  // (the sources the paths map says are here: the breakpoints set in them found)
                 for (const auto& [from, to] : host_.source_maps()) debug_send_source_map(from, to);
             for (const auto& [path, lines] : u.breaks) debug_send_breaks(path);
             debug_send_functions();
@@ -6448,6 +6519,10 @@ void Debugger::debug_sync_session(bool* stopped) {
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
             if (!args.empty()) static_cast<State&>(u).children.push_back(std::move(args));
+        } else if (m.name == "blitChild" && u.script) {
+            std::string args;
+            if (m.doc) json::dump(args, m.doc->root()["body"]);
+            static_cast<State&>(u).script_children.emplace_back(u.script, std::move(args));
         } else if (m.name == "capabilities") {  // (what it can do, said again: lldb-dap says it can restart once it has launched)
             if (const json::Value r = b["capabilities"]["supportsRestartRequest"]; r.exists()) u.can_restart = r.boolean();
         } else if (m.name == "output") {
@@ -7599,7 +7674,8 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     else if (!u.conf.adapter.empty()) dbg = adapter_name(u.conf.adapter);
     else if (by_matlab) dbg = "MATLAB's";
     else if (u.program.ends_with(".py") || u.program.starts_with("-m ")) dbg = "debugpy";
-    else if (!u.used.empty() && u.used != "debugpy" && !u.board) dbg = u.used;
+    else if (const ScriptDebugger* d = script_debugger_for(u.program)) dbg = d->name;
+    else if (!u.used.empty() && u.used != "debugpy" && !script_debugger_named(u.used) && !u.board) dbg = u.used;
 #if defined(__APPLE__)
     else if (!u.program.empty() && !is_remote(u.program)) dbg = "lldb-dap";
 #endif
@@ -7652,7 +7728,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             add(State::kCwd, 0, "Working directory", ink::kHeading);
             // (A project's Python file, or a module: from the project's folder, as debug_launch runs it.)
             const std::string folder = host_.folder();
-            const bool project_py = u.program.starts_with("-m ") || (u.program.ends_with(".py") && !folder.empty() && u.program.starts_with(folder + "/"));
+            const bool project_py = u.program.starts_with("-m ") || script_debugger_for(u.program) || (u.program.ends_with(".py") && !folder.empty() && u.program.starts_with(folder + "/"));
             add(State::kCwd, 0, !u.cwd.empty() ? fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true) : project_py ? "The project's folder" : "The program's folder", u.cwd.empty() ? ink::kMuted : ink::kText, 2);
         }
     }
@@ -8030,7 +8106,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     };
     u32 shown_filters = 0;
     for (const State::Filter& f : u.filters) shown_filters += relevant(f.label) || u.choice(f).on;
-    const bool sanitizer_row = u.python.empty() && u.dap && (u.sanitized == 1 || u.sanitize != -1);
+    const bool sanitizer_row = u.compiled() && u.dap && (u.sanitized == 1 || u.sanitize != -1);
     if (shown_filters || sanitizer_row) {  // the exceptions it can stop at, each on or off (Enter), with its condition (Shift+F9)
         heading("Exceptions", 0);
         if (sanitizer_row) {  // (a sanitized program's reports: stopped at, or not)
@@ -8596,6 +8672,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                     if (v.depth != 1 || v.name.empty() || v.unreadable) continue;
                     // (One that cannot be read, optimized out, said on no line: the Variables list says it once.)
                     if (v.value.starts_with("<error") || v.value.starts_with("<optimized out") || v.value.starts_with("<not available") || v.value == "optimized out") continue;
+                    if (u.script && (v.value.starts_with("\xC6\x92 ") || v.value.starts_with("class "))) continue;  // (JavaScript's functions and classes are variables too, whose value is their source)
                     std::string value = v.value.substr(0, v.value.find("  ("));
                     for (char& ch : value)
                         if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
@@ -8917,7 +8994,7 @@ void Debugger::debug_console_send() {
                                                          (t.find(" flash") != std::string::npos || t.find(" program") != std::string::npos || t.find(" erase") != std::string::npos ||
                                                           t.find(" unlock") != std::string::npos))))
         host_.flash_forget();
-    if (const std::string t = trimmed(line); !u.gdb && u.python.empty() && (t == "monitor" || t.starts_with("monitor "))) expr = "`process plugin packet monitor" + t.substr(7);
+    if (const std::string t = trimmed(line); !u.gdb && u.compiled() && (t == "monitor" || t.starts_with("monitor "))) expr = "`process plugin packet monitor" + t.substr(7);
     const std::string frame = u.state == State::kStopped && u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(expr) + frame + ",\"context\":\"repl\"}", [this](const Dap::Message& m) {

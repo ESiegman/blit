@@ -88,7 +88,7 @@ double row_at_line(const Pane& p, double line) {
 }  // namespace
 
 bool App::minimap_on(const Pane& p) const {
-    if (!cfg_.minimap || focus_mode_ || !p.doc || p.doc->drawn_over() || p.doc->settings || p.floating || !font_) return false;
+    if (!cfg_.minimap || opt_.notes || focus_mode_ || !p.doc || p.doc->drawn_over() || p.doc->settings || p.floating || !font_) return false;
     int lp = 0, cp = 0, w = 0;
     sizes(scale_, &lp, &cp, &w);
     return p.x1 - p.text_x >= 80 * pane_font(p).cell_w() + w;  // (only where the text keeps its room)

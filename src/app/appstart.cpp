@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +34,9 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appinstance.hpp"
+#include "appleader.hpp"
+#include "appnotes.hpp"
 #include "build.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
@@ -43,6 +47,7 @@
 #include "look.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
+#include "notemd.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
@@ -55,7 +60,7 @@ namespace blit {
 
 namespace {
 
-enum Act : u8 { kNew, kProject, kOpen, kFind, kSearch, kFolder, kRemote, kSettings, kQuit, kRecent };
+enum Act : u8 { kNew, kProject, kOpen, kFind, kSearch, kFolder, kRemote, kNotes, kSettings, kQuit, kRecent, kNote };
 
 // The New project tab's rows.
 enum Form : u8 { kFormKind, kFormName, kFormWhere, kFormGit, kFormField, kFormCreate };
@@ -256,6 +261,8 @@ struct App::StartUi {
     bool on = false;
     u64 doc = 0;  // the empty document it stands in front of
     std::vector<Recent> recent;  // the latest first (all that are kept; those still there are shown)
+    std::vector<Recent> notes;   // and the last few notes the Notes window had open, in notes_folder
+    std::string notes_folder;
     // The lit rows as last put in the cells.
     size_t lit_sel = ~size_t{0};
     int lit_hover = -2;
@@ -461,7 +468,15 @@ bool App::StartUi::step_on_page(int by) {
 
 // Where the list of files and folders opened lately is kept, or nothing if
 // this run keeps none (see the top of the file).
-static std::string recent_file(const Options& opt, bool windowed) {
+std::string recent_of_notes(const std::string& recent) {
+    if (recent.empty()) return {};
+    const size_t slash = recent.find_last_of('/');
+    return (slash == std::string::npos ? std::string("notes") : recent.substr(0, slash) + "/notes") + "/recent";
+}
+
+// (theirs: the code windows', in the Notes window too.)
+static std::string recent_file(const Options& opt, bool windowed, bool theirs = false) {
+    if (opt.notes && !theirs) return recent_of_notes(recent_file(opt, windowed, true));
     if (const char* p = SDL_getenv("BLIT_RECENT_FILE"); p && *p) return p;
     if (!windowed || opt.bench || opt.script || opt.shot || opt.off_w > 0) return {};
     return grammar_dir() + "/recent";
@@ -474,24 +489,61 @@ std::string App::kept_file(const char* name) const {
     return (slash == std::string::npos ? std::string(".") : recent.substr(0, slash)) + "/" + name;
 }
 
+// The list kept in `file`, the latest first: a line for each, "d" or "f", a
+// tab, the path.
+static std::vector<Recent> recent_read(const std::string& file) {
+    std::vector<Recent> out;
+    size_t n = 0;
+    if (char* text = file.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
+        std::string_view all(text, n);
+        while (!all.empty()) {
+            const size_t nl = all.find('\n');
+            const std::string_view line = all.substr(0, nl);
+            all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
+            if (line.size() > 2 && line[1] == '\t' && (line[0] == 'd' || line[0] == 'f')) out.push_back({line[0] == 'd', std::string(line.substr(2))});
+        }
+        SDL_free(text);
+    }
+    return out;
+}
+
+// `blit --notes`: the folder it is for (named, or notes.folder, made if it
+// is not there), and that folder's one window: one already open is handed
+// the notes to open and this blit goes (handed_over_); else this one listens
+// from here on, before it has a window, so that a second one started
+// meanwhile finds it. False: gone over, or *err.
+bool App::notes_begin(std::string* err) {
+    LeaderFeature::for_notes();
+    std::string why;
+    const std::string folder = opt_.notes_dir.empty() ? notes().made_folder(&why) : full_path(opt_.notes_dir);
+    if (folder.empty()) return *err = why, false;
+    if (is_remote(folder) || fs_kind(folder) != 2) return *err = "--notes: there is no folder " + opt_.notes_dir, false;
+    char real[PATH_MAX];
+    notes_dir_ = ::realpath(folder.c_str(), real) ? real : folder;
+    opt_.file = notes_dir_.c_str();
+    const bool scripted = opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0;
+    if (opt_.alone || (scripted && !std::getenv("BLIT_INSTANCE_SOCKET"))) return true;
+    InstanceAsk ask;
+    ask.files = opt_.more;
+    const std::string socket = instance_socket(notes_dir_);
+    for (int tries = 0; tries < 2; ++tries) {  // (one that began listening between the two: asked again)
+        if (instance_hand_over(ask, instance_front, socket) >= 0) return handed_over_ = true, false;
+        if (instances().start(socket)) break;
+    }
+    return true;
+}
+
 void App::start_init() {
     if (!start_) start_ = std::make_shared<StartUi>();
     StartUi& s = *start_;
-    // The list, as kept: a line for each, "d" or "f", a tab, the path.
-    if (const std::string file = recent_file(opt_, win_ != nullptr); !file.empty()) {
-        size_t n = 0;
-        if (char* text = static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
-            std::string_view all(text, n);
-            while (!all.empty()) {
-                const size_t nl = all.find('\n');
-                const std::string_view line = all.substr(0, nl);
-                all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
-                if (line.size() > 2 && line[1] == '\t' && (line[0] == 'd' || line[0] == 'f')) s.recent.push_back({line[0] == 'd', std::string(line.substr(2))});
-            }
-            SDL_free(text);
-        }
-    }
+    s.recent = recent_read(recent_file(opt_, win_ != nullptr));
     s.on = cfg_.start_screen && !opt_.file && !opt_.info;
+    if (s.on) {  // (the notes opened lately in the Notes window, of the folder it opens now)
+        char real[PATH_MAX];
+        const std::string named = notes().folder(), folder = !named.empty() && ::realpath(named.c_str(), real) ? std::string(real) : named;
+        for (Recent& r : recent_read(recent_of_notes(recent_file(opt_, win_ != nullptr))))
+            if (s.notes.size() < 3 && !r.dir && note_file(r.path) && !folder.empty() && r.path.starts_with(folder + "/") && still_there(r)) s.notes.push_back(std::move(r)), s.notes_folder = folder;
+    }
     s.doc = pane_->doc->id;
     if (s.on) session_tabs({}, true);  // (the folders' tab counts, read while the window started)
 }
@@ -587,6 +639,8 @@ void App::start_do(size_t i) {
             s.folder_asked = true;
             find_open(kFindFolder, "ssh://");
             break;
+        case kNotes: notes().open(); break;  // (a window of its own: the page stays)
+        case kNote: notes().open(it.recent.path); break;
         case kSettings: settings_open(); break;
         case kQuit: request_quit(); break;
         case kRecent:
@@ -881,6 +935,7 @@ void App::start_layout(FrameDesc& fd) {
         s.items.push_back({kSearch, "Search in files", "s", chord(SDLK_F, SDL_KMOD_SHIFT), {}});
         s.items.push_back({kFolder, "Open a folder\xE2\x80\xA6", "d", chord(SDLK_O, SDL_KMOD_SHIFT), {}});
         s.items.push_back({kRemote, "Connect to a server\xE2\x80\xA6", "r", "", {}});
+        s.items.push_back({kNotes, "Notes", "N", "", {}});
         s.items.push_back({kSettings, "Settings", "c", chord(SDLK_COMMA, 0), {}});
         s.items.push_back({kQuit, "Quit", "q", chord(SDLK_Q, 0), {}});
         const size_t actions = s.items.size();
@@ -897,16 +952,18 @@ void App::start_layout(FrameDesc& fd) {
         // keys, and last the oldest of what was opened lately.
         bool logo = font.has(0x2588) && font.has(0x2580) && font.has(0x2584);
         bool tagline = true, hint = true, name = true;
-        u32 recent_room = shown;
-        auto need = [&] { return (logo ? 3 : name ? 1 : 0) + (tagline ? 2 : 0) + 1 + static_cast<u32>(actions) + (recent_room ? recent_room + 2 : 0); };
+        u32 recent_room = shown, notes_room = static_cast<u32>(s.notes.size());
+        auto need = [&] { return (logo ? 3 : name ? 1 : 0) + (tagline ? 2 : 0) + 1 + static_cast<u32>(actions) + (recent_room ? recent_room + 2 : 0) + (notes_room ? notes_room + 2 : 0); };
         u32 room = rows > 6 ? rows - 6 : 0;  // (below the tabs and a blank row; above a blank row, the keys and a blank row)
         if (need() > room) tagline = false;
         if (need() > room) logo = false;
         if (need() > room) name = false;  // (the window's title says it: the keys are worth more)
         if (need() > room) hint = false, room = rows > 4 ? rows - 4 : 0;
+        while (need() > room && notes_room > 0) --notes_room;
         while (need() > room && recent_room > 0) --recent_room;
-        if (ui_ && studio_on()) recent_room = shown;  // (the studio frame's page lays them out itself: all kept, for their keys)
+        if (ui_ && studio_on()) recent_room = shown, notes_room = static_cast<u32>(s.notes.size());  // (the studio frame's page lays them out itself: all kept, for their keys)
         s.items.resize(actions + recent_room);
+        for (u32 i = 0; i < notes_room; ++i) s.items.push_back({kNote, "", "", "", s.notes[i]});
         if (s.sel >= static_cast<size_t>(StartUi::kTemplate)) {  // (a template is chosen only on the welcome page)
             if (!(ui_ && studio_on())) s.sel = 0;
         } else {
@@ -957,13 +1014,13 @@ void App::start_layout(FrameDesc& fd) {
         };
         for (size_t i = 0; i < s.items.size(); ++i) {
             StartUi::Item& it = s.items[i];
-            if (i == actions) {  // the heading of those opened lately
-                put(s.box, font, r + 1, key_col, "Recent", ink::kHeading);
+            if (i == actions || (i > actions && it.act == kNote && s.items[i - 1].act != kNote)) {  // the heading of those opened lately, and of the notes
+                put(s.box, font, r + 1, key_col, it.act == kNote ? "Recent notes" : "Recent", ink::kHeading);
                 r += 2;
             }
             it.row = r;
             put(s.box, font, r, key_col, it.key, ink::kAccent);
-            if (it.act == kRecent) {
+            if (it.act == kRecent || it.act == kNote) {
                 // Its name, and the folder it is in (cut from its start if it is long).
                 const std::string& path = it.recent.path;
                 const size_t slash = path.find_last_of('/');
@@ -1098,7 +1155,8 @@ void App::start_studio(FrameDesc& fd) {
     size_t recents = 0;
     for (const StartUi::Item& it : s.items) recents += it.act == kRecent;
     const int tiles_rows = static_cast<int>((s.templates.size() + 1) / 2);
-    const int list_h = pt(34) + std::max(static_cast<int>(std::max<size_t>(recents, 2)) * pt(46), tiles_rows * pt(58));
+    const int notes_h = s.notes.empty() ? 0 : pt(28 + 18) + static_cast<int>(s.notes.size()) * pt(26);
+    const int list_h = pt(34) + std::max(static_cast<int>(std::max<size_t>(recents, 2)) * pt(46), notes_h + tiles_rows * pt(58));
     const int total = pt(64) + pt(30) + pt(76) + pt(14) + pt(30) + pt(36) + list_h;
     int y = Y0 + std::max(pt(36), (Y1 - Y0 - pt(36) - total) / 2);
 
@@ -1131,8 +1189,9 @@ void App::start_studio(FrameDesc& fd) {
                                        {kFolder, UiIcon::kFolderOpen, "Open a folder", "A project on this machine"},
 #endif
                                        {kOpen, UiIcon::kFile, "Open a file", "By its path"},
-                                       {kRemote, UiIcon::kServer, "Connect to a server", "Over SSH, or a container"}};
-        const int gap = pt(12), bw = (W - gap * 3) / 4, bh = pt(76);
+                                       {kRemote, UiIcon::kServer, "Connect to a server", "Over SSH, or a container"},
+                                       {kNotes, UiIcon::kBook, "Notes", "In their own window"}};
+        const int n_bigs = static_cast<int>(std::size(bigs)), gap = pt(12), bw = (W - gap * (n_bigs - 1)) / n_bigs, bh = pt(76);
         int x = x0;
         for (const Big& b : bigs) {
             const int i = item_of(b.act);
@@ -1145,8 +1204,9 @@ void App::start_studio(FrameDesc& fd) {
             const float* quiet = main ? c.on_accent : c.muted;
             ui.frame(x, y, bw, bh, main ? c.accent : c.line, fill, 0, std::max(1, pt(1)));
             if (chosen(i)) ui.rect(x, y - pt(5), bw, pt(3), c.accent);
-            const float* hues[] = {c.on_accent, c.blue, c.green, c.purple};
-            ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), hues[std::min<size_t>(static_cast<size_t>(&b - bigs), 3)]);
+            const float* hues[] = {c.on_accent, c.blue, c.green, c.purple, c.amber};
+            static_assert(std::size(hues) == std::size(bigs));
+            ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), hues[&b - bigs]);
             if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty())
                 ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, quiet);
             ui.text(x + pt(14), y + pt(40), pt(18), b.title, 13.5f, ink, true, bw - pt(28));
@@ -1241,6 +1301,25 @@ void App::start_studio(FrameDesc& fd) {
     }
     {
         int ty = y;
+        // The notes opened lately, under the Notes button (only where some were).
+        bool notes_heading = false;
+        for (size_t i = 0; i < s.items.size(); ++i) {
+            const StartUi::Item& it = s.items[i];
+            const int rh = pt(26);
+            if (it.act != kNote || ty + rh > Y1 - pt(40)) continue;
+            if (!notes_heading) ui.text(rx, ty, pt(22), "Recent notes", 13, c.text, true), ty += pt(28), notes_heading = true;
+            const int what = static_cast<int>(i);
+            if (chosen(what)) ui.rect(rx - pt(8), ty, rw + pt(16), rh, c.sel, static_cast<float>(pt(6)));
+            else if (lit(what)) ui.rect(rx - pt(8), ty, rw + pt(16), rh, c.hover, static_cast<float>(pt(6)));
+            ui.icon(UiIcon::kFile, rx, ty + (rh - pt(14)) / 2, pt(14), c.amber);
+            const std::string in = it.recent.path.substr(std::min(it.recent.path.size(), s.notes_folder.size() + 1));  // (from the notes folder)
+            const std::string folder = in.contains('/') ? in.substr(0, in.find_last_of('/')) : std::string();
+            const int nx = rx + pt(22), nw = ui.text(nx, ty, rh, std::string(note_title(in)), 13, c.text, false, rw - pt(22));
+            if (!folder.empty() && nw + pt(50) < rw) ui.text(nx + nw + pt(8), ty, rh, folder, 11.5f, c.muted, false, rw - pt(30) - nw);
+            spot(rx - pt(8), ty, x0 + W + pt(8), ty + rh, what);
+            ty += rh;
+        }
+        if (notes_heading) ty += pt(18);
         ui.text(rx, ty, pt(22), "Start from a template", 13, c.text, true);
         ty += pt(34);
         // (Each kind's icon in one of the theme's hues.)
@@ -2254,7 +2333,7 @@ std::string App::start_dump() {
     std::string out = "start";
     for (size_t i = 0; i < s.items.size(); ++i) {
         const StartUi::Item& it = s.items[i];
-        out += std::string(i == s.sel ? " >" : " ") + it.key + ":" + (it.act == kRecent ? home_short(it.recent.path) + (it.recent.dir ? "/" : "") : it.label);
+        out += std::string(i == s.sel ? " >" : " ") + it.key + ":" + (it.act == kRecent || it.act == kNote ? home_short(it.recent.path) + (it.recent.dir ? "/" : "") : it.label);
         if (const int tabs = it.act == kRecent && it.recent.dir ? session_tabs(it.recent.path) : 0; tabs > 0) out += "(" + std::to_string(tabs) + ")";
     }
     if (s.sel >= static_cast<size_t>(StartUi::kTemplate) && s.sel - static_cast<size_t>(StartUi::kTemplate) < s.templates.size())  // (a template chosen on the welcome page)

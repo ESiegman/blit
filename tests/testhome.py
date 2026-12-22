@@ -47,8 +47,10 @@ HOME_LOOK = (
     "Library/Application Support/blit", "Library/Caches/blit",
 )
 # What programs the tests start keep in /tmp by their own rules: OpenMP's
-# list of its copies.
-TMP_SKIP = ("__KMP_REGISTERED_LIB_",)
+# list of its copies; and an X server's folder of sockets, its display's lock
+# and the keymap it compiles as it starts (Xvfb, tests/xwindows.py: X fixes
+# their names).
+TMP_SKIP = ("__KMP_REGISTERED_LIB_", ".X", "server-")
 
 
 def in_container():

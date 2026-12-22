@@ -186,7 +186,9 @@ const TSLanguage* load_language(const std::string& lang, const SyntaxOptions& o,
 // ---------------------------------------------------------------- query text
 
 // Reads <dir>/<lang>/highlights.scm from the first folder at or after
-// `from` that has it, with any "; inherits: a,b" parents in front.
+// `from` that has it, with any "; inherits: a,b" parents in front, and
+// after it the language's own highlights-more.scm, which a language that
+// inherits from it does not get.
 bool load_query(const std::string& lang, const std::vector<std::string>& dirs, size_t from, std::string* out, int depth) {
     if (depth > 6) return false;
     std::string text;
@@ -216,6 +218,7 @@ bool load_query(const std::string& lang, const std::vector<std::string>& dirs, s
     }
     *out += text;
     *out += '\n';
+    if (depth == 0 && read_file(dirs[d] + "/" + lang + "/highlights-more.scm", &text)) *out += text + '\n';
     return true;
 }
 
@@ -1798,7 +1801,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
             if (std::ranges::find(g.extensions, ext) != g.extensions.end()) return g.name;
 
     // Built in: C, C++, Python, and the files around them (build
-    // files, settings, notes, scripts); hardware (SystemVerilog, Verilog,
+    // files, settings, notes, scripts); JavaScript and TypeScript; hardware (SystemVerilog, Verilog,
     // Tcl), shaders, CUDA and HIP and firmware's other files; MATLAB. Any other language
     // comes from the settings, as above.
     static const struct {
@@ -1812,6 +1815,8 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
         {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},
         {"sh", "bash"}, {"bash", "bash"}, {"zsh", "bash"}, {"lua", "lua"}, {"rs", "rust"},
+        {"js", "javascript"}, {"mjs", "javascript"}, {"cjs", "javascript"}, {"jsx", "javascript"},
+        {"ts", "typescript"}, {"mts", "typescript"}, {"cts", "typescript"}, {"tsx", "tsx"},
         {"sv", "systemverilog"}, {"svh", "systemverilog"}, {"v", "verilog"}, {"vh", "verilog"}, {"vhd", "vhdl"}, {"vhdl", "vhdl"}, {"vho", "vhdl"},
         {"tcl", "tcl"}, {"tk", "tcl"}, {"tm", "tcl"}, {"xdc", "tcl"}, {"sdc", "tcl"},
         {"glsl", "glsl"}, {"vert", "glsl"}, {"frag", "glsl"}, {"comp", "glsl"}, {"geom", "glsl"}, {"tesc", "glsl"}, {"tese", "glsl"},
@@ -1852,7 +1857,8 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         static const struct {
             const char* word;
             const char* lang;
-        } by_shebang[] = {{"python", "python"}, {"bash", "bash"}, {"zsh", "bash"}, {"/sh", "bash"}, {"env sh", "bash"}, {"lua", "lua"}, {"tclsh", "tcl"}};
+        } by_shebang[] = {{"python", "python"}, {"bash", "bash"}, {"zsh", "bash"}, {"/sh", "bash"}, {"env sh", "bash"}, {"lua", "lua"}, {"tclsh", "tcl"},
+                         {"tsx", "typescript"}, {"ts-node", "typescript"}, {"deno", "typescript"}, {"bun", "typescript"}, {"node", "javascript"}};
         for (const auto& e : by_shebang)
             if (first_line.find(e.word) != std::string_view::npos) return e.lang;
     }
@@ -1891,7 +1897,7 @@ std::string Syntax::language_named(std::string_view name, std::span<const Gramma
         const char* name;
         const char* lang;
     } aliases[] = {
-        {"c++", "cpp"}, {"python3", "python"}, {"shell", "bash"}, {"objc", "c"}, {"objective-c", "c"}, {"octave", "matlab"},
+        {"c++", "cpp"}, {"python3", "python"}, {"shell", "bash"}, {"objc", "c"}, {"objective-c", "c"}, {"octave", "matlab"}, {"node", "javascript"},
     };
     std::string lang;
     for (const auto& a : aliases)

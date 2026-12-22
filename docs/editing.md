@@ -12,8 +12,9 @@ Started with no file, blit shows its welcome page:
 
 - Four big buttons along the top: **New project** (the New project tab,
   see [New projects](build-and-test.md#new-projects)), **Open a folder**,
-  **Open a file** by its path, and **Connect to a server** (over SSH, or a
-  container).
+  **Open a file** by its path, **Connect to a server** (over SSH, or a
+  container), and **Notes**, a window of their own ([Notes](notes.md)). The
+  last few notes opened there are listed under that button.
 - Smaller buttons under them: New file, Go to file, Search in files,
   Settings and Quit.
 - **Recent projects**: the files and folders opened lately. A folder
@@ -24,8 +25,8 @@ Started with no file, blit shows its welcome page:
 
 Each item has a letter key: `n` a new file (or Cmd+N), `p` a new project,
 `o` a file by its path, `f` Go to file, `s` Search in files, `d` a folder
-to work in, `r` a server to connect to, `c` the settings, `q` quit, and `1`
-to `9` what was opened lately. The keys start on New project. Each arrow
+to work in, `r` a server to connect to, `N` the notes, `c` the settings, `q`
+quit, and `1` to `9` what was opened lately. The keys start on New project. Each arrow
 (or `h` `j` `k` `l`) goes to what is beside the chosen item that way, as
 the page is laid out; a run of Up and Down keeps to the column it began
 in. Tab and Shift+Tab go in reading order, and Home and End go to the
@@ -1198,7 +1199,8 @@ What changes many files at once is done all or none, and is one change to
 files: Replace in files, **Replace in the hits left** and **Edit the
 results in place** (code.md), a language server's rename or other
 workspace edit (files it makes, renames and deletes too), "Edit the folder
-as text", a rename in the file tree, a plain diff applied with "Git: Apply
+as text", a rename or a move in the file tree (with the `#include`s and
+imports it fixed), a plain diff applied with "Git: Apply
 a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
 `:tabdo`, and a plugin's `blit.fs.edit`. If one of its files cannot be
 changed (read only, not readable, still loading, a name taken), none is,

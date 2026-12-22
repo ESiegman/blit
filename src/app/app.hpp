@@ -194,6 +194,7 @@ class InstanceFeature;
 class ShareFeature;
 class RemoteFeature;
 class DiredFeature;
+class RefactorFeature;
 class HistoryFeature;
 class DocsFeature;
 class DiagFeature;
@@ -272,7 +273,16 @@ struct Options {
     bool lua_test = false;
     std::string lua_script;
     std::vector<std::string> lua_args;
+    // blit --notes [DIR]: the Notes window (App::notes_begin), for DIR ("":
+    // notes.folder); `more` are the notes to open in it. alone: not handed
+    // to one already open, nor taking what a later one hands over.
+    bool notes = false, alone = false;
+    std::string notes_dir;
 };
+
+// The Notes window's own list of what was opened lately, its sessions beside
+// it: in notes/, beside the code windows' (`recent`: theirs) (appstart.cpp).
+std::string recent_of_notes(const std::string& recent);
 
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
@@ -947,7 +957,6 @@ private:
     // place, the lines are written back when it is saved.
     void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
     void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
-    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<struct LspWorkspaceEdit> edit);  // (a rename's edits: those left made by "Replace in the hits left")
     bool results_key(const SDL_KeyboardEvent& k);
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
@@ -1371,6 +1380,7 @@ private:
     bool files_loaded_ = false;
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
+    void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
     void files_undo();
     void files_redo();
     bool files_step(bool back, bool quiet = false);
@@ -1462,6 +1472,7 @@ private:
         OpenScope(const OpenScope&) = delete;
         OpenScope& operator=(const OpenScope&) = delete;
     };
+    bool panel_tab_here(u32 tab) const;  // apppanel.cpp: whether a tab of the side panel is one this window has (the Notes window: not those of builds and boards)
     std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
@@ -2040,6 +2051,7 @@ private:
     ShareFeature& sharing();
     RemoteFeature& remote();
     DiredFeature& dired();
+    RefactorFeature& refactors();
     HistoryFeature& history();
     DocsFeature& docs();
     DiagFeature& diag();
@@ -2405,6 +2417,7 @@ private:
     void panel_activate(const std::string& path);
     void panel_begin_input(u8 kind, bool from_menu = false);  // from_menu: for the menu's file (Side::menu_target), not the one chosen
     void panel_commit_input();
+    void panel_moved(std::vector<std::pair<std::string, std::string>> moves, const std::string& what);  // (kept, and what named them made to follow)
     void panel_trash(const std::string& path);
     void panel_menu_do(u32 item);
     bool panel_key(const SDL_KeyboardEvent& k);
@@ -2786,6 +2799,9 @@ private:
 
     Options opt_;
     SDL_Window* win_ = nullptr;
+    std::string notes_dir_;  // the Notes window's folder ("": a code window)
+    bool handed_over_ = false;  // (notes_begin: the Notes window already open has it, and this blit goes)
+    bool notes_begin(std::string* err);  // appstart.cpp: `blit --notes`: its folder, and the one window it has
     std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
     struct ViewsGone {  // (the features' tabs' views let go here: after gpu_ too)
         App* app;

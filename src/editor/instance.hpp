@@ -43,19 +43,29 @@ struct InstanceAsk {
     // paths; the asker waits until the tab it makes is closed.
     std::string compare;
     u64 wait_doc = 0;     // (the server's side: that tab)
+    // A line for the notes' Inbox.md (notefiles.hpp's note_captured), asked
+    // of the Notes window: answered on fd "ok", or "failed WHY".
+    std::string capture;
 };
 
-// Where a running blit of this program listens.
-std::string instance_socket();
+// Where a running blit of this program listens; with `notes`, where its
+// Notes window for that folder does (`blit --notes`: a window of its own
+// for each folder, whichever way it is opened).
+std::string instance_socket(const std::string& notes = {});
 
 // Hands the files to a running blit of this program, and waits for it to
 // take them (and with wait, for their tabs to close; `taken` is called when
-// it has them). 0 when it took them, 1 when it went away first, -1 when none
-// is running (start one).
-int instance_hand_over(const InstanceAsk& ask, void (*taken)() = nullptr);
-// A script's ask (InstanceAsk::remote): its answer, a line of JSON. False
-// when no blit of this program is running (or it would not answer).
-bool instance_remote(const InstanceAsk& ask, std::string* reply);
+// it has them, with its process id, 0 not known). 0 when it took them, 1
+// when it went away first, -1 when none is running (start one).
+int instance_hand_over(const InstanceAsk& ask, void (*taken)(int pid) = nullptr, const std::string& socket = instance_socket());
+// The window of the blit that took them brought to the front by the system
+// (`taken`: a Mac lets no program raise itself; elsewhere it does so on its
+// own).
+void instance_front(int pid);
+// A script's ask (InstanceAsk::remote), or a line captured: its answer, a
+// line of JSON or "ok". False when no blit of this program is running (or
+// it would not answer; within `ms`, 0 no limit).
+bool instance_remote(const InstanceAsk& ask, std::string* reply, const std::string& socket = instance_socket(), int ms = 0);
 
 // The running blit's side: a thread that takes the asks and passes each to
 // `got` (which is called on that thread; the main thread opens the files).
@@ -68,7 +78,7 @@ public:
 
     // False when another blit of this program is listening already, or the
     // socket cannot be made.
-    bool start(std::function<void(InstanceAsk)> got);
+    bool start(std::function<void(InstanceAsk)> got, const std::string& socket = instance_socket());
     void stop();
     // The answer to an ask that waited (or whose files did not open), and
     // the end of its connection.

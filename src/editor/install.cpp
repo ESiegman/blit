@@ -20,13 +20,14 @@ namespace {
 // A way to install a program: a manager and its packages ("{rocm}" in a
 // name: ROCm's version there, as "10.1"; "{kernel}": the running kernel's,
 // as uname -r says it). Only package managers: a program none of the
-// machine's has is said so, and not fetched from anywhere else. The names
+// machine's has is said so, and not fetched from anywhere else, but for one
+// that no package manager has at all ("release": kReleases). The names
 // were checked against each distribution's lists (repology.org, 2026-12):
 // Arch, Debian 13, Ubuntu 24.04, Fedora 43, CentOS Stream 9 (yum, the same
 // names as dnf), openSUSE Tumbleweed, Alpine, Homebrew and MacPorts. One the
 // machine's lists don't have is passed over for the next way.
 struct Way {
-    const char* manager;  // "pacman", "apt", "dnf" (and yum), "zypper", "apk", "brew", "port", "uv", or "venv" (blit's venv for a program's Python packages)
+    const char* manager;  // "pacman", "apt", "dnf" (and yum), "zypper", "apk", "brew", "port", "uv", "npm", "venv" (blit's venv for a program's Python packages) or "release"
     const char* packages; // space between several
 };
 
@@ -35,6 +36,21 @@ struct Recipe {
     std::vector<Way> ways;      // tried in order: the first the machine has, whose packages are there
     const char* also = nullptr; // what it needs installed with it (another recipe's key)
     const char* title = nullptr;
+};
+
+// What its makers publish only as a file to download: that one version of
+// it, checked against the SHA-256 written here before anything of it is
+// used, unpacked into ~/.local/share/blit/NAME.
+struct Release {
+    const char* name;
+    const char* url;     // a .tar.gz
+    const char* sha256;
+    const char* folder;  // the folder in it that is wanted
+    const char* what;    // what and whose it is, how big
+};
+constexpr Release kReleases[] = {
+    {"js-debug", "https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz",
+     "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4", "js-debug", "Microsoft's js-debug 1.151.0 (MIT, 1.3 MB)"},
 };
 
 const std::vector<Recipe>& recipes() {
@@ -70,6 +86,14 @@ const std::vector<Recipe>& recipes() {
         {"taplo", {{"zypper", "taplo"}, {"apk", "taplo"}, {"brew", "taplo"}, {"port", "taplo"}}},
         {"yaml-language-server", {{"pacman", "yaml-language-server"}, {"apk", "yaml-language-server"}, {"brew", "yaml-language-server"}, {"port", "yaml-language-server"}}},
         {"bash-language-server", {{"pacman", "bash-language-server"}, {"brew", "bash-language-server"}, {"port", "bash-language-server"}}},
+        // JavaScript and TypeScript: npm's own packages first (the newest;
+        // a distribution's TypeScript can be older than its language server).
+        {"node", {{"pacman", "nodejs"}, {"apt", "nodejs"}, {"dnf", "nodejs"}, {"zypper", "nodejs-default"}, {"apk", "nodejs"}, {"brew", "node"}}},
+        {"npm", {{"pacman", "nodejs npm"}, {"apt", "nodejs npm"}, {"dnf", "nodejs npm"}, {"zypper", "nodejs-default npm-default"}, {"apk", "nodejs npm"}, {"brew", "node"}}},
+        {"tsc", {{"npm", "typescript"}, {"brew", "typescript"}, {"pacman", "typescript"}}},
+        {"vtsls", {{"npm", "@vtsls/language-server"}, {"brew", "vtsls"}}},
+        {"typescript-language-server", {{"npm", "typescript-language-server typescript@6"}}},
+        {"js-debug", {{"release", "js-debug"}}, nullptr, "js-debug, Node's debugger"},
         {"neocmakelsp", {{"zypper", "neocmakelsp"}, {"apk", "neocmakelsp"}, {"brew", "neocmakelsp"}, {"port", "neocmakelsp"}}},
         {"cmake-language-server", {{"uv", "cmake-language-server"}, {"brew", "cmake-language-server"}, {"port", "cmake-language-server"}}},
         {"pylsp", {{"uv", "python-lsp-server"}}},
@@ -219,6 +243,7 @@ InstallStep step_of(const std::string& manager, const std::vector<std::string>& 
     if (manager == "apk") return {"apk add" + shown, "apk add" + list, true};
     if (manager == "port") return {"port install" + shown, "port -N install" + list, true};
     if (manager == "brew") return {"brew install" + shown, "brew install" + list, false};
+    if (manager == "npm") return {"npm install -g" + shown, "npm install -g --no-fund --no-audit --prefix \"$HOME/.local\"" + list, false};  // (the user's own folder: npm's may be root's)
     std::string script;
     for (const std::string& p : pkgs) script += (script.empty() ? "" : " && ") + std::string("uv tool install ") + sh_quote(p);
     return {"uv tool install" + shown, script, false};  // (uv)
@@ -246,6 +271,15 @@ InstallStep venv_step(const std::string& program, const InstallHost& h) {
         s += "[ -n \"$py\" ] || { echo 'no python3 there'; exit 1; }; \"$py\" -m venv \"$v\"; \"$v/bin/pip\" install -r \"$req\"";
     }
     return {"a venv of " + program + "'s requirements.txt", s, false};
+}
+
+InstallStep release_step(const Release& r) {
+    std::string s = "set -e; d=\"$HOME/.local/share/blit/" + std::string(r.name) + "\"; mkdir -p \"${d%/*}\"; t=$(mktemp -d); trap 'rm -rf \"$t\"' EXIT; ";
+    s += "curl -fsSL --retry 2 --connect-timeout 20 -o \"$t/it.tar.gz\" " + sh_quote(r.url) + "; ";
+    s += "if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum \"$t/it.tar.gz\"); else sum=$(shasum -a 256 \"$t/it.tar.gz\"); fi; ";
+    s += "[ \"${sum%% *}\" = " + std::string(r.sha256) + " ] || { echo 'what came is not the file blit knows (its SHA-256 differs): not installed'; exit 1; }; ";
+    s += "tar -xzf \"$t/it.tar.gz\" -C \"$t\"; rm -rf \"$d.new\"; mv \"$t/" + std::string(r.folder) + "\" \"$d.new\"; rm -rf \"$d\"; mv \"$d.new\" \"$d\"";
+    return {"fetch " + std::string(r.url), s, false};
 }
 
 }  // namespace
@@ -290,7 +324,7 @@ bool install_probe(const std::string& host, InstallHost* out, std::string* why) 
     s += "echo \"root=$(id -u)\"; ";
     s += "if command -v sudo >/dev/null 2>&1; then echo sudo=1; sudo -n true 2>/dev/null && echo sudo_free=1; fi; ";
     s += "if command -v doas >/dev/null 2>&1; then echo doas=1; doas -n true 2>/dev/null && echo doas_free=1; fi; ";
-    s += "for m in ${BLIT_INSTALL_MANAGERS:-brew port pacman apt-get dnf yum zypper apk uv}; do command -v $m >/dev/null 2>&1 && echo \"manager=$m\"; done; ";  // (the tests: only their stand-ins)
+    s += "for m in ${BLIT_INSTALL_MANAGERS:-brew port pacman apt-get dnf yum zypper apk uv npm}; do command -v $m >/dev/null 2>&1 && echo \"manager=$m\"; done; ";  // (the tests: only their stand-ins)
     s += "echo \"kernel=$(uname -r)\"; ";
     s += "for v in /opt/rocm/.info/version /opt/rocm/core*/.info/version; do [ -r \"$v\" ] && echo \"rocm=$(head -n1 \"$v\")\"; done; ";
     s += "r=$(readlink -f /opt/rocm 2>/dev/null); case $r in */rocm-[0-9]*) echo \"rocm=${r##*/rocm-}\";; esac; ";
@@ -361,6 +395,15 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             p.programs.push_back(w.packages);
             return p;
         }
+        if (m == "release") {
+            for (const Release& rel : kReleases)
+                if (std::string_view(rel.name) == w.packages) {
+                    p.steps.push_back(release_step(rel));
+                    p.froms.push_back(std::string(rel.what) + " from " + url_host(rel.url) + ", into ~/.local/share/blit/" + rel.name);
+                }
+            p.programs.push_back(key);
+            return p;
+        }
         // (yum, where there is no dnf: the same packages, by their names)
         const std::string mgr = m == "dnf" && !h.has("dnf") && h.has("yum") ? std::string("yum") : m;
         if (!h.has(mgr)) continue;
@@ -375,6 +418,16 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         }
         cands.push_back({mgr, words(pk)});
     }
+    if (cands.empty())
+        for (const Way& w : r->ways) {  // (npm's, and no npm there: npm first, where a package manager has it)
+            if (std::string_view(w.manager) != "npm") continue;
+            InstallPlan first = install_plan(host, h, "npm");
+            if (!first.why.empty()) break;
+            first.key = p.key, first.title = p.title, first.programs = {key};
+            first.steps.push_back(step_of("npm", words(w.packages)));
+            first.froms.push_back(std::string(w.packages) + " from npm");
+            return first;
+        }
     if (cands.empty()) {  // (none of the package managers that have it is there: said, and nothing is installed)
         std::string ms;
         for (const Way& w : r->ways)
@@ -411,7 +464,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             else if (c.manager == "brew")
                 all += "brew info --formula -- " + q + " >/dev/null 2>&1 || ok=; from=Homebrew; ";
             else
-                all += "from=PyPI; ";
+                all += c.manager == "npm" ? "from=npm; " : "from=PyPI; ";
         }
         if (c.manager == "apt") {  // (what apt would fetch, its dependencies with it: bytes, and how many)
             std::string list;

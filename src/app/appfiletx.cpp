@@ -15,6 +15,7 @@
 // change let go.
 #include <algorithm>
 #include <ctime>
+#include <iterator>
 
 #include "app.hpp"
 #include "appcommands.hpp"
@@ -193,6 +194,27 @@ void App::files_keep(FilesUndo undo) {
         total -= std::min(total, cost(files_done_.front()));
         files_done_.erase(files_done_.begin());
     }
+}
+
+// A change kept that belongs to a move made before it (its #includes made
+// right): one with the last change, when that is the move; else on its own.
+void App::files_join(FilesUndo undo, const std::string& from, const std::string& to) {
+    if (undo.empty()) return;
+    files_load();
+    const bool last = !files_done_.empty() && files_undone_.empty() && files_done_.back().open.empty() &&
+                      std::ranges::any_of(files_done_.back().tx.steps, [&](const FileStep& s) { return s.kind == FileStep::kMove && s.path == from && s.to == to; });
+    if (last) {
+        FilesUndo move = std::move(files_done_.back());
+        files_done_.pop_back();
+        if (move.row)
+            state_run([row = move.row] {
+                if (StateDb* db = blit_state(); db && *row) (void)db->exec("DELETE FROM file_tx WHERE id = ?", {StateValue(*row)});
+            });
+        move.tx.steps.insert(move.tx.steps.end(), std::make_move_iterator(undo.tx.steps.begin()), std::make_move_iterator(undo.tx.steps.end()));
+        undo.tx = std::move(move.tx);
+        undo.tx.when = 0;
+    }
+    files_keep(std::move(undo));
 }
 
 // The last change undone (back) or the last undone done again: each open

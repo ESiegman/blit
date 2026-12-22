@@ -351,6 +351,9 @@ public:
     // match on PATH (or `path`: a project's) and the usual install folders.
     // Empty if nowhere.
     static std::string find_program(const std::string& name, const std::string& path = {});
+    // Where a server's program is, as find_program finds it; "" too for one
+    // whose npm package is older than the server needs (LspServer::package).
+    static std::string server_program(const LspServer& server, const std::string& path = {});
     // The installed servers with roles for the language, other than the
     // file's own (named `own`), each with its program's full path: a file
     // is open on each of them too.
@@ -712,6 +715,10 @@ public:
     // with answer_apply() once it is done (or not).
     bool take_apply(LspWorkspaceEdit* edit, std::string* label);
     void answer_apply(bool applied);
+    // One taken whose answer waits for the user (a preview of it): its
+    // number, to answer it with later (nothing, when its server has gone).
+    u64 hold_apply();
+    void answer_held(u64 held, bool applied);
     const std::vector<InlayHint>* hints(u64 key) const;
     u64 hints_generation(u64 key) const;
     u64 hints_given(u64 key) const;  // (changes as new ones come, not as an edit moves them: they move as it says)

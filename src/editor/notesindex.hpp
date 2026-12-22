@@ -42,6 +42,9 @@ public:
     // The index asked on a worker, `ask` given it there (null: it cannot be
     // opened). A question under way or waiting is dropped for a newer one.
     void ask(std::function<void(NotesDb*)> ask);
+    // `then` called on a worker once what is being read now has been (at
+    // once, if nothing is): for a question whose answer should have it all.
+    void read(std::function<void()> then);
     bool asking() const { return asks_.busy(); }
 
 private:

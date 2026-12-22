@@ -109,6 +109,7 @@ may differ from it in a way the stand-in does not show.
 | MATLAB runs, tests and profiles | MATLAB R2026b Update 1 on macOS | Dec 2026 | Syntax errors and warnings with their place, a test that fails and one that errors (the JUnit report MATLAB writes), the profiler's report (the fixtures in `tests/matlab/real`) |
 | FPGA flash progress | Digilent Basys 3, openFPGALoader | Dec 2026 | A flash's progress and time |
 | ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
+| TypeScript 7.1, Vitest 5.1, Jest 30.5, js-debug 1.151, Node 24 | The real programs, in CI on Linux | Each change | A sample project: its type error and completion, its tests run and debugged, a program's breakpoint and variables, a compiled one by its source map, a worker |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
 | Release signatures | SLH-DSA signatures made by OpenSSL 3.5 | Dec 2026 | Good signatures taken; changed files, comments, keys and cut-short signatures refused |
 | Several windows | Real SDL windows on Xvfb, in CI on Linux | Each change | Tabs moved out and back, windows closed each way, blit still running |

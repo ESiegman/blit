@@ -77,6 +77,7 @@ work uses:
 |---|---|---|
 | C and C++ | a compiler (gcc or clang), CMake and Ninja (or Meson, or make), clangd, lldb-dap or gdb | building, the language server, debugging |
 | Python | Python (or uv), pyright or basedpyright, Ruff, debugpy, pytest | the language server and lint, debugging, tests |
+| TypeScript, JavaScript | Node; TypeScript 7 or vtsls; Vitest or Jest; js-debug | the language server, tests, debugging |
 | MATLAB | MATLAB, MathWorks' language server | running, the language server |
 | Verilog, SystemVerilog, VHDL | Icarus Verilog or Verilator, slang-server or verible, GHDL or nvc and vhdl_ls, yosys | simulation, the language servers, schematics |
 | FPGAs | Vivado, or yosys and nextpnr; openFPGALoader | builds and programming the board |

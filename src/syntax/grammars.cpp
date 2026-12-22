@@ -55,6 +55,17 @@ const std::vector<GrammarSource>& builtin_grammars() {
         {.name = "bash", .repo = "tree-sitter/tree-sitter-bash", .rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7"},                   // v0.25.1
         {.name = "lua", .repo = "tree-sitter-grammars/tree-sitter-lua", .rev = "10fe0054734eec83049514ea2e718b2a56acd0c9"},            // v0.5.0
         {.name = "rust", .repo = "tree-sitter/tree-sitter-rust", .rev = "77a3747266f4d621d0757825e6b11edcbf991ca5"},                   // v0.24.2
+        // JavaScript and TypeScript. TypeScript's repository holds two
+        // grammars, one for .ts and one for .tsx (the first reads `<T>x` as a
+        // cast, the second as JSX), and only its own part of the highlights:
+        // JavaScript's come before them.
+        {.name = "javascript", .repo = "tree-sitter/tree-sitter-javascript", .rev = "44c892e0be055ac465d5eeddae6d3e194424e7de", .comment = "//",
+         .display = "JavaScript", .more = {"queries/highlights-params.scm", "queries/highlights-jsx.scm"}},                             // v0.25.0
+        {.name = "typescript", .repo = "tree-sitter/tree-sitter-typescript", .rev = "f975a621f4e7f532fe322e13c4f79495e0a7b2e7", .path = "typescript",
+         .inherits = {"javascript"}, .comment = "//", .display = "TypeScript"},                                                        // v0.23.2
+        {.name = "tsx", .repo = "tree-sitter/tree-sitter-typescript", .rev = "f975a621f4e7f532fe322e13c4f79495e0a7b2e7", .path = "tsx",
+         .inherits = {"javascript"}, .comment = "//", .display = "TSX",
+         .more = {"tree-sitter/tree-sitter-javascript@44c892e0be055ac465d5eeddae6d3e194424e7de:queries/highlights-jsx.scm"}},          // v0.23.2
         // Hardware: SystemVerilog, with Verilog (a subset) parsed by its
         // grammar under its own name, and Tcl for the tools' scripts and
         // constraints (.xdc, .sdc).
@@ -132,6 +143,7 @@ std::vector<GrammarSource> grammar_list(const std::vector<GrammarSource>& from_s
             if (g.comment.empty()) g.comment = b.comment;
             if (g.display.empty()) g.display = b.display;
             if (g.with.empty()) g.with = b.with;
+            if (g.more.empty() && g.repo == b.repo) g.more = b.more;
         }
         list.push_back(std::move(g));
     }
@@ -213,7 +225,11 @@ std::string bundled_grammar_dir() {
 namespace {
 
 // What the stamp beside an installed grammar says: where it came from.
-std::string stamp_of(const GrammarSource& g) { return g.repo + "@" + g.rev + ":" + g.path + (g.queries.empty() ? "" : " " + g.queries); }
+std::string stamp_of(const GrammarSource& g) {
+    std::string s = g.repo + "@" + g.rev + ":" + g.path + (g.queries.empty() ? "" : " " + g.queries);
+    for (const std::string& m : g.more) s += " " + m;
+    return s;
+}
 
 bool read_file(const std::string& path, std::string* out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -330,17 +346,15 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
     // repository that holds several grammars.
     std::string query;
     bool have_query = false;
-    if (!g.queries.empty()) {
-        // Or from elsewhere, for a grammar that keeps none of its own: the
-        // one file, from that repository at that commit.
-        const size_t at = g.queries.find('@'), colon = g.queries.find(':', at == std::string::npos ? 0 : at);
-        if (at == std::string::npos || colon == std::string::npos || g.queries.find_first_of(" \t'\"\\") != std::string::npos ||
-            g.queries.find("..") != std::string::npos) {
-            *err = "the grammar's queries are not usable: " + g.queries;
+    // (One file from elsewhere, "owner/name@commit:path", from that
+    // repository at that commit.)
+    auto fetch = [&](const std::string& what, std::string* text) {
+        const size_t at = what.find('@'), colon = what.find(':', at == std::string::npos ? 0 : at);
+        if (at == std::string::npos || colon == std::string::npos || what.find_first_of(" \t'\"\\") != std::string::npos || what.find("..") != std::string::npos) {
+            *err = "the grammar's queries are not usable: " + what;
             return false;
         }
-        const std::string from = "https://raw.githubusercontent.com/" + g.queries.substr(0, at) + "/" + g.queries.substr(at + 1, colon - at - 1) + "/" +
-                                 g.queries.substr(colon + 1) + "/highlights.scm";
+        const std::string from = "https://raw.githubusercontent.com/" + what.substr(0, at) + "/" + what.substr(at + 1, colon - at - 1) + "/" + what.substr(colon + 1);
         tell("fetching " + from);
         net_log("grammar's highlights", from);
         out.clear();
@@ -348,7 +362,11 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
             *err = rc == -2 ? out : "could not fetch " + from + (out.empty() ? "" : ": " + tail(out));
             return false;
         }
-        have_query = read_file(work + "/highlights.scm", &query);
+        return read_file(work + "/highlights.scm", text);
+    };
+    if (!g.queries.empty()) {  // or from elsewhere, for a grammar that keeps none of its own
+        if (!fetch(g.queries + "/highlights.scm", &query)) return false;
+        have_query = true;
     }
     for (const std::string& q : {base + "/queries/highlights.scm", top + "/queries/highlights.scm",
                                  base + "/queries/" + g.name + "/highlights.scm", top + "/queries/" + g.name + "/highlights.scm"}) {
@@ -357,6 +375,19 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
     if (!have_query) {
         *err = "no queries/highlights.scm in " + g.repo;
         return false;
+    }
+    // Its own further queries, in a file of their own: a language that
+    // inherits from it reads only its highlights.
+    std::string more;
+    for (const std::string& m : g.more) {
+        std::string text;
+        if (m.find('@') != std::string::npos) {
+            if (!fetch(m, &text)) return false;
+        } else if (!read_file(top + "/" + m, &text)) {
+            *err = "no " + m + " in " + g.repo;
+            return false;
+        }
+        more += text + "\n";
     }
     // Its injections, where it says what other languages its files have in
     // them (Markdown's code blocks and inline text): beside its highlights.
@@ -427,11 +458,13 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         query = head + "\n" + query;
     }
     const std::string query_path = dir + "/queries/" + g.name + "/highlights.scm", parser_path = dir + "/parsers/" + g.name + ".so";
-    const std::string injections_path = dir + "/queries/" + g.name + "/injections.scm";
-    if (injections.empty()) std::remove(injections_path.c_str());
-    else if (!write_file(injections_path + ".new", injections) || rename((injections_path + ".new").c_str(), injections_path.c_str()) != 0) {
-        *err = "cannot write into " + dir;
-        return false;
+    for (const auto& [file, text] : {std::pair<const char*, const std::string&>{"/injections.scm", injections}, {"/highlights-more.scm", more}}) {
+        const std::string path = dir + "/queries/" + g.name + file;
+        if (text.empty()) std::remove(path.c_str());
+        else if (!write_file(path + ".new", text) || rename((path + ".new").c_str(), path.c_str()) != 0) {
+            *err = "cannot write into " + dir;
+            return false;
+        }
     }
     if (!write_file(query_path + ".new", query) || rename((query_path + ".new").c_str(), query_path.c_str()) != 0 ||
         rename(built.c_str(), parser_path.c_str()) != 0 || !write_file(dir + "/parsers/" + g.name + ".rev", stamp_of(g))) {

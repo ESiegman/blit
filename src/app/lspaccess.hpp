@@ -18,7 +18,6 @@
 
 namespace blit {
 
-struct ResultHit;  // (panelhost.hpp)
 struct Diagnostic;
 struct LspWorkspaceEdit;
 struct Doc;
@@ -27,6 +26,17 @@ struct LspLocation;
 struct CompletionItem;  // (lsp.hpp)
 struct LspServer;  // (lsp.hpp)
 class Lsp;
+
+// How a workspace edit is made: what "Undo the last change to files" calls
+// it; whether the open files it changes are saved after (but for those with
+// changes of their own), and it is kept as a change to files though it
+// changed one open file alone; and the move it belongs to, if one (from,
+// to): undone with it, as one.
+struct EditHow {
+    std::string what = "the language server's edit";
+    bool save = false, keep = false;
+    std::string moved_from, moved_to;
+};
 
 class LspAccess {
 public:
@@ -47,10 +57,10 @@ public:
     // A notification sent to a language server by its name ("clangd"), its
     // params JSON; the problems it gives for a tab (false: it is not the tab
     // the servers follow); a workspace edit made, as Replace in files makes one
-    // (*said: what was changed).
+    // (*said: what was changed), kept and saved as `how` says.
     virtual void lsp_notify(const std::string& server, const std::string& method, const std::string& params) = 0;
     virtual bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) = 0;
-    virtual bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) = 0;
+    virtual bool lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how = {}) = 0;
 
     // Whether the language server of the file in front offers a command; it
     // asked to run one (`then` given its result; false: no server asked).
@@ -91,10 +101,8 @@ public:
     virtual void lsp_soon(bool on) = 0;
     virtual bool lsp_soon_due() = 0;
 
-    // A rename's edits as a results tab; the docked Outline handed the
-    // symbols it asked for; the Inspector's answer; a peek of a place (and
+    // The docked Outline handed the symbols it asked for; the Inspector's answer; a peek of a place (and
     // a definition asked for one: asked, and taken).
-    virtual void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) = 0;
     virtual void right_outline_take(std::vector<LspSymbol> symbols, bool server) = 0;
     virtual void lab_inspected() = 0;
     virtual void peek_show(LspLocation loc) = 0;

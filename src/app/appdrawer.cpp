@@ -296,7 +296,7 @@ bool App::drawer_wheel(const SDL_MouseWheelEvent& w) {
 void App::drawer_pick() {
     std::vector<std::string> tools{std::string(kTerminal)};
     for (u32 i = 0; !panel_tab_name(i).empty(); ++i)
-        if (panel_tab_of(panel_tab_name(i))) tools.push_back(panel_tab_name(i));
+        if (panel_tab_here(i) && panel_tab_of(panel_tab_name(i))) tools.push_back(panel_tab_name(i));
     find_choose_item("Show which tool in the drawer?", tools, [this, tools](int i) {
         if (i < 0 || static_cast<size_t>(i) >= tools.size()) return;
         drawer_close();
