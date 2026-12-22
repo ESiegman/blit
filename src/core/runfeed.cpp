@@ -1,6 +1,8 @@
 // The Recent Runs feed and the numbers kept at each commit (runfeed.hpp).
 #include "runfeed.hpp"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -98,6 +100,8 @@ GitHead git_head_read(const std::string& dir) {
     std::string common = gitdir;
     if (fs_read(gitdir + "/commondir", &text, 4096)) common = joined(gitdir, trimmed(text));
     if (!fs_read(gitdir + "/HEAD", &text, 4096)) return h;
+    struct stat st{};
+    if (::stat((gitdir + "/logs/HEAD").c_str(), &st) == 0 || ::stat((gitdir + "/HEAD").c_str(), &st) == 0) h.moved = static_cast<i64>(st.st_mtime);
     text = trimmed(text);
     if (text.starts_with("ref:")) {
         const std::string ref = trimmed(text.substr(4));

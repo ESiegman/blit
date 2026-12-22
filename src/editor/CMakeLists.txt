@@ -18,6 +18,7 @@ target_sources(blit PRIVATE
   boards.cpp
   build.cpp
   builds.cpp
+  buildkeep.cpp
   buildsdk.cpp
   callorder.cpp
   can.cpp
@@ -156,6 +157,7 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   netlist.cpp
+  ninjalog.cpp
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
@@ -211,6 +213,7 @@ target_sources(blit PRIVATE
   signatures.cpp
   simprof.cpp
   simrun.cpp
+  slowbuild.cpp
   slurm.cpp
   slx.cpp
   snippet.cpp

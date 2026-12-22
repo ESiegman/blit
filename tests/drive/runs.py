@@ -125,12 +125,13 @@ def test_benchmark_commands(t):
     # Two commands with a known difference, asked for one after another:
     # timed in the build's terminal, put in the right order on a page, their
     # results kept by commit. Again at the next commit, where one is slower:
-    # that it is, and than which commit, said and shown.
+    # that it is, and than which commit, said and shown. (The differences are
+    # far more than a busy Mac adds to a short run: 30 to 150 ms.)
     t.init(BENCH_INIT)
     t.env["SHELL"] = "/bin/sh"
     P = t.path("b")
     t.write("b/work.sh", "sleep 0.03\n")
-    t.write("b/other.sh", "sleep 0.12\n")
+    t.write("b/other.sh", "sleep 0.4\n")
     git_in(t, "b", "init", "-q", "-b", "main")
     git_in(t, "b", "add", "-A")
     git_in(t, "b", "commit", "-q", "-m", "one")
@@ -142,9 +143,9 @@ def test_benchmark_commands(t):
     t.check("the first results, at the commit", ("These are the first results kept" in md, "At %s, " % first in md), (True, True))
     kept = [k for k in os.listdir(t.state(P, "bench")) if k.endswith(".json")]
     t.check("kept by the commit", [k[18:] for k in kept], [first + ".json"])
-    t.write("b/work.sh", "sleep 0.2\n")
+    t.write("b/work.sh", "sleep 0.8\n")
     git_in(t, "b", "commit", "-q", "-a", "-m", "two")
-    out = t.once("workdir:%s;frame;command:Benchmark the same commands again;messagewait: ms at %s to ;frame;lsptext" % (P, first), P + "/work.sh")
+    out = t.once("workdir:%s;frame;command:Benchmark the same commands again;buildwait;messagewait: ms at %s to ;frame;lsptext" % (P, first), P + "/work.sh")
     md = next((l for l in out if l.startswith("# Benchmark")), "")
     t.check("the slowdown, and since which commit", re.findall(r"\*\*Slower than before:\*\* `([^`]*)` went from [\d.]+ ms at (\w+) to [\d.]+ ms \([\d.]+ times as long\)", md), [("sh work.sh", first)])
     t.check("the order turned round", "**`sh other.sh` is the fastest.**" in md, True)
@@ -158,7 +159,7 @@ def test_benchmark_noisy_or_failing(t):
     t.init(BENCH_INIT.replace("runs = 6", "runs = 9"))
     t.env["SHELL"] = "/bin/sh"
     P = t.path("n")
-    t.write("n/uneven.sh", "echo x >> count\nif [ $(($(wc -l < count) % 3)) = 0 ]; then sleep 0.3; fi\nsleep 0.02\n")
+    t.write("n/uneven.sh", "echo x >> count\nif [ $(($(wc -l < count) % 3)) = 0 ]; then sleep 1; fi\nsleep 0.02\n")
     t.write("n/a.txt", "\n")
     out = t.once("workdir:%s;frame;command:Show the last benchmark of commands;messagewait:No benchmark of commands is kept" % P, P + "/a.txt")
     t.check("none kept yet, said", [l for l in out if "nothing said" in l], [])

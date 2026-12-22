@@ -101,7 +101,7 @@ void Editor::opened(const std::string& file) {
     branches_.clear();
     saved_id_ = 0;
     saves_.clear();
-    ++revision_;
+    ++revision_, ++openings_;
     edits_.note(revision_, 0);  // (all of it)
     // The first line break decides what Enter inserts, however long the
     // first line is (minified JSON, a CSV's header).
