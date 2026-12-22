@@ -128,7 +128,7 @@ def test_to_the_generated_code(t):
     t.check("GCC's RISC-V, by the iterator's names", where(t, to(t, RVMD, "add<mode>3", 1) + GO + ";text:gen_adddf3;key:Return", RVMD), "insn-emit.cc | Ln 13, Col 1")
     M = "gcc/gcc/config/msp430/msp430.md"
     t.check("GCC's MSP430, in its own build", where(t, to(t, M, "add<mode>3", 1) + GO + ";text:gen_addhi3;key:Return", M), "insn-emit.cc | Ln 13, Col 1")
-    t.check("the keys", where(t, to(t, RV, "def ADDI", 5) + "text:\\;text:c;text:H;text:g;settle;key:Return", RV, init=t.write("vim.lua", INIT.replace("modal = false", "modal = true"))), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
+    t.check("the keys", where(t, to(t, RV, "def ADDI", 5) + "text:\\;text:c;text:Q;text:g;settle;key:Return", RV, init=t.write("vim.lua", INIT.replace("modal = false", "modal = true"))), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
 
 
 def test_back_to_the_definition(t):
