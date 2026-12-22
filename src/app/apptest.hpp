@@ -12,12 +12,14 @@
 #include <utility>
 #include <vector>
 
+#include "apptestchecks.hpp"
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "buildscan.hpp"
 #include "debugaccess.hpp"
 #include "frameaccess.hpp"
 #include "hdlaccess.hpp"
+#include "layoutaccess.hpp"
 #include "jstests.hpp"
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
@@ -35,11 +37,11 @@ class TestsFeature {
 public:
     TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
-                 FrameAccess& frame, ViewAccess& views)
+                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
-          python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views) {}
+          python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views), checks_(docs, panels, tasks, status, layout) {}
     void create();
-    void find();
+    void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
     void run(const std::vector<size_t>& which, bool coverage = false);
     void run_touched();  // the tests the change touches (testpick.hpp)
@@ -102,7 +104,8 @@ private:
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
-    void failure_show(size_t i);
+    void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
+    void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -117,6 +120,7 @@ private:
     TermAccess& terms_;
     FrameAccess& frame_;
     ViewAccess& views_;
+    TestChecks checks_;  // (compilers' test suites': what each failed one's checks said)
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

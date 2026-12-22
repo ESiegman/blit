@@ -23,6 +23,7 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   chart.cpp
+  checkfail.cpp
   classdiagram.cpp
   cmakeproj.cpp
   compiledb.cpp
@@ -39,6 +40,7 @@ target_sources(blit PRIVATE
   debugformat.cpp
   debugger.cpp
   debugtext.cpp
+  dejagnutests.cpp
   diagram.cpp
   diagramtab.cpp
   dired.cpp
@@ -104,6 +106,7 @@ target_sources(blit PRIVATE
   libraries.cpp
   linktab.cpp
   lintwaive.cpp
+  littests.cpp
   livewatch.cpp
   loginpath.cpp
   logread.cpp

@@ -309,7 +309,7 @@ void BuildScan::line(std::string_view text) {
         }
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
-    if (rust_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (rust_line(text) || suite_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
     if (tex_line(text)) return;
     compiler_line(text);
 }

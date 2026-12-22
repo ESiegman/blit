@@ -1,0 +1,15 @@
+blit-config @SRC@/test
+-- Test Suites --
+  Tiny - 7 tests
+    Source Root: @SRC@/test
+    Exec Root  : @SRC@/test/Output
+    Available Features: 
+    Available Substitutions: 
+-- Available Tests --
+  Tiny :: CodeGen/MSP430/add.ll
+  Tiny :: CodeGen/RISCV/add.ll
+  Tiny :: Opt/crash.test
+  Tiny :: Opt/fold.ll
+  Tiny :: Opt/ok.ll
+  Tiny :: Opt/un.ll
+  Tiny :: Opt/xf.ll
