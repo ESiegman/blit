@@ -16,7 +16,7 @@
 # compositor tests/xwindows.py opens real windows on, as well as Xvfb.
 # The tools behind the suites' "real tool" cases are all here (perf, rr,
 # QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
-# pyarrow, uv), so that those cases run rather than skip: .github/ci/ctest.py
+# pyarrow, uv, Rust), so that those cases run rather than skip: .github/ci/ctest.py
 # fails a case on its expected list that skips (BLIT_CI_EXPECT).
 #
 # Both images by digest: a tag moves, and this file's hash is the image's
@@ -87,6 +87,18 @@ RUN mkdir /tmp/coz && cd /tmp/coz && git init -q && git remote add origin https:
     && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local >/dev/null && cmake --build build \
     && cmake --install build >/dev/null && ldconfig && cd / && rm -rf /tmp/coz \
     && coz --version && test -f /usr/local/include/coz.h
+# Rust, for tests/drive/rust.py, which builds, tests and debugs a real crate:
+# its own release (rustc, cargo, rust-analyzer, which Ubuntu has not
+# packaged, and the debuggers' scripts for its types), by checksum.
+ARG RUST=1.97.1
+RUN mkdir /tmp/rust && cd /tmp/rust && curl -fsSLO "https://static.rust-lang.org/dist/rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" \
+    && curl -fsSLO "https://static.rust-lang.org/dist/rust-src-$RUST.tar.xz" \
+    && echo "88f28fa9af20594179f85d6df67078dfd6fa93e2f6da5e1e9b0ac4997988ca4f  rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" | sha256sum -c - \
+    && echo "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b  rust-src-$RUST.tar.xz" | sha256sum -c - \
+    && tar xf "rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" && tar xf "rust-src-$RUST.tar.xz" \
+    && "./rust-$RUST-x86_64-unknown-linux-gnu/install.sh" --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,rust-analyzer-preview --disable-ldconfig >/dev/null \
+    && "./rust-src-$RUST/install.sh" --disable-ldconfig >/dev/null && ldconfig && cd / && rm -rf /tmp/rust \
+    && cargo --version && rust-analyzer --version && test -f "$(rustc --print sysroot)/lib/rustlib/etc/lldb_lookup.py"
 # (Git asks who is committing, and refuses a folder another user owns: the
 # checkout is the runner's, mounted.)
 RUN git config --system user.name blit-ci && git config --system user.email ci@blit.invalid \

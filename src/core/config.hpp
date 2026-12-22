@@ -145,6 +145,14 @@ struct LspServer {
     // (Blit's own, not a setting: NAME=value put in its environment when it
     // starts here: vhdl_ls's VHDL_LS_CONFIG, the project's libraries.)
     std::vector<std::string> env = {};
+    // (Blit's own, not a setting: a file and the words in it that make its
+    // folder a whole workspace's, above the projects in it, each with its
+    // own marker: Cargo.toml with [workspace]. The server is that folder's,
+    // one for all of them.)
+    std::vector<std::string> workspace = {};
+    // (Blit's own: what to say where it cannot start as it is installed,
+    // words its log then has and what to do about it.)
+    std::vector<std::string> cannot_start = {};
     bool operator==(const LspServer&) const = default;
 };
 

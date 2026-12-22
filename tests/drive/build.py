@@ -124,7 +124,9 @@ def test_what_each_folder_builds_with(t):
     t.write("uvs/pyproject.toml", '[project]\nname = "tally"\n\n[project.scripts]\ntally = "tally:main"\ntally-report = "tally.report:main"\n\n[build-system]\nbuild-backend = "uv_build"\n')
     t.write("uvs/tests/test_a.py", "")
     t.check("a package's commands: uv run each", run(t, d + "/uvs", "builddump"), 'Python: >Run tally Run tally-report Run the file Test Sync')
-    t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
+    t.check('Cargo.toml: Cargo (tests/drive/rust.py has the rest)', run(t, d + "/rs", "builddump"), 'Cargo: >Build Build (release) Check Test Clippy Format Documentation Clean')
+    t.write("zig/build.zig", "")
+    t.check("other languages are init.lua's to add", run(t, d + "/zig", "builddump"), 'nothing')
     # A script that says what it needs (PEP 723): run by uv with it.
     t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
     t.write("pep/plain.py", "print(1)\n")
@@ -240,7 +242,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Python,MATLAB')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Python,MATLAB')
 
 
 def test_running(t):

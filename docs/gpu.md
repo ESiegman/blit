@@ -191,12 +191,12 @@ by pass.
 
 ```lua
 -- In init.lua: a system of your own (files that say it is there, its tasks).
-blit.build.add("Cargo", {
-  detect = {"Cargo.toml"},             -- or function(root, files) return true end
+blit.build.add("Zig", {
+  detect = {"build.zig"},              -- or function(root, files) return true end
   tasks = {
-    {name = "Build", cmd = "cargo build", default = true},
-    {name = "Test", cmd = "cargo test"},
-    "cargo clippy",                     -- a command alone is its own name
+    {name = "Build", cmd = "zig build", default = true},
+    {name = "Test", cmd = "zig build test"},
+    "zig fmt --check .",                -- a command alone is its own name
   },                                    -- or function(root, files) return {...} end
   first = false,                        -- true: before the built-in ones
 })

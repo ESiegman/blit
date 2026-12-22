@@ -1636,7 +1636,8 @@ void config_test() {
     check(Syntax::language_for("p/.clangd", "") == "yaml" && Syntax::language_for(".clang-format", "") == "yaml" &&
               Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
           "clangd's, clang-format's and clang-tidy's settings are YAML");
-    check(Syntax::language_for("main.rs", "").empty() && Syntax::language_for("app.ts", "").empty() &&
+    check(Syntax::language_for("src/main.rs", "") == "rust" && Syntax::language_for("Cargo.lock", "") == "toml", "Rust's files, and Cargo's lock file");
+    check(Syntax::language_for("app.ts", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),
           "other languages are plain text unless the settings add them");
