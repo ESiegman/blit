@@ -47,7 +47,9 @@ struct TermsFeature::Host final : TermTabs::Host {
         for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
         const std::string size = std::to_string(chars) + (chars == 1 ? " character" : " characters");
         if (how == "ask") {
+            const bool was = f.status_.answering(true);  // (it waits for the answer: shown while presenting too)
             f.status_.notify_act("A program in the terminal wants to set the clipboard (" + size + ", terminal.osc52)", 1, "Allow", [text] { SDL_SetClipboardText(text.c_str()); });
+            f.status_.answering(was);
             return true;
         }
         SDL_SetClipboardText(text.c_str());

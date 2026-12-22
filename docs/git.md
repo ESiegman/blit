@@ -616,6 +616,28 @@ and the folders that hold them, and "Git: Forget this branch's working
 set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
 
+## blit's own configuration
+
+Where blit's configuration is kept in a git repository (dotfiles), the
+status bar says how it stands: `config: 2 changed ↑1 ↓3` for two files not
+committed, a commit to push and three to pull; `config: in sync`; or
+`config: committed` where the branch follows none on a server, or one not
+known here, so there is nothing to compare it with. A click on it, or
+"Git: Is blit's configuration committed and pushed?" (`\ g .`), says it in
+full, with the repository and the branch.
+
+The repository is the one `init.lua` is in once its symlinks are followed
+(a dotfiles manager may link the file, or the whole folder), else the one
+its folder is in. Only that folder's files are counted, not the rest of
+the dotfiles; ahead and behind are the branch's. Outside a repository, or
+in a folder of one with nothing committed there, nothing shows.
+
+blit only looks: it never fetches, pulls, commits or pushes here, so
+"to pull" is as of your last fetch. It looks when it starts, when the
+window comes to the front, when a file is saved, when a setting changes,
+and when the Git tab's repository is that one and has news.
+`blit.opt.git.config_status = false` leaves it out of the status bar.
+
 ## Code colours in diffs and merges
 
 Where its file's language has a

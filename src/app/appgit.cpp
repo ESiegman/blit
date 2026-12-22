@@ -350,6 +350,7 @@ void GitFeature::sync() {
                 break;
             }
             case Git::kAction: {
+                const bool was = status_.answering(true);  // (a command of the user's, come to its end)
                 // (A commit its pre-commit hook stopped: what the hook said, in a
                 // tab, and the files it was of kept, to stage its fixes again.)
                 if (!r.ok && r.label == "Commit") {
@@ -363,6 +364,7 @@ void GitFeature::sync() {
                 if (!r.ok) g.m().switching_ns = 0;  // (a change of branch that did not happen: the next one seen is not taken for it)
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) repo_.worktree_open(tree, std::string(g.m().status.root));
                 shows = true;
+                status_.answering(was);
                 session_.reload_changed();  // a pull, a merge, a change of branch: files may be other files now
                 layout_.each_tab([](Doc& d, bool) { d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = ~0ull; });
                 break;
