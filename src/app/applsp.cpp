@@ -2063,8 +2063,8 @@ void LspFeature::outline_filter_choose(size_t at) {
     };
     auto rows = [this] {
         std::vector<std::string> out;
-        for (const Row& r : kRows) out.push_back(std::string((r.group ? filter_.groups & r.group : filter_.vis & r.vis) ? "\xE2\x9C\x93 " : "   ") + r.name);
-        out.push_back("   Show everything");
+        for (const Row& r : kRows) out.push_back(std::string((r.group ? filter_.groups & r.group : filter_.vis & r.vis) ? "\xE2\x9C\x93 " : "\xE2\x98\x90 ") + r.name);
+        out.push_back("Show everything");
         return out;
     };
     auto turn = [this](int i) {
@@ -2078,12 +2078,6 @@ void LspFeature::outline_filter_choose(size_t at) {
         if (i < 0) return;
         turn(i);
         if (static_cast<size_t>(i) < std::size(kRows)) outline_filter_choose(static_cast<size_t>(i));  // (more to turn on or off; Esc is done)
-    });
-    input_.find_on_side([this, rows, turn](int i, bool) {
-        if (i < 0) return false;
-        turn(i);
-        input_.find_set_rows(rows(), static_cast<size_t>(i));
-        return true;
     });
     if (at) input_.find_set_rows(rows(), at);
 }

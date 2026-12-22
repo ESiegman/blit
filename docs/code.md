@@ -281,8 +281,8 @@ made); on a Mac, every folder under it.
 - **Filter the outline by kind and visibility…** (`\cg`) lists the kinds
   (types; functions and methods; variables, fields and constants; other
   kinds, such as namespaces) and public, protected and private, each with a
-  tick. Enter turns one off or on and the list stays for the next; Right
-  does the same; Esc is done, and "Show everything" ends the filter. The
+  tick or an empty box. Enter turns one off or on and the list stays for the
+  next; Esc is done, and "Show everything" ends the filter. The
   docked [Outline](editing.md#the-window) has the same as buttons. The filter
   is for every file until you end it or close blit, and holds for the
   outline's box, the docked Outline and the [minimap](editing.md#the-minimap),
