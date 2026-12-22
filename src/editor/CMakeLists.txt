@@ -162,6 +162,7 @@ target_sources(blit PRIVATE
   raster.cpp
   regextest.cpp
   selpipe.cpp
+  texttransform.cpp
   remotefiles.cpp
   remotetable.cpp
   render.cpp
