@@ -585,6 +585,10 @@ if(BLIT_DEV)
   add_executable(blit_cmaketargets_test tests/cmaketargets_test.cpp src/editor/cmakeproj.cpp)
   target_link_libraries(blit_cmaketargets_test PRIVATE blit_core)
   add_test(NAME cmaketargets COMMAND blit_cmaketargets_test)
+  # Commands timed against each other: outliers, noise, the order, earlier commits (tests/cmdbench_test.cpp).
+  add_executable(blit_cmdbench_test tests/cmdbench_test.cpp src/editor/cmdbench.cpp src/editor/cmdbenchrun.cpp src/editor/benchres.cpp)
+  target_link_libraries(blit_cmdbench_test PRIVATE blit_core)
+  add_test(NAME cmdbench COMMAND blit_cmdbench_test)
   # How far a build has got, from Ninja's [n/m] and CMake's [ 42%] (tests/ninjaprogress_test.cpp).
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)

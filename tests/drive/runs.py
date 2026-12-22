@@ -116,3 +116,57 @@ def test_recent_runs_and_what_changed(t):
     t.check("the tests' outcome changed", "| test: Run tests | failed (1) | ok |" in md, True)
     t.check("the runs at each", re.findall(r"Runs at `([0-9a-f]+)`: (2 runs(?: \(1 failed\))?)", md), [(second[:10], "2 runs"), (first[:10], "2 runs (1 failed)")])
     t.check("the builds' numbers kept", "build time: Build app" in md or "warnings: Build app" in md or "the same at both" in md, True)
+
+
+BENCH_INIT = INIT + "blit.opt.bench.warmup = 1\nblit.opt.bench.runs = 6\nblit.opt.bench.seconds = 0\n"
+
+
+def test_benchmark_commands(t):
+    # Two commands with a known difference, asked for one after another:
+    # timed in the build's terminal, put in the right order on a page, their
+    # results kept by commit. Again at the next commit, where one is slower:
+    # that it is, and than which commit, said and shown. (The differences are
+    # far more than a busy Mac adds to a short run: 30 to 150 ms.)
+    t.init(BENCH_INIT)
+    t.env["SHELL"] = "/bin/sh"
+    P = t.path("b")
+    t.write("b/work.sh", "sleep 0.03\n")
+    t.write("b/other.sh", "sleep 0.4\n")
+    git_in(t, "b", "init", "-q", "-b", "main")
+    git_in(t, "b", "add", "-A")
+    git_in(t, "b", "commit", "-q", "-m", "one")
+    first = git_in(t, "b", "rev-parse", "HEAD")[:10]
+    out = t.once("workdir:%s;frame;command:Benchmark commands…;frame;text:sh other.sh;key:Return;frame;text:sh work.sh;key:Return;frame;key:Return;messagewait:Benchmark: ;frame;lsptext;tabsdump" % P, P + "/work.sh")
+    md = next((l for l in out if l.startswith("# Benchmark")), "")
+    t.check("the quicker is the fastest, though given last", "**`sh work.sh` is the fastest.** The next, `sh other.sh`, takes" in md, True)
+    t.check("in order, six runs each", re.findall(r"\| `([^`]*)` \| (\d+) \|", md), [("sh work.sh", "6"), ("sh other.sh", "6")])
+    t.check("the first results, at the commit", ("These are the first results kept" in md, "At %s, " % first in md), (True, True))
+    kept = [k for k in os.listdir(t.state(P, "bench")) if k.endswith(".json")]
+    t.check("kept by the commit", [k[18:] for k in kept], [first + ".json"])
+    t.write("b/work.sh", "sleep 0.8\n")
+    git_in(t, "b", "commit", "-q", "-a", "-m", "two")
+    out = t.once("workdir:%s;frame;command:Benchmark the same commands again;buildwait;messagewait: ms at %s to ;frame;lsptext" % (P, first), P + "/work.sh")
+    md = next((l for l in out if l.startswith("# Benchmark")), "")
+    t.check("the slowdown, and since which commit", re.findall(r"\*\*Slower than before:\*\* `([^`]*)` went from [\d.]+ ms at (\w+) to [\d.]+ ms \([\d.]+ times as long\)", md), [("sh work.sh", first)])
+    t.check("the order turned round", "**`sh other.sh` is the fastest.**" in md, True)
+    out = t.once("workdir:%s;frame;command:What changed since the last commit;runswait;lsptext" % P, P + "/work.sh")
+    t.check("its numbers among the commit's", "bench: sh work.sh" in (out[-1] if out else ""), True)
+
+
+def test_benchmark_noisy_or_failing(t):
+    # A command whose every third run is far slower: its runs marked, and it
+    # noisy. One that fails is not timed, and nothing is kept.
+    t.init(BENCH_INIT.replace("runs = 6", "runs = 9"))
+    t.env["SHELL"] = "/bin/sh"
+    P = t.path("n")
+    t.write("n/uneven.sh", "echo x >> count\nif [ $(($(wc -l < count) % 3)) = 0 ]; then sleep 1; fi\nsleep 0.02\n")
+    t.write("n/a.txt", "\n")
+    out = t.once("workdir:%s;frame;command:Show the last benchmark of commands;messagewait:No benchmark of commands is kept" % P, P + "/a.txt")
+    t.check("none kept yet, said", [l for l in out if "nothing said" in l], [])
+    out = t.once("workdir:%s;frame;command:Benchmark commands…;frame;text:false;key:Return;frame;key:Return;buildtextwait:It ended with exit status 1, so it was not timed" % P, P + "/a.txt")
+    t.check("one that fails says so", [l for l in out if l.startswith("buildtextwait")], [])
+    t.check("and keeps nothing", os.path.isdir(t.state(P, "bench")) and os.listdir(t.state(P, "bench")) or [], [])
+    t.once("workdir:%s;frame;command:Benchmark commands…;frame;text:sh uneven.sh;key:Return;frame;key:Return;messagewait:(noisy)" % P, P + "/a.txt")
+    out = t.once("workdir:%s;frame;command:Show the last benchmark of commands;cppwait;frame;lsptext" % P, P + "/a.txt")
+    md = next((l for l in out if l.startswith("# Benchmark")), "")
+    t.check("noisy, and its slow runs named", ("%, **noisy** |" in md, re.search(r"\d outliers of 9 runs, (?:run \d \([^)]*\), )*run 5 ", md) is not None), (True, True))

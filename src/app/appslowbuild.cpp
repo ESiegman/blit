@@ -192,7 +192,7 @@ public:
         return run(std::move(argv), like.dir);
     }
 
-    bool precompiled(const SlowUnit& like, const std::vector<std::string>& includes, double* make, double* load) override {
+    bool precompiled(const SlowUnit& like, const std::vector<std::string>& includes, double* make, double* load, std::string* why) override {
         std::vector<std::string> argv = words(like);
         const PchWay* way = argv.empty() ? nullptr : way_of(argv[0]);
         if (!way) return false;
@@ -200,16 +200,23 @@ public:
         const char* language = ext == ".c" ? "c-header" : ext == ".m" ? "objective-c-header" : ext == ".mm" ? "objective-c++-header" : "c++-header";
         if (!lines(header, includes) || !lines(probe, {})) return false;
         std::vector<std::string> making = argv;
-        making.insert(making.end(), {"-x", language, header, "-o", made});
-        *make = run(std::move(making), like.dir);
-        if (*make < 0) return false;
+        making.insert(making.end(), {"-c", "-x", language, header, "-o", made});  // (-c: GCC on a Mac links what it made without it)
+        std::string said;
+        *make = run(std::move(making), like.dir, &said);
+        if (*make < 0) return *why = compiler_said(said), false;
         // (Where the header is what is named, it is made one that does not
         // compile: a compiler that would read it, not what was made, fails.)
         std::string err;
-        if (!way->use_made && !fs_write(header, "#error the precompiled header was not used\n", &err)) return false;
+        if (!way->use_made && !fs_write(header, "#error " + std::string(kPchNotUsed) + "\n", &err)) return false;
         argv.insert(argv.end(), {std::string(way->use), way->use_made ? made : header, "-fsyntax-only", probe});
         const double one = run(argv, like.dir), two = run(argv, like.dir);
         *load = std::min(one, two);
+        if (*load < 0) {  // (asked again with its warnings on: GCC says why in one)
+            std::erase(argv, "-w");
+            argv.emplace_back("-Winvalid-pch");
+            (void)run(argv, like.dir, &said);
+            *why = compiler_said(said);
+        }
         std::error_code ec;
         std::filesystem::remove(made, ec);
         return *load >= 0;
@@ -243,7 +250,7 @@ private:
         for (const std::string& i : includes) text += "#include " + i + "\n";
         return ok_ && fs_write(path, text, &err);
     }
-    double run(std::vector<std::string> argv, const std::string& cwd) {
+    double run(std::vector<std::string> argv, const std::string& cwd, std::string* said = nullptr) {
         if (stop_.stop_requested()) return -1;
         ProcessSpec s;
         s.argv = std::move(argv);
@@ -251,7 +258,8 @@ private:
         s.group = true;
         std::string out;  // (read to its end, which comes the moment the compiler ends)
         const u64 t0 = now_ns();
-        const int status = process_run(std::move(s), &out, kRunMs, stop_);
+        if (said) s.err = Stdio::kOut;
+        const int status = process_run(std::move(s), said ? said : &out, kRunMs, stop_);
         return status == 0 ? seconds_since(t0) : -1;
     }
     const PchWay* way_of(const std::string& program) {

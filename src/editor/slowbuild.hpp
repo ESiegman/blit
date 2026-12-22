@@ -106,6 +106,11 @@ const PchWay* pch_way(std::string_view program, std::string_view version);
 // flags: its launcher (ccache), source, outputs, dependency files, module
 // maps, traces and precompiled header left out, warnings off.
 std::vector<std::string> probe_words(const std::vector<std::string>& words, const std::string& source);
+// Why a compiler did not do as asked, in its own words: its first warning
+// or error, without the folder of the file it names. kPchNotUsed, the error
+// a header made to fail gives (SlowTimer::precompiled), says nothing by itself.
+constexpr std::string_view kPchNotUsed = "the precompiled header was not used";
+std::string compiler_said(std::string_view output);
 // The extension a probe's file takes for the compiler to read it as `source`'s language.
 std::string probe_ext(const std::string& source);
 
@@ -117,8 +122,9 @@ struct SlowTimer {
     // alone). Negative: they do not compile alone.
     virtual double read(const SlowUnit& like, const std::vector<std::string>& includes) = 0;
     // The same through a precompiled header of them: seconds to make it
-    // (`make`) and to start with it (`load`). False: it cannot be made or used.
-    virtual bool precompiled(const SlowUnit& like, const std::vector<std::string>& includes, double* make, double* load) = 0;
+    // (`make`) and to start with it (`load`). False: it cannot be made or
+    // used, and what the compiler says of it (`why`, where it says anything).
+    virtual bool precompiled(const SlowUnit& like, const std::vector<std::string>& includes, double* make, double* load, std::string* why) = 0;
     // Whether to leave the rest: stopped, or more than this share (0 to 1)
     // of the time there is for all of it has gone.
     virtual bool enough(double share) = 0;

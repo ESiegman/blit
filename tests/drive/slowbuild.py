@@ -87,7 +87,7 @@ def names_the_header(t, compiler, flags, how):
     project(t, compiler, flags)
     first = commit(t, "one")
     built(t)
-    t.write("p/src/slow.hpp", SLOW.replace("ROUNDS", "20000"))
+    t.write("p/src/slow.hpp", SLOW.replace("ROUNDS", "60000"))
     second = commit(t, "two")
     time.sleep(1.1)  # (a second later: the commits' builds told apart by when they ended)
     out = built(t, FIND)
