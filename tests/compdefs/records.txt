@@ -1,0 +1,160 @@
+DETAILED RECORDS for file RISCV.td
+
+-------------------- Global Variables (0) --------------------
+
+
+-------------------- Classes (4) --------------------
+
+ALU_ri  |RISCVInstrInfo.td:8|
+  Template args:
+    bits<3> ALU_ri:funct3 = { ?, ?, ? }  |RISCVInstrInfo.td:8|
+    string ALU_ri:name = ?  |RISCVInstrInfo.td:8|
+  Superclasses: (Instruction) RVInst
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = !strconcat(ALU_ri:name, "	$rd, $rs1, $imm12")  |RISCVInstrInfo.td:4|
+    list<string> Predicates = []  |Target.td:5|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+    bits<3> Funct3 = { ALU_ri:funct3{2}, ALU_ri:funct3{1}, ALU_ri:funct3{0} }  |RISCVInstrInfo.td:9|
+
+Instruction  |Target.td:2|
+  Template args: (none)
+  Superclasses: (none)
+  Fields:
+    string Namespace = ""  |Target.td:3|
+    string AsmString = ""  |Target.td:4|
+    list<string> Predicates = []  |Target.td:5|
+    int Size = 0  |Target.td:6|
+    bit isCommutable = 0  |Target.td:7|
+
+RVInst  |RISCVInstrInfo.td:2|
+  Template args:
+    string RVInst:name = ?  |RISCVInstrInfo.td:2|
+    string RVInst:args = ?  |RISCVInstrInfo.td:2|
+  Superclasses: Instruction
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = !strconcat(RVInst:name, !strconcat("	", RVInst:args))  |RISCVInstrInfo.td:4|
+    list<string> Predicates = []  |Target.td:5|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+
+Register  |Target.td:10|
+  Template args:
+    string Register:n = ?  |Target.td:10|
+  Superclasses: (none)
+  Fields:
+    string AsmName = Register:n  |Target.td:11|
+
+-------------------- Records (10) --------------------
+
+ADDI  |RISCVInstrInfo.td:12|
+  Superclasses: (Instruction) (RVInst) ALU_ri
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "addi	$rd, $rs1, $imm12"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = []  |Target.td:5|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+    bits<3> Funct3 = { 0, 0, 0 }  |RISCVInstrInfo.td:9|
+
+GPR0  |RISCVInstrInfo.td:32|
+  Superclasses: Register
+  Fields:
+    string AsmName = "x0"  |Target.td:11|
+
+GPR1  |RISCVInstrInfo.td:32|
+  Superclasses: Register
+  Fields:
+    string AsmName = "x1"  |Target.td:11|
+
+GPR2  |RISCVInstrInfo.td:32|
+  Superclasses: Register
+  Fields:
+    string AsmName = "x2"  |Target.td:11|
+
+GPR3  |RISCVInstrInfo.td:32|
+  Superclasses: Register
+  Fields:
+    string AsmName = "x3"  |Target.td:11|
+
+VADD_VV  |RISCVInstrInfo.td:18|
+  Defm sequence: |RISCVInstrInfo.td:27| |RISCVInstrInfo.td:18|
+  Superclasses: (Instruction) RVInst
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "vadd.vv	$vd, $vs2, $vs1$vm"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = ["HasVInstructions"]  |RISCVInstrInfo.td:26|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 1  |RISCVInstrInfo.td:17|
+    bits<6> Funct6 = { 0, 0, 0, 0, 0, 0 }  |RISCVInstrInfo.td:19|
+
+VADD_VX  |RISCVInstrInfo.td:21|
+  Defm sequence: |RISCVInstrInfo.td:27| |RISCVInstrInfo.td:21|
+  Superclasses: (Instruction) RVInst
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "vadd.vx	$vd, $vs2, $rs1$vm"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = ["HasVInstructions"]  |RISCVInstrInfo.td:26|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+    bits<6> Funct6 = { 0, 0, 0, 0, 0, 0 }  |RISCVInstrInfo.td:22|
+
+VSUB_VV  |RISCVInstrInfo.td:18|
+  Defm sequence: |RISCVInstrInfo.td:28| |RISCVInstrInfo.td:18|
+  Superclasses: (Instruction) RVInst
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "vsub.vv	$vd, $vs2, $vs1$vm"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = ["HasVInstructions"]  |RISCVInstrInfo.td:26|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 1  |RISCVInstrInfo.td:17|
+    bits<6> Funct6 = { 0, 0, 0, 0, 1, 0 }  |RISCVInstrInfo.td:19|
+
+VSUB_VX  |RISCVInstrInfo.td:21|
+  Defm sequence: |RISCVInstrInfo.td:28| |RISCVInstrInfo.td:21|
+  Superclasses: (Instruction) RVInst
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "vsub.vx	$vd, $vs2, $rs1$vm"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = ["HasVInstructions"]  |RISCVInstrInfo.td:26|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+    bits<6> Funct6 = { 0, 0, 0, 0, 1, 0 }  |RISCVInstrInfo.td:22|
+
+XORI  |RISCVInstrInfo.td:13|
+  Superclasses: (Instruction) (RVInst) ALU_ri
+  Fields:
+    string Namespace = "RISCV"  |RISCVInstrInfo.td:3|
+    string AsmString = "xori	$rd, $rs1, $imm12"  |RISCVInstrInfo.td:4|
+    list<string> Predicates = []  |Target.td:5|
+    int Size = 4  |RISCVInstrInfo.td:5|
+    bit isCommutable = 0  |Target.td:7|
+    bits<3> Funct3 = { 1, 0, 0 }  |RISCVInstrInfo.td:9|
+
+-------------------- Memory Allocation Stats --------------------
+TheArgumentInitPool size = 15
+TheBitsInitPool size = 8
+TheIntInitPool size = 5
+StringInitStringPool size = 91
+StringInitCodePool size = 0
+TheListInitPool size = 3
+TheUnOpInitPool size = 5
+TheBinOpInitPool size = 36
+TheTernOpInitPool size = 0
+TheFoldOpInitPool size = 0
+TheIsAOpInitPool size = 0
+TheExistsOpInitPool size = 0
+TheCondOpInitPool size = 0
+TheDagInitPool size = 0
+RecordTypePool size = 0
+TheVarInitPool size = 11
+TheVarBitInitPool size = 9
+TheVarDefInitPool size = 0
+TheFieldInitPool size = 0
+Bytes allocated = 11144
+Total allocator memory = 12288
+
+Number of records instantiated = 18
+Number of anonymous records = 0

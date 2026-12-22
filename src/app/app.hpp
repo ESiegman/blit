@@ -162,6 +162,7 @@ class HlsFeature;
 class GhActionsFeature;
 class TrustZoneFeature;
 class CxxModulesFeature;
+class CompDefsFeature;
 class TodosFeature;
 class PyAsyncFeature;
 class MisraFeature;
@@ -2020,6 +2021,7 @@ private:
     GhActionsFeature& gh_actions();
     TrustZoneFeature& trustzone();
     CxxModulesFeature& cxx_modules();
+    CompDefsFeature& compiler_defs();
     TodosFeature& todos();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
