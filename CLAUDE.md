@@ -19,6 +19,10 @@ The rules that most often break a PR:
   don't edit it.
 - Docs must match the code (`tests/docs_check.py`).
 - Tests never use a real host, the real clipboard, or open GUI windows (Finder).
+- Never link a Claude thread or session (any claude.ai/code link, `Claude-Session:`
+  lines included) in a PR, issue, comment, review, commit or squash message.
+- A PR that changes anything visible has screenshots of it in its description
+  ([how](#screenshots-in-a-pr)). Look at them first: they show it renders properly.
 
 Build and test (Debug build only has tests):
 
@@ -27,6 +31,29 @@ cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYP
 cmake --build build-debug 2>&1 | grep -E 'error|warning' | head -40
 tests/affected.py build-debug        # only the tests the change reaches
 ```
+
+## Screenshots in a PR
+
+Take them from the Debug build with no window, and convert them to PNG
+(`ffmpeg -i out.bmp NAME.png`, or Python's Pillow):
+
+```bash
+./build-debug/blit --offscreen 1400x900 --shot out.bmp --script 'key:End;text:hello' file.txt
+```
+
+Show no private paths, names or hosts: the repo is public. The images never
+reach main: commit them on the PR's own branch, remove them in the next commit,
+push both at once (one CI run), and link them by the first commit's hash:
+
+```bash
+mkdir -p pr-shots && cp NAME.png pr-shots/ && git add pr-shots && git commit -m "Screenshots for the PR"
+sha=$(git rev-parse HEAD)
+git rm -rq pr-shots && git commit -m "Remove the PR's screenshots" && git push
+echo "![What it shows](https://raw.githubusercontent.com/ESiegman/blit/$sha/pr-shots/NAME.png)"
+```
+
+GitHub keeps the PR's commits (`refs/pull/N/head`), so the links outlive the
+branch. Don't rebase those two commits away, and always squash-merge.
 
 Don't read large files whole (src/app/app.hpp, appcore.cpp, appbench.cpp,
 luaapi.cpp, appleader.cpp, config.cpp). Grep, then read a line range.
