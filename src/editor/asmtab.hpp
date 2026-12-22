@@ -5,11 +5,10 @@
 
 #include "asm.hpp"
 #include "common.hpp"
+#include "ir.hpp"
 #include "isa.hpp"
 
 namespace blit {
-
-struct IrAdapter;  // (ir.hpp)
 
 struct AsmTab {
     u64 source = 0;          // the file's document (0: a program's ISA, of no one file)
@@ -27,6 +26,7 @@ struct AsmTab {
     const IrAdapter* ir = nullptr;
     size_t form = 0;
     bool debug_info = false;
+    std::vector<IrSpan> span;  // (a syntax tree's: the piece of the source each line's node is of)
     // A column of a comparison of compilers ("Compare compilers' assembly…",
     // appcxxtools.cpp): the compiler put in place of the file's own, and the
     // file it is of (`path` a copy of its text as it is, unsaved or not,

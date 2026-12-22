@@ -266,7 +266,7 @@ static void commands() {
 
     // Which compiler makes each, out of those a machine has.
     std::string names;
-    for (const IrChoice& c : ir_choices()) names += (names.empty() ? "" : " | ") + c.name();
+    for (const IrChoice& c : ir_choices(false)) names += (names.empty() ? "" : " | ") + c.name();
     check("the forms there are to choose from", names, "LLVM IR | LLVM IR, before its passes | GIMPLE | GIMPLE, optimized");
     const IrChoice llvm{ir_adapter("llvm-ir"), 0}, llvm_first{ir_adapter("llvm-ir"), 1}, gimple{ir_adapter("gimple"), 0}, optimized{ir_adapter("gimple"), 1};
     const std::string both =

@@ -1,0 +1,46 @@
+
+;; Function int clip(int) (null)
+;; enabled by -tree-original
+
+
+[clip.hpp:1:49] return [clip.hpp:1:49] <retval> = [clip.hpp:1:41] MIN_EXPR <v, 255>;
+
+
+;; Function int norm(const Point&) (null)
+;; enabled by -tree-original
+
+
+[sum.cpp:9:5] <<cleanup_point [sum.cpp:9:5] <<< Unknown tree: expr_stmt
+  (void) [sum.cpp:9:5]  ++calls >>>>>;
+[sum.cpp:10:32] return [sum.cpp:10:32] <retval> = [sum.cpp:10:22] [sum.cpp:10:16] [sum.cpp:10:14] (int) [sum.cpp:10:14] p->x * [sum.cpp:10:20] (int) [sum.cpp:10:20] p->x + [sum.cpp:10:28] [sum.cpp:10:26] (int) [sum.cpp:10:26] p->y * [sum.cpp:10:32] (int) [sum.cpp:10:32] p->y;
+
+
+;; Function int total(const Point*, int) (null)
+;; enabled by -tree-original
+
+
+[sum.cpp:19:1] {
+  int s = 0;
+
+  [sum.cpp:13:9] <<cleanup_point [sum.cpp:13:9]   int s = 0;>>;
+  [sum.cpp:16:5] {
+    int i = 0;
+
+    [sum.cpp:14:14] <<cleanup_point [sum.cpp:14:14]     int i = 0;>>;
+    [sum.cpp:14:5] goto <D.3005>;
+    <D.3004>:;
+    [sum.cpp:15:9] if ([sum.cpp:15:20] [sum.cpp:15:18] ([sum.cpp:15:16] p + [sum.cpp:15:16] (sizetype) ([sum.cpp:15:16] [sum.cpp:15:15] (long unsigned int) i * 8))->x > 0)
+      {
+        [sum.cpp:15:27] <<cleanup_point [sum.cpp:15:27] <<< Unknown tree: expr_stmt
+          (void) ([sum.cpp:15:27] s = [sum.cpp:15:34] TARGET_EXPR <D.3001, [sum.cpp:15:34] clip ([sum.cpp:15:39] norm ([sum.cpp:15:43] (const struct Point &) ([sum.cpp:15:43] p + [sum.cpp:15:43] (sizetype) ([sum.cpp:15:43] [sum.cpp:15:42] (long unsigned int) i * 8))))>, [sum.cpp:15:27] s + D.3001) >>>>>;
+      }
+    [sum.cpp:14:5] <<cleanup_point (void) [sum.cpp:14:28]  ++i>>;
+    <D.3005>:;
+    [sum.cpp:14:23] if ([sum.cpp:14:23] i < n) goto <D.3004>; else goto <D.3002>;
+    <D.3002>:;
+  }
+  [sum.cpp:17:11] <<cleanup_point [sum.cpp:17:11] <<< Unknown tree: expr_stmt
+    (void) [sum.cpp:17:11] printf ([sum.cpp:17:12] (const char *) [sum.cpp:17:12] "sum; %d {\n", s) >>>>>;
+  [sum.cpp:18:12] return [sum.cpp:18:12] <retval> = s;
+}
+

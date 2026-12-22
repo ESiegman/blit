@@ -426,8 +426,8 @@ struct App::Lent final : AppCore {
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
     void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
-        app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole) override {
+        app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
