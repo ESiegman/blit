@@ -17,7 +17,7 @@ static void check(const char* what, bool got, bool want) {
 }
 
 int main() {
-    for (const SDL_Keycode k : {SDLK_Z, SDLK_RETURN, SDLK_BACKSLASH, SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN, SDLK_Y}) {
+    for (const SDL_Keycode k : {SDLK_Z, SDLK_RETURN, SDLK_BACKSLASH, SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN, SDLK_Y, SDLK_GRAVE}) {
         check("Ctrl+Alt with one of the editor's", editors_in_terminal(k, true, true, false), true);
         check("with Ctrl alone", editors_in_terminal(k, true, false, false), false);
         check("with Alt alone", editors_in_terminal(k, false, true, false), false);

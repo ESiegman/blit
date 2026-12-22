@@ -109,13 +109,13 @@ u64 App::tool_gen(const Pane& p) {
 }
 
 // Each split's tool tab in front, over its text area, as the panel draws it.
-void App::tool_layout(FrameDesc& fd) {
+void App::tool_layout(FrameDesc& fd, bool drawer) {
     const int cw = font_->cell_w(), ch = font_->cell_h();
     const Look lk = look();
     const Pane* const keys = keys_ ? keys_ : pane_;
     for (const std::unique_ptr<Pane>& up : panes_) {
         Pane& p = *up;
-        if (!p.doc || !p.doc->tool || p.floating) continue;
+        if (!p.doc || !p.doc->tool || p.floating != drawer) continue;  // (the drawer's own after everything under it: appdrawer.cpp)
         if (fd.popup_count >= std::size(fd.popups)) break;
         ToolTab& v = *p.doc->tool;
         PanelTab* const t = panel_tab_of(v.tab);
@@ -188,7 +188,7 @@ bool App::tool_mouse_down(const SDL_MouseButtonEvent& b) {
     const int cw = font_->cell_w(), ch = font_->cell_h();
     for (const std::unique_ptr<Pane>& up : panes_) {
         Pane& p = *up;
-        if (!p.doc || !p.doc->tool || p.floating) continue;
+        if (!p.doc || !p.doc->tool || pane_at(px, py) != &p) continue;
         const ToolTab& v = *p.doc->tool;
         if (!v.ever || px < v.x || py < v.y || px >= v.x + v.w || py >= v.y + v.h) continue;
         PanelTab* const t = panel_tab_of(v.tab);
@@ -207,7 +207,7 @@ bool App::tool_wheel(const SDL_MouseWheelEvent& w) {
     const int px = static_cast<int>(mouse_x_ * density_), py = static_cast<int>(mouse_y_ * density_);
     for (const std::unique_ptr<Pane>& up : panes_) {
         const Pane& p = *up;
-        if (!p.doc || !p.doc->tool || p.floating) continue;
+        if (!p.doc || !p.doc->tool || pane_at(px, py) != &p) continue;
         const ToolTab& v = *p.doc->tool;
         if (!v.ever || px < v.x || py < v.y || px >= v.x + v.w || py >= v.y + v.h) continue;
         PanelTab* const t = panel_tab_of(v.tab);

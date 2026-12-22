@@ -548,6 +548,7 @@ std::string App::recent_local_folder() const {
 
 bool App::start_shown() {
     if (!start_ || !start_->on) return false;
+    if (pane_->floating) return false;  // (the drawer over it: back after)
     StartUi& s = *start_;
     const Doc& d = *pane_->doc;
     if (d.id != s.doc || !d.ed.path.empty() || d.ed.buf.size() > 0 || d.ed.modified() || (panes_.size() != 1 && !s.summoned)) s.on = false;  // (for good)
@@ -681,7 +682,7 @@ bool App::start_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (start_passes(k, command_has_key(k))) return false;
-    if (k.key == SDLK_GRAVE && ctrl && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;  // and Ctrl+`, the terminals (appterm.cpp)
+    if (k.key == SDLK_GRAVE && ctrl && !(k.mod & SDL_KMOD_GUI)) return false;  // and Ctrl+`, the terminals (appterm.cpp), with Alt the drawer (appdrawer.cpp)
     switch (k.key) {
         case SDLK_ESCAPE:
             s.on = false;
@@ -1668,30 +1669,36 @@ void App::project_libraries(const std::string& typed) {
         const bool on = std::find(chosen.begin(), chosen.end(), p.name) != chosen.end();
         items.push_back(std::string(on ? "\xE2\x9C\x93 " : "  ") + p.name + (p.version.empty() ? "" : "  " + p.version) + (p.description.empty() ? "" : "  \xE2\x80\x94 " + p.description));
     }
-    auto toggle = [this, key](const std::string& name) {
+    auto toggle = [this, key](const std::vector<std::string>& some) {
         StartUi& t = *start_;
         std::string names = " " + t.kind_values()[key] + " ";
-        if (const size_t at = names.find(" " + name + " "); at != std::string::npos) names.erase(at, name.size() + 1);
-        else names += name + " ";
+        for (const std::string& name : some)
+            if (const size_t at = names.find(" " + name + " "); at != std::string::npos) names.erase(at, name.size() + 1);
+            else names += name + " ";
         while (names.starts_with(' ')) names.erase(0, 1);
         while (names.ends_with(' ')) names.pop_back();
         project_set(key, names);
         project_libraries();  // (the next)
     };
-    find_choose_item(prompt, std::move(items), [this, list, by_name, toggle](int i) {
-        if (by_name && i == 0) {
+    auto chose = [this, list, by_name, toggle](const std::vector<int>& some) {
+        if (by_name && some.size() == 1 && some[0] == 0) {
             find_choose(kFindInput, "PyPI package", "", [toggle](const std::string& asked) {
                 std::string name;
                 for (const char c : asked)
                     if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == '[' || c == ']' || c == ',') name += c;
-                if (!name.empty()) toggle(name);
+                if (!name.empty()) toggle({name});
             });
             return;
         }
-        const size_t at = static_cast<size_t>(i - (by_name ? 1 : 0));
-        if (i < 0 || at >= list->size()) return;
-        toggle((*list)[at].name);
+        std::vector<std::string> names;
+        for (const int i : some)
+            if (const int at = i - (by_name ? 1 : 0); at >= 0 && static_cast<size_t>(at) < list->size()) names.push_back((*list)[static_cast<size_t>(at)].name);
+        if (!names.empty()) toggle(names);
+    };
+    find_choose_item(prompt, std::move(items), [chose](int i) {
+        if (i >= 0) chose({i});
     }, typed);
+    find_on_mark(chose);
     // (PyPI's list not had: why, under where it would be.)
     if (by_name && s.pypi.empty() && !s.pypi_why.empty()) find_ask_footer(s.pypi_why, true);
 }

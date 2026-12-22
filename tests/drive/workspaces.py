@@ -82,3 +82,12 @@ def test_where_said(t):
     t.check("the settings screen says the workspace", "editor.tab_width 5 workspace proj" in " ".join(line[-1].split()) if line else "", True)
     got = run(t, "lua:blit.workspace.set('editor.modal', 'yes')")
     t.check("a value that is wrong: refused", any("editor.modal" in l for l in got), True)
+
+
+def test_several_deleted(t):
+    # Several workspaces marked: asked about once, all of them named.
+    setup(t)
+    save = "".join("lua:blit.workspace.save('%s');" % n for n in ("one", "two", "three"))
+    got = t.once("frame;folder:%s;frame;%scommand:Delete workspace\u2026;frame;finddump;key:alt+M;key:alt+M;findfoot;key:Return;frame;asked;lua:print(#blit.workspace.list())" % (t.path("proj"), save), size="1200x800")
+    t.check("counted", [l for l in got if "marked" in l], ["2 marked"])
+    t.check("asked once, by name; the third left", got[-2:], ['Delete the workspaces "one" and "three", their settings and their perspectives? Their folders are not touched.', "blit: 1"])

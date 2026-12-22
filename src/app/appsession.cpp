@@ -699,7 +699,7 @@ std::string App::layout_text() {
         if (l == kFirstLine || l.starts_with("folder\t") || l.starts_with("panel\t") || l.starts_with("ref\t") || l.starts_with("reffront\t")) head += std::string(l) + "\n";
         else if (l.starts_with("H\t") || l.starts_with("V\t") || l.starts_with("pane\t") || l.starts_with("file\t")) splits += std::string(l) + "\n";
     }
-    return head + "dock\t" + (dock_pane() ? "1" : "0") + "\n" + splits;
+    return head + "dock\t" + (dock_pane() && !dock_pane()->floating ? "1" : "0") + "\n" + splits;
 }
 
 // A layout put in place: its splits and their files (those open and not in
@@ -713,6 +713,7 @@ bool App::layout_apply_text(const std::string& text) {
     session_apply(st);
     layout_applying_ = false;
     const bool dock = text.find("\ndock\t1\n") != std::string::npos;
+    drawer_close();
     if (dock && !dock_pane()) {
         if (dock_hidden()) {
             dock_show(pane_);
@@ -1001,6 +1002,7 @@ void App::session_apply(Session& st) {
     std::set<std::string> seen;
     const size_t files = Session::prune(st.root, seen);
     if (files > 0) {
+        drawer_close();
         windows_fold();  // (other windows' tabs back in the first window, which the session then arranges: appwindows.cpp)
         lsp().stop_lsp();
         lsp().lsp_close(LspFeature::kPopAll);

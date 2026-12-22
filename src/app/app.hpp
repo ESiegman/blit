@@ -883,10 +883,18 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
-    // The list just opened: several rows may be marked with Tab (a mark at
+    // The list just opened: several rows may be marked with Tab (a tick at
     // the right of each), and Enter with any marked gives those, in their
     // order, to `marked` (with none, the row chosen goes as before).
     void find_on_mark(std::function<void(std::vector<int>)> marked);
+    void find_choose_items(const std::string& prompt, std::vector<std::string> items, std::function<void(std::vector<int>)> chose);  // (a list of which one or several are taken)
+    void find_mark(bool next);
+    // "@" or "#" typed first in Go to file or Search everywhere, and its
+    // symbols not here yet (0: not so); the list saying why none come (false:
+    // it was not waiting for them).
+    char find_sigil() const;
+    bool find_none(const std::string& why);
+    std::string find_foot();  // (tests: what the footer says)
     // A list of blit's own: which of its items are headings (not chosen,
     // left out once something is typed); Option and a key, for the list
     // (true: it was its); and what of the typed its rows are matched with
@@ -1250,6 +1258,38 @@ private:
     std::string peek_dump();
     Pane* peek_pane() const;
     u64 peek_ = 0;
+    // The drawer (appdrawer.cpp): the terminal or a side panel tab in a box
+    // over the splits. drawer_: its pane (0 none); drawer_tool_: the tool last in it.
+    Pane* drawer_pane() const;
+    Pane* host_of(const Pane* floating) const;  // the split a floating one is over (else the one last focused)
+    void drawer_place(Pane& p);
+    void drawer_toggle(const std::string& tool);  // "": the tool last in it
+    void drawer_open(const std::string& tool);
+    void drawer_close();
+    void drawer_pick();
+    void drawer_layout();
+    void drawer_draw(FrameDesc& fd, bool focused);
+    bool drawer_key(const SDL_KeyboardEvent& k);
+    bool drawer_text_key(const SDL_KeyboardEvent& k);
+    bool drawer_mouse_down(const SDL_MouseButtonEvent& b);
+    bool drawer_wheel(const SDL_MouseWheelEvent& w);
+    bool over_drawer(int px, int py) const;
+    std::string drawer_dump();
+    u64 drawer_ = 0;
+    // A file's preview (apppreview.cpp), beside it or in place of it: the one
+    // asked for in place and not come yet (its file, the split, the first id a
+    // tab made since has, the file's first line on show).
+    struct PreviewOver {
+        u64 file = 0, pane = 0, first = 0, line = 0;
+    } preview_over_;
+    void preview_open();
+    void preview_beside();
+    void preview_in_place();
+    void preview_claim();
+    void preview_back();
+    bool preview_here() const;
+    bool preview_key(const SDL_KeyboardEvent& k);
+    std::string drawer_tool_ = "Terminal";
     bool peek_pending_ = false;
     void find_set_rows(std::vector<std::string> items, size_t at);
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved,
@@ -1677,7 +1717,7 @@ private:
     Doc* find_doc_any(u64 id);                                 // a tab by its id, the hidden terminals' split's too
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
     void term_sync();
-    void term_layout(FrameDesc& fd);
+    void term_layout(FrameDesc& fd, bool drawer = false);  // (drawer: that one's alone, else the splits')
 
     // The performance HUD (appperfhud.cpp, perf.hud): its lines, the memory
     // it shows (read twice a second), its box (x y w h, px; w 0: none); and
@@ -2169,6 +2209,7 @@ private:
         bool group = false, placed = false;
         int x = 0, y = 0;
         bool home = false;  // (the tab in front to the first window)
+        bool terminal = false;  // (the drawer's terminal, on show in another window: the keyboard to it)
         std::string tool{};  // (a tool tab docked from another window: the keyboard to this side panel tab)
     };
     std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
@@ -2177,7 +2218,7 @@ private:
     // shown as a split's tab (and so in a window of its own, torn off), and
     // a split along the right that keeps what is pinned there in view.
     Doc* tool_open(Pane* into, const std::string& tab);  // a tool tab of the side panel's tab named `tab`, in front in `into` (that one, if it has it)
-    void tool_layout(FrameDesc& fd);
+    void tool_layout(FrameDesc& fd, bool drawer = false);
     bool tool_key(const SDL_KeyboardEvent& k);
     bool tool_text(std::string_view text);
     bool tool_mouse_down(const SDL_MouseButtonEvent& b);

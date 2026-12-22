@@ -171,7 +171,7 @@ void DiagramViewFeature::beside() {
     if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd)", 1);
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
-        if (dp->diagram && dp->diagram->follows == id) {
+        if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
             layout_.tab_to_front(dp->id);
             status_.redraw();
             return;

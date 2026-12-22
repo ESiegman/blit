@@ -18,6 +18,7 @@
 #include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"
+#include "apptermdock.hpp"
 #include "appdebug.hpp"
 #include "appserial.hpp"
 #include "apppython.hpp"
@@ -41,19 +42,6 @@
 #include "vim.hpp"
 
 namespace blit {
-
-// The split along the bottom where Ctrl+` shows the terminals and the
-// build's output runs (below). Hidden, it is out of the arrangement but
-// whole, here: its terminals keep running, and it comes back as it was.
-struct App::TermDock {
-    u64 id = 0;      // its pane (0: none made yet)
-    u64 below = 0;   // the pane it is below, to go back below
-    u64 back = 0;    // the pane the keyboard came from, to give it back to
-    u64 term = 0;    // the terminal it last had the keyboard on
-    std::unique_ptr<Pane> away;  // while hidden
-    float room = 0.3f;           // its share of the height
-    static void enter(App& a, bool fresh, const std::string& dir_given = {});
-};
 
 // ---------------------------------------------------------------- opening one
 
@@ -339,6 +327,8 @@ Pane* App::dock_pane() const {
 // for the terminals' split, whose rows are few: the split the keyboard came
 // from, else the one it is below, else another.
 Pane* App::open_target() {
+    if (pane_ && pane_ == drawer_pane())  // (from the drawer: the split it is over)
+        if (Pane* const host = host_of(pane_)) return host;
     if (Pane* const r = ref_pane(); r && pane_ == r && !ref_filling_) {  // (the reference slot keeps what is pinned: the split the keyboard came from, the one last focused)
         Pane* back = nullptr;
         for (const std::unique_ptr<Pane>& p : panes_)
@@ -362,6 +352,8 @@ Pane* App::dock_show(Pane* above) {
     for (const std::unique_ptr<Pane>& p : panes_)
         if (p->id == k.below) below = p.get();
     if (!below) below = above ? above : pane_;
+    if (below->floating)
+        if (Pane* const host = host_of(below)) below = host;
     // (Along the bottom of the window, under every split, as the manual
     // has it: not in the corner of the split that had the keyboard.)
     const bool under_all = split_ && !split_->pane;
@@ -393,6 +385,7 @@ void App::dock_hide() {
     TermDock& k = term_dock();
     Pane* p = dock_pane();
     if (!p) return;
+    if (p->floating) return drawer_close();  // (it is in the drawer)
     Pane *back = nullptr, *above = nullptr, *other = nullptr;
     for (const std::unique_ptr<Pane>& q : panes_) {
         if (q.get() == p) continue;
@@ -430,7 +423,7 @@ void App::TermDock::enter(App& a, bool fresh, const std::string& dir_given) {
         a.term_open(dir_given);
         return;
     }
-    if (!from_dock) k.back = from->id;
+    if (!from_dock) k.back = from->floating ? from->host : from->id;
     size_t at = SIZE_MAX;
     if (!fresh) {
         for (size_t i = 0; i < p->docs.size(); ++i) {
@@ -775,11 +768,11 @@ bool App::term_may_close(size_t i) {
 // ---------------------------------------------------------------- drawing, keys, the mouse
 
 // The terminal tab in front of each split drawn over its text area.
-void App::term_layout(FrameDesc& fd) {
+void App::term_layout(FrameDesc& fd, bool drawer) {
     const perf::Scope term_time(perf::kTerminals);  // (the performance HUD: appperfhud.cpp)
     std::vector<TermTabs::Placed> on_show;
     for (const std::unique_ptr<Pane>& pane : panes_)
-        if (pane->doc && pane->doc->term)
+        if (pane->doc && pane->doc->term && pane->floating == drawer)  // (the drawer's after everything under it: appdrawer.cpp)
             on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard() && front_, pane->font});
     if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
     if (!on_show.empty()) terms().tabs().layout(on_show, fd);
@@ -792,8 +785,9 @@ void App::term_layout(FrameDesc& fd) {
 // The terminals in front of their splits.
 std::vector<TermView*> App::term_views() const {
     std::vector<TermView*> out;
+    const Pane* const drawer = drawer_pane();  // (over the others: the mouse is its alone)
     for (const std::unique_ptr<Pane>& pane : panes_)
-        if (pane->doc && pane->doc->term) out.push_back(pane->doc->term.get());
+        if (pane->doc && pane->doc->term && (!drawer || pane.get() == drawer)) out.push_back(pane->doc->term.get());
     return out;
 }
 
@@ -802,7 +796,7 @@ bool App::term_hit(int px, int py, Pane** pane) {
     u64 line = 0;
     u32 col = 0;
     for (const std::unique_ptr<Pane>& p : panes_) {
-        if (!p->doc || !p->doc->term || !TermTabs::hit(*p->doc->term, px, py, font_->cell_w(), font_->cell_h(), &line, &col)) continue;
+        if (!p->doc || !p->doc->term || pane_at(px, py) != p.get() || !TermTabs::hit(*p->doc->term, px, py, font_->cell_w(), font_->cell_h(), &line, &col)) continue;
         *pane = p.get();
         return true;
     }

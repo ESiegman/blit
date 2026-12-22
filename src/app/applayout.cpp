@@ -180,6 +180,7 @@ void App::layout_step(bool redo) {
     if (scope_) scope_->end();  // (every window's splits in panes_: a tab may come back from another)
     if (!pane_) return;
     if (peek_pane()) peek_close();
+    drawer_close();  // (in no arrangement: its terminals go on, hidden)
     const u32 win = pane_->win;
     Layouts::Window& w = layouts_->windows[win];
     layouts_->run = 0;

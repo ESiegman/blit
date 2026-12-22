@@ -1041,11 +1041,11 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     // Each text view is the one triangle, cut to the view's rectangle: a
     // side panel, tab bars and line numbers have the rest of the window, and
     // so do the other views.
-    for (u32 i = 0; i < fd.view_count; ++i) {
+    auto draw_view = [&](u32 i) {
         const TextView& v = fd.views[i];
         const int left = std::max(v.x, 0), top = std::max(v.y, 0);
         const int right = std::min(v.x + v.w, static_cast<int>(w)), bottom = std::min(v.y + v.h, static_cast<int>(h));
-        if (right <= left || bottom <= top || !v.grid.cols || !v.grid.rows) continue;
+        if (right <= left || bottom <= top || !v.grid.cols || !v.grid.rows) return;
         // (The shader that rounds what is selected and draws colour glyphs, and
         // the one that dims too, only where there is something for them to do.)
         bind(v.dim > 0 ? BLIT_PIPE_TEXT_DIM : v.sel_radius > 0 || view_colour_[i] ? BLIT_PIPE_TEXT_FX : BLIT_PIPE_TEXT);
@@ -1068,8 +1068,15 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         if (paged_atlas) metrics(u, v.font);
         push(u);
         draw_in(left, top, right, bottom);
-    }
-    if (paged_atlas) metrics(u, nullptr);
+        if (paged_atlas) metrics(u, nullptr);
+    };
+    for (u32 i = 0; i < fd.view_count; ++i)
+        if (!fd.views[i].after) draw_view(i);
+    // (One in a box over the others, the drawer's, after the popups before it.)
+    auto views_after = [&](u32 popups) {
+        for (u32 i = 0; i < fd.view_count; ++i)
+            if (fd.views[i].after && fd.views[i].after == popups) draw_view(i);
+    };
     // Each popup is the same triangle again, cut down to the popup's box,
     // with its own cells and colours, through the popup shader.
     // A plain one is written straight, as before. One with round corners
@@ -1100,6 +1107,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     u32 base = text_total;
     for (u32 i = 0; i < fd.popup_count; ++i) {
         pictures_after(i);
+        views_after(i);
         const Popup& p = fd.popups[i];
         const u32 n = p.cols * p.rows;
         const bool has_cells = n > 0;  // (an empty popup has no cells to read)
@@ -1190,6 +1198,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         base += n;
     }
     pictures_after(~0u);
+    views_after(fd.popup_count);
     if (const int ended = blit_gpu_end(gpu_, uniforms_.data(), sizeof(Uniforms), uniforms_.size() / sizeof(Uniforms), draws_.data(), static_cast<u32>(draws_.size()), &gt);
         ended != BLIT_FRAME_DRAWN)
         return ended == BLIT_FRAME_LOST ? kLost : kFailed;

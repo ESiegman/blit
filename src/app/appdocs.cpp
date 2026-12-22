@@ -336,7 +336,7 @@ Doc* DocsFeature::tab(bool make) {
     layout_.each_tab([&](Doc& t, bool) {
         if (!found && t.docs) found = &t;
     });
-    if (found) {
+    if (found && !(make && layout_.preview_here())) {
         if (make) layout_.tab_revealed(found->id);  // (in front of its split, the keyboard staying where it is)
         return found;
     }
@@ -1018,7 +1018,11 @@ bool DocsFeature::markdown_outline() {
         y.offset = s + n + 1;
         list.push_back(std::move(y));
     }
-    if (list.empty()) return (code_.outline_docked() ? code_.outline_show({}, ~0ull) : status_.notify("No headings here")), true;
+    if (list.empty()) {
+        if (code_.outline_docked()) code_.outline_show({}, ~0ull);
+        else if (!input_.find_none("No headings here")) status_.notify("No headings here");  // (in Go to file's list, asked for there with "@")
+        return true;
+    }
     code_.outline_show(std::move(list), ~0ull);
     return true;
 }

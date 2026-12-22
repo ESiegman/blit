@@ -3354,16 +3354,18 @@ void App::mute_choose() {
             if (!k.empty() && std::ranges::find(kinds, k) == kinds.end() && std::ranges::find(cfg_.notify_muted, k) == cfg_.notify_muted.end()) kinds.push_back(k);
         }
     if (kinds.empty()) return notify("No messages to mute yet");
-    find_choose_item("Mute messages like", kinds, [this, kinds](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], true);
+    find_choose_items("Mute messages like", kinds, [this, kinds](const std::vector<int>& some) {
+        for (const int i : some)
+            if (static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], true);
     });
 }
 
 void App::unmute_choose() {
     const std::vector<std::string> kinds = cfg_.notify_muted;
     if (kinds.empty()) return notify("No kind of message is muted");
-    find_choose_item("Unmute messages like", kinds, [this, kinds](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], false);
+    find_choose_items("Unmute messages like", kinds, [this, kinds](const std::vector<int>& some) {
+        for (const int i : some)
+            if (static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], false);
     });
 }
 

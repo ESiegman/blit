@@ -33,6 +33,7 @@ constexpr bool editors_in_terminal(SDL_Keycode key, bool ctrl, bool alt, bool sh
         case SDLK_Z:
         case SDLK_RETURN:
         case SDLK_BACKSLASH:  // (the layout change undone, the split maximized, its size locked: Ctrl+\ alone is copy mode's still)
+        case SDLK_GRAVE:  // (the drawer)
         case SDLK_Y:  // (the debug console, from a terminal beside it: readline's Ctrl+Alt+Y is Esc then Ctrl+Y still)
             return true;
         default: return false;

@@ -5,6 +5,11 @@
 // Letters that follow one another, and letters at the start of a word
 // (after a slash, an underscore, a capital after a small letter), count for
 // more than letters scattered about.
+//
+// Some words filter instead: "!word" leaves out what has the word as it
+// stands, "ext:cpp" (or "ext:cpp,hpp") keeps the files with that extension
+// and "!ext:md" leaves them out. They are the same in every list blit has.
+// A backslash before one makes it a word like any other ("\!word").
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,16 +22,48 @@ namespace blit {
 // One word of what was typed, made ready for matching. A term with no
 // capital in it matches either case; one with a capital matches as typed.
 struct FuzzyTerm {
+    enum Kind : u8 { kWord, kNot, kExt, kNotExt };
     std::string text;  // in lower case unless exact_case
     bool exact_case = false;
     bool word = false;  // (find_term: only where it is a whole word, no letter, digit or underscore on either side)
+    Kind kind = kWord;  // (kExt, kNotExt: text is the extensions, "cpp,hpp", with no dot and in lower case)
+    bool filter() const { return kind != kWord; }
+    bool operator==(const FuzzyTerm&) const = default;
 };
 
+// What is typed in a list, apart: its words and its filters. A filter with
+// nothing after its sign yet ("!", "ext:") is none.
 std::vector<FuzzyTerm> fuzzy_terms(std::string_view typed);
+
+// The words alone, each as it stands: for text that filters nothing (a
+// file's name being typed, code being searched for).
+std::vector<FuzzyTerm> plain_terms(std::string_view typed);
+
+// What is typed with its filters taken out: what a language server or a
+// web search is asked for.
+std::string fuzzy_words(std::string_view typed);
+
+// What Search in files is asked, apart: the text to look for, and which
+// files. Code has "!ready" and "a != b" in it, so that only "ext:", "!ext:"
+// and a "!" before a path or a glob ("!test/", "!*.md") are filters there.
+struct TextAsked {
+    std::string text;
+    std::vector<FuzzyTerm> filters;
+};
+TextAsked text_asked(std::string_view typed);
+
+// Whether everything `now` matches, `was` matched too: a list narrowed by
+// `was` may be narrowed further, rather than searched again whole. (Not
+// "!te" typed onto "!t", which leaves out less.)
+bool fuzzy_narrows(std::span<const FuzzyTerm> was, std::span<const FuzzyTerm> now);
+
+// The filters in words, for a list's footer: "only .cpp, .hpp, without test".
+std::string filters_said(std::span<const FuzzyTerm> terms);
 
 // How well `text` matches one term: -1 if it does not, otherwise the higher
 // the better. `at`, if given, has the byte position in `text` of each
-// matched letter added to it.
+// matched letter added to it. (A filter: 0 where it lets the text in, and no
+// letters. An extension is that of a file the text names anywhere.)
 int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* at = nullptr);
 
 // A closer match than fuzzy_score() asks for: the term whole somewhere in
@@ -36,7 +73,9 @@ bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text);
 
 // The same for a path and all the terms. A term found in the file's name
 // alone counts for more than one that needs the folders too, and of two
-// equally good matches the shorter path wins.
+// equally good matches the shorter path wins. A filter looks at the whole
+// path: "!test/" leaves out a folder, "!*.md" what a glob matches, any other
+// "!word" every path with the word in it.
 int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, std::vector<u32>* at = nullptr);
 
 // Where a term is in a piece of text as it stands (no gaps): the first

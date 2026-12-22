@@ -95,6 +95,7 @@ struct TextView {
     // the tinted rectangle.
     float sel_radius = 0, cursor_radius = 0, match_radius = 0, tint_radius = 0;
     float dim = 0;                       // how far the view is dimmed toward the background (0..1)
+    u32 after = 0;                       // drawn after this many of the frame's popups (0: under them all): the drawer's
     // Kept by the view's owner from frame to frame; null: the renderer's own.
     AnchorCache* anchors = nullptr;
     GuideCache* guides = nullptr;

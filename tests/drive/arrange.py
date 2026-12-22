@@ -16,7 +16,7 @@ VIM = INIT.replace("modal = false", "modal = true")
 SHELL = "exec env PS1='$ ' /bin/sh -i"
 SIZE = "1600x900"
 UNDO, REDO, MAX, LOCK = "key:cmd+alt+Z", "key:cmd+alt+shift+Z", "key:cmd+alt+Return", "key:cmd+alt+\\"
-PRINTS = ("H(", "V(", ">[", "[", "undo ", "pulse", "no pulse", "views:", "blit: ", "status", "note")
+PRINTS = ("H(", "V(", ">[", "[", "undo ", "pulse", "no pulse", "views:", "blit: ", "status", "note", "Terminal | ", "no drawer")
 
 
 def setup(t, init=INIT):
@@ -100,6 +100,24 @@ def test_the_keys_from_a_terminal(t):
          ["V([a.txt b.txt* c.txt] / >[Terminal*])0.70", "V(H([a.txt b.txt*] | [c.txt*])0.50 / >[Terminal*])0.70"])
     out = t.once(term + "%s;%s;key:ctrl+\\;key:ctrl+N;frame;termdump" % (LOCK, LOCK), t.path("work/a.txt"), size=SIZE)
     t.check("Ctrl+\\ alone, then Ctrl+N, is copy mode still", [" copy " in l for l in out[-1:]], [True])
+
+
+def test_with_the_drawer_open(t):
+    T, two = setup(t)
+    D, P = "command:Terminal in the drawer;termwait:$;frame", "command:Problems in the drawer;frame"
+    for what, box in (("a terminal", D), ("Problems", P)):
+        said(t, "%s in the drawer is no step, and no part of one" % what, "%s;layoutsteps;command:Show or hide the drawer;layoutsteps;dump" % box,
+             ["undo 0, redo 0", "undo 0, redo 0", ">[a.txt*]"])
+        said(t, "%s there: it is neither maximized nor locked" % what, two + ";" + box + ";%s;%s;command:Show or hide the drawer;dump" % (MAX, LOCK),
+             ["blit: A box over the splits cannot be maximized", "blit: A box over the splits has no size to lock", TWO])
+        said(t, "%s over a maximized split, which stays so" % what, two + ";%s;dump;" % MAX + box + ";command:Show or hide the drawer;dump",
+             ["H([a.txt b.txt*] | >[c.txt*]!)0.50"] * 2)
+    said(t, "a tab moved to the split below, twice, as the drawer goes: its box is no split",
+         "command:Pin to the reference slot;command:Show or hide the drawer;open:%s/b.txt;key:cmd+alt+shift+Down;key:cmd+alt+shift+Down;frame;drawerdump" % T,
+         ["blit: Pinned a.txt to the reference slot", "no drawer"])
+    said(t, "undo from the drawer: it goes, its terminal running on, and comes back with it",
+         two + ";" + D + ";text:X=kept;key:Return;%s;dump;drawerdump;%s;dump;%s;text:echo is $X;key:Return;termwait:is kept;drawerdump" % (UNDO, REDO, D),
+         [">[a.txt b.txt* c.txt]", "no drawer", TWO, "Terminal | Terminal | keyboard | inside"])
 
 
 def test_the_keys_in_a_tab_with_its_own(t):

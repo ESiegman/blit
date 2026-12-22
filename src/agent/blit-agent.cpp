@@ -2355,7 +2355,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             return on_its_own([cl, id, ix, only = std::move(only), typed, most_bytes, most_lines, stop = search_ask(*cl, id)] {
                 search_priority();
                 const bool began = search_begin(*cl, *stop);
-                const std::vector<blit::FuzzyTerm> terms = blit::fuzzy_terms(typed);
+                const std::vector<blit::FuzzyTerm> terms = blit::plain_terms(typed);
                 std::vector<blit::FindHit> hits;
                 std::vector<uint32_t> hit_files;
                 std::atomic<bool> full{false};
