@@ -2022,7 +2022,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
     if (failed.empty()) return;
     std::vector<TestCase> read;
     for (size_t k = 0; k < std::min(failed.size(), kChecksShown); ++k) read.push_back(u.tests[failed[k]]);
-    checks_.read(read, [this, read, alone, run = u.runs, term = u.term] {
+    checks_.read(read, [this, read, alone, all = read.size() == failed.size(), run = u.runs, term = u.term] {
         TestUi& v = *testui_;
         if (v.runs != run) return;
         std::vector<BuildProblem> problems;
@@ -2046,7 +2046,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
             }
         }
         if (alone && !problems.empty()) build_.forget_problems(term);
-        if (!problems.empty()) panels_.problems(&v.check_problems, "Checks that failed", std::move(problems));
+        if (!problems.empty()) panels_.problems(&v.check_problems, all ? std::string("Checks that failed") : "Checks that failed in the first " + std::to_string(kChecksShown) + " tests", std::move(problems));
         ++gen_;
         status_.redraw();
     });
@@ -2715,6 +2715,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     const u32 cols = box.cols, rows = box.rows;
     if (tests_stale()) find();
     u.rows.clear();
+    bool closed = false;
     std::vector<size_t> heads;  // (the headings the rows are under now, outermost first)
     std::vector<std::string> open;  // (pytest's: the classes, and the parametrised test, the rows are under now)
     for (size_t i = 0; i < u.tests.size(); ++i) {
@@ -2723,6 +2724,13 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal ? " (sby)" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
             open.clear();
             heads.assign(1, u.rows.size() - 1);
+            closed = t.adapter && t.adapter->suite && u.shut.contains(u.rows.back().group);
+            if (closed) u.rows.back().from = i;
+        }
+        if (closed) {  // (a compiler's folder that is shut: no row for each of its thousands)
+            ++u.rows.back().count;
+            u.rows.back().to = i + 1;
+            continue;
         }
         // pytest's levels: path::Class::Inner::test[case], each class a
         // heading, and a test with cases (more than one in a row) too.
@@ -2768,6 +2776,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             while (!in.empty() && in.back().first >= row.level) in.pop_back();
             row.key = (in.empty() ? std::string() : in.back().second + "\x1F") + row.group;
             in.emplace_back(row.level, row.key);
+            if (row.to) continue;  // (one shut, above)
             row.from = SIZE_MAX, row.to = 0;
             for (size_t k = r + 1; k < u.rows.size() && u.rows[k].level > row.level; ++k)
                 if (u.rows[k].test >= 0) row.from = std::min(row.from, static_cast<size_t>(u.rows[k].test)), row.to = std::max(row.to, static_cast<size_t>(u.rows[k].test) + 1);
@@ -2847,8 +2856,9 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             put(box, font, y, 5, fit_text(path.substr(u.root.size() + 1), cols > 5 ? cols - 5 : 1, true), ink::kText);
         } else if (row.test < 0) {
             const u32 x = row.level ? std::min(cols / 2, 2 * (row.level - 1)) : 0;  // (a class, a test's cases: a level in)
-            const std::string named = (u.shut.contains(row.key) ? "\xE2\x96\xB8 " : "") + row.group;  // (shut: a small triangle)
-            const u32 c = put(box, font, y, x, fit_text(named, cols > x + 4 ? cols - x - 4 : 1, true), row.level ? ink::kStrong : ink::kHeading);
+            const std::string shut = u.shut.contains(row.key) ? "\xE2\x96\xB8 " : "";  // (a small triangle, kept where the name is cut)
+            const u32 room = cols > x + 4 ? cols - x - 4 : 1;
+            const u32 c = put(box, font, y, x, shut + fit_text(row.group, shut.empty() ? room : std::max(3u, room) - 2, true), row.level ? ink::kStrong : ink::kHeading);
             put(box, font, y, c + 1, std::to_string(row.count), ink::kMuted);
         } else {
             // How it went (in words where there is room, not only colour), and its name.

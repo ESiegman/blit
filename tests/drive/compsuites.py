@@ -159,7 +159,7 @@ def test_lit(t):
     got = run(t, P, "testdump;command:Run the test at the cursor;testdump;command:Show the test's failure;testfailure;viewtop;dump", add)
     t.check("the file in front alone", [re.sub(r"-o \S+", "-o R", l) for l in read(P + "/lit.log").splitlines() if "-o" in l], ["-v -o R  @/test/CodeGen/RISCV/add.ll".replace("  ", " ")])
     t.check("the check's page: the line wanted right above the one that is there", re.search(r"expected  addi a0, a0, 3 \|  11  actual     addiw a0, a0, 3", " ".join(got)) is not None, True)
-    t.check("and the file at the check's line beside it", got[-2:], ["top 1, cursor 10", "V(H(>[add.ll*] | [Check: add.ll])0.50 / [add.ll*])0.70"])
+    t.check("and the file at the check's line beside it", got[-2:], ["top 1, cursor 10", "V(H(>[add.ll*] | [Check: add.ll*])0.50 / [add.ll*])0.70"])
 
 
 def test_lit_again(t):
@@ -196,7 +196,7 @@ def test_dejagnu(t):
     pages = [l for l in got if "scan-assembler" in l and "actual" in l]
     t.check("the scan that failed, over the assembler made again", [w in pages[0] for w in ("scan-assembler-times at add3.c:10", "1 of 2 checks that failed", "found 0 times, 1 wanted", "With -O0, -O1", "expected  \\taddi\\ta0,a0,3 |   6  actual    \taddiw\ta0,a0,3")] if pages else got, [True] * 5)
     t.check("the file at the directive's line", "top 1, cursor 10" in got, True)
-    t.check("beside the page", "V(H(>[add3.c*] | [Check: add3.c])0.50 / [add3.c*])0.70" in got, True)
+    t.check("beside the page", "V(H(>[add3.c*] | [Check: add3.c*])0.50 / [add3.c*])0.70" in got, True)
     t.check("v in the Tests tab, the next check", "scan-assembler-not at add3.c:11" in pages[-1] and "not wanted  \taddiw\t" in pages[-1] if pages else got, True)
 
 
