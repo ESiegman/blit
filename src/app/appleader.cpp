@@ -417,6 +417,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
+    cmd("c3", "source, IR, assembly", "Show the source, its IR and its assembly side by side");
     cmd("cY", "syntax tree\xE2\x80\xA6", "Show the compiler's syntax tree beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");

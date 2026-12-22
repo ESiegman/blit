@@ -2036,7 +2036,7 @@ void App::run_script(const char* script) {
         } else if (verb == "hexoverlay") {  // the struct drawn over the hex view in front: each row's fields (ink@columns, * on a tint), and the note after it
             frame();
             std::fprintf(stderr, "%s\n", hex_overlay_dump().c_str());
-        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns; asmdump:lit, what a syntax tree's link lights
+        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns; asmdump:panes, the place chosen and each tab's lines of it; asmdump:lit, what a syntax tree's link lights
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
                 loop_once(5);
             }

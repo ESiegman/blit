@@ -1,0 +1,112 @@
+
+;; Function clip (_Z4clipi, funcdef_no=0, decl_uid=4617, cgraph_uid=1, symbol_order=0)
+
+int clip (int v)
+{
+  int D.4644;
+  int _2;
+
+  <bb 2> :
+  [../clip.hpp:1:49] _2 = MIN_EXPR <v_1(D), 255>;
+
+  <bb 3> :
+<L0>:
+  [../clip.hpp:1:49 discrim 1] return _2;
+
+}
+
+
+
+;; Function flip (_ZL4flipi, funcdef_no=1, decl_uid=4620, cgraph_uid=2, symbol_order=1)
+
+int flip (int x)
+{
+  int D.4637;
+  int _2;
+
+  <bb 2> :
+  [dot.cpp:4:16] _2 = x_1(D) ^ 5;
+
+  <bb 3> :
+<L0>:
+  [dot.cpp:4:16 discrim 1] return _2;
+
+}
+
+
+
+;; Function dot (_Z3dotPKiPVi, funcdef_no=2, decl_uid=4624, cgraph_uid=3, symbol_order=2)
+
+int dot (const int * a, volatile int * out)
+{
+  int i;
+  int s;
+  int D.4640;
+  bool D.4639;
+  int D.4628;
+  long unsigned int _1;
+  long unsigned int _2;
+  const int * _3;
+  int _4;
+  bool _5;
+  bool _12;
+  int _13;
+  int _16;
+
+  <bb 2> :
+  [dot.cpp:8:9] s_9 = 0;
+  [dot.cpp:10:14] i_10 = 0;
+  [dot.cpp:10:19] goto <bb 4>; [INV]
+
+  <bb 3> :
+  [dot.cpp:11:28] _1 = (long unsigned int) i_7;
+  [dot.cpp:11:29] _2 = _1 * 4;
+  [dot.cpp:11:29] _3 = a_14(D) + _2;
+  [dot.cpp:11:25] _4 = [dot.cpp:11:25] *_3;
+  [dot.cpp:11:25] _16 = flip (_4);
+  [dot.cpp:11:18 discrim 1] s_17 = s_6 + _16;
+  [dot.cpp:11:14 discrim 1] [dot.cpp:11:9] *out_18(D) ={v} s_17;
+  [dot.cpp:10:19 discrim 1] i_20 = i_7 + 1;
+
+  <bb 4> :
+  # s_6 = PHI <[dot.cpp:8:9] s_9(2), [dot.cpp:11:18 discrim 1] s_17(3)>
+  # i_7 = PHI <[dot.cpp:10:14] i_10(2), [dot.cpp:10:19 discrim 1] i_20(3)>
+  [dot.cpp:10:19 discrim 2] _5 = i_7 <= 3;
+  [dot.cpp:10:19 discrim 2] _12 = _5;
+  [dot.cpp:10:19 discrim 3] if (_12 != 0)
+    goto <bb 3>; [INV]
+  else
+    goto <bb 5>; [INV]
+
+  <bb 5> :
+  [dot.cpp:12:12] _13 = s_6;
+
+  <bb 6> :
+<L3>:
+  [dot.cpp:12:12 discrim 1] return _13;
+
+}
+
+
+
+;; Function both (_Z4bothii, funcdef_no=3, decl_uid=4635, cgraph_uid=4, symbol_order=3)
+
+int both (int a, int b)
+{
+  int D.4642;
+  int _1;
+  int _2;
+  int _8;
+
+  <bb 2> :
+  [dot.cpp:16:16] _1 = flip (a_4(D));
+  [dot.cpp:16:26 discrim 1] _2 = clip (b_6(D));
+  [dot.cpp:16:28 discrim 2] _8 = _1 - _2;
+
+  <bb 3> :
+<L0>:
+  [dot.cpp:16:28 discrim 3] return _8;
+
+}
+
+
