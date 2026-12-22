@@ -75,6 +75,7 @@ class MutationFeature;
 class KicadFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
+class SlowBuildFeature;
 class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
@@ -1937,6 +1938,7 @@ private:
     KicadFeature& kicad();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
+    SlowBuildFeature& slow_builds();
     TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();

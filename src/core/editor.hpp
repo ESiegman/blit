@@ -136,6 +136,9 @@ public:
     }
     // Changes whenever the text changes; the renderer keys its caches on it.
     u64 revision() const { return revision_; }
+    // How many times a text was opened in it. (Listeners hear of edits, not
+    // of another text put in the place of this one.)
+    u64 openings() const { return openings_; }
     // Where the text changed, revision by revision (the last 64).
     const EditLog& edit_log() const { return edits_; }
 
@@ -471,7 +474,7 @@ private:
     void lazy_begin();
     void lazy_rest_min();
     u32 want_col_ = ~0u;  // column kept across vertical moves
-    u64 revision_ = 0;
+    u64 revision_ = 0, openings_ = 0;
     EditLog edits_;
     // Where col_between() last stopped on a long line, to go on from there
     // (the cursor's column is asked for every key and every frame; on a line

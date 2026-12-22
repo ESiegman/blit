@@ -20,6 +20,7 @@ add_library(blit_core STATIC
   codetext.cpp
   commandcheck.cpp
   commanduse.cpp
+  compiletimes.cpp
   config.cpp
   crashscan.cpp
   cxxtext.cpp
