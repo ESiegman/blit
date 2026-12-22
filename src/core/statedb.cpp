@@ -160,6 +160,45 @@ bool StateDb::restart(const std::string& reason) {
     return start(&why, &note) && migrate(&why);
 }
 
+// A statement's ?s bound to these in turn: SQLite's answer.
+static int bind_all(sqlite3_stmt* st, const std::vector<StateValue>& args) {
+    int rc = SQLITE_OK;
+    for (size_t k = 0; k < args.size() && rc == SQLITE_OK; ++k) {
+        const StateValue& v = args[k];
+        const int at = static_cast<int>(k + 1);
+        switch (v.kind) {
+            case StateValue::kNull: rc = sqlite3_bind_null(st, at); break;
+            case StateValue::kInt: rc = sqlite3_bind_int64(st, at, v.i); break;
+            case StateValue::kReal: rc = sqlite3_bind_double(st, at, v.r); break;
+            case StateValue::kText: rc = sqlite3_bind_text64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT, SQLITE_UTF8); break;
+            case StateValue::kBlob: rc = sqlite3_bind_blob64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT); break;
+        }
+    }
+    return rc;
+}
+
+bool StateDb::exec_each(std::string_view sql, const std::vector<StateRow>& rows, std::string* why) {
+    std::lock_guard lock(mu_);
+    if (rows.empty()) return true;
+    if (!db_) {
+        if (why) *why = "the database is not open";
+        return false;
+    }
+    sqlite3_stmt* st = nullptr;
+    int rc = sqlite3_prepare_v2(db_, sql.data(), static_cast<int>(sql.size()), &st, nullptr);
+    for (size_t k = 0; k < rows.size() && rc == SQLITE_OK; ++k) {
+        rc = bind_all(st, rows[k]);
+        if (rc != SQLITE_OK) break;
+        do rc = sqlite3_step(st);
+        while (rc == SQLITE_ROW);
+        if (rc == SQLITE_DONE) rc = sqlite3_reset(st);
+    }
+    if (rc != SQLITE_OK && why) *why = sqlite3_errmsg(db_);
+    sqlite3_finalize(st);
+    if (rc != SQLITE_OK && damaged(rc)) restart(why ? *why : std::string());
+    return rc == SQLITE_OK;
+}
+
 bool StateDb::run(std::string_view sql, const std::vector<StateValue>& args, const std::function<bool(const StateRow&)>* row, std::string* why) {
     std::lock_guard lock(mu_);
     if (!db_) {
@@ -175,18 +214,8 @@ bool StateDb::run(std::string_view sql, const std::vector<StateValue>& args, con
         return false;
     };
     if (rc != SQLITE_OK) return fail(rc);
-    for (size_t k = 0; k < args.size(); ++k) {
-        const StateValue& v = args[k];
-        const int at = static_cast<int>(k + 1);
-        switch (v.kind) {
-            case StateValue::kNull: rc = sqlite3_bind_null(st, at); break;
-            case StateValue::kInt: rc = sqlite3_bind_int64(st, at, v.i); break;
-            case StateValue::kReal: rc = sqlite3_bind_double(st, at, v.r); break;
-            case StateValue::kText: rc = sqlite3_bind_text64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT, SQLITE_UTF8); break;
-            case StateValue::kBlob: rc = sqlite3_bind_blob64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT); break;
-        }
-        if (rc != SQLITE_OK) return fail(rc);
-    }
+    rc = bind_all(st, args);
+    if (rc != SQLITE_OK) return fail(rc);
     StateRow out;
     for (;;) {
         rc = sqlite3_step(st);

@@ -133,6 +133,9 @@ target_sources(blit PRIVATE
   netlist.cpp
   ninjaprogress.cpp
   notebook.cpp
+  notemd.cpp
+  notesdb.cpp
+  notesindex.cpp
   notify.cpp
   omniprobe.cpp
   packs.cpp
