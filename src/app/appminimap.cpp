@@ -4,7 +4,8 @@
 // ends of long lines. Drawn in tiles of lines, each a picture on the GPU,
 // made again when its lines or their colours change and it is on show.
 // The view's place on it is a lighter box; a click or a drag there
-// scrolls the view to it.
+// scrolls the view to it. While the outline is filtered (symbolfilter.hpp),
+// the lines of the symbols it keeps are as they were and the rest faint.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -12,7 +13,9 @@
 #include <map>
 
 #include "app.hpp"
+#include "applsp.hpp"
 #include "render.hpp"
+#include "symbolfilter.hpp"
 
 namespace blit {
 
@@ -135,13 +138,18 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
     const Buffer& b = d.ed.buf;
     static const Highlights kNone;  // (not a temporary: with one, the file's highlights were copied for each tile)
     const Highlights& hl = d.syntax.active() ? d.syntax.highlights() : kNone;
-    // Each ink's colour, a little softer than the text's.
-    u8 inks[32][3];
+    // Each ink's colour, a little softer than the text's; and faint, for
+    // the lines the outline's filter leaves out.
+    u8 inks[2][32][3];
     for (u32 ink = 0; ink < 32; ++ink) {
         const float* rgb = theme_.palette[ink];
-        const float a = 0.8f;
-        for (int ch = 0; ch < 3; ++ch) inks[ink][ch] = static_cast<u8>((rgb[ch] * a + theme_.bg[ch] * (1 - a)) * 255);
+        for (int faint = 0; faint < 2; ++faint) {
+            const float a = faint ? 0.18f : 0.8f;
+            for (int ch = 0; ch < 3; ++ch) inks[faint][ink][ch] = static_cast<u8>((rgb[ch] * a + theme_.bg[ch] * (1 - a)) * 255);
+        }
     }
+    const std::vector<std::pair<u64, u64>>* const lit = outline_lit(d);
+    size_t part = 0;  // (the first of them that ends past the line looked at)
     const u64 first = index * kTileLines, last = std::min<u64>(b.line_count(), first + kTileLines);
     // The lines are read one after another; the rest of a long one is not
     // read through but stepped over (the next line looked up).
@@ -171,6 +179,8 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
         }
         if (ended && !text.empty() && text.back() == '\r') text.pop_back();
         if (text.size() > kRead) text.resize(kRead);
+        while (lit && part < lit->size() && (*lit)[part].second <= l) ++part;
+        const int faint = lit && !(part < lit->size() && (*lit)[part].first <= l);
         u32 col = 0;
         size_t m = hl.empty() ? 0 : hl.upper(s);
         u8 st = m ? hl.style[m - 1] : 0;
@@ -190,7 +200,7 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
                 ++col;
                 continue;
             }
-            const u8* rgb = inks[st ? (d.style_bits[st] >> kCellInkShift) & 31 : 0];
+            const u8* rgb = inks[faint][st ? (d.style_bits[st] >> kCellInkShift) & 31 : 0];
             for (int y = 0; y < lp; ++y) {
                 u8* const at = px + ((static_cast<size_t>(l - first) * lp + y) * pw + inset + col * cp) * 4;
                 for (int x = 0; x < cp; ++x) std::memcpy(at + static_cast<size_t>(x) * 4, rgb, 3);
@@ -236,7 +246,8 @@ void App::minimap_layout(FrameDesc& fd) {
                 for (int c = 0; c < 3; ++c) mix(theme_.palette[(bits >> kCellInkShift) & 31][c]);
             m.colours = h;
         }
-        const u64 theme = (m.colours * 1000003 + static_cast<u64>(scale_ * 100)) * 1000003 + d.ed.tab_width;  // (and the size, and how wide a tab is)
+        u64 theme = (m.colours * 1000003 + static_cast<u64>(scale_ * 100)) * 1000003 + d.ed.tab_width;  // (and the size, and how wide a tab is)
+        if (outline_lit(d)) theme = theme * 1000003 + d.outline->key;  // (and the lines the outline's filter keeps)
         const u64 now = now_ns();
         if (m.theme != theme) {  // (another theme, size or tab width: every tile, now)
             m.theme = theme;
@@ -402,6 +413,12 @@ std::string App::minimap_dump() {
         const double ch = pane_font(*p).cell_h(), row = p->scroll_y / ch, view = static_cast<double>(p->y1 - p->text_y) / ch;
         out += (out.empty() ? "" : " | ") + std::string("top ") + std::to_string(static_cast<u64>(top)) + " tiles " + std::to_string(tiles) + " box " +
                std::to_string(std::llround(line_at_row(*p, row))) + "-" + std::to_string(std::llround(line_at_row(*p, row + view)));
+        // (And, while the outline is filtered, the lines it keeps, from 1.)
+        if (const std::vector<std::pair<u64, u64>>* lit = outline_lit(*p->doc)) {
+            out += " lit";
+            for (const auto& [a, b] : *lit) out += " " + std::to_string(a + 1) + "-" + std::to_string(b);
+            if (lit->empty()) out += " none";
+        }
     }
     return out;
 }

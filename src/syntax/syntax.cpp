@@ -658,6 +658,7 @@ struct Syntax::Engine {
     void shift_paint(const TextEdit& e);
     void marks(Highlights* out) const;
     void shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brackets);
+    void exits(u32 at, SyntaxExits* out);
     // Other languages inside this one's strings (Syntax::injection_for), and
     // Markdown's code blocks: painted over [lo, hi) with their own
     // grammar's colours, their style names after the bundle's.
@@ -1555,6 +1556,129 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
     std::ranges::sort(out->pairs);
 }
 
+namespace {
+
+// The node types that are functions (what a return in them leaves), as the
+// grammars name them: a language whose grammar names another needs a word here.
+bool function_node(std::string_view t) {
+    static constexpr std::string_view kTypes[] = {
+        "function_definition", "function_declaration", "function_item", "function_expression", "function", "local_function_statement",
+        "generator_function", "generator_function_declaration", "method_definition", "method_declaration", "method", "singleton_method",
+        "constructor_declaration", "compact_constructor_declaration", "destructor_declaration", "operator_declaration",
+        "conversion_operator_declaration", "accessor_declaration", "secondary_constructor", "getter", "setter", "init_declaration",
+        "deinit_declaration", "lambda_expression", "lambda", "arrow_function", "anonymous_function", "anonymous_method_expression", "func_literal",
+        "closure_expression", "async_block", "lambda_literal", "task_declaration", "class_constructor_declaration", "subprogram_body",
+        "subprogram_definition",
+    };
+    return std::ranges::find(kTypes, t) != std::end(kTypes);
+}
+
+// The words that leave a function, where a node that may be an exit starts with one.
+bool exit_word(std::string_view w) {
+    static constexpr std::string_view kWords[] = {"return", "co_return", "throw", "rethrow", "raise"};
+    return std::ranges::find(kWords, w) != std::end(kWords);
+}
+bool throw_word(std::string_view w) { return w == "throw" || w == "rethrow" || w == "raise"; }
+
+// The nodes looked into for one of those words: the statement or the
+// expression (jump_expression and control_transfer_statement are a
+// language's break and continue too, which their first word tells apart).
+bool exit_node(std::string_view t) {
+    static constexpr std::string_view kTypes[] = {
+        "return_statement", "return_expression", "return", "co_return_statement", "throw_statement", "throw_expression", "raise_statement",
+        "jump_statement", "jump_expression", "control_transfer_statement", "simple_return_statement",
+    };
+    return std::ranges::find(kTypes, t) != std::end(kTypes);
+}
+
+}  // namespace
+
+// The innermost function around byte `at` and its exits. A throw inside a
+// try whose handler takes anything (catch (...), a bare except, a
+// JavaScript catch) leaves the try, not the function: it is not one.
+void Syntax::Engine::exits(u32 at, SyntaxExits* out) {
+    *out = {};
+    if (!tree) return;
+    TSNode fn{};
+    // (On the line a function starts on, before it: in it. So the cursor at the line's start, or on its indent.)
+    u32 from = at;
+    for (u32 len = 0; from < snap.size;) {
+        const char* p = snap.read(from, &len);
+        if (!p || !len || (*p != ' ' && *p != '\t')) break;
+        ++from;
+    }
+    for (TSNode n = ts_node_descendant_for_byte_range(ts_tree_root_node(tree), from, from); !ts_node_is_null(n); n = ts_node_parent(n))
+        if (ts_node_is_named(n) && function_node(ts_node_type(n))) {
+            fn = n;
+            break;
+        }
+    if (ts_node_is_null(fn)) return;
+    out->start = ts_node_start_byte(fn);
+    out->end = ts_node_end_byte(fn);
+    std::string buf;
+    const bool js = lang == "javascript" || lang == "typescript" || lang == "tsx" || lang == "jsx";
+    // Whether a try's handler takes anything thrown.
+    auto takes_all = [&](TSNode n) {
+        const std::string_view t = ts_node_type(n);
+        if (!t.starts_with("catch") && !t.starts_with("except")) return false;
+        if (js) return true;
+        const u32 count = ts_node_child_count(n);
+        for (u32 i = 1; i < count; ++i) {  // (what is between its word and its body: nothing, or "(...)")
+            const TSNode c = ts_node_child(n, i);
+            const std::string_view ct = ts_node_type(c);
+            if (ct == ":" || ct == "block" || ct == "compound_statement") return true;
+            return node_text(c, &buf, 16) == "(...)";
+        }
+        return false;
+    };
+    TSTreeCursor c = ts_tree_cursor_new(fn);
+    u32 levels = 0;
+    auto down = [&](auto&& self, bool caught) -> void {
+        if (levels >= kMostLevels || !ts_tree_cursor_goto_first_child(&c)) return;
+        ++levels;
+        // (A try: what its body throws is caught, where one of its handlers takes all.)
+        const TSNode parent = ts_node_parent(ts_tree_cursor_current_node(&c));
+        const std::string_view pt = ts_node_is_null(parent) ? std::string_view() : std::string_view(ts_node_type(parent));
+        bool all = false;
+        if (pt == "try_statement" || pt == "try_expression") {
+            const u32 count = ts_node_named_child_count(parent);
+            for (u32 i = 0; i < count && !all; ++i) all = takes_all(ts_node_named_child(parent, i));
+        }
+        bool body = true;  // (up to its first handler)
+        do {
+            const TSNode n = ts_tree_cursor_current_node(&c);
+            const std::string_view t = ts_node_type(n);
+            if (all && (t.starts_with("catch") || t.starts_with("except") || t.starts_with("finally") || t.starts_with("else"))) body = false;
+            if (!ts_node_is_named(n)) continue;
+            const u32 s = ts_node_start_byte(n), e = ts_node_end_byte(n);
+            if (function_node(t)) {
+                out->inner.emplace_back(s, e);
+                continue;
+            }
+            const bool in = caught || (all && body);
+            if (exit_node(t)) {
+                TSNode word = n;
+                while (ts_node_child_count(word) > 0) word = ts_node_child(word, 0);
+                const std::string_view w = node_text(word, &buf, 16);
+                if (exit_word(w) && !(in && throw_word(w))) out->exits.emplace_back(ts_node_start_byte(word), ts_node_end_byte(word));
+            } else if (t == "try_expression" && ts_node_child_count(n) > 1) {  // (Rust's `?`; another language's try ends in a block)
+                const TSNode last = ts_node_child(n, ts_node_child_count(n) - 1);
+                if (std::string_view(ts_node_type(last)) == "?") out->exits.emplace_back(ts_node_start_byte(last), ts_node_end_byte(last));
+            } else if (t == "command") {  // (a shell's return and exit are commands)
+                const TSNode name = ts_node_child(n, 0);
+                const std::string_view w = node_text(name, &buf, 16);
+                if (w == "return" || w == "exit") out->exits.emplace_back(ts_node_start_byte(name), ts_node_end_byte(name));
+            }
+            self(self, in);
+        } while (ts_tree_cursor_goto_next_sibling(&c));
+        ts_tree_cursor_goto_parent(&c);
+        --levels;
+    };
+    down(down, false);
+    ts_tree_cursor_delete(&c);
+    std::ranges::sort(out->exits);
+}
+
 bool SyntaxStructure::word_mate(u64 at, u64* to) const {
     for (const SyntaxWords& w : words) {
         if (at >= w.open && at < w.open_end) return *to = w.close, true;
@@ -1973,6 +2097,7 @@ bool Syntax::ask(const Buffer& buf, Ask& q, int wait_ms) {
         q.ranges = std::move(ask_.ranges);
         q.blocks = std::move(ask_.blocks);
         q.all = std::move(ask_.all);
+        q.exits = std::move(ask_.exits);
     }
     ask_ = Ask{};
     return ok;
@@ -2002,6 +2127,15 @@ bool Syntax::ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms) {
     q.kind = Ask::kAll;
     if (!ask(buf, q, wait_ms)) return false;
     *out = std::move(q.all);
+    return true;
+}
+
+bool Syntax::ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms) {
+    Ask q;
+    q.kind = Ask::kExits;
+    q.lo = q.hi = at;
+    if (!ask(buf, q, wait_ms)) return false;
+    *out = std::move(q.exits);
     return true;
 }
 
@@ -2106,6 +2240,11 @@ void Syntax::answer(Ask& q) {
         q.ok = true;
         return;
     }
+    if (q.kind == Ask::kExits) {
+        e.exits(static_cast<u32>(std::min<u64>(q.lo, size)), &q.exits);
+        q.ok = true;
+        return;
+    }
     // The nodes around the range, each larger than the last; a node in
     // brackets offers what is between them first.
     const u32 lo = static_cast<u32>(std::min<u64>(q.lo, size)), hi = static_cast<u32>(std::min<u64>(q.hi, size));
@@ -2168,6 +2307,7 @@ void Syntax::run() {
                 ask_.ranges = std::move(q.ranges);
                 ask_.blocks = std::move(q.blocks);
                 ask_.all = std::move(q.all);
+                ask_.exits = std::move(q.exits);
                 ask_.ok = q.ok;
                 ask_.answered = true;
             }

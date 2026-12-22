@@ -182,6 +182,7 @@ struct Doc {
     bool mlx = false;  // a MATLAB live script's: its script, read-only (mlx.hpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
+    std::shared_ptr<struct DocOutline> outline;  // its symbols as last found, for the outline's filter on the minimap (symbolfilter.hpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
     signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
