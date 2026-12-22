@@ -217,7 +217,7 @@ On a Mac, all of these are in the menu bar's Help menu too.
   runs the last command again and gives its questions the same answers.
   Moving about, the clipboard, saving and what only opens a box to look for
   something are passed over: the command before those is the one it runs.
-- **Repeat the last command: change its answers** (Cmd+Shift+',
+- **Repeat the last command, asking again** (Cmd+Shift+',
   Ctrl+Shift+'; `\ sZ`) shows its questions again with the answers filled in.
 - A command that erases, flashes, deletes or asked you to confirm asks again
   when it is repeated: its confirmation comes up as ever, and each of its

@@ -54,6 +54,7 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 blit_core: editing, settings, files here and on other machines, and the engines that know no window: no SDL, no GPU.
 
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
+- `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
 - `boardactions.cpp, boardactions.hpp`: Device actions (milestone 18)
@@ -67,6 +68,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp)
 - `casemap.hpp`: Upper and lower case past ASCII
+- `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
+- `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).
 - `crashscan.cpp, crashscan.hpp`: Crash dumps in a program's output, decoded in place (the embedded design's E7)
@@ -98,6 +101,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `missing.cpp, missing.hpp`: A program a feature runs that is not on the machine it runs on, said the same way wherever that feature shows what went wrong
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
+- `openwhy.cpp, openwhy.hpp`: Why something opened
 - `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua
 - `paste.cpp, paste.hpp`: What is done to text as it is pasted (Vim's ]p, p and P, and Cmd+V): its lines moved in or out to an indentation, and prompts copied from a terminal or a REP...
 - `pio.cpp, pio.hpp`: The RP2040's and RP2350's PIO
@@ -457,6 +461,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appclang.cpp, appclang.hpp`: C and C++ with the file's own compile command (appclang.cpp)
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
+- `appcmduse.cpp`: Commands run, looked back on
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
 - `appcommands_debug.cpp`: The debugger's commands

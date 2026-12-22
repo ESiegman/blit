@@ -142,6 +142,15 @@ def test_why(t):
     t.check("the command: a tab that says so", 'blit.opt.panel.open = false stops that.' in got, True)
 
 
+def test_why_by_itself(t):
+    # What blit opens by itself: Problems when a build fails (the session's tabs: tests/drive/session.py).
+    setup(t)
+    t.write("work/a.c", "int a;\n")
+    t.write("work/Makefile", 'errs:\n\t@echo "a.c:1:5: error: bad"; exit 1\n')
+    got = " ".join(lines(t, "frame;buildrun:make errs;buildwait;frame;frame;openwhy"))
+    t.check("Problems, after a build that failed", "The side panel's Problems tab opened just now: the build ended with errors, and Problems lists them. blit.opt.editor.toolbar = false" in got, True)
+
+
 def test_wrong_names_and_keys(t):
     setup(t, "\n".join([
         "blit.keys['Show Biuld'] = '<C-S-F9>'",

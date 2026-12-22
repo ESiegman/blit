@@ -168,7 +168,9 @@ void App::command_depth(int by) {
 std::vector<std::string> App::command_order() {
     if (!cfg_.history_commands) return {};
     command_uses_read();
-    return cmd_use().uses.order(wall_ms());
+    std::vector<std::string> order = cmd_use().uses.order(wall_ms());
+    std::erase_if(order, [](const std::string& t) { return t.starts_with("Command search"); });  // (it is open already)
+    return order;
 }
 
 void App::commands_used_tab() {
@@ -453,7 +455,7 @@ void App::open_why_tab() { text_tab(kWhyTab, open_why_text()); }
 
 BLIT_COMMANDS(Again, 105) {
     cmds.own("Repeat the last command", {key(SDLK_APOSTROPHE, kP)}, [this] { command_repeat(false); });
-    cmds.own("Repeat the last command: change its answers", {key(SDLK_APOSTROPHE, kP | kS)}, [this] { command_repeat(true); });
+    cmds.own("Repeat the last command, asking again", {key(SDLK_APOSTROPHE, kP | kS)}, [this] { command_repeat(true); });
     cmds.own("Show the commands you use most", {}, [this] { commands_used_tab(); });
     cmds.own("Forget the command counts and answers", {}, [this] { command_uses_forget_all(); });
     cmds.own("Why did this open?", {}, [this] { open_why_tab(); });

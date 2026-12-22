@@ -112,7 +112,7 @@ static void test_kept(const std::string& dir) {
 }
 
 int main() {
-    char dir[] = "/tmp/blit-commanduse-XXXXXX";
+    char dir[] = "/tmp/blit-commandcounts-XXXXXX";
     if (!mkdtemp(dir)) return 1;
     test_counts();
     test_order();
@@ -120,6 +120,6 @@ int main() {
     test_repeats();
     test_kept(dir);
     std::filesystem::remove_all(dir);
-    if (!failed) std::printf("commanduse: ok\n");
+    if (!failed) std::printf("commandcounts: ok\n");
     return failed ? 1 : 0;
 }

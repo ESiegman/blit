@@ -364,11 +364,11 @@ if(BLIT_DEV)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
     # Commands: how often each is run and the order that gives, the old
-    # recent-commands file moved in (tests/commanduse_test.cpp); the answers
+    # recent-commands file moved in (tests/commandcounts_test.cpp); the answers
     # kept for questions, and those that never are (tests/askhistory_test.cpp).
-    add_executable(blit_commanduse_test tests/commanduse_test.cpp)
-    target_link_libraries(blit_commanduse_test PRIVATE blit_core)
-    add_test(NAME commanduse COMMAND blit_commanduse_test)
+    add_executable(blit_commandcounts_test tests/commandcounts_test.cpp)
+    target_link_libraries(blit_commandcounts_test PRIVATE blit_core)
+    add_test(NAME commandcounts COMMAND blit_commandcounts_test)
     add_executable(blit_askhistory_test tests/askhistory_test.cpp)
     target_link_libraries(blit_askhistory_test PRIVATE blit_core)
     add_test(NAME askhistory COMMAND blit_askhistory_test)
@@ -796,6 +796,9 @@ if(BLIT_DEV)
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
     blit_drive_test(keys PARTS 2)
+    # Commands looked back on: counted, repeated, their answers kept, what
+    # opened what, and init.lua's wrong names and keys.
+    blit_drive_test(commanduse)
     blit_drive_test(table)
     blit_drive_test(data)
     blit_drive_test(workbench)

@@ -854,7 +854,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sk", "keymaps", "Command search: find by keys");
     cmd("sK", "key conflicts", "Show the key conflicts");
     cmd("sz", "repeat the last command", "Repeat the last command");
-    cmd("sZ", "repeat, changing answers", "Repeat the last command: change its answers");
+    cmd("sZ", "repeat, asking again", "Repeat the last command, asking again");
     cmd("sw", "why did this open", "Why did this open?");
     cmd("sx", "commands used most", "Show the commands you use most");
     cmd("sD", "forget counts, answers", "Forget the command counts and answers");

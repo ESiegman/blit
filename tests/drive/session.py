@@ -126,6 +126,13 @@ def test_what_is_kept_and_when(t):
 START = "start n:New file >p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
 
 
+def test_why_did_this_open(t):
+    left(t, setup(t))
+    got = " ".join(lines(t, "folder:%s;frame;openwhy" % t.path("work")))
+    want = 'The tab "main.cpp" opened just now: the folder\'s session was brought back as you left it. blit.opt.editor.restore = false stops that.'
+    check(t, "a tab brought back: said, with its setting", want if want in got else got, want)
+
+
 def test_brought_back(t):
     doc_end = setup(t)
     W = t.path("work")
