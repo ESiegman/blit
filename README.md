@@ -69,7 +69,7 @@ the start screen, locally or on another machine.
 
 | Kind of work | What blit does with it |
 |---|---|
-| [**C and C++**](docs/c-cpp.md) | CMake (with presets), Meson and make from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly, LLVM IR, GIMPLE or syntax tree beside the file; C++20 modules; profile-guided optimization and BOLT; static analysis and MISRA C checks; fuzzing with libFuzzer or AFL++. |
+| [**C and C++**](docs/c-cpp.md) | CMake (with presets), Meson and make from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly, LLVM IR, MLIR, GIMPLE, RTL or syntax tree beside the file; C++20 modules; profile-guided optimization and BOLT; static analysis and MISRA C checks; fuzzing with libFuzzer or AFL++. |
 | [**Python**](docs/python.md) | One Python per project (uv, `.venv`, conda, or one you choose) used by everything: pyright or basedpyright with Ruff, debugpy, pytest and coverage, a Python console, notebooks run cell by cell on a Jupyter kernel, values as tables, figures in a Plots tab, and profiles from py-spy, memray or cProfile. |
 | [**TypeScript and JavaScript**](docs/typescript.md) | Colours, errors and completions from the project's own TypeScript; Vitest and Jest tests listed, run, covered and debugged from the Tests tab; Node programs debugged with breakpoints and variables |
 | [**MATLAB**](docs/matlab.md) | MathWorks' language server; `buildtool`, Run the file and `runtests` as Build tab tasks; a MATLAB kept warm in the background; figures with data tips in the Plots tab; MEX files debugged with lldb; coverage; Simulink models read. |

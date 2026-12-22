@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ir.hpp"
+#include "ircompilers.hpp"
 #include "syntaxtree.hpp"
 
 namespace blit {
@@ -233,12 +234,6 @@ u8 clang_symbol(std::string_view kind) {
     if (kind == "NamespaceDecl") return 3;
     if (kind == "EnumDecl") return 10;
     return 0;
-}
-
-std::vector<std::vector<std::string>> clang_compilers(const std::vector<std::string>& command) {
-    std::vector<std::string> c{!command.empty() && compiler_name(command[0]).cxx ? "clang++" : "clang"};
-    if (const std::string target = compile_target(command); !target.empty()) c.push_back("--target=" + target);
-    return {c};
 }
 
 }  // namespace
