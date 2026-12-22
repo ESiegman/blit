@@ -1,0 +1,863 @@
+// A note's Markdown read (notemd.hpp): the blocks a line at a time (the
+// quotes and list items a line is in, fenced and indented code left out of
+// all that follows), then each paragraph's text for its links, tags and
+// math. What is code and what is math is decided as the preview decides it
+// (markdown.cpp). Every search is one that never looks at the same text
+// twice, so that a file made to be slow is not (fuzz/notemd.cpp).
+#include "notemd.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <map>
+
+#include "strutil.hpp"
+#include "utf8.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr size_t kNone = std::string_view::npos;
+constexpr size_t kMostNest = 16;     // quotes in quotes, and list items in one line, at most
+constexpr size_t kMostText = 1000;   // a link's text kept, at most (one in another, in another, would add up)
+constexpr size_t kMostTarget = 2048; // a Markdown link's target, at most
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+bool alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool punct(char c) { return std::ispunct(static_cast<unsigned char>(c)) != 0; }
+
+// The columns of space a line starts with (a tab goes to the next fourth).
+u32 indent_of(std::string_view s) {
+    u32 n = 0;
+    for (const char c : s) {
+        if (c == ' ') ++n;
+        else if (c == '\t') n += 4 - n % 4;
+        else break;
+    }
+    return n;
+}
+
+// The quote's marks in front of a line, at most `most` of them: how many,
+// and where what follows them starts. `in`: how far in the first may be (3
+// columns, and those of the list it is in).
+u32 quote_marks(std::string_view s, u32 most, u32 in, size_t* rest) {
+    u32 depth = 0;
+    size_t at = 0;
+    while (depth < most) {
+        size_t p = at;
+        u32 col = 0;
+        while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) col += s[p] == ' ' ? 1 : 4 - col % 4, ++p;
+        if (p >= s.size() || s[p] != '>' || col > in) break;
+        at = p + 1;
+        if (at < s.size() && s[at] == ' ') ++at;
+        ++depth;
+        in = 3;
+    }
+    *rest = at;
+    return depth;
+}
+
+bool fence_line(std::string_view s, char* mark, size_t* len) {
+    s = str_trim(s);
+    if (s.size() < 3 || (s[0] != '`' && s[0] != '~')) return false;
+    size_t k = 0;
+    while (k < s.size() && s[k] == s[0]) ++k;
+    if (k < 3 || (s[0] == '`' && s.find('`', k) != kNone)) return false;
+    *mark = s[0];
+    *len = k;
+    return true;
+}
+
+// --- , * * *, ___
+bool rule_line(std::string_view s) {
+    size_t n = 0;
+    for (const char c : s) {
+        if (c == ' ' || c == '\t') continue;
+        if (c != s[0]) return false;
+        ++n;
+    }
+    return n >= 3 && (s[0] == '-' || s[0] == '*' || s[0] == '_');
+}
+
+u32 heading_level(std::string_view s) {
+    size_t n = 0;
+    while (n < s.size() && s[n] == '#') ++n;
+    return n >= 1 && n <= 6 && (n == s.size() || s[n] == ' ' || s[n] == '\t') ? static_cast<u32>(n) : 0;
+}
+
+// A list item's bullet ("-", "12."): its length, 0 for none.
+size_t bullet(std::string_view s) {
+    size_t n = 0;
+    if (!s.empty() && (s[0] == '-' || s[0] == '*' || s[0] == '+')) {
+        n = 1;
+    } else {
+        while (n < s.size() && n < 9 && digit(s[n])) ++n;
+        if (n == 0 || n >= s.size() || (s[n] != '.' && s[n] != ')')) return 0;
+        ++n;
+    }
+    return n == s.size() || s[n] == ' ' || s[n] == '\t' ? n : 0;
+}
+
+// `what` (small letters) in s at `from` or after, in either case.
+size_t find_any_case(std::string_view s, std::string_view what, size_t from) {
+    const auto it = std::search(s.begin() + static_cast<std::ptrdiff_t>(std::min(from, s.size())), s.end(), what.begin(), what.end(),
+                                [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == static_cast<unsigned char>(b); });
+    return it == s.end() ? kNone : static_cast<size_t>(it - s.begin());
+}
+
+// How long the tag's name at s's start is (letters of any language, digits,
+// _ and -, parts between single slashes; a letter somewhere: #12 is not one).
+size_t tag_length(std::string_view s) {
+    size_t i = 0;
+    bool letter = false;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (alpha(c)) {
+            letter = true;
+            ++i;
+        } else if (digit(c) || c == '_' || c == '-') {
+            ++i;
+        } else if (c == '/') {
+            if (i == 0 || i + 1 >= s.size() || s[i + 1] == '/') break;
+            ++i;
+        } else if (static_cast<unsigned char>(c) >= 0x80) {
+            const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data() + i), s.size() - i);
+            // (not spaces, dashes, quotes and the like, nor what is no character)
+            if (d.cp < 0xC0 || d.cp == 0xD7 || d.cp == 0xF7 || d.cp == 0xFFFD || (d.cp >= 0x2000 && d.cp < 0x2070) || (d.cp >= 0x3000 && d.cp < 0x3004) ||
+                (d.cp >= 0x3008 && d.cp < 0x3021) || (d.cp >= 0xFF00 && d.cp < 0xFF10))
+                break;
+            letter = true;
+            i += d.len;
+        } else {
+            break;
+        }
+    }
+    while (i > 0 && s[i - 1] == '/') --i;
+    return letter ? i : 0;
+}
+
+class Reader {
+public:
+    explicit Reader(std::string_view text) : text_(text) {}
+
+    Note read() {
+        size_t at = text_.starts_with("\xEF\xBB\xBF") ? 3 : 0;
+        at = front(at);
+        while (at < text_.size()) at = line(at);
+        flush();
+        if (fence_.on) end_fence(line_, text_.size(), false);
+        while (!callouts_.empty()) end_callout();
+        // (One inside another's text is met before it.)
+        std::ranges::stable_sort(note_.links, {}, &NoteLink::from);
+        return std::move(note_);
+    }
+
+private:
+    // ------------------------------------------------ the lines
+
+    // The line at `at`, without its end; *next: where the one after starts.
+    std::string_view line_at(size_t at, size_t* next) const {
+        const size_t nl = text_.find('\n', at);
+        *next = nl == kNone ? text_.size() : nl + 1;
+        std::string_view l = text_.substr(at, (nl == kNone ? text_.size() : nl) - at);
+        if (l.ends_with('\r')) l.remove_suffix(1);
+        return l;
+    }
+    u32 place(std::string_view part) const { return static_cast<u32>(part.data() - text_.data()); }
+
+    // One line (or the lines of a block that says where it ends) read:
+    // where the next one starts.
+    size_t line(size_t at) {
+        size_t next = 0;
+        const std::string_view whole = line_at(at, &next);
+        size_t rest = 0;
+        if (fence_.on) {
+            const u32 marks = quote_marks(whole, fence_.quote, 3 + fence_.base, &rest);
+            const std::string_view s = whole.substr(rest);
+            const bool blank = str_trim(s).empty();
+            if (marks == fence_.quote && (blank || indent_of(s) >= fence_.base)) {
+                char mark = 0;
+                size_t len = 0;
+                if (!blank && fence_line(s, &mark, &len) && mark == fence_.mark && len >= fence_.len && str_trim(str_trim(s).substr(len)).empty() &&
+                    indent_of(s) <= note_.cells.back().indent + 3) {
+                    end_fence(line_ + 1, at, true);
+                }
+                ++line_;
+                return next;
+            }
+            end_fence(line_, at, false);  // (the quote or the list it was in has ended)
+        }
+        const u32 depth = quote_marks(whole, kMostNest - 1, 3 + (lists_[0].empty() ? 0 : lists_[0].back()), &rest);
+        const std::string_view s = whole.substr(rest);
+        const bool opens = depth > depth_;  // (a quote starts here)
+        if (depth != depth_) {
+            flush();
+            for (size_t d = depth + 1; d < kMostNest; ++d) lists_[d].clear();
+            while (!callouts_.empty() && depth < callouts_.back().second) end_callout();
+            depth_ = depth;
+        }
+        std::string_view body = str_trim(s);
+        if (body.empty()) {
+            flush();
+            ++line_;
+            return next;
+        }
+        const size_t went = block(at, next, s, body, opens);
+        return went;
+    }
+
+    // A line with something on it: s without its quote's marks, body
+    // without the space around it.
+    size_t block(size_t at, size_t next, std::string_view s, std::string_view body, bool opens) {
+        std::vector<u32>& lists = lists_[depth_];
+        u32 ind = indent_of(s);
+        char mark = 0;
+        size_t len = 0;
+        const auto step = [&] {
+            ++line_;
+            return next;
+        };
+        // A heading's underline, under a paragraph (in its list item, if it is in one).
+        if (!para_.empty() && underlinable_ && (lists.empty() || ind >= lists.back()) &&
+            (body.find_first_not_of('=') == kNone || body.find_first_not_of('-') == kNone)) {
+            NoteHeading h;
+            h.line = pieces_.front().line;
+            h.level = body[0] == '=' ? 1 : 2;
+            h.text = para_;
+            std::ranges::replace(h.text, '\n', ' ');
+            note_.headings.push_back(std::move(h));
+            flush();
+            return step();
+        }
+        // (Further in than a block may be: the paragraph goes on.)
+        if (!para_.empty() && !bullet(body) && ind >= (lists.empty() ? 0 : lists.back()) + 4) {
+            add(body);
+            return step();
+        }
+        const bool starts = fence_line(body, &mark, &len) || heading_level(body) || rule_line(body) || bullet(body) || body[0] == '|';
+        if (para_.empty() || starts)
+            while (!lists.empty() && ind < lists.back()) lists.pop_back();
+        const u32 base = lists.empty() ? 0 : std::min(lists.back(), ind);
+        if (para_.empty() && ind - base >= 4) return step();  // (indented code)
+
+        if (opens && callout(body)) return step();
+        // The list items it starts, and a task.
+        if (!rule_line(body)) {
+            for (size_t n = 0, k = 0; k < kMostNest && (n = bullet(body)) != 0; ++k) {
+                flush();
+                const std::string_view after = body.substr(n);
+                const u32 gap = indent_of(after);
+                const u32 was = ind;
+                ind += static_cast<u32>(n) + (str_trim(after).empty() || gap > 4 ? 1 : gap);
+                lists.push_back(ind);
+                body = str_trim(after);
+                if (body.empty()) return step();
+                if (body.size() >= 3 && body[0] == '[' && body[2] == ']' && (body[1] == ' ' || body[1] == 'x' || body[1] == 'X') && (body.size() == 3 || body[3] == ' ' || body[3] == '\t')) {
+                    task(body, was);
+                    body = str_trim(body.substr(3));
+                    if (body.empty()) return step();
+                    break;
+                }
+                if (gap > 4) return step();  // (indented code in the item)
+            }
+        }
+        if (fence_line(body, &mark, &len)) {
+            flush();
+            NoteCell c;
+            c.info = str_trim(body.substr(len));
+            c.lang = str_lower(std::string_view(c.info).substr(0, c.info.find_first_of(" \t,{")));
+            c.line = line_;
+            c.from = static_cast<u32>(next);
+            c.indent = ind;
+            c.quote = depth_;
+            note_.cells.push_back(std::move(c));
+            fence_ = {true, mark, len, depth_, lists.empty() ? 0 : std::min(lists.back(), ind)};
+            return step();
+        }
+        if (const u32 level = heading_level(body)) {
+            flush();
+            std::string_view t = str_trim(body.substr(level));
+            // (Its closing #s, after a space.)
+            if (const size_t end = t.find_last_not_of('#'); end == kNone) t = {};
+            else if (end + 1 < t.size() && (t[end] == ' ' || t[end] == '\t')) t = str_trim(t.substr(0, end));
+            note_.headings.push_back({std::string(t), line_, level});
+            add(t);
+            flush();
+            return step();
+        }
+        if (rule_line(body)) {
+            flush();
+            return step();
+        }
+        if ((body.starts_with("$$") || body.starts_with("\\[")) && line_ >= no_math_to_)
+            if (const size_t to = display_math(next, body)) return to;
+        if (body[0] == '<')
+            if (const size_t to = html(at, next, body)) return to;
+        if (para_.empty() && definition(body)) return step();
+        if (body[0] == '|') {  // (a table's row by itself: a ` in one cell does not pair with one in the next row)
+            flush();
+            add(body);
+            flush();
+            return step();
+        }
+        if (para_.empty()) underlinable_ = true;
+        add(body);
+        return step();
+    }
+
+    void end_fence(u32 end, size_t to, bool closed) {
+        NoteCell& c = note_.cells.back();
+        c.end = end;
+        c.to = std::max(c.from, static_cast<u32>(to));
+        c.closed = closed;
+        fence_.on = false;
+    }
+
+    // > [!kind]- Its title
+    bool callout(std::string_view body) {
+        if (!body.starts_with("[!")) return false;
+        size_t i = 2;
+        while (i < body.size() && (alpha(body[i]) || digit(body[i]) || body[i] == '-' || body[i] == '_')) ++i;
+        if (i == 2 || i >= body.size() || body[i] != ']') return false;
+        NoteCallout c;
+        c.kind = str_lower(body.substr(2, i - 2));
+        ++i;
+        if (i < body.size() && (body[i] == '-' || body[i] == '+')) c.fold = body[i++];
+        if (i < body.size() && body[i] != ' ' && body[i] != '\t') return false;  // ("[!note](x)": a link)
+        const std::string_view title = str_trim(body.substr(i));
+        c.title = title;
+        c.line = line_;
+        callouts_.emplace_back(note_.callouts.size(), depth_);
+        note_.callouts.push_back(std::move(c));
+        add(title);
+        flush();
+        return true;
+    }
+    void end_callout() {
+        note_.callouts[callouts_.back().first].end = line_;
+        callouts_.pop_back();
+    }
+
+    void task(std::string_view body, u32 indent) {
+        NoteTask t;
+        t.line = line_;
+        t.mark = place(body) + 1;
+        t.indent = indent;
+        t.done = body[1] != ' ';
+        const std::string_view s = str_trim(body.substr(3));
+        t.text = s;
+        for (size_t at = s.find("due:"); at != kNone; at = s.find("due:", at + 4)) {
+            const size_t end = at + 14;
+            if (at > 0 && s[at - 1] != ' ' && s[at - 1] != '\t') continue;
+            if (!note_date(s.substr(at + 4, 10)) || (end < s.size() && !std::strchr(" \t.,;:)!", s[end]))) continue;
+            t.due = s.substr(at + 4, 10);
+            const std::string_view before = str_trim_right(s.substr(0, at)), after = end < s.size() ? s.substr(end) : std::string_view();
+            const std::string_view more = str_trim_left(after);
+            t.text = std::string(before) + (!before.empty() && more.size() != after.size() ? " " : "") + std::string(more);
+            break;
+        }
+        note_.tasks.push_back(std::move(t));
+    }
+
+    // $$ (or \[) to the line that ends with $$ (or \]), at most to a blank
+    // line: where the line after it starts, 0 if it is not that.
+    size_t display_math(size_t next, std::string_view body) {
+        const std::string_view close = body[0] == '$' ? "$$" : "\\]";
+        const bool whole = body.size() >= 4 && body.ends_with(close);
+        // (In a paragraph, only what is all of its line starts one.)
+        if (!para_.empty() && !whole && body.size() != 2) return 0;
+        if (whole && body.substr(2, body.size() - 4).find(close) != kNone) return 0;  // ("$$a$$ and $$b$$": in the line)
+        NoteMath m;
+        m.line = line_;
+        m.from = place(body);
+        m.block = true;
+        m.tex = body.substr(2, whole ? body.size() - 4 : kNone);
+        size_t to = place(body) + body.size();
+        u32 lines = 1;
+        bool closed = whole;
+        while (!closed && next < text_.size()) {
+            size_t rest = 0, after = 0;
+            const std::string_view l = line_at(next, &after);
+            if (quote_marks(l, depth_, 3 + (lists_[0].empty() ? 0 : lists_[0].back()), &rest) != depth_) break;
+            const std::string_view s = str_trim(l.substr(rest));
+            if (s.empty()) break;
+            closed = s.ends_with(close);
+            m.tex += '\n';
+            m.tex += s.substr(0, closed ? s.size() - 2 : kNone);
+            to = place(s) + s.size();
+            next = after;
+            ++lines;
+        }
+        if (!closed) {
+            no_math_to_ = line_ + lines;
+            return 0;
+        }
+        flush();
+        m.tex = str_trim(m.tex);
+        m.to = static_cast<u32>(to);
+        note_.math.push_back(std::move(m));
+        line_ += lines;
+        return next;
+    }
+
+    // A comment, <pre>, <script> and <style> run to their end, blank lines
+    // and all: nothing in them is a note's.
+    size_t html(size_t at, size_t next, std::string_view body) {
+        static constexpr std::string_view kKinds[][2] = {{"<!--", "-->"}, {"<pre", "</pre>"}, {"<script", "</script>"}, {"<style", "</style>"}};
+        for (const auto& [open, close] : kKinds) {
+            if (find_any_case(body.substr(0, open.size()), open, 0) != 0) continue;
+            if (open != "<!--" && body.size() > open.size() && (alpha(body[open.size()]) || digit(body[open.size()]))) continue;
+            flush();
+            const size_t end = find_any_case(text_, close, place(body) + open.size());
+            if (end == kNone) next = text_.size();
+            else line_at(end, &next);
+            line_ += static_cast<u32>(std::count(text_.begin() + static_cast<std::ptrdiff_t>(at), text_.begin() + static_cast<std::ptrdiff_t>(next), '\n'));
+            return next;
+        }
+        return 0;
+    }
+
+    // [ref]: where/it/is.md
+    bool definition(std::string_view body) {
+        if (body[0] != '[' || body.starts_with("[^") || body.starts_with("[[")) return false;
+        const size_t close = body.find("]:");
+        if (close == kNone || close < 2 || body.find('[', 1) < close) return false;
+        std::string_view dest = str_trim(body.substr(close + 2));
+        if (dest.starts_with('<')) dest = dest.substr(1, std::min(dest.find('>'), dest.size()) - 1);
+        else dest = dest.substr(0, dest.find_first_of(" \t"));
+        if (dest.empty()) return false;
+        NoteLink l;
+        l.from = place(body);
+        l.to = l.from + static_cast<u32>(body.size());
+        l.line = line_;
+        l.text = body.substr(1, std::min(close - 1, kMostText));
+        aim(&l, dest, place(dest));
+        note_.links.push_back(std::move(l));
+        return true;
+    }
+
+    // ------------------------------------------------ the front matter
+
+    size_t front(size_t at) {
+        size_t next = 0;
+        if (str_trim(line_at(at, &next)) != "---") return at;
+        // (As the preview has it: only when what is between looks like it.)
+        size_t end = 0;
+        u32 lines = 1;
+        for (size_t p = next, q = 0; p < text_.size() && !end; p = q) {
+            const std::string_view l = line_at(p, &q), t = str_trim(l);
+            ++lines;
+            if (t == "---" || t == "...") end = q;
+            else if (!t.empty() && t[0] != '#' && !t.starts_with("- ") && t.find(':') == kNone && indent_of(l) == 0) return at;
+        }
+        if (!end) return at;
+        std::string key;
+        for (u32 k = 1; k + 1 < lines; ++k) {
+            size_t q = 0;
+            const std::string_view l = line_at(next, &q);
+            std::string_view v = str_trim(l);
+            next = q;
+            line_ = k;
+            if (v.empty() || v[0] == '#') continue;
+            if (v == "-" || v.starts_with("- ")) {
+                v = str_trim(v.substr(1));
+                if (!v.empty()) value(key, v, false);
+                continue;
+            }
+            const size_t colon = v.find(':');
+            if (colon == kNone || indent_of(l) > 0) {  // (what another key holds)
+                key.clear();
+                continue;
+            }
+            key = str_lower(str_trim(v.substr(0, colon)));
+            v = str_trim(v.substr(colon + 1));
+            if (v.empty() || (v[0] == '#' && key != "tags")) continue;
+            if (v[0] == '[') v = v.substr(1, std::min(v.find(']'), v.size()) - 1);
+            value(key, v, true);
+        }
+        note_.front.lines = lines;
+        line_ = lines;
+        return end;
+    }
+
+    // A key's value: one, or (list) several with commas between, each
+    // perhaps in quotes.
+    void value(const std::string& key, std::string_view v, bool list) {
+        const bool tags = key == "tags", aliases = key == "aliases", date = key == "date";
+        if (!tags && !aliases && !date) return;
+        for (size_t i = 0; i < v.size();) {
+            while (i < v.size() && (v[i] == ' ' || v[i] == '\t' || v[i] == ',')) ++i;
+            if (i >= v.size()) break;
+            std::string_view one;
+            if (v[i] == '"' || v[i] == '\'') {
+                const size_t close = v.find(v[i], i + 1);
+                one = v.substr(i + 1, close == kNone ? kNone : close - i - 1);
+                i = close == kNone ? v.size() : close + 1;
+                if (const size_t comma = v.find(',', i); list && comma != kNone) i = comma + 1;
+                else i = v.size();
+            } else {
+                const size_t end = list ? std::min(v.find(',', i), v.size()) : v.size();
+                one = v.substr(i, end - i);
+                i = end;
+                // (What follows " # " is a comment.)
+                if (const size_t c = tags ? one.find("# ") : one.find(" #"); c != kNone) one = one.substr(0, c), i = v.size();
+            }
+            one = str_trim(one);
+            if (one.empty()) continue;
+            if (date) {
+                if (note_.front.date.empty() && note_date(one.substr(0, 10))) note_.front.date = one.substr(0, 10);
+                return;
+            }
+            if (aliases) {
+                note_.front.aliases.emplace_back(one);
+                continue;
+            }
+            while (!one.empty()) {  // (a tag has no space in it: more than one)
+                const size_t space = std::min(one.find_first_of(" \t"), one.size());
+                std::string_view name = one.substr(0, space);
+                one = str_trim(one.substr(space));
+                while (name.starts_with('#')) name.remove_prefix(1);
+                if (!name.empty()) note_.tags.push_back({std::string(name), line_, place(name), place(name) + static_cast<u32>(name.size()), true});
+            }
+        }
+    }
+
+    // ------------------------------------------------ a paragraph's text
+
+    // A paragraph is gathered here, its lines without what is in front of
+    // them, and read once it ends (code and comments run over its lines).
+    struct Piece {
+        u32 at = 0;    // where it starts in para_
+        u32 from = 0;  // and in the text
+        u32 line = 0;
+    };
+    void add(std::string_view s) {
+        if (s.empty()) return;
+        if (!para_.empty()) para_ += '\n';
+        pieces_.push_back({static_cast<u32>(para_.size()), place(s), line_});
+        para_ += s;
+    }
+    void flush() {
+        if (!para_.empty()) inline_read();
+        para_.clear();
+        pieces_.clear();
+        underlinable_ = false;
+    }
+    const Piece& piece(size_t at) const {
+        const auto it = std::upper_bound(pieces_.begin(), pieces_.end(), at, [](size_t a, const Piece& p) { return a < p.at; });
+        return *std::prev(it);
+    }
+    u32 off(size_t at) const {
+        const Piece& p = piece(at);
+        return p.from + static_cast<u32>(at) - p.at;
+    }
+
+    // The next of something at or after a place that only goes forward.
+    struct Next {
+        std::string_view what;
+        size_t at = 0;
+        bool known = false;
+        size_t from(std::string_view s, size_t i) {
+            if (!known || (at != kNone && at < i)) at = s.find(what, i), known = true;
+            return at;
+        }
+    };
+
+    // A target taken apart: what it names and the heading after its #.
+    void aim(NoteLink* l, std::string_view dest, u32 from) {
+        l->target = dest;
+        size_t name = dest.size();
+        if (!l->outside())
+            if (const size_t hash = dest.find('#'); hash != kNone) {
+                l->heading = str_trim(dest.substr(hash + 1));
+                name = str_trim_right(dest.substr(0, hash)).size();
+                l->target.resize(name);
+            }
+        l->name_from = from;
+        l->name_to = from + static_cast<u32>(name);
+    }
+
+    // [[Target#Heading|text]] at i: where it ends, 0 if it is not one.
+    size_t wiki(std::string_view s, size_t i, bool embed) {
+        size_t end = i + 2;
+        while (end < s.size() && s[end] != ']' && s[end] != '[' && s[end] != '\n') ++end;
+        if (end + 1 >= s.size() || s[end] != ']' || s[end + 1] != ']') return 0;
+        std::string_view in = s.substr(i + 2, end - i - 2), text;
+        if (const size_t bar = in.find('|'); bar != kNone) {
+            text = str_trim(in.substr(bar + 1));
+            in = in.substr(0, bar);
+            if (in.ends_with('\\')) in.remove_suffix(1);  // (in a table, where a | alone ends the cell)
+        }
+        in = str_trim(in);
+        if (in.empty()) return 0;
+        NoteLink l;
+        l.wiki = true;
+        l.embed = embed;
+        l.text = text.substr(0, kMostText);
+        l.line = piece(i).line;
+        l.from = off(i) - (embed ? 1 : 0);
+        l.to = off(end) + 2;
+        aim(&l, in, off(static_cast<size_t>(in.data() - s.data())));
+        if (l.target.empty() && l.heading.empty()) return 0;
+        note_.links.push_back(std::move(l));
+        return end + 2;
+    }
+
+    // The (target "title") after a link's text, its ( at i: where it ends, 0
+    // if it is not one.
+    size_t target(std::string_view s, size_t i, std::string_view* dest) {
+        const size_t most = std::min(s.size(), i + kMostTarget);
+        size_t p = i + 1;
+        while (p < most && (s[p] == ' ' || s[p] == '\t')) ++p;
+        if (p < most && s[p] == '<') {
+            const size_t start = ++p;
+            while (p < most && s[p] != '>' && s[p] != '\n') ++p;
+            if (p >= most || s[p] != '>') return 0;
+            *dest = s.substr(start, p - start);
+            ++p;
+        } else {
+            const size_t start = p;
+            int in = 0;
+            for (; p < most && s[p] != ' ' && s[p] != '\t' && s[p] != '\n'; ++p) {
+                if (s[p] == '\\' && p + 1 < most && punct(s[p + 1])) ++p;
+                else if (s[p] == '(') ++in;
+                else if (s[p] == ')' && in-- == 0) break;
+            }
+            *dest = s.substr(start, std::min(p, most) - start);
+        }
+        while (p < most && (s[p] == ' ' || s[p] == '\t')) ++p;
+        if (p < most && (s[p] == '"' || s[p] == '\'')) {  // (its title)
+            const char q = s[p];
+            while (++p < most && s[p] != q && s[p] != '\n') {}
+            if (p >= most || s[p] != q) return 0;
+            ++p;
+            while (p < most && (s[p] == ' ' || s[p] == '\t')) ++p;
+        }
+        return p < most && s[p] == ')' && !dest->empty() ? p + 1 : 0;
+    }
+
+    void math(std::string_view s, size_t from, size_t to, size_t in, size_t out) {
+        note_.math.push_back({std::string(str_trim(s.substr(in, out - in))), piece(from).line, off(from), off(to - 1) + 1, false});
+    }
+
+    void inline_read() {
+        const std::string_view s = para_;
+        Next tick{"`"}, nl{"\n"}, dollars{"$$"}, round{"\\)"}, round_close{")"}, comment{"-->"}, gt{">"}, lt{"<"};
+        std::map<size_t, std::vector<size_t>> ticks;  // (the runs of `, by how long they are)
+        bool ticked = false;
+        const auto tick_close = [&](size_t from, size_t len) {
+            if (!ticked) {
+                ticked = true;
+                for (size_t k = s.find('`', from - len); k != kNone; k = s.find('`', k)) {
+                    const size_t start = k;
+                    while (k < s.size() && s[k] == '`') ++k;
+                    ticks[k - start].push_back(start);
+                }
+            }
+            const std::vector<size_t>& runs = ticks[len];
+            const auto it = std::lower_bound(runs.begin(), runs.end(), from);
+            return it == runs.end() ? kNone : *it;
+        };
+        // A $ that can close $x$: as the preview has it ("$5 and $6" is not math).
+        size_t closer = 0;
+        bool closer_known = false;
+        const auto dollar_close = [&](size_t from) {
+            if (closer_known && (closer == kNone || closer >= from)) return closer;
+            closer_known = true;
+            for (closer = s.find('$', from); closer != kNone; closer = s.find('$', closer + 1)) {
+                const char before = closer > 0 ? s[closer - 1] : ' ', after = closer + 1 < s.size() ? s[closer + 1] : ' ';
+                if (before != ' ' && before != '\t' && before != '\n' && before != '\\' && before != '$' && after != '$' && !digit(after)) break;
+            }
+            return closer;
+        };
+        // (Math is on one line, and has no code in it.)
+        const auto math_to = [&](size_t open, size_t close) { return close != kNone && close > open && tick.from(s, open) > close && nl.from(s, open) > close; };
+        std::vector<size_t> open;  // (the [s not closed yet)
+        size_t bang = kNone;       // (just after a !)
+        for (size_t i = 0; i < s.size();) {
+            const char c = s[i];
+            switch (c) {
+                case '\\':
+                    if (i + 1 < s.size() && s[i + 1] == '(')
+                        if (const size_t close = round.from(s, i + 2); math_to(i + 2, close)) {
+                            math(s, i, close + 2, i + 2, close);
+                            i = close + 2;
+                            continue;
+                        }
+                    i += i + 1 < s.size() && punct(s[i + 1]) ? 2 : 1;
+                    continue;
+                case '`': {
+                    size_t k = i;
+                    while (k < s.size() && s[k] == '`') ++k;
+                    const size_t close = tick_close(k, k - i);
+                    i = close == kNone ? k : close + (k - i);
+                    continue;
+                }
+                case '$':
+                    if (i + 1 < s.size() && s[i + 1] == '`') {  // ($`x`$)
+                        size_t k = i + 1;
+                        while (k < s.size() && s[k] == '`') ++k;
+                        const size_t len = k - i - 1, close = tick_close(k, len);
+                        if (close != kNone && close + len < s.size() && s[close + len] == '$') {
+                            math(s, i, close + len + 1, k, close);
+                            i = close + len + 1;
+                            continue;
+                        }
+                    } else if (i + 1 < s.size() && s[i + 1] == '$') {
+                        if (const size_t close = dollars.from(s, i + 2); math_to(i + 2, close)) {
+                            math(s, i, close + 2, i + 2, close);
+                            i = close + 2;
+                            continue;
+                        }
+                        i += 2;
+                        continue;
+                    } else if (i + 1 < s.size() && s[i + 1] != ' ' && s[i + 1] != '\t' && s[i + 1] != '\n') {
+                        if (const size_t close = dollar_close(i + 2); math_to(i + 1, close)) {
+                            math(s, i, close + 1, i + 1, close);
+                            i = close + 1;
+                            continue;
+                        }
+                    }
+                    break;
+                case '<':
+                    if (s.compare(i, 4, "<!--") == 0) {
+                        if (const size_t close = comment.from(s, i + 4); close != kNone) {
+                            i = close + 3;
+                            continue;
+                        }
+                    } else if (i + 1 < s.size() && (alpha(s[i + 1]) || s[i + 1] == '/')) {  // (a tag, or <https://...>)
+                        if (const size_t close = gt.from(s, i + 1); close != kNone && nl.from(s, i) > close && lt.from(s, i + 1) > close) {
+                            i = close + 1;
+                            continue;
+                        }
+                    }
+                    break;
+                case '!': bang = i + 1; break;
+                case '[':
+                    if (i + 1 < s.size() && s[i + 1] == '[')
+                        if (const size_t end = wiki(s, i, bang == i)) {
+                            i = end;
+                            continue;
+                        }
+                    // (With its ! in the top bit: a picture.)
+                    open.push_back(i << 1 | (bang == i ? 1 : 0));
+                    break;
+                case ']': {
+                    if (open.empty()) break;
+                    const size_t from = open.back() >> 1;
+                    const bool embed = open.back() & 1;
+                    open.pop_back();
+                    if (i + 1 >= s.size() || s[i + 1] != '(') break;
+                    std::string_view dest;
+                    if (const size_t close = round_close.from(s, i + 1); close == kNone || close > nl.from(s, i + 1)) break;
+                    const size_t end = target(s, i + 1, &dest);
+                    if (!end) break;
+                    NoteLink l;
+                    l.embed = embed;
+                    l.text = s.substr(from + 1, std::min(i - from - 1, kMostText));
+                    l.line = piece(from).line;
+                    l.from = off(from) - (embed ? 1 : 0);
+                    l.to = off(end - 1) + 1;
+                    aim(&l, dest, off(static_cast<size_t>(dest.data() - s.data())));
+                    note_.links.push_back(std::move(l));
+                    i = end;
+                    continue;
+                }
+                case '#':
+                    // (After a space, or what can open a word: not "C#", nor an address's #part.)
+                    if (i == 0 || std::strchr(" \t\n([{*_~=|,;", s[i - 1]))
+                        if (const size_t n = tag_length(s.substr(i + 1))) {
+                            note_.tags.push_back({std::string(s.substr(i + 1, n)), piece(i).line, off(i), off(i) + 1 + static_cast<u32>(n), false});
+                            i += n + 1;
+                            continue;
+                        }
+                    break;
+                default: break;
+            }
+            ++i;
+        }
+    }
+
+    struct Fence {
+        bool on = false;
+        char mark = 0;
+        size_t len = 0;
+        u32 quote = 0, base = 0;  // (the >s and the list item's columns it is in)
+    };
+
+    std::string_view text_;
+    Note note_;
+    u32 line_ = 0;
+    u32 depth_ = 0;                    // (the last line's >s)
+    std::vector<u32> lists_[kMostNest];  // (at each depth of quote, the columns the text of each list item open is at)
+    std::vector<std::pair<size_t, u32>> callouts_;  // (those open: which, and how many >s in)
+    Fence fence_;
+    u32 no_math_to_ = 0;  // ($$ on a line before this one finds no close: not looked for again)
+    std::string para_;
+    std::vector<Piece> pieces_;
+    bool underlinable_ = false;  // (the paragraph can be a heading, underlined)
+};
+
+}  // namespace
+
+bool NoteLink::outside() const {
+    // A scheme: a letter, then letters, digits, + . -, two of them at least
+    // ("c:/x" is a drive).
+    size_t n = 0;
+    while (n < target.size() && (alpha(target[n]) || (n > 0 && (digit(target[n]) || target[n] == '+' || target[n] == '.' || target[n] == '-')))) ++n;
+    return !wiki && ((n >= 2 && n < target.size() && target[n] == ':') || target.starts_with("//"));
+}
+
+Note note_read(std::string_view text) {
+    if (text.size() >= (u64{1} << 31)) text = {};  // (places are 32 bits)
+    return Reader(text).read();
+}
+
+std::string note_cell_code(std::string_view text, const NoteCell& cell) {
+    std::string out;
+    std::string_view code = text.substr(std::min<size_t>(cell.from, text.size()), cell.to - cell.from);
+    while (!code.empty()) {
+        const size_t nl = code.find('\n');
+        std::string_view l = code.substr(0, nl);
+        code = nl == kNone ? std::string_view() : code.substr(nl + 1);
+        size_t rest = 0;
+        quote_marks(l, cell.quote, 3 + cell.indent, &rest);
+        l.remove_prefix(rest);
+        u32 col = 0;
+        while (col < cell.indent && !l.empty() && (l[0] == ' ' || l[0] == '\t')) col += l[0] == ' ' ? 1 : 4 - col % 4, l.remove_prefix(1);
+        if (col > cell.indent) out.append(col - cell.indent, ' ');  // (a tab over the fence's column)
+        out += l;
+        if (nl != kNone) out += '\n';
+    }
+    return out;
+}
+
+bool note_file(std::string_view path) {
+    const std::string_view name = path_base(path);
+    return name.size() > 3 && name[0] != '.' && str_lower(name.substr(name.size() - 3)) == ".md";
+}
+
+std::string_view note_title(std::string_view path) {
+    std::string_view name = path_base(path);
+    if (note_file(path)) name.remove_suffix(3);
+    return name;
+}
+
+bool note_date(std::string_view s) {
+    if (s.size() != 10 || s[4] != '-' || s[7] != '-') return false;
+    for (size_t i = 0; i < 10; ++i)
+        if (i != 4 && i != 7 && !digit(s[i])) return false;
+    const auto num = [&](size_t at, size_t n) {
+        int v = 0;
+        for (size_t i = at; i < at + n; ++i) v = v * 10 + (s[i] - '0');
+        return v;
+    };
+    static constexpr int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const int y = num(0, 4), m = num(5, 2), d = num(8, 2);
+    if (m < 1 || m > 12 || d < 1) return false;
+    const bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    return d <= kDays[m - 1] + (m == 2 && leap ? 1 : 0);
+}
+
+}  // namespace blit

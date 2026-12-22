@@ -894,6 +894,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
     cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
     cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
+    cmd("sI", "in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
     cmd("sm", "man page\xE2\x80\xA6", "Open a man page\xE2\x80\xA6");
     cmd("sp", "chip pack\xE2\x80\xA6", "Find the pack for this chip\xE2\x80\xA6");
     cmd("st", "hits as a buffer", "Open Search in files' hits as a tab");

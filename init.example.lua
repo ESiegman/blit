@@ -316,6 +316,9 @@
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
+---------------------------------------------------------------- notes
+-- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
+
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
 

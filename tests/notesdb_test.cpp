@@ -1,0 +1,302 @@
+// The notes' index (src/editor/notesdb.hpp, notesindex.hpp), over a folder
+// of notes of its own under /tmp: read whole, then only what changed; notes
+// moved and deleted, folders made and gone, one that cannot be read; found
+// by words, "phrases", tag: and path:, with their lines; the tags, tasks,
+// links and names it holds; kept current by watching the folder and by what
+// blit saves; and made again when its file is damaged or deleted, in use
+// and between runs.
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "notesdb.hpp"
+#include "notesindex.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+static void check(const char* what, i64 got, i64 want) { check(what, std::to_string(got), std::to_string(want)); }
+
+static std::string top, dir, db_path;
+
+static void put(const std::string& rel, const std::string& text) {
+    const std::string path = dir + "/" + rel;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+    }
+}
+static void drop(const std::string& rel) { std::filesystem::remove_all(dir + "/" + rel); }
+// A file's change time, so that "by when they changed" is not a race.
+static void dated(const std::string& rel, i64 seconds) {
+    const timespec t[2] = {{seconds, 0}, {seconds, 0}};
+    ::utimensat(AT_FDCWD, (dir + "/" + rel).c_str(), t, 0);
+}
+
+static std::unique_ptr<NotesDb> open() {
+    std::string why;
+    std::unique_ptr<NotesDb> db = NotesDb::open(dir, db_path, &why);
+    if (!db) check("opened", why, "");
+    return db;
+}
+// A look, told as "changed gone why".
+static std::string look(bool ok, const NotesDb::Look& l) { return std::string(ok ? "" : "not: ") + std::to_string(l.changed) + " " + std::to_string(l.gone) + (l.why.empty() ? "" : " " + l.why); }
+static std::string scan(NotesDb& db) {
+    NotesDb::Look l;
+    const bool ok = db.scan(&l);
+    return look(ok, l);
+}
+static std::string scan_dirs(NotesDb& db, const std::vector<std::string>& dirs) {
+    NotesDb::Look l;
+    const bool ok = db.scan_dirs(dirs, &l);
+    return look(ok, l);
+}
+static std::string scan_file(NotesDb& db, const std::string& path) {
+    NotesDb::Look l;
+    const bool ok = db.scan_file(path, &l);
+    return look(ok, l);
+}
+
+static std::string shown(const std::vector<NoteHit>& hits) {
+    std::string out;
+    for (const NoteHit& h : hits) {
+        std::string text = h.text;
+        for (size_t k = h.marks.size(); k-- > 0;) text.insert(h.marks[k].second, ">"), text.insert(h.marks[k].first, "<");
+        out += (out.empty() ? "" : " | ") + h.path + (h.text.empty() ? "" : ":" + std::to_string(h.line) + ":" + std::to_string(h.col) + " " + text);
+    }
+    return out;
+}
+static std::string find(NotesDb& db, const std::string& typed, size_t most = 50) {
+    std::vector<NoteHit> hits;
+    if (!db.find(notes_query(typed), most, &hits)) return "failed";
+    return shown(hits);
+}
+
+static void notes_made() {
+    put("Compilers.md", "---\ntags: [cs/pl]\naliases: [COP 4020]\ndate: 2026-12-18\n---\n# Compilers\n\nA *parser* turns tokens into a tree.\nThe lexer comes first: a parser reads its tokens.\n\n- [ ] Read chapter 4 due:2026-01-20\n- [x] Buy the book\nSee [[Grammars#LL(1)|LL]] and ![[tree.png|300]].\n");
+    put("math/Groups.md", "A group is a set. #math/algebra\n\n```python\n# not a #tag\nparser = 1\n```\n- [ ] Prove Lagrange due:2026-01-05\n- [ ] Someday\n");
+    put("math/deep/Er\xC3\xA9" "chet.md", "R\xC3\xA9sum\xC3\xA9 of the lecture #Math\n");
+    put("Parser.md", "Nothing here.\n");
+    put("tree.png", "\x89PNG");
+    put(".hidden/no.md", "parser\n");
+    put(".trash.md", "parser\n");
+    put("todo.txt", "parser\n");
+    dated("Compilers.md", 1000), dated("math/Groups.md", 3000), dated("math/deep/Er\xC3\xA9" "chet.md", 2000), dated("Parser.md", 500);
+}
+
+static void test_kept() {
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    check("read whole", scan(*db), "4 0");
+    check("nothing changed: nothing read", scan(*db), "0 0");
+    db = open();
+    check("nor by another run", db ? scan(*db) : "", "0 0");
+    if (!db) return;
+    std::string names;
+    for (const NoteInfo& n : db->notes()) {
+        names += n.path + " " + n.date;
+        for (const std::string& a : n.aliases) names += "<" + a + ">";
+        names += ";";
+    }
+    check("the notes", names, "Compilers.md 2026-12-18<COP 4020>;Parser.md ;math/Groups.md ;math/deep/Er\xC3\xA9" "chet.md ;");
+    std::string tags;
+    for (const NoteTagUse& t : db->tags()) tags += t.name + " " + std::to_string(t.notes) + ";";
+    check("the tags", tags, "cs/pl 1;Math 1;math/algebra 1;");
+    std::string tasks;
+    for (const NoteTaskIn& t : db->tasks(true)) tasks += t.path + ":" + std::to_string(t.task.line) + " " + t.task.text + " " + t.task.due + ";";
+    check("the open tasks, by when they are due", tasks, "math/Groups.md:6 Prove Lagrange 2026-01-05;Compilers.md:10 Read chapter 4 2026-01-20;math/Groups.md:7 Someday ;");
+    check("the done ones too", static_cast<i64>(db->tasks(false).size()), 4);
+    std::string links;
+    for (const NoteLink& l : db->links("Compilers.md")) links += (l.embed ? "!" : "") + l.target + "#" + l.heading + "|" + l.text + ";";
+    check("a note's links", links, "Grammars#LL(1)|LL;!tree.png#|300;");
+}
+
+static void test_found() {
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    check("a word, in a name first", find(*db, "parser"), "Parser.md | math/Groups.md:4:0 <parser> = 1 | Compilers.md:7:3 A *<parser>* turns tokens into a tree. | Compilers.md:8:25 The lexer comes first: a <parser> reads its tokens.");
+    check("words: the lines with the most of them", find(*db, "lexer tokens"), "Compilers.md:8:4 The <lexer> comes first: a parser reads its <tokens>.");
+    check("the last as it is typed", find(*db, "tokens tre"), "Compilers.md:7:17 A *parser* turns <tokens> into a <tree>.");
+    check("not once a space is after it", find(*db, "tokens tre "), "");
+    check("a phrase", find(*db, "\"turns tokens\""), "Compilers.md:7:11 A *parser* <turns tokens> into a tree.");
+    check("an accent or none", find(*db, "resume"), "math/deep/Er\xC3\xA9" "chet.md:0:0 <R\xC3\xA9sum\xC3\xA9> of the lecture #Math");
+    check("an alias", find(*db, "\"cop 4020\"").substr(0, 12), "Compilers.md");
+    check("a tag, and those in it: the last changed first", find(*db, "tag:math "), "math/Groups.md:0:18 A group is a set. <#math/algebra> | math/deep/Er\xC3\xA9" "chet.md:0:24 R\xC3\xA9sum\xC3\xA9 of the lecture <#Math>");
+    check("with its #, in any case", find(*db, "tag:#MATH/Algebra "), "math/Groups.md:0:18 A group is a set. <#math/algebra>");
+    check("in the front matter", find(*db, "tag:cs "), "Compilers.md:1:7 tags: [<cs/pl>]");
+    check("one being typed", find(*db, "tag:c"), "Compilers.md:1:7 tags: [<cs/pl>]");
+    check("not once it is typed", find(*db, "tag:c "), "");
+    check("a path, in any case", find(*db, "path:MATH/d"), "math/deep/Er\xC3\xA9" "chet.md");
+    check("all of them", find(*db, "tag:math path:math parser"), "math/Groups.md:4:0 <parser> = 1");
+    check("nothing typed: the last changed", find(*db, "", 2), "math/Groups.md | math/deep/Er\xC3\xA9" "chet.md");
+    check("none", find(*db, "nothinglikethis"), "");
+    check("what is FTS5's own is only words", find(*db, "NOT ( * ^ : \" AND") + find(*db, "lexer NEAR(") + find(*db, "body:lexer") + find(*db, "\xE2\x80\x94"), "");
+    const NotesQuery q = notes_query("a  \"b c\" tag:\"x y\" path:\"My Notes\" tag: path: -- d");
+    check("taken apart", q.words + " / " + q.tags.at(0) + " / " + q.paths.at(0) + (q.typing_tag ? " typing" : ""), "\"a\" \"b c\" \"d\"* / x y / my notes");
+    check("a filter in quotes is words", notes_query("\"tag:x\"").words, "\"tag:x\"");
+}
+
+static void test_changes() {
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    scan(*db);
+    put("Parser.md", "It reads zebras.\n");
+    check("one file", scan_file(*db, dir + "/Parser.md"), "1 0");
+    check("its new text found", find(*db, "zebras"), "Parser.md:0:9 It reads <zebras>.");
+    check("the old is not", find(*db, "nothing"), "");
+    check("the same again: not read", scan_file(*db, dir + "/Parser.md"), "0 0");
+    check("no note", scan_file(*db, dir + "/todo.txt") + scan_file(*db, "/elsewhere/x.md") + scan_file(*db, dir + "/.hidden/no.md"), "0 00 00 0");
+    put("math/New.md", "quagga\n");
+    drop("math/Groups.md");
+    check("a folder: one made, one gone", scan_dirs(*db, {dir + "/math"}), "1 1");
+    check("found", find(*db, "quagga") + find(*db, "Lagrange"), "math/New.md:0:0 <quagga>");
+    check("its tasks gone with it", static_cast<i64>(db->tasks(false).size()), 2);
+    put("a/b/c.md", "okapi\n");
+    check("folders made", scan_dirs(*db, {dir}), "1 0");
+    std::filesystem::rename(dir + "/a", dir + "/z");
+    check("a folder moved", scan_dirs(*db, {dir}), "1 1");
+    check("found there", find(*db, "okapi"), "z/b/c.md:0:0 <okapi>");
+    drop("z");
+    check("a folder gone", scan_dirs(*db, {dir, dir + "/z", dir + "/z/b"}), "0 1");
+    put("binary.md", std::string("ab\0cd", 5));
+    put("Big.md", std::string(9u << 20, 'x'));
+    dated("binary.md", 4000), dated("Big.md", 3500);
+    check("no text, or too much of it", scan(*db), "2 0");
+    check("known by their names", find(*db, "path:bi"), "binary.md | Big.md");
+    check("and found by them", find(*db, "big"), "Big.md");
+    drop("binary.md"), drop("Big.md");
+    put("ctl.md", "a\x01gnu\x02 b\r\ngnu\r\n");
+    scan(*db);
+    check("bytes that mark what is found, in a note", find(*db, "gnu"), "ctl.md:0:2 a <gnu>  b | ctl.md:1:0 <gnu>");
+    drop("ctl.md");
+    put("long.md", std::string(300, 'x') + " \xC3\xA9 emu " + std::string(400, 'y') + "\n");
+    scan(*db);
+    std::vector<NoteHit> hits;
+    db->find(notes_query("emu"), 5, &hits);
+    check("a long line is cut round it", hits.size() == 1 && hits[0].text.size() < 260 && hits[0].col == 304 ? hits[0].text.substr(hits[0].marks[0].first, 3) : shown(hits), "emu");
+    drop("long.md");
+    std::filesystem::create_directory_symlink(dir, dir + "/math/loop");
+    check("a link to a folder it is in: not gone round", scan(*db), "0 1");
+    drop("math/loop");
+    if (::geteuid() != 0) {
+        ::chmod((dir + "/math").c_str(), 0);
+        check("a folder that cannot be read", scan(*db), "0 0 cannot read " + dir + "/math: Permission denied");
+        check("what is known of it kept", find(*db, "quagga"), "math/New.md:0:0 <quagga>");
+        ::chmod((dir + "/math").c_str(), 0755);
+    }
+    std::filesystem::rename(dir, dir + "-away");
+    check("the whole folder away", scan(*db), "not: 0 0 there is no folder " + dir);
+    check("its index kept", db->count() > 0 ? "yes" : "no", "yes");
+    std::filesystem::rename(dir + "-away", dir);
+    NotesDb::Look l;
+    int left = 3;
+    l.stop = [&] { return --left < 0; };
+    put("stopped.md", "x");
+    check("stopped", db->scan(&l) ? "no" : "yes", "yes");
+    check("and taken up again", scan(*db), "1 0");
+    drop("stopped.md");
+}
+
+// The index asked, the answer waited for.
+static std::string asked(NotesIndex& ix, const std::string& typed) {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::string out;
+    bool done = false;
+    ix.ask([&](NotesDb* db) {
+        std::lock_guard lock(mu);
+        out = db ? find(*db, typed) : "no index";
+        done = true;
+        cv.notify_all();
+    });
+    std::unique_lock lock(mu);
+    if (!cv.wait_for(lock, std::chrono::seconds(20), [&] { return done; })) return "no answer";
+    return out;
+}
+// Asked again until it says so (10 s at most).
+static void comes(const char* what, NotesIndex& ix, const std::string& typed, const std::string& want) {
+    std::string got;
+    for (const u64 until = now_ns() + 10'000'000'000ull; now_ns() < until;) {
+        got = asked(ix, typed);
+        if (got == want) return;
+        ::usleep(10'000);
+    }
+    check(what, got, want);
+}
+static void settled(NotesIndex& ix) {
+    for (const u64 until = now_ns() + 20'000'000'000ull; ix.busy() && now_ns() < until;) ::usleep(2'000);
+}
+
+static void test_watched() {
+    std::atomic<int> told{0};
+    NotesIndex ix(dir + "/", db_path, [&] { ++told; });
+    settled(ix);
+    check("ready", ix.status(), "4 notes");
+    check("and said so", told > 0 ? "yes" : "no", "yes");
+    put("Parser.md", "It reads yaks.\n");
+    comes("a note written by another program", ix, "yaks", "Parser.md:0:9 It reads <yaks>.");
+    put("new/deeper/Made.md", "ibex\n");
+    comes("folders made, a note in them", ix, "ibex", "new/deeper/Made.md:0:0 <ibex>");
+    put("new/deeper/Made.md", "ibex and lynx\n");
+    comes("and changed there", ix, "lynx", "new/deeper/Made.md:0:9 ibex and <lynx>");
+    drop("new");
+    comes("gone", ix, "ibex", "");
+    put("Saved.md", "civet\n");
+    ix.saved(dir + "/Saved.md");
+    settled(ix);
+    check("one saved by blit, at once", asked(ix, "civet"), "Saved.md:0:0 <civet>");
+    drop("Saved.md");
+    comes("let go", ix, "civet", "");
+    // The index's file deleted, and damaged, while it is in use.
+    std::filesystem::remove(db_path);
+    std::filesystem::remove(db_path + "-wal");
+    std::filesystem::remove(db_path + "-shm");
+    comes("deleted: made again", ix, "yaks", "Parser.md:0:9 It reads <yaks>.");
+    settled(ix);
+    check("all of it", ix.status(), "4 notes");
+}
+
+static void test_lost() {
+    if (FILE* f = std::fopen(db_path.c_str(), "r+b")) {
+        for (int k = 0; k < 4096; ++k) std::fputc('z', f);
+        std::fclose(f);
+    }
+    std::filesystem::remove(db_path + "-wal");
+    std::filesystem::remove(db_path + "-shm");
+    NotesIndex ix(dir, db_path, {});
+    settled(ix);
+    check("damaged between runs: made again", ix.status() + ", " + asked(ix, "yaks"), "4 notes, Parser.md:0:9 It reads <yaks>.");
+}
+
+int main() {
+    char tmp[] = "/tmp/blit-notesdb-XXXXXX";
+    if (!::mkdtemp(tmp)) return 1;
+    top = tmp;
+    dir = top + "/My Notes";
+    db_path = notes_db_path(top + "/cache", dir);
+    check("where it is kept", db_path.substr(0, db_path.size() - 22), top + "/cache/notes/My_Notes-");
+    notes_made();
+    test_kept();
+    test_found();
+    test_changes();
+    test_watched();
+    test_lost();
+    std::filesystem::remove_all(top);
+    if (failed == 0) std::printf("notesdb ok\n");
+    return failed ? 1 : 0;
+}

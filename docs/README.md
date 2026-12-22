@@ -21,6 +21,7 @@ takes a first project from install to a breakpoint.
 - [GPUs](gpu.md): HIP's ISA, ROCm, GPU traces and the Compute tab.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Files that aren't code](files.md): Markdown, pictures, PDFs, LaTeX and Typst, tables and data files, the workbench.
+- [Notes](notes.md): a folder of Markdown notes, what is written in them, and finding in all of them.
 - [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
 - [Architecture guide](architecture.md): a map of the source for agents and new contributors: the hard rules CI enforces, where to find things, how to add a command, setting, feature or test.
 - [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.

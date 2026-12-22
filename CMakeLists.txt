@@ -294,6 +294,10 @@ if(BLIT_DEV)
   add_executable(blit_systrace_test tests/systrace_test.cpp src/editor/systrace.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_systrace_test PRIVATE blit_core)
   add_test(NAME systrace COMMAND blit_systrace_test)
+  # A note's Markdown: links, tags, front matter, tasks, math, callouts, cells (tests/notemd_test.cpp).
+  add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notemd_test PRIVATE blit_core)
+  add_test(NAME notemd COMMAND blit_notemd_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
@@ -358,6 +362,11 @@ if(BLIT_DEV)
     add_executable(blit_statedb_test tests/statedb_test.cpp)
     target_link_libraries(blit_statedb_test PRIVATE blit_core)
     add_test(NAME statedb COMMAND blit_statedb_test)
+    # The notes' index: read, kept as the files change, searched by words,
+    # tag: and path:, made again when lost (tests/notesdb_test.cpp).
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    target_link_libraries(blit_notesdb_test PRIVATE blit_core)
+    add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
@@ -913,6 +922,8 @@ if(BLIT_DEV)
     blit_drive_test(slurm)
     # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
     blit_drive_test(library)
+    # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
+    blit_drive_test(notes)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
@@ -959,7 +970,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

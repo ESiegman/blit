@@ -1915,11 +1915,6 @@ void App::find_query() {
             std::ranges::stable_partition(f.entries, [&](const Find::Entry& e) { return (f.item_ids[e.index] & 0xC0000000u) == kMappingItem; });
             if (!f.entries.empty() || f.chord_query) return;
         }
-        if (f.as_given) {
-            for (u32 i = 0; i < f.items.size(); ++i) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, 0, i});
-            Find::tried(*this);
-            return;
-        }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
         (void)filters_of(f.typed);
         // How closely a term is in a command's name: a word of it (0), the
@@ -2010,6 +2005,11 @@ void App::find_query() {
             f.typed_asked = f.typed;
             f.typed_changed(f.typed);
             f.entries.clear();  // (rows given at once, find_set_items's, are listed below as any are)
+        }
+        if (f.as_given) {  // (find_live_rows: what is typed was the question, these are its answers)
+            for (u32 i = 0; i < f.items.size(); ++i) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, 0, i});
+            Find::tried(*this);
+            return;
         }
         const std::string by = f.filter_by ? f.filter_by(f.typed) : f.typed;
         const std::vector<FuzzyTerm> terms = fuzzy_terms(by);

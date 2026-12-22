@@ -139,6 +139,7 @@
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
+#include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
 #include "appprojbox.hpp"
@@ -2040,6 +2041,7 @@ struct App::Features {
     ProjFeature proj_boxes{core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
+    NotesFeature notes{core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2195,6 +2197,7 @@ CmakeFeature& App::cmake() { return features().cmake; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
+NotesFeature& App::notes() { return features().notes; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }

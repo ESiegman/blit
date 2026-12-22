@@ -1,0 +1,566 @@
+// The notes' index (notesdb.hpp): the folder walked, the notes that changed
+// read and put in SQLite some hundreds at a time, and asked.
+#include "notesdb.hpp"
+
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "fsio.hpp"
+#include "statedb.hpp"
+#include "strutil.hpp"
+#include "vfs.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr int kDeepest = 32;
+constexpr size_t kMostNotes = 500'000;
+constexpr u64 kLargestNote = 8u << 20;  // a larger one is known by its name only
+// How many notes (or bytes of them) are put in the index at once: a search
+// sees them as they come, and a stop loses no more than these.
+constexpr size_t kBatchNotes = 256, kBatchBytes = 4u << 20;
+constexpr char kOpen = '\x01', kClose = '\x02';  // round what is found, in what SQLite gives back
+
+// What is kept, and how it is read from a note: the index's file is named
+// with this, so a change of either is a new number, and a new index.
+constexpr int kVersion = 1;
+
+StateSchema schema() {
+    StateSchema s;
+    s.name = "the notes' index";
+    s.migrations.push_back({1,
+                            "CREATE TABLE notes(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, dir TEXT NOT NULL, date TEXT NOT NULL, modified INTEGER NOT NULL, size INTEGER NOT NULL);"
+                            "CREATE INDEX notes_dir ON notes(dir);"
+                            "CREATE TABLE aliases(note INTEGER, n INTEGER, name TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE TABLE links(note INTEGER, n INTEGER, line INTEGER, wiki INTEGER, embed INTEGER, target TEXT NOT NULL, heading TEXT NOT NULL, text TEXT NOT NULL,"
+                            " PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE TABLE tags(note INTEGER, n INTEGER, line INTEGER, col INTEGER, name TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE INDEX tags_key ON tags(key);"
+                            "CREATE TABLE tasks(note INTEGER, n INTEGER, line INTEGER, mark INTEGER, indent INTEGER, done INTEGER, due TEXT NOT NULL, text TEXT NOT NULL,"
+                            " PRIMARY KEY(note, n)) WITHOUT ROWID;"
+                            "CREATE VIRTUAL TABLE words USING fts5(title, aliases, body, tokenize = 'unicode61 remove_diacritics 2');"
+                            // (A word in a note's name counts for more than one in its text.)
+                            "INSERT INTO words(words, rank) VALUES('rank', 'bm25(10.0, 8.0, 1.0)');",
+                            {}});
+    return s;
+}
+
+// s cut to at most n bytes, not inside a character.
+size_t cut_at(std::string_view s, size_t n) {
+    if (n >= s.size()) return s.size();
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+    return n;
+}
+
+// A line as a hit shows it: without the space round it, and, a long one,
+// from a little before the first mark. (marks: bytes of the line.)
+void show_line(std::string_view line, const std::vector<std::pair<u32, u32>>& marks, NoteHit* h) {
+    constexpr size_t kBefore = 40, kMost = 240;
+    const std::string_view trimmed = str_trim(line);
+    if (trimmed.empty()) return;
+    size_t from = static_cast<size_t>(trimmed.data() - line.data());
+    const size_t end = from + trimmed.size();
+    if (!marks.empty()) {
+        h->col = marks[0].first;
+        if (marks[0].first > from + kBefore && trimmed.size() > kMost / 2) {
+            from = cut_at(line, marks[0].first - kBefore);
+            h->text = "\xE2\x80\xA6";
+        }
+    }
+    const size_t to = from + cut_at(line.substr(from, end - from), kMost), lead = h->text.size();
+    h->text += line.substr(from, to - from);
+    if (to < end) h->text += "\xE2\x80\xA6";
+    for (const auto& [a, b] : marks)
+        if (a >= from && b <= to) h->marks.emplace_back(static_cast<u32>(a - from + lead), static_cast<u32>(b - from + lead));
+}
+
+// The lines of a text with kOpen and kClose round what was found: those
+// with the most different words, `most` of them at most, added to hits.
+void marked_lines(const std::string& path, std::string_view text, u32 most, std::vector<NoteHit>* hits) {
+    struct Line {
+        u32 no = 0;
+        std::string text;
+        std::vector<std::pair<u32, u32>> marks;
+        std::vector<std::string> words;
+    };
+    std::vector<Line> lines;
+    size_t best = 0;
+    u32 no = 0;
+    bool in = false;  // (a phrase found can run over a line's end)
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string_view l = text.substr(at, nl - at);
+        if (in || l.find(kOpen) != std::string_view::npos) {
+            Line one;
+            one.no = no;
+            u32 from = 0;
+            const auto mark = [&] {
+                const u32 to = static_cast<u32>(one.text.size());
+                if (to == from) return;
+                one.marks.emplace_back(from, to);
+                std::string w = str_lower(std::string_view(one.text).substr(from));
+                if (std::ranges::find(one.words, w) == one.words.end()) one.words.push_back(std::move(w));
+            };
+            for (const char c : l) {
+                if (c == kOpen) from = static_cast<u32>(one.text.size()), in = true;
+                else if (c == kClose) mark(), in = false;
+                else one.text += c;
+            }
+            if (in) mark();
+            if (!one.marks.empty()) {
+                best = std::max(best, one.words.size());
+                lines.push_back(std::move(one));
+            }
+        }
+        at = nl + 1;
+        ++no;
+    }
+    for (const Line& l : lines) {
+        if (l.words.size() < best) continue;
+        if (most-- == 0) break;
+        NoteHit h;
+        h.path = path;
+        h.line = l.no;
+        show_line(l.text, l.marks, &h);
+        hits->push_back(std::move(h));
+    }
+}
+
+std::string_view line_of(std::string_view text, u32 line) {
+    size_t at = 0;
+    for (; line > 0; --line) {
+        at = text.find('\n', at);
+        if (at == std::string_view::npos) return {};
+        ++at;
+    }
+    return text.substr(at, text.find('\n', at) - at);
+}
+
+}  // namespace
+
+NotesQuery notes_query(std::string_view typed) {
+    NotesQuery q;
+    for (size_t i = 0; i < typed.size();) {
+        if (std::strchr(" \t\r\n", typed[i])) {
+            ++i;
+            continue;
+        }
+        // One thing typed: to a space, those in quotes part of it.
+        std::string one;
+        const size_t from = i;
+        bool quoted = false, ended = false;
+        for (; i < typed.size() && (quoted || !std::strchr(" \t\r\n", typed[i])); ++i) {
+            if (typed[i] == '"') quoted = !quoted, ended = !quoted;
+            else if (typed[i] != '\0') one += typed[i], ended = false;
+        }
+        const bool last = i >= typed.size() && !ended;  // (no space, nor closing quote, after it: still being typed)
+        const std::string low = str_lower(one);
+        if (typed[from] != '"' && low.starts_with("tag:")) {
+            std::string t = low.substr(4);
+            while (t.starts_with('#')) t.erase(0, 1);
+            while (t.ends_with('/')) t.pop_back();
+            if (t.empty()) continue;
+            q.tags.push_back(std::move(t));
+            q.typing_tag = last;
+            continue;
+        }
+        if (typed[from] != '"' && low.starts_with("path:")) {
+            if (low.size() > 5) q.paths.push_back(low.substr(5));
+            continue;
+        }
+        // (With no letter or digit, there is nothing of it in the index.)
+        if (std::ranges::none_of(one, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
+        q.words += (q.words.empty() ? "\"" : " \"") + one + "\"";
+        if (last) q.words += "*";
+    }
+    return q;
+}
+
+std::string notes_db_path(const std::string& cache, const std::string& folder) {
+    if (cache.empty()) return {};
+    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's)
+    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    std::string name(path_base(folder));
+    for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') c = '_';
+    return cache + "/notes/" + (name.empty() ? "root" : name) + "-" + hex_u64(h, 16).substr(2) + ".v" + std::to_string(kVersion) + ".db";
+}
+
+NotesDb::~NotesDb() = default;
+
+std::unique_ptr<NotesDb> NotesDb::open(const std::string& folder, const std::string& db_path, std::string* why) {
+    if (db_path.empty()) {
+        *why = "there is no cache folder to keep the notes' index in";
+        return nullptr;
+    }
+    std::unique_ptr<NotesDb> n(new NotesDb());
+    n->folder_ = folder;
+    while (n->folder_.size() > 1 && n->folder_.ends_with('/')) n->folder_.pop_back();
+    char real[PATH_MAX];
+    n->real_ = ::realpath(n->folder_.c_str(), real) ? std::string(real) : n->folder_;
+    n->db_ = StateDb::open(db_path, schema(), why);
+    if (!n->db_) return nullptr;
+    n->restarts_ = n->db_->restarts();
+    struct stat st{};
+    if (::stat(db_path.c_str(), &st) == 0) n->dev_ = static_cast<u64>(st.st_dev), n->ino_ = static_cast<u64>(st.st_ino);
+    return n;
+}
+
+bool NotesDb::there() const {
+    struct stat st{};
+    return db_->restarts() == restarts_ && ::stat(db_->path().c_str(), &st) == 0 && static_cast<u64>(st.st_dev) == dev_ && static_cast<u64>(st.st_ino) == ino_;
+}
+
+// ---------------------------------------------------------------- the files
+
+// A folder's notes and the folders in it (hidden ones left out). False:
+// there is none, or it cannot be read.
+bool NotesDb::list(const std::string& dir, std::vector<File>* files, std::vector<std::string>* dirs, Look* look) {
+    const std::string path = whole(dir);
+    if (look->dir) look->dir(path);
+    DIR* d = ::opendir(path.c_str());
+    if (!d) {
+        if (errno != ENOENT && errno != ENOTDIR) {
+            look->why = "cannot read " + path + ": " + errno_text(errno);
+            shut_.push_back(dir);
+        }
+        return false;
+    }
+    while (const dirent* e = ::readdir(d)) {
+        const std::string_view name = e->d_name;
+        if (name.starts_with('.')) continue;
+        const bool note = note_file(name);
+        if (!note && e->d_type != DT_DIR && e->d_type != DT_LNK && e->d_type != DT_UNKNOWN) continue;
+        std::string rel = dir.empty() ? std::string(name) : dir + "/" + std::string(name);
+        struct stat st{};
+        if (::fstatat(::dirfd(d), e->d_name, &st, 0) != 0) continue;
+        if (S_ISDIR(st.st_mode)) dirs->push_back(std::move(rel));
+        else if (note && S_ISREG(st.st_mode)) files->push_back({std::move(rel), dir, mtime_ns(st), static_cast<i64>(st.st_size)});
+    }
+    ::closedir(d);
+    return true;
+}
+
+void NotesDb::walk(const std::string& dir, int depth, std::vector<File>* files, Look* look) {
+    if (depth > kDeepest || files->size() >= kMostNotes || (look->stop && look->stop())) return;
+    struct stat st{};
+    if (::stat(whole(dir).c_str(), &st) != 0 || !seen_.emplace(static_cast<u64>(st.st_dev), static_cast<u64>(st.st_ino)).second) return;
+    std::vector<std::string> dirs;
+    if (!list(dir, files, &dirs, look)) return;
+    dirs_.insert(dir);
+    std::ranges::sort(dirs);
+    for (const std::string& d : dirs) walk(d, depth + 1, files, look);
+}
+
+// What the index has: of the whole folder, or of one folder in it.
+bool NotesDb::known(const std::string* dir, Known* out, std::string* why) {
+    const auto row = [&](const StateRow& r) {
+        (*out)[r[0].text()] = {r[1].integer(), r[2].integer()};
+        return true;
+    };
+    if (dir) return db_->query("SELECT path, modified, size FROM notes WHERE dir = ?", {*dir}, row, why);
+    return db_->query("SELECT path, modified, size FROM notes", {}, row, why);
+}
+
+bool NotesDb::scan(Look* look) {
+    if (fs_kind(folder_) != 2) {
+        look->why = "there is no folder " + folder_;
+        return false;
+    }
+    dirs_.clear();
+    shut_.clear();
+    std::vector<File> files;
+    walk("", 0, &files, look);
+    seen_.clear();
+    if (look->stop && look->stop()) return dirs_.clear(), false;
+    Known have;
+    return known(nullptr, &have, &look->why) && update(files, have, look);
+}
+
+bool NotesDb::scan_dirs(const std::vector<std::string>& dirs, Look* look) {
+    for (const std::string& path : dirs) {
+        std::string dir;
+        if (path.starts_with(folder_ + "/")) dir = path.substr(folder_.size() + 1);
+        else if (path != folder_) return scan(look);
+        // (In a hidden folder: nothing of ours.)
+        if (dir.starts_with('.') || dir.find("/.") != std::string::npos) continue;
+        if (!dirs_.contains(dir)) return scan(look);
+        std::vector<File> files;
+        std::vector<std::string> in;
+        if (!list(dir, &files, &in, look)) return scan(look);
+        // The folders in it: the same as the last time?
+        size_t same = 0, were = 0;
+        for (const std::string& d : in) same += dirs_.contains(d);
+        const std::string under = dir.empty() ? std::string() : dir + "/";
+        for (auto it = dirs_.lower_bound(under); it != dirs_.end() && it->starts_with(under); ++it)
+            were += !it->empty() && *it != dir && it->find('/', under.size()) == std::string::npos;
+        if (same != in.size() || same != were) return scan(look);
+        Known have;
+        if (!known(&dir, &have, &look->why) || !update(files, have, look)) return false;
+    }
+    return true;
+}
+
+bool NotesDb::scan_file(const std::string& path, Look* look) {
+    std::string rel;
+    for (const std::string* top : {&folder_, &real_})
+        if (rel.empty() && path.starts_with(*top + "/")) rel = path.substr(top->size() + 1);
+    if (rel.empty() || !note_file(rel) || rel.starts_with('.') || rel.find("/.") != std::string::npos) return true;
+    File f;
+    f.path = rel;
+    f.dir = path_dir(rel);
+    if (!dirs_.contains(f.dir)) return scan(look);  // (a folder made for it, or one not looked at yet)
+    struct stat st{};
+    std::vector<File> files;
+    if (::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+        f.modified = mtime_ns(st);
+        f.size = static_cast<i64>(st.st_size);
+        files.push_back(std::move(f));
+    }
+    Known have;
+    const auto row = [&](const StateRow& r) {
+        have[rel] = {r[0].integer(), r[1].integer()};
+        return true;
+    };
+    return db_->query("SELECT modified, size FROM notes WHERE path = ?", {rel}, row, &look->why) && update(files, have, look);
+}
+
+// The index made to say what the files do: those of `have` not among
+// `files` taken out, and those that differ read again.
+bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
+    std::vector<const File*> todo;
+    for (const File& f : files) {
+        const auto it = have.find(f.path);
+        if (it == have.end() || it->second.modified != f.modified || it->second.size != f.size) todo.push_back(&f);
+        if (it != have.end()) have.erase(it);
+    }
+    std::vector<StateRow> gone;
+    for (const auto& [path, h] : have) {
+        const bool shut = std::ranges::any_of(shut_, [&](const std::string& d) { return d.empty() || path.starts_with(d + "/"); });
+        if (!shut) gone.push_back({path});
+    }
+    // (Each table's rows of a note, before the note itself.)
+    const auto forget = [&](const std::vector<StateRow>& paths) {
+        for (const char* t : {"aliases", "links", "tags", "tasks"})
+            if (!db_->exec_each("DELETE FROM " + std::string(t) + " WHERE note = (SELECT id FROM notes WHERE path = ?)", paths, &look->why)) return false;
+        return db_->exec_each("DELETE FROM words WHERE rowid = (SELECT id FROM notes WHERE path = ?)", paths, &look->why) &&
+               db_->exec_each("DELETE FROM notes WHERE path = ?", paths, &look->why);
+    };
+    if (!gone.empty()) {
+        if (!db_->transaction([&] { return forget(gone); }, &look->why)) return false;
+        look->gone += static_cast<u32>(gone.size());
+    }
+
+    u32 read = 0;
+    const u32 of = static_cast<u32>(todo.size());
+    for (size_t k = 0; k < todo.size();) {
+        if (look->stop && look->stop()) return false;
+        // Some read and taken apart, before the index is held.
+        struct One {
+            const File* file = nullptr;
+            std::string body;
+            Note note;
+        };
+        std::vector<One> some;
+        for (size_t bytes = 0; k < todo.size() && some.size() < kBatchNotes && bytes < kBatchBytes; ++k) {
+            One o;
+            o.file = todo[k];
+            i64 modified = 0;
+            const u8 how = read_whole(whole(o.file->path), kLargestNote, &o.body, &modified, true);
+            if (how == kReadNone) continue;  // (gone since: its folder is told of again)
+            if (how == kReadFailed) {
+                look->why = "cannot read " + whole(o.file->path);
+                continue;  // (what is known of it stays, and it is tried again)
+            }
+            if (how != kReadOk) o.body.clear();  // (too large, or no text: known by its name)
+            std::ranges::replace_if(o.body, [](char c) { return c == kOpen || c == kClose || c == '\0'; }, ' ');
+            o.note = note_read(o.body);
+            bytes += o.body.size();
+            some.push_back(std::move(o));
+        }
+        const bool ok = db_->transaction(
+            [&] {
+                std::vector<StateRow> paths, notes, words, aliases, links, tags, tasks;
+                for (const One& o : some) paths.push_back({o.file->path});
+                if (!forget(paths)) return false;
+                const std::optional<StateValue> last = db_->one("SELECT coalesce(max(id), 0) FROM notes");
+                if (!last) return false;
+                i64 id = last->integer();
+                for (One& o : some) {
+                    ++id;
+                    notes.push_back({id, o.file->path, o.file->dir, o.note.front.date, o.file->modified, o.file->size});
+                    std::string names;
+                    for (i64 n = 0; const std::string& a : o.note.front.aliases) {
+                        aliases.push_back({id, n++, a});
+                        names += a + "\n";
+                    }
+                    for (i64 n = 0; const NoteLink& l : o.note.links) links.push_back({id, n++, i64{l.line}, int{l.wiki}, int{l.embed}, l.target, l.heading, l.text});
+                    for (i64 n = 0; const NoteTag& t : o.note.tags) {
+                        const size_t nl = t.from ? o.body.rfind('\n', t.from - 1) : std::string::npos;
+                        tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name)});
+                    }
+                    for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text});
+                    words.push_back({id, std::string(note_title(o.file->path)), std::move(names), std::move(o.body)});
+                }
+                return db_->exec_each("INSERT INTO notes(id, path, dir, date, modified, size) VALUES(?, ?, ?, ?, ?, ?)", notes, &look->why) &&
+                       db_->exec_each("INSERT INTO words(rowid, title, aliases, body) VALUES(?, ?, ?, ?)", words, &look->why) &&
+                       db_->exec_each("INSERT INTO aliases VALUES(?, ?, ?)", aliases, &look->why) &&
+                       db_->exec_each("INSERT INTO links VALUES(?, ?, ?, ?, ?, ?, ?, ?)", links, &look->why) &&
+                       db_->exec_each("INSERT INTO tags VALUES(?, ?, ?, ?, ?, ?)", tags, &look->why) &&
+                       db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why);
+            },
+            &look->why);
+        if (!ok) return false;
+        look->changed += static_cast<u32>(some.size());
+        read += static_cast<u32>(some.size());
+        if (look->read) look->read(read, of);
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- asked
+
+bool NotesDb::find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits) {
+    hits->clear();
+    std::string where;
+    std::vector<StateValue> args;
+    std::string tag;       // (the last one asked for: a note found by no words is shown at it)
+    bool tag_starts = false;
+    if (!q.words.empty()) {
+        where = " AND words MATCH ?";
+        args.emplace_back(q.words);
+    }
+    const auto tag_is = [](bool starts) {
+        return starts ? std::string("substr(t.key, 1, length(?)) = ?") : std::string("(t.key = ? OR substr(t.key, 1, length(?) + 1) = ? || '/')");
+    };
+    const auto tag_args = [](std::vector<StateValue>& to, const std::string& t, bool starts) {
+        for (int k = 0; k < (starts ? 2 : 3); ++k) to.emplace_back(t);
+    };
+    for (size_t k = 0; k < q.tags.size(); ++k) {
+        tag = q.tags[k];
+        tag_starts = false;
+        if (q.typing_tag && k + 1 == q.tags.size()) {
+            std::vector<StateValue> a;
+            tag_args(a, tag, false);
+            tag_starts = !db_->one("SELECT 1 FROM tags t WHERE " + tag_is(false) + " LIMIT 1", a);
+        }
+        where += " AND n.id IN (SELECT t.note FROM tags t WHERE " + tag_is(tag_starts) + ")";
+        tag_args(args, tag, tag_starts);
+    }
+    for (const std::string& p : q.paths) {
+        where += " AND instr(lower(n.path), ?)";
+        args.emplace_back(p);
+    }
+    if (!where.empty()) where = " WHERE" + where.substr(4);
+    args.emplace_back(static_cast<i64>(most_notes));
+    if (!q.words.empty()) {
+        // (The words' table outermost: its order is the ranking's, and only
+        // the texts of the notes given back are gone through for the marks.)
+        return db_->query("SELECT n.path, highlight(words, 2, char(1), char(2)) FROM words CROSS JOIN notes n ON n.id = words.rowid" + where + " ORDER BY words.rank LIMIT ?", args,
+                          [&](const StateRow& r) {
+                              const size_t before = hits->size();
+                              marked_lines(r[0].text(), r[1].text(), kHitLines, hits);
+                              if (hits->size() == before) hits->push_back({r[0].text(), 0, 0, {}, {}});  // (its name has them)
+                              return true;
+                          });
+    }
+    std::vector<i64> ids;
+    if (!db_->query("SELECT n.id, n.path FROM notes n" + where + " ORDER BY n.modified DESC, n.path LIMIT ?", args, [&](const StateRow& r) {
+            ids.push_back(r[0].integer());
+            hits->push_back({r[1].text(), 0, 0, {}, {}});
+            return true;
+        }))
+        return false;
+    if (tag.empty()) return true;
+    for (size_t k = 0; k < ids.size(); ++k) {
+        std::vector<StateValue> a{ids[k]};
+        tag_args(a, tag, tag_starts);
+        const bool ok = db_->query("SELECT t.line, t.col, length(CAST(t.name AS BLOB)), w.body FROM tags t JOIN words w ON w.rowid = t.note WHERE t.note = ? AND " + tag_is(tag_starts) + " ORDER BY t.n LIMIT 1", a,
+                                   [&](const StateRow& r) {
+                                       NoteHit& h = (*hits)[k];
+                                       h.line = static_cast<u32>(r[0].integer());
+                                       const u32 col = static_cast<u32>(r[1].integer());
+                                       const std::string_view line = line_of(r[3].text(), h.line);
+                                       const bool hash = col < line.size() && line[col] == '#';  // (the front matter's have none)
+                                       show_line(line, {{col, col + static_cast<u32>(r[2].integer()) + (hash ? 1 : 0)}}, &h);
+                                       return true;
+                                   });
+        if (!ok) return false;
+    }
+    return true;
+}
+
+u32 NotesDb::count() {
+    const std::optional<StateValue> n = db_->one("SELECT count(*) FROM notes");
+    return n ? static_cast<u32>(n->integer()) : 0;
+}
+
+std::vector<NoteInfo> NotesDb::notes() {
+    std::vector<NoteInfo> out;
+    std::unordered_map<i64, size_t> of;
+    db_->query("SELECT id, path, date, modified FROM notes ORDER BY path", {}, [&](const StateRow& r) {
+        of[r[0].integer()] = out.size();
+        out.push_back({r[1].text(), {}, r[2].text(), r[3].integer()});
+        return true;
+    });
+    db_->query("SELECT note, name FROM aliases ORDER BY note, n", {}, [&](const StateRow& r) {
+        if (const auto it = of.find(r[0].integer()); it != of.end()) out[it->second].aliases.push_back(r[1].text());
+        return true;
+    });
+    return out;
+}
+
+std::vector<NoteTagUse> NotesDb::tags() {
+    std::vector<NoteTagUse> out;
+    // (One of the ways it is written, where there are more.)
+    db_->query("SELECT min(name), count(DISTINCT note) FROM tags GROUP BY key ORDER BY key", {}, [&](const StateRow& r) {
+        out.push_back({r[0].text(), static_cast<u32>(r[1].integer())});
+        return true;
+    });
+    return out;
+}
+
+std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
+    std::vector<NoteTaskIn> out;
+    db_->query("SELECT n.path, t.text, t.due, t.line, t.mark, t.indent, t.done FROM tasks t JOIN notes n ON n.id = t.note WHERE t.done = 0 OR ? = 0 ORDER BY t.due = '', t.due, n.path, t.n",
+               {int{open_only}}, [&](const StateRow& r) {
+                   NoteTaskIn t;
+                   t.path = r[0].text();
+                   t.task.text = r[1].text();
+                   t.task.due = r[2].text();
+                   t.task.line = static_cast<u32>(r[3].integer());
+                   t.task.mark = static_cast<u32>(r[4].integer());
+                   t.task.indent = static_cast<u32>(r[5].integer());
+                   t.task.done = r[6].integer() != 0;
+                   out.push_back(std::move(t));
+                   return true;
+               });
+    return out;
+}
+
+std::vector<NoteLink> NotesDb::links(const std::string& path) {
+    std::vector<NoteLink> out;
+    db_->query("SELECT l.target, l.heading, l.text, l.line, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note WHERE n.path = ? ORDER BY l.n", {path}, [&](const StateRow& r) {
+        NoteLink l;
+        l.target = r[0].text();
+        l.heading = r[1].text();
+        l.text = r[2].text();
+        l.line = static_cast<u32>(r[3].integer());
+        l.wiki = r[4].integer() != 0;
+        l.embed = r[5].integer() != 0;
+        out.push_back(std::move(l));
+        return true;
+    });
+    return out;
+}
+
+}  // namespace blit

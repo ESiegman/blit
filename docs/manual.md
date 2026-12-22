@@ -34,6 +34,7 @@ Each section of the old single page is on the page below.
 | Pictures | [files.md](files.md#pictures) |
 | PDFs | [files.md](files.md#pdfs) |
 | Tables | [files.md](files.md#tables) |
+| Notes | [notes.md](notes.md) |
 | The workbench | [files.md](files.md#the-workbench) |
 | FPGA reports | [fpga.md](fpga.md#fpga-reports) |
 | FPGA build results | [fpga.md](fpga.md#fpga-build-results) |

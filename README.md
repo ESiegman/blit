@@ -78,6 +78,7 @@ the start screen, locally or on another machine.
 | [**Embedded**](docs/embedded.md) | Probes and boards found over USB; flashing with probe-rs, OpenOCD, pyOCD, esptool, J-Link, picotool or dfu-util; F5 builds, flashes and stops at `main`; fault reports; RTOS tasks and a SystemView timeline; RTT, SWO and a serial monitor; ESP-IDF, PlatformIO, Arduino and MicroPython; RP2040 PIO; STM32CubeMX pins checked against a KiCad schematic; power traces; MCUboot, CAN, BLE, USB descriptors and SCPI bench instruments. |
 | [**Another machine, a container**](docs/remote.md) | `blit ssh://host/path`, `docker://`, `podman://` and `k8s://` open a folder elsewhere, with the tree, search, Git, language servers, builds, the debugger and the profiler all running there through a small agent blit carries over. Dev containers from `devcontainer.json`. |
 | [**Debugging and profiling**](docs/debug-and-profile.md) | Breakpoints of every kind, watches, disassembly and memory; recordings to run backwards and ask where a value came from (rr); flame graphs from perf or xctrace; causal profiles with Coz; energy from RAPL; parameter sweeps. |
+| [**Notes**](docs/notes.md) | A folder of Markdown notes, searched as you type by words, tags and folders. |
 | [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, LaTeX and Typst, PDFs, pictures, and tables from CSV, SQLite, Parquet, HDF5 and MAT-files. |
 
 ### C and C++

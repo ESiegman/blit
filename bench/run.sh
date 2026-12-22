@@ -69,6 +69,9 @@ $bench run $data/real-200k.cpp lsp >>"$out"
 # Typing with a server attached, and frames with every kind of popup open.
 scen assist popups
 
+echo "== notes (10,000 of them indexed, changed and searched)"
+$bench notes $data >>"$out"
+
 echo "== frames (offscreen $size)"
 # The text view alone (no tab bar, line numbers or indent lines, so that the
 # numbers compare with earlier rounds), typing as it arrives (without Vim,
