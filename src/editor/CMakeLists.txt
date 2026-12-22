@@ -20,6 +20,7 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildsdk.cpp
+  c4.cpp
   callorder.cpp
   can.cpp
   cargo.cpp
@@ -48,7 +49,10 @@ target_sources(blit PRIVATE
   debugger.cpp
   debugtext.cpp
   dejagnutests.cpp
+  d2.cpp
+  d2parse.cpp
   diagram.cpp
+  diagramlang.cpp
   diagramtab.cpp
   statemachine.cpp
   dired.cpp
@@ -187,6 +191,11 @@ target_sources(blit PRIVATE
   picturestore.cpp
   pie.cpp
   pins.cpp
+  plantuml.cpp
+  plantumlactivity.cpp
+  plantumlgraph.cpp
+  plantumlplan.cpp
+  plantumlsequence.cpp
   plotfiles.cpp
   probes.cpp
   profnames.cpp

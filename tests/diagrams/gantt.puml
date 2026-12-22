@@ -1,0 +1,17 @@
+@startgantt
+title The project
+Project starts 2026-03-02
+saturday are closed
+sunday are closed
+2026-03-10 is closed
+[Design] as [D] lasts 5 days
+then [Build] lasts 2 weeks
+[D] is 40% completed
+-- Then --
+[Test] starts 2 days after [Build]'s end and lasts 4 days
+[Release] happens at [Test]'s end
+[Write docs] starts at [D]'s end
+[Write docs] ends at [Test]'s end
+[Test] -> [Sell]
+[Sell] lasts 1 week and is colored in Lavender/LightBlue
+@endgantt

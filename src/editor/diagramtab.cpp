@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "diagramlang.hpp"
+
 namespace blit {
 
 namespace {
@@ -23,7 +25,7 @@ void shift(Drawing* d, float dx, float dy) {
 bool styled(std::string_view source) {
     for (const std::string& s : diagram_statements(source, true)) {
         const std::string first = diagram_lower(diagram_trim(s));
-        return first.starts_with("graph") || first.starts_with("flowchart") || first.starts_with("statediagram");
+        return first.starts_with("graph") || first.starts_with("flowchart") || first.starts_with("statediagram") || first.starts_with("classdiagram");
     }
     return false;
 }
@@ -76,10 +78,13 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         if (chosen >= 0 && static_cast<size_t>(chosen) < page.nodes.size() && page.nodes[static_cast<size_t>(chosen)].diagram == part)
             source = diagram_lit(source, page.nodes[static_cast<size_t>(chosen)].id, diagram_hex(st.palette.tone(kMdAccent, 0.3f)), diagram_hex(st.palette.of(kMdAccent)));
         std::string e;
-        const u8 made = diagram_make(source, st, &chart, &e, &geo);
+        // (a Gantt chart fills the room it is given: a tab's has no end)
+        DiagramStyle fit = st;
+        if (diagram_lower(diagram_trim(source.substr(0, source.find('\n')))).starts_with("gantt") || source.find("\ngantt") != std::string::npos) fit.room = std::min(st.room, size * 80);
+        const u8 made = diagram_make(source, fit, &chart, &e, &geo);
         if (geo_out) *geo_out = geo;
         if (made == kDiagramDrawn) drawn = true;
-        else why = made == kDiagramError ? "The diagram has a mistake: " + e : e.empty() ? std::string("Not a kind of diagram blit draws") : e;
+        else why = made == kDiagramError ? "The diagram has a mistake: " + diagram_mistake(p->source, p->lines, e) : e.empty() ? std::string("Not a kind of diagram blit draws") : e;
     }
 
     // Above it: the heading, the line on what it shows, the part's name.

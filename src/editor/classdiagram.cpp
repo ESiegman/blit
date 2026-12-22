@@ -801,7 +801,20 @@ struct Member {
     std::string text;
     bool is_static = false, is_abstract = false;
     bool method = false;
+    bool rule = false;  // a line across, with what it says (or nothing)
 };
+
+// A member as another language says it, its text as it is: "@{ static
+// abstract method } text", or "@{ rule } text", a line across.
+Member member_said(std::string_view s) {
+    const size_t close = s.find('}');
+    const std::string_view tags = s.substr(0, close);
+    Member m;
+    m.is_static = tags.find("static") != std::string_view::npos, m.is_abstract = tags.find("abstract") != std::string_view::npos;
+    m.method = tags.find("method") != std::string_view::npos, m.rule = tags.find("rule") != std::string_view::npos;
+    if (close != std::string_view::npos) m.text = diagram_label(s.substr(close + 1)).front();
+    return m;
+}
 
 Member member_of(std::string_view raw) {
     Member m;
@@ -834,6 +847,7 @@ struct Class {
     bool named = false;             // a label or a generic said
     std::vector<std::string> notes;  // <<interface>> and the like
     std::vector<Member> attrs, methods;
+    bool said = false;  // (members as another language says them: no empty part for methods it has none of)
     int ns = -1;
     std::vector<std::string> css;
     Paint paint;
@@ -892,6 +906,15 @@ int class_of(ClassModel& m, std::string_view token, int ns) {
     return k;
 }
 
+// A cardinality's two marks (|o, ||, }o, }|; o|, ||, o{, |{).
+u8 crow(std::string_view s) {
+    if (s == "||") return kEndOne;
+    if (s == "|o" || s == "o|") return kEndZeroOrOne;
+    if (s == "}o" || s == "o{") return kEndZeroOrMore;
+    if (s == "}|" || s == "|{") return kEndOneOrMore;
+    return kEndNone;
+}
+
 // The ends either side of a relation's line: what is just before and
 // just after `--` or `..` at [at, at + 2).
 u8 left_end(std::string_view s, size_t at, size_t* from) {
@@ -899,6 +922,8 @@ u8 left_end(std::string_view s, size_t at, size_t* from) {
     *from = at;
     if (b.ends_with("<|")) return *from = at - 2, kEndTriangle;
     if (b.ends_with("()")) return *from = at - 2, kEndLollipop;
+    if (b.size() == 2 || (b.size() > 2 && (b[b.size() - 3] == ' ' || b[b.size() - 3] == '"')))  // (crow's feet, as an entity relationship diagram's)
+        if (const u8 e = crow(b.substr(b.size() - 2)); e != kEndNone) return *from = at - 2, e;
     if (b.ends_with("*")) return *from = at - 1, kEndDiamond;
     if (b.ends_with("<")) return *from = at - 1, kEndArrow;
     if (b.ends_with("o") && (b.size() == 1 || b[b.size() - 2] == ' ' || b[b.size() - 2] == '"')) return *from = at - 1, kEndHollowDiamond;
@@ -909,6 +934,8 @@ u8 right_end(std::string_view s, size_t at, size_t* to) {
     *to = at;
     if (a.starts_with("|>")) return *to = at + 2, kEndTriangle;
     if (a.starts_with("()")) return *to = at + 2, kEndLollipop;
+    if (a.size() == 2 || (a.size() > 2 && (a[2] == ' ' || a[2] == '"')))
+        if (const u8 e = crow(a.substr(0, 2)); e != kEndNone) return *to = at + 2, e;
     if (a.starts_with("*")) return *to = at + 1, kEndDiamond;
     if (a.starts_with(">")) return *to = at + 1, kEndArrow;
     if (a.starts_with("o") && (a.size() == 1 || a[1] == ' ' || a[1] == '"')) return *to = at + 1, kEndHollowDiamond;
@@ -951,6 +978,12 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
         // In a class's body: its members, to its }.
         if (!open.empty() && open.back().first) {
             Class& c = m.classes[static_cast<size_t>(open.back().second)];
+            if (s.starts_with("@{")) {
+                Member mb = member_said(s);
+                c.said = true;
+                (mb.method ? c.methods : c.attrs).push_back(std::move(mb));
+                continue;
+            }
             bool closes = false;
             if (s.ends_with('}')) closes = true, s = diagram_trim(s.substr(0, s.size() - 1));
             if (s.starts_with("<<") && s.find(">>") != std::string_view::npos) c.notes.push_back(std::string(diagram_trim(s.substr(2, s.find(">>") - 2))));
@@ -977,13 +1010,18 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
             if (block) name = diagram_trim(name.substr(0, name.size() - 1));
             if (name.empty()) return fail("a namespace's name is wanted");
             int ns;
+            std::vector<std::string> title;  // (namespace id["its title"])
+            if (const size_t sq = find_bare(name, '['); sq != std::string_view::npos && sq > 0 && name.ends_with(']')) {
+                title = diagram_label(name.substr(sq + 1, name.size() - sq - 2));
+                name = diagram_trim(name.substr(0, sq));
+            }
             const std::string id = unquote(name);
             if (const auto it = m.space_ids.find(id); it != m.space_ids.end()) {
                 ns = it->second;
             } else {
                 LayeredGraph::Cluster c;
                 c.id = id;
-                c.title = {id};
+                c.title = title.empty() ? std::vector<std::string>{id} : title;
                 c.parent = space();
                 // (how deep it is: one opened again elsewhere keeps its
                 // place, so what is open says nothing of it)
@@ -1152,7 +1190,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
 struct Row {
     std::string text;
     float indent = 0;
-    bool is_static = false, is_abstract = false;
+    bool is_static = false, is_abstract = false, rule = false;
 };
 
 // A class's box: its rows and the heights of its parts.
@@ -1196,7 +1234,7 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
             for (const Member& mb : list) {
                 const std::vector<std::string> lines = diagram_wrap({mb.text}, wrap, size, font);
                 for (size_t j = 0; j < lines.size(); ++j) {
-                    Row r{lines[j], j ? size : 0, mb.is_static, mb.is_abstract};
+                    Row r{lines[j], j ? size : 0, mb.is_static, mb.is_abstract, mb.rule};
                     tw = std::max(tw, r.indent + font.width(r.text, size));
                     out_rows->push_back(std::move(r));
                 }
@@ -1208,7 +1246,8 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
         b.head = py * 2 + static_cast<float>(b.notes.size()) * font.line(note_size) + static_cast<float>(b.name.size()) * line;
         auto part = [&](size_t n) { return n ? py * 1.4f + static_cast<float>(n) * line : py * 1.6f; };
         b.mid = part(b.attrs.size());
-        b.h = b.head + b.mid + part(b.methods.size());
+        b.h = b.head + b.mid + (c.said && b.methods.empty() ? 0 : part(b.methods.size()));
+        if (c.said && b.attrs.empty()) b.mid = 0, b.h = b.head + part(b.methods.size());
         if (b.attrs.empty() && b.methods.empty()) b.mid = 0, b.h = b.head;  // (no members: its name alone, not two empty parts)
     }
     std::vector<std::vector<std::string>> note_lines(m.notes.size());
@@ -1292,7 +1331,7 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
         // Its name, under its annotations.
         float base = y + py + (note_line - font.ascent(note_size) - font.descent(note_size)) / 2 + font.ascent(note_size);
         for (const std::string& t : b.notes) {
-            say(d, t, n.x, base, note_size, !c.paint.text.none() ? tc : k.ink.quiet, font, 1, false);
+            say(d, t, n.x, base, note_size, !c.paint.text.none() || !c.paint.fill.none() ? tc : k.ink.quiet, font, 1, false);
             base += note_line;
         }
         base = y + py + static_cast<float>(b.notes.size()) * note_line + (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
@@ -1304,7 +1343,7 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
         // The rules between its parts (if it has any but its name).
         const DiagramColour rule = stroke;
         for (const float ry : {y + b.head, y + b.head + b.mid}) {
-            if (b.h <= b.head) break;
+            if (ry >= y + b.h - 0.5f) break;
             RasterPath p;
             p.move_to(x, ry), p.line_to(x + n.w, ry);
             d.shape(std::move(p), {}, rule, sw * 0.85f);
@@ -1313,6 +1352,16 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
         auto rows = [&](const std::vector<Row>& list, float top) {
             float yy = top + py * 0.7f + (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
             for (const Row& r : list) {
+                if (r.rule) {  // (across the box, what it says in the middle of it)
+                    const float my = yy - font.ascent(size) * 0.32f, tw = r.text.empty() ? 0 : font.width(r.text, note_size) + 8 * u;
+                    RasterPath p;
+                    p.move_to(x, my), p.line_to(n.x - tw / 2, my);
+                    p.move_to(n.x + tw / 2, my), p.line_to(x + n.w, my);
+                    d.shape(std::move(p), {}, k.ink.rule, sw * 0.85f);
+                    say(d, r.text, n.x, yy, note_size, !c.paint.fill.none() ? tc : k.ink.quiet, font, 1, false);
+                    yy += line;
+                    continue;
+                }
                 say(d, r.text, x + px + r.indent, yy, size, tc, font, 0, false, r.is_abstract);
                 if (r.is_static) {
                     RasterPath ul;
@@ -1380,14 +1429,6 @@ int entity_of(ErModel& m, std::string_view token) {
     return k;
 }
 
-// A cardinality's two marks (|o, ||, }o, }|; o|, ||, o{, |{).
-u8 marks(std::string_view s) {
-    if (s == "||") return kEndOne;
-    if (s == "|o" || s == "o|") return kEndZeroOrOne;
-    if (s == "}o" || s == "o{") return kEndZeroOrMore;
-    if (s == "}|" || s == "|{") return kEndOneOrMore;
-    return kEndNone;
-}
 // A cardinality in words (zero or one, one or more, only one, 1+, many(0), ...).
 u8 said(std::string_view s) {
     const std::string l = diagram_lower(diagram_trim(s));
@@ -1504,8 +1545,8 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
         if (w.size() == 3) {
             const std::string& rel = w[1];
             if (rel.size() != 6 || !(rel.substr(2, 2) == "--" || rel.substr(2, 2) == "..")) return fail("a relation like ||--o{ is wanted at \"" + rel + "\"");
-            r.end_a = marks(rel.substr(0, 2));
-            r.end_b = marks(rel.substr(4, 2));
+            r.end_a = crow(rel.substr(0, 2));
+            r.end_b = crow(rel.substr(4, 2));
             r.dashed = rel.substr(2, 2) == "..";
             if (r.end_a == kEndNone || r.end_b == kEndNone) return fail("a relation like ||--o{ is wanted at \"" + rel + "\"");
         } else if (w.size() >= 5) {
