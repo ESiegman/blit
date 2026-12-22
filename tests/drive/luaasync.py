@@ -10,7 +10,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import socketserver
 import threading
 
@@ -87,11 +86,10 @@ def serve(server):
 
 @functools.cache
 def ports():
-    """The web server's port, the TCP one's, and one that nobody listens on (bound, so that nobody else gets it)."""
-    shut = socket.socket()
-    shut.bind(("127.0.0.1", 0))
-    ports.kept = shut
-    return serve(http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)), serve(LinesServer(("127.0.0.1", 0), Lines)), shut.getsockname()[1]
+    """The web server's port, the TCP one's, and one that refuses: 1, which
+    nobody listens on. (A socket bound and never listening refuses on Linux,
+    but a Mac answers nothing there, and the connection times out.)"""
+    return serve(http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)), serve(LinesServer(("127.0.0.1", 0), Lines)), 1
 
 
 def fresh(t, lua="", plugin=None):
