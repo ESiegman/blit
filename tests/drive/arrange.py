@@ -133,6 +133,14 @@ def test_the_keys_in_a_tab_with_its_own(t):
         t.check(what + ": maximized and back, locked and let go", out, [front] + [front[:at] + how + front[at:] for how in ("!", "", "=w", "")])
 
 
+def test_repeated(t):
+    T, two = setup(t)
+    again = "key:cmd+'"
+    said(t, "\"Repeat the last command\" after layout undo, and after maximizing", two + ";key:cmd+shift+W;%s;dump;%s;dump;%s;dump;%s;dump" % (UNDO, again, MAX, again),
+         [TWO, ">[a.txt b.txt* c.txt]", "blit: The only split: it has the whole window", ">[a.txt b.txt* c.txt]", "blit: The only split: it has the whole window", ">[a.txt b.txt* c.txt]"])
+    said(t, "maximized, and again: back", two + ";%s;dump;%s;dump" % (MAX, again), ["H([a.txt b.txt*] | >[c.txt*]!)0.50", TWO])
+
+
 def test_the_first_windows_last_split(t):
     T, two = setup(t)
     out = "command:Move the tab to a new window;frame;window:0;windowfocus;"

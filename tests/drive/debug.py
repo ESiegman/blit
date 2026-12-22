@@ -254,6 +254,18 @@ def test_breakpoints_stepping_stopping(t):
     check(t, "a program that is not there", got, "it says why")
 
 
+def test_why_did_this_open(t):
+    # What the debugger opens as it stops: the Debug tab, the file it stopped in.
+    setup(t)
+    t.write("here/other.txt", "text\n")
+    start = "workdir:" + t.path("here") + ";" + program(t) + ";open:" + t.path("here/count.c") + ";break:8;key:cmd+w;frame;"
+    got = run(t, start + "key:F5;debugwait:stopped;frame;openwhy", t.path("here/other.txt"))
+    t.check("the file it stopped in", 'The tab "count.c" opened just now: the debugger stopped there, or showed what it had to say.' in got, True)
+    t.check("the Debug tab, by the command that started it", 'The side panel\'s Debug tab opened just now: you ran the command "Start or continue debugging" with F5.' in got, True)
+    got = run(t, start + "lua:blit.run('Start or continue debugging');debugwait:stopped;frame;openwhy", t.path("here/other.txt"))
+    t.check("started by a script: the panel says so, the file is still the debugger's", ("Debug tab opened just now: Lua you ran opened it" in got, "the debugger stopped there" in got), (True, True))
+
+
 def test_breakpoints_that_wait(t):
     # Breakpoints that wait for something: Shift+F9 asks for a condition, a
     # hit count and a message to log (each left empty: none).

@@ -46,6 +46,7 @@ public:
         bool remap = false; // and whether those keys may be mappings themselves
         std::string desc;
         std::string owner;  // the plugin that made it ("": the user's own)
+        std::string where;  // the file and line that made it ("init.lua:12"; "": not known)
         u64 buf = 0;        // only in that buffer (0: in all of them)
         // Only where this has the keyboard ("": the text, as always): a
         // terminal's tab ("terminal"), a side panel tab ("files", "git",
@@ -55,13 +56,15 @@ public:
         std::string context;
     };
     // A mapping that took another's keys from it (the same keys, in some of
-    // the same modes, made by someone else): kept for the conflict report.
+    // the same modes, made by someone else, or by the user's own files at two
+    // places): kept for the conflict report.
     struct Replaced {
         std::vector<MapKey> lhs;
         u8 modes = 0;
         std::string context;
         std::string was, now;  // owners ("": the user's own)
         std::string was_desc;
+        std::string was_where, now_where;
     };
     enum Match : u8 {
         kNone,    // no mapping starts with the keys typed

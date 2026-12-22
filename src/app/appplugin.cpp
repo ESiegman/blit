@@ -162,6 +162,7 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
     auto gone = [&](int& ref) { s.unref(ref); };
     // Keys, commands, snippets, handlers, timers.
     for (int fn : s.maps.clear_owned(owner)) s.unref(fn);
+    std::erase_if(s.command_asks, [&](const CommandAsk& a) { return a.owner == owner; });
     s.pending.clear();
     s.has_exact = false;
     scripts_.script_keys_set(!s.maps.empty());

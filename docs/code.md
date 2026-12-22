@@ -1006,8 +1006,9 @@ search, the branch to rebase onto), it is selected: typing replaces it, an
 arrow key keeps it to type onto, and Cmd+A (Ctrl+A on Linux) selects all
 that is typed in any of the box's fields. (A script's `blit.ui.input`
 default is typed onto, as Neovim's is.) The command search
-lists the commands run lately first, before the rest, with nothing typed;
-with something typed, among matches as good as each other. Those with
+lists the last five commands you picked first, then those you use most, with
+nothing typed; with something typed, that order decides among matches as good
+as each other ([how it is counted](commands.md#again-and-why)). Those with
 each word typed as a word of their name come first, then as the start of
 one, then with its letters at the starts of words; those that only have
 the letters scattered, last.

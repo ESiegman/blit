@@ -148,7 +148,7 @@ void CxxToolsFeature::cmake_cache_edit(const std::string& name) {
                          });
         return;
     }
-    status_.ask(entry.name + " =", entry.value, go);
+    status_.ask(entry.name + " =", entry.value, go, AskKeep::kNever);  // (a variable may be a token)
 }
 
 void CxxToolsFeature::cmake_variable_show() {

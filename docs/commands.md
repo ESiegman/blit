@@ -218,6 +218,37 @@ does). `blit --help` lists the options ([The command line](#the-command-line)).
 
 On a Mac, all of these are in the menu bar's Help menu too.
 
+### Again, and why
+
+- **Repeat the last command** (Cmd+' on a Mac, Ctrl+' elsewhere; `\ sz`)
+  runs the last command again and gives its questions the same answers.
+  Moving about, the clipboard, saving and what only opens a box to look for
+  something are passed over: the command before those is the one it runs.
+  Several rows marked in a list are taken again by what they say, wherever
+  they are now; if one of them is gone, the list comes up with none marked.
+- **Repeat the last command, asking again** (Cmd+Shift+',
+  Ctrl+Shift+'; `\ sZ`) shows its questions again with the answers filled in.
+- A command that erases, flashes, deletes or asked you to confirm asks again
+  when it is repeated: its confirmation comes up as ever, and each of its
+  questions waits for Enter. A list to delete from comes up with nothing
+  chosen. A secret is asked for again.
+- **Up** and **Down** in a question's box go through what you answered it
+  with before, in this run and earlier ones. Passwords, tokens and settings'
+  values are never kept, nor an answer that looks like it has one in it
+  (`token=`, a URL with a password).
+- **Show the commands you use most** (`\ sx`) lists how often you run each
+  command, the ones you run from the search although they have a key (with
+  the key), and the ones you never run with a key.
+- **Why did this open?** (`\ sw`) says what opened the tab in front, the side
+  panel, the tool window on the right, the panel along the bottom and the
+  drawer, and when: a command and its key, a plugin, a build that failed, the debugger,
+  the session brought back. Where a setting stops it, it names the setting.
+
+The counts and the answers are in blit's `state.db` on this machine and go
+nowhere else. `blit.opt.history.commands = false` stops the counting,
+`blit.opt.history.answers = false` the keeping of answers, and **Forget the
+command counts and answers** (`\ sD`) empties both.
+
 ### Keys on other pages
 
 This page has the keys for every day. Each tool's own keys are on its page:

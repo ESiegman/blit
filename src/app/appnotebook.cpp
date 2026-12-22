@@ -1075,7 +1075,7 @@ void NotebookFeature::choose_kernel() {
                               status_.ask("Its kernel (a kernelspec's name there; empty: the server's default)", {}, [this, id, url](const std::string& kernel) {
                                   if (Doc* y = docs_.find_doc(id); y && y->nb) use_kernel(*y, url, kernel);
                               });
-                          });
+                          }, AskKeep::kNever);
             });
         };
     });

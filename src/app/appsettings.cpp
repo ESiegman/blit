@@ -476,7 +476,7 @@ void App::settings_change(const std::string& key) {
             v.text = std::string(t);
         }
         settings_write(key, &v);
-    });
+    }, false, AskKeep::kNever);  // (the value now is what is offered: and one may be a secret)
 }
 
 std::string App::overrides_path() const {

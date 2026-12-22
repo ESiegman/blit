@@ -539,7 +539,7 @@ bool App::layout_key(const SDL_KeyboardEvent& k) {
     const std::vector<std::string> has = commands_with_key(k);
     if (has.size() != 1 || std::ranges::find(kTitles, has[0]) == std::end(kTitles)) return false;
     terms().drop_text();
-    return command_by_title(has[0]);
+    return command_by_title(has[0], RunBy::kKey);
 }
 
 BLIT_COMMANDS(Layouts, 612) {

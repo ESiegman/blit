@@ -268,6 +268,8 @@ struct Config {
     bool state_in_repo = false;      // what blit makes for a project (profiles, sizes, waves, bench results) kept in its .blit/, not blit's state folder (fsio.hpp)
     bool native_dialogs = false;     // Open a file, Open a folder and Save as in the system's dialogs (the desktop portal's on Linux), not blit's box
     bool provenance = true;          // each run of a task or script kept with its commit, inputs and outputs: "Where did this file come from?" (appprov.cpp)
+    bool history_commands = true;    // how often each command is run counted, on this machine alone: the command search's order, "Show the commands you use most" (appcmduse.cpp)
+    bool history_answers = true;     // the answers to blit's questions kept, on this machine alone: Up in the same question (appcmduse.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)

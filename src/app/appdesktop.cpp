@@ -606,6 +606,7 @@ bool App::confirm_destructive(std::string_view yes) {
 // (enter_yes false: Return is `no`'s whatever the word, as for trusting a folder.)
 bool App::confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) {
     const bool careful = !enter_yes || confirm_destructive(yes);
+    command_is_careful();
     const SDL_MessageBoxButtonData buttons[] = {
         {careful ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
         {careful ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, no},

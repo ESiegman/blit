@@ -301,7 +301,7 @@ bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
                 std::string why;
                 if (!ui_->kc.parse(n, typed, &v, &why)) return status_.notify(why, 1);
                 set(n, v);
-            });
+            }, AskKeep::kNever);  // (a Wi-Fi password may be one)
             return true;
         }
         return true;

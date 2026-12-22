@@ -1,0 +1,97 @@
+// The answers kept for blit's questions (askhistory.hpp): which question is
+// which, what is never kept, the walk Up and Down make, and the rows in a
+// state.db of its own under /tmp.
+#include <unistd.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "askhistory.hpp"
+#include "blitstate.hpp"
+#include "statedb.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+static void check(const char* what, bool got) { check(what, got ? "true" : "false", "true"); }
+
+static std::string join(const std::vector<std::string>& v) {
+    std::string s;
+    for (const std::string& x : v) s += (s.empty() ? "" : ",") + x;
+    return s;
+}
+
+static void test_keys() {
+    check("the same question", ask_key("Rename \"foo\" to (3 uses)") == ask_key("Rename \"bar\" to (17 uses)"));
+    check("another question", ask_key("Address") != ask_key("Branch name"));
+}
+
+static void test_secrets() {
+    for (const char* s : {"https://me:hunter2@host/x", "http://h:8888/?token=abc123", "ghp_0123456789abcdefghijABCDEFGHIJ012345", "Authorization: Bearer abc.def", "tool --password hunter2"})
+        check(s, ask_secret(s));
+    for (const char* s : {"0x20000000", "feature/tokens", "https://host/x", "make -j8", "ssh://me@host/~/x"}) check(s, !ask_secret(s));
+    AskHistory h;
+    check("not kept", !h.add("Address", "Connect", "https://me:hunter2@host/x"));
+    check("nothing is not kept", !h.add("Address", "Connect", ""));
+    check("nor what is too long", !h.add("Address", "Connect", std::string(kAskLongest + 1, 'x')));
+    check("none", h.size() == 0);
+}
+
+static void test_list() {
+    AskHistory h;
+    h.add("Address", "Read memory", "0x10");
+    h.add("Address", "Read memory", "0x20");
+    h.add("Address", "Read memory", "0x10");
+    h.add("Branch", "New branch", "b1");
+    check("the latest first, each once", join(h.list("Address", "Read memory")), "0x10,0x20");
+    check("another's are not offered", join(h.list("Branch", "New branch")), "b1");
+}
+
+static void test_walk() {
+    AskWalk w;
+    w.start({"new", "old"});
+    std::string out;
+    check("up", w.step(1, "typing", &out) && out == "new");
+    check("up again", w.step(1, "new", &out) && out == "old");
+    check("no older", !w.step(1, "old", &out));
+    check("down", w.step(-1, "old", &out) && out == "new");
+    check("back to what was typed", w.step(-1, "new", &out) && out == "typing");
+    check("no newer", !w.step(-1, "typing", &out));
+}
+
+static void test_kept(const std::string& dir) {
+    std::string why;
+    std::unique_ptr<StateDb> db = StateDb::open(dir + "/state.db", blit_state_schema(""), &why);
+    if (!db) return check("opens", false);
+    i64 now = 1000;
+    for (const char* t : {"a", "b", "a"}) check("kept", ask_history_keep(*db, {ask_key("Address"), "Read memory", t}, ++now, &why));
+    AskHistory h;
+    ask_history_load(*db, &h);
+    check("read back", join(h.list("Address", "Read memory")), "a,b");
+    check("forgotten", ask_history_forget(*db));
+    AskHistory none;
+    ask_history_load(*db, &none);
+    check("none left", none.size() == 0);
+}
+
+int main() {
+    char dir[] = "/tmp/blit-askhistory-XXXXXX";
+    if (!mkdtemp(dir)) return 1;
+    test_keys();
+    test_secrets();
+    test_list();
+    test_walk();
+    test_kept(dir);
+    std::filesystem::remove_all(dir);
+    if (!failed) std::printf("askhistory: ok\n");
+    return failed ? 1 : 0;
+}

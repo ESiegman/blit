@@ -503,7 +503,7 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
             status_.choose(r.name + " = " + word, {"Don't", effect + ". Do it."}, [this, cmd](int i) {
                 if (i == 1 && ui_) table_read(cmd);
             });
-        });
+        }, AskKeep::kNever);  // (an eFuse block may be a key)
         return true;
     }
     return false;

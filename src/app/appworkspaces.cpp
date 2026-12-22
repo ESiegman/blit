@@ -264,7 +264,7 @@ void App::workspace_set_ask() {
             if (!lua_literal_parse(typed, &v, &why)) return notify(key + ": " + why, kError);
             if (const std::string wrong = workspace_set(key, &v); !wrong.empty()) return notify(wrong, kError);
             notify(key + " set for the workspace " + workspace_shown());
-        });
+        }, false, AskKeep::kNever);
     });
 }
 
@@ -358,6 +358,7 @@ void App::layout_debug_follow() {
     const bool on = cfg_.layout_debug && dbg().debug_running();
     if (on == layout_debugging_) return;
     layout_debugging_ = on;
+    const OpenScope why(*this, OpenBy::kDebug, on ? "a debug session began, and its layout was put up" : "the debug session ended, and the layout before it came back", "blit.opt.layout.debug = false");
     if (on) {
         layout_before_debug_ = layout_text();
         const std::vector<std::string> names = perspective_names();

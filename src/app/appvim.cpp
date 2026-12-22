@@ -355,7 +355,7 @@ void App::vim_after(u32 result) {
             case VimRequest::kCommand:
                 for (const PaletteItem& it : palette_items())
                     if (it.title == q.arg) {
-                        palette_run(it.id);
+                        palette_run(it.id, RunBy::kKey);  // (a key of its own: g and a letter)
                         break;
                     }
                 break;

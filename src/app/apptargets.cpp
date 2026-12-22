@@ -1377,6 +1377,8 @@ bool App::lab_allows(std::string_view title) const {
 // ---------------------------------------------------------------- what happens
 
 void App::events_tick() {
+    // (The frame's own doing: without its toolbar no tool window comes forward by itself.)
+    static constexpr const char* kNoFrame = "blit.opt.editor.toolbar = false (no toolbar either)";
     lab_ensure();
     if (commands_) menu_filter();  // (the menu bar's hardware items, as the project's targets are found)
     LabUi& u = *lab_;
@@ -1386,7 +1388,10 @@ void App::events_tick() {
     if (u.ev_live && !live) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
-        if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
+        if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) {
+            const OpenScope why(*this, OpenBy::kBuild, "the build ended with errors, and Problems lists them", kNoFrame);
+            panel_show_tab(1);
+        }
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
@@ -1395,10 +1400,12 @@ void App::events_tick() {
         u.saved_open = panel_px() > 0;
         u.saved_tab = panel_tab();
         u.by_stop = true;
+        const OpenScope why(*this, OpenBy::kDebug, "the program being debugged stopped", kNoFrame);
         if (!(panel_px() > 0 && panel_tab() == 4)) panel_show_tab(4);
     }
     if (u.by_stop && !running) {
         u.by_stop = false;
+        const OpenScope why(*this, OpenBy::kDebug, "the debug session ended, and what was there before it came back", kNoFrame);
         if (!u.saved_open) {
             if (panel_px() > 0) panel_toggle();
         } else {

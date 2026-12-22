@@ -147,3 +147,29 @@ def test_a_script_needs_hardware_armed(t):
     t.check("armed: the script's reset runs", logged(t), ["probe-rs reset --chip STM32F103C8 --probe 0483:374b:066D"])
     run(t, p, OPEN + ";text:Reset the board;key:Return;buildwait")
     t.check("the user's own: runs, not armed", logged(t), ["probe-rs reset --chip STM32F103C8 --probe 0483:374b:066D"])
+
+
+def test_repeated(t):
+    # "Repeat the last command" of one that erases: its list, then its own
+    # question, are shown again and nothing runs without an answer; a
+    # script's repeat is refused as its first run would be.
+    p = setup(t, STM32 % "")
+    erase = OPEN + ";text:mass erase;key:Return;findwait;key:Down;key:Return;buildwait;frame"
+    run(t, p, erase)
+    once = logged(t)
+    t.check("the user's: asked, answered, run", len(once), 1)
+    got = run(t, p, erase + ";key:cmd+';frame;finddump;frame")
+    t.check("repeated: the list of actions again, not answered", got[-1].startswith("pick") and "Mass-erase a chip" in got[-1], True)
+    t.check("and nothing run", logged(t), once)
+    got = run(t, p, erase + ";key:cmd+';frame;text:mass erase;key:Return;findwait;finddump")
+    t.check("its own question comes too, the safe answer first", ">Don't Erase all of it" in got[-1], True)
+    t.check("and nothing run before it is answered", logged(t), once)
+    run(t, p, erase + ";key:cmd+';frame;text:mass erase;key:Return;findwait;key:Return;frame;buildsettle")
+    t.check("Don't: not run", logged(t), once)
+    run(t, p, erase + ";key:cmd+';frame;text:mass erase;key:Return;findwait;key:Down;key:Return;buildwait")
+    t.check("answered: run again", logged(t), once * 2)
+    script = "lua:blit.run('Repeat the last command') blit.feed('Mass erase<CR>') blit.feed('<Down><CR>');frame;frame;buildsettle"
+    got = run(t, p, erase + ";" + script)
+    t.check("a script's repeat, not armed: refused, and the user told", ("hardware is not armed for scripts" in " ".join(got), logged(t)), (True, once))
+    got = run(t, p, "command:Arm hardware for scripts;" + erase + ";lua:blit.run('Repeat the last command');frame;finddump")
+    t.check("armed: still only shown", (got[-1].startswith("pick"), logged(t)), (True, once))

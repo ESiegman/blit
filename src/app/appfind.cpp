@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <unordered_map>
 #include <array>
 #include <set>
 #include <cctype>
@@ -817,22 +818,6 @@ std::string App::pins_dump() const {
     return pins_.empty() ? "pins: none" : out;
 }
 
-// A command run from the command search (or Search everywhere): first of
-// those an empty command search lists. The last twenty are kept.
-void App::command_used(const std::string& title) {
-    if (title.empty()) return;
-    std::erase(recent_commands_, title);
-    recent_commands_.insert(recent_commands_.begin(), title);
-    if (recent_commands_.size() > 20) recent_commands_.resize(20);
-    if (const std::string file = kept_file("commands"); !file.empty()) {
-        std::string out;
-        for (const std::string& t : recent_commands_) out += t + "\n";
-        if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-        std::string err;
-        (void)fs_write(file, out, &err);  // (beside it, then in its place)
-    }
-}
-
 // The file in front, at a line (from 0) and a byte in it, with the line in
 // the middle of the view.
 void App::Find::go(App& a, u64 line, u64 col) {
@@ -1136,20 +1121,6 @@ void App::find_ask(const RemoteAsk& a) {
 void App::palette_open() {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
-    if (!recent_commands_read_) {  // (the commands run lately, as kept: a name a line, the latest first)
-        recent_commands_read_ = true;
-        size_t n = 0;
-        const std::string file = kept_file("commands");
-        if (char* text = file.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
-            std::string_view all(text, n);
-            while (!all.empty() && recent_commands_.size() < 20) {
-                const size_t nl = all.find('\n');
-                if (const std::string_view line = all.substr(0, nl); !line.empty()) recent_commands_.emplace_back(line);
-                all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
-            }
-            SDL_free(text);
-        }
-    }
     Find::load_commands(*this);
     f.capture = f.chord_query = false;
     find_open(kFindCommand);
@@ -1370,7 +1341,7 @@ void App::Find::build_all(App& a) {
 // file, kFindFolder: a folder, kFindInput: what is typed after `prompt`).
 // (`onto`: `typed` is what was typed to open it, typed onto; else a line to
 // start from, selected.)
-void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto) {
+void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto, AskKeep keep) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
     f.items.clear();
@@ -1379,11 +1350,12 @@ void App::find_choose(int mode, const std::string& prompt, const std::string& ty
     if (onto) f.all = false;
     f.chose = std::move(chose);
     f.any_name = false;
+    command_asks(prompt, keep);
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }
 
 void App::find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose) {
-    find_choose(kFindInput, prompt, {}, std::move(chose));
+    find_choose(kFindInput, prompt, {}, std::move(chose), false, AskKeep::kNever);
     find_->secret = true;
 }
 
@@ -1407,6 +1379,56 @@ void App::find_choose_item(const std::string& prompt, std::vector<std::string> i
     find_open(kFindPick, start);
     f.chose_item = std::move(chose);
     if (asked) f.all = false, f.back_to = from;
+    command_asks(prompt, AskKeep::kKeep);
+}
+
+// The box's question as "Repeat the last command" answers it (command_replay).
+int App::find_replay(const CommandAnswer& a, int how) {
+    Find& f = *find_;
+    if (!find_open_ || f.mode != a.mode || ask_key(f.prompt) != a.prompt) return kReplayOther;
+    if (f.mode == kFindPick && f.items.empty() && !f.typed_changed) return kReplayWait;
+    if (a.withheld || f.secret || f.typed_changed || !how) return kReplayShown;
+    if (!f.question.empty()) how = 1;
+    if (a.mode == kFindInput) {
+        f.typed = a.text;
+        f.all = !f.typed.empty();
+        find_query();
+    } else if (a.mode == kFindPick) {
+        f.typed = a.typed ? a.text : std::string();
+        f.all = a.typed;
+        find_query();
+        if (a.typed && !f.entries.empty()) return kReplayShown;
+        if (!a.rows.empty()) {  // (several, marked: every one of them there and told from the rest, or none is marked)
+            std::vector<Find::Mark> marks;
+            for (const std::string& text : a.rows) {
+                if (!f.chose_marked || std::ranges::count(f.items, text) != 1) return kReplayShown;
+                const int at = static_cast<int>(std::ranges::find(f.items, text) - f.items.begin());
+                Find::Mark m;
+                m.key = std::to_string(at);  // (Find::mark_of's, for a list of blit's own)
+                m.item = at;
+                marks.push_back(std::move(m));
+            }
+            f.marks = std::move(marks);
+        } else if (!a.typed) {
+            const auto row = [&](const Find::Entry& e) { return e.index < f.items.size() && f.items[e.index] == a.text; };
+            if (std::ranges::count_if(f.entries, row) != 1) return kReplayShown;  // (gone, or two of them: chosen by hand)
+            f.sel = static_cast<u32>(std::ranges::find_if(f.entries, row) - f.entries.begin());
+        }
+    } else {  // (a file or a folder)
+        if (how == 2 && f.chose) {
+            auto chose = std::move(f.chose);
+            command_answered(a);
+            find_close(true);
+            chose(a.text);
+            return kReplayDone;
+        }
+        f.typed = tilde(a.text);
+        find_query();
+    }
+    f.touch();
+    if (how != 2) return kReplayShown;
+    find_accept();
+    return kReplayDone;
 }
 
 void App::find_choose_items(const std::string& prompt, std::vector<std::string> items, std::function<void(std::vector<int>)> chose) {
@@ -1481,6 +1503,7 @@ void App::find_swatches(const std::vector<std::array<float, 4>>& colours) {
 // (Or, a warning, why its rows are fewer than they would be.)
 void App::find_ask_footer(const std::string& question, bool warning) {
     if (!find_open_ || find_->mode != kFindPick) return;
+    if (warning) command_is_careful();
     find_->question = question;
     find_->question_warns = warning;
     find_->touch();
@@ -1729,6 +1752,7 @@ void App::find_drop_ask() {
 void App::find_close(bool chosen) {
     Find& f = *find_;
     if (!find_open_) return;
+    if (!chosen && f.mode != kFindAsk) command_box_shut();
     if (f.mode == kFindAsk) {
         if (!chosen && f.ask_id) Remote::answer(f.ask_id, nullptr);  // (connecting fails)
         f.ask_id = 0;
@@ -1958,11 +1982,15 @@ void App::find_query() {
             size_t k = 0;
             std::erase_if(f.entries, [&](const Find::Entry&) { return tiers[k++] >= 3; });
         }
-        // The commands run lately: first of all with nothing typed, the latest
-        // first; first of those that match as well as each other otherwise.
+        // The commands as they are used (appcmduse.cpp: those run lately, then
+        // the most used): first of all with nothing typed; first of those
+        // that match as well as each other otherwise.
+        const std::vector<std::string> used = command_order();
+        std::unordered_map<std::string_view, size_t> place;
+        for (size_t i = 0; i < used.size(); ++i) place.emplace(used[i], i);
         auto lately = [&](const Find::Entry& e) {
-            const auto it = std::ranges::find(recent_commands_, e.name);
-            return it == recent_commands_.end() ? recent_commands_.size() : static_cast<size_t>(it - recent_commands_.begin());
+            const auto it = place.find(e.name);
+            return it == place.end() ? used.size() : it->second;
         };
         std::stable_sort(f.entries.begin(), f.entries.end(), [&](const Find::Entry& a, const Find::Entry& b) {
             if (!terms.empty() && a.score != b.score) return a.score > b.score;
@@ -2193,7 +2221,6 @@ void App::find_accept() {
         const Find::Near e = f.near[f.sel];
         const bool beside = std::exchange(f.beside, false);
         const u32 command = e.kind == Find::Near::kCommand ? f.item_ids[e.index] : 0;
-        if (e.kind == Find::Near::kCommand) command_used(f.items[e.index]);
         find_close(true);
         switch (e.kind) {
             case Find::Near::kFile:
@@ -2202,7 +2229,7 @@ void App::find_accept() {
                 else open_path(e.full.c_str());
                 break;
             case Find::Near::kSymbol: lsp().lsp_go_symbol(e.index); break;
-            case Find::Near::kCommand: palette_run(command); break;
+            case Find::Near::kCommand: palette_run(command, RunBy::kSearch); break;
             case Find::Near::kSetting: open_setting(e.name); break;
             default: break;
         }
@@ -2212,9 +2239,8 @@ void App::find_accept() {
     if (f.mode == kFindCommand) {
         if (f.sel >= f.entries.size()) return;
         const u32 id = f.item_ids[f.entries[f.sel].index];
-        if (!f.as_given) command_used(f.items[f.entries[f.sel].index]);
         find_close(true);
-        palette_run(id);
+        palette_run(id, RunBy::kSearch);
         return;
     }
     if (f.mode == kFindAsk) {  // the answer, to ssh (or to the program asking)
@@ -2243,6 +2269,7 @@ void App::find_accept() {
         find_open_ = false;  // (shut without a script hearing of it)
         pane_->cache_rev = ~0ull;
         dirty_ = true;
+        command_answered({kFindInput, {}, typed});  // (one that is a secret: not kept)
         chose(typed);
         wipe(typed);
         return;
@@ -2252,6 +2279,7 @@ void App::find_accept() {
             if (!f.chose_typed || f.typed.empty()) return;
             auto chose = std::move(f.chose_typed);
             const std::string typed = f.typed;
+            command_answered({kFindPick, {}, typed, true});
             find_close(true);
             chose(typed);
             return;
@@ -2264,12 +2292,16 @@ void App::find_accept() {
             std::vector<int> marked;
             for (const Find::Mark& m : f.marks) marked.push_back(m.item);
             std::ranges::sort(marked);
+            CommandAnswer a{kFindPick, {}, {}, false, f.typed_changed != nullptr, {}};
+            for (const int at : marked) a.rows.push_back(static_cast<size_t>(at) < f.items.size() ? f.items[static_cast<size_t>(at)] : std::string());
+            command_answered(std::move(a));
             find_close(true);
             chose(std::move(marked));
             return;
         }
         if (f.chose_item) {  // blit's own list
             auto chose = f.chose_item;  // (a copy: the list is kept for Reopen the last finder as it shuts)
+            command_answered({kFindPick, {}, static_cast<size_t>(index) < f.items.size() ? f.items[static_cast<size_t>(index)] : std::string(), false, f.typed_changed != nullptr});
             find_close(true);
             chose(index);
             return;
@@ -2337,6 +2369,7 @@ void App::find_accept() {
     }
     if (e.kind == Find::Entry::kHere) {
         if (auto chose = std::move(f.chose)) {
+            command_answered({f.mode, {}, here});
             find_close(true);
             return chose(here);
         }
@@ -2347,6 +2380,7 @@ void App::find_accept() {
     if (e.kind == Find::Entry::kNew && f.mode == kFindFolder && f.chose) {  // (a folder to be made: it, as typed)
         auto chose = std::move(f.chose);
         const std::string path = f.dir + e.name;
+        command_answered({f.mode, {}, path});
         find_close(true);
         return chose(path);
     }
@@ -2357,6 +2391,7 @@ void App::find_accept() {
     const std::string path = f.dir + e.name;
     if (f.mode == kFindOpen && f.chose) {
         auto chose = std::move(f.chose);
+        command_answered({f.mode, {}, path});
         find_close(true);
         return chose(path);
     }
@@ -2435,6 +2470,15 @@ void App::find_tab() {
 
 void App::find_move(i64 by) {
     Find& f = *find_;
+    if (f.mode == kFindInput) {  // a line of blit's own: what it was answered before (appcmduse.cpp)
+        if (std::string was; f.chose && !f.secret && command_answer_step(by < 0 ? 1 : -1, f.typed, &was)) {
+            f.typed = std::move(was);
+            f.all = false;
+            find_query();
+            dirty_ = true;
+        }
+        return;
+    }
     // (A key pressed just after typing moves in what was typed's results:
     // they are waited for a moment if they are not in yet. Once they are,
     // nothing is waited for, however fast the key repeats.)

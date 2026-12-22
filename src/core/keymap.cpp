@@ -194,11 +194,13 @@ std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf,
 }
 
 std::vector<int> Keymaps::set(Map m) {
-    // (Someone else's mapping of the same keys: noted, for the conflict report.)
+    // (Someone else's mapping of the same keys, or the user's own of another
+    // line: noted, for the conflict report.)
     for (const Map& old : maps_)
-        if ((old.modes & m.modes) && old.buf == m.buf && old.context == m.context && old.owner != m.owner && old.lhs == m.lhs) {
+        if ((old.modes & m.modes) && old.buf == m.buf && old.context == m.context && old.lhs == m.lhs &&
+            (old.owner != m.owner || (m.owner.empty() && !m.where.empty() && !old.where.empty() && old.where != m.where))) {
             if (replaced_.size() >= 100) replaced_.erase(replaced_.begin());
-            replaced_.push_back({m.lhs, static_cast<u8>(old.modes & m.modes), m.context, old.owner, m.owner, old.desc.empty() ? old.keys : old.desc});
+            replaced_.push_back({m.lhs, static_cast<u8>(old.modes & m.modes), m.context, old.owner, m.owner, old.desc.empty() ? old.keys : old.desc, old.where, m.where});
         }
     std::vector<int> gone = remove(m.modes, m.lhs, m.buf, m.context);
     if (!m.lhs.empty() && m.modes) maps_.push_back(std::move(m));
