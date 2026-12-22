@@ -109,6 +109,8 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class ColumnsFeature;
+struct TextChange;
 class TransformFeature;
 class PacksFeature;
 class CaptureFeature;
@@ -552,6 +554,8 @@ private:
     void caret_click(float x, float y, bool drag);
     std::string carets_text() const;
     void carets_paste(const std::string& text);
+    std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
+    bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
     std::vector<GridDeco> caret_decos_;
     std::vector<Editor::Caret> column_keep_;  // (Alt+drag: the carets there were before it)
@@ -1946,6 +1950,7 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    ColumnsFeature& column_tools();
     TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();

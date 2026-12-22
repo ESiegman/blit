@@ -522,6 +522,10 @@ if(BLIT_DEV)
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)
   add_test(NAME ninjaprogress COMMAND blit_ninjaprogress_test)
+  # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
+  add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_columns_test PRIVATE blit_core)
+  add_test(NAME columns COMMAND blit_columns_test)
   # The keys shown while presenting (tests/keyshow_test.cpp).
   add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
   target_link_libraries(blit_keyshow_test PRIVATE blit_core)
@@ -807,6 +811,7 @@ if(BLIT_DEV)
     # Reading and navigation aids: a type both ways, the next read or write, a function's exits, the outline filtered.
     blit_drive_test(reading)
     blit_drive_test(edit)
+    blit_drive_test(columnedit)
     blit_drive_test(testing)
     blit_drive_test(lua)
     blit_drive_test(start)
