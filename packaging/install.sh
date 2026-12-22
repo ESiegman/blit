@@ -297,9 +297,6 @@ uninstall() {
         say "blit is uninstalled."
         [ "$purge" = 1 ] || say "Its settings ($(shown "$config_dir")), data ($(shown "$data_dir")), state ($(shown "$state_dir")) and kept secrets stay: --purge takes them out too."
     fi
-    if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix 2>/dev/null)/opt/blit" ]; then
-        say "A blit from Homebrew is installed too: brew uninstall blit takes it out."
-    fi
     if command -v pacman >/dev/null 2>&1 && pacman -Qq blit >/dev/null 2>&1; then
         say "A blit from pacman is installed too: sudo pacman -R blit takes it out."
     fi

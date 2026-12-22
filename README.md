@@ -43,8 +43,8 @@ against its signature by the release key (minisign key ID
 with the `blit` command on the PATH. blit then updates itself in the
 background, and installs only releases signed with its release key.
 `blit --uninstall` takes it out again. [Installing blit](docs/install.md)
-has the options, the Releases page's AppImage and tarball, Homebrew, and
-building from source.
+has the options, the Releases page's AppImage and tarball, and building
+from source.
 
 The release carries the grammars for syntax colours. A blit built from
 its sources has none until `blit --install-grammar all` (which needs a C
