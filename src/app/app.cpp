@@ -141,6 +141,7 @@
 #include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
+#include <future>
 #include "wake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -296,6 +297,7 @@ int App::run(const Options& opt) {
     if (opt_.headless) return run_headless();  // (no window, no GPU: appheadless.cpp)
     std::string err;
     if (!init(&err)) {
+        if (handed_over_) return 0;
         std::fprintf(stderr, "blit: %s\n", err.c_str());
         if (win_) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
         return 1;
@@ -346,8 +348,14 @@ int App::run(const Options& opt) {
     watch_quit_signals();
     loop();
     clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
+    if (opt_.notes) {  // (its session written before its socket goes: a Notes window opened the moment this one closes reads it)
+        session_save(kSaveQuit);
+        std::promise<void> written;
+        state_run([&] { written.set_value(); });
+        written.get_future().wait();
+    }
     instances().stop();  // (those waiting on their tabs are told)
-    session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
+    if (!opt_.notes) session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
 }
@@ -385,6 +393,7 @@ bool App::init(std::string* err) {
         notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
     if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
     if (script_) t_script_ns_ = now_ns() - t_script;
+    if (opt_.notes && !notes_begin(err)) return false;
     own_crashes().start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
 #if !defined(_WIN32)
     adopt_login_path_finish();  // (the first launch from the Dock: the login shell's environment, asked as blit started)
@@ -610,7 +619,9 @@ bool App::init(std::string* err) {
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instances().start();  // (files from a later `blit` come here)
+    instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
+    if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
+    else post_wake(Wake::kInstance);  // (what came while it started)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     return true;
@@ -1792,7 +1803,7 @@ std::string App::window_title() {
     }
     const size_t cut = shown.find_last_of("/\\");
     const std::string name = shown.empty() ? std::string(start_shown() ? "" : "untitled") : shown.substr(cut == std::string::npos ? 0 : cut + 1);
-    return (title_modified_ ? "\xE2\x97\x8F " : "") + (name.empty() ? "" : name + " \xE2\x80\x94 ") + "blit" + (folder.empty() ? "" : " (" + folder + ")");
+    return (title_modified_ ? "\xE2\x97\x8F " : "") + (name.empty() ? "" : name + " \xE2\x80\x94 ") + (opt_.notes ? "Notes" : "blit") + (folder.empty() ? "" : " (" + folder + ")");
 }
 
 // ---------------------------------------------------------------- jumps

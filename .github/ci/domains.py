@@ -110,7 +110,7 @@ DOMAINS = {
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """forwardspec containers remotefiles share instance forward secret tokens appremote
+    "remote": """forwardspec containers remotefiles share instance instancefront forward secret tokens appremote
         appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
         appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
@@ -142,7 +142,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notemd notesdb notesindex appnotes",
+    "notes": "notefiles notemd notesdb notesindex appnotes",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable

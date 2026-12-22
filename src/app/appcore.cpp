@@ -264,6 +264,7 @@ struct App::Lent final : AppCore {
         app.panel_show_tab(0);
     }
     bool windowed() override { return app.win_ != nullptr; }
+    const std::string& notes_window() override { return app.notes_dir_; }
     void when_built(std::function<void()> then) override { app.builds().build_when_ready(std::move(then)); }
     bool built_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }

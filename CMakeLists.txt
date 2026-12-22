@@ -312,6 +312,10 @@ if(BLIT_DEV)
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
   add_test(NAME notemd COMMAND blit_notemd_test)
+  # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
+  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notefiles_test PRIVATE blit_core)
+  add_test(NAME notefiles COMMAND blit_notefiles_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
@@ -782,7 +786,7 @@ if(BLIT_DEV)
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
     add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
     # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
-    add_test(NAME luatest COMMAND blit --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
+    add_test(NAME luatest COMMAND ${blit_test_home} $<TARGET_FILE:blit> --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
   endif()
   function(blit_drive_test name)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})

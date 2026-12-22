@@ -969,7 +969,7 @@ void App::menu_create() {
         const char* groups;  // the command menu's groups, by their keys: "f" its items here, ">R" a submenu; "^" the top's own
         std::vector<const char*> head;  // first, in this order ("-": a line between)
     } kTops[] = {
-        {"File", "f q >R",
+        {"File", "f q >R >N",
          {"New file", "Open a file\xE2\x80\xA6", "Open a folder\xE2\x80\xA6", "New project\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6", "-", "Save", "Save as\xE2\x80\xA6", "Save with sudo",
           "Save all", "-", "Close the tab"}},
         {"Edit", "E", {"Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all", "-", "Find in this file", "Replace in this file"}},
@@ -999,7 +999,7 @@ void App::menu_create() {
     };
     // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
     static const std::pair<const char*, const char*> kNames[] = {
-        {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
+        {"R", "Remote"}, {"N", "Notes"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"ho", "RTOS"}, {"hP", "PPK2"}, {"bW", "Working set"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };

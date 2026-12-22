@@ -1,15 +1,21 @@
 // Notes in the app (appnotes.hpp): the notes folder's index, started when
-// it is first asked for, and "Find in notes…".
+// it is first asked for, "Find in notes…", and what makes and writes notes
+// (what they say: notefiles.hpp), in the Notes window or handed to it.
 #include "appnotes.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <utility>
 
 #include "config.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
+#include "instance.hpp"
 #include "mainqueue.hpp"
+#include "notefiles.hpp"
 #include "notesindex.hpp"
+#include "process.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -33,8 +39,8 @@ NotesFeature::NotesFeature(BufferAccess& docs, Status& status, Workspace& worksp
     : docs_(docs), status_(status), workspace_(workspace), tasks_(tasks) {}
 NotesFeature::~NotesFeature() = default;
 
-// notes.folder as a whole path, "~" the home folder.
 std::string NotesFeature::folder() const {
+    if (const std::string& own = workspace_.notes_window(); !own.empty()) return own;
     std::string f = workspace_.config().notes_folder;
     if (f == "~" || f.starts_with("~/"))
         if (const char* home = std::getenv("HOME")) f = home + f.substr(1);
@@ -42,9 +48,27 @@ std::string NotesFeature::folder() const {
     return f;
 }
 
+const char* NotesFeature::wrong_folder(const std::string& at) const {
+    return is_remote(at) ? " is on another machine: notes are read from this one" : !at.starts_with('/') ? " should be a whole path (or start with ~/)" : nullptr;
+}
+
+std::string NotesFeature::made_folder(std::string* why) const {
+    const std::string at = folder(), named = workspace_.config().notes_folder;
+    const char* wrong = wrong_folder(at);
+    if (at.empty() || wrong) return *why = at.empty() ? "No notes folder: notes.folder in Settings names it" : "notes.folder: " + named + wrong, std::string();
+    const int kind = fs_kind(at);
+    if (kind == 2) return at;
+    if (kind != 0) return *why = "notes.folder: " + named + " is not a folder", std::string();
+    // (Its last part made, not a whole path of folders: a drive that is not
+    // mounted, or a name mistyped, is said instead.)
+    if (fs_kind(at.substr(0, std::max<size_t>(at.find_last_of('/'), 1))) != 2) return *why = "There is no notes folder " + named + ", nor the folder it would be in: notes.folder in Settings names it", std::string();
+    if (std::string err; !fs_mkdirs(at, &err)) return *why = "The notes folder " + named + " could not be made: " + err, std::string();
+    return at;
+}
+
 NotesIndex* NotesFeature::index() {
     const std::string at = folder(), named = workspace_.config().notes_folder;
-    const char* wrong = is_remote(at) ? " is on another machine: notes are read from this one" : !at.starts_with('/') ? " should be a whole path (or start with ~/)" : nullptr;
+    const char* wrong = wrong_folder(at);
     if (at.empty() || wrong) {
         index_.reset();
         status_.notify(at.empty() ? "No notes folder: notes.folder in Settings names it" : "notes.folder: " + named + wrong, 1);
@@ -52,11 +76,12 @@ NotesIndex* NotesFeature::index() {
     }
     if (fs_kind(at) != 2) {
         index_.reset();
-        status_.notify("There is no notes folder " + named + " yet: make it, or name another with notes.folder in Settings", 1);
+        status_.notify("There is no notes folder " + named + " yet: a first note makes it (New note\xE2\x80\xA6), or name another with notes.folder in Settings", 1);
         return nullptr;
     }
     if (!index_ || index_->folder() != at) {
         index_.reset();
+        waiting_ = 0;
         // (What it says comes from its threads: to the main one, which
         // looks whether it is still the index asked.)
         index_ = std::make_unique<NotesIndex>(at, notes_db_path(cache_dir(), at), [this, main = tasks_.main_queue().handle()] { main.post([this] { changed(); }); });
@@ -89,6 +114,7 @@ void NotesFeature::find() {
 void NotesFeature::ask(const std::shared_ptr<Box>& box) {
     if (!index_) return;
     box->asked = ++asked_;
+    waiting_ = 0;  // (a newer question takes its place)
     index_->ask([this, asked = asked_, typed = box->typed, weak = std::weak_ptr<Box>(box), main = tasks_.main_queue().handle()](NotesDb* db) {
         std::vector<NoteHit> hits;
         if (db) db->find(notes_query(typed), kMostFound, &hits);
@@ -113,6 +139,179 @@ void NotesFeature::ask(const std::shared_ptr<Box>& box) {
     });
 }
 
+// ---------------------------------------------------------------- the Notes window
+
+bool NotesFeature::other_windows() const { return workspace_.windowed() || std::getenv("BLIT_INSTANCE_SOCKET"); }
+
+void NotesFeature::open(const std::string& path, u64 line) {
+    if (!workspace_.notes_window().empty()) {
+        if (!path.empty()) docs_.open_place(path, line, 0);
+        return;
+    }
+    std::string why;
+    const std::string at = made_folder(&why);
+    if (at.empty()) return status_.notify(why, 1);
+    InstanceAsk ask;
+    if (!path.empty()) ask.files.push_back({path, line, 0});
+    // (Off the main thread: a Mac may take a moment to bring it forward.)
+    tasks_.job([this, ask, at, asks = other_windows(), starts = workspace_.windowed()](std::stop_token) -> std::function<void()> {
+        if (asks && instance_hand_over(ask, instance_front, instance_socket(at)) >= 0) return [] {};
+        const std::string file = ask.files.empty() ? std::string() : ask.files[0].path + (ask.files[0].line ? ":" + std::to_string(ask.files[0].line) : "");
+        if (!starts) return [at, file] { std::fprintf(stderr, "blit: opens the Notes window: %s%s\n", at.c_str(), file.empty() ? "" : (" " + file).c_str()); };  // (a test run's: said, not started)
+        std::vector<std::string> argv{program_path(), "--notes", at};
+        if (!file.empty()) argv.push_back(file);
+        if (!argv[0].empty() && process_start_apart(argv)) return [] {};
+        return [this] { status_.notify("The Notes window could not be started", 2); };
+    });
+}
+
+std::string NotesFeature::write(const std::string& path, const std::string& text) {
+    std::string err;
+    const size_t slash = path.find_last_of('/');
+    if (!fs_mkdirs(path.substr(0, slash), &err) || !fs_write(path, text, &err)) return shown(path.substr(slash + 1)) + " could not be written: " + err;
+    saved(path);
+    return {};
+}
+
+void NotesFeature::open_new(const std::string& file) {
+    std::string why;
+    const std::string at = made_folder(&why);
+    if (at.empty()) return status_.notify(why, 1);
+    const std::string path = at + "/" + file;
+    const bool is_new = fs_kind(path) == 0;
+    if (is_new)
+        if (why = write(path, note_new_text(file)); !why.empty()) return status_.notify(why, 2);
+    open(path, is_new ? 3 : 0);  // (under its heading)
+}
+
+void NotesFeature::make() {
+    status_.ask("New note", {}, [this](const std::string& typed) {
+        std::string why;
+        const std::string file = note_new_file(typed, &why);
+        if (!why.empty()) return status_.notify(why, 1);
+        if (!file.empty()) open_new(file);
+    });
+    status_.find_ask_footer("Its name, or folder/name");
+}
+
+void NotesFeature::today() { open_new(note_day_file(note_today())); }
+
+void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) {
+    waiting_ = ++waits_;
+    index_->read([this, n = waits_, ask = std::move(ask), main = tasks_.main_queue().handle()] {
+        main.post([this, n, ask, main] {
+            if (!index_ || waiting_ != n) return;  // (another asked for since)
+            index_->ask([this, n, ask, main](NotesDb* db) {
+                main.post([this, n, then = ask(db)] {
+                    if (std::exchange(waiting_, 0) == n) then();
+                });
+            });
+        });
+    });
+}
+
+void NotesFeature::link() {
+    if (!note_file(docs_.front_path()) && docs_.front_language() != "markdown") return status_.notify("A link to a note goes in a note: open one first", 1);
+    if (!index()) return;
+    ask_read([this, id = docs_.front_id()](NotesDb* db) -> std::function<void()> {
+        std::vector<NoteChoice> notes = db ? note_choices(db->notes()) : std::vector<NoteChoice>();
+        return [this, id, notes = std::move(notes)] {
+            if (docs_.front_id() != id) return;  // (another tab by now)
+            auto put = [this, id](const std::string& link) {
+                Doc* d = docs_.front_doc();
+                if (!d || d->id != id) return;
+                const std::vector<std::pair<u64, u64>> chosen = docs_.front_chosen();
+                if (chosen.empty() || chosen[0].first == chosen[0].second) return docs_.paste(note_link(link, {}));
+                const auto [from, to] = chosen[0];
+                const std::string text = note_link(link, to - from > 1000 ? std::string() : d->ed.buf.text(from, to - from));
+                (void)docs_.front_changes({{from, to, text}}, {from + text.size()});
+            };
+            std::vector<std::string> rows;
+            for (const NoteChoice& n : notes) rows.push_back(n.row);
+            status_.choose("Link to which note?", rows, [put, notes](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < notes.size()) put(notes[static_cast<size_t>(i)].link);
+            });
+            status_.choose_typed([this, put](const std::string& typed) {
+                std::string why;
+                const std::string file = note_new_file(typed, &why);
+                if (!why.empty()) return status_.notify(why, 1);
+                if (!file.empty()) put(shown(file));
+            });
+            status_.find_ask_footer("A name none has: a note to come");
+        };
+    });
+}
+
+void NotesFeature::tasks() {
+    if (!index()) return;
+    ask_read([this](NotesDb* db) -> std::function<void()> {
+        std::vector<NoteTaskIn> open = db ? db->tasks(true) : std::vector<NoteTaskIn>();
+        return [this, open = std::move(open)] {
+            if (open.empty()) return status_.notify("There are no open tasks in the notes: a line \"- [ ] what to do\" is one");
+            std::vector<std::string> rows, in;
+            for (NoteTaskRow& r : note_task_rows(open, note_today())) rows.push_back(std::move(r.row)), in.push_back(std::move(r.note));
+            status_.choose("Open tasks in the notes", std::move(rows), [this, open](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < open.size() && index_) docs_.open_at(index_->folder() + "/" + open[static_cast<size_t>(i)].path, open[static_cast<size_t>(i)].task.line, 0);
+            });
+            status_.find_notes(std::move(in));
+        };
+    });
+}
+
+void NotesFeature::capture() {
+    const std::string file = docs_.front_file();
+    // (What is selected, else the line the cursor is on: there to be typed over, or added to.)
+    constexpr u64 kMost = 500;
+    u64 line = docs_.front_cursor_line(), first = 0;
+    bool selected = false;
+    std::string text = file.empty() ? std::string() : docs_.front_chosen(kMost, &first, &selected);
+    if (selected && text.size() < kMost) line = first;
+    else text = file.empty() ? std::string() : docs_.front_line();
+    if (text.size() > kMost) text.clear();
+    for (char& c : text)
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    while (text.starts_with(' ')) text.erase(0, 1);
+    while (text.ends_with(' ')) text.pop_back();
+    status_.ask(std::string("Capture a note in ") + kNotesInbox, text, [this, file, line](const std::string& typed) {
+        const std::string entry = note_captured(typed, file.empty() || is_remote(file) ? file : full_path(file), line);
+        if (entry.empty()) return;
+        std::string why;
+        const std::string at = made_folder(&why);
+        if (at.empty()) return status_.notify(why, 1);
+        auto done = [this](const std::string& wrong) { status_.notify(wrong.empty() ? std::string("Captured in ") + kNotesInbox : wrong, wrong.empty() ? 0 : 2); };
+        if (!workspace_.notes_window().empty() || !other_windows()) return done(captured(entry));
+        // The Notes window's to write, if it is open: Inbox.md may have
+        // changes there that are not saved.
+        tasks_.job([this, entry, at, done](std::stop_token) -> std::function<void()> {
+            InstanceAsk ask;
+            ask.capture = entry;
+            std::string reply;
+            if (!instance_remote(ask, &reply, instance_socket(at), 5000)) return [this, entry, done] { done(captured(entry)); };
+            while (reply.ends_with('\n')) reply.pop_back();
+            return [done, wrong = reply.starts_with("failed ") ? reply.substr(7) : std::string()] { done(wrong); };
+        });
+    });
+}
+
+std::string NotesFeature::captured(const std::string& line) {
+    std::string why;
+    const std::string at = made_folder(&why);
+    if (at.empty()) return why;
+    const std::string path = at + "/" + kNotesInbox;
+    // (Open here with changes: put after them, to be saved with them. As it
+    // is on disk, the file is written, and read again here as any other is.)
+    for (Doc* d : docs_.open_docs()) {
+        if (!d->ed.modified() || !d->title.empty() || full_path(d->ed.path) != full_path(path)) continue;
+        const u64 size = d->ed.buf.size();
+        d->ed.apply_remote(size, 0, note_line_after(size ? d->ed.buf.text(size - 1, 1) : std::string(), line));
+        status_.redraw();
+        return {};
+    }
+    std::string text = note_new_text(kNotesInbox), err;
+    if (fs_kind(path) != 0 && !fs_read_whole(path, &text, &err, 64u << 20, {})) return std::string(kNotesInbox) + " could not be read: " + err;
+    return write(path, text + note_line_after(text, line));
+}
+
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
     const std::shared_ptr<Box> box = box_.lock();
@@ -123,7 +322,7 @@ void NotesFeature::changed() {
 
 bool NotesFeature::busy() const {
     const std::shared_ptr<Box> box = box_.lock();
-    return index_ && (index_->busy() || index_->asking() || (box && box->told != box->asked));
+    return index_ && (waiting_ || index_->busy() || index_->asking() || (box && box->told != box->asked));
 }
 
 // (The tests.) "status": what the index holds or is doing; "start": it is

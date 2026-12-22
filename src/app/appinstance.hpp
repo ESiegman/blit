@@ -3,6 +3,7 @@
 // later `blit` hands over, EDITOR's in a terminal on another machine, a
 // notification clicked, and `blit` on the PATH: a feature of its own,
 // through the parts of AppCore it takes.
+#include <functional>
 #include <mutex>
 #include <memory>
 #include <vector>
@@ -21,7 +22,11 @@ class InstanceFeature {
 public:
     InstanceFeature(BufferAccess& docs, Status& status, Workspace& workspace, LayoutAccess& layout, SessionAccess& session, ViewAccess& views)
         : docs_(docs), status_(status), workspace_(workspace), layout_(layout), session_(session), views_(views) {}
-    void start();         // listening for a later `blit` (a window's blit, or the tests' socket)
+    // Listening for a later `blit` (a window's blit, or the tests' socket),
+    // at `socket` (the Notes window's own, from before it has a window; "":
+    // the program's). False if another blit has it.
+    bool start(const std::string& socket = {});
+    std::function<std::string(const std::string&)> on_capture;  // a line for Inbox.md: why it could not be kept, "" if it was
     void stop();          // and no longer: those waiting on their tabs are told
     void remote_edits();  // EDITOR on another machine's, and a notification clicked, taken in
     void take();          // (Wake::kInstance) the files handed over are opened
