@@ -200,7 +200,7 @@ public:
         const char* language = ext == ".c" ? "c-header" : ext == ".m" ? "objective-c-header" : ext == ".mm" ? "objective-c++-header" : "c++-header";
         if (!lines(header, includes) || !lines(probe, {})) return false;
         std::vector<std::string> making = argv;
-        making.insert(making.end(), {"-x", language, header, "-o", made});
+        making.insert(making.end(), {"-c", "-x", language, header, "-o", made});  // (-c: GCC on a Mac links what it made without it)
         std::string said;
         *make = run(std::move(making), like.dir, &said);
         if (*make < 0) return *why = compiler_said(said), false;
