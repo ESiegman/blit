@@ -84,6 +84,7 @@
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "appirgraph.hpp"
 #include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2311,6 +2312,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     markdown().layout(fd);    // (and a Markdown preview's)
+    ir_graphs().sync();       // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_tabs().sync();    // (a diagram tab whose file was edited, or a new look: painted again)
     images().layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
@@ -2339,6 +2341,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     exits().marks(fd);  // (and the exits of its function, asked for)
     ir().marks(fd);     // (and in a compiler's IR, the name's definition and uses)
+    diagram_tabs().marks(fd);  // (the lines of the node chosen in the diagram in front)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);

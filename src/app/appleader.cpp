@@ -417,6 +417,10 @@ std::vector<Leaf> leader_tree() {
     cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
     cmd("c3", "source, IR, assembly", "Show the source, its IR and its assembly side by side");
     cmd("cY", "syntax tree\xE2\x80\xA6", "Show the compiler's syntax tree beside the file\xE2\x80\xA6");
+    group("cZ", "graphs of the IR");
+    cmd("cZf", "control flow", "Show the function's control-flow graph");
+    cmd("cZd", "dominator tree", "Show the function's dominator tree");
+    cmd("cZc", "call graph", "Show the file's call graph");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");

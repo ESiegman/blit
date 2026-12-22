@@ -1,0 +1,229 @@
+
+;; Function pick (_Z4pickiPFiiE, funcdef_no=14, decl_uid=6007, cgraph_uid=15, symbol_order=14)
+
+Removing basic block 15
+Removing basic block 16
+int pick (int k, int (*<T8f2>) (int) f)
+{
+  int _1;
+  int _7;
+  int _8;
+  int _11;
+  int _14;
+  unsigned int _18;
+  unsigned int _19;
+
+  <bb 2> [local count: 1073741808]:
+  [flow.cpp:7:5] if (k_3(D) == 4)
+    goto <bb 10>; [20.00%]
+  else
+    goto <bb 3>; [80.00%]
+
+  <bb 3> [local count: 858993443]:
+  [flow.cpp:7:5] if (k_3(D) > 4)
+    goto <bb 7>; [50.00%]
+  else
+    goto <bb 4>; [50.00%]
+
+  <bb 4> [local count: 429496715]:
+  [flow.cpp:7:5] if (k_3(D) == 1)
+    goto <bb 9>; [50.00%]
+  else
+    goto <bb 5>; [50.00%]
+
+  <bb 5> [local count: 214748358]:
+  [flow.cpp:7:5] _18 = (unsigned int) k_3(D);
+  [flow.cpp:7:5] _19 = _18 + 4294967294;
+  [flow.cpp:7:5] if (_19 > 1)
+    goto <bb 13>; [0.00%]
+  else
+    goto <bb 6>; [100.00%]
+
+  <bb 6> [local count: 214748365]:
+  [flow.cpp:9:30] other ();
+  [flow.cpp:15:12] goto <bb 14>; [100.00%]
+
+  <bb 7> [local count: 429496728]:
+  [flow.cpp:7:5] if (k_3(D) == 7)
+    goto <bb 11>; [50.00%]
+  else
+    goto <bb 8>; [50.00%]
+
+  <bb 8> [local count: 214748364]:
+  [flow.cpp:7:5] if (k_3(D) == 9)
+    goto <bb 12>; [100.00%]
+  else
+    goto <bb 13>; [0.00%]
+
+  <bb 9> [local count: 214748365]:
+  [flow.cpp:8:28] _14 = work (10);
+  [flow.cpp:8:31 discrim 1] goto <bb 14>; [100.00%]
+
+  <bb 10> [local count: 214748365]:
+  [flow.cpp:10:25] _11 = f_9(D) (4);
+  [flow.cpp:10:27 discrim 1] goto <bb 14>; [100.00%]
+
+  <bb 11> [local count: 214748365]:
+  [flow.cpp:11:28] _7 = work (3);
+  [flow.cpp:11:34 discrim 1] _8 = _7 * 2;
+  [flow.cpp:11:34 discrim 1] goto <bb 14>; [100.00%]
+
+  <bb 12> [local count: 214748365]:
+  [flow.cpp:12:22] other ();
+  [flow.cpp:12:33 discrim 1] goto <bb 14>; [100.00%]
+
+  <bb 13> [count: 0]:
+  [flow.cpp:13:23] abort ();
+
+  <bb 14> [local count: 1073741824]:
+  # _1 = PHI <[flow.cpp:8:28 discrim 1] _14(9), [flow.cpp:10:25 discrim 1] _11(10), [flow.cpp:11:34 discrim 1] _8(11), [flow.cpp:12:33 discrim 1] 5(12), [flow.cpp:15:12] 0(6)>
+  return _1;
+
+}
+
+
+
+;; Function guard (_Z5guardi, funcdef_no=15, decl_uid=6018, cgraph_uid=16, symbol_order=15)
+
+int guard (int n)
+{
+  void * D.6096;
+  long int D.6089;
+  int e;
+  struct Lock l;
+  void * _1;
+  void * _2;
+  int _3;
+  void * _15;
+  int * _25;
+  int _29;
+  long int _30;
+  void * _31;
+
+  <bb 2> [local count: 1073741824]:
+  [flow.cpp:19:14] Lock::Lock ([flow.cpp:19:14] &l);
+
+  <bb 3> [local count: 1073741824]:
+  [flow.cpp:20:9] if (n_10(D) < 0)
+    goto <bb 4>; [0.00%]
+  else
+    goto <bb 5>; [100.00%]
+
+  <bb 4> [count: 0]:
+  [flow.cpp:20:26 discrim 1] _15 = __cxa_allocate_exception (4);
+  [flow.cpp:20:26 discrim 2] [flow.cpp:20:26] MEM[(int *)_15] = n_10(D);
+  [flow.cpp:20:26 discrim 2] __cxa_throw (_15, &_ZTIi, 0B);
+
+  <bb 5> [local count: 1073741824]:
+  [flow.cpp:21:13] work (n_10(D));
+
+  <bb 6> [local count: 1073741824]:
+  [flow.cpp:22:5] Lock::~Lock ([flow.cpp:22:5] &l);
+  l ={v} {CLOBBER(eos)};
+
+  <bb 7> [local count: 1073741824]:
+  [flow.cpp:27:16] _29 = work (1);
+
+  <bb 8> [local count: 1073741824]:
+  # _3 = PHI <[flow.cpp:27:16 discrim 1] _29(7), [flow.cpp:23:16] e_26(11)>
+  return _3;
+
+  <bb 9> [count: 0]:
+<L4>:
+  [flow.cpp:22:5 discrim 1] Lock::~Lock ([flow.cpp:22:5] &l);
+  __builtin_eh_copy_values (1, 3);
+
+  <bb 10> [count: 0]:
+<L5>:
+  l ={v} {CLOBBER(eos)};
+  [flow.cpp:22:7 discrim 2] _30 = __builtin_eh_filter (1);
+  [flow.cpp:22:7 discrim 2] if (_30 == 1)
+    goto <bb 11>; [0.00%]
+  else
+    goto <bb 12>; [0.00%]
+
+  <bb 11> [count: 0]:
+  [flow.cpp:22:18 discrim 3] _1 = __builtin_eh_pointer (1);
+  [flow.cpp:22:18 discrim 4] _25 = __cxa_begin_catch (_1);
+  [flow.cpp:22:18 discrim 5] e_26 = [flow.cpp:22:18] *_25;
+  [flow.cpp:24:5] __cxa_end_catch ();
+  goto <bb 8>; [0.00%]
+
+  <bb 12> [count: 0]:
+  [flow.cpp:24:14 discrim 1] _2 = __builtin_eh_pointer (1);
+  [flow.cpp:24:14 discrim 2] __cxa_begin_catch (_2);
+  [flow.cpp:25:14] other ();
+
+  <bb 13> [count: 0]:
+  [flow.cpp:26:5] __cxa_end_catch ();
+  goto <bb 7>; [0.00%]
+
+  <bb 14> [count: 0]:
+<L10>:
+  [flow.cpp:26:5 discrim 1] __cxa_end_catch ();
+  _31 = __builtin_eh_pointer (8);
+  __builtin_unwind_resume (_31);
+
+}
+
+
+
+;; Function early (_Z5earlyi, funcdef_no=16, decl_uid=6046, cgraph_uid=17, symbol_order=16)
+
+Removing basic block 8
+Removing basic block 9
+Removing basic block 10
+Removing basic block 11
+Removing basic block 12
+Removing basic block 13
+Removing basic block 14
+int early (int n)
+{
+  unsigned int ivtmp.15;
+  int _10;
+  int _12;
+  unsigned int _26;
+
+  <bb 2> [local count: 114863530]:
+  [flow.cpp:31:5] if (n_6(D) > 5)
+    goto <bb 4>; [89.00%]
+  else
+    goto <bb 3>; [11.00%]
+
+  <bb 3> [local count: 114863530]:
+  # n_17 = PHI <n_13(4), n_6(D)(2)>
+  _26 = (unsigned int) n_17;
+  ivtmp.15_25 = _26 + 4294967295;
+  goto <bb 6>; [100.00%]
+
+  <bb 4> [local count: 929350385]:
+  # n_16 = PHI <n_13(4), n_6(D)(2)>
+  [flow.cpp:31:27 discrim 1] _12 = work (n_16);
+  [flow.cpp:31:20 discrim 2] n_13 = n_16 - _12;
+  [flow.cpp:31:5] if (n_13 > 5)
+    goto <bb 4>; [89.00%]
+  else
+    goto <bb 3>; [11.00%]
+
+  <bb 5> [local count: 1014686025]:
+  [flow.cpp:32:25 discrim 1] _10 = work (n_8);
+  [flow.cpp:32:17 discrim 2] ivtmp.15_24 = ivtmp.15_23 + 4294967295;
+  [flow.cpp:32:17 discrim 2] if (_10 == 3)
+    goto <bb 7>; [5.50%]
+  else
+    goto <bb 6>; [94.50%]
+
+  <bb 6> [local count: 1073741824]:
+  # ivtmp.15_23 = PHI <ivtmp.15_25(3), ivtmp.15_24(5)>
+  [flow.cpp:32:13 discrim 3] n_8 = (int) ivtmp.15_23;
+  [flow.cpp:32:13 discrim 3] if (ivtmp.15_23 != 4294967295)
+    goto <bb 5>; [94.50%]
+  else
+    goto <bb 7>; [5.50%]
+
+  <bb 7> [local count: 114863531]:
+  [flow.cpp:33:12 discrim 1] return n_8;
+
+}
+
+

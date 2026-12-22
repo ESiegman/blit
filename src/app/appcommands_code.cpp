@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app.hpp"
@@ -22,6 +23,7 @@
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
 #include "appinstall.hpp"
+#include "appirgraph.hpp"
 #include "applsp.hpp"
 #include "appmca.hpp"
 #include "appmisra.hpp"
@@ -119,6 +121,13 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the source, its IR and its assembly side by side", {}, [this] { assembly().panes_open(); });
     cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
     cmds.own("Show the IR's debug information (on or off)", {}, [this] { assembly().ir_debug_info(); });
+    auto ir_graph = [this](IrGraphKind kind) {  // (where the cursor is, first: the IR's tab may come to the front)
+        IrGraphFeature::From from = ir_graphs().here();
+        ir_graphs().open(kind, assembly().ir_tab(), std::move(from));
+    };
+    cmds.own("Show the function's control-flow graph", {}, [ir_graph] { ir_graph(IrGraphKind::kFlow); });
+    cmds.own("Show the function's dominator tree", {}, [ir_graph] { ir_graph(IrGraphKind::kDominators); });
+    cmds.own("Show the file's call graph", {}, [ir_graph] { ir_graph(IrGraphKind::kCalls); });
     cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
     cmds.own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
     cmds.own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });

@@ -48,6 +48,7 @@
 #include "appdiag.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "appirgraph.hpp"
 #include "appsigsync.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -2280,8 +2281,8 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
-        } else if (verb == "diagramwait") {  // every diagram tab painted as it is now (they are painted on a thread; 20 s at most)
-            if (!settle_until([&] { return !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
+        } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's graph asked for drawn (they are painted on a thread; 20 s at most)
+            if (!settle_until([&] { return !ir_graphs().busy() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
         } else if (verb == "diagramtab") {  // the diagram tab in front: its diagram, its nodes placed (the chosen one >), its picture
             std::fputs(diagram_tabs().dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)

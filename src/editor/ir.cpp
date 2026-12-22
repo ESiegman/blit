@@ -24,6 +24,13 @@ const IrName* IrText::name_at(u64 at) const {
     return at <= static_cast<u64>(it->at) + it->len ? &*it : nullptr;
 }
 
+const IrFunction* IrText::function_at(u64 at) const {
+    auto it = std::ranges::upper_bound(functions, at, {}, [](const IrFunction& f) { return static_cast<u64>(f.at); });
+    if (it == functions.begin()) return nullptr;
+    --it;
+    return at <= it->end ? &*it : nullptr;
+}
+
 IrReader::IrReader(std::string_view text) : text_(text), open_(1), out_(std::make_shared<IrText>()) {}
 
 void IrReader::ink(size_t from, size_t to, IrInk ink) {
@@ -88,7 +95,74 @@ void IrReader::symbol(std::string_view name, u8 kind, size_t start, size_t end, 
     read_.shape.scopes.push_back(std::move(s));
 }
 
+void IrReader::function(std::string_view name, size_t at, size_t name_at) {
+    if (in_function_) function_end(at);
+    in_function_ = true;
+    IrFunction f;
+    f.name = std::string(name);
+    f.at = static_cast<u32>(at), f.name_at = static_cast<u32>(name_at);
+    out_->functions.push_back(std::move(f));
+}
+
+u32 IrReader::block(std::string_view key, std::string_view name, size_t at, bool from_above) {
+    if (!in_function_) return 0;
+    std::vector<IrBlock>& blocks = out_->functions.back().blocks;
+    const u32 id = static_cast<u32>(blocks.size());
+    if (id) blocks.back().end = static_cast<u32>(at);
+    if (id && from_above) link(id - 1, id);
+    blocks.push_back({std::string(name), static_cast<u32>(at), static_cast<u32>(at), {}});
+    if (!key.empty()) also(key);
+    return id;
+}
+
+void IrReader::also(std::string_view key) {
+    if (in_function_ && !out_->functions.back().blocks.empty()) blocks_.try_emplace(std::string(key), static_cast<u32>(out_->functions.back().blocks.size() - 1));
+}
+
+void IrReader::way(std::string_view key, std::string_view when) {
+    if (in_function_ && !out_->functions.back().blocks.empty()) ways_.push_back({static_cast<u32>(out_->functions.back().blocks.size() - 1), ~0u, std::string(key), std::string(when)});
+}
+
+void IrReader::link(u32 from, u32 to, std::string_view when) {
+    if (in_function_) ways_.push_back({from, to, {}, std::string(when)});
+}
+
+void IrReader::call(std::string_view name, size_t at) {
+    if (!in_function_) return;
+    if (name.empty()) ++out_->functions.back().indirect;
+    else out_->functions.back().calls.push_back({std::string(name), static_cast<u32>(at)});
+}
+
+void IrReader::function_end(size_t end) {
+    if (!std::exchange(in_function_, false)) return;
+    IrFunction& f = out_->functions.back();
+    f.end = static_cast<u32>(std::min(end, text_.size()));
+    if (!f.blocks.empty()) f.blocks.back().end = f.end;
+    for (IrBlock& b : f.blocks) {
+        const size_t last = text_.substr(b.at, b.end - b.at).find_last_not_of(" \t\r\n");
+        b.end = b.at + (last == std::string_view::npos ? 0 : static_cast<u32>(last + 1));
+    }
+    for (const Way& w : ways_) {
+        u32 to = w.to;
+        if (to == ~0u) {
+            const auto b = blocks_.find(w.key);
+            if (b == blocks_.end()) continue;
+            to = b->second;
+        }
+        if (w.from >= f.blocks.size() || to >= f.blocks.size()) continue;
+        // (Two ways to one block are one, taken when either is.)
+        std::vector<IrWay>& ways = f.blocks[w.from].ways;
+        const auto had = std::ranges::find(ways, to, &IrWay::to);
+        if (had == ways.end()) ways.push_back({to, w.when});
+        else if (had->when.empty() || w.when.empty()) had->when.clear();
+        else had->when += ", " + w.when;
+    }
+    ways_.clear();
+    blocks_.clear();
+}
+
 TextRead IrReader::take() {
+    function_end(text_.size());
     while (open_.size() > 1) close();
     // Each name's thing: its own, or the one of a scope further out it was found to be.
     // (An outer scope's thing can itself have been found to be one further out still.)
@@ -102,6 +176,18 @@ TextRead IrReader::take() {
         n.of = into_[n.of];
         if (!n.def) ++out_->things[n.of].uses;
     }
+    // Whose code each call goes to: a function here, one declared or named
+    // nowhere, or (a name the caller itself defines) what a pointer holds.
+    std::unordered_map<u32, u32> starts;  // (where a function's name is, to which it is)
+    for (u32 f = 0; f < out_->functions.size(); ++f) starts.emplace(out_->functions[f].name_at, f);
+    for (IrFunction& f : out_->functions)
+        std::erase_if(f.calls, [&](IrCall& c) {
+            if (const IrName* n = out_->name_at(c.at); n && n->at == c.at) c.def = out_->things[n->of].def;
+            if (const auto to = starts.find(c.def); to != starts.end()) return c.callee = to->second, false;
+            if (c.def == ~0u || c.def < f.at || c.def >= f.end) return false;
+            ++f.indirect;
+            return true;
+        });
     // At most one fold a line, the largest, and those in order.
     std::vector<SyntaxFold>& folds = read_.shape.folds;
     std::ranges::stable_sort(folds, [](const SyntaxFold& a, const SyntaxFold& b) { return a.header != b.header ? a.header < b.header : a.last > b.last; });

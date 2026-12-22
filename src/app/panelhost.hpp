@@ -52,9 +52,12 @@ public:
     // given); a trace in the Profile tab.
     virtual void open_page(const std::string& title, std::string markdown, const std::string& url = {}) = 0;
     // A feature's diagrams in a tab of their own, drawn by blit
-    // (appdiagramview.cpp); a click on a diagram tab's picture (window
-    // pixels): true where it chose a node.
-    virtual void open_diagram(DiagramPage page) = 0;
+    // (appdiagramview.cpp), which it gives; that tab's page given again, as
+    // what it is of changed (the diagram and the node chosen are kept); a
+    // click on a diagram tab's picture (window pixels): true where it chose
+    // a node.
+    virtual u64 open_diagram(DiagramPage page) = 0;
+    virtual void diagram_again(u64 tab, DiagramPage page) = 0;
     virtual bool diagram_click(Doc& d, float px, float py) = 0;
     // The front tab's file drawn natively beside it (diagram_file: a
     // Graphviz file, a block design), following its edits.

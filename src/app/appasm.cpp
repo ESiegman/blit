@@ -295,11 +295,12 @@ void AsmFeature::asm_open(bool preprocessed) {
     tab_beside(preprocessed ? AsmKind::kPreprocessed : AsmKind::kAssembly, nullptr, 0);
 }
 
-// Such a tab of the front file (a kind, or an IR's form) shown, and made.
-void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
+// Such a tab of the front file (a kind, or an IR's form) shown, and made
+// (`pick`: the IR its own compiler makes, in place of that one).
+u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool pick) {
     Doc& src = *docs_.front_doc();
-    if (src.ed.path.empty() && !src.read_only) return status_.notify((ir ? ir->name : std::string("The assembly")) + " is made from the file on disk: save it first");
-    if (src.ed.path.empty() || src.read_only) return status_.notify("Not a file the compiler can be run on");
+    if (src.ed.path.empty() && !src.read_only) return status_.notify((pick ? "The IR" : ir ? ir->name : std::string("The assembly")) + " is made from the file on disk: save it first"), 0;
+    if (src.ed.path.empty() || src.read_only) return status_.notify("Not a file the compiler can be run on"), 0;
     const std::string path = full_path(src.ed.path);
     Pane* had_in = nullptr;
     Doc* had = nullptr;
@@ -311,8 +312,9 @@ void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
         layout_.split_lend(had_in);
         docs_.show_doc(had->id);
         input_.keys_back(editing);
+        const u64 there = had->id;
         asm_ask(*had);
-        return;
+        return there;
     }
     const u64 id = src.id;
     Pane* const editing = input_.keys_split();
@@ -320,7 +322,7 @@ void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
     if (!into) into = editing;
     layout_.split_lend(into);
     Doc* d = docs_.new_doc();
-    d->title = (ir ? ir->forms[form] + ": " : kind == AsmKind::kPreprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
+    d->title = (pick ? "IR: " : ir ? ir->forms[form] + ": " : kind == AsmKind::kPreprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
@@ -328,12 +330,35 @@ void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
     d->asmv->kind = kind;
     d->asmv->ir = ir;
     d->asmv->form = form;
+    d->asmv->pick = pick;
     if (ir) d->lang = ir->lang;
     if (kind == AsmKind::kPreprocessed) d->lang = src.lang.empty() ? docs_.doc_language(src) : src.lang;  // (coloured as its file is)
-    docs_.show_doc(d->id);
+    const u64 made = d->id;
+    docs_.show_doc(made);
     input_.keys_back(editing);
     asm_ask(*d);
+    return made;
 }
+
+u64 AsmFeature::ir_tab() {
+    Doc* const front = docs_.front_doc();
+    if (!front) return 0;
+    if (front->asmv ? front->asmv->ir && !front->asmv->ir->tree : front->has_own_text() && ir_adapter(front->syntax.language())) return front->id;
+    const u64 source = front->asmv ? front->asmv->source : front->id;
+    u64 had = 0;
+    layout_.each_tab([&](const Doc& x, bool) {
+        if (!had && x.asmv && x.asmv->source == source && x.asmv->cc.empty() && x.asmv->ir && !x.asmv->ir->tree) had = x.id;
+    });
+    if (had) return had;
+    if (front->asmv) {  // (its assembly, say: beside the file itself)
+        Pane* const p = layout_.tab_split(source);
+        if (!p) return status_.notify("Its file is no longer open"), 0;
+        input_.keys_back(p);
+        docs_.show_doc(source);
+    }
+    return tab_beside(AsmKind::kIr, ir_choices(false).front().ir, 0, true);
+}
+
 
 // "Show the source, its IR and its assembly side by side": the front file
 // (or the one the tab in front is of), then a tab of its IR and one of its
@@ -429,7 +454,7 @@ void AsmFeature::ir_open(bool trees) {
 
 void AsmFeature::ir_open(const IrChoice& what) {
     Doc& front = *docs_.front_doc();
-    if (!front.asmv) return tab_beside(AsmKind::kIr, what.ir, what.form);
+    if (!front.asmv) return void(tab_beside(AsmKind::kIr, what.ir, what.form));
     AsmTab& t = *front.asmv;
     if (!t.ir) return status_.notify((what.ir->tree ? "A syntax tree" : "A compiler's IR") + std::string(" is made from a source file: go to it first"));
     if (t.ir == what.ir && t.form == what.form) return;
