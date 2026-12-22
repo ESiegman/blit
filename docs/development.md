@@ -821,14 +821,16 @@ nothing else changed, edit the Dockerfile; a comment is enough.
 ### Own runners
 
 The owner's Mac and Arch box run the tests workflow's jobs when they are
-online and idle, as self-hosted runners (labels `mac` and `arch`): the
-workflow's first job asks GitHub which are (the `RUNNERS_TOKEN` secret, a
-fine-grained token that can only read the repository's administration) and
-sends the macOS jobs to the Mac, built once and tested in one part, and the
-Linux ones to the Arch box. Only for a push to main, a run by hand, or a
-pull request from the repository's own branches, never a fork's; otherwise,
-or when a machine is busy, asleep or cannot be asked, GitHub's machines run
-them as before.
+online, as self-hosted runners (labels `mac` and `arch`): the macOS jobs go
+to the Mac, built once and tested in one part, and the Linux ones to the
+Arch box. The workflow's first two jobs ask GitHub about each
+(`.github/ci/pick.py`, with the `RUNNERS_TOKEN` secret, a fine-grained token
+that can only read the repository's administration). A machine that is busy
+with one run is waited for, 15 minutes at most: a run there takes about 10
+minutes, one on GitHub's machines 30 or more. Where another run waits for it
+already, or it is asleep or cannot be asked, GitHub's machines run the jobs,
+as they do for a fork's pull request: only a push to main, a run by hand, or
+a pull request from the repository's own branches goes to the owner's.
 
 `.github/ci/runner.sh` sets a machine up, and is not only for blit: one
 account (`_gitrunner` on macOS, `gitrunner` on Linux) runs the jobs of every
