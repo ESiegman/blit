@@ -179,6 +179,17 @@ def differences(before, after):
     return out
 
 
+def temporary():
+    """Where the test's folder goes: the account's own temporary folder, or
+    /tmp where that one's path is long. A socket's path has at most 103
+    bytes on a Mac, whose /private/var/folders/... is 56 of them: the
+    folders in it (this one's, tmp, the suite's, run) and the name of the
+    agent's socket take up to 61 more, and with no room for that the agent
+    ends with its connection. (blit's own agent is in /tmp/blit-UID.)"""
+    own = os.path.realpath(tempfile.gettempdir())
+    return own if len(own) <= 42 else "/tmp"
+
+
 def remove(top):
     for d, _, _ in os.walk(top):
         try:
@@ -220,7 +231,7 @@ def main(argv):
     if why:
         print(why, file=sys.stderr)
         return 1
-    top = os.path.realpath(tempfile.mkdtemp(prefix=PREFIX))
+    top = os.path.realpath(tempfile.mkdtemp(prefix=PREFIX, dir=temporary()))
     try:
         env = environment(top)
         home = env["BLIT_TEST_REAL_HOME"]

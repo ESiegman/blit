@@ -309,15 +309,16 @@ jobs:
       # that passes then is flaky, a warning on the run and in its summary,
       # not a red main; the suites' skipped cases are listed there too.
       # (With how busy the CPUs were while the tests ran: what to go by
-      # before changing -j or the number of parts.)
+      # before changing -j or the number of parts. Its log is kept out of the
+      # sources, where a file that changes fails the tests running then.)
       - name: Test
         run: |
           tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ strategy.job-total }} ${{ matrix.which }})
-          iostat -n 0 -w 10 > cpu.log & cpu=$!
+          iostat -n 0 -w 10 > "$RUNNER_TEMP/cpu.log" & cpu=$!
           rc=0
           python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.which == 'debugger' && 'debugger' || format('{0}/{1}', matrix.part, strategy.job-total) }}" -j ${{ runner.environment == 'self-hosted' && 14 || 4 }} || rc=$?
           kill "$cpu" || true
-          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
+          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' "$RUNNER_TEMP/cpu.log"
           exit $rc
 
       # (Each test's result, for .github/ci/passrate.py's pass rates.)
