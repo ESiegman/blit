@@ -169,6 +169,8 @@ target_sources(blit PRIVATE
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
+  notetasks.cpp
+  notetemplate.cpp
   notify.cpp
   omniprobe.cpp
   packs.cpp

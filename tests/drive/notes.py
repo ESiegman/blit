@@ -4,7 +4,8 @@ tag: and path: as they are typed, a row for each line found; one chosen
 opens there; a note saved in blit, or written by another program while the
 box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
-notes made, linked, listed and captured. Links between notes: names completed
+notes made (from templates, a day's), linked and captured, and their tasks
+listed and ticked. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. (The reading, the searching and the links' edits themselves:
@@ -13,6 +14,7 @@ tests/notemd_test.cpp, tests/notesdb_test.cpp and tests/notelinks_test.cpp.)
 
 import datetime
 import os
+import re
 import subprocess
 import threading
 
@@ -178,7 +180,7 @@ def test_left_out(t):
     t.check("the toolbar: nothing to run", "task@" in b("frame;studiodump")[-1], False)
     t.check("the minimap: none", b("lua:blit.opt.editor.minimap = true;open:%s;frame;minimapdump" % os.path.join(d, "Compilers.md"))[-1], "none")
     top = b("leader:;leader:?")[-1]
-    t.check("the menu's top keys", [k in top for k in ("n=new note…", "l=link to a note…", "d=today's note", "f=find in notes…", "a=open tasks…", "F=+file", "L=go to line…", "N=+notes")], [True] * 8)
+    t.check("the menu's top keys", [k in top for k in ("n=new note…", "l=link to a note…", "d=today's note", "[=daily note before", "]=daily note after", "f=find in notes…", "a=open tasks…", "F=+file", "L=go to line…", "N=+notes")], [True] * 10)
     t.check("no groups for what is left out", [k in top for k in ("+debug", "+run / build", "+hardware", "+profile", "+waves")], [False] * 5)
     b.close()
     top = t.once("leader:;leader:?")[-1]
@@ -213,16 +215,111 @@ def test_link(t):
     t.check("in a file that is no note: said", any("A link to a note goes in a note" in l for l in out), True)
 
 
-def test_tasks(t):
+def test_tasks_from_code(t):
+    # A code window's: a list to choose from.
     d = setup(t)
     with open(os.path.join(d, "Todo.md"), "w") as f:
         f.write("- [x] Done\n- [ ] Old one due:2001-02-03\n- [ ] Far one due:2999-01-01\n")
-    b = window(t, d)
+    b = t.blit()
     out = b("command:Show the open tasks in notes…;noteswait;settle:5000;frame;finddump")[-1]
     t.check("by due day, those of none last", [out.find(s) >= 0 for s in ("overdue 2001-02-03   Old one", "2999-01-01", "Return the parser book")] + [out.index("Old one") < out.index("Far one") < out.index("Return the parser")], [True] * 4)
     t.check("not those done", "Done" in out, False)
     b("key:Down;key:Return;settle:5000;frame")
     t.check("one chosen: its line", b("statusdump")[-1].startswith("Todo.md | Ln 3"), True)
+
+
+def test_tasks_tab(t):
+    # The Notes window's Tasks tab: what is overdue first; one ticked there is
+    # ticked in its note, and stays until the tab is shown again.
+    d = setup(t)
+    todo = os.path.join(d, "Todo.md")
+    text = "# Todo\n\n- [x] Done\n- [ ] Far one due:2999-01-01\n- [ ] Old one due:2001-02-03\n"
+    with open(todo, "w") as f:
+        f.write(text)
+    os.makedirs(os.path.join(d, "templates"))
+    with open(os.path.join(d, "templates/daily.md"), "w") as f:
+        f.write("- [ ] Plan the day\n")
+    b = window(t, d)
+    rows = lambda script="": said(b(script + "noteswait;frame;notesdump:tasks"))[-1]
+    old, far, book = "Old one @Todo.md:5", "Far one @Todo.md:4", "Return the parser book @Inbox.md:1"
+    t.check("overdue first, no due date last, no template's", rows("command:Show the open tasks in notes…;"), "Overdue 1 | >[ ] %s | Later 1 | [ ] %s | No due date 1 | [ ] %s" % (old, far, book))
+    t.check("ticked: it stays, ticked", rows("key:Space;"), "Overdue 0 | >[x] %s | Later 1 | [ ] %s | No due date 1 | [ ] %s" % (old, far, book))
+    t.check("in its note", read(todo), text.replace("[ ] Old", "[x] Old"))
+    t.check("again: not done after all", (rows("key:Space;").split(" | ")[1], read(todo)), (">[ ] " + old, text))
+    t.check("down, past the heading", rows("key:Down;").split(" | ")[3], ">[ ] " + far)
+    rows("key:Space;")
+    t.check("shown again: only those open", rows("command:Show Files;command:Show the open tasks in notes…;"), "Overdue 1 | [ ] %s | No due date 1 | >[ ] %s" % (old, book))
+    t.check("d: those done too", rows("key:d;").count("[x]"), 2)
+    rows("key:d;")
+    info = subprocess.run([t.binary, "--offscreen", "1000x700", "--info"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
+    scale, cw, ch = (float(v) for v in re.search(r"at scale ([0-9.]+), cell ([0-9]+) x ([0-9]+) px", info).groups())
+    x, _, y = drive.Layout(b("frame;layoutdump")).panel
+    at = "%d,%d" % (x + 2.5 * cw / scale, y + 4.75 * ch / scale)  # (its first task's circle, under its heading, on the fifth row)
+    t.check("a click on its circle ticks it", (rows("click:%s;" % at).split(" | ")[1], "[x] Old one" in read(todo)), (">[x] " + old, True))
+    rows("click:%s;" % at)
+    with open(os.path.join(d, "Inbox.md"), "a") as f:
+        f.write("- [ ] Written elsewhere due:2001-01-01\n")
+    t.check("a task another program writes comes by itself", drive.wait_for(lambda: "[ ] Written elsewhere @Inbox.md:2" in rows()), True)
+    b("key:Home;key:Return;settle:5000;frame")
+    t.check("Enter: the note, at its line", b("statusdump")[-1].startswith("Inbox.md | Ln 2"), True)
+
+
+def test_tasks_not_saved(t):
+    # A note with changes not saved: its tasks as they are in its tab, and
+    # one ticked there, to be saved with them.
+    d = setup(t)
+    inbox = os.path.join(d, "Inbox.md")
+    b = window(t, d, inbox)
+    rows = lambda script="": said(b(script + "noteswait;frame;notesdump:tasks"))[-1]
+    b("key:Return;key:Up;text:- [ ] Typed due:2001-01-01;frame")
+    t.check("as typed", rows("command:Show the open tasks in notes…;"), "Overdue 1 | >[ ] Typed @Inbox.md:1 | No due date 1 | [ ] Return the parser book @Inbox.md:2")
+    rows("key:End;key:Space;")
+    t.check("ticked: the file not written under it", read(inbox), NOTES["Inbox.md"])
+    b("key:Escape;save;settle")
+    t.check("saved with the rest", read(inbox), "- [ ] Typed due:2001-01-01\n- [x] Return the parser book\n")
+
+
+def test_daily(t):
+    # A day's note, from its template; the one before and after, days with
+    # none passed over; after the last, the next day's made.
+    d = setup(t)
+    today = datetime.date.today()
+    name = lambda days: (today + datetime.timedelta(days=days)).isoformat()
+    os.makedirs(os.path.join(d, "templates"))
+    os.makedirs(os.path.join(d, "daily"))
+    with open(os.path.join(d, "templates/daily.md"), "w") as f:
+        f.write("# {{date}}\n\n- [ ] {{cursor}}\n\n{{title}} is a {{weekday}}\n")
+    with open(os.path.join(d, "daily/%s.md" % name(-4)), "w") as f:
+        f.write("Four days ago\n")
+    b = window(t, d)
+    front = lambda script: b(script + ";settle:5000;frame;statusdump")[-1].split(" | ")[0].removeprefix("daily/")
+    front("command:Open today's note")
+    b("text:plan;save;settle")
+    if name(0) == datetime.date.today().isoformat():  # (not over midnight)
+        t.check("today's, filled in, the cursor where it says", read(d, "daily/%s.md" % name(0)), "# %s\n\n- [ ] plan\n\n%s is a %s\n" % (name(0), name(0), today.strftime("%A")))
+        t.check("before it: the last there is", front("command:Open the daily note before"), name(-4) + ".md")
+        t.check("before that: none, said", any("There is no daily note before " + name(-4) in l for l in b("command:Open the daily note before;settle;frame;toastdump")), True)
+        t.check("after it: today's", front("command:Open the daily note after"), name(0) + ".md")
+        t.check("after today: tomorrow's, made", front("command:Open the daily note after"), name(1) + ".md")
+        t.check("for its day", read(d, "daily/%s.md" % name(1)).split("\n")[0], "# " + name(1))
+
+
+def test_templates(t):
+    d = setup(t)
+    b = window(t, d)
+    t.check("none yet: said", any("There are no templates yet" in l for l in b("command:New note from a template…;settle;frame;toastdump")), True)
+    os.makedirs(os.path.join(d, "templates"))
+    with open(os.path.join(d, "templates/note.md"), "w") as f:
+        f.write("---\ndate: {{date}}\n---\n# {{title}}\n\n{{cursor}}\n\nSee also\n")
+    with open(os.path.join(d, "templates/Reading.md"), "w") as f:
+        f.write("# Reading: {{title}}\n")
+    b("command:New note…;text:classes/Parsing;key:Return;settle:5000;frame;text:here;save;settle")
+    lines = read(d, "classes/Parsing.md").split("\n")
+    t.check("New note: the template note's", (lines[1][:8], lines[3:]), ("date: 20", ["# Parsing", "", "here", "", "See also", ""]))
+    b("command:New note from a template…;settle;frame;text:read;key:Return;settle;frame;text:SICP;key:Return;settle:5000;frame")
+    t.check("another, chosen", read(d, "SICP.md"), "# Reading: SICP\n")
+    b("open:%s;settle:5000;frame;text:[[To come]];key:Left;key:Left;key:Left;command:Follow the link to a note;noteswait;settle:5000;frame;text:there;save;settle" % os.path.join(d, "Compilers.md"))
+    t.check("a note a followed link makes: the template note's too", read(d, "To come.md").split("\n")[3:6], ["# To come", "", "there"])
 
 
 def test_capture(t):

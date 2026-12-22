@@ -111,6 +111,8 @@ void tree_for_notes(std::vector<Leaf>& t) {
     const Leaf top[] = {{"n", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6", {}, nullptr},
                         {"l", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6", {}, nullptr},
                         {"d", "today's note", "Open today's note", {}, nullptr},
+                        {"[", "daily note before", "Open the daily note before", {}, nullptr},
+                        {"]", "daily note after", "Open the daily note after", {}, nullptr},
                         {"f", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6", {}, nullptr},
                         {"a", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6", {}, nullptr}};
     t.insert(t.begin(), std::begin(top), std::end(top));
@@ -577,7 +579,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Nn", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6");
     cmd("Nf", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
     cmd("Nl", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6");
+    cmd("NT", "note from template\xE2\x80\xA6", "New note from a template\xE2\x80\xA6");
     cmd("Nd", "today's note", "Open today's note");
+    cmd("N[", "daily note before", "Open the daily note before");
+    cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Ng", "follow the link", "Follow the link to a note");
