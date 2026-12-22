@@ -54,7 +54,7 @@ const std::vector<GrammarSource>& builtin_grammars() {
          .path = "tree-sitter-markdown-inline", .display = "Markdown (inline)"},                                                       // v0.5.4
         {.name = "bash", .repo = "tree-sitter/tree-sitter-bash", .rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7"},                   // v0.25.1
         {.name = "lua", .repo = "tree-sitter-grammars/tree-sitter-lua", .rev = "10fe0054734eec83049514ea2e718b2a56acd0c9"},            // v0.5.0
-        {.name = "rust", .repo = "tree-sitter/tree-sitter-rust", .rev = "e2bee853694a1d3e0f6ef308fe3674542fec95d7"},                   // v0.24.2
+        {.name = "rust", .repo = "tree-sitter/tree-sitter-rust", .rev = "77a3747266f4d621d0757825e6b11edcbf991ca5"},                   // v0.24.2
         // Hardware: SystemVerilog, with Verilog (a subset) parsed by its
         // grammar under its own name, and Tcl for the tools' scripts and
         // constraints (.xdc, .sdc).
