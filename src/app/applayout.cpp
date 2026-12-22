@@ -18,6 +18,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "applsp.hpp"
+#include "appterm.hpp"
 #include "layouthistory.hpp"
 
 namespace blit {
@@ -468,7 +469,7 @@ bool App::maximize_off(u32 win) {
 // has it as it is, and there is no step to undo).
 void App::split_maximize(int want) {
     if (!pane_) return;
-    if (pane_->floating) return notify("A peek's box cannot be maximized", 1);
+    if (pane_->floating) return notify("A box over the splits cannot be maximized", 1);
     const u32 win = pane_->win;
     const bool on = maximized_in(win) == pane_;
     if (want == (on ? 1 : 0)) return;
@@ -496,7 +497,7 @@ int App::split_ways(const Pane& p) {
 
 void App::split_lock(int ways, int want) {
     if (!pane_ || !font_) return;
-    if (pane_->floating) return notify("A peek's box has no size to lock", 1);
+    if (pane_->floating) return notify("A box over the splits has no size to lock", 1);
     Pane& p = *pane_;
     const SplitNode* leaf = split_leaf(tree_of(&p).get(), &p);
     if (!leaf) return;
@@ -527,6 +528,17 @@ void App::split_lock_toggle() {
 std::string App::split_lock_word(const Pane& p) const {
     if (!p.lock.any()) return {};
     return p.lock.cols > 0 && p.lock.rows > 0 ? "Size locked" : p.lock.cols > 0 ? "Width locked" : "Height locked";
+}
+
+// These commands' keys are theirs in every tab: one with keys of its own (a
+// list, a table, the settings) would take Cmd+Option+Enter for its Enter.
+bool App::layout_key(const SDL_KeyboardEvent& k) {
+    static constexpr std::string_view kTitles[] = {"Undo the layout change", "Redo the layout change", "Maximize the split (on or off)", "Lock the split's size (on or off)"};
+    if (!(k.mod & kPrimaryMod) || !(k.mod & SDL_KMOD_ALT)) return false;  // (another key given in init.lua is as any command's)
+    const std::vector<std::string> has = commands_with_key(k);
+    if (has.size() != 1 || std::ranges::find(kTitles, has[0]) == std::end(kTitles)) return false;
+    terms().drop_text();
+    return command_by_title(has[0]);
 }
 
 BLIT_COMMANDS(Layouts, 612) {

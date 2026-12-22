@@ -3286,6 +3286,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
+        if (layout_key(k)) return;  // layout undo, a split maximized or locked: whatever tab is in front (applayout.cpp)
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (diagram_tabs().tables_key(k)) return;  // a diagram's tables: Enter, the place a line names (appdiagramview.cpp)

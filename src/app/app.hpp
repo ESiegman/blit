@@ -2207,6 +2207,7 @@ private:
     SplitNode* divider_under(int px, int py);  // the division whose line is under a point (nullptr: none, or a split is maximized)
     void for_each_pane(function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
     Pane* pane_at(int px, int py) const;
+    Pane* split_at(int px, int py) const;  // (the split there, whatever box floats over it)
     void focus_pane(Pane* p);
     enum Edge : u8 { kEdgeLeft, kEdgeRight, kEdgeTop, kEdgeBottom, kEdgeNone };
     void tab_to_split(Edge edge);
@@ -2219,6 +2220,7 @@ private:
     bool divider_held() const;      // (a divider under the mouse: one step, once it is let go)
     void layout_tick();             // between events: what changed in a window's arrangement noted, a step to undo
     void layout_step(bool redo);    // one step back, or forward again
+    bool layout_key(const SDL_KeyboardEvent& k);  // a key of these commands, before the tab in front has it
     LayoutShot layout_shot(u32 win);
     bool layout_carry_out(const LayoutPlan& plan, u32 win);
     void layout_steps_forget();     // (another session's arrangement: nothing to go back to)

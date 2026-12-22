@@ -102,6 +102,19 @@ def test_the_keys_from_a_terminal(t):
     t.check("Ctrl+\\ alone, then Ctrl+N, is copy mode still", [" copy " in l for l in out[-1:]], [True])
 
 
+def test_the_keys_in_a_tab_with_its_own(t):
+    # (Its Enter opens a row, turns a setting...: Cmd+Option+Enter is not that Enter.)
+    T, two = setup(t)
+    t.write("work/data.csv", "a,b\n1,2\n")
+    t.write("work/data.json", '{"a": {"b": 1}}\n')
+    for what, tab in (("a folder's listing", "open:%s" % T), ("the settings", "command:Settings"), ("a table", "open:%s/data.csv" % T),
+                      ("a JSON tree", "open:%s/data.json;command:Show as a tree" % T), ("Problems", "command:Show Problems;command:Pin to the reference slot;key:cmd+alt+Right")):
+        out = [l for l in t.once(two + ";%s;frame;dump;%s;dump;%s;dump;%s;dump;%s;dump" % (tab, MAX, MAX, LOCK, LOCK), t.path("work/a.txt"), size=SIZE) if l.startswith("H(")]
+        front = out[0] if out else ""
+        at = front.index("*]", front.index(">[")) + 2 if ">[" in front else 0
+        t.check(what + ": maximized and back, locked and let go", out, [front] + [front[:at] + how + front[at:] for how in ("!", "", "=w", "")])
+
+
 def test_the_first_windows_last_split(t):
     T, two = setup(t)
     out = "command:Move the tab to a new window;frame;window:0;windowfocus;"

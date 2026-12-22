@@ -149,6 +149,12 @@ Pane* App::pane_at(int px, int py) const {
     return nullptr;
 }
 
+Pane* App::split_at(int px, int py) const {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (!p->floating && px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y1) return p.get();
+    return nullptr;
+}
+
 // Gives a pane the keyboard. The language server goes with it, to the file
 // in front there.
 void App::focus_pane(Pane* p) {
@@ -219,7 +225,7 @@ void App::split_share(Pane* p, float first) {
 }
 
 void App::pane_beside(Pane* p, Pane* target, Edge edge) {
-    if (!p || !target || p == target || edge == kEdgeNone) return;
+    if (!p || !target || p == target || edge == kEdgeNone || p->floating || target->floating) return;  // (a box is in no arrangement)
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
     lsp().stop_lsp(true);
     lsp_pending_ = true;
@@ -557,10 +563,10 @@ void App::focus_towards(Edge edge) {
     const bool all = maximize_off(pane_->win);  // (from where it is among the others)
     const Pane& p = *pane_;
     const int cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
-    Pane* next = edge == kEdgeLeft    ? pane_at(p.x0 - 4, cy)
-                 : edge == kEdgeRight ? pane_at(p.x1 + 4, cy)
-                 : edge == kEdgeTop   ? pane_at(cx, p.y0 - 4)
-                                      : pane_at(cx, p.y1 + 4);
+    Pane* next = edge == kEdgeLeft    ? split_at(p.x0 - 4, cy)
+                 : edge == kEdgeRight ? split_at(p.x1 + 4, cy)
+                 : edge == kEdgeTop   ? split_at(cx, p.y0 - 4)
+                                      : split_at(cx, p.y1 + 4);
     if (next) {
         focus_pane(next);
         panel_focus(false);
