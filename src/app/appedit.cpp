@@ -9,6 +9,7 @@
 #include "appdoccomment.hpp"
 #include "appnumber.hpp"
 #include "appsnippet.hpp"
+#include "apptransform.hpp"
 #include "applsp.hpp"
 #include "vim.hpp"
 
@@ -747,6 +748,8 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     cmds.own("Calculator\xE2\x80\xA6", {}, [this] { number_tools().calc_open({}); });
     cmds.own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_tools().cycle(); });
+    cmds.own("Change the name's case (snake, camel, Pascal, kebab, upper)", {}, [this] { transforms().cycle(); });
+    cmds.own("Transform the text\xE2\x80\xA6", {}, [this] { transforms().pick(); });
     cmds.own("Show the bit fields of the number at the cursor", {}, [this] { bit_fields().show(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     cmds.own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
