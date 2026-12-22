@@ -38,6 +38,7 @@ void App::focus_toggle(u8 mode) {
     // (Presenting, the terminals' split goes: with no tab bar or divider, the
     // build's output read as part of the file. Back as it was after.)
     if (focus_mode_ == kFocusShow && was != kFocusShow) {
+        drawer_close();  // (nor is the drawer over what is shown; it comes back with its key)
         focus_dock_ = dock_pane() && !dock_pane()->floating;
         if (focus_dock_) dock_hide();
         // (Nor what was said before by itself: an offer on it stays in the Messages list.)

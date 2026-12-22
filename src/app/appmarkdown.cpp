@@ -1007,6 +1007,7 @@ u64 MarkdownFeature::present() {
     Doc* v = layout_.new_doc_in(here);
     v->title = "Preview: " + name;
     v->read_only = true;
+    v->over = id;  // (in place of its file: its key and Esc go back, as from any such preview)
     v->md = std::make_shared<MdView>();
     v->md->source = id;
     status_.redraw();

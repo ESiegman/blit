@@ -96,3 +96,15 @@ def test_ones_read_first(t):
     env = dict(t.env, PATH=t.path("bin") + ":/usr/bin:/bin")
     got = t.once("command:Preview in place of the file (on or off);settle;frame;frame;dump;key:Escape;frame;dump", t.write("work/x.rst", "Title\n=====\n"), size=SIZE, env=env)
     t.check("reStructuredText", got[-2:], [">[x.rst Docs: From rst*]", ">[x.rst*]"])
+
+
+def test_presenting(t):
+    # Presentation mode's slides are such a preview: its key goes back to the
+    # file, no tab left behind; and one in place already is what is presented.
+    a = setup(t)
+    show = "command:Presentation mode (on or off);frame"
+    t.check("from the slides to the file and back", [l for l in out(t, show + ";dump;" + HERE + ";dump;" + HERE + ";dump;" + show + ";dump", a) if l.startswith(">")],
+            [">[a.md Preview: a.md*]", ">[a.md*]", ">[a.md Preview: a.md*]", ">[a.md* Preview: a.md]"])
+    t.check("in place already", last(t, HERE + ";" + show + ";dump", a), ">[a.md Preview: a.md*]")
+    got = out(t, "command:Problems in the drawer;frame;" + show + ";drawerdump;dump;command:Show or hide the drawer;frame;drawerdump", a)
+    t.check("the drawer put away for it, and there for its key", got[-3:], ["no drawer", ">[a.md Preview: a.md*]", "Problems | Problems | keyboard | inside"])
