@@ -91,6 +91,17 @@ def test_a_named_layout_with_the_terminal_on_show(t):
          "lua:blit.layout.restore('p');frame;dump;key:cmd+alt+Down;termwait:$;dump;%s;dump" % UNDO, ["V(>[a.txt*] / [Terminal*])0.70", "V([a.txt*] / >[Terminal*])0.70", "blit: No layout change to undo", "V([a.txt*] / >[Terminal*])0.70"])
 
 
+def test_the_keys_from_a_terminal(t):
+    T, two = setup(t)
+    term = "key:ctrl+`;termwait:$;frame;"
+    said(t, "maximize and back, lock and let go: the layout's, not the shell's", term + "%s;dump;%s;dump;%s;dump;%s;dump" % (MAX, MAX, LOCK, LOCK),
+         ["V([a.txt*] / >[Terminal*]!)0.70", "V([a.txt*] / >[Terminal*])0.70", "V([a.txt*] / >[Terminal*]=h)0.70", "V([a.txt*] / >[Terminal*])0.70"])
+    said(t, "undo and redo", two + ";" + term + "%s;dump;%s;dump" % (UNDO, REDO),
+         ["V([a.txt b.txt* c.txt] / >[Terminal*])0.70", "V(H([a.txt b.txt*] | [c.txt*])0.50 / >[Terminal*])0.70"])
+    out = t.once(term + "%s;%s;key:ctrl+\\;key:ctrl+N;frame;termdump" % (LOCK, LOCK), t.path("work/a.txt"), size=SIZE)
+    t.check("Ctrl+\\ alone, then Ctrl+N, is copy mode still", [" copy " in l for l in out[-1:]], [True])
+
+
 def test_the_first_windows_last_split(t):
     T, two = setup(t)
     out = "command:Move the tab to a new window;frame;window:0;windowfocus;"
@@ -184,8 +195,9 @@ def test_pulse(t):
          ["views: [c.txt#2 77:0 line 77 of c]<", "pulse 1: c.txt:78 10 moving"])
     said(t, "a line gone to by its number", live + "key:cmd+P;text::120;key:Return;frame;pulsedump",
          ["pulse 1: a.txt:120 10 moving"])
-    said(t, "a split's file brought back with it: none", live + two + ";key:cmd+W;" + UNDO + ";pulsedump",
-         ["no pulse"])
+    t.init(INIT)
+    said(t, "a split's file brought back with it: none", live + two + ";key:Down;key:cmd+W;dump;" + UNDO + ";dump;pulsedump",
+         [">[a.txt b.txt*]", TWO, "no pulse"])
     for name, line in (("turned off", "jump_pulse = false"), ("animations off", "animations = false"), ("reduced motion", 'reduce_motion = "on"')):
         t.init(VIM + "blit.opt.look.%s\n" % line)
         said(t, name + ": none", live + long + "pulsedump", ["no pulse"])

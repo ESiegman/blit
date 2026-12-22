@@ -177,7 +177,8 @@ below with Ctrl+Alt+K and J; Ctrl+Home and Ctrl+End go to
 the ends of the file (Vim's gg and G outside Insert mode). In a terminal
 tab Ctrl alone is the program's: copying, pasting, choosing all and
 clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
-keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
+keys are the editor's, as are Ctrl+Alt and the arrows (the splits), Z
+(layout undo), Enter (maximize), \ (lock the size) and Y (the debug console),
 Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
 words (Ctrl+Shift+P), not in a Mac's symbols.
 

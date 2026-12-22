@@ -403,6 +403,11 @@ if(BLIT_DEV)
   add_executable(blit_probes_test tests/probes_test.cpp src/editor/probes.cpp)
   target_link_libraries(blit_probes_test PRIVATE blit_core)
   add_test(NAME proberows COMMAND blit_probes_test)
+  # Whose the Ctrl+Alt chords are in a terminal (tests/termkeys_test.cpp).
+  add_executable(blit_termkeys_test tests/termkeys_test.cpp)
+  target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
+  target_include_directories(blit_termkeys_test PRIVATE src/editor)
+  add_test(NAME termkeys COMMAND blit_termkeys_test)
   # Filesystem images (tests/fsimage_test.cpp).
   add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)

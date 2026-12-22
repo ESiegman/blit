@@ -350,8 +350,7 @@ std::string VimFeature::key_taken_by(const SDL_KeyboardEvent& k) {
     if (!kCtrlShared || !(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_GUI))) return {};
     const Doc& d = front();
     if (d.term) {  // (termtabs.cpp's TermTabs::key: Ctrl and Ctrl+Alt with a character are the program's)
-        const bool arrow = k.key == SDLK_LEFT || k.key == SDLK_RIGHT || k.key == SDLK_UP || k.key == SDLK_DOWN;
-        return k.key < 128 && !arrow ? "the terminal program's" : "";
+        return k.key < 128 && !editors_in_terminal(k.key, true, k.mod & SDL_KMOD_ALT, false) ? "the terminal program's" : "";
     }
     if (!workspace_.config().modal || (k.mod & SDL_KMOD_ALT) || d.drawn_over()) return {};
     attach();
