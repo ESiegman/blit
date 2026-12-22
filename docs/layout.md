@@ -423,6 +423,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
 - `splittree.cpp, splittree.hpp`: How a window is split, and how much room each split gets
 - `sql.cpp, sql.hpp`: SQLite, linked in (third_party/sqlite, compiled as C)
+- `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
 - `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsv.cpp shows it after the sources' coverpoints a...
@@ -451,6 +452,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `texttransform.cpp, texttransform.hpp`: Text made into other text
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
+- `timingcheck.cpp, timingcheck.hpp`: A WaveDrom timing diagram read as data (WaveJSON: wavedrom.cpp draws it), and its named constraints checked against the waves.
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
@@ -552,6 +554,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
+- `appdiagramrun.cpp, appdiagramrun.hpp`: "Run the state machine" and "Check the timing diagram" (appdiagramrun.cpp)
 - `appdiagramview.cpp, appdiagramview.hpp`: The diagram tabs (appdiagramview.cpp)
 - `appdired.cpp, appdired.hpp`: "Edit the folder as text" (appdired.cpp, over dired.hpp)
 - `appdiskuse.cpp, appdiskuse.hpp`: "Show the disk use" (appdiskuse.cpp)
