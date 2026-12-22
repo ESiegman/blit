@@ -361,6 +361,8 @@ public:
                            u64* last = nullptr);
     // The same in a text (a file not open); *count gets how many.
     static std::string replace_text(std::string_view text, const Pattern& p, std::string_view with, bool rules, u64* count);
+    // The same, each match told as it is found: its bytes, and what replaces them.
+    static void replace_each(std::string_view text, const Pattern& p, std::string_view with, bool rules, const std::function<void(u64 start, u64 end, std::string&& now)>& each);
     // The command line opened with `text` on it, as if it had been typed
     // (a search: the cursor goes to the first match), and selected if asked:
     // the first character typed then takes its place, Backspace clears it.

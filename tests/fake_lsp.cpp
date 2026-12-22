@@ -28,6 +28,10 @@
 // --changes     workspace edits as "changes" (by file) rather than "documentChanges"
 // --rename-file a rename renames the document's file too, to the new name
 //               (as a Java class's): a "rename" resource operation after the edits
+// --many        two more actions on a word, whose edits are to every file that has
+//               it: "Say it louder" (an exclamation mark after it) as an edit, and
+//               "Say it louder, by command", asked for with workspace/applyEdit; the
+//               answer to that is said back ("fake: applied true")
 // --noise       print a line of its own on its output before every message (as
 //               servers that log to stdout do)
 // --close-input MS  once nothing has come for MS ms, close its input and keep
@@ -178,6 +182,7 @@ std::string crash_once;  // --crash-once
 bool say = false;        // --say
 long pad_items = 0;
 bool rename_file = false;
+bool many = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
@@ -1025,6 +1030,26 @@ std::string titled(const char* t) {
     return r;
 }
 
+// Every place of a word, in every file, with "!" put after it: a workspace edit's "changes".
+std::string louder(const std::string& w) {
+    std::string r = R"({"changes":{)";
+    bool first = true;
+    for (const auto& [u, places] : everywhere(w)) {
+        if (!std::exchange(first, false)) r += ',';
+        json::quote(r, u);
+        r += ":[";
+        bool first_edit = true;
+        for (const auto& [at, t] : places) {
+            if (!std::exchange(first_edit, false)) r += ',';
+            r += R"({"range":)";
+            range_json(r, at + w.size(), at + w.size(), t);
+            r += R"(,"newText":"!"})";
+        }
+        r += "]";
+    }
+    return r + "}}";
+}
+
 void code_actions(Value id, Value params) {
     // Asked for one kind (Organize imports): an edit that says so on each
     // line with IMPORTS in it, and the triggerKind it was asked with.
@@ -1075,6 +1100,12 @@ void code_actions(Value id, Value params) {
         json::quote(r, w);
         r += "}}";
     }
+    if (many && !w.empty()) {
+        r += ",{" + titled("Say it louder") + R"(,"kind":"refactor.rewrite","edit":)" + louder(w) + "}";
+        r += ",{" + titled("Say it louder, by command") + R"(,"kind":"refactor","command":{"title":"Say it louder, by command","command":"fake.louder","arguments":[)";
+        json::quote(r, w);
+        r += "]}}";
+    }
     if (!first) r += ',';
     long line, ch;
     position_of(text, a, &line, &ch);
@@ -1121,6 +1152,10 @@ void execute(Value id, Value params) {
         json::quote(m, "// chose " + chose + "\n");
         m += "}]}}}}";
         send(m);
+        return reply(id, "null");
+    }
+    if (params["command"].str() == "fake.louder") {
+        send(R"({"jsonrpc":"2.0","id":9103,"method":"workspace/applyEdit","params":{"label":"Louder","edit":)" + louder(std::string(params["arguments"].at(0).str())) + "}}");
         return reply(id, "null");
     }
     if (params["command"].str() == "fake.places") {  // (its answer: the first two lines of the document)
@@ -1613,6 +1648,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-prepare") prepare = false;
         else if (a == "--changes") by_changes = true;
         else if (a == "--rename-file") rename_file = true;
+        else if (a == "--many") many = true;
         else if (a == "--noise") noise = true;
         else if (a == "--default-rename") default_rename = true;
         else if (a == "--close-input" && i + 1 < argc) close_input_ms = std::atoi(argv[++i]);
@@ -1679,7 +1715,7 @@ int main(int argc, char** argv) {
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
                                (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
-                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo","fake.show"]},)"
+                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo","fake.show","fake.louder"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
@@ -1701,6 +1737,9 @@ int main(int argc, char** argv) {
                                   R"({"type":3,"message":"fake: a note for the log"})"})
                 send(std::string(R"({"jsonrpc":"2.0","method":"window/showMessage","params":)") + m + "}");
             send(R"({"jsonrpc":"2.0","id":9300,"method":"window/showMessageRequest","params":{"type":2,"message":"fake: use the other settings?","actions":[{"title":"Use them"}]}})");
+            continue;
+        } else if (method.empty() && id.integer() == 9103) {
+            send(std::string(R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":"fake: applied )") + (v["result"]["applied"].boolean() ? "true" : "false") + "\"}}");
             continue;
         } else if (method.empty() && id.integer() == 9300) {  // (its answer, said back)
             std::string m = R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":)";

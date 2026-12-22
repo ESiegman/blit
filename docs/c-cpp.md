@@ -48,9 +48,13 @@ unused #includes" (`\Cu`) deletes, as one undo step, each line clangd
 marks as an include not used directly. "Refactor…" (`\cx`) lists the
 server's refactorings at the cursor, by name, without its fixes. "Rename
 the symbol, showing each edit…" (`\cv`) asks for the new name as Rename
-does, then shows each edit as a hit in a results tab (each with the text
-it becomes): `dd` drops one, and "Replace in the hits left" makes those
-left.
+does, then shows every edit as one diff to tick or untick
+([Changes looked over first](code.md#changes-looked-over-first)).
+
+A header renamed or moved, in the Files tab or in a folder edited as text,
+has the `#include`s that named it fixed
+([A file renamed or moved](code.md#a-file-renamed-or-moved)). The include
+folders are those of `compile_commands.json`.
 
 "Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
 call at the cursor expanded a step at a time (each step one round of

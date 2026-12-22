@@ -382,7 +382,9 @@ made); on a Mac, every folder under it.
   and saved, unless it had changes of its own (then it is changed but not
   saved, and the bottom line names it); any other is changed on disk, on
   another machine too. If a file open in a tab has been typed in since the
-  changes were found, none is made.
+  changes were found, none is made. Enter on one of the files shows the
+  changes first, from that file on, to tick or untick
+  ([below](#changes-looked-over-first)).
   While clangd knows only the open files, the count of changes ends
   `(open files only)`, and a name declared or defined in a file that is
   not open, or in a header, is not renamed (the bottom line says where):
@@ -428,6 +430,76 @@ made); on a Mac, every folder under it.
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
   problems there first. Choosing one makes its change or runs its command.
+  A change to more than one file is shown first
+  ([below](#changes-looked-over-first)); "Code actions, showing each edit
+  first…" (`\cV`) shows one to this file alone too.
+
+### Changes looked over first
+
+A rename, a code action, Replace in files and a file moved can change many
+files. The preview shows all of it before any of it is made: one diff in a
+tab, with a checkbox for each file and for each change, and two lines around
+each. All of it starts ticked.
+
+It opens with:
+
+- "Rename the symbol, showing each edit…" (`\cv`), or Enter on a file of
+  F2's list;
+- a code action, or a server's command, that changes more than one file;
+- Option+Enter (Alt+Enter on Linux) in Search in files with Replace with
+  open, or "Replace in files, showing each change first" (`\sY`);
+- Enter on a file of the list offered after a move
+  ([A file renamed or moved](#a-file-renamed-or-moved)).
+
+| In the preview | |
+|---|---|
+| Tick or untick the change, or on a file's line the whole file | `x`, Space, or a click on the checkbox (`\cNt`) |
+| Tick everything, or nothing | `a` (`\cNa`) |
+| The next change, the one before | `]`, `[` (`]c`, `[c`) |
+| Go to the place in its file | Enter |
+| Make the changes ticked | Cmd+Enter, Ctrl+Enter on Linux (`\cNm`) |
+
+Changes that touch the same lines share a checkbox, and a file made,
+renamed or deleted has one. What is unticked is left as it is. The rest is
+made all or none and saved (a code action to one file alone is left for you
+to save), as one change to files: "Undo the last change
+to files" takes it back whole ([Changes to
+many files at once](editing.md#changes-to-many-files-at-once)). If a ticked file has
+changed since the preview was made, nothing is, and the bottom line names
+it. A file that cannot be changed is listed as left out, with why. Closing
+the tab changes nothing, and a server waiting for its edit is told so.
+
+### A file renamed or moved
+
+A file or folder renamed or moved in the Files tab (F2, a path typed, a row
+dragged) or in a folder edited as text leaves the files that name it
+behind. blit looks for them once the move is done, and offers to fix them:
+the list says how many edits in which files. Enter makes them and saves the
+files (an open file with changes of its own is changed in its tab, not
+saved), Enter on a file shows the changes first
+(as above), and Esc leaves them. "Undo the last
+change to files" then takes back the move and the edits together.
+
+- **`#include`s**, in C, C++, Objective-C, CUDA, HIP, OpenCL, shaders and
+  device trees (`#import`, `#embed`, `__has_include` and header units too),
+  Verilog's `` `include ``, and assembly's `.include` and `.incbin`. Those
+  of other files that name what moved, and those the moved file makes
+  itself. Each keeps its quotes or angle brackets and is named from the
+  same include folder where it can be, else from the file's own folder.
+  The include folders come from `compile_commands.json`; without one,
+  blit goes by the paths. An include that still finds its file is left as
+  it is, and so are those in comments.
+- **Python's imports**, for a module (a `.py` file) or a package's folder,
+  in the project's other `.py` files (the project: the nearest folder up
+  with `pyproject.toml`, `setup.py`, `setup.cfg` or `.git`; virtual
+  environments, caches and `build` passed over). What follows:
+  `import pkg.old` and its uses (`pkg.old.f()`), `from pkg.old import f`,
+  `from pkg import old` and the uses of `old`, and `from .old import f` in
+  the same package; comments and strings are left as they are, and
+  `import pkg.old as o` keeps `o`.
+
+This works on another machine too, for `#include`s. A build file that
+lists the moved file by name is not changed.
 
 ### Hints, lenses and colours
 
@@ -1373,7 +1445,9 @@ for as it stands, spaces and all (or as a pattern, Option+R), the count is
 of matches, and each line
 found shows what it is and, after an arrow, what it would become, the parts
 that change lit. Cmd+Enter asks first, in the box: "Replace 37 hits in 5
-files?" (Enter yes; anything else no). A file open in a tab is changed
+files?" (Enter yes; anything else no). Option+Enter, there or before it,
+shows each change first, to tick or untick
+([above](#changes-looked-over-first)). A file open in a tab is changed
 there, in one undo step, and saved; the others are read, changed and
 written where they are, on another machine through its connection, so
 that a build straight after sees the whole change. An open file that had
@@ -1504,7 +1578,8 @@ folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
 macOS; on Linux the file manager's own way of showing a file in its
 folder, else the folder opened), each with its key. "Reveal in the file
 manager" (`\ fr`) in the command search does it for the file in front.
-A new name is typed right in the tree: Enter keeps it, Esc gives up.
+A new name is typed right in the tree: Enter keeps it, Esc gives up. One
+with a path (`../lib/shape.hpp`) moves the file there.
 
 The working directory starts as the project the open file belongs to: the
 nearest folder above it under version control, else the nearest one with a
@@ -1587,16 +1662,9 @@ on Linux, either way) opens it: a file in its tab, a folder in this tab,
 or a tab of its own while this one has changes not saved. A folder on
 another machine (`ssh://`) is read and changed there by blit's agent.
 
-Renaming a Python module there (a `.py` file, or a package's folder)
-offers, once it is done, to update its imports in the project's other
-`.py` files (the project: the nearest folder up with `pyproject.toml`,
-`setup.py`, `setup.cfg` or `.git`; virtual environments, caches and
-`build` passed over): the list says how many edits in which files, and
-Enter makes them, saving the files (an open file with changes of its own
-is changed but not saved). What follows: `import pkg.old` and its uses
-(`pkg.old.f()`), `from pkg.old import f`, `from pkg import old` and the
-uses of `old`, and `from .old import f` in the same package; comments and
-strings are left as they are, and `import pkg.old as o` keeps `o`.
+Renaming or moving a source file, here or in the tree, offers to fix the
+`#include`s and imports that name it
+([A file renamed or moved](#a-file-renamed-or-moved)).
 
 **Problems** lists what the language servers report, for every file they
 report on (each open file, and with a server that offers it the whole

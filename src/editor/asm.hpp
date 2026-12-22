@@ -34,6 +34,12 @@ enum class AsmKind : u8 { kAssembly, kPreprocessed };
 // A compile_commands.json's command for `file`: its words and the folder
 // to run them in. False: no entry for it.
 bool compile_entry(std::string_view compile_commands, std::string_view file, std::vector<std::string>* words, std::string* dir);
+// Each of its commands: the file (its full path), its words and the folder to run them in.
+struct CompileCommand {
+    std::string file, dir;
+    std::vector<std::string> words;
+};
+std::vector<CompileCommand> compile_commands_read(std::string_view compile_commands);
 // Every file a compile_commands.json has a command for (full paths), in its order.
 std::vector<std::string> compile_files(std::string_view compile_commands);
 // A compile command's words turned into one that writes the file's

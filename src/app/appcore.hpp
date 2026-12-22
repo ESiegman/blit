@@ -67,6 +67,7 @@
 #include "panelhost.hpp"
 #include "perfaccess.hpp"
 #include "pythonaccess.hpp"
+#include "refactoraccess.hpp"
 #include "scriptaccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
@@ -84,7 +85,7 @@ class AppCore : public BufferAccess, public PanelHost, public TaskRunner, public
                 public PythonAccess, public NotebookAccess, public MatlabAccess,
                 public ScriptAccess, public DocsAccess, public TestAccess, public PerfAccess,
                 public TermAccess, public FrameAccess, public LayoutAccess, public InputAccess,
-                public SessionAccess, public ViewAccess {
+                public SessionAccess, public ViewAccess, public RefactorAccess {
 public:
     virtual ~AppCore() = default;
 };

@@ -12,9 +12,8 @@
 #include "bufferaccess.hpp"
 #include "inputaccess.hpp"
 #include "layoutaccess.hpp"
-#include "lspaccess.hpp"
 #include "panelhost.hpp"
-#include "pythonaccess.hpp"
+#include "refactoraccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -22,13 +21,11 @@
 
 namespace blit {
 
-struct LspWorkspaceEdit;
-
 class DiredFeature {
 public:
-    DiredFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, LspAccess& code,
-                 PythonAccess& python, LayoutAccess& layout, InputAccess& input, SessionAccess& session)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), code_(code), python_(python), layout_(layout),
+    DiredFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, RefactorAccess& refactors,
+                 LayoutAccess& layout, InputAccess& input, SessionAccess& session)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), refactors_(refactors), layout_(layout),
           input_(input), session_(session) {}
     void here();                               // the folder of the file in front (or the one worked in)
     void open(const std::string& dir);         // a folder's tab (the one on it brought to the front)
@@ -39,8 +36,6 @@ public:
     bool busy() const { return busy_.load() > 0; }  // folders being read or changed
 
 private:
-    void py_offer_imports(std::shared_ptr<LspWorkspaceEdit> edit);
-
     BufferAccess& docs_;
 
     PanelHost& panels_;
@@ -51,9 +46,7 @@ private:
 
     Workspace& workspace_;
 
-    LspAccess& code_;
-
-    PythonAccess& python_;
+    RefactorAccess& refactors_;
 
     LayoutAccess& layout_;
 

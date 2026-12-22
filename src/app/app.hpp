@@ -194,6 +194,7 @@ class InstanceFeature;
 class ShareFeature;
 class RemoteFeature;
 class DiredFeature;
+class RefactorFeature;
 class HistoryFeature;
 class DocsFeature;
 class DiagFeature;
@@ -947,7 +948,6 @@ private:
     // place, the lines are written back when it is saved.
     void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
     void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
-    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<struct LspWorkspaceEdit> edit);  // (a rename's edits: those left made by "Replace in the hits left")
     bool results_key(const SDL_KeyboardEvent& k);
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
@@ -1371,6 +1371,7 @@ private:
     bool files_loaded_ = false;
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
+    void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
     void files_undo();
     void files_redo();
     bool files_step(bool back, bool quiet = false);
@@ -2040,6 +2041,7 @@ private:
     ShareFeature& sharing();
     RemoteFeature& remote();
     DiredFeature& dired();
+    RefactorFeature& refactors();
     HistoryFeature& history();
     DocsFeature& docs();
     DiagFeature& diag();
@@ -2405,6 +2407,7 @@ private:
     void panel_activate(const std::string& path);
     void panel_begin_input(u8 kind, bool from_menu = false);  // from_menu: for the menu's file (Side::menu_target), not the one chosen
     void panel_commit_input();
+    void panel_moved(std::vector<std::pair<std::string, std::string>> moves, const std::string& what);  // (kept, and what named them made to follow)
     void panel_trash(const std::string& path);
     void panel_menu_do(u32 item);
     bool panel_key(const SDL_KeyboardEvent& k);

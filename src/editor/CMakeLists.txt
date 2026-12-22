@@ -83,6 +83,7 @@ target_sources(blit PRIVATE
   hdlnet.cpp
   hdlpkg.cpp
   hdlyosys.cpp
+  headermove.cpp
   heaptrace.cpp
   hexdiff.cpp
   hipify.cpp
@@ -171,6 +172,7 @@ target_sources(blit PRIVATE
   pydeps.cpp
   pyimportgraph.cpp
   pyimports.cpp
+  refactorplan.cpp
   rapl.cpp
   raster.cpp
   regextest.cpp
