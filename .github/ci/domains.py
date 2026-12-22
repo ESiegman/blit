@@ -163,7 +163,7 @@ DOMAINS = {
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
-    "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
@@ -184,7 +184,7 @@ LOGIC_USES = {
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
-    "scripts": "build tests setup", "lsp": "", "editor": "terminal",
+    "lsp": "", "scripts": "build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",

@@ -83,6 +83,7 @@ public:
     void lsp_close(u32 what);
     void hover_quiet();
     void request_completion(char trigger, bool again = false);
+    void postfix_ask(u64 start);  // the postfix templates for the expression before the word at `start` (postfix.hpp)
     bool filter_completions();
     void accept_completion();
     bool note_completion(bool ask);  // the names for a [[link]] being typed in a note, listed (false: none is)

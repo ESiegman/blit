@@ -567,6 +567,11 @@ if(BLIT_DEV)
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
   add_test(NAME selpipe COMMAND blit_selpipe_test)
+  # Postfix completion: the expression before the dot, what each template
+  # makes of it (tests/postfix_test.cpp).
+  add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
+  target_link_libraries(blit_postfix_test PRIVATE blit_core)
+  add_test(NAME postfix COMMAND blit_postfix_test)
   # Names' cases and the text transforms (tests/texttransform_test.cpp).
   add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
   target_link_libraries(blit_texttransform_test PRIVATE blit_core)

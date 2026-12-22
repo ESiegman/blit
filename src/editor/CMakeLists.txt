@@ -188,6 +188,7 @@ target_sources(blit PRIVATE
   pie.cpp
   pins.cpp
   plotfiles.cpp
+  postfix.cpp
   probes.cpp
   profnames.cpp
   profread.cpp

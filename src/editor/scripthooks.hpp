@@ -23,6 +23,7 @@
 #include "frame.hpp"
 #include "job.hpp"
 #include "keymap.hpp"
+#include "postfix.hpp"
 #include "project.hpp"
 #include "remote.hpp"
 #include "scriptitems.hpp"
@@ -285,6 +286,13 @@ struct ScriptUi {
         std::string owner;
     };
     std::vector<OwnSnippet> snippets;
+    // Postfix templates of one's own (blit.postfix; postfix.hpp says what
+    // each has).
+    struct OwnPostfix {
+        PostfixTemplate what;
+        std::string owner;
+    };
+    std::vector<OwnPostfix> postfixes;
     struct Handler {
         u64 id = 0;
         u32 events = 0;
