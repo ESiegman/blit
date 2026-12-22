@@ -91,11 +91,11 @@ RUN mkdir /tmp/coz && cd /tmp/coz && git init -q && git remote add origin https:
 # its own release (rustc, cargo, rust-analyzer, which Ubuntu has not
 # packaged, and the debuggers' scripts for its types), by checksum.
 ARG RUST=1.97.1
-RUN mkdir /tmp/rust && cd /tmp/rust && curl -fsSLO "https://static.rust-lang.org/dist/rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" \
-    && curl -fsSLO "https://static.rust-lang.org/dist/rust-src-$RUST.tar.xz" \
-    && echo "88f28fa9af20594179f85d6df67078dfd6fa93e2f6da5e1e9b0ac4997988ca4f  rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" | sha256sum -c - \
-    && echo "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b  rust-src-$RUST.tar.xz" | sha256sum -c - \
-    && tar xf "rust-$RUST-x86_64-unknown-linux-gnu.tar.xz" && tar xf "rust-src-$RUST.tar.xz" \
+RUN mkdir /tmp/rust && cd /tmp/rust && curl -fsSLO "https://static.rust-lang.org/dist/rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" \
+    && curl -fsSLO "https://static.rust-lang.org/dist/rust-src-$RUST.tar.gz" \
+    && echo "b4cdbc7cc6b0ee0a2666b1872769fdb2ad8393b28b63952f6493b4b400e4832b  rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c - \
+    && echo "59f02b4f23fd8d7193a3cb17ea192255ccf02f1109783d7988521334891d27ae  rust-src-$RUST.tar.gz" | sha256sum -c - \
+    && tar xf "rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" && tar xf "rust-src-$RUST.tar.gz" \
     && "./rust-$RUST-x86_64-unknown-linux-gnu/install.sh" --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,rust-analyzer-preview --disable-ldconfig >/dev/null \
     && "./rust-src-$RUST/install.sh" --disable-ldconfig >/dev/null && ldconfig && cd / && rm -rf /tmp/rust \
     && cargo --version && rust-analyzer --version && test -f "$(rustc --print sysroot)/lib/rustlib/etc/lldb_lookup.py"
