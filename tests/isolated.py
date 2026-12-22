@@ -360,6 +360,8 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as t:
     code = far.run(["python3", "-c", UNPACK, "~/.local"], stdin=p.stdout)
     if code or p.wait():
         die("the tools could not be copied")
+    # (A wrapper of one that finds it by $HOME: each test has a home of its own.)
+    far.answer(["sh", "-c", r"""grep -lsF '$HOME/.local/' $(find .local/bin .local/opt -maxdepth 2 -type f -size -8 -perm -u+x) /dev/null | while read -r f; do sed -i.bak "s|[$]HOME/[.]local/|$HOME/.local/|g" "$f" && rm "$f.bak"; done"""])
     print(far.answer(["sh", "-c", "du -sh .local/opt/* 2>/dev/null; ls .local/bin | tr '\\n' ' '"]).decode())
 
 
