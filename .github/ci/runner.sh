@@ -52,7 +52,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 os=$(uname -s)
 case "$os" in
 Darwin) user=_gitrunner home=/Users/_gitrunner label=mac plat=osx-arm64
-        lib="/Library/Application Support/gitrunner" sock=/var/run/gitrunner.sock
+        # (No space in it: GitHub's runner runs the hook's path unquoted.)
+        lib=/Library/gitrunner sock=/var/run/gitrunner.sock
         units=/Library/LaunchDaemons
         path=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin ;;
 Linux)  user=gitrunner home=/var/lib/gitrunner label=arch plat=linux-x64
@@ -418,7 +419,7 @@ print(json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))["agentId"])' 2>/de
     if [ -n "$id" ] && owner_gh api -X DELETE "repos/$1/actions/runners/$id"; then echo "runner.sh: taken off $1's list"
     else echo "runner.sh: not taken off $1's list: do it in its Settings, Actions, Runners" >&2; fi
     if [ "$os" = Darwin ]; then
-        rm -f "/Library/LaunchDaemons/gitrunner.$name.plist" "/Library/Logs/gitrunner.$name.log" "/Library/Application Support/gitrunner/repos/$name"
+        rm -f "/Library/LaunchDaemons/gitrunner.$name.plist" "/Library/Logs/gitrunner.$name.log" "/Library/gitrunner/repos/$name"
         rm -rf "/Users/_gitrunner/repos/$name"
     else
         rm -f "/etc/systemd/system/gitrunner-$name.service" "/usr/local/lib/gitrunner/repos/$name"
@@ -434,7 +435,7 @@ uninstall() {
     pkill -9 -u "$user" 2>/dev/null || true
     if [ "$os" = Darwin ]; then
         rm -f /Library/LaunchDaemons/gitrunner.hand.plist /var/run/gitrunner.sock
-        rm -rf "/Library/Application Support/gitrunner" /Users/_gitrunner
+        rm -rf /Library/gitrunner /Users/_gitrunner
         dscl . -delete /Users/_gitrunner 2>/dev/null || true
         dscl . -delete /Groups/_gitrunner 2>/dev/null || true
     else
