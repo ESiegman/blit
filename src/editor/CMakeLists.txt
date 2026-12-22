@@ -102,6 +102,8 @@ target_sources(blit PRIVATE
   instancefront.cpp
   irqshare.cpp
   ir.cpp
+  irclangast.cpp
+  irgcctree.cpp
   irgimple.cpp
   irllvm.cpp
   isa.cpp
@@ -228,6 +230,7 @@ target_sources(blit PRIVATE
   svxtrace.cpp
   syntaxdiff.cpp
   sysview.cpp
+  syntaxtree.cpp
   systrace.cpp
   tabletabs.cpp
   tclsession.cpp

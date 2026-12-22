@@ -293,6 +293,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `instance.cpp, instance.hpp`: One blit takes the files
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
+- `irclangast.cpp`: Clang's syntax tree (ir.hpp's adapter)
+- `irgcctree.cpp`: GCC's syntax tree (ir.hpp's adapter)
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
@@ -424,6 +426,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
+- `syntaxtree.cpp, syntaxtree.hpp`: Compilers' syntax trees, as the tab beside a file shows them
 - `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.

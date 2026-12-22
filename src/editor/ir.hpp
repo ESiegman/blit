@@ -6,6 +6,9 @@
 // the compiler that writes it. A new IR is a new file that ends with
 // BLIT_IR(...), and a line in CMakeLists.txt.
 //
+// A compiler's syntax tree is shown in the same way, by the same kind of
+// adapter (syntaxtree.hpp has what those share).
+//
 // An adapter gives four things: whether a file is of it, by its name; its
 // text read (colours, folds, functions, and every name with where it is
 // defined); a compiler's output as the tab beside a file shows it, each
@@ -91,7 +94,26 @@ private:
 struct IrShown {
     std::string text;
     std::vector<u32> line;
+    // A syntax tree's: the piece of the source each line's node is of. More
+    // exact than the line, and what the tab is linked by where there are any.
+    std::vector<struct IrSpan> span;
 };
+// A place in the source as a compiler names it: a line from 1, and a column
+// in bytes, here from 0. By these rather than by offsets, so that an edit
+// not saved yet moves only what is on its own line.
+struct IrPlace {
+    u32 line = 0, col = 0;
+    auto operator<=>(const IrPlace&) const = default;
+};
+struct IrSpan {
+    IrPlace from, to;  // (`to` past its last byte)
+    bool own = false;  // the node's own place, not its parent's for want of one
+};
+// The lines of a tree whose node is the smallest one at a place of the
+// source (those of one that ends there, where none goes on), from 0, in order.
+std::vector<u32> ir_nodes_at(const std::vector<IrSpan>& spans, IrPlace at);
+// Those of the smallest node that has all of a piece of the source in it.
+std::vector<u32> ir_nodes_around(const std::vector<IrSpan>& spans, const IrSpan& piece);
 // Whether a path a compiler names is the file compiled: the same, or (a
 // relative one) its end.
 inline bool same_source(std::string_view named, std::string_view source) {
@@ -130,7 +152,11 @@ struct IrAdapter {
     bool (*is_file)(std::string_view name);
     void (*read)(std::string_view text, IrReader& out);
     // (debug: the debug information's own lines too, as the compiler wrote them.)
-    IrShown (*show)(std::string_view output, std::string_view source, bool debug);
+    IrShown (*show)(std::string_view output, std::string_view source, bool debug) = nullptr;
+    // In place of `show`, a syntax tree's: the compiler's output as a tree,
+    // a node a line, each with its piece of `text`, the source's (syntaxtree.hpp).
+    // Offered by a command of its own, apart from the IRs.
+    IrShown (*tree)(std::string_view output, std::string_view source, std::string_view text, bool debug) = nullptr;
     // Whether a compiler makes it, by what its --version says.
     bool (*makes)(std::string_view version);
     // The compilers to look for where the file's own does not, for the same
@@ -150,7 +176,7 @@ struct IrChoice {
     size_t form = 0;
     const std::string& name() const { return ir->forms[form]; }
 };
-std::vector<IrChoice> ir_choices();  // every one, the adapters in order
+std::vector<IrChoice> ir_choices(bool trees);  // every one of the IRs, or of the syntax trees, the adapters in order
 
 // Which compilers there are is asked of the file's machine at once: a
 // command for sh that prints the version of each that is there (the file's
