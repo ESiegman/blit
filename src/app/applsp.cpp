@@ -69,6 +69,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "usekind.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
@@ -397,6 +398,7 @@ struct HierRow {
     LspHierItem item;
     u32 depth = 0;
     bool open = false;
+    u8 way = 0;  // (in a type hierarchy both ways: Lsp::kSupertypes a parent, Lsp::kSubtypes a child; 0 the type itself)
 };
 
 namespace {
@@ -582,6 +584,13 @@ struct LspFeature::Assist {
     std::string link_word;
     int hier_asking = -1;
     bool hier_waiting = false;
+    bool hier_children = false;  // (both ways: the type's parents are in, its children asked for)
+    // The next or the previous read or write of the name at the cursor
+    // (use_go), asked for where the server's answer is not in: which way
+    // (0: none), and of what text and place.
+    int go_by = 0;
+    bool go_write = false;
+    u64 go_doc = 0, go_rev = ~0ull, go_cur = 0;
     // The uses of the symbol at the cursor: asked once the cursor has rested,
     // drawn while it stays on one of them and the text is as it was.
     u64 uses_due_ns = 0;
@@ -589,6 +598,8 @@ struct LspFeature::Assist {
     u64 uses_doc = 0, uses_rev = ~0ull;                                   // (what the uses shown are of)
     u64 uses_ask_doc = 0, uses_ask_rev = ~0ull;                           // (what the last asked were of)
     std::vector<std::pair<u64, u64>> uses;                                // (in order)
+    std::vector<NameUse> uses_of;  // (the same, with what each does: use_go's; of found_doc's text as of found_rev)
+    u64 found_doc = 0, found_rev = ~0ull;
     std::vector<GridDeco> decos_all;  // (the problems' marks and the uses', together)
     // A rename under way: asked where the name is, then for the new name.
     // (While the server knows the open files only, first where the name is
@@ -1203,10 +1214,7 @@ void LspFeature::sync_lsp() {
         }
     }
     if (news & Lsp::kHighlights) {
-        a.uses = lsp_->highlights();
-        std::ranges::sort(a.uses);
-        a.uses_doc = a.uses_ask_doc;  // (an answer to text since changed is never shown)
-        a.uses_rev = a.uses_ask_rev;
+        uses_take();
         status_.redraw();
     }
 
@@ -1722,37 +1730,17 @@ bool LspFeature::lsp_step(int by) {
     return true;
 }
 
-// Places a server found, in the list References has (F4 then steps through
-// them): with one, it is gone to straight away (references are always listed).
-// What a reference does with the name, read from its line: 1 writes it (an
-// assignment's left side, ++ or -- on it, a declaration with a value), 2
-// calls it (a "(" after it), 0 reads it. (Where the line's bytes are not
+// What a reference does with the name, read from its line: 1 writes it, 2
+// calls it, 0 reads it or declares it. (Where the line's bytes are not
 // known, another machine's counted in UTF-16, a read.)
 static int reference_kind(const LspPlace& p) {
-    const std::string_view t = p.text;
-    if (p.utf16 || p.end_col > t.size() || p.col >= p.end_col) return 0;
-    std::string_view after = t.substr(p.end_col), before = t.substr(0, p.col);
-    while (!after.empty() && (after.front() == ' ' || after.front() == '\t')) after.remove_prefix(1);
-    while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
-    if (after.starts_with("(")) return 2;
-    // (A template's arguments before the call: name<int>(...).)
-    if (after.starts_with("<")) {
-        const size_t close = after.find('>');
-        if (close != std::string_view::npos && after.substr(close + 1).starts_with("(") && after.substr(0, close).find_first_of(";=") == std::string_view::npos) return 2;
-    }
-    if (after.starts_with("++") || after.starts_with("--") || before.ends_with("++") || before.ends_with("--")) return 1;
-    static constexpr std::string_view kOps[] = {"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ":=", "**=", "//="};
-    for (const std::string_view op : kOps)
-        if (after.starts_with(op)) return 1;
-    if (after.starts_with("=") && !after.starts_with("==") && !after.starts_with("=>")) return 1;
-    // (A typed declaration with a value: "x: int = 3", "let x: T = ...".)
-    if (after.starts_with(":") && !after.starts_with("::")) {
-        const size_t eq = after.find('=');
-        if (eq != std::string_view::npos && after.substr(eq).substr(0, 2) != "==" && after.substr(0, eq).find_first_of("(){};") == std::string_view::npos) return 1;
-    }
-    return 0;
+    if (p.utf16) return 0;
+    const UseKind k = use_kind(p.text, p.col, p.end_col);
+    return k == UseKind::kWrite ? 1 : k == UseKind::kCall ? 2 : 0;
 }
 
+// Places a server found, in the list References has (F4 then steps through
+// them): with one, it is gone to straight away (references are always listed).
 void LspFeature::lsp_show_places(std::vector<LspPlace> list, const std::string& word) {
     Assist& a = *assist_;
     a.refs = std::move(list);
@@ -1990,9 +1978,20 @@ void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
     Assist& a = *assist_;
     a.outline_rows = std::move(symbols);
     const std::vector<LspSymbol>& all = a.outline_rows;
+    const bool any = !all.empty();
+    if (filter_.on() && any) {  // (the filter's: those it keeps, and what they are in)
+        const std::vector<u8> kept = symbols_kept(filter_, all, visibility_of(*docs_.front_doc(), all));
+        size_t n = 0;
+        for (size_t i = 0; i < kept.size(); ++i)
+            if (kept[i]) {
+                if (n != i) a.outline_rows[n] = std::move(a.outline_rows[i]);
+                ++n;
+            }
+        a.outline_rows.resize(n);
+    }
     {
         if (all.empty()) {
-            say_none("No symbols in " + std::string(base_name(docs_.front_doc()->ed.path)));
+            say_none(any ? "The outline's filter (" + filter_words(filter_) + ") keeps no symbol of this file" : "No symbols in " + std::string(base_name(docs_.front_doc()->ed.path)));
         } else {
             // Each with its kind and the server's detail, indented as nested;
             // the one the cursor is in chosen to start with.
@@ -2010,7 +2009,7 @@ void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
             }
             const u64 back_off = cur;
             const double back_y = frame_.front_target_y();
-            status_.find_preview_item("Outline of " + std::string(base_name(docs_.front_doc()->ed.path)), std::move(items), at,
+            status_.find_preview_item("Outline of " + std::string(base_name(docs_.front_doc()->ed.path)) + (filter_.on() ? " (" + filter_words(filter_) + ")" : ""), std::move(items), at,
                               [this](int i) {  // (the view follows the choice; the cursor stays until Enter)
                                   const std::vector<LspSymbol>& list = assist_->outline_rows;
                                   if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
@@ -2034,6 +2033,59 @@ void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
                               });
         }
     }
+}
+
+// ---------------------------------------------------------------- the outline's filter
+
+std::vector<u8> LspFeature::visibility_of(const Doc& d, const std::vector<LspSymbol>& syms) const {
+    const std::string lang = docs_.doc_language(d);
+    if (!visibility_known(lang) || d.ed.buf.size() > (32u << 20)) return {};
+    return symbol_visibility(lang, d.ed.buf.text(0, d.ed.buf.size()), syms);
+}
+
+void LspFeature::outline_filter_set(const SymbolFilter& f) {
+    if (f == filter_) return;
+    filter_ = f;
+    status_.redraw();
+}
+
+// "Filter the outline by kind and visibility": each kind and each
+// visibility with a tick, turned on or off by Enter (the list stays) or by
+// Right and Left; the last row shows everything again.
+void LspFeature::outline_filter_choose(size_t at) {
+    struct Row {
+        const char* name;
+        u8 group, vis;
+    };
+    static constexpr Row kRows[] = {
+        {"Types", kGroupTypes, 0},   {"Functions and methods", kGroupFunctions, 0}, {"Variables, fields and constants", kGroupVariables, 0},
+        {"Other kinds", kGroupOther, 0}, {"Public", 0, kVisPublic}, {"Protected (and a package's own)", 0, kVisProtected}, {"Private", 0, kVisPrivate},
+    };
+    auto rows = [this] {
+        std::vector<std::string> out;
+        for (const Row& r : kRows) out.push_back(std::string((r.group ? filter_.groups & r.group : filter_.vis & r.vis) ? "\xE2\x9C\x93 " : "   ") + r.name);
+        out.push_back("   Show everything");
+        return out;
+    };
+    auto turn = [this](int i) {
+        SymbolFilter f = filter_;
+        if (i < 0) return;
+        if (static_cast<size_t>(i) >= std::size(kRows)) f = {};
+        else f.groups ^= kRows[i].group, f.vis ^= kRows[i].vis;
+        outline_filter_set(f);
+    };
+    status_.choose("Filter the outline", rows(), [this, turn](int i) {
+        if (i < 0) return;
+        turn(i);
+        if (static_cast<size_t>(i) < std::size(kRows)) outline_filter_choose(static_cast<size_t>(i));  // (more to turn on or off; Esc is done)
+    });
+    input_.find_on_side([this, rows, turn](int i, bool) {
+        if (i < 0) return false;
+        turn(i);
+        input_.find_set_rows(rows(), static_cast<size_t>(i));
+        return true;
+    });
+    if (at) input_.find_set_rows(rows(), at);
 }
 
 void LspFeature::lsp_outline_dock() {
@@ -2077,9 +2129,91 @@ std::vector<LspSymbol> LspFeature::tree_symbols(const Doc& d, const SyntaxStruct
         y.offset = sc.name_at;
         y.line = static_cast<u32>(d.ed.buf.line_of(std::min(sc.name_at, d.ed.buf.size())));
         y.character = static_cast<u32>(sc.name_at - d.ed.buf.line_start(y.line));
+        y.first_line = static_cast<u32>(d.ed.buf.line_of(std::min(sc.start, d.ed.buf.size())));
+        y.last_line = static_cast<u32>(d.ed.buf.line_of(std::min(std::max(sc.end, sc.start + 1) - 1, d.ed.buf.size())));
         out.push_back(std::move(y));
     }
     return out;
+}
+
+// The uses of the name at a place asked for, in the text as it is.
+void LspFeature::uses_ask(u64 at) {
+    Assist& a = *assist_;
+    a.uses_ask_doc = docs_.front_doc()->id;
+    a.uses_ask_rev = docs_.front_doc()->ed.revision();
+    lsp_->highlight(at);
+}
+
+// The server's answer: the uses to mark (lsp.highlight_uses), and what each
+// does with the name, as the server says, else as its line reads.
+void LspFeature::uses_take() {
+    Assist& a = *assist_;
+    std::vector<LspUse> found = lsp_->highlights();
+    std::ranges::sort(found, {}, &LspUse::start);
+    a.uses.clear();
+    if (workspace_.config().lsp_uses)
+        for (const LspUse& u : found) a.uses.emplace_back(u.start, u.end);
+    a.uses_doc = a.uses_ask_doc;  // (an answer to text since changed is never shown)
+    a.uses_rev = a.uses_ask_rev;
+    a.uses_of.clear();
+    a.found_doc = a.uses_ask_doc;
+    a.found_rev = a.uses_ask_rev;
+    const Doc& d = *docs_.front_doc();
+    if (d.id != a.found_doc || d.ed.revision() != a.found_rev) {
+        a.go_by = 0;
+        return;
+    }
+    for (const LspUse& u : found) {
+        NameUse n{u.start, u.end, u.kind == 3, u.kind == 2};
+        if (u.kind == 1) {  // (not said: clangd's for a declaration, a call, an argument by reference; some servers' for every one)
+            const u64 line = d.ed.buf.line_of(u.start), ls = d.ed.buf.line_start(line);
+            const std::string text = d.ed.buf.text(ls, std::min<u64>(d.ed.line_end(line) - ls, 4096));
+            const UseKind k = use_kind(text, u.start - ls, u.end - ls);
+            n.write = k == UseKind::kWrite;
+            n.read = k == UseKind::kRead || k == UseKind::kCall;
+        }
+        a.uses_of.push_back(n);
+    }
+    if (a.go_by && a.go_doc == d.id && a.go_rev == d.ed.revision() && a.go_cur == d.ed.cursor()) use_step_to();
+    a.go_by = 0;
+}
+
+// "Go to the next read of this name" and the rest: from the cursor, round
+// the ends of the file; asked of the server where the uses it found last
+// are not of this name in this text.
+void LspFeature::use_go(bool write, int by) {
+    Assist& a = *assist_;
+    Doc& d = *docs_.front_doc();
+    if (!lsp_->ready() || lsp_doc_ != &d || !lsp_->can_highlight()) {
+        if (server_text(d)) status_.notify(lsp_->ready() && lsp_doc_ == &d ? lsp_->server_name() + " does not say where a name is read and written" : why_none(d));
+        else status_.notify("This tab has no names to go through");
+        return;
+    }
+    const u64 cur = d.ed.cursor();
+    a.go_by = by, a.go_write = write;
+    a.go_doc = d.id, a.go_rev = d.ed.revision(), a.go_cur = cur;
+    if (a.found_doc == d.id && a.found_rev == d.ed.revision() && std::ranges::any_of(a.uses_of, [&](const NameUse& u) { return cur >= u.start && cur <= u.end; })) {
+        use_step_to();
+        a.go_by = 0;
+        return;
+    }
+    uses_ask(cur);
+}
+
+void LspFeature::use_step_to() {
+    Assist& a = *assist_;
+    Editor& ed = docs_.front_doc()->ed;
+    const char* const what = a.go_write ? "write" : "read";
+    if (a.uses_of.empty()) return status_.notify("No name here");
+    const UseStep s = use_step(a.uses_of, ed.cursor(), a.go_write, a.go_by);
+    const std::string name = ed.buf.text(a.uses_of[0].start, std::min<u64>(a.uses_of[0].end - a.uses_of[0].start, 80));
+    if (s.at < 0) return status_.notify("Nothing " + std::string(a.go_write ? "writes " : "reads ") + name + " in this file");
+    if (s.only) return status_.notify("The only " + std::string(what) + " of " + name + " in this file");
+    remember_place();
+    ed.move_to(a.uses_of[static_cast<size_t>(s.at)].start, false);
+    docs_.cursor_shown();
+    status_.redraw();
+    status_.notify((a.go_write ? "Write " : "Read ") + std::to_string(s.number) + " of " + std::to_string(s.count) + (s.round ? a.go_by > 0 ? ", from the top" : ", from the end" : ""));
 }
 
 // Whether the uses found are to be shown: of this text as it is, two or
@@ -3092,9 +3226,7 @@ void LspFeature::lsp_tick() {
         const u64 cur = ed.cursor();
         if (workspace_.config().lsp_uses && lsp_->ready() && lsp_doc_ == docs_.front_doc() && lsp_->can_highlight() && !ed.has_selection() &&
             (word(cur) || (cur > 0 && word(cur - 1)))) {
-            a.uses_ask_doc = docs_.front_doc()->id;
-            a.uses_ask_rev = ed.revision();
-            lsp_->highlight(cur);
+            uses_ask(cur);
         }
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
@@ -4269,10 +4401,11 @@ void LspFeature::lsp_tags(FrameDesc& fd) {
 // ---------------------------------------------------------------- call and type hierarchies
 
 // The calls to the function at the cursor (or from it), or the type's
-// supertypes (or subtypes): in the find box, a level at a time.
+// supertypes (or subtypes, or both in one tree): in the find box, a level
+// at a time.
 void LspFeature::hier_show(u8 kind) {
     Assist& a = *assist_;
-    const bool types = kind >= Lsp::kSupertypes;
+    const bool types = kind >= Lsp::kSupertypes;  // (kTypesBothWays too)
     if (!lsp_->ready() || !lsp_->can_hierarchy(types)) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + (types ? " has no type hierarchy" : " has no call hierarchy")
@@ -4284,14 +4417,19 @@ void LspFeature::hier_show(u8 kind) {
     a.hier_kind = kind;
     a.hier_asking = -1;
     a.hier_waiting = true;
+    a.hier_children = false;
     lsp_->hierarchy_prepare(docs_.front_doc()->ed.cursor(), types);
 }
 
 namespace {
 
+// In a type hierarchy both ways: a parent (↑) or a child (↓).
+const char* way_mark(const HierRow& r) { return r.way == Lsp::kSupertypes ? "\xE2\x86\x91 " : r.way == Lsp::kSubtypes ? "\xE2\x86\x93 " : ""; }
+
 std::string hier_row_text(const HierRow& r, bool leaf_known, const std::string* root) {
     std::string row(2 * std::min<u32>(r.depth, 12), ' ');
     row += r.open ? "\xE2\x96\xBE " : leaf_known ? "  " : "\xE2\x96\xB8 ";  // ▾ open, ▸ not yet
+    row += way_mark(r);
     // (clangd's detail is the name with its scope: that, in the name's place.)
     const std::string& d = r.item.detail;
     const bool scoped = d.size() > r.item.name.size() + 2 && d.ends_with("::" + r.item.name);
@@ -4329,7 +4467,7 @@ bool LspFeature::lsp_results(int kind, std::vector<ResultHit>* out, std::string*
         if (!r.item.at.valid()) continue;
         ResultHit h;
         h.path = r.item.at.path, h.line = r.item.at.line;
-        h.label = std::string(2 * std::min<u32>(r.depth, 12), ' ') + r.item.name;
+        h.label = std::string(2 * std::min<u32>(r.depth, 12), ' ') + way_mark(r) + r.item.name;
         out->push_back(std::move(h));
     }
     return !out->empty();
@@ -4353,13 +4491,13 @@ void LspFeature::hier_take() {
     Assist& a = *assist_;
     a.hier_waiting = false;
     std::vector<LspHierItem> items = lsp_->hierarchy_list();
-    static const char* const kTitles[] = {"Calls to ", "Calls from ", "Supertypes of ", "Subtypes of "};
+    static const char* const kTitles[] = {"Calls to ", "Calls from ", "Supertypes of ", "Subtypes of ", "Type hierarchy of "};
     if (a.hier_asking < 0) {
         if (items.empty()) {
             status_.notify(a.hier_kind >= Lsp::kSupertypes ? "No type here" : "No function here");
             return;
         }
-        for (LspHierItem& it : items) a.hier_rows.push_back({std::move(it), 0, false});
+        for (LspHierItem& it : items) a.hier_rows.push_back({std::move(it), 0, false, 0});
         a.hier_title = kTitles[a.hier_kind] + a.hier_rows[0].item.name;
         status_.choose(a.hier_title, hier_texts(), [this](int i) { hier_go(i); });
         input_.find_on_side([this](int i, bool right) { return hier_side(i, right); });
@@ -4369,14 +4507,40 @@ void LspFeature::hier_take() {
     const size_t at = static_cast<size_t>(a.hier_asking);
     if (at >= a.hier_rows.size() || !status_.find_open()) return;  // (the box has gone since)
     const u32 depth = a.hier_rows[at].depth + 1;
+    if (a.hier_kind == kTypesBothWays) return hier_take_both(at, std::move(items));
     a.hier_rows[at].open = true;
     if (items.empty() && at > 0) {  // (opened, and nothing under it: said, not an empty level; the first row's is the title's)
         static const char* const kNone[] = {"No calls to it", "It calls nothing", "No supertypes", "No subtypes"};
         status_.notify(std::string(kNone[a.hier_kind]) + ": " + a.hier_rows[at].item.name);
     }
     std::vector<HierRow> under;
-    for (LspHierItem& it : items) under.push_back({std::move(it), depth, false});
+    for (LspHierItem& it : items) under.push_back({std::move(it), depth, false, 0});
     a.hier_rows.insert(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());
+    input_.find_set_rows(hier_texts(), at);
+}
+
+// A type hierarchy both ways, a level's answer: under the type itself its
+// parents (then its children are asked for, and come after them); under a
+// parent its own parents, under a child its own children.
+void LspFeature::hier_take_both(size_t at, std::vector<LspHierItem> items) {
+    Assist& a = *assist_;
+    const u32 depth = a.hier_rows[at].depth + 1;
+    const std::string name = a.hier_rows[at].item.name;
+    const bool itself = a.hier_rows[at].way == 0, children = itself && a.hier_children;
+    const u8 way = itself ? static_cast<u8>(children ? Lsp::kSubtypes : Lsp::kSupertypes) : a.hier_rows[at].way;
+    a.hier_rows[at].open = true;
+    size_t to = at + 1;
+    while (children && to < a.hier_rows.size() && a.hier_rows[to].depth >= depth) ++to;  // (after the parents)
+    if (items.empty() && !itself) status_.notify((way == Lsp::kSupertypes ? "No parents: " : "No children: ") + name);
+    if (items.empty() && children && to == at + 1) status_.notify("No parents and no children: " + name);
+    std::vector<HierRow> under;
+    for (LspHierItem& it : items) under.push_back({std::move(it), depth, false, way});
+    a.hier_rows.insert(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(to), under.begin(), under.end());
+    a.hier_children = itself && !children;
+    if (a.hier_children) {
+        a.hier_waiting = true;
+        lsp_->hierarchy_expand(a.hier_rows[at].item.raw, Lsp::kSubtypes);
+    }
     input_.find_set_rows(hier_texts(), at);
 }
 
@@ -4387,7 +4551,9 @@ void LspFeature::hier_open(size_t i) {
     static const Lsp::HierKind kKinds[] = {Lsp::kCallsIn, Lsp::kCallsOut, Lsp::kSupertypes, Lsp::kSubtypes};
     a.hier_asking = static_cast<int>(i);
     a.hier_waiting = true;
-    lsp_->hierarchy_expand(a.hier_rows[i].item.raw, kKinds[a.hier_kind]);
+    a.hier_children = false;
+    const u8 way = a.hier_rows[i].way;
+    lsp_->hierarchy_expand(a.hier_rows[i].item.raw, a.hier_kind != kTypesBothWays ? kKinds[a.hier_kind] : way == Lsp::kSubtypes ? Lsp::kSubtypes : Lsp::kSupertypes);
 }
 
 // Right on a row: its level, asked for; Left: an open one closed, else
@@ -4402,6 +4568,7 @@ bool LspFeature::hier_side(int index, bool right) {
         return true;
     }
     if (r.open) {
+        if (a.hier_waiting) return true;  // (its rows are on their way)
         size_t end = i + 1;
         while (end < a.hier_rows.size() && a.hier_rows[end].depth > r.depth) ++end;
         a.hier_rows.erase(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(i + 1), a.hier_rows.begin() + static_cast<std::ptrdiff_t>(end));

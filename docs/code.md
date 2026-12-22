@@ -278,6 +278,48 @@ made); on a Mac, every folder under it.
   the cursor is in. Typing narrows them, moving through them shows each,
   Enter goes there and Esc goes back. Without a server (or one that gives
   no outline) it is the definitions the syntax tree has.
+- **Filter the outline by kind and visibility…** (`\cg`) lists the kinds
+  (types; functions and methods; variables, fields and constants; other
+  kinds, such as namespaces) and public, protected and private, each with a
+  tick. Enter turns one off or on and the list stays for the next; Right
+  does the same; Esc is done, and "Show everything" ends the filter. The
+  docked [Outline](editing.md#the-window) has the same as buttons. The filter
+  is for every file until you end it or close blit, and holds for the
+  outline's box, the docked Outline and the [minimap](editing.md#the-minimap),
+  where the lines of what is left out are faint. What a symbol kept is
+  inside stays, muted, so that you see where it is.
+  Visibility is read from the text, by each language's own rules: C++'s
+  and Ruby's sections (`private:`), the words before a name in Java, C#,
+  Swift, Kotlin, TypeScript, Rust and SystemVerilog, Python's underscores,
+  Go's capitals. In C and C++ a `static` function, or one in an unnamed
+  namespace, counts as private. A package's own (Java's with no word, C#'s
+  `internal`) counts as protected. Where the file does not say (a member
+  defined in a `.cpp` whose class is in a header), the symbol is always
+  shown.
+- **The type hierarchy** (`\cy`, "Show the type hierarchy"): the type at the
+  cursor with its parents (↑) and its children (↓) under it in one tree.
+  Right on a parent opens its own parents, on a child its own children;
+  Left closes a row and Enter goes to its type. clangd has one, and so have
+  gopls and the Java server; for a server without (pyright, say), blit says
+  that it has none.
+- **The next read or write of a name**: "Go to the next read of this name"
+  (`\cjr`), "Go to the previous read of this name" (`\cjR`), "Go to the next
+  write of this name" (`\cjw`) and "Go to the previous write of this name"
+  (`\cjW`) go through the uses of the name at the cursor in its file, round
+  its ends, and say which one you are on ("Write 2 of 3"). The language
+  server says which uses write the name; for one it says nothing of (every
+  use, from some servers), the line's text does, as in Find references. A
+  declaration with no value is neither. A server that does not find uses is
+  named in a message.
+- **The function's exits** (`\ce`, "Light the function's exits (on or off)"):
+  every `return`, `throw`, `raise` and `co_return` that leaves the function
+  at the cursor is lit, and Rust's `?`, with a count of each ("4 exits: 3
+  return, 1 throw"). They follow the cursor from function to function until
+  you turn them off. A lambda's exits are its own: put the cursor in it to
+  see them. A `throw` inside a `try` whose handler takes anything
+  (`catch (...)`, a bare `except:`) does not leave the function, so it is
+  not lit. They come from the syntax tree, so they need the language's
+  grammar and no server.
 - **Calls and types**: "Show the calls to this function", "Show the calls
   from this function", "Show the supertypes of this type" and "Show the
   subtypes of this type" (the server's call and type hierarchies) list

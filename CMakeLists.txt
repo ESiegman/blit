@@ -606,6 +606,15 @@ if(BLIT_DEV)
   add_executable(blit_layouthistory_test tests/layouthistory_test.cpp src/editor/layouthistory.cpp src/editor/splittree.cpp)
   target_link_libraries(blit_layouthistory_test PRIVATE blit_core)
   add_test(NAME layouthistory COMMAND blit_layouthistory_test)
+  # What a use of a name does with it, and the next of a kind (tests/usekind_test.cpp).
+  add_executable(blit_usekind_test tests/usekind_test.cpp src/editor/usekind.cpp)
+  target_link_libraries(blit_usekind_test PRIVATE blit_base)
+  add_test(NAME usekind COMMAND blit_usekind_test)
+  # The outline's filter: visibility by language, what is kept, its lines (tests/symbolfilter_test.cpp).
+  add_executable(blit_symbolfilter_test tests/symbolfilter_test.cpp src/editor/symbolfilter.cpp)
+  target_include_directories(blit_symbolfilter_test PRIVATE src/editor)
+  target_link_libraries(blit_symbolfilter_test PRIVATE blit_lsp)
+  add_test(NAME symbolfilter COMMAND blit_symbolfilter_test)
   # Tokens kept in the keychain (through tests/fake-secret-tool.sh) and
   # handed to a program in its environment, not its arguments (tests/tokens_test.cpp).
   add_executable(blit_tokens_test tests/tokens_test.cpp src/editor/tokens.cpp src/editor/secret.cpp)
@@ -791,6 +800,8 @@ if(BLIT_DEV)
     # Search in files' toggles and scopes, vendored code, the quickfix list, pickaxe, ast-grep, test and binding files.
     blit_drive_test(search)
     blit_drive_test(shape)
+    # Reading and navigation aids: a type both ways, the next read or write, a function's exits, the outline filtered.
+    blit_drive_test(reading)
     blit_drive_test(edit)
     blit_drive_test(testing)
     blit_drive_test(lua)
