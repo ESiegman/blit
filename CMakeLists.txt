@@ -338,6 +338,10 @@ if(BLIT_DEV)
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
   add_test(NAME notemd COMMAND blit_notemd_test)
+  # TeX's math drawn: laid out by MicroTeX, painted, its place in the preview's rows (tests/mathdraw_test.cpp).
+  add_executable(blit_mathdraw_test tests/mathdraw_test.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_mathdraw_test PRIVATE blit_core blit_microtex)
+  add_test(NAME mathdraw COMMAND blit_mathdraw_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)

@@ -351,6 +351,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
+- `mathdraw.cpp, mathdraw.hpp`: TeX's math drawn: a formula laid out as TeX lays it out (fractions, roots, matrices, integrals with their limits, aligned equations) and painted by raster.hp...
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
 - `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).

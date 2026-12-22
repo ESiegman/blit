@@ -4,10 +4,12 @@ in colour, the preview following the file as it is typed in,
 Cmd+Shift+V, and pictures on the web (fetched only when the setting says).
 """
 
+import collections
 import glob
 import os
 import re
 import shutil
+import struct
 import subprocess
 import threading
 
@@ -117,7 +119,7 @@ def limited(t, secs, size, script, file):
 
 def test_drawn(t):
     setup(t)
-    for f in ("sample", "edge", "diagrams", "code", "alerts", "notes", "headings", "tables", "math", "html", "defs", "lists"):
+    for f in ("sample", "edge", "diagrams", "code", "alerts", "notes", "headings", "tables", "html", "defs", "lists"):
         size = "3600x1100" if f in ("sample", "diagrams") else "1600x1100"
         got = "\n".join(pictures(run(t, size, md(t, f + ".md")))).rstrip("\n")
         with open(md(t, f + ".txt")) as fh:
@@ -176,17 +178,78 @@ def test_tables(t):
     t.check("tables: quiet lines, the header's tint one band", "%d,%d,%d" % (a, b, c), "1,0,0")
 
 
+def said(lines):
+    """Rows as one line of words: a formula drawn takes as many cells as the
+    font makes it, so where the lines break is not compared, nor its size."""
+    return re.sub(r"\s+", " ", "".join(re.sub(r"(math: .*) \d+x\d+$", r"\1 ;", l) + "\n" for l in lines)).strip()
+
+
 def test_math(t):
-    # Math: inline in the text's colour, slanted; display math slanted on a
-    # row of its own, in the middle (in a quote, in the quote's colour).
+    # Math: drawn, each formula said as its Unicode text (the test's rows);
+    # what cannot be drawn (\unknown) is that text, slanted, in the text's
+    # colour (in a quote, in the quote's).
     setup(t)
-    lines = looks(t, md(t, "math.md"))
+    with open(md(t, "math.txt")) as fh:
+        want = fh.read()
+    t.check("math.md drawn", said(run(t, "1600x1100", md(t, "math.md"))), said(want.split("\n")))
+    f = t.write("text.md", "So $\\unknown x^2$ is.\n\n$$\\unknown = 1$$\n\n> $$\nE = \\unknown\n> $$\n")
+    lines = looks(t, f)
     got = "%d,%d,%d" % (
-        count(lines, r"^\[#dbdedb\]Euler.s identity \[#dbdedb i\]e\^\(iπ\) \+ 1 = 0\[#dbdedb\] links five$"),
-        count(lines, r"^\[#dbdedb\]  *\[#dbdedb i\]∑₁\^∞ 1/k² = π²/6$"),
-        count(lines, r"▎ \[#dbdedb\]  *\[#7f848e i\]E = mc²$"),
+        count(lines, r"^\[#dbdedb\]So \[#dbdedb i\]\\unknown x²\[#dbdedb\] is\.$"),
+        count(lines, r"^\[#dbdedb\]  *\[#dbdedb i\]\\unknown = 1$"),
+        count(lines, r"▎ \[#dbdedb\]  *\[#7f848e i\]E = \\unknown$"),
     )
-    t.check("math: slanted, display math in the middle", got, "1,1,1")
+    t.check("math that cannot be drawn: its text, slanted, display math in the middle", got, "1,1,1")
+
+
+def coloured(t, file, script, lua, *colours):
+    """How many pixels of the window are of each colour exactly (its red, green and blue)."""
+    shot = t.path("math.bmp")
+    once(t, "700x500", script + ";frame;shotnow:" + shot, file, env={"BLIT_INIT": t.write("math.lua", DARK + lua + "\n")})
+    with open(shot, "rb") as f:
+        data = f.read()
+    off, = struct.unpack_from("<I", data, 10)
+    step = struct.unpack_from("<H", data, 28)[0] // 8
+    seen = collections.Counter(data[k: k + 3] for k in range(off, len(data) - 2, step))
+    return [seen[bytes((b, g, r))] for r, g, b in colours]
+
+
+def test_math_drawn(t):
+    # Drawn in the theme's text colour, dark and light, and in one of its
+    # own: a block an em or more each way (\rule), which no text has.
+    setup(t)
+    f = t.write("block.md", "$$\\rule{4em}{3em} \\color{red} \\rule{4em}{3em}$$\n")
+    show = "frame;mdpreview;frame;mdwait"
+    for name, lua, ink in (("dark", "", (0xDB, 0xDE, 0xDB)), ("light", LIGHT, (0x1A, 0x1A, 0x1C))):
+        got = coloured(t, f, show, lua, ink, (255, 0, 0))
+        t.check("math in the text's colour and one of its own, in the %s theme" % name, [n > 1500 for n in got] + [got], [True, True] + [got])
+    # Typed in: the preview follows it.
+    out = run(t, "1200x800", t.write("typed.md", "$$x$$\n"), "key:Right;key:Right;text:y+;frame;mdwait;")
+    t.check("math typed in", said(out), "math: y+x ;")
+
+
+def test_math_hover(t):
+    # The mouse resting on a formula in the file, or Cmd+I in it: it drawn in
+    # a box, with no language server; one that cannot be drawn as its text,
+    # and why; on words, nothing.
+    setup(t)
+    f = t.write("hover.md", "The $x^2$ of it, `$a$`.\n\n$$\n\\frac{a}{b}\n$$\n\nNot $\\foo x$ or $\\sqrt{y$.\n")
+
+    def hover(script):
+        return re.sub(r" \d+x\d+", "", once(t, "1200x800", "frame;%s;frame;hoverdump:text" % script, f)[-1])
+
+    t.check("Cmd+I in a formula", hover("key:Right;" * 6 + "key:cmd+I"), "math: x²")
+    t.check("on its last $ too", hover("key:Right;" * 8 + "key:cmd+I"), "math: x²")
+    t.check("in display math, on any of its lines", hover("key:Down;key:Down;key:Down;key:Right;key:cmd+I"), "math: a/b")
+    t.check("one with a command it does not know: its text, and why", hover("key:Down;" * 6 + "key:Right;" * 6 + "key:cmd+I"), "\\foo x / Shown as text: \\foo is not a command blit knows")
+    t.check("one with a brace left open", hover("key:Down;" * 6 + "key:Right;" * 18 + "key:cmd+I").split("Shown as text: ")[-1], "a { with no }")
+    t.check("the mouse resting on one", hover("mouse:@0,6;wait:900"), "math: x²")
+    t.check("and on a word beside it", hover("mouse:@0,1;wait:900"), "no hover")
+    t.check("code is not math", hover("mouse:@0,20;wait:900"), "no hover")
+    # The box has the formula's pixels in it: the text's colour, in a block.
+    f = t.write("block.md", "$\\rule{4em}{3em}$\n")
+    got = coloured(t, f, "frame;key:Right;key:cmd+I;frame", "", (0xDB, 0xDE, 0xDB))
+    t.check("drawn in the box", [got[0] > 1500, got], [True, got])
 
 
 def test_inline_html(t):
@@ -433,7 +496,7 @@ def test_the_same_pixels_everywhere(t):
     # rasterizer has a sine and cosine of its own).
     pat = re.compile(r"std::(hypot|sin|cos|tan|asin|acos|atan2?|pow|exp|log|log2|log10|cbrt|erf)\(|[^_a-z](hypotf?|sinf|cosf|atan2f?|powf|expf|logf)\(")
     found = []
-    for name in ("diagram", "flowchart", "raster", "classdiagram", "gantt", "mindmap", "sequence", "pie", "diagramlang", "plantumlplan", "d2"):
+    for name in ("diagram", "flowchart", "raster", "mathdraw", "classdiagram", "gantt", "mindmap", "sequence", "pie", "diagramlang", "plantumlplan", "d2"):
         path = os.path.join(t.here, "..", "src", "editor", name + ".cpp")
         with open(path, encoding="utf-8", errors="replace") as f:
             for k, l in enumerate(f, 1):

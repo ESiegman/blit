@@ -157,6 +157,7 @@ struct Span {
     bool brk = false;  // a line break, not text
     std::string image;          // a picture's file (the text is what stands for it, if it cannot be drawn)
     u32 image_w = 0, image_h = 0;  // the size it asks for (<img width=...>; 0: none)
+    std::shared_ptr<const MdPic> pic;  // a formula drawn (the text is what it says, for where there is no room for it)
 };
 
 // The value of an HTML tag's attribute (`name="v"`, `name='v'`, `name=v`), or "".
@@ -212,6 +213,7 @@ struct Refs {
         return it->second;
     }
     u8 glyphs = kMdAllGlyphs;  // the raised and lowered characters the font has
+    const MdMathFn* math = nullptr;  // draws formulas (null, or none: they are text)
 };
 
 // A number raised (¹²): a footnote's mark.
@@ -744,13 +746,20 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         inner.link = url;
         parse_inline(text, inner, refs, out);
     };
-    // Math ($x$, $$x$$, $`x`$, \(x\)): its TeX as text, slanted.
+    // Math ($x$, $$x$$, $`x`$, \(x\)): drawn, or its TeX as text, slanted.
     auto math = [&](std::string_view tex) {
         flush();
         Span sp = as;
         sp.text = md_math_text(tex, refs.glyphs);
         sp.style |= kMdItalic;
-        if (!sp.text.empty()) out.push_back(std::move(sp));
+        if (sp.text.empty()) return;
+        MdPic pic;
+        if (refs.math && *refs.math && (*refs.math)(tex, false, 0, sp.ink, &pic) && pic.cols && pic.rows) {
+            pic.said = sp.text;
+            pic.in_text = true;
+            sp.pic = std::make_shared<const MdPic>(std::move(pic));
+        }
+        out.push_back(std::move(sp));
     };
     Marks marks(s);
     for (size_t i = 0; i < s.size();) {
@@ -1651,13 +1660,18 @@ std::string joined(const std::vector<std::string>& text) {
 
 // ---------------------------------------------------------------- layout
 
+// A formula's blank: a space that does not break (Layout::row makes it one that is only a space).
+constexpr std::string_view kBlank = "\xC2\xA0";
+// A table's line between its cells.
+constexpr std::string_view kBar = "\xE2\x94\x82";
+
 // The spans as lines at most `width` wide: words kept whole where they fit.
 std::vector<std::vector<MdRun>> wrap(const std::vector<Span>& spans, u32 width) {
     std::vector<std::vector<MdRun>> lines(1);
     u32 at = 0;
     auto add = [&](std::string_view text, const Span& sp) {
         std::vector<MdRun>& l = lines.back();
-        if (!l.empty() && l.back().ink == sp.ink && l.back().style == sp.style && l.back().tone == sp.tone && l.back().link == sp.link) l.back().text.append(text);
+        if (!l.empty() && !l.back().pic && l.back().ink == sp.ink && l.back().style == sp.style && l.back().tone == sp.tone && l.back().link == sp.link) l.back().text.append(text);
         else l.push_back({std::string(text), sp.ink, sp.style, sp.tone, sp.link});
         at += cols_of(text);
     };
@@ -1692,7 +1706,7 @@ std::vector<std::vector<MdRun>> wrap(const std::vector<Span>& spans, u32 width) 
         }
         if (!space || tail_cols + w > width) {  // (a word as long as the line, or longer with this: cut here)
             for (size_t k = tail.size(); k-- > 0;) {
-                if (!l.empty() && l.back().ink == tail[k].ink && l.back().style == tail[k].style && l.back().tone == tail[k].tone && l.back().link == tail[k].link) l.back().text += tail[k].text;
+                if (!l.empty() && !l.back().pic && !tail[k].pic && l.back().ink == tail[k].ink && l.back().style == tail[k].style && l.back().tone == tail[k].tone && l.back().link == tail[k].link) l.back().text += tail[k].text;
                 else l.push_back(std::move(tail[k]));
             }
             newline();
@@ -1705,6 +1719,15 @@ std::vector<std::vector<MdRun>> wrap(const std::vector<Span>& spans, u32 width) 
     for (const Span& sp : spans) {
         if (sp.brk) {
             newline();
+            continue;
+        }
+        if (sp.pic && sp.pic->cols <= width) {  // (a formula: one word, of blanks that do not break; one too wide is its text)
+            if (at + sp.pic->cols > width && at > 0) carry(sp.pic->cols);
+            MdRun over(std::string(), sp.ink, static_cast<u8>(sp.style & ~kMdItalic), sp.tone, sp.link);
+            for (u32 k = 0; k < sp.pic->cols; ++k) over.text += kBlank;
+            over.pic = sp.pic;
+            lines.back().push_back(std::move(over));
+            at += sp.pic->cols;
             continue;
         }
         std::string_view t = sp.text;
@@ -1795,10 +1818,49 @@ struct Layout {
             r.runs.insert(r.runs.end(), mark.begin(), mark.end());
             l.used = true;
         }
+        const size_t marks = r.runs.size();
         for (MdRun& run : runs)
             if (!run.text.empty()) r.runs.push_back(std::move(run));
+        // Its formulas, over their blanks; rows above and below it for those
+        // taller than it (a quote's bar and a table's lines go on through them).
+        u32 above = 0, below = 0, col = 0;
+        std::vector<MdPic> pics;
+        for (MdRun& run : r.runs) {
+            const u32 w = cols_of(run.text);
+            if (run.pic) {
+                run.text.assign(w, ' ');
+                pics.push_back(*run.pic);
+                pics.back().col = col;
+                above = std::max(above, run.pic->text_row), below = std::max(below, run.pic->rows - 1 - std::min(run.pic->rows - 1, run.pic->text_row));
+            }
+            col += w;
+        }
+        auto with = [&](MdRow& to, int off) {  // (the parts of them on the row that far below the text's)
+            for (const MdPic& p : pics)
+                if (const int part = static_cast<int>(p.text_row) + off; part >= 0 && part < static_cast<int>(p.rows)) {
+                    to.pics.push_back(p);
+                    to.pics.back().part = static_cast<u32>(part);
+                }
+        };
+        auto blank = [&](int off) {
+            MdRow b;
+            b.line = line;
+            for (const Level& l : levels) b.runs.insert(b.runs.end(), l.rest.begin(), l.rest.end());
+            for (size_t k = marks; k < r.runs.size(); ++k) {
+                const MdRun& run = r.runs[k];
+                b.runs.push_back(run.text == kBar ? run : MdRun(std::string(cols_of(run.text), ' '), kMdText, 0, run.tone == kMdHeaderTone ? run.tone : static_cast<u8>(kMdNoTone)));
+            }
+            with(b, off);
+            return b;
+        };
+        for (u32 k = above; k > 0; --k) rows.push_back(blank(-static_cast<int>(k)));
+        with(r, 0);
+        const size_t at = rows.size();
+        std::vector<MdRow> under;
+        for (u32 k = 1; k <= below; ++k) under.push_back(blank(static_cast<int>(k)));
         rows.push_back(std::move(r));
-        return rows.back();
+        rows.insert(rows.end(), std::make_move_iterator(under.begin()), std::make_move_iterator(under.end()));
+        return rows[at];
     }
     void gap(u32 line) {  // a blank row (a quote's bar goes on through it)
         if (rows.empty()) return;
@@ -1871,7 +1933,7 @@ struct Layout {
             rows[first].id = "fn-" + std::to_string(n);
             MdRun back("\xE2\x86\xA9", kMdLink, 0, kMdNoTone, "#fnref-" + std::to_string(n));
             MdRow& last = rows.back();
-            if (!last.fill && last.pics.empty() && !last.runs.empty() && cols_of_runs(last.runs) + 2 <= width) {
+            if (!last.fill && std::ranges::all_of(last.pics, [](const MdPic& p) { return p.in_text && p.part == p.text_row; }) && !last.runs.empty() && cols_of_runs(last.runs) + 2 <= width) {
                 if (!last.runs.back().text.ends_with(' ')) last.runs.push_back({" "});
                 last.runs.push_back(std::move(back));
             } else {
@@ -2064,7 +2126,12 @@ struct Layout {
                 parse_inline(c < b.table[r].size() ? b.table[r][c] : std::string(), as, refs, cells[r][c]);
                 u32 w = 0, in_word = 0;
                 for (const Span& sp : cells[r][c]) {
-                    w += cols_of(sp.text);
+                    w += sp.pic ? sp.pic->cols : cols_of(sp.text);
+                    if (sp.pic) {
+                        in_word += sp.pic->cols;
+                        word[c] = std::max(word[c], in_word);
+                        continue;
+                    }
                     for (std::string_view t = sp.text; !t.empty();) {  // (a word may go on from one run to the next)
                         const size_t space = t.find(' ');
                         in_word += cols_of(t.substr(0, space));
@@ -2131,7 +2198,7 @@ struct Layout {
                 wraps = wraps || (r > 0 && wrapped[r][c].size() > 1);
             }
         }
-        const char* bar = "\xE2\x94\x82";
+        const char* bar = kBar.data();
         border("\xE2\x94\x8C", "\xE2\x94\xAC", "\xE2\x94\x90", b.line);
         for (size_t r = 0; r < cells.size(); ++r) {
             const u32 line = r < b.nos.size() ? b.nos[r] : b.line;
@@ -2164,10 +2231,25 @@ struct Layout {
         border("\xE2\x94\x94", "\xE2\x94\xB4", "\xE2\x94\x98", b.nos.empty() ? b.line : b.nos.back());
     }
 
-    // Display math: its rows (TeX's \\ ends one) each on its own, in the
+    // Display math: drawn, in the middle; or as text, its rows (TeX's \\ ends one) each on its own, in the
     // middle, slanted; a row wider than the room wraps at its spaces.
     void math(const Block& b, u8 ink) {
         std::string tex;
+        if (refs.math && *refs.math) {
+            for (const std::string& l : b.text) tex += l + "\n";  // (a % comment ends with its line)
+            MdPic pic;
+            if ((*refs.math)(tex, true, room(), ink, &pic) && pic.cols && pic.rows) {
+                pic.said = md_math_text(tex, refs.glyphs);
+                pic.col = indent() + (room() > pic.cols ? (room() - pic.cols) / 2 : 0);
+                for (u32 r = 0; r < pic.rows; ++r) {
+                    MdRow& at = row({}, b.nos.empty() ? b.line : b.nos[std::min<size_t>(r * b.nos.size() / pic.rows, b.nos.size() - 1)]);
+                    at.pics.push_back(pic);
+                    at.pics.back().part = r;
+                }
+                return;
+            }
+            tex.clear();
+        }
         for (const std::string& l : b.text) tex += l + " ";
         std::vector<std::string_view> parts;
         for (size_t at = 0;;) {
@@ -2439,7 +2521,8 @@ void gather_notes(const std::vector<Block>& bs, std::vector<const Block*>& out) 
 
 }  // namespace
 
-std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture, const MdCodeFn& colour, const MdDiagramFn& diagram, u8 glyphs) {
+std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture, const MdCodeFn& colour, const MdDiagramFn& diagram, u8 glyphs,
+                             const MdMathFn& math) {
     width = std::max<u32>(width, 12);
     std::vector<Line> lines;
     u32 no = 0;
@@ -2466,6 +2549,7 @@ std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn
         }
     Refs refs;
     refs.glyphs = glyphs;
+    refs.math = &math;
     // (links can be defined after they are used: their definitions are gathered first)
     for (const Line& l : lines) {
         const std::string_view s = trim(l.text);
@@ -2537,14 +2621,15 @@ std::string md_escape(std::string_view text) {
 std::string md_math_text(std::string_view tex, u8 glyphs) {
     std::string out;
     tex_into(tex, glyphs, 0, out);
+    std::ranges::replace(out, '\n', ' ');
     return std::string(trim(out));
 }
 
 std::string md_row_text(const MdRow& r) {
     std::string out;
-    for (const MdRun& run : r.runs) out += run.text;
+    for (const MdRun& run : r.runs) out += run.pic ? run.pic->said : run.text;
     for (const MdPic& p : r.pics)
-        if (p.part == 0) out += "picture: " + p.src + " " + std::to_string(p.cols) + "x" + std::to_string(p.rows);
+        if (p.part == 0 && !p.in_text) out += (p.said.empty() ? "picture: " + p.src : "math: " + p.said) + " " + std::to_string(p.cols) + "x" + std::to_string(p.rows);
     while (!out.empty() && out.back() == ' ') out.pop_back();
     return out;
 }

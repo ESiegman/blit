@@ -1,0 +1,13 @@
+MicroTeX (its openmath branch), MIT (LICENSE); its font, XITS Math, the SIL Open Font License 1.1 (font/OFL.txt)
+from https://github.com/NanoMichael/MicroTeX, commit 086f4eb740270b28bd0c61a0a359aea9300d61ae (6 Aug 2024)
+sha256 0d515f0e8def4e3d540e85fba767dd166eaed2f17507bcf2b85bddcfb76b3396  the commit's tar.gz (codeload.github.com)
+kept: LICENSE, lib/ (but its wrapper/, its search for fonts otf/fontsense.*, microtexapi.h and its build files), and of its prebuilt fonts XITSMath-Regular.clm2 (res/, XITS Math 1.302's glyphs and tables in MicroTeX's own format)
+sha256 1bf9cbe66a4357d63600e3f8e8415321d9d2f87f1476cd4b7e36bed6534e3042  font/XITSMath-Regular.clm2
+sha256 10c83acb7bf240c6e263906e0905c8e419f3483c89141e83243465c221d322ad  font/OFL.txt
+blit's own: lib/microtexconfig.h (what its build files would write)
+blit's changes in lib/ (marked "blit:", but for the first; `diff -r` with the commit's lib/ shows all of them):
+- what is made with new is held by a shared pointer or a vector from the start, so that a formula that turns out wrong half way leaks nothing
+- a command that is not known is an error, not drawn in red; how deep a formula, its scripts and its tables go is bounded; tables' cells, columns that span and rows that do are kept inside the table; the parser reads no further than its text; numbers are kept to what an int holds
+- nothing a formula does stays for the next one (a predefined formula's atoms, an empty cell's box)
+- no locale is set or named; the tables of commands, colours and symbols are made when first asked for, not as the program starts
+- \lim and \max have their limits under them, \pmod its space, Vmatrix its two bars, a Roman fifty its L

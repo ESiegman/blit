@@ -222,6 +222,7 @@ Quick lookup for the most common targets:
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
 | Commands benchmarked (outliers, noise, the order, against earlier commits) | src/editor/cmdbench.* (pure), cmdbenchrun.cpp (`blit --bench-commands`, which times them), src/app/appcmdbench.cpp; results kept by commit: `VariantFeature::bench_store` in appbenchres.cpp; other tools' results: src/editor/benchres.* |
 | Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |
+| Math drawn (`$...$`) | src/editor/mathdraw.* (TeX in, a picture and its place among the cells out; MicroTeX in third_party/microtex, whose VERSION lists blit's changes); src/editor/markdown.cpp (`MdMathFn`, `MdRun::pic`: its place in a row; its Unicode text where it is not drawn); drawn off the main thread by src/app/appmarkdown.cpp, which the hover asks through `LspAccess::math_at` |
 | A diagram language (PlantUML, D2, C4) | src/editor/diagramlang.cpp (the table: fences, files, reader); a reader says its diagrams as Mermaid through diagramsay.hpp; tests/diagrams/ has a file to each kind |
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | A state diagram run and checked, a timing diagram's constraints | src/editor/statemachine.*, timingcheck.* (pure); src/app/appdiagramrun.cpp (the runs, their keys, the texts followed) |

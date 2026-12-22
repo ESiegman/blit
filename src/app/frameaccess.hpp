@@ -158,6 +158,7 @@ public:
     // split's text view; every split's text laid out again (a change to
     // files).
     virtual u32 focus_view() = 0;
+    virtual int window_w() = 0;
     virtual int window_h() = 0;
     virtual int text_cw() = 0;
     virtual int text_ch() = 0;

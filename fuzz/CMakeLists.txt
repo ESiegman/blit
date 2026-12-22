@@ -86,6 +86,15 @@ target_include_directories(fuzz_openexr SYSTEM PRIVATE ${ojph} ${ojph}/openjph $
 target_compile_options(fuzz_openexr PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions -frtti>)
 target_link_libraries(fuzz_openexr PRIVATE Threads::Threads)
 
+# MicroTeX, for MATH (as cmake/deps.cmake builds it), and the one file that
+# uses it with the exceptions it reports mistakes with.
+file(GLOB_RECURSE microtex_sources ${top}/third_party/microtex/lib/*.cpp)
+add_library(fuzz_microtex STATIC ${microtex_sources})
+target_compile_definitions(fuzz_microtex PUBLIC GLYPH_RENDER_TYPE=1 PRIVATE _GLIBCXX_ASSERTIONS)
+target_include_directories(fuzz_microtex SYSTEM PUBLIC ${top}/third_party/microtex/lib)
+target_compile_options(fuzz_microtex PRIVATE -fexceptions -frtti -ffp-contract=off)
+set_source_files_properties(${top}/src/editor/mathdraw.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions;-frtti")
+
 # picture.h's readers (for PICTURES): on a Mac, ImageIO's, CoreGraphics' and
 # PDFKit's (picture_mac.m, Objective-C); elsewhere libpng's, libjpeg-turbo's,
 # giflib's and libwebp's, linked in, and poppler's programs for PDFs, as
@@ -123,12 +132,15 @@ set_source_files_properties(${top}/src/core/remote.cpp PROPERTIES COMPILE_DEFINI
 
 # Each reader's fuzzer (fuzz/targets.cmake).
 function(blit_fuzzer name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;PICTURES;AGENT" "" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;MATH;PICTURES;AGENT" "" "")
   list(TRANSFORM arg_UNPARSED_ARGUMENTS PREPEND ${top}/)
   add_executable(fuzz_${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${arg_UNPARSED_ARGUMENTS})
   target_link_libraries(fuzz_${name} PRIVATE fuzz_common ZLIB::ZLIB)
   if(arg_OPENEXR)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_openexr)
+  endif()
+  if(arg_MATH)
+    target_link_libraries(fuzz_${name} PRIVATE fuzz_microtex)
   endif()
   if(arg_PICTURES)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_pictures)
