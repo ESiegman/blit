@@ -2,8 +2,8 @@
 // Compilers' intermediate representations, behind one interface: the IR
 // tab (appasm.cpp), its names (appir.cpp) and what is built on them know
 // only what is here, and each IR is an adapter in a file of its own (its
-// name after ir: irllvm.cpp, irgimple.cpp), which alone knows its text and
-// the compiler that writes it. A new IR is a new file that ends with
+// name after ir: irllvm.cpp, irmlir.cpp, irgimple.cpp, irrtl.cpp), which
+// alone knows its text and the compiler that writes it. A new IR is a new file that ends with
 // BLIT_IR(...), and a line in CMakeLists.txt.
 //
 // A compiler's syntax tree is shown in the same way, by the same kind of

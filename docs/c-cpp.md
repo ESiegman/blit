@@ -296,8 +296,13 @@ it is saved:
 
 - **LLVM IR**, as Clang's passes leave it, or before them ("LLVM IR,
   before its passes");
+- **MLIR**, as Clang writes its own dialect of it (ClangIR). Only a Clang
+  built with it does (`-DCLANG_ENABLE_CIR=ON`), and any other's message
+  saying so is what the tab shows;
 - **GIMPLE**, as GCC first writes it, or after its passes ("GIMPLE,
-  optimized").
+  optimized");
+- **GCC's RTL**, as its instructions are first written, or after the last
+  pass, with the machine's registers in them ("GCC RTL, final").
 
 It is made with the file's own command, by the file's own compiler where
 that one writes it. Where it does not (LLVM IR of a file GCC builds), it is
@@ -313,14 +318,34 @@ The places the compiler wrote for the debugger are read for the link and
 left out of the text, with the rest of the debug information; "Show the
 IR's debug information (on or off)" (`\` C Z) shows all of it.
 
-In the tab, and in an IR's own file (`.ll`, `.gimple`, or a dump by GCC's
-name for it, `sum.cpp.007t.gimple`), F12, `gd` or a click with Cmd (Ctrl
+What GCC's passes say of their work, and the debugger's instructions
+among RTL's, are left out in the same way.
+
+In the tab, and in an IR's own file (`.ll`, `.mlir`, `.gimple`, `.rtl`, or
+a dump by GCC's name for it, `sum.cpp.007t.gimple`, `sum.cpp.274r.expand`),
+F12, `gd` or a click with Cmd (Ctrl
 off a Mac) on a name goes to where it is defined: a value, a block, a
 parameter, a function, a type, an attribute group or a metadata node, each
 in its own function where two have one name. Shift+F12 or `grr` lists its
 uses, and F4 goes through them. While the cursor is on a name, its
 definition and uses are lit. Functions and blocks fold, and the outline,
 the breadcrumbs and sticky scroll have the functions.
+
+An MLIR file can be of any dialect, blit's list of them being none: every
+region folds, a value is found in the region it is defined in or those
+around it (a loop's counter and what it carries, a block's arguments, a
+kernel's), and a symbol in the module it is in (`@kernels::@fill`). Its
+modules and globals are in the outline too.
+
+In RTL, F12 on a number of an instruction's chain goes to the instruction
+before or after it, on a jump's to its label, and on a block's to where it
+starts. A register goes to the first place that sets it, or, set by none
+before it is read (an argument's, the stack pointer), to the function's
+heading; its other settings are listed with its uses. After register
+allocation a register is followed by the number it had before
+(`[orig:106 <retval> ] [106]`), so that `ax` holding one value is not mixed
+with `ax` holding another. Every instruction folds to its first line, and
+every block.
 
 ### The compiler's syntax tree
 
