@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appexits.hpp"
 #include "appcommands.hpp"
 #include "lsp.hpp"
 #include "apparch.hpp"
@@ -37,6 +38,7 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Go to the declaration", {}, [this] { lsp().lsp_places(Lsp::kDeclaration); });
     cmds.own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp().lsp_switch_header(); });
     cmds.own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp().lsp_outline(); });
+    cmds.own("Filter the outline by kind and visibility\xE2\x80\xA6", {}, [this] { lsp().outline_filter_choose(); });
     cmds.own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp().lsp_find_symbols(); });
     cmds.sent("Rename the symbol\xE2\x80\xA6", {key(SDLK_F2)});
     cmds.sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
@@ -45,6 +47,12 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Show the calls from this function", {}, [this] { lsp().hier_show(Lsp::kCallsOut); });
     cmds.own("Show the supertypes of this type", {}, [this] { lsp().hier_show(Lsp::kSupertypes); });
     cmds.own("Show the subtypes of this type", {}, [this] { lsp().hier_show(Lsp::kSubtypes); });
+    cmds.own("Show the type hierarchy", {}, [this] { lsp().hier_show(LspFeature::kTypesBothWays); });
+    cmds.own("Go to the next read of this name", {}, [this] { lsp().use_go(false, 1); });
+    cmds.own("Go to the previous read of this name", {}, [this] { lsp().use_go(false, -1); });
+    cmds.own("Go to the next write of this name", {}, [this] { lsp().use_go(true, 1); });
+    cmds.own("Go to the previous write of this name", {}, [this] { lsp().use_go(true, -1); });
+    cmds.own("Light the function's exits (on or off)", {}, [this] { exits().toggle(); }).state = [this] { return exits().on() ? 1 : 0; };
     cmds.own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     cmds.own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
     cmds.own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });

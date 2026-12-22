@@ -108,6 +108,8 @@ target_sources(blit PRIVATE
   splittree.cpp
   layouthistory.cpp
   toolchains.cpp
+  symbolfilter.cpp
+  usekind.cpp
   look.cpp
   loopback.cpp
   luaapi.cpp

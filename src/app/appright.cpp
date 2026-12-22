@@ -34,6 +34,7 @@
 #include "git.hpp"
 #include "history.hpp"
 #include "lsp.hpp"
+#include "symbolfilter.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
 
@@ -61,6 +62,9 @@ struct App::RightUi {
     int cur = -1, cur_shown = -2;
     std::set<std::string> folded;  // the symbols folded (by their names from the top), their children not on show
     std::vector<int> vis;          // the symbols on show, in order (rows); made each frame
+    std::vector<u8> kept;          // what the outline's filter does with each (symbols_kept), made for `kept_for`
+    SymbolFilter kept_for;
+    bool kept_made = false;
     std::string key_of(size_t i) const {  // (a symbol's names from the top: what a fold is kept by, as the outline is asked again)
         std::string k = syms[i].name;
         u32 depth = syms[i].depth;
@@ -75,16 +79,24 @@ struct App::RightUi {
         for (size_t i = 0; i < syms.size(); ++i) {
             if (skip != ~0u && syms[i].depth > skip) continue;
             skip = ~0u;
+            if (i < kept.size() && !kept[i]) continue;  // (filtered out)
             vis.push_back(static_cast<int>(i));
             if (parent(i) && folded.contains(key_of(i))) skip = syms[i].depth;
         }
     }
-    // The row a symbol is on: its own, or the folded one it is under.
+    // The row a symbol is on: its own, or that of the one it is in (which is
+    // folded, or the filter leaves it out); -1: none of those is on show.
     int row_of(int i) const {
-        int best = -1;
-        for (size_t k = 0; k < vis.size() && vis[k] <= i; ++k) best = static_cast<int>(k);
-        return best;
+        while (i >= 0) {
+            const auto it = std::ranges::lower_bound(vis, i);
+            if (it != vis.end() && *it == i) return static_cast<int>(it - vis.begin());
+            const u32 depth = syms[static_cast<size_t>(i)].depth;
+            while (--i >= 0 && syms[static_cast<size_t>(i)].depth >= depth) {}
+        }
+        return -1;
     }
+    // The last row at or before a symbol (-1: it is before them all).
+    int row_before(int i) const { return static_cast<int>(std::ranges::upper_bound(vis, i) - vis.begin()) - 1; }
     // History.
     u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history().written() as it was then)
     std::vector<HistoryEntry> hist;
@@ -207,18 +219,22 @@ void App::right_outline_ask() {
     if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
         r.from = "the syntax tree";
         r.syms = lsp().tree_symbols(d, all);
+        r.kept_made = false;
+        outline_keep(d, r.syms);
     } else if (d.syntax.active()) {
         r.rev = ~0ull, r.change_ns = now_ns();  // (the tree is not there yet: asked again in a moment)
     } else {
         r.syms.clear();
         r.from.clear();
+        r.kept_made = false;
+        outline_keep(d, {});
     }
     r.cur_shown = -2;
     dirty_ = true;
 }
 
 void App::right_outline_take(std::vector<LspSymbol> symbols, bool server) {
-    if (!right_ || right_->tool != kRightOutline) return;
+    if (!right_) return;
     RightUi& r = *right_;
     r.waiting = false;
     if (pane_->doc->id != r.asked_doc) {  // (another file came in front meanwhile: its own asked)
@@ -226,20 +242,69 @@ void App::right_outline_take(std::vector<LspSymbol> symbols, bool server) {
         return;
     }
     r.syms = std::move(symbols);
+    r.kept_made = false;
+    outline_keep(*pane_->doc, r.syms);
     r.from = server ? lsp_->server_name() : r.from.empty() ? std::string("the file") : r.from;
     r.cur_shown = -2;
     dirty_ = true;
 }
 
+bool App::outline_wanted() const {
+    if (right_ && right_->tool == kRightOutline) return true;
+    return const_cast<App*>(this)->lsp().outline_filter().on() && pane_->doc && minimap_on(*pane_);
+}
+
+void App::outline_keep(Doc& d, std::vector<LspSymbol> symbols) {
+    if (!d.outline) d.outline = std::make_shared<DocOutline>();
+    d.outline->rev = d.ed.revision();
+    d.outline->syms = std::move(symbols);
+    d.outline->have = false;
+    dirty_ = true;
+}
+
+// (The language servers follow the file in front alone, so these are the
+// tree's; one that has been in front keeps its server's until it changes.)
+void App::outline_others() {
+    if (!lsp().outline_filter().on()) return;
+    const u64 now = now_ns();
+    if (outline_due_ns_ && now < outline_due_ns_) return;
+    outline_due_ns_ = 0;
+    for (const std::unique_ptr<Pane>& p : panes_) {
+        if (!p->doc || p->doc == pane_->doc || !minimap_on(*p)) continue;
+        Doc& d = *p->doc;
+        if (!d.syntax.active() || (d.outline && d.outline->rev == d.ed.revision())) continue;
+        SyntaxStructure all;
+        if (d.syntax.ask_all(d.ed.buf, &all, 20)) outline_keep(d, lsp().tree_symbols(d, all));
+        else outline_due_ns_ = now + kAskAfterNs;
+    }
+}
+
+const std::vector<std::pair<u64, u64>>* App::outline_lit(Doc& d) {
+    if (!lsp().outline_filter().on() || !d.outline || d.outline->syms.empty()) return nullptr;
+    DocOutline& o = *d.outline;
+    const SymbolFilter& f = lsp().outline_filter();
+    if (!o.have || !(o.made == f)) {
+        o.lit = kept_lines(o.syms, symbols_kept(f, o.syms, lsp().visibility_of(d, o.syms)), d.ed.buf.line_count());
+        o.made = f;
+        o.have = true;
+        o.key = 1469598103934665603ull;
+        for (const auto& [a, b] : o.lit) o.key = ((o.key ^ a) * 1099511628211ull ^ b) * 1099511628211ull;
+    }
+    return &o.lit;
+}
+
 // Each frame: the outline asked again when the file in front or its text
 // has changed (a pause after an edit); the history read again when a version is written.
 void App::right_tick() {
-    if (!right_ || !right_->tool) return;
-    RightUi& r = *right_;
     if (start_shown() || !pane_->doc) return;
+    const bool wanted = outline_wanted();
+    if (wanted && !right_) right_ = std::make_shared<RightUi>();
+    outline_others();
+    if (!right_ || (!right_->tool && !wanted)) return;
+    RightUi& r = *right_;
     Doc& d = *pane_->doc;
     const u64 now = now_ns();
-    if (r.tool == kRightOutline && texty(d)) {
+    if (wanted && texty(d)) {
         const u64 rev = d.ed.revision();
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
         const bool server_now = r.from == "the syntax tree" && lsp_->ready() && lsp().followed() == pane_->doc && lsp_->can_outline();  // (its server has come up since)
@@ -289,13 +354,16 @@ bool App::right_outline_ready() const {
 }
 
 int App::right_wait_ms() const {
-    if (!right_ || !right_->tool) return -1;
+    const u64 now = now_ns();
+    auto until = [now](u64 due) { return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1; };
+    const int others = outline_due_ns_ && const_cast<App*>(this)->lsp().outline_filter().on() ? until(outline_due_ns_) : -1;
+    if (!right_ || const_cast<App*>(this)->start_shown() || !outline_wanted()) return others;
     const RightUi& r = *right_;
-    if (r.tool == kRightOutline && !r.waiting && r.seen_rev != r.rev) {
-        const u64 due = r.change_ns + kAskAfterNs, now = now_ns();
-        return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
+    if (texty(*pane_->doc) && !r.waiting && r.seen_rev != r.rev) {
+        const int own = until(r.change_ns + kAskAfterNs);
+        return others >= 0 ? std::min(own, others) : own;
     }
-    return -1;
+    return others;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -398,6 +466,29 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             ui.rect(x0, top, width, 1, c.line);
         }
     }
+    if (r.tool == kRightOutline) {
+        // The filter: a button for each kind and each visibility, lit while
+        // they are on show (two rows of them where the strip is narrow).
+        const SymbolFilter& f = lsp().outline_filter();
+        int x = lx, y = top + pt(8);
+        auto one = [&](const char* label, bool lit, int kind, int bit) {
+            if (x > lx && x + ui.text_w(label, 11, lit) + pt(14) > lr) x = lx, y += pt(20) + pt(5);
+            chip(x, y, label, lit, kind, bit);
+        };
+        one("Types", f.groups & kGroupTypes, 14, kGroupTypes);
+        one("Functions", f.groups & kGroupFunctions, 14, kGroupFunctions);
+        one("Variables", f.groups & kGroupVariables, 14, kGroupVariables);
+        one("Other", f.groups & kGroupOther, 14, kGroupOther);
+        if (visibility_known(doc_language(d))) {
+            x = lx, y += pt(20) + pt(5);
+            one("Public", f.vis & kVisPublic, 15, kVisPublic);
+            one("Protected", f.vis & kVisProtected, 15, kVisProtected);
+            one("Private", f.vis & kVisPrivate, 15, kVisPrivate);
+        }
+        if (f.on()) one("Show everything", false, 16, 0);
+        top = y + pt(20) + pt(8);
+        ui.rect(x0, top, width, 1, c.line);
+    }
     // The list, and (History, Messages) what the row chosen is, under it.
     const int detail_h = r.tool == kRightOutline || r.tool == kRightScript ? 0 : std::min((y1 - top) / 2, pt(260));
     r.list_y0 = top + pt(4);
@@ -421,6 +512,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         else if (ry + r.row_h > r.scroll + span) r.scroll = ry + r.row_h - span;
     };
     if (r.tool == kRightOutline) {
+        right_filter();
         r.show();
         r.rows = static_cast<int>(r.vis.size());
         const int cur_row = r.cur >= 0 ? r.row_of(r.cur) : -1;  // (inside a folded one: that one lit)
@@ -428,6 +520,8 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         r.cur_shown = r.cur;
         if (r.syms.empty()) {
             ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), r.waiting ? "Asking for the symbols\xE2\x80\xA6" : texty(d) ? "No symbols in this file" : "No outline for this tab", 12, c.muted);
+        } else if (r.vis.empty()) {
+            ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), "The filter keeps no symbol of this file", 12, c.muted);
         }
         for (int row = 0; row < r.rows; ++row) {
             const int y = r.list_y0 + row * r.row_h - r.scroll;
@@ -454,7 +548,8 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             ui.rect(ix, ty, ts, ts, tile, static_cast<float>(pt(3)));
             ui.text_mid(ix + ts / 2, ty, ts, kl.letter, 10, ink, true);
             const int nx = ix + ts + pt(7);
-            const int nw = ui.text(nx, y, r.row_h, s.name, 12, c.text, row == cur_row, lr - nx);
+            const bool holds = static_cast<size_t>(i) < r.kept.size() && r.kept[static_cast<size_t>(i)] == 1;  // (there for what is in it: quieter)
+            const int nw = ui.text(nx, y, r.row_h, s.name, 12, holds ? c.muted : c.text, row == cur_row, lr - nx);
             if (!s.detail.empty() && nx + nw + pt(30) < lr)
                 ui.text(nx + nw + pt(6), y, r.row_h, s.detail, 11, c.muted, false, lr - nx - nw - pt(6));
         }
@@ -627,6 +722,17 @@ bool App::right_hover(int px, int py) {
     return true;
 }
 
+// What the filter does with each of the outline's symbols, made again when
+// either changes.
+void App::right_filter() {
+    RightUi& r = *right_;
+    const SymbolFilter& f = lsp().outline_filter();
+    if (r.kept_made && r.kept_for == f) return;
+    r.kept = f.on() ? symbols_kept(f, r.syms, f.vis != kVisAll && pane_->doc->id == r.doc ? lsp().visibility_of(*pane_->doc, r.syms) : std::vector<u8>()) : std::vector<u8>();
+    r.kept_for = f;
+    r.kept_made = true;
+}
+
 // An outline's symbol folded (how 1), opened (0) or the other (-1).
 void App::right_fold(int i, int how) {
     RightUi& r = *right_;
@@ -674,6 +780,16 @@ void App::right_act(int kind, int arg, int clicks) {
         case 3: history().compare(pane_->doc->id, r.hist, arg); break;
         case 4: history().restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
+        case 14:
+        case 15:
+        case 16: {  // (the Outline's filter: a kind, a visibility, everything)
+            SymbolFilter f = lsp().outline_filter();
+            if (kind == 14) f.groups ^= static_cast<u8>(arg);
+            else if (kind == 15) f.vis ^= static_cast<u8>(arg);
+            else f = {};
+            lsp().outline_filter_set(f);
+            break;
+        }
         case 10: plugins().script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
         case 11: plugins().script_panel_act(right_script_id_, arg); break;
         case 12:
@@ -740,11 +856,13 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) return false;
     if (r.tool == kRightOutline) {
         // Up and down the rows on show; h (Left) folds the symbol (or goes
-        // to the one it is in), l (Right) opens it.
+        // to the one it is in), l (Right) opens it; f chooses the filter.
+        right_filter();
         r.show();
         const int n = static_cast<int>(r.vis.size());
-        int row = r.cur >= 0 ? r.row_of(r.cur) : -1;
-        const int sym = row >= 0 ? r.vis[static_cast<size_t>(row)] : -1;
+        const int row = r.cur >= 0 ? r.row_before(r.cur) : -1;
+        const int lit = r.cur >= 0 ? r.row_of(r.cur) : -1;
+        const int sym = lit >= 0 ? r.vis[static_cast<size_t>(lit)] : -1;
         switch (k.key) {
             case SDLK_J:
             case SDLK_DOWN:
@@ -768,6 +886,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
                 break;
             case SDLK_L:
             case SDLK_RIGHT: right_fold(sym, 0); break;
+            case SDLK_F: lsp().outline_filter_choose(); break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER: right_go(sym), r.focus = false; break;
             case SDLK_ESCAPE: r.focus = false; break;
@@ -828,11 +947,13 @@ std::string App::right_dump() {
     if (r.tool == kRightOutline) {
         out += " (" + r.from + ")";
         RightUi& m = *right_;
+        right_filter();
         m.show();
+        if (lsp().outline_filter().on()) out += " [" + filter_words(lsp().outline_filter()) + "]";
         const int cur_row = r.cur >= 0 ? r.row_of(r.cur) : -1;
         for (size_t row = 0; row < r.vis.size(); ++row) {
             const size_t i = static_cast<size_t>(r.vis[row]);
-            out += std::string("\n") + (static_cast<int>(row) == cur_row ? "> " : "  ") + std::string(2 * r.syms[i].depth, ' ') + r.syms[i].name;
+            out += std::string("\n") + (static_cast<int>(row) == cur_row ? "> " : "  ") + std::string(2 * r.syms[i].depth, ' ') + (i < r.kept.size() && r.kept[i] == 1 ? "(" + r.syms[i].name + ")" : r.syms[i].name);
             if (r.parent(i) && r.folded.contains(r.key_of(i))) out += " +";
         }
     } else if (r.tool == kRightHistory) {
