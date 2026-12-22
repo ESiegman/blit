@@ -87,6 +87,7 @@
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
+#include "appmemmap.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
@@ -3378,6 +3379,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (sys_canvas().key(k)) return;    // a system of blocks' canvas (appsyscanvas.cpp), before its tab's own keys
+        if (memory_maps().key(k)) return;  // a memory map's picture: a r c x J K w (appmemmap.cpp)
         if (diagram_runs().key(k)) return;  // a state machine's run (appdiagramrun.cpp), before its tab's own keys
         if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
         if (images().key(k)) return;  // an image file's (appimage.cpp)

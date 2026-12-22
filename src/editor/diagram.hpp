@@ -376,5 +376,9 @@ bool mindmap_layout(const std::vector<DiagramLine>& lines, const DiagramStyle& s
 // WaveDrom's timing diagrams (wavedrom.cpp): a source that is WaveJSON (an object with a "signal" list), and its layout.
 bool wavedrom_source(std::string_view src);
 bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
+// A chip's memory map (memmap.hpp's text; memmapdraw.cpp): a source whose first line is "memmap"
+// or one of its others, and its layout. A last line "lit ID" lights that box (diagram_lit adds it).
+bool memmap_source(std::string_view src);
+bool memmap_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 
 }  // namespace blit

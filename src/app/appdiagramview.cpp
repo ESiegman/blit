@@ -1,8 +1,9 @@
 // The diagram tabs: each a page of a feature's diagrams (diagrampage.hpp),
 // laid out and painted on a thread of its own (diagramtab.hpp, then the
 // diagrams' rasterizer), the picture shown as the picture tabs show theirs.
-// A Graphviz file's (.dot, .gv), a block design's (.bd) or a diagram
-// language's (.puml, .d2, .mmd...) tab beside its text follows it: painted
+// A Graphviz file's (.dot, .gv), a block design's (.bd), a memory map's
+// (.memmap, a linker script's) or a diagram language's (.puml, .d2,
+// .mmd...) tab beside its text follows it: painted
 // again as it is edited.
 #include "appdiagramview.hpp"
 
@@ -30,6 +31,7 @@
 #include "timingcheck.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
+#include "memmap.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
 
@@ -116,6 +118,15 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         if (p.diagrams.empty()) p.heading = name, p.diagrams.push_back({"", "", why, {}});
         return p;
     }
+    if (memmap_file(path)) {
+        if (memmap_script(path)) {  // (a linker script: as the map it says)
+            const MemMap m = memmap_from_ld(text, nullptr);
+            return memmap_page(m, memmap_text(m), path);
+        }
+        p = memmap_page(memmap_parse(text), text, path);
+        p.keys = {{"a", "section"}, {"r", "region"}, {"c", "change"}, {"x", "take out"}, {"J K", "move"}, {"w", "write .ld and .h"}};
+        return p;
+    }
     const DiagramLanguage* language = diagram_file_language(path);
     if (language && language == diagram_fence("wavedrom")) {  // (its constraints as its nodes)
         p = timing_page(name, text, path, 1);
@@ -142,7 +153,6 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         p.nodes.push_back({0, "n" + std::to_string(i), nodes[i].id + (nodes[i].label.empty() ? "" : " \xC2\xB7 " + nodes[i].label), path, nodes[i].line, -1});
     return p;
 }
-
 
 // The face a diagram tab's words are in: the UI's (an application's
 // drawing, not code), else the code font's.
@@ -254,7 +264,7 @@ u64 DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return 0;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .wavedrom, .bd)", 1), 0;
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .wavedrom, .bd, .memmap, .ld)", 1), 0;
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
@@ -300,6 +310,15 @@ DiagramViewFeature::Look DiagramViewFeature::look_now() {
     out.size = lk.font->px() / out.density;
     out.fallbacks = font_fallbacks();
     return out;
+}
+
+u64 DiagramViewFeature::follows(std::string* node) {
+    const Doc* const d = docs_.front_doc();
+    node->clear();
+    if (!d || !d->diagram) return 0;
+    const DiagramView& v = *d->diagram;
+    if (v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size()) *node = v.page.nodes[static_cast<size_t>(v.chosen)].id;
+    return v.follows;
 }
 
 // The tab's diagram laid out and painted on a thread, its chosen node lit;
