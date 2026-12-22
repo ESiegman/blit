@@ -363,6 +363,14 @@ bool BuildScan::tool_place(std::string_view text) {
                 set(tool_problem_, p.path, p.line, p.col, sev, trim(p.rest.substr(sev == 1 ? 8 : 10)), "");
                 tool_held_ = kHeldNotes;
                 return true;
+            } else if (p.col && (p.rest.starts_with(" - error ") || p.rest.starts_with(" - warning "))) {  // TypeScript's on a terminal, "src/a.ts:3:5 - error TS2322: message"
+                const u8 sev = p.rest[3] == 'e' ? 1 : 2;
+                const std::string_view m = p.rest.substr(sev == 1 ? 9 : 11);
+                if (const size_t colon = m.find(": "); colon != std::string_view::npos && colon > 0 && m.substr(0, colon).find(' ') == std::string_view::npos) {
+                    set(tool_problem_, p.path, p.line, p.col, sev, trim(m.substr(colon + 2)), m.substr(0, colon));
+                    tool_held_ = kHeldTsc;
+                    return true;
+                }
             }
         } else if (c > 2 && text[c - 1] == ')' && c + 1 < text.size() && text[c + 1] == ' ') {
             // The MSVC form: DXC's "a.hlsl(12,5): error: ...", FXC's "a.hlsl(12,5-9): error X3000: ...", slangc's "a.slang(12): error 30015: ...".
@@ -379,7 +387,7 @@ bool BuildScan::tool_place(std::string_view text) {
                         code = m.substr(1, colon - 1), m = m.substr(colon);
                     if (m.starts_with(": ")) {
                         set(tool_problem_, text.substr(0, open), line, col, sev, trim(m.substr(2)), code);
-                        tool_held_ = kHeldNotes;
+                        tool_held_ = code.starts_with("TS") ? kHeldTsc : kHeldNotes;  // (TypeScript's "src/a.ts(3,5): error TS2322: ...")
                         return true;
                     }
                 }
@@ -680,6 +688,24 @@ bool BuildScan::tool_more(std::string_view text) {
                 }
             }
             return false;
+        }
+        case kHeldTsc:  // TypeScript's: more of its message, two spaces in and more
+            if (text.starts_with("  ")) {
+                if (p.message.size() < kMaxJoined) p.message += " " + std::string(trim(text).substr(0, kMaxJoined - p.message.size()));
+                return true;
+            }
+            if (!text.empty()) return false;
+            tool_held_ = kHeldTscSource;
+            return true;
+        case kHeldTscSource: {  // on a terminal, after a blank line: the source line with its number and squiggles, and the places it goes on to name
+            const std::string_view t = trim(text);
+            Place q;
+            if (text.starts_with("  ") && place_at_start(t, &q) && q.col && q.rest.starts_with(" - ")) {
+                note(q.path, q.line, q.col, trim(q.rest.substr(3)));
+                return true;
+            }
+            const size_t n = std::min(text.find_first_not_of("0123456789"), text.size());
+            return text.empty() || text[0] == ' ' || (n > 0 && n < text.size() && text[n] == ' ');
         }
         case kHeldSpirv:  // the instruction, disassembled
             if (text.empty() || text[0] != ' ') return false;

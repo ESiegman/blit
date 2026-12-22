@@ -201,6 +201,9 @@ target_sources(blit PRIVATE
   tclsession.cpp
   termtabs.cpp
   tokens.cpp
+  jsproject.cpp
+  jstests.cpp
+  langdebug.cpp
   testpick.cpp
   tests.cpp
   tex.cpp

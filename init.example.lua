@@ -107,6 +107,7 @@
 -- blit.opt.syntax.bracket_colors = true  -- brackets coloured by how deep they are
 
 -- blit knows where to get the grammars of C, C++ (HIP files too) and Python,
+-- JavaScript and TypeScript,
 -- CMake, Make, JSON, TOML, YAML, Markdown, shell scripts and Lua;
 -- SystemVerilog, Verilog, VHDL and Tcl; GLSL, HLSL, WGSL, Slang and Metal;
 -- CUDA; assembly, PIO, linker scripts, devicetree and Kconfig; MATLAB;
@@ -136,6 +137,7 @@
 -- problems are underlined, completions appear while typing, and resting the
 -- mouse on a name describes it. blit knows how to start the servers for the
 -- languages it has built in (clangd, pyright, basedpyright, pylsp,
+-- TypeScript's own, vtsls,
 -- neocmakelsp, taplo, lua-language-server, verible, glsl_analyzer,
 -- slangd, ...) and looks for them on PATH.
 -- `blit --info FILE` says which one it would use.
@@ -160,7 +162,7 @@
 -- `init_options` and `settings` are JSON, as the server's documentation
 -- gives them. `language_id` is the name the server is told a file's
 -- language by, where it wants another than blit's: one for every
--- language, or a table by language ({ tsx = "typescriptreact" }).
+-- language, or a table by language ({ cuh = "cuda-cpp" }).
 -- blit.opt.lsp.servers.clangd = { command = { "clangd", "--background-index", "--clang-tidy" }, init_options = '{"fallbackFlags": ["-std=c++23"]}' }
 -- blit.opt.lsp.servers["rust-analyzer"] = { command = { "rust-analyzer" }, languages = { "rust" }, roots = { "Cargo.toml", ".git" }, settings = '{"rust-analyzer": {"check": {"command": "clippy"}}}' }
 -- blit.opt.lsp.servers.pylsp = { enabled = false }   -- never start this one

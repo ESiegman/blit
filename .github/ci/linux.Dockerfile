@@ -16,7 +16,7 @@
 # compositor tests/xwindows.py opens real windows on, as well as Xvfb.
 # The tools behind the suites' "real tool" cases are all here (perf, rr,
 # QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
-# pyarrow, uv), so that those cases run rather than skip: .github/ci/ctest.py
+# pyarrow, uv, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
 # fails a case on its expected list that skips (BLIT_CI_EXPECT).
 #
 # Both images by digest: a tag moves, and this file's hash is the image's
@@ -26,7 +26,7 @@ FROM gcc:16@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086
 FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      cmake ninja-build pkg-config ccache git ca-certificates curl file xxd make procps less bsdextrautils locales tzdata \
+      cmake ninja-build pkg-config ccache git ca-certificates curl file xxd xz-utils make procps less bsdextrautils locales tzdata \
       libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
       libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev weston \
       libfreetype-dev libfontconfig-dev zlib1g-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools \
@@ -87,6 +87,21 @@ RUN mkdir /tmp/coz && cd /tmp/coz && git init -q && git remote add origin https:
     && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local >/dev/null && cmake --build build \
     && cmake --install build >/dev/null && ldconfig && cd / && rm -rf /tmp/coz \
     && coz --version && test -f /usr/local/include/coz.h
+# Node, with the real TypeScript, Vitest, Jest and js-debug the js suite's
+# last case takes its sample project through (tests/drive/js.py's
+# test_the_real_ones finds them in /opt/blit-js): Node and js-debug by their
+# SHA-256, the packages by their versions, with none of their scripts run.
+ARG NODE=24.24.0
+RUN cd /tmp && curl -fsSLO "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-x64.tar.xz" \
+    && echo "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  node-v$NODE-linux-x64.tar.xz" | sha256sum -c \
+    && tar -xJf "node-v$NODE-linux-x64.tar.xz" -C /usr/local --strip-components=1 --no-same-owner --exclude='*.md' --exclude=LICENSE \
+    && rm "node-v$NODE-linux-x64.tar.xz" && node --version \
+    && mkdir /opt/blit-js && cd /opt/blit-js \
+    && npm install --prefix /opt/blit-js --ignore-scripts --no-fund --no-audit --save-exact \
+       typescript@7.1.2 vitest@5.1.2 @vitest/coverage-v8@5.1.2 jest@30.5.2 >/dev/null \
+    && curl -fsSL -o js-debug.tar.gz https://github.com/microsoft/vscode-js-debug/releases/download/v1.151.0/js-debug-dap-v1.151.0.tar.gz \
+    && echo "e106f4b93e28240a6d02587709c9b243b866f0fa4a2db3fc44d6e7f69bef27d4  js-debug.tar.gz" | sha256sum -c \
+    && tar -xzf js-debug.tar.gz --no-same-owner && rm js-debug.tar.gz && test -f js-debug/src/dapDebugServer.js && rm -rf /root/.npm
 # (Git asks who is committing, and refuses a folder another user owns: the
 # checkout is the runner's, mounted.)
 RUN git config --system user.name blit-ci && git config --system user.email ci@blit.invalid \

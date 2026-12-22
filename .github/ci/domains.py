@@ -94,7 +94,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "compiledb build buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build buildsdk cmakeproj ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -121,7 +121,7 @@ DOMAINS = {
         applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
-    "debug": """valgrind debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
+    "debug": """valgrind langdebug debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
@@ -133,7 +133,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests testpick mutation apptest appmutation",
+    "tests": "tests jstests testpick mutation apptest appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
@@ -169,7 +169,7 @@ DOMAINS = {
 LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
+    "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",

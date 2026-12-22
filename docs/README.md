@@ -15,6 +15,7 @@ takes a first project from install to a breakpoint.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
 - [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C.
 - [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
+- [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.
 - [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs.

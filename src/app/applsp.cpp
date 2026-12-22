@@ -62,6 +62,7 @@
 #include "projenv.hpp"
 #include "engine.hpp"
 #include "install.hpp"
+#include "jsproject.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
@@ -76,7 +77,7 @@
 namespace blit {
 
 // (app.hpp's: statusbar's and luaapi.cpp's.)
-std::string language_name(const std::string& id, std::span<const GrammarSource> own = {});
+std::string language_name(const std::string& id, std::span<const GrammarSource> own);
 std::string lua_meta_text();
 
 constexpr u64 kNoteAfterTyping = 1'500'000'000;  // (the cursor line's note back once typing has paused this long)
@@ -279,7 +280,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     const LspServer *missing = nullptr, *broke = nullptr;
     for (const LspServer& s : servers) {
         if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), lang) == s.languages.end()) continue;
-        if (Lsp::find_program(s.command[0]).empty()) {
+        if (Lsp::server_program(s).empty()) {
             if (!missing) missing = &s;
         } else if (std::find(failed.begin(), failed.end(), s.name) != failed.end()) {
             if (!broke) broke = &s;
@@ -780,7 +781,7 @@ void LspFeature::lsp_reconcile() {
             bool installed = false;
             for (const LspServer& s : mine)
                 if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, lang) != s.languages.end())
-                    names.push_back(program_of(s)), installed = installed || !Lsp::find_program(s.command[0]).empty();
+                    names.push_back(program_of(s)), installed = installed || !Lsp::server_program(s).empty();
             if (names.empty() || installed) continue;
             a.said_missing.insert(lang);
             // (Said once for a project, not each time it is opened: the
@@ -823,6 +824,14 @@ void LspFeature::start_lsp() {
             const ProjectEnv e = project_env(dir);
             if (!e.ready) return false;
             *vars = e.vars;
+            // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
+            if (is_remote(dir)) return true;
+            const std::string bins = js_bin_path(dir);
+            if (bins.empty()) return true;
+            std::string path;
+            if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
+            std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
+            vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
             return true;
         });
         lsp_->set_folder_source([this](const std::string& dir) {  // (the session folder holding it: a MATLAB server's root where nothing else marks one)

@@ -819,7 +819,8 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 `ctest --show-only=json-v1`), and pytest's (`--collect-only`; `-m
 pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
-`python3 -m pytest`). A Build tab task that runs the tests (`make
+`python3 -m pytest`), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
+(each package's own runner, from its `node_modules`). A Build tab task that runs the tests (`make
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
 entry of its own, under "Build tab": running it runs the task, and it is
@@ -836,8 +837,8 @@ above pytest's tests when it found some.
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
-as CTest has it) or a pytest test (under debugpy: see
-[Debugging](debug-and-profile.md#debugging)), **c** runs them all with coverage, **v** shows a
+as CTest has it), a pytest test (under debugpy: see
+[Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
 comparison such as `verifyEqual`: the elements that differ, as its failure
 table lists them or as found from the Actual and Expected values, then
@@ -854,7 +855,7 @@ shows, after the folder's build where it has one (as F5's: below), and
 only if that went well; each runner writes a JUnit report, read when it ends (a module
 pytest could not collect, which stops its run, is said, with why). Where
 a test is defined (`TEST(A, B)`, `TEST_F`, `TEST_CASE("x")`, `SCENARIO`;
-`def test_x`, in a `Test` class or not: each its own, though a module and
+`describe`, `it` and `test` with a name; `def test_x`, in a `Test` class or not: each its own, though a module and
 its class have one of the same name) its mark beside the line number
 shows how it went, and a click on it runs it (Option-click debugs it); a
 parametrised test's mark is all its cases', a cross if one failed, and
@@ -887,6 +888,7 @@ blit's `-x -q`.
 failure" (`\` r F: the failed test at the cursor, else the one chosen,
 else the first), opens a tab with the two values its assertion compared,
 as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
+Jest's "Expected" and "Received", Vitest's "expected X to be Y",
 GoogleTest's "Expected equality of these values" (each expression and
 what it is) and its older "Actual / Expected", Catch2's "with expansion",
 numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short

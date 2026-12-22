@@ -178,6 +178,10 @@ def built(t):
     t.write(B + "board.dts", '// board\n/dts-v1/;\n/ {\n  model = "test";\n  leds {\n    compatible = "gpio-leds";\n  };\n};\n')
     t.write(B + "Kconfig", '# options\nconfig BLINK_GPIO\n\tint "Blink GPIO"\n\tdefault 5\n')
     t.write(B + "sdkconfig", "CONFIG_BLINK_GPIO=5\n")
+    t.write(B + "app.js", "// a script\nconst n = 42;\nfunction greet(who) {\n  return `hello ${who}`;\n}\n")
+    t.write(B + "app.ts", "// typed\ninterface Point { x: number }\nconst p: Point = <Point>{ x: 42 };\nexport function far(at: Point): boolean { return at.x > 10; }\n")
+    t.write(B + "App.tsx", '// a component\nexport function App(props: { n: number }) {\n  return <div className="app">{props.n + 1}</div>;\n}\n')
+    t.write(B + "View.jsx", '// a component\nexport const View = () => <span title="a">text</span>;\n')
     return t.path("work/built"), own
 
 
@@ -188,14 +192,17 @@ def test_which_language_built_in(t):
     for f in (
         "top.sv x.svh add.v x.vh count.vhd x.vhdl x.vho build.tcl x.tk pins.xdc timing.sdc x.glsl x.vert fill.frag x.comp x.geom x.tesc x.tese x.mesh x.task x.rgen "
         "fill.hlsl x.hlsli x.fx fill.wgsl fill.slang fill.metal add.cu x.cuh start.S x.s x.asm link.ld x.lds board.dts x.dtsi x.overlay "
-        "Kconfig Kconfig.projbuild sdkconfig sdkconfig.defaults defconfig nrf52_defconfig"
+        "Kconfig Kconfig.projbuild sdkconfig sdkconfig.defaults defconfig nrf52_defconfig "
+        "app.js x.mjs x.cjs View.jsx app.ts x.mts x.d.cts App.tsx"
     ).split():
         if not os.path.exists(os.path.join(B, f)):
             t.write("work/built/" + f, "x\n")
         got += " " + f + language(t, os.path.join(B, f))
-    t.check("each ending and name", got, ' top.sv[systemverilog] x.svh[systemverilog] add.v[verilog] x.vh[verilog] count.vhd[vhdl] x.vhdl[vhdl] x.vho[vhdl] build.tcl[tcl] x.tk[tcl] pins.xdc[tcl] timing.sdc[tcl] x.glsl[glsl] x.vert[glsl] fill.frag[glsl] x.comp[glsl] x.geom[glsl] x.tesc[glsl] x.tese[glsl] x.mesh[glsl] x.task[glsl] x.rgen[glsl] fill.hlsl[hlsl] x.hlsli[hlsl] x.fx[hlsl] fill.wgsl[wgsl] fill.slang[slang] fill.metal[metal] add.cu[cuda] x.cuh[cuda] start.S[asm] x.s[asm] x.asm[asm] link.ld[linkerscript] x.lds[linkerscript] board.dts[devicetree] x.dtsi[devicetree] x.overlay[devicetree] Kconfig[kconfig] Kconfig.projbuild[kconfig] sdkconfig[kconfig] sdkconfig.defaults[kconfig] defconfig[kconfig] nrf52_defconfig[kconfig]')
+    t.check("each ending and name", got, ' top.sv[systemverilog] x.svh[systemverilog] add.v[verilog] x.vh[verilog] count.vhd[vhdl] x.vhdl[vhdl] x.vho[vhdl] build.tcl[tcl] x.tk[tcl] pins.xdc[tcl] timing.sdc[tcl] x.glsl[glsl] x.vert[glsl] fill.frag[glsl] x.comp[glsl] x.geom[glsl] x.tesc[glsl] x.tese[glsl] x.mesh[glsl] x.task[glsl] x.rgen[glsl] fill.hlsl[hlsl] x.hlsli[hlsl] x.fx[hlsl] fill.wgsl[wgsl] fill.slang[slang] fill.metal[metal] add.cu[cuda] x.cuh[cuda] start.S[asm] x.s[asm] x.asm[asm] link.ld[linkerscript] x.lds[linkerscript] board.dts[devicetree] x.dtsi[devicetree] x.overlay[devicetree] Kconfig[kconfig] Kconfig.projbuild[kconfig] sdkconfig[kconfig] sdkconfig.defaults[kconfig] defconfig[kconfig] nrf52_defconfig[kconfig] app.js[javascript] x.mjs[javascript] x.cjs[javascript] View.jsx[javascript] app.ts[typescript] x.mts[typescript] x.d.cts[typescript] App.tsx[tsx]')
     t.write("work/built/script", "#!/usr/bin/env tclsh\nputs hi\n")
     t.check("a #! line for tclsh: Tcl", language(t, B + "/script"), "[tcl]")
+    t.write("work/built/script", "#!/usr/bin/env node\nconsole.log(1)\n")
+    t.check("and for Node: JavaScript", language(t, B + "/script"), "[javascript]")
     t.check("init.lua's endings still win over the built-in ones", language(t, t.path("work/link.ld"), own), "[ldc]")
 
 
@@ -203,10 +210,10 @@ def test_names_in_the_status_bar(t):
     # Their names in the status bar (no grammar is installed in the scratch data folder).
     B, _ = built(t)
     got = ""
-    for f in "top.sv add.v count.vhd build.tcl fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig".split():
+    for f in "top.sv add.v count.vhd build.tcl fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig app.js app.ts App.tsx".split():
         line = run(t, "statusdump", os.path.join(B, f))
         got += ";" + (line[line.rfind(" LF ") + 4 :] if " LF " in line else line)
-    t.check("each one's name in the status bar", got, ';SystemVerilog (no colours);Verilog (no colours);VHDL (no colours);Tcl (no colours);GLSL (no colours);HLSL (no colours);WGSL (no colours);Slang (no colours);Metal (no colours);CUDA (no colours);Assembly (no colours);Linker script (no colours);Devicetree (no colours);Kconfig (no colours)')
+    t.check("each one's name in the status bar", got, ';SystemVerilog (no colours);Verilog (no colours);VHDL (no colours);Tcl (no colours);GLSL (no colours);HLSL (no colours);WGSL (no colours);Slang (no colours);Metal (no colours);CUDA (no colours);Assembly (no colours);Linker script (no colours);Devicetree (no colours);Kconfig (no colours);JavaScript (no colours);TypeScript (no colours);TSX (no colours)')
 
 
 def test_gc_in_each(t):
@@ -214,10 +221,10 @@ def test_gc_in_each(t):
     B, _ = built(t)
     modal = t.write("modal.lua", OFF + "\nblit.opt.lsp.enabled = false\nblit.opt.editor.modal = true\n")
     got = ""
-    for f in "top.sv add.v count.vhd build.tcl pins.xdc fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig sdkconfig".split():
+    for f in "top.sv add.v count.vhd build.tcl pins.xdc fill.frag fill.hlsl fill.wgsl fill.slang fill.metal add.cu start.S link.ld board.dts Kconfig sdkconfig app.js app.ts App.tsx".split():
         line = run(t, "text:j;text:g;text:c;text:c;vimdump", os.path.join(B, f), modal)
         got += ";" + (line[line.rfind(" | ") + 3 :] if " | " in line else line)
-    t.check("gc in each", got, ';// module top(input logic clk, output logic [7:0] q);;// module add(input a, b, output y);;-- library ieee;;# set top counter;# create_clock -period 10.000 [get_ports clk];a colour;// float4 main(float4 p : SV_Position) : SV_Target {;// @fragment;// struct Params { float scale; };;// #include <metal_stdlib>;// __global__ void add(int* x) {;/* .global _start */;/* MEMORY */;// /dts-v1/;;# config BLINK_GPIO;# CONFIG_BLINK_GPIO=5')
+    t.check("gc in each", got, ';// module top(input logic clk, output logic [7:0] q);;// module add(input a, b, output y);;-- library ieee;;# set top counter;# create_clock -period 10.000 [get_ports clk];a colour;// float4 main(float4 p : SV_Position) : SV_Target {;// @fragment;// struct Params { float scale; };;// #include <metal_stdlib>;// __global__ void add(int* x) {;/* .global _start */;/* MEMORY */;// /dts-v1/;;# config BLINK_GPIO;# CONFIG_BLINK_GPIO=5;// const n = 42;;// interface Point { x: number };// export function App(props: { n: number }) {')
 
 
 def test_servers(t):
@@ -310,3 +317,9 @@ def test_colours(t):
     colours("board.dts", "devicetree", "comment", "keyword")
     colours("Kconfig", "kconfig", "comment", "keyword", "string")
     colours("sdkconfig", "kconfig", "constant")
+    # (JSX's tags and attributes too, in the two languages that have it;
+    # TypeScript's own words with JavaScript's.)
+    colours("app.js", "javascript", "comment", "keyword", "number", "function", "string", "variable.parameter")
+    colours("app.ts", "typescript", "comment", "keyword", "type", "number", "function")
+    colours("App.tsx", "tsx", "comment", "keyword", "type", "tag", "attribute", "string")
+    colours("View.jsx", "javascript", "comment", "keyword", "tag", "attribute", "string")

@@ -575,6 +575,10 @@ if(BLIT_DEV)
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)
   add_test(NAME debugtext COMMAND blit_debugtext_test)
+  # JavaScript and TypeScript projects: Vitest's and Jest's tests and reports, their packages, Node's debugger (tests/jstests_test.cpp).
+  add_executable(blit_jstests_test tests/jstests_test.cpp src/editor/jstests.cpp src/editor/jsproject.cpp src/editor/langdebug.cpp src/editor/tests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_jstests_test PRIVATE blit_core)
+  add_test(NAME jstests COMMAND blit_jstests_test)
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -767,6 +771,8 @@ if(BLIT_DEV)
     blit_drive_test(lsp PARTS 2)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
+    # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
+    blit_drive_test(js)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.

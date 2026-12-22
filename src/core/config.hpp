@@ -88,6 +88,11 @@ struct GrammarSource {
     // them that it cannot do without (Markdown's inline text: emphasis,
     // code spans, links). They are no language a file is in.
     std::vector<std::string> with{};
+    // More highlight queries, after its own, that a language which inherits
+    // from this one does not get (JavaScript's for JSX, which TypeScript's
+    // grammar has no such nodes for): a file of the grammar's repository, or
+    // "owner/name@commit:file" on GitHub (built-in grammars only).
+    std::vector<std::string> more{};
     bool operator==(const GrammarSource&) const = default;
 };
 
@@ -145,6 +150,12 @@ struct LspServer {
     // (Blit's own, not a setting: NAME=value put in its environment when it
     // starts here: vhdl_ls's VHDL_LS_CONFIG, the project's libraries.)
     std::vector<std::string> env = {};
+    // (Blit's own, not a setting: the npm package its program must come from
+    // and the least major version of it, where an older one has the program
+    // but no server in it: TypeScript's tsc, a server from 7 on. An older
+    // one is passed over, as if it were not installed.)
+    std::string package = {};
+    int package_major = 0;
     bool operator==(const LspServer&) const = default;
 };
 

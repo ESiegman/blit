@@ -236,7 +236,7 @@ private:
     std::string tool_ld_source(std::string_view where, u32* line);
     // A problem held for the lines under it (its path as written): what
     // they add to it depends on the tool's.
-    enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldMacUndefined, kHeldMacDuplicate } tool_held_ = kHeldNone;
+    enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldTsc, kHeldTscSource, kHeldMacUndefined, kHeldMacDuplicate } tool_held_ = kHeldNone;
     BuildProblem tool_problem_;
     bool tool_vl_timed_ = false;  // (the problem held is a Verilator model's, said as it ran: its $stop folds into it)
     bool tool_problem_ld_ = false;  // (a linker's: counted in tool_ld_found_)

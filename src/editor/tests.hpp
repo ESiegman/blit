@@ -23,7 +23,11 @@ struct TestCase {
     // kFramework: one of a test program's own (GoogleTest's, Catch2's,
     // doctest's), as it lists them when asked (its CTest test runs them all
     // at once): run alone by its own filter, its program's report read.
-    enum Runner : u8 { kCTest, kPytest, kOutput, kFormal, kHdl, kFramework };
+    // kSuite: one of a test file's of a language's own runner, named in
+    // framework (jstests.hpp: Vitest's, Jest's): dir is the folder it runs
+    // in, cwd that folder as the system resolves it (what the report's paths
+    // begin with), file and names which one.
+    enum Runner : u8 { kCTest, kPytest, kOutput, kFormal, kHdl, kFramework, kSuite };
     enum Result : u8 { kNotRun, kPassed, kFailed, kSkipped };
     Runner runner = kCTest;
     std::string id;     // what its runner calls it: CTest's name, pytest's node id (path::Class::name)
@@ -36,6 +40,8 @@ struct TestCase {
     std::vector<std::string> env_changes;  // and its ENVIRONMENT_MODIFICATION ("NAME=op:value": set, unset, path_list_prepend...)
     std::string waves;                 // a counterexample's trace, as the last run wrote it (kFormal)
     std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
+    std::string file;                  // kSuite: its test file, from dir
+    std::vector<std::string> names;    // and its names, from the outermost suite's in, as jstests.hpp's match has them
     std::string ctest;                 // (and the CTest test that runs all of its program's)
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
@@ -116,7 +122,8 @@ std::vector<TestOutcome> parse_junit(std::string_view xml);
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",
 // GoogleTest's "Expected equality of these values" (its "Which is:"
 // lines) and its older "Value of / Actual / Expected", Catch2's "with
-// expansion", numpy.testing's "x: / y:", pandas' "[left]: / [right]:".
+// expansion", Jest's "Expected: / Received:", Vitest's "expected X to be
+// Y", numpy.testing's "x: / y:", pandas' "[left]: / [right]:".
 // Each with the name the framework gives it. False: none found.
 struct FailureValues {
     std::string left, right;            // (as the text has them)

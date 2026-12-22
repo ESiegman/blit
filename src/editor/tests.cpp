@@ -504,6 +504,21 @@ bool failure_values(std::string_view text, FailureValues* out) {
             *out = {value_after(i, "Actual:"), value_after(i + 1, "Expected:"), "actual", "expected"};
             return true;
         }
+        // Jest: "Expected: 4", "Received: 3".
+        if (l.starts_with("Expected: ") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("Received: ")) {
+            *out = {value_after(i, "Expected:"), value_after(i + 1, "Received:"), "expected", "received"};
+            return true;
+        }
+        // Vitest: "AssertionError: expected 3 to be 4 // Object.is equality".
+        if (const size_t at = l.find(": expected "); at != std::string_view::npos && l.substr(0, at).ends_with("Error")) {
+            std::string_view said = l.substr(at + 11);
+            if (const size_t why = said.rfind(" // "); why != std::string_view::npos) said = said.substr(0, why);
+            for (const std::string_view verb : {" to be ", " to deeply equal ", " to strictly equal ", " to equal "})
+                if (const size_t v = top_level(said, verb); v != std::string_view::npos) {
+                    *out = {std::string(trim_view(said.substr(v + verb.size()))), std::string(trim_view(said.substr(0, v))), "expected", "received"};
+                    return true;
+                }
+        }
         // Catch2: "with expansion:", then "  1 == 2".
         if (l == "with expansion:" && i + 1 < lines.size()) {
             const std::string_view e = trim_view(lines[i + 1]);
@@ -601,7 +616,7 @@ bool outcome_is(const TestOutcome& o, const TestCase& t) {
     if (t.runner == TestCase::kCTest) return o.name == t.id;
     // (VUnit's "lib.tb.test" is classname "lib.tb", name "test"; SVUnit's "counter_ut.test" the same.)
     if (t.runner == TestCase::kHdl) return o.name == t.id || (!o.classname.empty() && o.classname + "." + o.name == t.id);
-    if (t.runner == TestCase::kFormal) return false;
+    if (t.runner == TestCase::kFormal || t.runner == TestCase::kSuite) return false;  // (kSuite's report is read apart: jstests.hpp)
     // A program's own: GoogleTest's by its suite and name; Catch2's by its
     // name (a section's after it: "name/section"); doctest's by its name.
     if (t.runner == TestCase::kFramework) {
