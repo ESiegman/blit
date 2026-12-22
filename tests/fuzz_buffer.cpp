@@ -31,6 +31,7 @@
 #include <thread>
 #include <vector>
 
+#include "scratch.hpp"
 #include "addrsrc.hpp"
 #include "archive.hpp"
 #include "buffer.hpp"
@@ -1075,7 +1076,8 @@ void history_test() {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
-    char tmpl[] = "/tmp/blit-history-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-history-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* made = mkdtemp(tmpl);
     check(made != nullptr, "history: a folder to try it in");
     if (!made) return;
@@ -1637,11 +1639,12 @@ void config_test() {
     check(Syntax::language_for("p/.clangd", "") == "yaml" && Syntax::language_for(".clang-format", "") == "yaml" &&
               Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
           "clangd's, clang-format's and clang-tidy's settings are YAML");
+    check(Syntax::language_for("src/main.rs", "") == "rust" && Syntax::language_for("Cargo.lock", "") == "toml", "Rust's files, and Cargo's lock file");
     check(Syntax::language_for("app.ts", "") == "typescript" && Syntax::language_for("app.d.mts", "") == "typescript" && Syntax::language_for("App.tsx", "") == "tsx" &&
               Syntax::language_for("a.cjs", "") == "javascript" && Syntax::language_for("App.jsx", "") == "javascript" && Syntax::language_for("s", "#!/usr/bin/env node") == "javascript" &&
               Syntax::language_for("s", "#!/usr/bin/env ts-node") == "typescript",
           "JavaScript, TypeScript and TSX are built in");
-    check(Syntax::language_for("main.rs", "").empty() && Syntax::language_for("app.svelte", "").empty() &&
+    check(Syntax::language_for("app.svelte", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env ruby").empty() && Syntax::language_for("defconfig.txt", "").empty(),
           "other languages are plain text unless the settings add them");
@@ -5633,9 +5636,7 @@ void remote_test() {
               !remote_prompt_keepable("(me@login) Duo two-factor login for me\n\nPasscode or option (1-2): ") && !remote_prompt_keepable("Password + OTP: ") &&
               !remote_prompt_keepable("Enter TOKEN: ") && !remote_prompt_keepable("Are you sure you want to continue connecting (yes/no)? "),
           "the answers to ssh's questions that may be kept");
-    const char* tmp = std::getenv("TMPDIR");
-    char base[] = "/tmp/blit-remote-XXXXXX";
-    std::string top = tmp && *tmp ? std::string(tmp) + "/blit-remote-XXXXXX" : base;
+    std::string top = scratch_name("blit-remote-XXXXXX");
     if (!mkdtemp(top.data())) return fail("remote: a scratch folder", 0, 0);
     char real[PATH_MAX];
     if (realpath(top.c_str(), real)) top = real;
@@ -5956,7 +5957,8 @@ void find_test() {
           "sets, single characters and escapes");
 
     // A folder to read.
-    char tmpl[] = "/tmp/blit-find-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-find-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* made = mkdtemp(tmpl);
     check(made != nullptr, "a scratch folder");
     const std::string root = made;
@@ -8437,7 +8439,8 @@ void git_test(int seeds) {
             check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
             // Taken out into a folder where one of its folders is already a
             // link (to somewhere else): nothing written through it.
-            char into_t[] = "/tmp/blit-unpack-XXXXXX", away_t[] = "/tmp/blit-away-XXXXXX";
+            std::string into_name = scratch_name("blit-unpack-XXXXXX"), away_name = scratch_name("blit-away-XXXXXX");
+            char *const into_t = into_name.data(), *const away_t = away_name.data();
             if (mkdtemp(into_t) && mkdtemp(away_t)) {
                 const std::string into = into_t, away = away_t;
                 check(::symlink(away.c_str(), (into + "/in").c_str()) == 0, "archives: a link in the folder taken out to");

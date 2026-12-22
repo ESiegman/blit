@@ -124,7 +124,9 @@ def test_what_each_folder_builds_with(t):
     t.write("uvs/pyproject.toml", '[project]\nname = "tally"\n\n[project.scripts]\ntally = "tally:main"\ntally-report = "tally.report:main"\n\n[build-system]\nbuild-backend = "uv_build"\n')
     t.write("uvs/tests/test_a.py", "")
     t.check("a package's commands: uv run each", run(t, d + "/uvs", "builddump"), 'Python: >Run tally Run tally-report Run the file Test Sync')
-    t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
+    t.check('Cargo.toml: Cargo (tests/drive/rust.py has the rest)', run(t, d + "/rs", "builddump"), 'Cargo: >Build Build (release) Check Test Clippy Format Documentation Clean')
+    t.write("zig/build.zig", "")
+    t.check("other languages are init.lua's to add", run(t, d + "/zig", "builddump"), 'nothing')
     # A script that says what it needs (PEP 723): run by uv with it.
     t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
     t.write("pep/plain.py", "print(1)\n")
@@ -148,6 +150,8 @@ def test_the_active_cmake_configuration(t):
     choose = "buildsettle;command:Choose the CMake configuration\u2026;luawait;frame;finddump;key:Return;buildwait;buildsettle;frame"
     out = [l for l in t.once("workdir:%s;frame;%s;cmakedump" % (P, choose)) if l.startswith("pick ") or l.startswith("build |")]
     t.check("the folders it was configured in, to choose from; chosen: configured again, so CMake says what it has", out, ["pick [] 2 : >  Folder build   New configuration… (another compiler, another build type)", "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY"])
+    out = [l for l in t.once("workdir:%s;frame;command:Choose the CMake configuration\u2026;luawait;text:new conf;frame;finddump" % P) if l.startswith("pick ")]
+    t.check("typed in: those with it alone", out, ["pick [new conf] 1 : >  New configuration\u2026 (another compiler, another build type)"])
     t.check("a task to run its executable", "Run app" in run(t, P, "buildsettle;builddump"), True)
     t.check("clangd's database: written from what CMake said, with its compiler", run(t, P, "cmakedump:db").startswith("written | 2 commands | "), True)
     t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")
@@ -240,7 +244,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Python,MATLAB')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Python,MATLAB')
 
 
 def test_running(t):

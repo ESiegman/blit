@@ -25,6 +25,8 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
+sys.path.insert(1, HERE)
+import testhome  # noqa: E402
 SLOW_STEP = 30  # (seconds: a step that took longer is named)
 # A build that checks itself as it runs (the nightly's AddressSanitizer
 # build says so: BLIT_SANITIZED) is several times slower: the limits the
@@ -249,6 +251,11 @@ class Test:
         self.printing = printing
         self.here = HERE
         self.dir = os.path.realpath(tempfile.mkdtemp(prefix="blit-%s-" % suite))
+        # (A home of its own beside it, not in it, where a test may list its
+        # folder: what a command does for the user, as putting blit on the
+        # PATH, is done there.)
+        self.home = testhome.furnish(os.path.realpath(tempfile.mkdtemp(prefix="home-")))
+        self.commands = os.path.join(self.home, ".local", "bin")
         self.failures = []
         self.blits = []
         self.mac = sys.platform == "darwin"
@@ -259,6 +266,9 @@ class Test:
         self.env = dict(os.environ)
         self.env.update(
             {
+                "HOME": self.home,
+                "CFFIXED_USER_HOME": self.home,  # (testhome.py)
+                "BLIT_COMMAND_DIR": self.commands,  # (Put the blit command on the PATH: never the machine's /usr/local/bin, where it may write there)
                 "BLIT_INIT": self.path("init.lua"),
                 "BLIT_RECENT_FILE": self.path("recent"),
                 "BLIT_CACHE_DIR": self.path("cache"),
@@ -409,6 +419,7 @@ class Test:
 
     def remove(self):
         shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.home, ignore_errors=True)
 
 
 def split(f):

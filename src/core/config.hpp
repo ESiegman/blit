@@ -150,6 +150,14 @@ struct LspServer {
     // (Blit's own, not a setting: NAME=value put in its environment when it
     // starts here: vhdl_ls's VHDL_LS_CONFIG, the project's libraries.)
     std::vector<std::string> env = {};
+    // (Blit's own, not a setting: a file and the words in it that make its
+    // folder a whole workspace's, above the projects in it, each with its
+    // own marker: Cargo.toml with [workspace]. The server is that folder's,
+    // one for all of them.)
+    std::vector<std::string> workspace = {};
+    // (Blit's own: what to say where it cannot start as it is installed,
+    // words its log then has and what to do about it.)
+    std::vector<std::string> cannot_start = {};
     // (Blit's own, not a setting: the npm package its program must come from
     // and the least major version of it, where an older one has the program
     // but no server in it: TypeScript's tsc, a server from 7 on. An older
@@ -368,6 +376,7 @@ struct Config {
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
     std::vector<std::string> docs_sphinx;  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)
+    std::string notes_folder = "~/Notes";  // where the notes are (notesindex.hpp): "~/" the home folder's
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)

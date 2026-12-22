@@ -1,13 +1,17 @@
 // Headless benchmarks for the text core: no window, no GPU.
 //   blit_bench gen DIR          write the test corpus
 //   blit_bench run FILE [name]  run the benchmarks on FILE, one JSON line each
+//   blit_bench notes DIR [N]    make N notes (10,000) in DIR, index them, change some and search them
 #include <sys/resource.h>
 #include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <condition_variable>
 #include <cstring>
+#include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -17,10 +21,12 @@
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
 #include "git.hpp"
 #include "grid.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
+#include "notesindex.hpp"
 #include "scan.hpp"
 #include "syntax.hpp"
 #if !defined(_WIN32)
@@ -943,11 +949,117 @@ int tree(const char* dir, int argc, char** words) {
     return 0;
 }
 
+// The notes' index (notesindex.hpp): notes of about 3 KB, a hundred to a
+// folder, with what notes have in them, in DIR/notes, made once and used
+// again; the index made from nothing, looked through with nothing changed,
+// a note written by another program and by blit until a search finds what
+// is new in it, and searches.
+int notes(const char* top, int n) {
+    namespace fs = std::filesystem;
+    const std::string dir = std::string(top) + "/notes", db = std::string(top) + "/notes-index/notes.db";
+    std::vector<std::string> vocabulary;
+    while (vocabulary.size() < 20'000) {
+        std::string w;
+        for (u64 k = 3 + rnd() % 8; k > 0; --k) w += static_cast<char>('a' + rnd() % 26);
+        vocabulary.push_back(std::move(w));
+    }
+    // (A few words most of the time, most of them seldom, as in any text.)
+    const auto word = [&]() -> const std::string& { return vocabulary[rnd() % (1 + rnd() % (1 + rnd() % vocabulary.size()))]; };
+    const auto path = [&](int k) { return dir + "/topic " + std::to_string(k / 100) + "/note " + std::to_string(k) + ".md"; };
+    u64 bytes = 0;
+    for (int k = 0; k < n; ++k) {
+        std::error_code ec;
+        if (const u64 size = fs::file_size(path(k), ec); !ec) {
+            bytes += size;
+            continue;
+        }
+        std::string t = "---\ntags: [topic/" + std::to_string(k / 100) + "]\naliases: [" + word() + " " + word() + "]\ndate: 2026-12-18\n---\n# " + word() + "\n\n";
+        for (int p = 0; p < 8; ++p) {
+            for (int w = 0; w < 45; ++w) t += word() + (w % 12 == 11 ? "\n" : " ");
+            t += "[[note " + std::to_string(rnd() % static_cast<u64>(n)) + "]] #" + word() + " and $x_" + std::to_string(p) + "^2$.\n\n";
+        }
+        t += "- [ ] " + word() + " due:2026-0" + std::to_string(1 + rnd() % 9) + "-15\n- [x] " + word() + "\n\n```python\nprint(" + word() + ")\n```\n\n> [!note] " + word() + "\n> " + word() + "\n";
+        fs::create_directories(fs::path(path(k)).parent_path(), ec);
+        if (std::string err; !fs_write(path(k), t, &err)) return std::fprintf(stderr, "%s\n", err.c_str()), 1;
+        bytes += t.size();
+    }
+    fs::remove_all(fs::path(db).parent_path());
+    const auto ms_since = [](u64 t0) { return static_cast<double>(now_ns() - t0) * 1e-6; };
+    const auto settle = [](const NotesIndex& ix) {
+        while (ix.busy()) ::usleep(200);
+    };
+    // How many notes and lines a question finds, once it is answered.
+    const auto found = [](NotesIndex& ix, const std::string& typed) {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool done = false;
+        std::vector<NoteHit> hits;
+        ix.ask([&](NotesDb* notes_db) {
+            std::vector<NoteHit> h;
+            if (notes_db) notes_db->find(notes_query(typed), 200, &h);
+            std::lock_guard lock(mu);
+            hits = std::move(h);
+            done = true;
+            cv.notify_all();
+        });
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return done; });
+        return hits;
+    };
+    emit(dir.c_str(), "notes_files", "count", n);
+    emit(dir.c_str(), "notes_text_mb", "MB", static_cast<double>(bytes) / 1e6);
+    u64 t0 = now_ns();
+    NotesIndex ix(dir, db, {});
+    settle(ix);
+    emit(dir.c_str(), "notes_cold_ms", "ms", ms_since(t0));
+    std::error_code ec;
+    emit(dir.c_str(), "notes_index_mb", "MB", static_cast<double>(fs::file_size(db, ec)) / 1e6);
+    t0 = now_ns();
+    ix.look();
+    settle(ix);
+    emit(dir.c_str(), "notes_unchanged_ms", "ms", ms_since(t0));
+    // A note with a new word in it, until the word is found: the slowest of
+    // each lot (heard from the system, then told by blit's own save).
+    for (const bool told : {false, true}) {
+        double worst = 0;
+        for (int k = 0; k < 20; ++k) {
+            const std::string at = path(static_cast<int>(rnd() % static_cast<u64>(n))), mine = "changed" + std::to_string(now_ns());
+            std::string was, err;
+            fs_read(at, &was);
+            t0 = now_ns();
+            if (!fs_write(at, was + mine + "\n", &err)) return std::fprintf(stderr, "%s\n", err.c_str()), 1;
+            if (told) ix.saved(at);
+            while (found(ix, mine).empty())
+                if (ms_since(t0) > 10'000) return std::fprintf(stderr, "a changed note was not found in 10 s\n"), 1;
+            worst = std::max(worst, ms_since(t0));
+            (void)fs_write(at, was, &err);
+            ::usleep(20'000);
+            settle(ix);
+        }
+        emit(dir.c_str(), told ? "notes_saved_worst_ms" : "notes_changed_worst_ms", "ms", worst);
+    }
+    for (const std::string& typed : {std::string("a"), vocabulary[0], vocabulary[1] + " " + vocabulary[5], vocabulary[19'000], std::string("tag:topic/7"), vocabulary[0] + " path:\"topic 1\"", std::string()}) {
+        double best = 1e30;
+        size_t lines = 0;
+        std::string name = typed.empty() ? "(the last changed)" : typed;
+        std::erase(name, '"');
+        for (int k = 0; k < 5; ++k) {
+            t0 = now_ns();
+            lines = found(ix, typed).size();
+            best = std::min(best, ms_since(t0));
+        }
+        emit(dir.c_str(), ("notes_find_ms " + name).c_str(), "ms", best);
+        emit(dir.c_str(), ("notes_find_lines " + name).c_str(), "count", static_cast<double>(lines));
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 3 && !std::strcmp(argv[1], "notes")) return notes(argv[2], argc > 3 ? std::max(1, std::atoi(argv[3])) : 10'000);
     if (argc >= 3 && !std::strcmp(argv[1], "tree")) return tree(argv[2], argc - 3, argv + 3);
     if (argc >= 3 && !std::strcmp(argv[1], "launch")) return launch(argc - 2, argv + 2);
     if (argc >= 3 && !std::strcmp(argv[1], "gen")) return gen(argv[2]);
     if (argc >= 3 && !std::strcmp(argv[1], "run")) return run(argv[2], argc > 3 ? argv[3] : nullptr);
-    std::fprintf(stderr, "usage: blit_bench gen DIR | run FILE [name] | tree DIR [words to search for] | launch PROGRAM [args]\n");
+    std::fprintf(stderr, "usage: blit_bench gen DIR | run FILE [name] | notes DIR [how many] | tree DIR [words to search for] | launch PROGRAM [args]\n");
     return 2;
 }

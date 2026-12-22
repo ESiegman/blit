@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "cargotests.hpp"
 #include "shell.hpp"
 #include "json.hpp"
 
@@ -279,8 +280,30 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
          // the one above a tests/ folder, as Cobertura's XML.)
          "c = pwd; [p, f] = fileparts(c); if any(strcmpi(f, {'tests', 'test'})), c = p; end, "
          "r.addPlugin(matlab.unittest.plugins.CodeCoveragePlugin.forFolder(c, 'IncludingSubfolders', true, 'Producing', matlab.unittest.plugins.codecoverage.CoberturaFormat({cobertura}))); "},
+        // (Rust's: cargo test's, or cargo-nextest's where the project has
+        // its settings; every program built, then asked for its tests.)
+        {"Cargo", {"Cargo.toml"}, "", cargo_test_list(), "", "", "", "", ".config/nextest.toml", &cargo_test_adapter()},
+        {"nextest", {".config/nextest.toml"}, "", nextest_test_list(), "", "", "", "", "", &nextest_adapter()},
     };
     return runners;
+}
+
+const TestAdapter* test_adapter_for(std::string_view path) {
+    for (const TestRunner& r : builtin_test_runners())
+        if (r.adapter && path.ends_with(r.adapter->extension)) return r.adapter;
+    return nullptr;
+}
+
+int adapter_test(const std::vector<TestCase>& tests, const std::vector<size_t>& among, std::string_view name, std::string_view program, const std::vector<std::string>& asked) {
+    int best = -1, score = 0;
+    for (const size_t i : among) {
+        const TestCase& t = tests[i];
+        if (!t.adapter || t.name != name) continue;
+        int s = 2 * t.adapter->program(t, program);
+        if (s == 2 && std::ranges::find(asked, t.id) != asked.end()) s = 3;
+        if (s > score) best = static_cast<int>(i), score = s;
+    }
+    return best;
 }
 
 std::vector<std::string> parse_test_list(std::string_view text) {
@@ -532,6 +555,15 @@ bool failure_values(std::string_view text, FailureValues* out) {
             *out = {value_after(i, "x:"), value_after(i + 1, "y:"), "x", "y"};
             return true;
         }
+        // Rust's assert_eq!: "  left: 3", " right: 4" (before Rust 1.73, each in backquotes).
+        if (l.starts_with("left: ") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("right: ")) {
+            *out = {value_after(i, "left:"), value_after(i + 1, "right:"), "left", "right"};
+            for (std::string* v : {&out->left, &out->right}) {
+                if (v->ends_with(',')) v->pop_back();
+                if (v->size() > 1 && v->front() == '`' && v->back() == '`') *v = v->substr(1, v->size() - 2);
+            }
+            return true;
+        }
         // pandas: "[left]:  [1, 2, 3]", "[right]: [1, 2, 4]".
         if (l.starts_with("[left]:") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("[right]:")) {
             *out = {value_after(i, "[left]:"), value_after(i + 1, "[right]:"), "left", "right"};
@@ -551,6 +583,16 @@ bool failure_values(std::string_view text, FailureValues* out) {
         }
     }
     return false;
+}
+
+std::string runner_said_line(std::string_view printed) {
+    std::string last;
+    for (std::string_view l : lines_of(printed)) {
+        l = trim_view(l);
+        if (l.starts_with("error")) return std::string(l);
+        if (!l.empty()) last = std::string(l);
+    }
+    return last;
 }
 
 std::vector<std::string> value_lines(std::string_view v) {

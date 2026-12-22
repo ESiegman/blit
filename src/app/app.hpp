@@ -81,6 +81,7 @@ class CmakeFeature;
 class ProjFeature;
 class SpellFeature;
 class LibraryFeature;
+class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
@@ -109,6 +110,8 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class ColumnsFeature;
+struct TextChange;
 class TransformFeature;
 class PacksFeature;
 class CaptureFeature;
@@ -335,6 +338,7 @@ struct GitStatus;
 class Vim;           // modal editing (vim.hpp)
 struct VimKey;
 struct VimRequest;
+enum class StructEdit : u8;
 class Renderer;      // the GPU that draws a frame (render.hpp)
 class Debugger;      // the debugger's engine (debugger.hpp)
 struct DebugValue;   // a value it read whole (debugtext.hpp)
@@ -552,6 +556,8 @@ private:
     void caret_click(float x, float y, bool drag);
     std::string carets_text() const;
     void carets_paste(const std::string& text);
+    std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
+    bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
     std::vector<GridDeco> caret_decos_;
     std::vector<Editor::Caret> column_keep_;  // (Alt+drag: the carets there were before it)
@@ -758,6 +764,9 @@ private:
     void fold_open();
     void fold_toggle();
     void fold_all(bool close);
+    // Every one of a kind in the file closed, or, with all of them closed, opened.
+    enum class FoldKind : u8 { kBranches, kComments, kFunctions };
+    void fold_kind(FoldKind kind);
     void fold_make(u64 line0, u64 line1);  // zf
     void fold_unmake(bool all);            // zd, zE
     void fold_reveal();
@@ -1918,6 +1927,7 @@ private:
     ProjFeature& proj_boxes();
     SpellFeature& spelling();
     LibraryFeature& doc_library();
+    NotesFeature& notes();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();
@@ -1946,6 +1956,7 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    ColumnsFeature& column_tools();
     TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();
@@ -2548,6 +2559,10 @@ public:
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).
     bool command_here(std::string_view title) const;
+    // The edits by structure (structedit.hpp), as commands: Vim's keys for
+    // them with modes on, so that "." repeats them (appshape.cpp).
+    void structure_edit(StructEdit what);
+    void structure_block();  // a block around the selection's lines, or the cursor's: asks for its header where it has one
     void comment_lines();  // Cmd+/: the selection's lines (or the cursor's) commented, or no longer
     // What each command needs to be offered (one "when" for each, set where
     // its area adds it, BLIT_COMMANDS, and used by the command search, the command

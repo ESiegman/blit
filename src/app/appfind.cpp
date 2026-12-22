@@ -1390,7 +1390,7 @@ int App::find_replay(const CommandAnswer& a, int how) {
     if (!find_open_ || f.mode != a.mode || ask_key(f.prompt) != a.prompt) return kReplayOther;
     if (f.mode == kFindPick && f.items.empty() && !f.typed_changed) return kReplayWait;
     if (a.withheld || f.secret || f.typed_changed || !how) return kReplayShown;
-    if (!f.question.empty()) how = 1;
+    if (!f.question.empty() && (f.mode == kFindPick || f.question_warns)) how = 1;  // (under a line to type, it only says how)
     if (a.mode == kFindInput) {
         f.typed = a.text;
         f.all = !f.typed.empty();
@@ -1502,9 +1502,10 @@ void App::find_swatches(const std::vector<std::array<float, 4>>& colours) {
 
 // A list of blit's own that is a question about something (the rows its
 // answers): the question, in the footer, where the box says what it looks in.
-// (Or, a warning, why its rows are fewer than they would be.)
+// (Or, a warning, why its rows are fewer than they would be; under a line to
+// type, what may be typed.)
 void App::find_ask_footer(const std::string& question, bool warning) {
-    if (!find_open_ || find_->mode != kFindPick) return;
+    if (!find_open_ || (find_->mode != kFindPick && find_->mode != kFindInput)) return;
     if (warning) command_is_careful();
     find_->question = question;
     find_->question_warns = warning;
@@ -1914,11 +1915,6 @@ void App::find_query() {
             std::ranges::stable_partition(f.entries, [&](const Find::Entry& e) { return (f.item_ids[e.index] & 0xC0000000u) == kMappingItem; });
             if (!f.entries.empty() || f.chord_query) return;
         }
-        if (f.as_given) {
-            for (u32 i = 0; i < f.items.size(); ++i) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, 0, i});
-            Find::tried(*this);
-            return;
-        }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
         (void)filters_of(f.typed);
         // How closely a term is in a command's name: a word of it (0), the
@@ -2009,6 +2005,11 @@ void App::find_query() {
             f.typed_asked = f.typed;
             f.typed_changed(f.typed);
             f.entries.clear();  // (rows given at once, find_set_items's, are listed below as any are)
+        }
+        if (f.as_given) {  // (find_live_rows: what is typed was the question, these are its answers)
+            for (u32 i = 0; i < f.items.size(); ++i) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, 0, i});
+            Find::tried(*this);
+            return;
         }
         const std::string by = f.filter_by ? f.filter_by(f.typed) : f.typed;
         const std::vector<FuzzyTerm> terms = fuzzy_terms(by);
@@ -3038,7 +3039,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         if (toggles && f.pattern.bad()) {
             where = f.pattern.error;
             where_ink = ink::kError;
-        } else if (f.mode == kFindPick && !f.question.empty()) {
+        } else if ((f.mode == kFindPick || f.mode == kFindInput) && !f.question.empty()) {
             where = f.question;
             where_ink = f.question_warns ? ink::kWarning : ink::kAccentStrong;
         } else if (f.asking) {

@@ -17,6 +17,9 @@ import subprocess
 import sys
 import tempfile
 
+import testhome
+
+testhome.ensure(sys.argv)
 BLIT = os.path.abspath(sys.argv[1])
 HERE = os.path.dirname(os.path.abspath(__file__))
 failed = 0

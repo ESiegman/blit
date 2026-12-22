@@ -16,7 +16,7 @@
 # compositor tests/xwindows.py opens real windows on, as well as Xvfb.
 # The tools behind the suites' "real tool" cases are all here (perf, rr,
 # QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
-# pyarrow, uv, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
+# pyarrow, uv, Rust, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
 # fails a case on its expected list that skips (BLIT_CI_EXPECT).
 #
 # Both images by digest: a tag moves, and this file's hash is the image's
@@ -87,6 +87,18 @@ RUN mkdir /tmp/coz && cd /tmp/coz && git init -q && git remote add origin https:
     && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local >/dev/null && cmake --build build \
     && cmake --install build >/dev/null && ldconfig && cd / && rm -rf /tmp/coz \
     && coz --version && test -f /usr/local/include/coz.h
+# Rust, for tests/drive/rust.py, which builds, tests and debugs a real crate:
+# its own release (rustc, cargo, rust-analyzer, which Ubuntu has not
+# packaged, and the debuggers' scripts for its types), by checksum.
+ARG RUST=1.97.1
+RUN mkdir /tmp/rust && cd /tmp/rust && curl -fsSLO "https://static.rust-lang.org/dist/rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" \
+    && curl -fsSLO "https://static.rust-lang.org/dist/rust-src-$RUST.tar.gz" \
+    && echo "b4cdbc7cc6b0ee0a2666b1872769fdb2ad8393b28b63952f6493b4b400e4832b  rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c - \
+    && echo "59f02b4f23fd8d7193a3cb17ea192255ccf02f1109783d7988521334891d27ae  rust-src-$RUST.tar.gz" | sha256sum -c - \
+    && tar xf "rust-$RUST-x86_64-unknown-linux-gnu.tar.gz" && tar xf "rust-src-$RUST.tar.gz" \
+    && "./rust-$RUST-x86_64-unknown-linux-gnu/install.sh" --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,rust-analyzer-preview --disable-ldconfig >/dev/null \
+    && "./rust-src-$RUST/install.sh" --disable-ldconfig >/dev/null && ldconfig && cd / && rm -rf /tmp/rust \
+    && cargo --version && rust-analyzer --version && test -f "$(rustc --print sysroot)/lib/rustlib/etc/lldb_lookup.py"
 # Node, with the real TypeScript, Vitest, Jest and js-debug the js suite's
 # last case takes its sample project through (tests/drive/js.py's
 # test_the_real_ones finds them in /opt/blit-js): Node and js-debug by their

@@ -62,42 +62,39 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
           OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-          # (The repository variable BLIT_RUNNERS_OFF turns them off by hand,
+          # (The repository variable RUNNERS_OFF turns them off by hand,
           # from anywhere: "mac", "arch" or "all";
-          # gh variable set BLIT_RUNNERS_OFF -b all, and delete it to turn
+          # gh variable set RUNNERS_OFF -b all, and delete it to turn
           # them on again.)
-          OFF: ${{ vars.BLIT_RUNNERS_OFF }}
+          OFF: ${{ vars.RUNNERS_OFF }}
         run: |
           mac=hosted linux=hosted
           case " $OFF " in *" all "*) OFF="mac arch" ;; esac
-          [ -n "$OFF" ] && echo "turned off by hand (BLIT_RUNNERS_OFF): $OFF"
+          [ -n "$OFF" ] && echo "turned off by hand (RUNNERS_OFF): $OFF"
           if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
             idle=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
               --jq '.runners[] | select(.status == "online" and (.busy | not)) | .labels[].name') \
               || echo "::warning title=Runners::could not list the self-hosted runners: GitHub's machines run the jobs"
-            case " $OFF " in *" mac "*) ;; *) grep -qx blit-mac <<< "$idle" && mac=self ;; esac
-            case " $OFF " in *" arch "*) ;; *) grep -qx blit-arch <<< "$idle" && linux=self ;; esac
+            case " $OFF " in *" mac "*) ;; *) grep -qx mac <<< "$idle" && mac=self ;; esac
+            case " $OFF " in *" arch "*) ;; *) grep -qx arch <<< "$idle" && linux=self ;; esac
           fi
           echo "macOS: $mac, Linux: $linux"
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "linux=$linux" >> "$GITHUB_OUTPUT"
 
-  # (When the Mac's own runner runs the tests, GitHub's Mac builds too, for
-  # the debugger suites alone: the runner is a daemon, and macOS lets a
-  # program debug another only with a password or a user at the screen.
-  # Not the Mac's build sent over: it is for the Mac's own macOS version.)
+  # (When the Mac's own runner runs the tests, one of GitHub's Macs builds
+  # and tests too, build-debugger and test-debugger below, for the debugger
+  # suites alone: the runner is a daemon, and macOS lets a program debug
+  # another only with a password or a user at the screen. Jobs of their own,
+  # with these steps, so that the Mac's tests start when the Mac's build is
+  # done and do not wait for GitHub's.)
   build:
     needs: runners
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '["self", "hosted"]' || '["hosted"]') }}
-    name: build${{ needs.runners.outputs.mac == 'self' && matrix.machine == 'hosted' && ' (debugger)' || '' }}
-    runs-on: ${{ matrix.machine == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
+    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
     timeout-minutes: 60
-    env:
+    env: &mac-build-env
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
-    steps:
+    steps: &mac-build-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # (On the Mac's own runner nothing is installed: its user cannot
@@ -204,13 +201,13 @@ jobs:
 
   test:
     needs: [runners, build]
-    runs-on: ${{ matrix.machine == 'self' && fromJSON('["self-hosted","blit-mac"]') || 'macos-26' }}
-    timeout-minutes: ${{ matrix.machine == 'self' && 90 || 45 }}
+    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
+    timeout-minutes: ${{ needs.runners.outputs.mac == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '{"include":[{"part":1,"machine":"self","which":"nodebugger"}, {"part":1,"machine":"hosted","which":"debugger"}]}' || '{"part":[1, 2, 3, 4],"machine":["hosted"],"which":[""]}') }}
-    name: ${{ matrix.which == 'debugger' && 'test (debugger)' || format('test ({0} of {1})', matrix.part, matrix.which == '' && 4 || 1) }}
-    steps:
+      matrix: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '{"part":[1],"which":["nodebugger"]}' || '{"part":[1, 2, 3, 4],"which":[""]}') }}
+    name: test (${{ matrix.part }} of ${{ strategy.job-total }})
+    steps: &mac-test-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Spotlight off before anything is poured or unpacked, so it has
@@ -312,15 +309,16 @@ jobs:
       # that passes then is flaky, a warning on the run and in its summary,
       # not a red main; the suites' skipped cases are listed there too.
       # (With how busy the CPUs were while the tests ran: what to go by
-      # before changing -j or the number of parts.)
+      # before changing -j or the number of parts. Its log is kept out of the
+      # sources, where a file that changes fails the tests running then.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ matrix.which == '' && strategy.job-total || 1 }} ${{ matrix.which }})
-          iostat -n 0 -w 10 > cpu.log & cpu=$!
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} ${{ strategy.job-total }} ${{ matrix.which }})
+          iostat -n 0 -w 10 > "$RUNNER_TEMP/cpu.log" & cpu=$!
           rc=0
-          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.which == 'debugger' && 'debugger' || format('{0}/{1}', matrix.part, matrix.which == '' && strategy.job-total || 1) }}" -j ${{ runner.environment == 'self-hosted' && 14 || 4 }} || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.which == 'debugger' && 'debugger' || format('{0}/{1}', matrix.part, strategy.job-total) }}" -j ${{ runner.environment == 'self-hosted' && 14 || 4 }} || rc=$?
           kill "$cpu" || true
-          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
+          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' "$RUNNER_TEMP/cpu.log"
           exit $rc
 
       # (Each test's result, for .github/ci/passrate.py's pass rates.)
@@ -342,6 +340,27 @@ jobs:
             build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
+  # The debugger suites (.github/ci/part.py's), on GitHub's Mac when the
+  # rest run on the Mac's own runner. (Not its build sent over: that is for
+  # its own macOS version.)
+  build-debugger:
+    needs: runners
+    if: needs.runners.outputs.mac == 'self'
+    name: build (debugger)
+    runs-on: macos-26
+    timeout-minutes: 60
+    env: *mac-build-env
+    steps: *mac-build-steps
+
+  test-debugger:
+    needs: build-debugger
+    strategy:
+      matrix: {part: [1], which: [debugger]}
+    name: test (debugger)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps: *mac-test-steps
+
   # Every suite in tests/drive/ is one ctest runs (.github/ci/suites.py).
   suites:
     runs-on: ubuntu-latest
@@ -362,7 +381,7 @@ jobs:
 # Macs). `linux` is the one check.
   linux-build:
     needs: runners
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
@@ -443,7 +462,7 @@ jobs:
 
   linux-test:
     needs: [runners, linux-build]
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.runners.outputs.linux == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
@@ -504,7 +523,7 @@ jobs:
         env:
           # (Half the Arch box's 32 CPUs: it is someone's machine.)
           BLIT_CI_JOBS: ${{ runner.environment == 'self-hosted' && '16' || '' }}
-          BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr|no Node with Vitest'
+          BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr|no cargo|no rustc|no rust-analyzer|no Node with Vitest'
 
       - name: Summary
         if: ${{ !cancelled() }}
@@ -544,7 +563,7 @@ jobs:
   # in src/ is red.
   clang:
     needs: [runners, linux-build]
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","blit-arch"]') || 'ubuntu-latest' }}
+    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -580,7 +599,7 @@ jobs:
           - {os: ubuntu-latest, container: 'archlinux:latest', shells: 'sh'}
           - {os: macos-26, shells: 'sh bash'}
     needs: runners
-    runs-on: ${{ matrix.os == 'macos-26' && needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","blit-mac"]') || matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 10
     name: installer (${{ matrix.container || matrix.os }})
@@ -594,11 +613,13 @@ jobs:
 
   # One check for the whole run, as before the tests were split.
   macos:
-    needs: [build, test]
+    needs: [build, test, build-debugger, test-debugger]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Every part passed
         run: |
-          echo "build: ${{ needs.build.result }}, tests: ${{ needs.test.result }}"
-          [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test.result }}" = success ]
+          echo "build: ${{ needs.build.result }}, tests: ${{ needs.test.result }}; the debugger's apart: ${{ needs.build-debugger.result }}, ${{ needs.test-debugger.result }}"
+          [ "${{ needs.build.result }}" = success ] && [ "${{ needs.test.result }}" = success ] || exit 1
+          # (Skipped, both, where GitHub's Macs ran every suite.)
+          case "${{ needs.build-debugger.result }} ${{ needs.test-debugger.result }}" in "success success"|"skipped skipped") ;; *) exit 1 ;; esac

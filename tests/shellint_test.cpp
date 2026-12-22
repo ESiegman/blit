@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "scratch.hpp"
 #include "process.hpp"
 #include "shellint.hpp"
 
@@ -44,7 +45,8 @@ int main() {
 
     // The command run with a "shell" that only says where it is: the files
     // written under the folder given, then that shell started as a login one.
-    char tmpl[] = "/tmp/blit-shellint-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-shellint-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* dir = ::mkdtemp(tmpl);
     if (!dir) return std::printf("FAIL: no temporary folder\n"), 1;
     std::vector<std::string> argv = shell_integration_argv("export LANG=C.UTF-8\n", dir);

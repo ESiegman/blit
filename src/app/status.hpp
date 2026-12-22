@@ -71,8 +71,9 @@ public:
     virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;
 
     // A list to choose from whose rows change as the user types: `typed` told
-    // each new text, find_set_items() bringing its rows; whether the box at the
-    // top is open.
+    // each new text, find_set_items() bringing its rows, all shown, in their
+    // order (InputAccess's find_live_items: only those with what is typed in
+    // them); whether the box at the top is open.
     virtual void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
     virtual void find_set_items(std::vector<std::string> items) = 0;
     virtual bool find_open() = 0;

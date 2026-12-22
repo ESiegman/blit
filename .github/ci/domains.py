@@ -88,13 +88,14 @@ DOMAINS = {
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram markdown
-        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe""",
+        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
+        aligntext numbercol mdtable matrixedit tableedit""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -121,7 +122,7 @@ DOMAINS = {
         applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
-    "debug": """valgrind langdebug debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
+    "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
@@ -133,13 +134,15 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests jstests testpick mutation apptest appmutation",
+    "tests": "tests cargotests jstests testpick mutation apptest appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
+    # The notes folder: a note's Markdown read, the index over every note.
+    "notes": "notemd notesdb notesindex appnotes",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
@@ -157,7 +160,7 @@ DOMAINS = {
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
         appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
-        toolchains appdoctor texttransform apptransform""",
+        toolchains appdoctor appcolumns texttransform apptransform""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic
@@ -170,7 +173,7 @@ LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
-    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",
 }
@@ -178,7 +181,7 @@ FEATURE_USES = {
     "data": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "docs": "python notebook git", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
+    "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
     "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

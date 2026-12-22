@@ -120,6 +120,9 @@ private:
     void tool_end();
     bool test_line(std::string_view text);        // buildtests.cpp: test frameworks' results, sizes, timing
     void test_end();
+    bool rust_line(std::string_view text);        // buildrust.cpp: Rust's test programs, a panic's place
+    void rust_panic_end();
+    void rust_result(std::string_view name, u8 result, std::string_view message, std::string_view path = {}, u32 line = 0, double seconds = 0);
     bool cmake_line(std::string_view text);
     bool python_line(std::string_view text);
     bool matlab_line(std::string_view text);      // buildmatlab.cpp: MATLAB's errors and warnings
@@ -212,6 +215,12 @@ private:
     BuildProblem mat_file_;
 
     // (Each kind's own state, below its name.)
+    // buildrust.cpp:
+    // The test program running, the test whose output the lines are, and a
+    // panic being read: its place, its message so far.
+    std::string rust_program_, rust_test_, rust_path_, rust_message_;
+    u32 rust_line_ = 0, rust_col_ = 0, rust_lines_ = 0;
+    bool rust_panic_ = false;
     // buildvalidation.cpp:
     // A validation message being read (its lines go on to its end), what it
     // is so far (its path as written; none: no place), whether it is one to
@@ -238,6 +247,7 @@ private:
     // they add to it depends on the tool's.
     enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldTsc, kHeldTscSource, kHeldMacUndefined, kHeldMacDuplicate } tool_held_ = kHeldNone;
     BuildProblem tool_problem_;
+    u32 tool_diagram_line_ = 0;  // (the source line a diagram is at)
     bool tool_vl_timed_ = false;  // (the problem held is a Verilator model's, said as it ran: its $stop folds into it)
     bool tool_problem_ld_ = false;  // (a linker's: counted in tool_ld_found_)
     // The last line that could head Ruff's or naga's diagram (its place is
@@ -328,12 +338,13 @@ public:
     // "Suite.Name", Catch2's and doctest's test case, Unity's function,
     // CTest's test; by the numbers of TestCase::Result (tests.hpp).
     struct TestResult {
-        std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest")
+        std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest", "Rust")
         u8 result = 0;                // 1 passed, 2 failed, 3 skipped
         std::string message;          // a failure's, or why it was skipped
         std::string path;             // (pytest's, from blit's plugin: where it failed, and how long it took)
         u32 line = 0;
         double seconds = 0;
+        std::string program = {};     // (Rust's: the test program it is in, cargo_program_name's or nextest's id: names are a program's own)
     };
     // A size the output gave: a memory region's, as the linker's
     // --print-memory-usage has it (total: the region's), or a section's from
@@ -441,6 +452,11 @@ struct TextPlace {
     i32 exp = 0;
 };
 bool place_in_text(std::string_view text, size_t at, TextPlace* out, bool times = false);
+
+// A test program as `cargo test` names it before it runs it ("Running
+// unittests src/lib.rs (target/debug/deps/app-0f3c)"): its source and its
+// file's name, "src/lib.rs app-0f3c" ("": not such a line).
+std::string cargo_program_name(std::string_view running);
 
 // "a/./b/../c" as "a/c"; a leading "/" kept.
 std::string tidy_path(std::string_view path);

@@ -392,7 +392,7 @@ def test_search_everywhere(t):
     t.check(
         "commands and settings by the starts of their words, not any letters in order",
         run(t, "key:cmd+K;text:tot;finddump"),
-        "everywhere [tot] 6 : Commands: >Go to the next hit of Search in files Go to the previous hit of Search in files Go to the test, header or binding file\u2026 Add the next match to the carets Go to the next problem Go to the previous problem",
+        "everywhere [tot] 6 : Commands: >Go to the next hit of Search in files Go to the previous hit of Search in files Go to the test, header or binding file\u2026 Add the next match to the carets Add to the numbers selected\u2026 Go to the next problem",
     )
     t.check("nothing", run(t, "key:cmd+K;text:qqqzzz;findwait;frame;finddump"), "everywhere [qqqzzz] 0 :")
     # A file open from outside the folder (init.lua, a plugin's) by its name

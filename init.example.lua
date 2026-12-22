@@ -106,8 +106,8 @@
 -- blit.opt.syntax.bold = true            -- the same for bold
 -- blit.opt.syntax.bracket_colors = true  -- brackets coloured by how deep they are
 
--- blit knows where to get the grammars of C, C++ (HIP files too) and Python,
--- JavaScript and TypeScript,
+-- blit knows where to get the grammars of C, C++ (HIP files too), Python,
+-- Rust, JavaScript and TypeScript,
 -- CMake, Make, JSON, TOML, YAML, Markdown, shell scripts and Lua;
 -- SystemVerilog, Verilog, VHDL and Tcl; GLSL, HLSL, WGSL, Slang and Metal;
 -- CUDA; assembly, PIO, linker scripts, devicetree and Kconfig; MATLAB;
@@ -118,7 +118,7 @@
 -- src/parser.c when that is not the top, `inherits` the languages whose
 -- highlight queries come before its own, `extensions` the file endings that
 -- are this language (these win over the built-in ones).
--- blit.opt.syntax.grammars.rust = { repo = "tree-sitter/tree-sitter-rust", rev = "v0.24.2", path = "", inherits = {}, extensions = { "rs" } }
+-- blit.opt.syntax.grammars.go = { repo = "tree-sitter/tree-sitter-go", rev = "v0.25.0", path = "", inherits = {}, extensions = { "go" } }
 -- blit.opt.syntax.grammars.c = { extensions = { "h" } }   -- .h files as C rather than C++
 -- `parser` makes a language another's grammar under its own name (and so
 -- with none of that language's servers), `filenames` are whole file names
@@ -164,7 +164,7 @@
 -- language by, where it wants another than blit's: one for every
 -- language, or a table by language ({ cuh = "cuda-cpp" }).
 -- blit.opt.lsp.servers.clangd = { command = { "clangd", "--background-index", "--clang-tidy" }, init_options = '{"fallbackFlags": ["-std=c++23"]}' }
--- blit.opt.lsp.servers["rust-analyzer"] = { command = { "rust-analyzer" }, languages = { "rust" }, roots = { "Cargo.toml", ".git" }, settings = '{"rust-analyzer": {"check": {"command": "clippy"}}}' }
+-- blit.opt.lsp.servers["rust-analyzer"] = { settings = '{"rust-analyzer": {"check": {"command": "clippy"}}}' }
 -- blit.opt.lsp.servers.pylsp = { enabled = false }   -- never start this one
 
 ---------------------------------------------------------------- git
@@ -317,6 +317,9 @@
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
+
+---------------------------------------------------------------- notes
+-- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link

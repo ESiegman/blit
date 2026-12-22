@@ -5,7 +5,7 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 On this page:
 
 - [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
-- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Snippets](#snippets) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -522,6 +522,7 @@ installed unless you press Install on the message that names a missing one.
 |---|---|
 | C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
 | Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
+| Rust | `rust-analyzer` (one for a whole Cargo workspace: [Rust](rust.md)) |
 | TypeScript, JavaScript (with JSX) | `tsc` of TypeScript 7 or later, `vtsls`, `typescript-language-server`; the project's own in `node_modules/.bin` first ([TypeScript](typescript.md#errors-and-completion)) |
 | CMake | `neocmakelsp`, `cmake-language-server` |
 | JSON | `vscode-json-language-server` |
@@ -637,11 +638,11 @@ blit.opt.lsp.servers.clangd = {   -- change a built-in server: only what is list
 blit.opt.lsp.servers.marksman = { enabled = false }   -- never start this one
 
 -- A language blit does not have built in: its files, then its server.
-blit.opt.syntax.grammars.rust = { extensions = { "rs" } }   -- (add repo and rev for colours too)
-blit.opt.lsp.servers["rust-analyzer"] = {
-  command = { "rust-analyzer" },
-  languages = { "rust" },
-  roots = { "Cargo.toml", ".git" },
+blit.opt.syntax.grammars.go = { extensions = { "go" } }   -- (add repo and rev for colours too)
+blit.opt.lsp.servers.gopls = {
+  command = { "gopls" },
+  languages = { "go" },
+  roots = { "go.work", "go.mod", ".git" },
 }
 ```
 
@@ -741,6 +742,7 @@ blit recognises by itself:
 |---|---|---|
 | C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
 | Python | `python` | `.py`, `.pyi`, notebooks |
+| Rust | `rust` | `.rs` |
 | JavaScript | `javascript` | `.js`, `.mjs`, `.cjs`, `.jsx`, a `#!` line for `node` |
 | TypeScript | `typescript`, `tsx` | `.ts`, `.mts`, `.cts`, a `#!` line for `tsx`, `ts-node`, `deno` or `bun`; `.tsx` |
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
@@ -774,17 +776,17 @@ Verilog, Metal and PIO use another language's grammar under their own
 names (see `parser` below): installing one installs that grammar, and
 none of them gets a server of that language. Each is installed when asked for,
 as any grammar is; until then the status bar says `(no colours)` beside
-the language. A file of any other type, a `.rs` or a `.go` say, opens as
+the language. A file of any other type, a `.go` or a `.kt` say, opens as
 plain text.
 
 Any other language is added in init.lua: where its grammar comes from, and
 which file endings are that language.
 
 ```lua
-blit.opt.syntax.grammars.rust = {
-  repo = "tree-sitter/tree-sitter-rust",   -- "owner/name" on GitHub
-  rev = "v0.24.2",                         -- a commit or a tag
-  extensions = { "rs" },                   -- files ending in .rs are Rust
+blit.opt.syntax.grammars.go = {
+  repo = "tree-sitter/tree-sitter-go",     -- "owner/name" on GitHub
+  rev = "v0.25.0",                         -- a commit or a tag
+  extensions = { "go" },                   -- files ending in .go are Go
 }
 -- Two more fields when a grammar needs them: path, the folder in the
 -- repository that holds src/parser.c when it is not the top, and inherits,
@@ -792,8 +794,8 @@ blit.opt.syntax.grammars.rust = {
 blit.opt.syntax.grammars.c = { extensions = { "h" } }   -- .h files as C rather than C++
 ```
 
-The name (`rust`) is the language's name everywhere in blit: a language
-server's `languages` use it, and `blit --install-grammar rust` gets the
+The name (`go`) is the language's name everywhere in blit: a language
+server's `languages` use it, and `blit --install-grammar go` gets the
 grammar. A grammar named like a built-in one changes only what it
 lists. Endings from init.lua win over the built-in ones. Once init.lua
 names a language, `extensions` alone is enough to have its files picked
@@ -975,6 +977,74 @@ each (or with part of a line selected at each), the ones on lines work on
 those lines or parts among themselves: three selected arguments sort in
 place. Files over 4 MB have no diff.
 
+### Columns: aligning, sequences, sums
+
+"Align the lines on…" (`\E:`) puts blanks before a sign until it is in one
+column on every line that has it: on the lines selected or with a caret, or
+with nothing selected those around the cursor up to a blank line. One
+character is taken as it is, with the operator it is part of (`=` lines up
+`=`, `+=` and `==` by their ends); anything longer is a pattern, as `/`
+takes it. A comma or a colon with no blank before it stays against its
+word, and what follows is lined up. Lines without the sign are left alone.
+"Align the lines on every match of…" (`\E;`) does each one in the line, not
+only the first.
+
+"Fill the carets with a sequence…" (`\E#f`) puts a number at each caret,
+in place of what it has selected: at every line of a Visual Block, or
+before the first word of each line when lines are selected. It asks for a
+start, then if you like a step, a base and a width:
+
+| Typed | Put in |
+|---|---|
+| `1` | 1, 2, 3 |
+| `0x10 4` | 0x10, 0x14, 0x18 |
+| `0 5 hex 4` | 0000, 0005, 000a (`HEX`: in capitals) |
+| `0 1 0b 3` | 0b000, 0b001, 0b010 |
+| `001` | 001, 002, 003 |
+| `8'h00 8` | 8'h00, 8'h08, 8'h10 |
+| `1.5 -0.25` | 1.50, 1.25, 1.00 |
+
+The base is 2 to 36, or `hex`, `dec`, `oct`, `bin`; written `0x`, `0b` or
+`0o` it is put before each number.
+
+"Add to the numbers selected…" (`\E#+`) and "Multiply the numbers
+selected…" (`\E#*`) change every number in what is selected (a Visual Block
+or a column of carets, for one column of several). With nothing selected
+they take the column of the table or matrix the cursor is in, or the number
+at each caret. The amount is worked out as the calculator does (`-1`,
+`0x10`, `1 << 4`, `0.5`). Each number stays as it was written: hexadecimal,
+binary and Verilog literals in their base, with their zeros in front,
+capitals, digit separators and suffixes. If one result cannot be written so
+(past 64 bits, or past the size of `8'hFF`), nothing is changed and blit
+says why. "Sum the numbers selected" (`\E#s`) says their sum and lists it in
+decimal, hexadecimal and binary; Enter copies the one chosen.
+
+### Tables and matrices
+
+With the cursor in a Markdown table, or in a matrix written in code, these
+work on its row or column:
+
+| | |
+|---|---|
+| Move the column left / right | `\E\|h` / `\E\|l` |
+| Move the row up / down | `\E\|k` / `\E\|j` |
+| Insert a column on the left / right | `\E\|H` / `\E\|L` |
+| Insert a row above / below | `\E\|K` / `\E\|J` |
+| Delete the column / the row | `\E\|c` / `\E\|r` |
+
+A Markdown table (in a comment too) stays lined up if it was, by its
+columns' alignment, and its header stays the first row. A matrix is
+MATLAB's `[1 2; 3 4]` or a cell array, a list of lists in Python (NumPy's
+`np.array([[1, 2], [3, 4]])`), JavaScript, TypeScript and JSON, braces in C,
+C++, Java and Lua, or Rust's arrays. New cells are `0`, or an empty string
+among strings. The way it is laid out is kept, and a comment after a row
+goes with the row. Sizes in the declaration follow: `int m[2][3]`,
+`std::array<std::array<int, 3>, 2>`, `Eigen::Matrix<double, 2, 3>`,
+`[[i32; 3]; 2]`; for one that is a name, blit says to change it. Rows of
+different lengths have no columns to edit, and one plane of a deeper array
+in Python or Rust keeps its size (its rows and columns only move); blit
+says so.
+
 ### Snippets
 
 A language server's completion that is a snippet goes in
@@ -1019,6 +1089,8 @@ and outputs). Each is a snippet: Tab goes from one place to type to the
 next. "Document the function (Doxygen, docstring or help block)" (`\ c M`)
 writes the one for the function at the cursor.
 
+### Folding and the scroll bar's marks
+
 **Marks along the scroll bar**, down the right edge of a file longer than
 its view, show where in the whole file the cursor is, and the problems,
 breakpoints, matches of Find in this file and lines changed since the last
@@ -1030,8 +1102,16 @@ change).
 folds the block that starts on the cursor's line, or else the innermost
 the cursor is in (Vim's `zc`), and Cmd+Option+] unfolds it (`zo`; `za`
 switches). "Fold every block" and "Unfold every block" in the command
-search (`zM`, `zR`) do the whole file. The blocks are the tree's: anything
-in brackets over three lines or more (the closing line stays), an
+search (`zM`, `zR`) do the whole file. "Fold or unfold every #ifdef
+branch", "Fold or unfold every comment" and "Fold or unfold every function
+body" (`\ E I`, `\ E C`, `\ E B`) do those of one kind: the first time they
+fold, again they unfold, and other folds stay as they are. The branches
+are any language's own (`#if` in C, `` `ifdef `` in SystemVerilog; a header's
+include guard is left open), a comment has two lines or more (a Python
+docstring is one), and function bodies need the language's grammar. Folding
+changes no text, so Undo and `.` pass over it.
+
+The blocks are the tree's: anything in brackets over three lines or more (the closing line stays), an
 indented block, a comment of several lines, a `#if`; a file with no
 grammar folds by indentation. A folded line has `›` beside its number and
 `⋯ 12 lines` after its text; a click on either unfolds it. Up and Down

@@ -89,6 +89,7 @@ private:
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void debug(size_t i);
     void debug_cocotb(size_t i);
+    void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
     void debug_suite(size_t i);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
     void take_run(std::vector<std::string> texts);

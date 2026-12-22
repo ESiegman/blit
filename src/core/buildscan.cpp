@@ -225,6 +225,7 @@ void BuildScan::finish() {
     validation_end();
     matcher_end();
     tool_end();
+    rust_panic_end();
     test_end();
     tested_.clear();
     progress_end();
@@ -308,7 +309,7 @@ void BuildScan::line(std::string_view text) {
         }
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
-    if (test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (rust_line(text) || test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
     if (tex_line(text)) return;
     compiler_line(text);
 }
@@ -763,6 +764,16 @@ std::string BuildScan::resolve(std::string_view path) {
         }
         for (size_t i = hints_.size(); i-- > 0 && pick.empty();) {
             std::string full = tidy_path(hints_[i] + "/" + key);
+            if (exists_(prefix_ + full)) pick = std::move(full);
+        }
+        // (A package built from its own folder in a workspace: rustc's paths
+        // are from the workspace's, a folder or more above.)
+        std::string_view above = base_;
+        for (int up = 0; up < 4 && pick.empty() && key.find('/') != std::string::npos; ++up) {
+            const size_t slash = above.rfind('/');
+            if (slash == std::string_view::npos || slash == 0) break;
+            above = above.substr(0, slash);
+            std::string full = tidy_path(std::string(above) + "/" + key);
             if (exists_(prefix_ + full)) pick = std::move(full);
         }
     }

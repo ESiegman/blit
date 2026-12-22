@@ -1,0 +1,114 @@
+#pragma once
+// blit's notes, read: a note is a Markdown file (.md) anywhere in the notes
+// folder, and this finds in its text what makes it a note rather than a
+// page: its front matter (tags, aliases, date), its links ([[Note]],
+// [[Note#Heading|text]], ![[picture.png|480]], and Markdown's own), its
+// tags (#tag, #nested/tag), its tasks (- [ ] Read chapter 4
+// due:2026-01-20), its math ($...$, $$...$$), its callouts (> [!note]) and
+// its cells (fenced code). Each with where it is in the text, so that what
+// uses it can follow it, light it, run it or rewrite it. Pure functions:
+// the index over every note is notesdb.hpp's, the drawing markdown.hpp's,
+// which these agree with on what is code and what is math.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+// (Everywhere here: `line` counts from 0, `from` and `to` are bytes of the
+// whole text, [from, to).)
+
+struct NoteTag {
+    std::string name;  // without its #, as written: "nested/tag"
+    u32 line = 0, from = 0, to = 0;
+    bool front = false;  // in the front matter's tags, not the text
+};
+
+struct NoteLink {
+    std::string target;   // what it names, as written: "Note", "a/b.md", "picture.png", "https://..."; "" for a place in the same note
+    std::string heading;  // after its #: "Heading"
+    std::string text;     // what it shows instead ("" none): after its |, or Markdown's [text] (a picture's width, its alt text)
+    u32 line = 0, from = 0, to = 0;       // all of it, brackets and all
+    u32 name_from = 0, name_to = 0;       // the target alone (what a rename rewrites)
+    bool wiki = false;   // [[...]]; else Markdown's [text](target) or [ref]: target
+    bool embed = false;  // ! in front of it: the note, or the picture, itself
+    // A web page's or another program's (https:, mailto:), not a file's.
+    bool outside() const;
+};
+
+struct NoteTask {
+    std::string text;  // what is to be done, its due: left out
+    std::string due;   // "2026-01-20", "" none
+    u32 line = 0;
+    u32 mark = 0;      // the byte between its brackets: ' ', or 'x' once done
+    u32 indent = 0;    // the columns before its bullet (one under another is further in)
+    bool done = false;
+};
+
+struct NoteMath {
+    std::string tex;  // between its dollars
+    u32 line = 0, from = 0, to = 0;  // the dollars with it
+    bool block = false;  // $$...$$ on lines of its own (or \[...\])
+};
+
+struct NoteHeading {
+    std::string text;
+    u32 line = 0;
+    u32 level = 1;
+};
+
+struct NoteCallout {
+    std::string kind;   // in small letters: "note", "definition", "warning", any other
+    std::string title;  // after its brackets, "" none
+    u32 line = 0, end = 0;  // the quote's lines, [line, end)
+    char fold = 0;      // '-' starts shut, '+' open but can be shut, 0 neither
+};
+
+struct NoteCell {
+    std::string lang;  // the first word after the fence, in small letters ("python"); "" none
+    std::string info;  // all that is after the fence
+    u32 line = 0, end = 0;  // its lines with its fences, [line, end)
+    u32 from = 0, to = 0;   // the code's bytes, whole lines (in a quote or a list, with what is in front of each: note_cell_code)
+    u32 indent = 0;    // the columns the fence is in by
+    u32 quote = 0;     // the >s it is in
+    bool closed = false;  // it has its closing fence
+    // What the cell above it said, saved in the note: not a cell to run.
+    bool output() const { return lang == "output"; }
+};
+
+struct NoteFront {
+    std::vector<std::string> aliases;
+    std::string date;  // "2026-12-18", "" none (or not a date)
+    u32 lines = 0;     // how many it takes at the note's top, its ---s with them (0: there is none)
+};
+
+struct Note {
+    NoteFront front;
+    std::vector<NoteHeading> headings;
+    std::vector<NoteLink> links;
+    std::vector<NoteTag> tags;  // the front matter's first
+    std::vector<NoteTask> tasks;
+    std::vector<NoteMath> math;
+    std::vector<NoteCallout> callouts;
+    std::vector<NoteCell> cells;
+};
+
+// A note's text read. Each list is in the order of the text. Never fails:
+// what is not closed ("[[Note", "$x") is text.
+Note note_read(std::string_view text);
+
+// A cell's code by itself: each line without the quote's >s and the
+// indentation of its fence.
+std::string note_cell_code(std::string_view text, const NoteCell& cell);
+
+// Whether a file is a note by its name (.md), and what a note is called: its
+// file's name without the .md ("classes/Compilers.md": "Compilers").
+bool note_file(std::string_view path);
+std::string_view note_title(std::string_view path);
+
+// Whether s is a day that exists, written 2026-01-20.
+bool note_date(std::string_view s);
+
+}  // namespace blit

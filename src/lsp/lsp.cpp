@@ -112,6 +112,11 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}, {}, {}},
         {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}, {}, {}},
         {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}, {}, {}},
+        // (Rust: its errors, the borrow checker's with them, are cargo
+        // check's, which it runs as a file is saved. rustup puts a stand-in
+        // of its name on the PATH before the component is there.)
+        {"rust-analyzer", {"rust-analyzer"}, {"rust"}, {"Cargo.toml", "rust-project.json", ".git"}, "", "", true, {}, {}, {}, {}, {}, {},
+         {"Cargo.toml", "[workspace"}, {"Unknown binary 'rust-analyzer'", "rustup has it to add: rustup component add rust-analyzer rust-src"}},
         // Hardware: slang-server, with verible beside it for its lint,
         // formatting and fixes (alone, everything it does).
         {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}, {}},
@@ -239,6 +244,8 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
             if (s.command.empty()) s.command = b.command;
             if (s.languages.empty()) s.languages = b.languages;
             if (s.roots.empty()) s.roots = b.roots;
+            if (s.workspace.empty()) s.workspace = b.workspace;
+            if (s.cannot_start.empty()) s.cannot_start = b.cannot_start;
             if (s.language_ids.empty()) s.language_ids = b.language_ids;
             if (s.roles.empty()) s.roles = b.roles;
             s.settings = under(b.settings, s.settings);
@@ -426,6 +433,38 @@ std::string find_root(const std::string& dir, const std::vector<std::string>& ma
         at.resize(slash);
     }
     return dir;
+}
+#endif
+
+#if !defined(_WIN32)
+// A file's text (its last `most` bytes).
+std::string read_text(const std::string& file, long most) {
+    std::string out;
+    std::FILE* f = std::fopen(file.c_str(), "rb");
+    if (!f) return out;
+    if (std::fseek(f, 0, SEEK_END) == 0) {
+        const long size = std::ftell(f);
+        if (std::fseek(f, std::max(0L, size - most), SEEK_SET) == 0) {
+            out.resize(static_cast<size_t>(std::max(0L, std::min(size, most))));
+            out.resize(std::fread(out.data(), 1, out.size(), f));
+        }
+    }
+    std::fclose(f);
+    return out;
+}
+
+// The nearest folder at or above `root` whose marker file has the words
+// that make it a whole workspace's (LspServer::workspace); `root` if none.
+std::string workspace_root(const std::string& root, const std::vector<std::string>& workspace) {
+    if (workspace.size() < 2) return root;
+    std::string at = root;
+    for (int depth = 0; depth < 64 && !at.empty(); ++depth) {
+        if (const std::string text = read_text(at + "/" + workspace[0], 1l << 20); text.starts_with(workspace[1]) || text.find("\n" + workspace[1]) != std::string::npos) return at;
+        const size_t slash = at.rfind('/');
+        if (slash == std::string::npos || slash == 0) break;
+        at.resize(slash);
+    }
+    return root;
 }
 #endif
 
@@ -1490,6 +1529,12 @@ struct Lsp::Conn::Worker {
         std::string found;
         int status = 0;
         if (!c.server.roots.empty() && run_there(argv, &found, &status) && status == 0 && found.starts_with('/')) dir = found;
+        if (c.server.workspace.size() == 2) {
+            const std::vector<std::string> whole = {"/bin/sh", "-c",
+                                                    "d=$1; while [ -n \"$d\" ]; do grep -q \"^$3\" \"$d/$2\" 2>/dev/null && { printf %s \"$d\"; exit 0; }; d=${d%/*}; done; exit 1",
+                                                    "sh", dir, c.server.workspace[0], "\\" + c.server.workspace[1]};
+            if (run_there(whole, &found, &status) && status == 0 && found.starts_with('/')) dir = found;
+        }
         c.root = c.remote + dir;
         return true;
     }
@@ -2905,6 +2950,8 @@ struct Lsp::Conn::Worker {
             // (How, where it went by itself: a crash's signal, an exit's code.)
             if (ended >= 0 && WIFSIGNALED(ended)) m.text += " (" + signal_words(WTERMSIG(ended)) + ")";
             else if (ended >= 0 && WIFEXITED(ended) && WEXITSTATUS(ended) != 0) m.text += " (exit code " + std::to_string(WEXITSTATUS(ended)) + ")";
+            // (Installed, but not whole: what is missing, in place of that.)
+            if (c.server.cannot_start.size() == 2 && read_text(log_file, 1000).find(c.server.cannot_start[0]) != std::string::npos) m.text = c.server.name + " is not all installed: " + c.server.cannot_start[1];
             c.push(std::move(m));
         }
     }
@@ -3415,6 +3462,7 @@ std::string Lsp::root_for(const LspServer& server, const std::string& dir) const
             const std::string above = own.empty() ? root : find_root(root.substr(0, root.rfind('/')), own, &found);
             if (found) root = above;
         }
+        root = workspace_root(root, server.workspace);
         // And a server of its kind already running for a folder holding it
         // (a docs/requirements.txt inside a project pyright has): that one,
         // not a second one with its own index.

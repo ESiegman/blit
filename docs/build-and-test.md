@@ -17,7 +17,8 @@ make (with its targets), autotools and Ninja for C, C++ and HIP,
 [ESP-IDF and PlatformIO](embedded.md#esp-idf-and-platformio) for firmware, and uv
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
 for a package with a `__main__`, and `uv run --script` for a script with
-PEP 723's `# /// script` block, which names its own dependencies). Other languages' build systems are
+PEP 723's `# /// script` block, which names its own dependencies), and
+[Cargo](rust.md#building-and-running) for Rust. Other languages' build systems are
 init.lua's to add, with `blit.build.add` (below). A build preset whose
 folder has not been configured yet (a fresh clone) configures it first
 (`cmake --preset debug && cmake --build --preset debug`). Its folder may
@@ -819,7 +820,8 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 `ctest --show-only=json-v1`), and pytest's (`--collect-only`; `-m
 pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
-`python3 -m pytest`), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
+`python3 -m pytest`), Rust's ([cargo test or
+nextest](rust.md#tests)), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
 (each package's own runner, from its `node_modules`). A Build tab task that runs the tests (`make
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
@@ -837,7 +839,7 @@ above pytest's tests when it found some.
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
-as CTest has it), a pytest test (under debugpy: see
+as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
 comparison such as `verifyEqual`: the elements that differ, as its failure
@@ -890,7 +892,8 @@ else the first), opens a tab with the two values its assertion compared,
 as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
 Jest's "Expected" and "Received", Vitest's "expected X to be Y",
 GoogleTest's "Expected equality of these values" (each expression and
-what it is) and its older "Actual / Expected", Catch2's "with expansion",
+what it is) and its older "Actual / Expected", Rust's `left:` and
+`right:`, Catch2's "with expansion",
 numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short
 values are each on a line, under each other, the part where they differ
 lit; longer ones, or values over several lines (a long list or dict a line

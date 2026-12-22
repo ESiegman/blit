@@ -107,6 +107,7 @@
 #include "fsio.hpp"
 
 #include "doclib.hpp"
+#include "appnotes.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
@@ -1483,6 +1484,7 @@ bool App::save() {
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_runs().saved(path);     // (and the simulation, when that is on)
+        notes().saved(path);        // (a note: read into the notes' index again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);

@@ -51,12 +51,55 @@ struct TestCase {
     u32 fail_line = 0;
     std::string failure_output;  // that text, then what the test printed (system-out, system-err), at most 64 KB: what the failure view shows
     bool flaky = false;   // it has failed and passed with nothing saved between (or failed on a run after passing)
+    // An adapter's (below), kHdl: who reads and runs it; its program as the
+    // runner names it, the folder that runs in, the source file it is made from.
+    const struct TestAdapter* adapter = nullptr;
+    std::string target, home, source;
     std::string stats;    // (a property-based test's, Hypothesis's: "100 cases, 97 unique, 3 gave up", as its last run observed)
 };
 
+struct TestOutcome;
+// A runner whose tests are more than names: the program each is in (names
+// are a program's own), the file it is written in, a program that can be
+// debugged. A language's runner is one of these (cargotests.hpp has
+// Rust's), beside its row of commands below; the Tests tab asks it and
+// knows no language itself.
+struct TestAdapter {
+    const char* extension;              // the source files its tests are written in (".rs")
+    std::vector<std::string> programs;  // what it runs: one not installed is said
+    // What its `list` printed, as tests: id, name, group, command (the
+    // program and the arguments that run that test alone), target, home and source.
+    std::vector<TestCase> (*list)(std::string_view printed);
+    // The command that runs these (`every`: they are all of the folder's),
+    // writing what it reports to the file `report`.
+    std::string (*run)(const std::vector<const TestCase*>& tests, bool every, const std::string& report);
+    std::vector<TestOutcome> (*report)(std::string_view text);
+    // Whether an outcome's class (or an output's program) is a test's
+    // program: 2, it is; 1, it may be, built again since it was listed; 0, no.
+    int (*program)(const TestCase& t, std::string_view named);
+    // The command that builds a test's program for the debugger ("": a test
+    // with no program), and what it printed read: the program, and the
+    // environment ("NAME=value") the runner would give it.
+    std::string (*build)(const TestCase& t);
+    std::string (*built)(const TestCase& t, std::string_view printed, std::vector<std::string>* env);
+    // Where tests are written in a file's text (line from 0, name), and
+    // whether a test is that definition's in that file (its cases too).
+    std::vector<std::pair<u32, std::string>> (*defs)(std::string_view text);
+    bool (*defined)(const TestCase& t, const std::string& path, std::string_view def);
+};
+// The adapter whose tests a source file has, by its name (null: none).
+const TestAdapter* test_adapter_for(std::string_view path);
+// A run's outcome's test: the one of `among` (indices of tests) whose
+// program is surely its, else the one that may be (of those `asked`, by
+// their ids, first); -1 none.
+int adapter_test(const std::vector<TestCase>& tests, const std::vector<size_t>& among, std::string_view name, std::string_view program, const std::vector<std::string>& asked);
+// Why a list came out empty, in what the runner printed: its first line
+// that says "error", else its last.
+std::string runner_said_line(std::string_view printed);
+
 // A test runner run as shell commands (VUnit's, SVUnit's, and those
 // init.lua adds with blit.tests.add): found where one of `detect` (a name
-// or a glob) is, in the project's folder or a folder in it, and that file
+// or a glob, or a path from the folder) is, in the project's folder or a folder in it, and that file
 // has `contains` in it; `list` prints its tests there (each line without a
 // space one test's name); `run` runs them all, `some` those chosen. In
 // each, {tests} is the names chosen, each a word, {tests:SEP} the same
@@ -69,6 +112,8 @@ struct TestRunner {
     std::string contains;
     std::string list, run, some, junit;
     std::string cover;  // (with coverage: what {coverage} in run and some becomes, {cobertura} in it the Cobertura report's path)
+    std::string unless = {};               // (a file, a path from the folder, that leaves the folder to another runner)
+    const TestAdapter* adapter = nullptr;  // (its tests read and run by it, not by `run` and `some`; the folders in its own are its too)
 };
 const std::vector<TestRunner>& builtin_test_runners();
 std::vector<std::string> parse_test_list(std::string_view text);
@@ -121,9 +166,10 @@ std::vector<TestOutcome> parse_junit(std::string_view xml);
 // The two values an assertion compared, as a failure's text says them:
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",
 // GoogleTest's "Expected equality of these values" (its "Which is:"
-// lines) and its older "Value of / Actual / Expected", Catch2's "with
-// expansion", Jest's "Expected: / Received:", Vitest's "expected X to be
-// Y", numpy.testing's "x: / y:", pandas' "[left]: / [right]:".
+// lines) and its older "Value of / Actual / Expected", Rust's "left: /
+// right:", Catch2's "with expansion", Jest's "Expected: / Received:",
+// Vitest's "expected X to be Y", numpy.testing's "x: / y:", pandas'
+// "[left]: / [right]:".
 // Each with the name the framework gives it. False: none found.
 struct FailureValues {
     std::string left, right;            // (as the text has them)

@@ -162,8 +162,22 @@ add_subdirectory(src/app)
 add_subdirectory(src/editor)
 
 if(BLIT_DEV)
+  # Every test runs through tests/testhome.py: a home and a temporary folder
+  # of its own, failed if it wrote outside them, and refused in a person's
+  # own account (tests/isolated.py runs them as the runner's account). The test
+  # programs by CMake's launcher (before 3.29, what runs a cross-compiled
+  # one), the Python ones by their commands below.
+  find_program(BLIT_PYTHON NAMES python3 REQUIRED)
+  if(NOT WIN32)
+    set(blit_test_home ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/testhome.py)
+    set(CMAKE_TEST_LAUNCHER ${blit_test_home})
+    if(CMAKE_VERSION VERSION_LESS 3.29)
+      set(CMAKE_CROSSCOMPILING_EMULATOR ${blit_test_home})
+    endif()
+  endif()
+
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -294,6 +308,10 @@ if(BLIT_DEV)
   add_executable(blit_systrace_test tests/systrace_test.cpp src/editor/systrace.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_systrace_test PRIVATE blit_core)
   add_test(NAME systrace COMMAND blit_systrace_test)
+  # A note's Markdown: links, tags, front matter, tasks, math, callouts, cells (tests/notemd_test.cpp).
+  add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notemd_test PRIVATE blit_core)
+  add_test(NAME notemd COMMAND blit_notemd_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
@@ -337,6 +355,11 @@ if(BLIT_DEV)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
+  # Edits by structure (swap, split or join, blocks, f-strings) and the folds
+  # by kind, over text (tests/structedit_test.cpp).
+  add_executable(blit_structedit_test tests/structedit_test.cpp)
+  target_link_libraries(blit_structedit_test PRIVATE blit_core)
+  add_test(NAME structedit COMMAND blit_structedit_test)
   # Names that are no command, chords that never come, one given twice, and
   # a command list's own faults (tests/commandcheck_test.cpp); what opened a
   # panel or a tab, in words (tests/openwhy_test.cpp).
@@ -358,6 +381,11 @@ if(BLIT_DEV)
     add_executable(blit_statedb_test tests/statedb_test.cpp)
     target_link_libraries(blit_statedb_test PRIVATE blit_core)
     add_test(NAME statedb COMMAND blit_statedb_test)
+    # The notes' index: read, kept as the files change, searched by words,
+    # tag: and path:, made again when lost (tests/notesdb_test.cpp).
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    target_link_libraries(blit_notesdb_test PRIVATE blit_core)
+    add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
@@ -522,6 +550,10 @@ if(BLIT_DEV)
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)
   add_test(NAME ninjaprogress COMMAND blit_ninjaprogress_test)
+  # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
+  add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
+  target_link_libraries(blit_columns_test PRIVATE blit_core)
+  add_test(NAME columns COMMAND blit_columns_test)
   # The keys shown while presenting (tests/keyshow_test.cpp).
   add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
   target_link_libraries(blit_keyshow_test PRIVATE blit_core)
@@ -672,6 +704,10 @@ if(BLIT_DEV)
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
   add_test(NAME rapl COMMAND blit_rapl_test)
+  # Rust: Cargo.toml, cargo test's and cargo-nextest's lists, runs and reports, rustc's errors, the debuggers' scripts for its types (tests/cargo_test.cpp).
+  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
+  target_link_libraries(blit_cargo_test PRIVATE blit_core)
+  add_test(NAME cargo COMMAND blit_cargo_test)
   # Mutation testing: mutmut's results, mutation-testing-elements reports (tests/mutation_test.cpp).
   add_executable(blit_mutation_test tests/mutation_test.cpp src/editor/mutation.cpp)
   target_link_libraries(blit_mutation_test PRIVATE blit_core blit_lsp)
@@ -733,14 +769,13 @@ if(BLIT_DEV)
   # tests/drive/run.py, 77 when it could not run here. With PARTS N, a long
   # suite is N tests, SUITE:1/N to SUITE:N/N, that run at once and together
   # are the whole suite (run.py --part): ctest -R SUITE still runs it all.
-  find_program(BLIT_PYTHON NAMES python3 REQUIRED)
   # The manual against the source: links, the command menu's keys, settings,
   # command-line options and pictures (tests/docs_check.py; nothing is run).
   add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
   if(NOT WIN32)
     # blit with no window, from the command line: --lua, --headless,
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
-    add_test(NAME headless COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
+    add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
     # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
     add_test(NAME luatest COMMAND blit --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
   endif()
@@ -748,11 +783,11 @@ if(BLIT_DEV)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
     if(arg_PARTS)
       foreach(k RANGE 1 ${arg_PARTS})
-        add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
+        add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
         set_tests_properties(${name}:${k}/${arg_PARTS} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
       endforeach()
     else()
-      add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
+      add_test(NAME ${name} COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
       set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     endif()
   endfunction()
@@ -770,7 +805,7 @@ if(BLIT_DEV)
     blit_drive_test(picking)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
-    add_test(NAME xwindows COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
+    add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
     set_tests_properties(xwindows PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
@@ -789,6 +824,8 @@ if(BLIT_DEV)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
+    # Rust: Cargo, its tests, rust-analyzer and the debugger, with a stand-in for cargo and with the real one.
+    blit_drive_test(rust)
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
     blit_drive_test(dired)
@@ -810,9 +847,12 @@ if(BLIT_DEV)
     # Search in files' toggles and scopes, vendored code, the quickfix list, pickaxe, ast-grep, test and binding files.
     blit_drive_test(search)
     blit_drive_test(shape)
+    # Swap, split, surround and fold by kind, in C++, Python, SystemVerilog and MATLAB.
+    blit_drive_test(structure)
     # Reading and navigation aids: a type both ways, the next read or write, a function's exits, the outline filtered.
     blit_drive_test(reading)
     blit_drive_test(edit)
+    blit_drive_test(columnedit)
     blit_drive_test(testing)
     blit_drive_test(lua)
     blit_drive_test(start)
@@ -914,6 +954,8 @@ if(BLIT_DEV)
     blit_drive_test(slurm)
     # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
     blit_drive_test(library)
+    # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
+    blit_drive_test(notes)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.
@@ -926,11 +968,11 @@ if(BLIT_DEV)
     # otherwise it makes it C.UTF-8 for every program the suite starts (PEP
     # 538), and a compiler run from a case writes curly quotes where the
     # machine's own locale has straight ones. The keychain is a stand-in's
-    # (its secrets files in the build folder): no test reads or writes the
+    # (its secrets files in the test's own folder, tests/testhome.py): no test reads or writes the
     # machine's own, nor has the system ask whether it may.
     get_property(blit_tests DIRECTORY PROPERTY TESTS)
     set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0 BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false
-        BLIT_SECRET_TOOL=${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh BLIT_SECRET_STORE=${CMAKE_BINARY_DIR}/test-secrets)
+        BLIT_SECRET_TOOL=${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh)
     if(NOT APPLE)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()
@@ -958,9 +1000,18 @@ if(BLIT_DEV)
     endforeach()
   endif()
 
+  # A test program started by hand, not through tests/testhome.py, stops (tests/guard.c).
+  if(NOT WIN32)
+    get_property(blit_programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    list(FILTER blit_programs INCLUDE REGEX "^blit_(.*_test|fuzz)$")
+    foreach(t ${blit_programs})
+      target_sources(${t} PRIVATE tests/guard.c)
+    endforeach()
+  endif()
+
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
@@ -975,13 +1026,15 @@ endif()
 # src/app/app.hpp, which about 185 of the editor's files include (each App
 # feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
 # files, app*.cpp and main.cpp, get it precompiled; the others, which do not
-# all include it, compile as before. (ccache is told the sloppiness it
+# all include it, compile as before, as does applsp.cpp, which declares
+# what it needs of app.hpp itself. (ccache is told the sloppiness it
 # needs to cache them, above.)
 if(BLIT_PCH)
   get_target_property(blit_sources blit SOURCES)
   foreach(f ${blit_sources})
     get_filename_component(n ${f} NAME)
-    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$")
+    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$" OR n STREQUAL "applsp.cpp")
+      get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
       set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
   endforeach()

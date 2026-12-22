@@ -75,6 +75,7 @@
 #include "apptcl.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
+#include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
@@ -947,6 +948,7 @@ int App::run_bench() {
 //   lspextras[:colours]    print the inlay hints on show in the file in front, and the servers' colours there
 //                          (:colours, with the colour each is drawn in, #rrggbb)
 //   compdump               print the completion list's rows (label and detail), joined by " | "
+//   compwait:TEXT          wait until that list has TEXT in it (10 s at most)
 //   asked                  print the last question a box would have asked (scripted runs answer yes, or Don't Save)
 //   answer:save            closing a tab or quitting with changes is answered Save from here on (answer:dontsave: back)
 //   clock; within:MS       start a stopwatch; print whether the main thread got here within MS milliseconds
@@ -1143,6 +1145,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp().signature_dump().c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", lsp().completion_dump().c_str());
+        } else if (verb == "compwait") {  // compwait:TEXT, the completion list has TEXT in it (10 s at most)
+            if (!settle_until([&] { return lsp().completion_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "compwait: no \"%s\" in %s\n", arg.c_str(), lsp().completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
             std::fprintf(stderr, "%s\n", editorconfig().dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
@@ -2284,6 +2289,10 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
+        } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
+            if (!settle_until([&] { return !notes().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+        } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED
+            std::fprintf(stderr, "notes %s\n", notes().dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
