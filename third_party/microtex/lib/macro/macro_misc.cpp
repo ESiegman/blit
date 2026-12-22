@@ -133,11 +133,12 @@ macro(raisebox) {
 macro(romannumeral) {
   static const int numbers[] = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
   static const string letters[] =
-    {"M", "CM", "D", "CD", "C", "XC", "", "XL", "X", "IX", "V", "IV", "I"};
+    {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
   string roman;
 
-  int num;
+  int num = 0;
   valueOf(trim(args[1]), num);
+  if (num > 9999) throw ex_parse("too large a Roman number");  // blit
   for (int i = 0; i < 13; i++) {
     while (num >= numbers[i]) {
       roman += letters[i];

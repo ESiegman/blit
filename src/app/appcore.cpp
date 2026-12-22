@@ -75,6 +75,7 @@
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
+#include "appmemmap.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
 #include "appesp.hpp"
@@ -441,6 +442,7 @@ struct App::Lent final : AppCore {
     void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
     bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
+    u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -2119,6 +2121,7 @@ struct App::Features {
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
+    MemmapFeature memory_maps{core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
@@ -2285,6 +2288,7 @@ DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
+MemmapFeature& App::memory_maps() { return features().memory_maps; }
 PassesFeature& App::passes() { return features().passes; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }

@@ -30,7 +30,9 @@ inline std::string toString(char val) {
 template <class T>
 inline void valueOf(const std::string& s, T& val) {
   char* endptr = nullptr;
-  val = strtod(s.c_str(), &endptr);
+  // blit: strtod reads "nan", "inf" and numbers no int has
+  const double d = strtod(s.c_str(), &endptr);
+  val = static_cast<T>(d >= -1e9 && d <= 1e9 ? d : d > 0 ? 1e9 : d < 0 ? -1e9 : 0.0);
 }
 
 inline bool str2int(const char* str, size_t len, int& res, int radix) {

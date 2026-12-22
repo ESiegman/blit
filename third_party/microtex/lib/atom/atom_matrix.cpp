@@ -675,6 +675,7 @@ sptr<Box> HdotsforAtom::createBox(Env& env) {
   if (_width == 0) return createBox(space, dot, env);
 
   float x = (_width - dot->_width) / (space + dot->_width);
+  if (!(x > -10000 && x < 10000)) throw ex_parse("too large to draw");  // blit
   int count = (int)floor(x);
 
   // Only one dot can be placed in

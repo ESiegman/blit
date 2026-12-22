@@ -198,6 +198,7 @@ src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature'
 src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
 src/editor/mathdraw.*       TeX's math as pictures: a formula tidied and checked, laid out by MicroTeX (third_party/microtex), painted, placed among a preview's cells
 src/editor/raster.*         the rasterizer of diagrams and math: exact-area anti-aliased fills, strokes with joins, caps and dashes
+src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp  a chip's memory map: its text read and laid out, a linker script and a C header written, a script read back in, drawn as a diagram
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after

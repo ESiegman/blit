@@ -7,7 +7,7 @@ sha256 10c83acb7bf240c6e263906e0905c8e419f3483c89141e83243465c221d322ad  font/OF
 blit's own: lib/microtexconfig.h (what its build files would write)
 blit's changes in lib/ (marked "blit:", but for the first; `diff -r` with the commit's lib/ shows all of them):
 - what is made with new is held by a shared pointer or a vector from the start, so that a formula that turns out wrong half way leaks nothing
-- a command that is not known is an error, not drawn in red; how deep a formula, its scripts and its tables go is bounded; tables' cells, columns that span and rows that do are kept inside the table; the parser reads no further than its text
+- a command that is not known is an error, not drawn in red; how deep a formula, its scripts and its tables go is bounded; tables' cells, columns that span and rows that do are kept inside the table; the parser reads no further than its text; numbers are kept to what an int holds
 - nothing a formula does stays for the next one (a predefined formula's atoms, an empty cell's box)
 - no locale is set or named; the tables of commands, colours and symbols are made when first asked for, not as the program starts
-- \lim and \max have their limits under them, \pmod its space, Vmatrix its two bars
+- \lim and \max have their limits under them, \pmod its space, Vmatrix its two bars, a Roman fifty its L

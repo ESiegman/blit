@@ -1,3 +1,4 @@
+#include <cmath>
 #include "atom_basic.h"
 #include "utils/string_utils.h"
 
@@ -122,7 +123,7 @@ color ColorAtom::getColor(std::string name) {
     if (r == 0.f && g == 0.f && b == 0.f) return _default;
 
     // clang-format off
-    if (r == (int) r && g == (int) g && b == (int) b &&
+    if (r == std::floor(r) && g == std::floor(g) && b == std::floor(b) &&  // blit: any size of number
         R.find('.') == en && G.find('.') == en && B.find('.') == en
     ) {
       // clang-format on
