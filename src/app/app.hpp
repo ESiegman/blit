@@ -132,6 +132,7 @@ class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
+class MemmapFeature;
 class PassesFeature;
 class SigSyncFeature;
 class EditorConfigFeature;
@@ -1996,6 +1997,7 @@ private:
     ExitsFeature& exits();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
+    MemmapFeature& memory_maps();
     PassesFeature& passes();
     SigSyncFeature& signatures();
     EditorConfigFeature& editorconfig();

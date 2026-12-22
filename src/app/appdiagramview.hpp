@@ -3,8 +3,8 @@
 // design, an import graph, a trace as a sequence diagram...: diagrampage.hpp)
 // each in a tab of its own, laid out and painted by blit on a thread
 // (diagramtab.hpp) and shown as a picture (the picture tab's zoom and
-// moving about), with no Markdown page between; and a Graphviz file's or
-// a block design's picture beside it, painted again as it is edited. Keys:
+// moving about), with no Markdown page between; and a Graphviz file's, a
+// block design's or a memory map's picture beside it, painted again as it is edited. Keys:
 // j k (Tab) choose a node, Enter goes into the diagram it holds or else to
 // its lines or its source (s: its source), Backspace back out, ] [ the
 // page's other diagrams, t its tables. The lines a chosen node has in tabs
@@ -45,9 +45,10 @@ public:
     u64 open(DiagramPage page);
     void again(u64 tab, DiagramPage page);
     // The front tab's file drawn as a diagram beside it (diagram_file: a
-    // Graphviz file, a block design), painted again as it is edited; from
+    // Graphviz file, a block design, a memory map), painted again as it is edited; from
     // that diagram tab, back to the file.
     void beside();
+    u64 follows(std::string* node);  // the file's tab the front one follows (0: none), the node chosen in it
 
     // Each frame: the files followed that changed, and a new theme or font,
     // painted again. A picture painted (Wake::kDiagram).

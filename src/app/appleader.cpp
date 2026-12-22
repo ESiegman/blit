@@ -848,6 +848,14 @@ std::vector<Leaf> leader_tree() {
     cmd("hVi", "show an image\xE2\x80\xA6", "Show an MCUboot image\xE2\x80\xA6");
     cmd("hVr", "read the slots\xE2\x80\xA6", "Read the MCUboot slots from the board\xE2\x80\xA6");
     cmd("hVt", "trustzone images\xE2\x80\xA6", "Check the TrustZone images (secure and non-secure)\xE2\x80\xA6");
+    group("h=", "memory map");
+    cmd("h=n", "new\xE2\x80\xA6", "New memory map\xE2\x80\xA6");
+    cmd("h=d", "draw", "Draw the memory map");
+    cmd("h=i", "from a linker script\xE2\x80\xA6", "Read a linker script into a memory map\xE2\x80\xA6");
+    cmd("h=w", "write .ld and .h", "Write the memory map's linker script and C header");
+    cmd("h=r", "add a region\xE2\x80\xA6", "Add a region to the memory map\xE2\x80\xA6");
+    cmd("h=s", "add a section\xE2\x80\xA6", "Add a section to the memory map\xE2\x80\xA6");
+    cmd("h=c", "change the line\xE2\x80\xA6", "Change the memory map's line\xE2\x80\xA6");
     group("hq", "can bus");
     cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");
     cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");

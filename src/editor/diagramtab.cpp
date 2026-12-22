@@ -49,6 +49,7 @@ std::string diagram_hex(DiagramColour c) {
 
 std::string diagram_lit(std::string_view source, const std::string& id, const std::string& fill, const std::string& stroke) {
     std::string s(source);
+    if (!id.empty() && memmap_source(source)) return s + "\nlit " + id + "\n";  // (in the accent, as these colours are)
     if (id.empty() || !styled(source)) return s;
     if (!s.empty() && s.back() != '\n') s += '\n';
     return s + "    style " + id + " fill:" + fill + ",stroke:" + stroke + ",stroke-width:3px\n";

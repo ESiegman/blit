@@ -1,8 +1,9 @@
 // The diagram tabs: each a page of a feature's diagrams (diagrampage.hpp),
 // laid out and painted on a thread of its own (diagramtab.hpp, then the
 // diagrams' rasterizer), the picture shown as the picture tabs show theirs.
-// A Graphviz file's (.dot, .gv) or a block design's (.bd) tab beside its
-// text follows it: painted again as it is edited.
+// A Graphviz file's (.dot, .gv), a block design's (.bd) or a memory map's
+// (.memmap, a linker script's) tab beside its text follows it: painted
+// again as it is edited.
 #include "appdiagramview.hpp"
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include "imagetabs.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
+#include "memmap.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
 
@@ -104,6 +106,15 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         p = bd_page(text, &why);
         p.title = "Block design: " + name;
         if (p.diagrams.empty()) p.heading = name, p.diagrams.push_back({"", "", why, {}});
+        return p;
+    }
+    if (memmap_file(path)) {
+        if (!path.ends_with(".memmap")) {  // (a linker script: as the map it says)
+            const MemMap m = memmap_from_ld(text, nullptr);
+            return memmap_page(m, memmap_text(m), path);
+        }
+        p = memmap_page(memmap_parse(text), text, path);
+        p.keys = {{"a", "section"}, {"r", "region"}, {"c", "change"}, {"x", "take out"}, {"J K", "move"}, {"w", "write .ld and .h"}};
         return p;
     }
     p.heading = name;
@@ -211,7 +222,7 @@ void DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd)", 1);
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd, .memmap, .ld)", 1);
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
@@ -237,6 +248,15 @@ void DiagramViewFeature::beside() {
     paint(*d);
     input_.keys_back(editing);
     status_.redraw();
+}
+
+u64 DiagramViewFeature::follows(std::string* node) {
+    const Doc* const d = docs_.front_doc();
+    node->clear();
+    if (!d || !d->diagram) return 0;
+    const DiagramView& v = *d->diagram;
+    if (v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size()) *node = v.page.nodes[static_cast<size_t>(v.chosen)].id;
+    return v.follows;
 }
 
 // The tab's diagram laid out and painted on a thread, its chosen node lit;
@@ -339,9 +359,12 @@ void DiagramViewFeature::sync() {
         if (v.follows)
             if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev) {
                 v.follows_rev = src->ed.revision();
+                const std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
                 v.page = file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size()));
                 v.part = std::min(v.part, v.page.diagrams.empty() ? 0 : v.page.diagrams.size() - 1);
-                if (v.chosen >= static_cast<int>(v.page.nodes.size())) v.chosen = -1;
+                v.chosen = -1;  // (the same node, where it still is)
+                for (size_t k = 0; k < v.page.nodes.size() && !id.empty(); ++k)
+                    if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) v.chosen = static_cast<int>(k);
                 if (v.tables && panels_.tab_open(v.tables)) {  // (its tables, open: made again, where they are)
                     DiagramText t = diagram_tables(v.page.details);
                     v.table_links = std::move(t.links);
@@ -385,6 +408,7 @@ void DiagramViewFeature::footer(Doc& d) {
     if (!v.back.empty() || (v.part < v.page.diagrams.size() && v.page.diagrams[v.part].up >= 0)) hints.push_back({"Backspace", "back"});
     if (v.page.diagrams.size() > 1) hints.push_back({"] [", "diagrams"});
     if (!v.page.details.empty()) hints.push_back({"t", "tables"});
+    for (const auto& k : v.page.keys) hints.push_back(k);
     hints.push_back({"+ - 0", "zoom"});
     ImageTabs::footer(*d.image, info, std::move(hints));
 }

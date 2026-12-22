@@ -22,6 +22,7 @@
 #include "appirqshare.hpp"
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
+#include "appmemmap.hpp"
 #include "apppacks.hpp"
 #include "apppio.hpp"
 #include "appppk2.hpp"
@@ -136,6 +137,14 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
+    // The memory-map designer (appmemmap.cpp).
+    cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });
+    cmds.own("Draw the memory map", {}, [this] { memory_maps().draw(); });
+    cmds.own("Read a linker script into a memory map\xE2\x80\xA6", {}, [this] { memory_maps().read_script(); });
+    cmds.own("Write the memory map's linker script and C header", {}, [this] { memory_maps().write(); });
+    cmds.own("Add a region to the memory map\xE2\x80\xA6", {}, [this] { memory_maps().add(true); });
+    cmds.own("Add a section to the memory map\xE2\x80\xA6", {}, [this] { memory_maps().add(false); });
+    cmds.own("Change the memory map's line\xE2\x80\xA6", {}, [this] { memory_maps().change(); });
     cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
     cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");

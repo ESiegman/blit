@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -301,9 +301,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # Functions' blocks, dominators and calls out of each IR, and their graphs, laid out (tests/irgraph_test.cpp).
-  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # A chip's memory map: laid out, its linker script and header written, scripts read back in (tests/memmap_test.cpp).
+  add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/memmapld.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
   # The IR after each of a compiler's passes: recordings of three compilers read, compared and searched (tests/irpasses_test.cpp).
   add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
@@ -484,7 +488,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
   # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
-  add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME diagramtab COMMAND blit_diagramtab_test)
 
@@ -894,6 +898,8 @@ if(BLIT_DEV)
     blit_drive_test(irlink)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).
     blit_drive_test(irgraph_view)
+    # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
+    blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
     blit_drive_test(js)
     # Compilers' test suites in the Tests tab: lit's and DejaGnu's, listed, run, and each failed check shown at its line, by stand-ins that say what the real ones said.

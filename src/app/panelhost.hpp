@@ -60,8 +60,11 @@ public:
     virtual void diagram_again(u64 tab, DiagramPage page) = 0;
     virtual bool diagram_click(Doc& d, float px, float py) = 0;
     // The front tab's file drawn natively beside it (diagram_file: a
-    // Graphviz file, a block design), following its edits.
+    // Graphviz file, a block design, a memory map), following its edits.
     virtual void diagram_beside() = 0;
+    // The tab of the file the diagram tab in front follows (0: it is none,
+    // or follows none), and the node chosen in it ("": none).
+    virtual u64 diagram_follows(std::string* node) = 0;
     virtual void open_waves(const std::string& path, Pane* in = nullptr, size_t in_at = 0) = 0;
     virtual void open_trace(const std::string& path) = 0;
     // A dump that is being written shown in the Waves tab (front: brought

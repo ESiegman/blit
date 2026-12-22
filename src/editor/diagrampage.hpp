@@ -9,6 +9,7 @@
 // Plain data: any feature's logic may make one.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -46,10 +47,13 @@ struct DiagramPage {
     std::vector<DiagramNode> nodes;
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
+    std::vector<std::pair<std::string, std::string>> keys{};  // the feature's own keys, said in the bottom row ({"a", "add"})
 };
 
 // A file whose preview is a diagram tab following it (Graphviz's .dot and
-// .gv, a Vivado block design's .bd), not the Markdown preview.
-inline bool diagram_file(std::string_view path) { return path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd"); }
+// .gv, a Vivado block design's .bd, a memory map's .memmap and a linker
+// script's .ld and .lds), not the Markdown preview.
+inline bool memmap_file(std::string_view path) { return path.ends_with(".memmap") || path.ends_with(".ld") || path.ends_with(".lds"); }
+inline bool diagram_file(std::string_view path) { return path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd") || memmap_file(path); }
 
 }  // namespace blit

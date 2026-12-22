@@ -136,6 +136,7 @@ add_executable(blit
   appmcuboot.cpp
   appmex.cpp
   appminimap.cpp
+  appmemmap.cpp
   appmisra.cpp
   appmltbx.cpp
   appmutation.cpp

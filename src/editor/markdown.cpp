@@ -1946,7 +1946,7 @@ struct Layout {
         // A Mermaid diagram, drawn (a picture, in the middle); or the code,
         // if it cannot be (or is not drawn yet).
         const std::string kind = lower(b.info.substr(0, b.info.find(' ')));
-        if (kind == "mermaid" || kind == "wavedrom") {
+        if (kind == "mermaid" || kind == "wavedrom" || kind == "memmap") {
             std::string src;
             for (const std::string& l : b.text) src += l + "\n";
             auto line_of = [&](size_t k, size_t n) { return b.nos.empty() ? b.line : b.nos[std::min(k * b.nos.size() / std::max<size_t>(1, n), b.nos.size() - 1)]; };

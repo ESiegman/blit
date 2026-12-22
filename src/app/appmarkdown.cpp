@@ -642,8 +642,8 @@ void MarkdownFeature::open() {
     Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
-    // A Graphviz file (.dot, .gv) or a block design (.bd): drawn natively
-    // beside it, in a diagram tab of its own (appdiagramview.cpp).
+    // A Graphviz file (.dot, .gv), a block design (.bd) or a memory map
+    // (.memmap, a linker script's): drawn natively beside it, in a diagram tab of its own (appdiagramview.cpp).
     if (src.diagram || diagram_file(src.ed.path)) return panels_.diagram_beside();
     if (src.md) {
         Pane* p = nullptr;
@@ -819,7 +819,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 worker_->done.push_back(std::move(d));
             }
             const bool fences = j.text.find("```") != std::string::npos || j.text.find("~~~") != std::string::npos;
-            if (!first || v.notebook || (fences && (j.colour || j.text.find("mermaid") != std::string::npos))) {
+            if (!first || v.notebook || (fences && (j.colour || j.text.find("mermaid") != std::string::npos || j.text.find("memmap") != std::string::npos))) {
                 std::lock_guard l(worker_->mu);
                 worker_->todo[j.view] = std::move(j);
                 ++worker_->posted;
@@ -1464,7 +1464,7 @@ std::string MarkdownFeature::diagram_dump() {
             const std::string_view raw = std::string_view(text).substr(at, nl - at), line = diagram_trim(raw);
             at = nl + 1;
             if (!in) {
-                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid") || line.starts_with("```wavedrom") || line.starts_with("~~~wavedrom");
+                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid") || line.starts_with("```wavedrom") || line.starts_with("~~~wavedrom") || line.starts_with("```memmap") || line.starts_with("~~~memmap");
                 block.clear();
                 continue;
             }
