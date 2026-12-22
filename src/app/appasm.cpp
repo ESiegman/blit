@@ -16,6 +16,9 @@
 // one, else by one on its machine that does, given the file's own options.
 // A compiler's syntax tree is one of those tabs too (syntaxtree.hpp), linked
 // to the file by the piece of it each node is of rather than by lines.
+// "Show the source, its IR and its assembly side by side": two of those tabs,
+// the assembly made by the compiler that made the IR, so that it is that
+// IR's. Lines go together by the places they are of (lineplaces.hpp).
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
@@ -47,6 +50,7 @@ namespace blit {
 // many megabytes): each tab's when it is read, for the main thread.
 struct AsmMade {
     u64 id = 0;
+    LinePlaces places;
     AsmView v;
     std::vector<IrSpan> span;  // (a syntax tree's)
     std::vector<KernelResources> res;
@@ -165,7 +169,68 @@ bool column_command(const AsmTab& t, const std::string& root, std::vector<std::s
 
 // What is said while a tab waits for its compiler, and taken down once it is done.
 std::string compiling(const AsmTab& t) {
+    if (t.pick) return "Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + " to its IR\xE2\x80\xA6";
     return "Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.ir ? (t.ir->tree ? " for its " : " to ") + t.ir->name : t.kind == AsmKind::kAssembly ? " for its assembly" : "") + "\xE2\x80\xA6";
+}
+
+// A place in the sources: its file ("" for the one the tabs are made of) and its line, from 1.
+struct Chosen {
+    std::string file;
+    u32 line = 0;
+};
+
+// The places a tab's line is of, from the innermost out to the calls it was inlined at.
+std::vector<Chosen> places_of(const AsmTab& t, size_t row) {
+    std::vector<Chosen> out;
+    if (t.places.ends.empty()) {
+        if (row < t.line.size() && t.line[row]) out.push_back({{}, t.line[row]});
+    } else {
+        for (const LinePlaces::Place& p : t.places.of(row)) out.push_back({t.places.files[p.file], p.line});
+    }
+    return out;
+}
+
+// Each of a tab's lines that is of a place.
+template <class Each>
+void each_line_of(const AsmTab& t, const Chosen& c, Each&& each) {
+    if (t.places.ends.empty()) {
+        if (c.file.empty() && c.line)
+            for (size_t k = 0; k < t.line.size(); ++k)
+                if (t.line[k] == c.line) each(k);
+        return;
+    }
+    const LinePlaces::Place want{static_cast<u32>(std::ranges::find(t.places.files, c.file) - t.places.files.begin()), c.line};
+    if (want.file == t.places.files.size()) return;
+    for (size_t k = 0; k < t.places.ends.size(); ++k)
+        if (std::ranges::contains(t.places.of(k), want)) each(k);
+}
+
+// What the tab in front has chosen, and the tabs on show it goes with.
+struct Linked {
+    std::vector<Chosen> at;   // the place, and the calls it was inlined at, out
+    u64 source = 0;           // the file the tabs are made of (0: the one in front is a header of theirs)
+    std::vector<Doc*> tabs;
+};
+std::string doc_path(const Doc& d) { return d.ed.path.empty() || is_remote(d.ed.path) ? d.ed.path : full_path(d.ed.path); }
+Linked linked(const Doc& front, const std::vector<Doc*>& on_show) {
+    Linked l;
+    const u64 cur = front.ed.buf.line_of(front.ed.cursor());
+    l.source = front.asmv ? front.asmv->source : front.id;
+    for (Doc* d : on_show)
+        if (d->asmv && l.source && d->asmv->source == l.source && !std::ranges::contains(l.tabs, d)) l.tabs.push_back(d);
+    if (front.asmv) {
+        l.at = places_of(*front.asmv, cur);
+    } else if (!l.tabs.empty()) {
+        l.at.push_back({{}, static_cast<u32>(cur + 1)});
+    } else if (std::ranges::any_of(on_show, [](const Doc* d) { return d->asmv && !d->asmv->places.files.empty(); })) {
+        // (A header in front: the tabs with code of it.)
+        const std::string path = doc_path(front);
+        for (Doc* d : on_show)
+            if (d->asmv && !path.empty() && std::ranges::contains(d->asmv->places.files, path) && !std::ranges::contains(l.tabs, d)) l.tabs.push_back(d);
+        l.source = 0;
+        l.at.push_back({path, static_cast<u32>(cur + 1)});
+    }
+    return l;
 }
 
 // The compile_commands.json clangd would find for a file (as command_for
@@ -270,6 +335,80 @@ void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
     asm_ask(*d);
 }
 
+// "Show the source, its IR and its assembly side by side": the front file
+// (or the one the tab in front is of), then a tab of its IR and one of its
+// assembly, each in a split of its own to the right of the one before; those
+// it has already are kept, the IR as it was chosen.
+void AsmFeature::panes_open() {
+    Doc* const front = docs_.front_doc();
+    Doc* const src = front->asmv ? docs_.find_doc(front->asmv->source) : front;
+    if (!src || src->read_only || src->term) return status_.notify("Not a file the compiler can be run on");
+    if (src->ed.path.empty()) return status_.notify("The IR and the assembly are made from the file on disk: save it first");
+    Pane* const home = layout_.tab_split(src->id);
+    if (!home) return;
+    input_.keys_back(home);
+    docs_.show_doc(src->id);
+    const u64 id = src->id;
+    const std::string path = full_path(src->ed.path), name = path.substr(path.find_last_of('/') + 1);
+    u64 ir = 0, code = 0;
+    layout_.each_tab([&](const Doc& x, bool) {
+        if (!x.asmv || x.asmv->source != id || !x.asmv->cc.empty()) return;
+        if (x.asmv->ir && !x.asmv->ir->tree && !ir) ir = x.id;
+        if (x.asmv->kind == AsmKind::kAssembly && x.asmv->program.empty() && x.asmv->listing.empty() && !code) code = x.id;
+    });
+    // A split of its own for each: one that shares another's is made again beside it.
+    std::vector<Pane*> taken{home};
+    auto pane = [&](u64* tab, float share) -> Doc* {
+        if (Pane* const in = *tab ? layout_.tab_split(*tab) : nullptr; in && !std::ranges::contains(taken, in)) {
+            taken.push_back(in);
+            layout_.tab_shown_there(*tab);
+            return nullptr;
+        }
+        Pane* const into = layout_.split_beside(taken.back());
+        if (!into || std::ranges::contains(taken, into)) return *tab = 0, nullptr;
+        layout_.split_share(into, share);
+        const u64 old = std::exchange(*tab, 0);
+        taken.push_back(into);
+        layout_.split_lend(into);
+        Doc* const d = docs_.new_doc();
+        d->read_only = true;
+        d->asmv = std::make_shared<AsmTab>();
+        if (const Doc* was = old ? docs_.find_doc(old) : nullptr) *d->asmv = *was->asmv, d->asmv->asking = d->asmv->again = d->asmv->looking = d->asmv->waiting = false;
+        d->asmv->source = id;
+        d->asmv->path = path;
+        *tab = d->id;
+        docs_.show_doc(d->id);
+        input_.keys_back(home);
+        if (old) docs_.close_tab(old), input_.keys_back(home);
+        return docs_.find_doc(*tab);
+    };
+    const u64 had = ir;
+    if (Doc* const d = pane(&ir, 1.0f / 3); d && !had) {
+        d->title = "IR: " + name;
+        d->asmv->kind = AsmKind::kIr;
+        d->asmv->pick = true;
+        d->asmv->ir = ir_choices(false).front().ir;  // (until its compiler is known)
+    }
+    if (ir)
+        if (Doc* const d = pane(&code, 0.5f); d && d->title.empty()) d->title = (path.ends_with(".hip") ? "ISA: " : "Assembly: ") + name;
+    if (!ir || !code) status_.notify("No room for three splits side by side: close one first", 1);
+    if (Doc* const d = code ? docs_.find_doc(code) : nullptr; d && ir) d->asmv->beside = ir, d->asmv->extra = docs_.find_doc(ir)->asmv->extra;
+    for (const u64 t : {ir, code})
+        if (Doc* const d = t ? docs_.find_doc(t) : nullptr) asm_ask(*d);
+}
+
+// An IR's compiler found, or there is none: the assembly beside it, which
+// waits for that, made by the same (or again, when it is `another`).
+void AsmFeature::ir_known(u64 ir, bool another) {
+    if (Doc* const d = docs_.find_doc(ir); d && d->asmv) d->asmv->looking = false;
+    layout_.each_tab([&](Doc& d, bool) {
+        if (!d.asmv || d.asmv->beside != ir) return;
+        const bool waited = std::exchange(d.asmv->waiting, false);
+        if (waited) d.asmv->asking = d.asmv->again = false;
+        if (waited || another) asm_ask(d);
+    });
+}
+
 // "Show the compiler's IR beside the file…": which, of those there are
 // adapters for (or of the syntax trees). With an IR's tab in front, what it
 // shows instead.
@@ -300,6 +439,7 @@ void AsmFeature::ir_open(const IrChoice& what) {
         if (x.asmv && x.asmv->source == t.source && x.asmv->ir == what.ir && x.asmv->form == what.form) other = x.id;
     });
     if (other) return layout_.tab_to_front(other);
+    if (t.pick) status_.unnotify(compiling(t)), t.pick = false;  // (chosen now)
     t.ir = what.ir;
     t.form = what.form;
     front.title = what.name() + ": " + t.path.substr(t.path.find_last_of('/') + 1);
@@ -335,6 +475,18 @@ void AsmFeature::asm_ask(Doc& d) {
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
         status_.notify(compiling(t));
     const u64 id = d.id;
+    if (t.ir) t.looking = true;
+    if (const Doc* const ir = t.beside && !t.path.ends_with(".hip") ? docs_.find_doc(t.beside) : nullptr; ir && ir->asmv) {
+        // (The assembly of the IR beside it, by the compiler that made that; both of a HIP file's are its driver's.)
+        if (ir->asmv->looking) {
+            t.waiting = true;
+            return;
+        }
+        if (!ir->asmv->by.empty()) {
+            t.from = ir->asmv->from;
+            return asm_run(d, true, compile_view_command(ir->asmv->by, AsmKind::kAssembly, t.extra), ir->asmv->by_dir);
+        }
+    }
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
         const Doc* src = docs_.find_doc(t.source);
@@ -362,6 +514,7 @@ void AsmFeature::asm_ask(Doc& d) {
                 Doc* const tab = docs_.find_doc(id);
                 if (tab && tab->asmv) tab->asmv->from = std::move(from);
                 if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
+                else ir_known(id, false);  // (closed meanwhile)
             });
         });
     }
@@ -374,9 +527,11 @@ void AsmFeature::asm_said(Doc& d, const std::string& why) {
     t.asking = false;
     status_.unnotify(compiling(t));
     t.line.clear();
+    t.places = {};
     t.span.clear();
     panels_.view_fill(d.id, why, {0}, {4}, 0, 0);
     asm_seen_ = {};
+    if (t.ir && t.looking) ir_known(d.id, false);
     if (std::exchange(t.again, false)) asm_ask(d);
 }
 
@@ -392,7 +547,9 @@ void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std:
     {
         const std::string file = t.path.substr(t.path.find_last_of('/') + 1), whose = whose_command(t, argv);
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
-        if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + ")");
+        // (One an IR's compiler makes: which that is, as the IR's own heading says.)
+        const std::string by = t.beside && !t.from.empty() ? ", " + argv[0].substr(argv[0].find_last_of('/') + 1) : std::string();
+        if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + by + ")");
         if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options)
             d.title = t.cc;
             for (const std::string& w : t.extra) d.title += " " + w;
@@ -439,15 +596,24 @@ void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir)
         const std::string& set = workspace_.config().gpu_arch;
         hip_device_command(&argv, !t.arch.empty() ? t.arch : !set.empty() ? set : gpu_project_arch(), &t.archs, &t.arch);
     }
-    std::vector<std::string> look = ir_look_command(*t.ir, argv);
+    std::vector<std::string> look = t.pick ? ir_look_command(argv) : ir_look_command(*t.ir, argv);
     if (hip) look = with_rocm_path(std::move(look));
     const u64 id = d.id;
     tasks_.host_run(host, std::move(look), dir, [this, id, host, hip, argv = std::move(argv), dir](int code, const std::string& out, const std::string& err) {
         Doc* const tab = docs_.find_doc(id);
-        if (!tab || !tab->asmv || !tab->asmv->ir) return;
+        if (!tab || !tab->asmv || !tab->asmv->ir) return ir_known(id, false);
         AsmTab& a = *tab->asmv;
         if (code < 0) return asm_said(*tab, err.empty() ? "The compiler could not be run." : err);
+        if (a.pick) {
+            status_.unnotify(compiling(a));
+            a.pick = false;
+            if (const IrChoice c = ir_between(argv, out); c.ir) a.ir = c.ir, a.form = c.form;
+            if (tab->ed.buf.size() == 0) status_.notify(compiling(a));
+        }
         const IrChoice what{a.ir, a.form};
+        const std::vector<std::string> had = std::exchange(a.by, ir_compiler(*a.ir, argv, out));
+        const bool another = had != a.by;
+        a.by_dir = dir;
         std::vector<std::string> make = ir_make_command(what, argv, out, a.extra);
         if (make.empty()) {
             const std::string target = compile_target(argv);
@@ -459,6 +625,7 @@ void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir)
         tab->title = what.name() + ": " + a.path.substr(a.path.find_last_of('/') + 1) + " (" + (a.from.empty() ? whose_command(a, make) : whose + ", " + by) + ")";
         status_.redraw();
         asm_compile(*tab, hip ? with_rocm_path(std::move(make)) : std::move(make), dir);
+        ir_known(id, another);
     });
 }
 
@@ -469,7 +636,8 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
     split_remote(d.asmv->path, &host, &there);
     d.asmv->argv = argv;
     const u64 id = d.id;
-    tasks_.host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
+    std::vector<std::string> with = argv;
+    tasks_.host_run(host, std::move(argv), dir, [this, id, host, dir, with = std::move(with)](int code, const std::string& out, const std::string& err) {
         Doc* const tab = docs_.find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
@@ -481,6 +649,13 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)\n" + why;
             return asm_said(*tab, why);
         }
+        // (No line said of any instruction: asked for again with what this compiler needs to say them.)
+        if (a.kind == AsmKind::kAssembly && !a.gpu)
+            if (const std::vector<std::string> more = asm_lines_options(out); !more.empty() && !std::ranges::contains(with, more[0])) {
+                std::vector<std::string> again = with;
+                again.insert(again.begin() + 1, more.begin(), more.end());
+                return asm_compile(*tab, std::move(again), dir);
+            }
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
         std::string host2, there2;
@@ -493,8 +668,10 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 std::string text;
                 if (ir->tree) fs_read(file, &text, 64u << 20);
                 IrShown shown = ir->tree ? ir->tree(out, path, text, debug) : ir->show(out, path, debug);
-                m.v.text = std::move(shown.text), m.v.line = std::move(shown.line), m.span = std::move(shown.span);
+                m.v.text = std::move(shown.text), m.v.line = std::move(shown.line), m.span = std::move(shown.span), m.places = std::move(shown.places);
             } else m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
+            if (!ir) m.places = std::move(m.v.places);
+            m.places.settle(path, dir, prefix);
             if (gpu) {
                 // Each kernel's resources: the remarks (with their places), then the metadata's counts.
                 m.res = read_resource_remarks(err);
@@ -529,6 +706,7 @@ void AsmFeature::asm_take() {
         AsmTab& a = *tab->asmv;
         a.asking = false;
         status_.unnotify(compiling(a));
+        a.places = std::move(m.places);
         const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
         if (a.gpu) {
@@ -563,12 +741,14 @@ void AsmFeature::asm_saved(const std::string& path) {
     });
 }
 
-// The lines that go with the cursor's: in each assembly tab on show, those
-// of its file's cursor line (when the file is the front tab); with an
-// assembly tab in front, the line of its cursor line in the file and those
-// of that line in the file's other assembly tabs (a comparison's columns,
-// each compiler's code for that line). The first of them brought into view
-// when the cursor goes to another line. A syntax tree goes by the places in
+// The lines that go with the cursor's: in each assembly and IR tab on show,
+// those of its file's cursor line (when the file is the front tab, or a
+// header it includes): every copy of it that was inlined or unrolled, and
+// what was inlined at it. With such a tab in front, the place its cursor
+// line is of: its line in the file (and those of the calls it was inlined
+// at, and in a header on show) and its lines in the file's other tabs (its
+// IR, its assembly, a comparison's columns). The first of them brought into
+// view when the cursor goes to another line. A syntax tree goes by the places in
 // the lines instead: the smallest node at the cursor, and a node's own piece
 // of the file.
 void AsmFeature::asm_marks(FrameDesc& fd) {
@@ -577,25 +757,19 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
     const u32 focus_view = frame_.front_view();
     Doc& front = *docs_.front_doc();
     const u64 cur = front.ed.buf.line_of(front.ed.cursor());
-    u64 source = 0;  // the file, and its line (from 1) the marks are of
-    u32 line = 0;
-    if (front.asmv) {
-        source = front.asmv->source;
-        if (cur < front.asmv->line.size()) line = front.asmv->line[cur];
-    } else {
-        source = front.id;
-        line = static_cast<u32>(cur + 1);
-    }
-    std::vector<Doc*> tabs;  // (the file's assembly tabs on show)
+    const Linked link = linked(front, layout_.front_docs());
+    const u64 source = link.source;
+    const std::vector<Doc*>& tabs = link.tabs;
+    if (tabs.empty()) return;
+    u32 line = 0;  // (its line in the file they are made of, the innermost there: 0, none)
+    for (const Chosen& c : link.at)
+        if (c.file.empty() && !line) line = c.line;
     u64 revs = 0;
     bool trees = false;
-    for (Doc* d : layout_.front_docs())
-        if (d->asmv && source && d->asmv->source == source && std::ranges::find(tabs, d) == tabs.end()) {
-            tabs.push_back(d);
-            revs = revs * 1000003 + d->ed.revision() * 31 + d->asmv->line.size();
-            trees |= !d->asmv->span.empty();
-        }
-    if (tabs.empty()) return;
+    for (const Doc* d : tabs) {
+        revs = revs * 1000003 + d->ed.revision() * 31 + d->asmv->line.size();
+        trees |= !d->asmv->span.empty();
+    }
     // The piece of the file it is of: the node's in a tree in front, the
     // place of the cursor in the file, the whole line of an assembly's.
     IrSpan piece;
@@ -624,9 +798,11 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = docs_.find_doc(g.doc);
-        if (!d || !line || (on_name && vi == focus_view)) continue;
+        if (!d || link.at.empty() || (on_name && vi == focus_view)) continue;
         const bool tab = std::ranges::find(tabs, d) != tabs.end();
-        if (!tab && (d->id != source || !front.asmv)) continue;
+        if (!tab && (!front.asmv || d->asmv)) continue;
+        const std::string path = tab || d->id == source ? std::string() : doc_path(*d);  // (a header's: one of the places' own)
+        if (!tab && d->id != source && (path.empty() || !std::ranges::contains(link.at, path, &Chosen::file))) continue;
         std::vector<GridDeco>& out = asm_decos_[vi];
         out.assign(g.decos.begin(), g.decos.end());
         u64 first = ~0ull;
@@ -639,7 +815,7 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
             out.push_back({k, c0, std::max(c0 + 1, d->ed.col_between(start, std::min(start + to, end))), kDecoMatch});
         };
         if (tab && !d->asmv->span.empty()) {
-            if (d == &front) continue;  // (the node is the one the cursor is on)
+            if (d == &front || !line) continue;  // (the node is the one the cursor is on)
             const std::vector<IrSpan>& spans = d->asmv->span;
             u64 last = ~0ull;
             for (u64 k : front.asmv ? ir_nodes_around(spans, piece) : ir_nodes_at(spans, piece.from)) {
@@ -652,9 +828,7 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
                 lit_ += (lit_.empty() ? "" : " + ") + std::to_string(k + 1) + " " + std::string(str_trim(text));
             }
         } else if (tab) {
-            const AsmTab& t = *d->asmv;
-            for (size_t k = 0; k < t.line.size(); ++k)
-                if (t.line[k] == line) light(k, 0, ~0u);
+            each_line_of(*d->asmv, link.at.front(), [&](size_t k) { light(k, 0, ~0u); });
         } else if (from_tree) {
             for (u32 l = piece.from.line; l <= piece.to.line && l <= d->ed.buf.line_count(); ++l) {
                 // (Far more of it than is on show: only that.)
@@ -669,7 +843,8 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
                 if (from < text.size()) lit_ += (lit_.empty() ? "" : " + ") + std::to_string(l) + " " + text.substr(from, to - from);
             }
         } else {
-            light(line - 1, 0, ~0u);
+            for (const Chosen& c : link.at)
+                if (c.file == path) light(c.line - 1, 0, ~0u);
         }
         g.decos = out;
         fd.views[vi].match_radius = panels_.tab_looks().look.sel;
@@ -682,6 +857,7 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
 
 // For the tests: the assembly tab's lines that go with the cursor's line,
 // as "file line: assembly lines (from 1)", or (none made) what the tab says;
+// panes, the place chosen and the lines of each tab on show that go with it;
 // grep:TEXT, the tab's first line with TEXT in it; lit, what a syntax tree's
 // link lit in the last frame, each a line and its text (from 1).
 std::string AsmFeature::asm_dump(const std::string& arg) {
@@ -699,7 +875,7 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
             const Doc* src = docs_.find_doc(t.source);
             const u32 line = src ? static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1) : 0;
             u32 n = 0;
-            for (const u32 l : t.line) n += l == line;
+            each_line_of(t, {{}, line}, [&](size_t) { ++n; });
             out += (out.empty() ? "" : " | ") + d->title + ": " + (t.line.empty() ? d->ed.buf.text(0, d->ed.line_end(0)) : std::to_string(n) + (n == 1 ? " line" : " lines"));
         });
         return out.empty() ? "no columns" : out;
@@ -707,6 +883,17 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
     std::vector<Doc*> tabs = docs_.open_docs();
     for (const Doc* d : tabs)
         if (d->asmv && d->asmv->asking) return "asking";
+    if (arg == "panes") {
+        const Linked l = linked(*docs_.front_doc(), layout_.front_docs());
+        std::string out;
+        for (const Chosen& c : l.at) out += (out.empty() ? "" : " @ ") + (c.file.empty() ? "" : c.file.substr(c.file.find_last_of('/') + 1) + ":") + std::to_string(c.line);
+        if (l.at.empty()) return "nothing chosen";
+        for (const Doc* d : l.tabs) {
+            out += " | " + (d->asmv->ir ? d->asmv->ir->name : std::string("assembly")) + ":";
+            each_line_of(*d->asmv, l.at.front(), [&](size_t k) { out += " " + std::to_string(k + 1); });
+        }
+        return out;
+    }
     if (Doc* near = asm_tab_of(docs_.front_doc())) tabs.insert(tabs.begin(), near);  // (the one in front or beside it, before any other)
     for (Doc* d : tabs) {
         if (!d->asmv) continue;
@@ -723,8 +910,7 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
         if (t.line.empty()) return d->ed.buf.text(0, d->ed.line_end(0));  // (what was said instead)
         const u32 line = static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1);
         std::string out = std::to_string(line) + ":";
-        for (size_t k = 0; k < t.line.size(); ++k)
-            if (t.line[k] == line) out += " " + std::to_string(k + 1);
+        each_line_of(t, {{}, line}, [&](size_t k) { out += " " + std::to_string(k + 1); });
         return out;
     }
     return "no assembly";
@@ -741,16 +927,23 @@ void AsmFeature::asm_options() {
     status_.ask("The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
         Doc* t = docs_.find_doc(id);
         if (!t || !t->asmv) return;
-        t->asmv->extra.clear();
+        std::vector<std::string> extra;
         std::string w;
         for (const char c : words + " ")
             if (c == ' ' || c == '\t') {
-                if (!w.empty()) t->asmv->extra.push_back(std::move(w));
+                if (!w.empty()) extra.push_back(std::move(w));
                 w.clear();
             } else {
                 w += c;
             }
-        asm_ask(*t);
+        // (An IR's and the assembly's beside it: both, so that they stay of one compile.)
+        const u64 pair = t->asmv->beside ? t->asmv->beside : t->id;
+        std::vector<Doc*> of{t};
+        layout_.each_tab([&](Doc& d, bool) {
+            if (d.asmv && &d != t && (d.id == pair || d.asmv->beside == pair)) of.push_back(&d);
+        });
+        for (Doc* d : of) d->asmv->extra = extra;
+        for (Doc* d : of) asm_ask(*d);
     });
 }
 

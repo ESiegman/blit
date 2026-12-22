@@ -1038,6 +1038,7 @@ struct App::Lent final : AppCore {
         app.dirty_ = true;
     }
     bool preview_here() override { return app.preview_here(); }
+    void split_share(Pane* split, float first) override { app.split_share(split, first); }
     Pane* split_beside(Pane* split) override { return app.preview_here() ? split : app.split_pane(split, kEdgeRight); }
     void split_lend(Pane* split) override { app.pane_ = split; }
     void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) override {

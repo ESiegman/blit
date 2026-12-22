@@ -224,14 +224,6 @@ std::vector<std::string> portable_options(const std::vector<std::string>& comman
     return out;
 }
 
-std::vector<std::string> without_launcher(std::vector<std::string> command) {
-    while (command.size() > 1 && std::ranges::any_of(std::initializer_list<const char*>{"ccache", "sccache", "distcc", "icecc"}, [&](std::string_view l) {
-               return command[0] == l || (command[0].ends_with(l) && command[0][command[0].size() - l.size() - 1] == '/');
-           }))
-        command.erase(command.begin());
-    return command;
-}
-
 namespace {
 
 struct Added {
@@ -294,37 +286,69 @@ std::vector<IrChoice> ir_choices(bool trees) {
     return out;
 }
 
-std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command) {
+namespace {
+
+// (The file's own compiler first, then those the adapters look for.)
+std::vector<std::string> look_for(const std::vector<const IrAdapter*>& irs, const std::vector<std::string>& command) {
     std::vector<std::string> out{"sh", "-c", "for c in \"$@\"; do command -v \"$c\" >/dev/null 2>&1 || continue; echo \"" + std::string(kLooked) + "$c\"; \"$c\" --version </dev/null 2>/dev/null | head -n 4; done", "sh"};
     if (!command.empty()) out.push_back(command[0]);
-    for (const std::vector<std::string>& c : ir.compilers(command))
-        for (std::string& n : named_so(c[0])) out.push_back(std::move(n));
+    for (const IrAdapter* ir : irs)
+        for (const std::vector<std::string>& c : ir->compilers(command))
+            for (std::string& n : named_so(c[0]))
+                if (std::ranges::find(out, n) == out.end()) out.push_back(std::move(n));
     return out;
 }
 
-std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra) {
-    if (command.empty()) return {};
-    auto can = [&](const std::string& program) {
-        for (size_t at = 0; at < looked.size();) {
-            const size_t nl = std::min(looked.find('\n', at), looked.size());
-            const std::string_view l = looked.substr(at, nl - at);
-            at = nl + 1;
-            if (!l.starts_with(kLooked) || l.substr(kLooked.size()) != program) continue;
-            size_t end = at;
-            while (end < looked.size() && !looked.substr(end).starts_with(kLooked)) end = std::min(looked.find('\n', end), looked.size() - 1) + 1;
-            return what.ir->makes(looked.substr(std::min(at, looked.size()), end - std::min(at, end)));
-        }
-        return false;
-    };
-    std::vector<std::string> words;
-    if (can(command[0])) words = command;
-    for (const std::vector<std::string>& c : words.empty() ? what.ir->compilers(command) : std::vector<std::vector<std::string>>{})
+// Whether a compiler that was looked for is there and makes an IR.
+bool can_make(const IrAdapter& ir, const std::string& program, std::string_view looked) {
+    for (size_t at = 0; at < looked.size();) {
+        const size_t nl = std::min(looked.find('\n', at), looked.size());
+        const std::string_view l = looked.substr(at, nl - at);
+        at = nl + 1;
+        if (!l.starts_with(kLooked) || l.substr(kLooked.size()) != program) continue;
+        size_t end = at;
+        while (end < looked.size() && !looked.substr(end).starts_with(kLooked)) end = std::min(looked.find('\n', end), looked.size() - 1) + 1;
+        return ir.makes(looked.substr(std::min(at, looked.size()), end - std::min(at, end)));
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command) { return look_for({&ir}, command); }
+
+std::vector<std::string> ir_look_command(const std::vector<std::string>& command) {
+    std::vector<const IrAdapter*> irs;
+    for (const IrAdapter* a : ir_adapters())
+        if (!a->tree) irs.push_back(a);
+    return look_for(irs, command);
+}
+
+std::vector<std::string> ir_compiler(const IrAdapter& ir, const std::vector<std::string>& command, std::string_view looked) {
+    if (command.empty() || can_make(ir, command[0], looked)) return command;
+    for (const std::vector<std::string>& c : ir.compilers(command))
         for (const std::string& n : named_so(c[0])) {
-            if (!words.empty() || !can(n)) continue;
-            words = c;
+            if (!can_make(ir, n, looked)) continue;
+            std::vector<std::string> words = c;
             words[0] = n;
             for (std::string& w : portable_options(command)) words.push_back(std::move(w));
+            return words;
         }
+    return {};
+}
+
+IrChoice ir_between(const std::vector<std::string>& command, std::string_view looked) {
+    IrChoice some;
+    for (const IrAdapter* a : ir_adapters()) {
+        if (a->tree || command.empty()) continue;
+        if (can_make(*a, command[0], looked)) return {a, a->last_form};
+        if (!some.ir && !ir_compiler(*a, command, looked).empty()) some = {a, a->last_form};
+    }
+    return some;
+}
+
+std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra) {
+    std::vector<std::string> words = ir_compiler(*what.ir, command, looked);
     if (words.empty()) return {};
     words = what.ir->command(std::move(words), what.form);
     words.insert(words.end(), extra.begin(), extra.end());  // (last, so that they win)

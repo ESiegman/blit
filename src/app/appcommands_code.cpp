@@ -115,6 +115,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
     cmds.own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
     cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
+    cmds.own("Show the source, its IR and its assembly side by side", {}, [this] { assembly().panes_open(); });
     cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
     cmds.own("Show the IR's debug information (on or off)", {}, [this] { assembly().ir_debug_info(); });
     cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });

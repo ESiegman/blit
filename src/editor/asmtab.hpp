@@ -26,6 +26,16 @@ struct AsmTab {
     const IrAdapter* ir = nullptr;
     size_t form = 0;
     bool debug_info = false;
+    LinePlaces places;  // (every place each line is of, settled: lineplaces.hpp; empty: `line` is all there is)
+    // The source, an IR and the assembly side by side (AsmFeature::panes_open):
+    // the IR's to be the one the file's own compiler makes (`pick`); its
+    // compiler's command (`by`), with which the assembly beside it is made
+    // (its `beside`: the IR's tab), so that the one is made of the other. It
+    // waits while the IR's compiler is looked for.
+    bool pick = false, looking = false, waiting = false;
+    std::vector<std::string> by;
+    std::string by_dir;  // (and the folder it is run in)
+    u64 beside = 0;
     std::vector<IrSpan> span;  // (a syntax tree's: the piece of the source each line's node is of)
     // A column of a comparison of compilers ("Compare compilers' assembly…",
     // appcxxtools.cpp): the compiler put in place of the file's own, and the

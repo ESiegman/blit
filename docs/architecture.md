@@ -223,6 +223,7 @@ Quick lookup for the most common targets:
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in); src/app/appnotes.cpp (the commands). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
 | Compilers' IRs (LLVM IR, GIMPLE) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp and irgimple.cpp; made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
+| Source, IR and assembly linked, line by line | src/editor/lineplaces.hpp (every place a line of a compiler's output is of, filled in by read_asm and the IRs' adapters), `AsmFeature::asm_marks` (what is lit) and `panes_open` (the three side by side, the assembly by the IR's compiler) in src/app/appasm.cpp |
 | Compilers' syntax trees (Clang's, GCC's) in a tab | src/editor/syntaxtree.* (the parts adapters share: the source in tokens, the tab's text), an adapter each in irclangast.cpp and irgcctree.cpp; shown and linked both ways by `AsmFeature::asm_marks` (src/app/appasm.cpp) |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
@@ -306,7 +307,7 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 **A compiler's IR.** Write `src/editor/irNAME.cpp` ending in a
 `BLIT_IR(NAME, order, {...})`: how a file of it is known, its text read
 (colours, folds, functions, and each name with where it is defined, told
-to an `IrReader`), a compiler's output with each line's source line, and
+to an `IrReader`), a compiler's output with each line's source line and its places, and
 which compilers make it and how. It is the only file that names that IR or
 its compiler: the tab, its commands, colours, folds, outline, definitions
 and uses work from what it says. Give `tests/ir_test.cpp` a real dump of

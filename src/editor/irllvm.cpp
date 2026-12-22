@@ -4,6 +4,7 @@
 // of attributes, $ a comdat, ^ a module summary's entry.
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -282,6 +283,7 @@ struct DebugNode {
     enum : u8 { kOther, kFile, kPlace, kScope } kind = kOther;
     u32 line = 0, scope = ~0u, file = ~0u, inlined = ~0u;  // (~0: it names none)
     bool ours = false;  // (a file: the one compiled)
+    std::string path;   // (a file's)
 };
 using DebugNodes = std::unordered_map<u32, DebugNode>;
 
@@ -301,6 +303,7 @@ DebugNodes debug_nodes(std::string_view text, std::string_view source) {
             n.kind = DebugNode::kFile;
             const std::string_view name = field(l, "filename: "), dir = field(l, "directory: ");
             n.ours = same_source(name, source) || (!name.starts_with('/') && !dir.empty() && same_source(std::string(dir) + "/" + std::string(name), source));
+            n.path = n.ours ? std::string(source) : name.starts_with('/') || dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
         } else if (l.starts_with("!DILocation(")) {
             n.kind = DebugNode::kPlace;
         } else if (l.starts_with("!DISubprogram(") || l.starts_with("!DILexicalBlock")) {
@@ -317,22 +320,27 @@ DebugNodes debug_nodes(std::string_view text, std::string_view source) {
 }
 
 // The line of the file compiled that a place is of: its own, or, inlined
-// from another file (a header), the line it was inlined at.
-u32 source_line(const DebugNodes& nodes, u32 id) {
+// from another file (a header), the line it was inlined at. And every place
+// on the way out, its calls' too, told to `places`.
+u32 source_line(const DebugNodes& nodes, u32 id, LinePlaces* places) {
+    std::optional<u32> ours;
     for (int hops = 0; hops < 64; ++hops) {
         const auto n = nodes.find(id);
-        if (n == nodes.end()) return 0;
+        if (n == nodes.end()) break;
         u32 file = n->second.file;
         for (u32 scope = n->second.scope, up = 0; file == ~0u && up < 64; ++up) {
             const auto s = nodes.find(scope);
             if (s == nodes.end()) break;
             file = s->second.file, scope = s->second.scope;
         }
-        if (const auto f = nodes.find(file); f != nodes.end() && f->second.ours) return n->second.line;
-        if (n->second.kind != DebugNode::kPlace || n->second.inlined == ~0u) return 0;
+        if (const auto f = nodes.find(file); f != nodes.end()) {
+            if (f->second.ours && !ours) ours = n->second.line;
+            places->add(places->file(f->second.path), n->second.line);
+        }
+        if (n->second.kind != DebugNode::kPlace || n->second.inlined == ~0u) break;
         id = n->second.inlined;
     }
-    return 0;
+    return ours.value_or(0);
 }
 
 // Every numbered node a line names (not those in its strings).
@@ -383,9 +391,8 @@ IrShown llvm_show(std::string_view text, std::string_view source, bool debug) {
     bool blank = true;
     each_line([&](std::string_view l) {
         std::string_view t = trim(l);
-        u32 line = 0;
         const size_t dbg = l.starts_with('!') ? std::string_view::npos : l.rfind("!dbg !");
-        if (dbg != std::string_view::npos) line = source_line(nodes, number(l.substr(dbg + 6)));
+        const u32 place = dbg != std::string_view::npos ? number(l.substr(dbg + 6)) : ~0u;
         std::string cut;
         if (!debug) {
             if (debug_line(t)) return;
@@ -418,11 +425,12 @@ IrShown llvm_show(std::string_view text, std::string_view source, bool debug) {
         blank = t.empty();
         v.text += l;
         v.text += '\n';
-        v.line.push_back(line);
+        v.line.push_back(place == ~0u ? 0 : source_line(nodes, place, &v.places));
+        v.places.line_done();
     });
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }

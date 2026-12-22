@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly beside the file, and MISRA C checks.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, and MISRA C checks.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -275,9 +275,18 @@ compiler's errors instead.
 The two are linked: with the cursor in the file, the instructions of its
 line are marked in the assembly, and the first of them is brought into
 view; with the cursor in the assembly, its line of the file is marked and
-brought into view. (Instructions of an inlined function from a header are
-of the header's lines, so none of the file's.) The command again, from
-the assembly, goes back to the file.
+brought into view. The command again, from the assembly, goes back to the
+file.
+
+A line can be in the assembly many times over: each copy of a function
+that was inlined, and each turn of a loop that was unrolled, is marked.
+With a header's tab in front, the code its functions became in the assembly
+beside it is marked in the same way. Where the compiler says which call a
+piece of code was inlined at, as Clang does, that call's line has it too,
+and the cursor on that code marks both lines. GCC does not say it, so
+there the code is only of the function's own line. An instruction made of
+two lines' code, such as a multiply-add, is of the one line the compiler
+gives it.
 
 C++'s names are demangled as the source writes them ("Show the
 assembly's names mangled or demangled" switches). "Change the compiler's
@@ -321,6 +330,21 @@ in its own function where two have one name. Shift+F12 or `grr` lists its
 uses, and F4 goes through them. While the cursor is on a name, its
 definition and uses are lit. Functions and blocks fold, and the outline,
 the breadcrumbs and sticky scroll have the functions.
+
+### Source, IR and assembly side by side
+
+"Show the source, its IR and its assembly side by side" (`\` c 3) opens
+both beside the file, in three splits of the same width. A line chosen in
+any of the three lights its lines in the other two, every copy of it, and
+brings the first of them into view.
+
+The IR is the one the file's own compiler makes, in the form nearest the
+assembly: LLVM IR for Clang, optimized GIMPLE for GCC. "Show the compiler's
+IR beside the file…" in the IR's tab puts another there. The assembly is
+always made by the compiler that made the IR, for the same target, so it is
+what that IR became. Options given with "Change the compiler's options for
+the assembly…" go to both. An IR or an assembly already open for the file is
+kept, and given a split of its own if it shared one.
 
 ### The compiler's syntax tree
 
