@@ -212,6 +212,14 @@ using namespace script;
 
 // ---------------------------------------------------------------- state
 
+// Something of a script's that goes on beside it and has news from time to
+// time: a file or a folder watched, a TCP connection (luaapi_async.cpp).
+// Each has a thread of its own, which wakes the main loop (Wake::kScript).
+struct ScriptLive {
+    virtual ~ScriptLive() = default;
+    virtual bool news() = 0;  // something new since this last said so (said once)
+};
+
 // A key held back while it may be the start of a mapping.
 struct ScriptKey {
     MapKey key;
@@ -330,8 +338,37 @@ struct ScriptUi {
         std::string program;  // (its argv[0], and show: its output kept for :messages, a failure a toast)
         bool show = false;
         bool asked = false;  // started by something the user did: what it says answers that (App::user_asked_)
+        // What its exit function is given, in place of {code, stdout, stderr}:
+        // pushed on the stack, how many (blit.http's answer). Such a run is
+        // not told of as a program (script_system_done).
+        std::function<int(lua_State*, const JobEvent&)> give{};
+        std::shared_ptr<void> keep{};  // let go of once it has ended (a request's body, in a file)
     };
     std::unordered_map<u64, JobCalls> job_calls;
+    // What goes on beside the scripts and has news: fn is called at each,
+    // on the main loop (App::script_lives), and asks what it is.
+    struct Live {
+        u64 id = 0;
+        std::unique_ptr<ScriptLive> it;
+        int fn = kNoRef;
+        std::string owner;
+        const char* what = "";  // ("blit.fs.watch": where an error of fn's was)
+        u32 fails = 0;
+        bool asked = false;
+        bool stopped = false;  // (stopped by a script: let go of at the next tick)
+    };
+    std::vector<Live> lives;
+    u64 next_live = 1;
+    // Tasks (blit.async, luaapi_async.cpp): each one's coroutine and the
+    // plugin it is of; the one running now; and the one whose wait is being
+    // set up (what that starts is the task's, whichever file's code asked).
+    std::unordered_map<lua_State*, std::string> tasks;
+    lua_State* task = nullptr;
+    lua_State* acting = nullptr;
+    u64 calls = 0;  // calls into Lua so far, the outermost ones
+    // The task of the Build tab's that began last, and how many have (blit.async.build).
+    std::string build_begun;
+    u64 builds_begun = 0;
     // Programs run on another machine (blit.system's host): each's run, and
     // what they have said, put here by their threads (there_mu) for the
     // main loop, as Jobs' events are (ids from kThereFirst, apart from Jobs').

@@ -662,6 +662,9 @@ the network log**, `\ xN`; kept across runs in blit's cache as
   debugpy, the validation spec (each when a feature needs it, and asked);
 - plugins installed or updated with `:PlugInstall` (git clone, pull,
   fetch) and pictures from the web in Markdown;
+- what scripts ask for with `blit.http` and `blit.tcp` (see
+  [Web pages](plugins.md#web-pages)), without the address's query, name
+  or password;
 - GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
   push and fetch from the Git tab;
 - connections to other machines with ssh, and blit's agent copied there.

@@ -63,6 +63,13 @@ try:
     rc2, out2, _ = run("--headless", "--lua", "args.lua")
     check("--headless --lua: the same", rc2 == 0 and out2.startswith("n\t0\targs.lua"), say(rc2, out2, ""))
 
+    # Tasks (blit.async) are waited for; one that fails is exit 1.
+    write("task.lua", 'blit.async(function()\n  blit.async.sleep(20)\n  local r = blit.async.system({"echo", "hi"})\n  print(r.code, blit.trim(r.stdout))\n  if arg[1] then error("late") end\nend)\nprint("first")\n')
+    rc, out, err = run("--lua", "task.lua")
+    check("--lua: a task waited for", rc == 0 and out == "first\n0\thi\n", say(rc, out, err))
+    rc, out, err = run("--lua", "task.lua", "fail")
+    check("--lua: a task that fails: exit 1", rc == 1 and "task.lua:5: late" in err, say(rc, out, err))
+
     # An error: its message and traceback on stderr, exit 1; and one that does not load.
     write("boom.lua", 'print("before")\nerror("kaboom")\nprint("after")\n')
     rc, out, err = run("--lua", "boom.lua")

@@ -29,4 +29,8 @@ std::string hardware_tool_in_shell(std::string_view line);
 // it is written, "." and ".." resolved in it.
 bool hardware_path(std::string_view path);
 
+// What listens on this TCP port by custom and writes to hardware when told
+// to ("OpenOCD", "a SCPI instrument"); "" for any other port.
+std::string hardware_port(int port);
+
 }  // namespace blit

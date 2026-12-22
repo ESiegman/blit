@@ -303,9 +303,11 @@ int App::run_headless() {
         return 1;
     }
     for (const std::string& a : args) lua_pushlstring(L, a.data(), a.size());
+    const u32 errors = script_->errors;
     const bool ok = script_call(static_cast<int>(args.size()), 0, "");
+    script_finish();  // (its tasks: blit.async)
     std::fflush(stdout);
-    return ok ? 0 : 1;
+    return ok && script_->errors == errors ? 0 : 1;
 }
 
 }  // namespace blit

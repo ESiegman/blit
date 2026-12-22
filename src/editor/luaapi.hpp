@@ -34,6 +34,7 @@
 #include "applua.hpp"
 #include "hwtools.hpp"
 #include "json.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -100,12 +101,17 @@ struct ScriptApi {
     static std::string owner(lua_State* L) {
         App::ScriptUi& s = ui(L);
         if (s.plugins.empty()) return {};
+        const auto task = [&](lua_State* co) {
+            const auto it = s.tasks.find(co);
+            return it == s.tasks.end() ? std::string() : it->second;
+        };
+        if (s.acting) return task(s.acting);  // (what a task waits for is the task's: it ends with it)
         lua_Debug ar;
         for (int level = 1; lua_getstack(L, level, &ar); ++level) {
             lua_getinfo(L, "S", &ar);
             if (ar.source && ar.source[0] == '@') return s.owner_of_source(ar.source);
         }
-        return {};
+        return s.task ? task(s.task) : std::string();  // (a task's last call, whose own frame has gone: return blit.system(...))
     }
 
     // Where the call is written: the first file of Lua on the stack and its
@@ -146,6 +152,17 @@ struct ScriptApi {
     static int later(lua_State* L, char what) {
         ui(L).later.emplace_back(what, std::string(str_at(L, 1)));
         return 0;
+    }
+
+    // The programs run in the background for scripts, made when first asked for.
+    static Jobs& programs(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        if (!s.jobs) {
+            s.jobs = std::make_unique<Jobs>();
+            s.jobs->set_notify([] { post_wake(Wake::kScript); });
+            if (!app(L).env_settled_) s.jobs->hold();  // (init.lua's: started once blit's environment is set)
+        }
+        return *s.jobs;
     }
 
     // ------------------------------------------------ panels, toolbar, status, menu (appplugin.cpp draws them)
@@ -260,6 +277,10 @@ struct ScriptApi {
         }
     }
 };
+
+namespace script {
+extern const char* const kAsyncLua;  // blit.async's tasks, in Lua (luaapi_async.cpp)
+}
 
 // An area's table of functions, as blit.NAME (BLIT_LUA): its number, its
 // name, its functions.

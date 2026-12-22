@@ -35,6 +35,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     static void hook(lua_State* L, lua_Debug*) {
         App::ScriptUi& s = ui(L);
         const bool late = s.deadline && now_ns() > s.deadline;
+        // (A coroutine stopped once that went on: back to its usual pace.)
+        if (!late && lua_gethookcount(L) == 1) lua_sethook(L, hook, LUA_MASKCOUNT, 10000);
         bool full = false;
         if (!late && s.mem_limit && s.mem_used > s.mem_limit) {
             // Past script.memory_mb by what blit's own functions made for
@@ -689,6 +691,23 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         } else {
             lua_pop(L, 1);
         }
+        // blit.async: with no line numbers, so that an error is said to be where the script called it.
+        std::string code;
+        const auto put = [](lua_State*, const void* p, size_t n, void* to) {
+            if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
+            return 0;
+        };
+        if (luaL_loadbufferx(L, kAsyncLua, std::strlen(kAsyncLua), "=blit", "t") == LUA_OK && lua_dump(L, put, &code, 1) == 0) {
+            lua_pop(L, 1);
+            if (luaL_loadbufferx(L, code.data(), code.size(), "=blit", "b") == LUA_OK) {
+                lua_pushvalue(L, -2);
+                if (lua_pcall(L, 1, 0, 0) != LUA_OK) lua_pop(L, 1);
+            } else {
+                lua_pop(L, 1);
+            }
+        } else {
+            lua_pop(L, 1);
+        }
         lua_pushcfunction(L, api<print>);
         lua_setglobal(L, "print");
         lua_getglobal(L, "os");
@@ -1334,13 +1353,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
         else lua_pop(L, 1);
         if (const std::string host = field_str(L, 2, "host"); !host.empty()) return system_there(L, a, s, host, std::move(spec), timeout_ms, calls);
-        if (!s.jobs) {
-            s.jobs = std::make_unique<Jobs>();
-            s.jobs->set_notify([] {
-                post_wake(Wake::kScript);
-            });
-            if (!a.env_settled_) s.jobs->hold();  // (init.lua's: started once blit's environment is set)
-        }
+        (void)programs(L);
         if (lua_isfunction(L, 3)) {
             lua_pushvalue(L, 3);
             calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -1393,6 +1406,12 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         i64 id = 0;
         if (!int_at(L, 1, &id)) return fail("blit.kill: a job's number is wanted");
         App::ScriptUi& s = ui(L);
+        // (Another machine's: called off there; its end is told as one here is.)
+        if (const auto there = s.there_runs.find(static_cast<u64>(id)); there != s.there_runs.end()) {
+            there->second->cancel();
+            lua_pushboolean(L, true);
+            return 1;
+        }
         lua_pushboolean(L, s.jobs && s.jobs->stop(static_cast<u64>(id)));
         return 1;
     }
@@ -2193,6 +2212,20 @@ std::string lua_meta_text() {
         {"status.set", "fun(id: string, item: string|{ text?: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
         {"status.remove", "fun(id: string)"},
         {"ui.status", "fun(text: string)"},
+        // (Those written in Lua, luaapi_async.cpp: listed from here.)
+        {"async.current", "fun(): blit.Task?"},
+        {"async.sleep", "fun(ms: integer)"},
+        {"async.system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: integer }): { code: integer, stdout: string, stderr: string }?, string?"},
+        {"async.file", "fun(path: string, opts?: { timeout?: integer, settle?: integer, change?: boolean }): string?, string?"},
+        {"async.event", "fun(names: string|string[], opts?: { pattern?: string, timeout?: integer }): table?, string?"},
+        {"async.build", "fun(name: string, opts?: { timeout?: integer }): { name: string, ok: boolean, status: integer }?, string?"},
+        {"async.all", "fun(list: (blit.Task|fun(): any)[], opts?: { timeout?: integer }): any[]?, string?"},
+        {"async.wait", "fun(start: fun(done: fun(...)): fun()?, opts?: { timeout?: integer }): any"},
+        {"fs.watch", "fun(path: string, opts?: { recursive?: boolean, settle?: integer }, fn?: fun(changes: blit.Change[])): blit.Watch"},
+        {"http.request", "fun(method: string, url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
+        {"http.get", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
+        {"http.post", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
+        {"tcp.connect", "fun(host: string, port: integer, opts?: { timeout?: integer }, fn?: fun(conn?: blit.TcpConnection, why?: string)): blit.TcpConnection?, string?"},
     };
     auto sig = [&](const std::string& name) {
         const auto it = kSigs.find(name);
@@ -2206,8 +2239,29 @@ std::string lua_meta_text() {
         out += std::string("---@class blit.") + name + "\n";
         for (const luaL_Reg* r = funcs; r->name; ++r)
             if (r->name[0] != '_') out += std::string("---@field ") + r->name + " " + sig(std::string(name) + "." + r->name) + "\n";
+        const std::string area = std::string(name) + ".";
+        auto listed = [&](std::string_view f) {
+            for (const luaL_Reg* r = funcs; r->name; ++r)
+                if (f == r->name) return true;
+            return false;
+        };
+        for (const auto& [of, is] : kSigs)
+            if (of.starts_with(area) && !listed(std::string_view(of).substr(area.size()))) out += "---@field " + of.substr(area.size()) + " " + is + "\n";
+        if (area == "async.") out += "---@overload fun(fn: function, ...): blit.Task\n";
         out += "\n";
     }
+    // What those give (luaapi_async.cpp).
+    out +=
+        "---@class blit.Task\n---@field cancel fun(self): boolean\n---@field state fun(self): \"running\"|\"done\"|\"failed\"|\"cancelled\"\n"
+        "---@field wait fun(self, opts?: { timeout?: integer }): any\n\n"
+        "---@class blit.Change\n---@field path string\n---@field type \"created\"|\"changed\"|\"deleted\"\n---@field dir boolean?\n\n"
+        "---@class blit.Watch\n---@field next fun(self, opts?: { timeout?: integer }): blit.Change[]?, string?\n---@field stop fun(self)\n\n"
+        "---@class blit.HttpOptions\n---@field headers table<string, string>?\n---@field body string?\n---@field json any\n---@field timeout integer?\n"
+        "---@field follow boolean?\n---@field max_bytes integer?\n\n"
+        "---@class blit.HttpAnswer\n---@field status integer\n---@field ok boolean\n---@field url string\n---@field headers table<string, string>\n---@field body string\n"
+        "---@field json fun(self): any\n\n"
+        "---@class blit.TcpConnection\n---@field read fun(self, what?: integer|\"line\"|\"all\", opts?: { timeout?: integer }): string?, string?\n"
+        "---@field write fun(self, bytes: string): boolean?, string?\n---@field close fun(self)\n\n";
     return out;
 }
 

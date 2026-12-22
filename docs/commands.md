@@ -356,9 +356,12 @@ same `blit` table, then the script, with its arguments in `arg` (`arg[0]`
 the script) and as the chunk's `...`. `print` writes to stdout; an error,
 with its traceback, and blit's own messages (`blit.notify` among them) go
 to stderr. It exits 0, or 1 on an error, or what `os.exit(N)` says. A
-first line of `#!` is skipped. There is no `blit.opt.script.timeout_ms` here, and
-what needs a window or a running blit (a file's view, a timer, a job's
-end) does nothing. `blit --headless` alone runs init.lua and the plugins
+first line of `#!` is skipped. A script that starts tasks (`blit.async`;
+see [Waiting without callbacks](plugins.md#waiting-without-callbacks))
+goes on until they have ended, their timers, programs, requests and files
+waited for, and exits 1 if one failed. There is no `blit.opt.script.timeout_ms` here, and
+what needs a window or a running blit (a file's view, a build of the
+Build tab) does nothing. `blit --headless` alone runs init.lua and the plugins
 and exits 1 if they failed: a check of a config before it is pushed.
 
 `blit --lua-test [PATH...]` runs Lua tests the same way: every
