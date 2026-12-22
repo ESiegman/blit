@@ -752,6 +752,10 @@ void highlight(Value id, Value params) {
     for (const size_t a : places_of(text, w)) {
         if (!first) r += ',';
         first = false;
+        if (use_kinds && a >= 6 && text.compare(a - 6, 6, "print(") == 0) {  // (what takes the value is marked with it, as gopls marks a result's type)
+            const std::string taker = position(a - 6), taken = position(a - 1);
+            r += "{\"range\":{\"start\":" + taker + ",\"end\":" + taken + "},\"kind\":2},";
+        }
         const std::string from = position(a), to = position(a + w.size());  // (in this order: position goes forward; an expression's operands come in any order, GCC's last first)
         r += "{\"range\":{\"start\":" + from + ",\"end\":" + to + "},\"kind\":" + (use_kinds ? use_kind_of(a + w.size()) : "1") + "}";
     }

@@ -71,6 +71,17 @@ UseKind use_kind(std::string_view line, size_t col, size_t end) {
     return UseKind::kRead;
 }
 
+std::vector<NameUse> uses_of_name(std::vector<NameUse> uses, u64 cursor, const std::function<std::string(u64, u64)>& text) {
+    const NameUse* at = nullptr;  // (the shortest there: a whole statement can be marked too)
+    for (const NameUse& u : uses)
+        if (cursor >= u.start && cursor <= u.end && (!at || u.end - u.start < at->end - at->start)) at = &u;
+    if (!at) return uses;
+    const u64 len = at->end - at->start;
+    const std::string name = text(at->start, at->end);
+    std::erase_if(uses, [&](const NameUse& u) { return u.end - u.start != len || text(u.start, u.end) != name; });
+    return uses;
+}
+
 UseStep use_step(const std::vector<NameUse>& uses, u64 cursor, bool write, int by) {
     UseStep out;
     int here = -1, first = -1, last = -1, next = -1, prev = -1;

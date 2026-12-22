@@ -73,6 +73,14 @@ int main() {
     check("the only write, elsewhere: gone to", s.at == 0 && !s.only && s.round);
     s = use_step({{4, 5, false, true}}, 4, true, 1);
     check("no write", s.at == -1 && s.count == 0);
+
+    // gopls, asked at the n of "return n": the result's type and the whole return too.
+    const std::string go = "func f(n int) int { return n }";
+    auto text = [&](u64 from, u64 to) { return go.substr(from, to - from); };
+    const std::vector<NameUse> marked = {{7, 8, false, false}, {14, 17, false, true}, {20, 28, false, true}, {27, 28, false, true}};
+    std::vector<NameUse> named = uses_of_name(marked, 27, text);
+    check("the name's own uses alone", named.size() == 2 && named[0].start == 7 && named[1].start == 27);
+    check("none at the cursor: as they were", uses_of_name(marked, 11, text).size() == 4);
     if (!failed) std::printf("usekind: ok\n");
     return failed != 0;
 }

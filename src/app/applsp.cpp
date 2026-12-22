@@ -2174,6 +2174,7 @@ void LspFeature::uses_take() {
         }
         a.uses_of.push_back(n);
     }
+    a.uses_of = uses_of_name(std::move(a.uses_of), d.ed.cursor(), [&](u64 from, u64 to) { return d.ed.buf.text(from, to - from); });
     if (a.go_by && a.go_doc == d.id && a.go_rev == d.ed.revision() && a.go_cur == d.ed.cursor()) use_step_to();
     a.go_by = 0;
 }

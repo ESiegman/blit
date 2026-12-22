@@ -1,6 +1,8 @@
 #pragma once
 // What a use of a name does with it, read from its line (writes it, calls
 // it, reads it, only declares it), and the next use of a kind from a place.
+#include <functional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,6 +22,11 @@ struct NameUse {
     u64 start = 0, end = 0;
     bool write = false, read = false;  // (neither: it is declared there)
 };
+
+// Those of the uses that are the name the cursor is on. A server marks more
+// with it: gopls a function's result types with what a return gives, for one.
+// Unchanged where none of them is at the cursor. text(FROM, TO) is the document's.
+std::vector<NameUse> uses_of_name(std::vector<NameUse> uses, u64 cursor, const std::function<std::string(u64, u64)>& text);
 
 // From the cursor to the next use (by 1) or the one before (-1) that writes
 // the name, or that reads it: which of the uses (-1: there is none), its

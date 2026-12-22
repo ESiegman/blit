@@ -299,9 +299,8 @@ made); on a Mac, every folder under it.
 - **The type hierarchy** (`\cy`, "Show the type hierarchy"): the type at the
   cursor with its parents (↑) and its children (↓) under it in one tree.
   Right on a parent opens its own parents, on a child its own children;
-  Left closes a row and Enter goes to its type. clangd has one, and so have
-  gopls and the Java server; for a server without (pyright, say), blit says
-  that it has none.
+  Left closes a row and Enter goes to its type. clangd and gopls have one;
+  for a server without (pyright, say), blit says that it has none.
 - **The next read or write of a name**: "Go to the next read of this name"
   (`\cjr`), "Go to the previous read of this name" (`\cjR`), "Go to the next
   write of this name" (`\cjw`) and "Go to the previous write of this name"
