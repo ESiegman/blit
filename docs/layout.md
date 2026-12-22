@@ -299,6 +299,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs and syntax trees, for the adapters of what each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp, irmlir.cpp and...
 - `irgcctree.cpp`: GCC's syntax tree (ir.hpp's adapter)
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
+- `irgraph.cpp, irgraph.hpp`: A compiler's IR drawn (appirgraph.cpp shows it, in a diagram tab)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
 - `irmlir.cpp`: MLIR (ir.hpp's adapter)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
@@ -604,6 +605,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appir.cpp, appir.hpp`: The names in a compiler's IR (appir.cpp), whichever it is (ir.hpp)
+- `appirgraph.cpp, appirgraph.hpp`: A compiler's IR drawn (appirgraph.cpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)

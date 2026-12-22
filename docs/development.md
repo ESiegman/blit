@@ -189,6 +189,7 @@ src/editor/gantt.cpp        Gantt charts (dates read and written, after/until, d
 src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, as drawings
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
+src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows

@@ -143,16 +143,10 @@ u64 look_of(const TabLooks& lk) {
 
 namespace {
 
-// The chosen node, where it is out of sight: the picture centred on it.
+// The chosen node brought into view, where it is out of sight.
 void to_view(Doc& d, const DiagramView& v) {
-    for (const DiagramPlaced& p : v.placed) {
-        if (p.node != v.chosen) continue;
-        float wx = 0, wy = 0;
-        const double ix = (p.x + p.w / 2) * v.scale, iy = (p.y + p.h / 2) * v.scale;
-        if (ImageTabs::window_at(*d.image, ix, iy, &wx, &wy) && ImageTabs::hit(*d.image, static_cast<int>(wx), static_cast<int>(wy))) return;
-        if (v.w > 0 && v.h > 0) ImageTabs::center(*d.image, ix / v.w, iy / v.h, 0);
-        return;
-    }
+    for (const DiagramPlaced& p : v.placed)
+        if (p.node == v.chosen && v.w > 0 && v.h > 0) return ImageTabs::reveal(*d.image, (p.x + p.w / 2) * v.scale / v.w, (p.y + p.h / 2) * v.scale / v.h);
 }
 
 // The page a view opens on: the diagram of the node it has chosen, else its first.
@@ -458,7 +452,9 @@ void DiagramViewFeature::marks(FrameDesc& fd) {
             u.shown += (u.shown.empty() ? "" : ", ") + std::to_string(l.from) + "-" + std::to_string(l.to) + " of " + (d->title.empty() ? leaf(d->ed.path) : d->title);
             for (u64 k = std::max<u64>(l.from - 1, g.top_line); k < std::min<u64>({l.to, g.bottom(), count}); ++k) {
                 const u64 start = d->ed.buf.line_start(k);
-                out.push_back({k, 0, std::max(1u, d->ed.col_between(start, d->ed.line_end(k))), kDecoMatch});
+                const std::string text = d->ed.buf.text(start, std::min<u64>(d->ed.line_end(k) - start, 4096));
+                const size_t from = text.find_first_not_of(" \t");
+                if (from != std::string::npos) out.push_back({k, d->ed.col_between(start, start + from), d->ed.col_between(start, d->ed.line_end(k)), kDecoMatch});
             }
         }
         if (first == ~0ull) continue;

@@ -3051,8 +3051,10 @@ void App::run_script(const char* script) {
         if (script_) script_tick();  // (what a real loop does after each batch of input)
         use_note();                     // (and the file in front counted as used)
         clamp_scroll();
-        pane_->scroll_x = pane_->target_x;
-        pane_->scroll_y = pane_->target_y;
+        for (const std::unique_ptr<Pane>& p : panes_) {  // (each split where it is going: one beside the split in front scrolls too)
+            p->scroll_x = p->target_x;
+            p->scroll_y = p->target_y;
+        }
         animating_ = false;
     }
 }

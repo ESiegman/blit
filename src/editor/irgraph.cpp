@@ -573,7 +573,7 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
         draw(g, chosen, &page);
         std::string& about = page.diagrams[0].about;
         about = counted(n, "block", "blocks") + " of " + place.ir + ". ";
-        if (!flow) about += "Every way to a block goes through those to its left.";
+        if (!flow) about += "Every path to a block goes through each of those that lead to it here.";
         else if (loops) about += "A thick line goes back to where a loop starts.";
     }
     if (page.diagrams.size() > 1)

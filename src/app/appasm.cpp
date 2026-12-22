@@ -356,7 +356,11 @@ u64 AsmFeature::ir_tab() {
         input_.keys_back(p);
         docs_.show_doc(source);
     }
-    return tab_beside(AsmKind::kIr, ir_choices(false).front().ir, 0, true);
+    Pane* const home = input_.keys_split();
+    const u64 made = tab_beside(AsmKind::kIr, ir_choices(false).front().ir, 0, true);
+    // (Room to its right for what is made of it: the three as wide as each other.)
+    if (Pane* const in = made ? layout_.tab_split(made) : nullptr; in && in != home) layout_.split_share(in, 1.0f / 3);
+    return made;
 }
 
 
