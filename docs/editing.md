@@ -755,7 +755,11 @@ The windows:
   their members. The chevron by a symbol folds it. With the keyboard in
   it, `j` and `k` move, `h` (Left) folds or goes to the parent, and `l`
   (Right) opens. The cursor's symbol is lit (or the folded one it is
-  inside); Enter or a click goes to it.
+  inside); Enter or a click goes to it. The buttons over the list choose
+  what is on show: types, functions, variables and other kinds, and, in a
+  language whose rules blit knows, public, protected and private; `f` lists
+  the same to choose with the keyboard ([the outline's
+  filter](code.md#going-to-definitions-and-references)).
 - **History**: the file's local history, with a diff of each version
   against the file, Compare and Restore (see [Local history](#local-history)).
 - **Messages**: blit's own messages as they come, by level.
@@ -1516,6 +1520,12 @@ takes: a lighter box shows the lines on show. A click there brings
 that place into the middle of the view; dragging scrolls with the mouse.
 A file that fits is all there from its top; a longer one moves down the
 column as the view moves down the file.
+
+While the outline is filtered ([by kind and
+visibility](code.md#going-to-definitions-and-references)), the minimap shows
+the same filter: the lines of the symbols it keeps are as they were, and the
+rest are faint. A line belongs to the innermost symbol it is in, so with
+types alone a method's lines are faint and its class's own are not.
 
 It is drawn in tiles of 1024 lines, each a picture on the GPU, made again
 from where the text changed (or all of them, when the colours do) once

@@ -380,6 +380,14 @@ std::vector<Leaf> leader_tree() {
     cmd("cW", "parameters", "Show the function's parameters");
     cmd("cU", "supertypes", "Show the supertypes of this type");
     cmd("cJ", "subtypes", "Show the subtypes of this type");
+    cmd("cy", "type hierarchy", "Show the type hierarchy");
+    cmd("ce", "exits of the function", "Light the function's exits (on or off)");
+    cmd("cg", "filter the outline\xE2\x80\xA6", "Filter the outline by kind and visibility\xE2\x80\xA6");
+    group("cj", "next read, write");
+    cmd("cjr", "next read", "Go to the next read of this name");
+    cmd("cjR", "previous read", "Go to the previous read of this name");
+    cmd("cjw", "next write", "Go to the next write of this name");
+    cmd("cjW", "previous write", "Go to the previous write of this name");
     cmd("cG", "a server's log\xE2\x80\xA6", "Show a language server's log\xE2\x80\xA6");
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");

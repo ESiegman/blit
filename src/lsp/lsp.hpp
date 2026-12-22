@@ -169,6 +169,13 @@ struct LspHierItem {
     std::string raw;
 };
 
+// A use of a name in a document, by bytes, and what the server says it does
+// (documentHighlight's kinds: 1 not said, 2 reads it, 3 writes it).
+struct LspUse {
+    u64 start = 0, end = 0;
+    u8 kind = 1;
+};
+
 // A symbol of a document (its outline) or of the whole project.
 struct LspSymbol {
     std::string name, detail, container;  // its name, what the server adds (a signature, a type), what it is inside
@@ -177,6 +184,7 @@ struct LspSymbol {
     u32 depth = 0;                        // how deep in a document's outline (0: at the top)
     u32 line = 0, character = 0;          // where its name starts, as the server counts
     u64 offset = ~0ull;                   // and, for the outline of the document in front, as a byte offset
+    u32 first_line = 0, last_line = 0;    // the lines of all of it, in an outline (last_line 0: not said, or line 0 alone)
 };
 // A SymbolKind in a word ("function", "class"; "" for one LSP does not have).
 const char* symbol_kind_name(u8 kind);
@@ -666,7 +674,7 @@ public:
     const std::vector<LspPlace>& place_list() const;
     PlaceKind place_kind() const;
     // Byte ranges in the document in front, and the place they were asked about.
-    const std::vector<std::pair<u64, u64>>& highlights() const;
+    const std::vector<LspUse>& highlights() const;
     u64 highlight_offset() const;
     const std::vector<LspSymbol>& outline_list() const;
     const std::vector<LspSymbol>& found_symbols() const;

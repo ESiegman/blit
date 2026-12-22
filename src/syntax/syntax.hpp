@@ -91,6 +91,15 @@ struct SyntaxStructure {
     void edit(const TextEdit& e);
 };
 
+// The exits of a function: each return, throw, raise, co_return (and a `?`
+// that returns early), its keyword's bytes, and the function they leave; the
+// functions inside that one (lambdas, closures), whose exits are their own.
+struct SyntaxExits {
+    u64 start = 0, end = 0;  // the function, as bytes (end 0: none)
+    std::vector<std::pair<u64, u64>> exits;  // in order
+    std::vector<std::pair<u64, u64>> inner;
+};
+
 struct SyntaxStats {
     double setup_ms = 0;    // from attach until a compiled query was available
     double quick_ms = 0;    // big files: parsing and colouring just the start, before the full parse
@@ -178,6 +187,8 @@ public:
     bool ask_around(const Buffer& buf, u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out, int wait_ms = 200);
     // The whole file's folds and definitions (the outline, folding all).
     bool ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms = 500);
+    // The exits of the innermost function around byte `at` (out->end 0: it is in none).
+    bool ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms = 200);
     // Capture names by style id, e.g. "keyword.function". Index 0 is plain text.
     const std::vector<std::string>& style_names() const { return names_; }
     // Something the user should know (grammar failed to load, ...), once.
@@ -219,15 +230,16 @@ private:
         std::string message;
     };
     struct Engine;  // everything tree-sitter, used only by the worker
-    // A question for the worker (ask_around, ask_all), answered once its
+    // A question for the worker (ask_around, ask_all, ask_exits), answered once its
     // tree is of `version`.
     struct Ask {
-        enum : u8 { kNone, kAround, kAll } kind = kNone;
+        enum : u8 { kNone, kAround, kAll, kExits } kind = kNone;
         u64 version = 0;
         u64 lo = 0, hi = 0;
         bool answered = false, ok = false;
         std::vector<std::pair<u64, u64>> ranges;
         SyntaxStructure all;
+        SyntaxExits exits;
     };
     bool ask(const Buffer& buf, Ask& q, int wait_ms);
     void answer(Ask& q);
