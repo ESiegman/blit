@@ -17,6 +17,7 @@
 #include "appimage.hpp"
 #include "appjson.hpp"
 #include "applibrary.hpp"
+#include "appnotes.hpp"
 #include "applog.hpp"
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
@@ -29,6 +30,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
     cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
+    cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     cmds.own("Open a man page\xE2\x80\xA6", {}, [this] {

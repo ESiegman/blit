@@ -119,6 +119,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
 - `structedit.cpp, structedit.hpp`: Edits by the structure of the code
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
+- `textchange.hpp`: Changes to a text as plain data
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
 - `undo.cpp`: The undo tree (editor.hpp)
@@ -184,6 +185,7 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 the editor (blit), but App: the engines, models and views its features use, the renderer and its painters, the tabs' views.
 
 - `a11y.hpp`: What a screen reader is told
+- `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archmodel.cpp, archmodel.hpp`: A project's shape, read from its files and its history (apparch.cpp shows it)
 - `arraycmp.cpp, arraycmp.hpp`: Two arrays compared numerically, as numpy.allclose would and more
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
@@ -308,7 +310,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
 - `matlabdap.cpp`: blit --matlab-dap: MATLAB's debugger as a debug adapter (the Debug Adapter Protocol, on its standard input and output), for the Debug tab.
 - `matlabsession.cpp, matlabsession.hpp`: What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and the debug adapter's own MATLAB, matlabdap.cpp)
+- `matrixedit.cpp`: The matrix literal at the cursor, edited by rows and columns (tableedit.hpp).
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
+- `mdtable.cpp`: The Markdown table at the cursor, edited by rows and columns (tableedit.hpp).
 - `memchart.cpp, memchart.hpp`: rocprof-compute's memory chart (report block 3), drawn from its layout
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
@@ -319,7 +323,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
+- `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
+- `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
@@ -390,6 +398,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
+- `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
@@ -471,6 +480,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
 - `appcmduse.cpp`: Commands run, looked back on
+- `appcolumns.cpp, appcolumns.hpp`: Text in columns: lines aligned on a sign or a pattern, the carets filled with a sequence of numbers, a column of numbers added to, multiplied or summed, and...
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
 - `appcommands_debug.cpp`: The debugger's commands
@@ -581,6 +591,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
+- `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)

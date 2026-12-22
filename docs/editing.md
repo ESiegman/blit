@@ -339,7 +339,7 @@ does it again at the cursor.
 | Edit | Keys | Menu |
 |---|---|---|
 | Swap the argument, list item or statement at the cursor with the next one, or the one before | `g)`, `g(` | `\ E )`, `\ E (` |
-| Split the list at the cursor onto a line each, or join it back | `g\|` | `\ E \|` |
+| Split the list at the cursor onto a line each, or join it back | `g\|` | `\ E ,` |
 | Put a block round the lines (`begin` and `end`, braces, an `if`), or take away the one around the cursor and keep its lines | `ysse`, `{Visual}Se`, `dse` | `\ E {`, `\ E }` |
 | Make a string that takes values (an f-string) of the string or word at the cursor | `cs"F`, `ysiwF` | `\ E "` |
 

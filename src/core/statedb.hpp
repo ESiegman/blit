@@ -95,6 +95,10 @@ public:
     // A statement run, ? bound to args in turn. A damaged database found on
     // the way is moved aside and started again (the call fails).
     bool exec(std::string_view sql, const std::vector<StateValue>& args = {}, std::string* why = nullptr);
+    // One run once for each of `rows` (its ?s bound to it in turn), read by
+    // SQLite only once: for many rows at a time, in a transaction. Stops at
+    // the first that fails.
+    bool exec_each(std::string_view sql, const std::vector<StateRow>& rows, std::string* why = nullptr);
     // Each row of its answer to `row` (false: no more wanted).
     bool query(std::string_view sql, const std::vector<StateValue>& args, const std::function<bool(const StateRow&)>& row, std::string* why = nullptr);
     // The first column of the first row (none: no row, or it failed).

@@ -1,0 +1,42 @@
+// libFuzzer: a note's Markdown (notemd.hpp), as the notes' index reads any
+// .md file in the notes folder. Every place it gives must be in the text,
+// and in order: what is lit, run and rewritten later goes by them.
+#include <cstdint>
+#include <cstdlib>
+#include <string_view>
+
+#include "notemd.hpp"
+
+namespace {
+
+void must(bool ok) {
+    if (!ok) std::abort();
+}
+
+}  // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    if (size > (256u << 10)) return 0;  // (a long note's size: past it, only slower)
+    const std::string_view text(reinterpret_cast<const char*>(data), size);
+    const blit::Note n = blit::note_read(text);
+    uint32_t lines = 1;
+    for (const char c : text) lines += c == '\n';
+    must(n.front.lines <= lines);
+    uint32_t last = 0;
+    for (const blit::NoteLink& l : n.links) {
+        must(l.from >= last && l.from < l.to && l.to <= size && l.line < lines);
+        must(l.name_from <= l.name_to && l.name_from >= l.from && l.name_to <= l.to);
+        must(text.substr(l.name_from, l.name_to - l.name_from) == l.target);
+        last = l.from;
+    }
+    for (const blit::NoteTag& t : n.tags) must(t.from < t.to && t.to <= size && t.line < lines && text.substr(t.to - t.name.size(), t.name.size()) == t.name);
+    for (const blit::NoteTask& t : n.tasks) must(t.mark > 0 && t.mark + 1 < size && text[t.mark - 1] == '[' && text[t.mark + 1] == ']' && t.line < lines);
+    for (const blit::NoteMath& m : n.math) must(m.from < m.to && m.to <= size && m.line < lines);
+    for (const blit::NoteHeading& h : n.headings) must(h.line < lines && h.level >= 1 && h.level <= 6);
+    for (const blit::NoteCallout& c : n.callouts) must(c.line < c.end && c.end <= lines);
+    for (const blit::NoteCell& c : n.cells) {
+        must(c.line < c.end && c.end <= lines && c.from <= c.to && c.to <= size);
+        (void)blit::note_cell_code(text, c);
+    }
+    return 0;
+}

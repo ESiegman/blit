@@ -12,6 +12,13 @@ set -eu
 shell=${1:-sh}
 here=$(cd "$(dirname "$0")" && pwd)
 script=$(cd "$here/../.." && pwd)/packaging/install.sh
+# (It installs blit and removes it, for the user it runs as: in a home of its
+# own, and even so not in a person's account. tests/testhome.py.)
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${BLIT_TEST_ROOT:-}" ] && [ "${GITHUB_ACTIONS:-}" != true ] && [ "${BLIT_TEST_AS_ME:-}" != 1 ] && [ ! -e /.dockerenv ] && [ ! -e /run/.containerenv ]; then
+    echo "tests/installer/test.sh runs as the runner's account: tests/isolated.py run tests/testhome.py tests/installer/test.sh" >&2
+    exit 1
+fi
 t=$(mktemp -d "${TMPDIR:-/tmp}/blit-installer-test.XXXXXX")
 t=$(cd "$t" && pwd -P)  # (as the installer lists it: macOS's /var is /private/var)
 trap 'rm -rf "$t"' EXIT

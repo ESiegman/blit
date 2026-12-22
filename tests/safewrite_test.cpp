@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "scratch.hpp"
 #include "buffer.hpp"
 #include "safewrite.hpp"
 
@@ -84,7 +85,8 @@ static std::string leftovers() {
 static std::string result(int r) { return r == SafeWrite::kOpen ? "written" : r == SafeWrite::kReadOnly ? "read-only" : "failed"; }
 
 int main() {
-    char tmpl[] = "/tmp/blit-safewrite-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-safewrite-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     if (!::mkdtemp(tmpl)) return std::printf("no folder\n"), 1;
     dir = tmpl;
     const bool root = ::geteuid() == 0;

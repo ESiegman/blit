@@ -1,0 +1,138 @@
+#pragma once
+// Every note of the notes folder in one SQLite index (over statedb.hpp and
+// notemd.hpp): each note's text for searching by words (FTS5's), its
+// links, tags, tasks and names. It is a copy of what the files say, kept
+// in blit's cache: a file is read again only when its size or time has
+// changed, one gone is taken out, and an index lost or damaged is made
+// again from the files. Everything here waits for the disk, so it is for
+// worker threads: notesindex.hpp runs it, hears of changes and answers the
+// window.
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "common.hpp"
+#include "notemd.hpp"
+
+namespace blit {
+
+class StateDb;
+
+// What is typed to find notes, taken apart: words (each anywhere in the
+// note, the last as the start of one, as it is being typed; "in quotes": as
+// they stand), tag:NAME (the tag or one nested in it) and path:TEXT (in the
+// note's path from the notes folder, in either case), all of which a note
+// must have.
+struct NotesQuery {
+    std::string words;               // as FTS5 reads it, "" none
+    std::vector<std::string> tags;   // in small letters, without #
+    std::vector<std::string> paths;  // in small letters
+    bool typing_tag = false;         // the last tag is what is being typed: the start of one will do, if no tag is it exactly
+    bool empty() const { return words.empty() && tags.empty() && paths.empty(); }
+};
+NotesQuery notes_query(std::string_view typed);
+
+// A line found: the note (its path from the notes folder), the line and the
+// byte in it (from 0), and the line's text, trimmed and cut round what was
+// found, with where that is in it. A note found by its name or its path
+// alone: line 0 and no text.
+struct NoteHit {
+    std::string path;
+    u32 line = 0, col = 0;
+    std::string text;
+    std::vector<std::pair<u32, u32>> marks;  // [from, to) of text
+};
+
+struct NoteInfo {
+    std::string path;
+    std::vector<std::string> aliases;
+    std::string date;
+    i64 modified = 0;  // (ns)
+};
+struct NoteTagUse {
+    std::string name;
+    u32 notes = 0;  // how many notes have it
+};
+struct NoteTaskIn {
+    std::string path;
+    NoteTask task;
+};
+
+class NotesDb {
+public:
+    // The index of `folder` in the file `db_path`, made if it is not there.
+    // Null, with why.
+    static std::unique_ptr<NotesDb> open(const std::string& folder, const std::string& db_path, std::string* why);
+    ~NotesDb();
+    NotesDb(const NotesDb&) = delete;
+    NotesDb& operator=(const NotesDb&) = delete;
+
+    // Whether its file is still the one it opened (not deleted, nor moved
+    // aside as damaged): otherwise it is to be opened again.
+    bool there() const;
+
+    // How a look at the files goes and went.
+    struct Look {
+        std::function<bool()> stop;                    // asked between files: true ends it (what was read is kept)
+        std::function<void(const std::string&)> dir;   // told each folder before it is listed (to watch it)
+        std::function<void(u32 read, u32 of)> read;    // told as the changed notes are kept
+        u32 changed = 0, gone = 0;                     // the notes read, and taken out
+        std::string why;                               // what went wrong: a file or folder that could not be read, the index not written
+    };
+    // The whole folder looked through: notes new or changed read, those
+    // gone taken out. False: it could not be (the folder is not there: the
+    // index is left as it was), or was stopped.
+    bool scan(Look* look);
+    // Only these folders (whole paths), and not those in them: for when
+    // something changed there. (Folders made or gone there: the whole.)
+    bool scan_dirs(const std::vector<std::string>& dirs, Look* look);
+    // One file, just written (its whole path; not a note of this folder: nothing).
+    bool scan_file(const std::string& path, Look* look);
+
+    // The notes that have all of what was asked, the best first (the words
+    // in a name count most), up to kHitLines lines of each: those with the
+    // most of the words. Asked for no words: by when they changed, the
+    // last first (each at its tag). False: the index could not be read.
+    static constexpr u32 kHitLines = 3;
+    bool find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits);
+
+    u32 count();
+    std::vector<NoteInfo> notes();                   // by path
+    std::vector<NoteTagUse> tags();                  // by name
+    std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line
+    std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
+
+private:
+    struct File {
+        std::string path, dir;  // from the notes folder ("" its top)
+        i64 modified = 0, size = 0;
+    };
+    struct Have {
+        i64 modified = 0, size = 0;
+    };
+    using Known = std::unordered_map<std::string, Have>;
+    NotesDb() = default;
+    void walk(const std::string& dir, int depth, std::vector<File>* files, Look* look);
+    bool list(const std::string& dir, std::vector<File>* files, std::vector<std::string>* dirs, Look* look);
+    bool known(const std::string* dir, Known* out, std::string* why);
+    bool update(const std::vector<File>& files, Known& have, Look* look);
+    std::string whole(const std::string& rel) const { return rel.empty() ? folder_ : folder_ + "/" + rel; }
+
+    std::string folder_, real_;  // as it was given, and with every link in it followed
+    std::unique_ptr<StateDb> db_;
+    u64 dev_ = 0, ino_ = 0;      // the database's file
+    u32 restarts_ = 0;
+    std::set<std::string> dirs_;     // (the folders seen by the last whole look)
+    std::vector<std::string> shut_;  // (and those that could not be read: what is known of them is kept)
+    std::set<std::pair<u64, u64>> seen_;  // (while walking: a folder linked to from inside itself is not gone round)
+};
+
+// Where a folder's index is kept: under blit's cache, by the folder's name
+// and a hash of its path ("" with no cache).
+std::string notes_db_path(const std::string& cache, const std::string& folder);
+
+}  // namespace blit

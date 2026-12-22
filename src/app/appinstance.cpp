@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -145,7 +146,11 @@ void InstanceFeature::install_command() {
         return;
     }
     std::string dir = "/usr/local/bin";
-    if (::access(dir.c_str(), W_OK) != 0) {
+    if (const char* own = std::getenv("BLIT_COMMAND_DIR"); own && *own) {  // (the tests': tests/drive/drive.py)
+        dir = own;
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+    } else if (::access(dir.c_str(), W_OK) != 0) {
         dir = std::string(home) + "/.local";
         ::mkdir(dir.c_str(), 0755);
         dir += "/bin";

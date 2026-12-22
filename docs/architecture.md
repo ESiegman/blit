@@ -147,7 +147,7 @@ it.
 Every editor file is in one domain (`DOMAINS` in `.github/ci/domains.py`,
 by file name without its `app` prefix): ui, iface, data, traces, build,
 devices, embedded, gpu, perf, python, debug, notebook, matlab, git, tests,
-fpga, remote, terminal, forge, docs, views, setup, runs, scripts, lsp,
+fpga, remote, terminal, forge, docs, notes, views, setup, runs, scripts, lsp,
 editor.
 
 - **Logic** (src/editor) may include its own domain and those listed for
@@ -185,6 +185,7 @@ Quick lookup for the most common targets:
 | Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
 | Text storage | src/agentcore/buffer.* (piece tree) |
 | Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
+| Text in columns: aligning, sequences, sums, tables and matrices by rows and columns | src/editor/aligntext.*, numbercol.*, tableedit.hpp (mdtable.cpp, matrixedit.cpp: how each language writes a matrix is its `MatrixSyntax`), src/app/appcolumns.cpp; the changes made at once: `BufferAccess::front_changes` |
 | A name's case cycled, text transformed (sorted, escaped, encoded) | src/editor/texttransform.* (the table of transforms: a new one is a row), src/app/apptransform.cpp (what they are of, the list and its diff) |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
 | Structure edits (swap, split, blocks, f-strings), a language's comments, quotes and block words | src/core/structedit.*, codetext.* (`CodeStyle` table); keys in src/core/vim.*, commands in src/app/appshape.cpp |
@@ -216,6 +217,7 @@ Quick lookup for the most common targets:
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
 | Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
+| Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread); src/app/appnotes.cpp ("Find in notes…") |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |

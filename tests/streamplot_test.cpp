@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 
+#include "scratch.hpp"
 #include "streamplot.hpp"
 
 using namespace blit;
@@ -53,7 +54,8 @@ int main() {
     check("not a number", parsed("nan"), "no");
     check("Teleplot's text", parsed(">state:idle|t"), "no");
 
-    char dir[] = "/tmp/blit-streamplot-XXXXXX";
+    std::string dir_name = scratch_name("blit-streamplot-XXXXXX");
+    char* const dir = dir_name.data();
     if (!mkdtemp(dir)) return 1;
     const std::string path = std::string(dir) + "/p.vcd";
     {

@@ -148,6 +148,8 @@ def test_the_active_cmake_configuration(t):
     choose = "buildsettle;command:Choose the CMake configuration\u2026;luawait;frame;finddump;key:Return;buildwait;buildsettle;frame"
     out = [l for l in t.once("workdir:%s;frame;%s;cmakedump" % (P, choose)) if l.startswith("pick ") or l.startswith("build |")]
     t.check("the folders it was configured in, to choose from; chosen: configured again, so CMake says what it has", out, ["pick [] 2 : >  Folder build   New configuration… (another compiler, another build type)", "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY"])
+    out = [l for l in t.once("workdir:%s;frame;command:Choose the CMake configuration\u2026;luawait;text:new conf;frame;finddump" % P) if l.startswith("pick ")]
+    t.check("typed in: those with it alone", out, ["pick [new conf] 1 : >  New configuration\u2026 (another compiler, another build type)"])
     t.check("a task to run its executable", "Run app" in run(t, P, "buildsettle;builddump"), True)
     t.check("clangd's database: written from what CMake said, with its compiler", run(t, P, "cmakedump:db").startswith("written | 2 commands | "), True)
     t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")

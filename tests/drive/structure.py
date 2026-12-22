@@ -338,7 +338,7 @@ def test_folds_of_a_kind(t):
     """Every #ifdef branch, comment or function body folded by one command,
     and by the same command shown again, leaving other folds alone."""
     setup(t)
-    kinds = (("#ifdef branch", "#", "No #ifdef branches to fold in this file"), ("comment", "C", ""), ("function body", "B", ""))
+    kinds = (("#ifdef branch", "I", "No #ifdef branches to fold in this file"), ("comment", "C", ""), ("function body", "B", ""))
     for name, (text, *want) in FOLDS.items():
         t.write(name, text)
         def folds(script):

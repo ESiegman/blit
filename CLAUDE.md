@@ -18,6 +18,9 @@ The rules that most often break a PR:
 - docs/layout.md is generated (`.github/ci/layout.py build-debug`). Regenerate it,
   don't edit it.
 - Docs must match the code (`tests/docs_check.py`).
+- Never run a test or the blit binary in the owner's account, on any machine:
+  `tests/isolated.py` runs them as the runner's account (below). Tests write
+  only in their own `$HOME` and `$TMPDIR`.
 - Tests never use a real host, the real clipboard, or open GUI windows (Finder).
 - Never link a Claude thread or session (any claude.ai/code/... link, `Claude-Session:`
   lines included) in a PR, issue, comment, review, commit or squash message.
@@ -28,9 +31,14 @@ Build and test (Debug build only has tests):
 
 ```bash
 cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Debug -DBLIT_OPTIMIZE_DEBUG=ON -DBLIT_LTO=OFF
-cmake --build build-debug 2>&1 | grep -E 'error|warning' | head -40
-tests/affected.py build-debug        # only the tests the change reaches
+cmake --build build-debug 2>&1 | grep -E 'error|warning' | head -40   # building here is fine
+tests/isolated.py                    # builds and runs the tests the change reaches, as the runner's account
+tests/isolated.py ctest -R find      # one suite; "all": every test; "run build-debug/blit ...": the program itself
+tests/isolated.py --on eren@archlinux all   # the same on the Arch box, from here
 ```
+
+Pipe it through tail. The Mac leaves out the debugger suites (build, debug): CI and Arch run them.
+More: docs/development.md, "Tests run as an account of their own".
 
 ## Screenshots in a PR
 
@@ -38,7 +46,8 @@ Take them from the Debug build with no window, and convert them to PNG
 (`ffmpeg -i out.bmp NAME.png`, or Python's Pillow):
 
 ```bash
-./build-debug/blit --offscreen 1400x900 --shot out.bmp --script 'key:End;text:hello' file.txt
+tests/isolated.py run build-debug/blit --offscreen 1400x900 --shot out.bmp --script 'key:End;text:hello' README.md
+tests/isolated.py get out.bmp        # (in a cloud container, both in one: ./build-debug/blit ...)
 ```
 
 Show no private paths, names or hosts: the repo is public. The images never

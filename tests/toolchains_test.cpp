@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 
+#include "scratch.hpp"
 #include "toolchains.hpp"
 
 using namespace blit;
@@ -67,7 +68,8 @@ int main() {
     check("none", version_in("no numbers here"), "");
 
     // ---- folders of programs made here
-    char tmpl[] = "/tmp/blit-toolchains-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-toolchains-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const std::string t = ::mkdtemp(tmpl) ? tmpl : "/tmp/blit-toolchains";
     for (const char* d : {"/a", "/b", "/l1", "/l2", "/sys", "/proj", "/proj/build"}) ::mkdir((t + d).c_str(), 0755);
     write(t + "/a/cc", "#!/bin/sh\necho 'cc (GCC) 14.2.1 20240910'\n", true);

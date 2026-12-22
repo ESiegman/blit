@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <string>
 
+#include "scratch.hpp"
 #include "sign.hpp"
 
 using namespace blit;
@@ -132,7 +133,8 @@ int main() {
     check("a trusted comment of what is not text", verdict(sl, sl_bad, msg), "refused: its trusted comment holds what is not text");
 
     // The file read in pieces, as the updater reads a release's.
-    char path[] = "/tmp/blit-sign-XXXXXX";
+    std::string path_name = scratch_name("blit-sign-XXXXXX");
+    char* const path = path_name.data();
     const int fd = mkstemp(path);
     if (fd < 0) return 1;
     (void)!write(fd, msg.data(), msg.size());

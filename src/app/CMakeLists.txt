@@ -26,6 +26,7 @@ add_executable(blit
   appclip.cpp
   appcmake.cpp
   appcmduse.cpp
+  appcolumns.cpp
   appcommands.cpp
   appcommands_code.cpp
   appcommands_debug.cpp
@@ -134,6 +135,7 @@ add_executable(blit
   appmutation.cpp
   appnav.cpp
   appnotebook.cpp
+  appnotes.cpp
   appnumber.cpp
   apptransform.cpp
   appomniprobe.cpp
