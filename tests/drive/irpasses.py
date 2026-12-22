@@ -18,7 +18,7 @@ case "$*" in
   *--version*) echo "clang version 22.1.8"; echo "Target: x86_64-pc-linux-gnu"; exit;;
 esac
 echo "${0##*/} $*" >> "@LOG@"
-grep -q BROKEN scale.cpp && { echo "scale.cpp:1:1: error: BROKEN"; exit 1; } >&2
+grep -q BROKEN scale.cpp && { echo "clang++: warning: an unused option"; echo "scale.cpp:1:1: error: BROKEN"; exit 1; } >&2
 case "$*" in
   *-print-inst-debug-locs*) grep -q OLD scale.cpp && { echo "Unknown command line argument '-print-inst-debug-locs'"; exit 1; } >&2;;
 esac

@@ -248,7 +248,11 @@ void PassesFeature::run(Stepper& s, const std::string& host, std::vector<std::st
     tasks_.host_run(host, std::move(argv), std::move(dir), [this, id = s.list](int code, const std::string& out, const std::string& err) {
         Stepper* const x = of(id);
         if (!x) return;
-        if (code != 0) return failed(*x, !err.empty() ? err : !out.empty() ? out : code < 0 ? "The compiler could not be run." : "The compiler failed.");
+        if (code != 0) {  // (from its first error on: before that, it may say which of the options it had no use for)
+            const std::string& said = err.empty() ? out : err;
+            const size_t error = said.find("error:"), line = error == std::string::npos ? error : said.rfind('\n', error);
+            return failed(*x, said.empty() ? code < 0 ? "The compiler could not be run." : "The compiler failed." : line == std::string::npos ? said : said.substr(line + 1));
+        }
         std::string host_of, there;
         const std::string file = split_remote(x->path, &host_of, &there) ? there : x->path;
         tasks_.job([this, id, by = x->by, file, out](std::stop_token) -> std::function<void()> {
