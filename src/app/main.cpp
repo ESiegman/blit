@@ -22,6 +22,7 @@
 
 #include "app.hpp"
 #include "benchres.hpp"
+#include "cmdbench.hpp"
 #include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
@@ -182,6 +183,8 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
+    // "Benchmark commands", in its terminal (cmdbench.hpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--bench-commands")) return blit::cmdbench_main(argc, argv);
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);
 #if !defined(_WIN32)

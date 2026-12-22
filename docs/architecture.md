@@ -218,6 +218,7 @@ Quick lookup for the most common targets:
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
+| Commands benchmarked (outliers, noise, the order, against earlier commits) | src/editor/cmdbench.* (pure), cmdbenchrun.cpp (`blit --bench-commands`, which times them), src/app/appcmdbench.cpp; results kept by commit: `VariantFeature::bench_store` in appbenchres.cpp; other tools' results: src/editor/benchres.* |
 | Markdown, diagrams | src/editor/markdown.*, diagram.*, flowchart.cpp, sequence.cpp...; raster.*; src/app/appmarkdown.cpp |
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in); src/app/appnotes.cpp (the commands). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |

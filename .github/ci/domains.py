@@ -131,7 +131,7 @@ DOMAINS = {
     "ir": "ir irllvm irgimple irclangast irgcctree syntaxtree appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild appcoz apppgo
+    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",

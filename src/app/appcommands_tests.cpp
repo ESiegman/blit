@@ -8,6 +8,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "apppanel.hpp"
+#include "appcmdbench.hpp"
 #include "appcoz.hpp"
 #include "appcpp.hpp"
 #include "applibfuzz.hpp"
@@ -73,6 +74,9 @@ BLIT_COMMANDS(Profile, 2150) {
     });
     cmds.own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
     cmds.own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
+    cmds.own("Benchmark commands\xE2\x80\xA6", {}, [this] { cmd_bench().ask(); });
+    cmds.own("Benchmark the same commands again", {}, [this] { cmd_bench().again(); });
+    cmds.own("Show the last benchmark of commands", {}, [this] { cmd_bench().show_last(); });
     cmds.own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz().open_pick(); });
     cmds.own("Count the Profile tab's program's events (perf stat)", {}, [this] { profiling().prof_stat(); });
     cmds.own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { profiling().prof_energy(); });

@@ -125,6 +125,7 @@ class SysviewFeature;
 class DoctorFeature;
 class FwImageFeature;
 class VariantFeature;
+class CmdBenchFeature;
 class ScratchFeature;
 class DocCommentFeature;
 class ExitsFeature;
@@ -1985,6 +1986,7 @@ private:
     DoctorFeature& doctor_tools();
     FwImageFeature& fwimage();
     VariantFeature& variants();
+    CmdBenchFeature& cmd_bench();
     ScratchFeature& scratch();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
