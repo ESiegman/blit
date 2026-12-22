@@ -22,6 +22,7 @@
 #include "applsp.hpp"
 #include "appmca.hpp"
 #include "appmisra.hpp"
+#include "apprefactor.hpp"
 #include "apptodos.hpp"
 
 namespace blit {
@@ -66,6 +67,10 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Add the missing #include", {}, [this] { lsp().lsp_actions_only(2); });
     cmds.own("Refactor\xE2\x80\xA6", {}, [this] { lsp().lsp_actions_only(1); });
     cmds.own("Rename the symbol, showing each edit\xE2\x80\xA6", {}, [this] { lsp().lsp_rename_preview(); });
+    cmds.own("Code actions, showing each edit first\xE2\x80\xA6", {}, [this] { lsp().lsp_actions_preview(); });
+    cmds.own("Preview: make the changes ticked", {}, [this] { refactors().make(); });
+    cmds.own("Preview: tick the change, or untick it", {}, [this] { refactors().toggle(); });
+    cmds.own("Preview: tick every change, or none", {}, [this] { refactors().toggle_all(); });
     cmds.own("Show the TODOs", {}, [this] { todos().show(); });
 }
 

@@ -22,6 +22,8 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "look.hpp"
+#include "lsp.hpp"
+#include "refactorplan.hpp"
 #include "remote.hpp"
 #include "regex.hpp"
 #include "term.hpp"
@@ -47,9 +49,10 @@ constexpr int kScopeAll = FindBox::kScopeAll, kScopeChanged = FindBox::kScopeCha
 }  // namespace
 
 FindFeature::FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms,
-                         FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session)
+                         FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session,
+                         RefactorAccess& refactors)
     : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), terms_(terms), frame_(frame), layout_(layout), input_(input),
-      session_(session) {}
+      session_(session), refactors_(refactors) {}
 
 FindBox& FindFeature::box() { return input_.find_state(); }
 
@@ -308,20 +311,28 @@ void FindFeature::file_replace(bool all) {
 // Cmd+Enter with "Replace with" there: how many there are to replace, asked
 // about first, in the box.
 void FindFeature::files_ask() {
-    FindBox& f = box();
-    if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return;
-    const FindResults& r = *f.shown;
-    if (!f.marks.empty()) return say("Replacing changes every hit: open the marked ones as a tab (" + std::string("Open Search in files' hits as a tab") + ") to replace in those alone");
-    if (r.searching) return say("Still searching: replace when it has finished");
-    if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace");
     u64 hits = 0;
-    for (const FindHit& h : r.hits) hits += h.count;
-    if (hits == 0) return say("Nothing to replace");
+    if (!files_ready(&hits)) return;
+    FindBox& f = box();
     f.asking = true;
     f.ask_hits = hits;
-    f.ask_files = r.files_hit;
+    f.ask_files = f.shown->files_hit;
     f.touch();
     status_.redraw();
+}
+
+// Whether the hits on show can all be replaced (*hits: how many); if not, why is said.
+bool FindFeature::files_ready(u64* hits) {
+    FindBox& f = box();
+    if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return false;
+    const FindResults& r = *f.shown;
+    if (!f.marks.empty()) return say("Replacing changes every hit: open the marked ones as a tab (" + std::string("Open Search in files' hits as a tab") + ") to replace in those alone"), false;
+    if (r.searching) return say("Still searching: replace when it has finished"), false;
+    if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace"), false;
+    *hits = 0;
+    for (const FindHit& h : r.hits) *hits += h.count;
+    if (*hits == 0) return say("Nothing to replace"), false;
+    return true;
 }
 
 // Every hit replaced, all or nothing: a file open in a tab is changed
@@ -398,6 +409,44 @@ void FindFeature::files_replace() {
     say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
 }
 
+// The same looked over first (Option+Enter): every hit and what replaces
+// it, one diff in a tab, each to be ticked or not (apprefactor.cpp).
+void FindFeature::files_preview() {
+    u64 hits = 0;
+    if (!files_ready(&hits)) return;
+    FindBox& f = box();
+    const std::shared_ptr<const FindResults> r = f.shown;
+    const u64 most = f.walked_opt.max_file_bytes;
+    auto edit = std::make_shared<LspWorkspaceEdit>();
+    edit->utf16 = false;
+    std::vector<std::string> failed;
+    std::vector<u32> files;
+    for (const FindHit& h : r->hits)
+        if (files.empty() || files.back() != h.file) files.push_back(h.file);
+    for (const u32 i : files) {
+        const std::string rel(r->index->path(i));
+        std::string full = index_path(*r->index, rel), text;
+        if (!is_remote(full)) full = full_path(full);
+        if (const Doc* open = layout_.tab_of_file(full, nullptr)) {
+            if (!open->loading) text = open->ed.buf.text(0, open->ed.buf.size());
+        } else if (!fs_read(full, &text, most + 1) || text.size() > most) {
+            failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
+            continue;
+        }
+        std::vector<PlanEdit> edits;
+        Vim::replace_each(text, f.pattern, f.with, f.regex, [&](u64 start, u64 end, std::string&& now) { edits.push_back({start, end, std::move(now), edits.size()}); });
+        if (!edits.empty()) edit->files.push_back({full, plan_places(text, edits)});
+    }
+    if (!failed.empty()) return say("Not shown, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(failed));
+    RefactorAsk ask;
+    ask.title = "Replace " + f.typed + (f.with.empty() ? std::string(" with nothing") : " with " + f.with);
+    ask.what = "the replace in files";
+    ask.done = "Replaced";
+    ask.edit = edit;
+    input_.find_close(true);
+    refactors_.refactor_show(std::move(ask));
+}
+
 // Search in files' hits for a results tab (appresults.cpp): those on show
 // in the box, else the last shown; with what replaces them, where "Replace
 // with" was there.
@@ -458,6 +507,16 @@ void FindFeature::file_open(bool replace, const std::string& typed) {
         f.with_all = !f.with.empty();
         f.touch();
     }
+}
+
+// "Replace in files, showing each change first": its box, whose Cmd+Enter
+// shows them; with the box open and filled in, straight to them.
+void FindFeature::replace_shown_first() {
+    FindBox& f = box();
+    if (status_.find_open() && f.mode == kFindText && f.replacing) return files_preview();
+    replace_in_files();
+    f.show_first = true;
+    f.touch();
 }
 
 void FindFeature::replace_in_files() {

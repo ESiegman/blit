@@ -1198,7 +1198,8 @@ What changes many files at once is done all or none, and is one change to
 files: Replace in files, **Replace in the hits left** and **Edit the
 results in place** (code.md), a language server's rename or other
 workspace edit (files it makes, renames and deletes too), "Edit the folder
-as text", a rename in the file tree, a plain diff applied with "Git: Apply
+as text", a rename or a move in the file tree (with the `#include`s and
+imports it fixed), a plain diff applied with "Git: Apply
 a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
 `:tabdo`, and a plugin's `blit.fs.edit`. If one of its files cannot be
 changed (read only, not readable, still loading, a name taken), none is,

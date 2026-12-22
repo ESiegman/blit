@@ -36,7 +36,6 @@ struct ResultHit {
     std::string text;                // the line as it was found ("": read from the file)
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
-    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
 };
 
 class PanelHost {

@@ -265,6 +265,7 @@ struct FindBox {
     std::vector<u64> ends;
     // Replacing in files: the question asked first.
     bool asking = false;
+    bool show_first = false;     // Cmd+Enter with "Replace with" there shows each change in a tab, to be ticked (apprefactor.cpp)
     u64 ask_hits = 0, ask_files = 0;
     u32 toggle_col = 0;  // where ".*" is drawn in the field ("Aa" three columns on, "W" six)
     u32 fields() const { return 1 + (replacing && (mode == kFindText || mode == kFindFile) ? 1 : 0) + (globs_shown() ? 1 : 0); }

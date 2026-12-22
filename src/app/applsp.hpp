@@ -33,6 +33,7 @@
 #include "notebookaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
+#include "refactoraccess.hpp"
 #include "scriptaccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
@@ -56,12 +57,13 @@ struct FrameDesc;
 struct GridSpec;
 struct GridNote;
 struct ResultHit;
+struct LspAction;
 struct SyntaxStructure;
 
 class LspFeature {
 public:
     LspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug, BoardAccess& board,
-               HdlAccess& hdl_tools, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
+               HdlAccess& hdl_tools, LspAccess& code, RefactorAccess& refactors, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
                TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session);
     ~LspFeature();
     LspFeature(const LspFeature&) = delete;
@@ -167,7 +169,7 @@ public:
     void lsp_format_on_save();
     bool format_pending() const;  // (a format asked of the server, not come yet)  // before the file in front is written, with lsp.format_on_save on
     void lsp_actions();  // Option+Enter: the fixes and refactorings at the cursor, in a menu
-    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said);  // a workspace edit made, as Replace in files does
+    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how = {});  // a workspace edit made, as Replace in files does
     Doc* lsp_edit_doc(const std::string& path);  // the tab a file a workspace edit changes is open in, if any
     u32 lsp_gutter(const Doc& d, u64 line);  // a mark beside a problem the server has a fix for
 
@@ -188,6 +190,9 @@ public:
     bool lens_click(const SDL_MouseButtonEvent& b);
     void lens_do(u64 doc, size_t k);  // a document's k-th lens carried out (its command run, or its references shown)
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
+    void action_make(LspAction act);  // a code action chosen: its edit made (shown first, when it is to several files), its command run
+    bool edit_shown_first(const LspWorkspaceEdit& e) const;
+    void edit_show(const std::string& title, const LspWorkspaceEdit& e, std::function<void(bool made)> then);
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
     bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
@@ -231,7 +236,8 @@ public:
     std::vector<u8> visibility_of(const Doc& d, const std::vector<LspSymbol>& syms) const;
 
     void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
-    void lsp_rename_preview();       // a rename whose edits are a results tab first
+    void lsp_rename_preview();       // a rename whose edits are shown first, each to be ticked or not
+    void lsp_actions_preview();      // the code actions, the one chosen shown first
 
     std::vector<std::string> lsp_failed() const;     // the servers that would not start, or died
 
@@ -276,6 +282,7 @@ private:
     BoardAccess& board_;
     HdlAccess& hdl_tools_;
     LspAccess& code_;
+    RefactorAccess& refactors_;
     PythonAccess& python_;
     NotebookAccess& notebooks_;
     ScriptAccess& scripts_;

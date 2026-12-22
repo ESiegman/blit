@@ -1369,6 +1369,8 @@ struct Lsp::Impl {
     std::vector<Apply> applies_;  // asked for, not yet taken
     std::vector<u32> executing_;  // commands run (workspace/executeCommand) not yet answered
     Apply applying_;              // taken, not yet answered
+    std::vector<std::pair<u64, Apply>> held_;  // and those the user is still looking at, by number
+    u64 held_last_ = 0;
 };
 
 #if !defined(_WIN32)
@@ -3739,6 +3741,7 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     if (std::erase_if(impl_->actions_more_, [&](const auto& a) { return a.second == s; })) impl_->actions_flush_ = true;
     std::erase_if(impl_->applies_, [&](const Impl::Apply& a) { return a.server == s; });
     if (impl_->applying_.server == s) impl_->applying_.server = nullptr;
+    std::erase_if(impl_->held_, [&](const auto& h) { return h.second.server == s; });
     std::erase_if(impl_->counting_, [&](const auto& c) { return c.second.server == s; });  // (their answers will not come)
 #if !defined(_WIN32)
     if (s->conn) {
@@ -4922,6 +4925,20 @@ void Lsp::answer_apply(bool applied) {
     send(*s->conn, R"({"jsonrpc":"2.0","id":)" + impl_->applying_.id + R"(,"result":{"applied":)" + (applied ? "true" : "false") + "}}");
     ++impl_->sent_;
     impl_->applying_ = Impl::Apply{};
+}
+
+u64 Lsp::hold_apply() {
+    impl_->held_.emplace_back(++impl_->held_last_, std::exchange(impl_->applying_, Impl::Apply{}));
+    return impl_->held_last_;
+}
+
+void Lsp::answer_held(u64 held, bool applied) {
+    const auto it = std::ranges::find(impl_->held_, held, [](const auto& h) { return h.first; });
+    if (it == impl_->held_.end()) return;
+    Impl::Apply now = std::exchange(impl_->applying_, std::move(it->second));
+    impl_->held_.erase(it);
+    answer_apply(applied);
+    impl_->applying_ = std::move(now);
 }
 
 void Lsp::pull_document(Document* d) {
