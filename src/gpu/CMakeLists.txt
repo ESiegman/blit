@@ -11,8 +11,8 @@
 # Vulkan loader.
 if(APPLE)
   # (Objective-C whatever C's compiler is: once C is on too, CMake would
-  # give the .m files to it, and GCC, which a Homebrew build sets, cannot
-  # read the SDK's headers.)
+  # give the .m files to it, and GCC, where CC names it, cannot read
+  # the SDK's headers.)
   set_source_files_properties(gpu_metal.m macapp.m picture_mac.m spell_mac.m watch_mac.m PROPERTIES LANGUAGE OBJC)
   add_library(blit_gpu STATIC
     gpu_metal.m

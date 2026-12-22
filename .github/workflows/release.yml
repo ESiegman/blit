@@ -296,19 +296,17 @@ jobs:
     needs: [mac, linux, portable]
     if: github.event_name == 'push' || github.event.inputs.publish == 'true'
     runs-on: ubuntu-latest
-    # (The only job that writes: the release, the attestations (id-token, to
-    # sign them), and the pull request that moves the Homebrew formula.)
+    # (The only job that writes: the release, the attestations (id-token,
+    # to sign them).)
     permissions:
       contents: write
       id-token: write
       attestations: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             packaging
-            Formula
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -429,25 +427,3 @@ jobs:
             gh release create "$TAG" files/*/* $draft --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
           fi
           [ -z "$draft" ] || echo "::notice title=Sign it::blit $version is a draft until packaging/sign.sh $TAG signs and publishes it" 
-
-      # The Homebrew formula moved to this release's sources (a pull request:
-      # Formula/blit.rb's url and sha256), so `brew install` and `brew
-      # upgrade` follow the releases, not main.
-      - name: The formula, to this release
-        if: ${{ !contains(env.TAG, '-') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          url="https://github.com/$GH_REPO/archive/refs/tags/$TAG.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/src.tar.gz" "$url"
-          sum=$(sha256sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)
-          sed -i -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sum\"|" Formula/blit.rb
-          if git diff --quiet Formula/blit.rb; then echo "the formula is at $TAG already"; exit 0; fi
-          branch="formula-$TAG"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git commit -qm "Formula: blit $TAG" Formula/blit.rb
-          git push -q origin "$branch"
-          gh pr create --head "$branch" --title "Formula: blit $TAG" --body "Formula/blit.rb's url and sha256 moved to the $TAG release's sources (made by the release workflow)."

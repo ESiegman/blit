@@ -103,8 +103,8 @@ uses it.
 
 Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
 `fuzz/`, `bench/`, `third_party/` (vendored, each with a `VERSION` file),
-`res/` (the macOS app bundle), `packaging/`, `Formula/` (Homebrew),
-`cmake/`, `.github/ci/` (the CI scripts named on this page).
+`res/` (the macOS app bundle), `packaging/`, `cmake/`,
+`.github/ci/` (the CI scripts named on this page).
 
 ## Inside the editor: App, AppCore and features
 

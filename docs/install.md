@@ -89,17 +89,6 @@ the run, and nothing is released (run from a branch, it builds that
 branch). Each release carries `install.sh` too, which is what the
 installer's address (`releases/latest/download/install.sh`) fetches.
 
-## From Homebrew
-
-On a Mac only (the formula depends on macOS), this repository is a tap of its own:
-
-```bash
-brew tap ESiegman/blit https://github.com/ESiegman/blit
-brew install --HEAD ESiegman/blit/blit
-```
-
-That builds blit.app from `main` and puts `blit` on the PATH.
-
 ## From its sources
 
 
@@ -179,8 +168,8 @@ it. The new version starts next time.
   `blit.opt.updates.auto = false` asks first, at the start, with an
   Install button.
 - Any other blit.app (one built here) is asked about first.
-- A blit installed some other way (Homebrew, the tarball unpacked by hand,
-  a build of your own) is only told that a new release is out. A build of
+- A blit installed some other way (the tarball unpacked by hand, a
+  build of your own) is only told that a new release is out. A build of
   your own never looks by itself.
 
 The signature is what makes an update safe. The `.sha256` comes from the
@@ -215,8 +204,7 @@ to that blit), and the menu entry and its icons. Your settings
 history, plugins) stay unless `--purge` is given too, which takes them and
 blit's cache out as well. Without a blit to run it, the installer does the
 same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall`.
-A blit from Homebrew is `brew uninstall blit`; an AppImage is deleted as
-it is.
+An AppImage is deleted as it is.
 
 ## Where blit keeps things
 

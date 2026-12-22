@@ -5,7 +5,7 @@ The [README](../README.md) is the tour; [Getting started](getting-started.md)
 takes a first project from install to a breakpoint.
 
 - [Getting started](getting-started.md): install, the welcome page, a new C++ project built, run and debugged, finding your way, what each kind of work needs.
-- [Installing blit](install.md): the installer, the Releases page, Homebrew, building from source, updates and signed releases, uninstalling, where blit keeps its files and its environment variables, Linux desktops.
+- [Installing blit](install.md): the installer, the Releases page, building from source, updates and signed releases, uninstalling, where blit keeps its files and its environment variables, Linux desktops.
 - [Editing and the window](editing.md): the start screen and sessions, Vim's modes, the window, tabs, splits, local history and undo, scrolling, looks, terminals.
 - [Commands and keys](commands.md): the everyday keys, keys on Linux, the command menu, help inside blit, and the command line.
 - [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.

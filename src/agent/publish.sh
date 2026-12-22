@@ -6,8 +6,7 @@
 #
 #   src/agent/publish.sh [DIR]            DIR: agents/bin by default
 #   src/agent/publish.sh --print [DIR]    the new agents.cmake alone, no release
-#   src/agent/publish.sh --write [DIR]    agents.cmake and Formula/blit.rb's
-#                                         resources rewritten, no release
+#   src/agent/publish.sh --write [DIR]    agents.cmake rewritten, no release
 #
 # Each of the four must be there and built from these sources (check.sh).
 # The release is made with gh (GH_REPO, or this checkout's GitHub
@@ -34,18 +33,6 @@ manifest() {
         echo "set(BLIT_AGENT_SHA256_$arch \"$(sum "$dir/blit-agent-linux-$arch")\")"
     done
 }
-# (The Homebrew formula's resources, the same agents: brew fetches them.)
-formula() {
-    f=$top/Formula/blit.rb
-    awk -v tag="$tag" -v sums="$(for arch in $arches; do printf '%s=%s ' "$arch" "$(sum "$dir/blit-agent-linux-$arch")"; done)" '
-        BEGIN { n = split(sums, kv, " "); for (i = 1; i <= n; i++) { split(kv[i], p, "="); s[p[1]] = p[2] } }
-        /^  resource "agent-/ { arch = $2; gsub(/"|agent-/, "", arch) }
-        arch != "" && /^    url / { sub(/download\/[^\/]*\//, "download/" tag "/") }
-        arch != "" && /^    sha256 / { sub(/"[0-9a-f]*"/, "\"" s[arch] "\"") }
-        /^  end$/ { arch = "" }
-        { print }' "$f" >"$f.new"
-    mv "$f.new" "$f"
-}
 case $mode in
 print)
     manifest
@@ -54,8 +41,7 @@ print)
 write)
     manifest >"$here/agents.cmake.new"
     mv "$here/agents.cmake.new" "$here/agents.cmake"
-    formula
-    echo "src/agent/agents.cmake and Formula/blit.rb: $tag" >&2
+    echo "src/agent/agents.cmake: $tag" >&2
     exit 0
     ;;
 esac
