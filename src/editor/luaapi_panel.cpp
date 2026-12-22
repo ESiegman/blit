@@ -468,6 +468,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         }
         if (m.fn == LUA_NOREF && m.command.empty() && m.vim.empty()) return fail("blit.menu.add: what the key does is a function, a command's title, or {vim = keys}");
         if (m.label.empty()) m.label = !m.command.empty() ? m.command : m.vim;
+        if (!m.command.empty()) s.command_asked({"blit.menu.add", m.command, {}, {}, m.owner, place(L)});
         for (ScriptUi::MenuKey& have : s.menu_keys)
             if (have.keys == m.keys) {
                 s.unref(have.fn);
@@ -535,6 +536,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         take_fn(L, 3, "run", s, &c.fn);
         if (c.fn == LUA_NOREF && c.command.empty()) return fail("blit.menu.context: what it does is run = a function, or command = a command's title");
         take_fn(L, 3, "when", s, &c.when);
+        if (!c.command.empty()) s.command_asked({"blit.menu.context", c.command, {}, {}, c.owner, place(L)});
         for (ScriptUi::ContextItem& have : s.context_items)
             if (have.where == c.where && have.id == c.id) {
                 s.unref(have.fn), s.unref(have.when);

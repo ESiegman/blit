@@ -23,9 +23,13 @@
 
 #include "compat.hpp"
 #include "appcore.hpp"
+#include "askhistory.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
+#include "commandcheck.hpp"
+#include "commanduse.hpp"
 #include "config.hpp"
+#include "openwhy.hpp"
 #include "profilematch.hpp"
 #include "workspacefile.hpp"
 #include "doc.hpp"
@@ -864,7 +868,10 @@ private:
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
-    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false);
+    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false, AskKeep keep = AskKeep::kKeep);
+    // "Repeat the last command": the box's question given its answer again (how: 0 left as it is, 1 put in the box, 2 and answered).
+    enum : int { kReplayOther, kReplayWait, kReplayShown, kReplayDone };
+    int find_replay(const CommandAnswer& a, int how);
     // A line asked for that is hidden as it is typed (a token): never shown, dumped or kept once answered.
     void find_ask_hidden(const std::string& prompt, std::function<void(const std::string&)> chose);
     void tokens_keep_pick();    // "Keep a token in the keychain…" (appcommands_remote.cpp)
@@ -1325,11 +1332,42 @@ private:
     void pins_edit();       // "Edit the pinned files": a tab of their paths, a line each, saved as the pins
     bool pins_apply(Doc& d);
     std::string pins_dump() const;
-    // The commands run lately from the command search, the latest first
-    // (their names), kept beside `recent` (appfind.cpp).
-    std::vector<std::string> recent_commands_;
-    bool recent_commands_read_ = false;
-    void command_used(const std::string& title);
+    // Commands run, looked back on (appcmduse.cpp): how often, the answers
+    // their questions had, the last one again, and what opened what.
+    struct CmdUse;
+    CmdUse& cmd_use();
+    static std::string command_uses_old_file(bool keeps);  // the file the commands run lately were kept in before
+    void command_uses_read();
+    void command_ran(std::string_view title, RunBy by);  // as it is about to run
+    void command_count(const std::string& title, RunBy by);
+    void command_depth(int by);
+    std::vector<std::string> command_order();  // the titles as they are used, for the command search
+    void commands_used_tab();
+    void command_uses_forget_all();
+    void command_asks(const std::string& prompt, AskKeep keep);  // the box has a question of blit's own
+    void command_answered(CommandAnswer a);
+    bool command_answer_step(int by, const std::string& typed, std::string* out);
+    void command_key_elsewhere(const SDL_KeyboardEvent& k);  // (appcommands.cpp)
+    void command_input(OpenBy by, const std::string& word);  // a key pressed, or a click
+    void command_is_careful();  // the command under way asks to be sure, or writes to hardware
+    void command_repeat(bool fill);
+    void command_replay();
+    void command_box_shut();
+    void open_event(int code);  // a thread's news (its Wake; -1: a file from the system)
+    void open_event_over();
+    void open_see(const OpenCause* given = nullptr);
+    void open_script(int fn, const char* what);  // (a script's call over, its function at `fn`)
+    std::string open_why_text();
+    void open_why_tab();
+    // While it is there, what opens is for this reason ("Why did this open?").
+    struct OpenScope {
+        App& app;
+        std::unique_ptr<OpenCause> cause;
+        OpenScope(App& a, OpenBy by, std::string what = {}, std::string setting = {});
+        ~OpenScope();
+        OpenScope(const OpenScope&) = delete;
+        OpenScope& operator=(const OpenScope&) = delete;
+    };
     std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
@@ -1761,7 +1799,7 @@ private:
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
-    void palette_run(u32 id);
+    void palette_run(u32 id, RunBy by = RunBy::kButton);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
     void menu_keys_sync();  // its keys as the commands have them now (init.lua's blit.keys)
@@ -2271,7 +2309,7 @@ private:
     std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
     std::string ui_cut_dump();       // (tests) the chrome's text the last frame cut short with an ellipsis (appstudio.cpp)
     bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
-    bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
+    bool command_by_title(std::string_view title, RunBy by = RunBy::kButton);  // (appcommands.cpp) a command run as the command search runs it
 
 public:  // (the leader's menu and the card painters ask these from outside the class)
 
@@ -2417,7 +2455,11 @@ public:
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
-    std::string command_keys_set(std::string_view title, const std::vector<std::string>* chords);  // init.lua's blit.keys (nullptr: none); "" or what was wrong
+    // init.lua's blit.keys (nullptr: none); "" or what was wrong (in *chord_error too, when it is the keys).
+    std::string command_keys_set(std::string_view title, const std::vector<std::string>* chords, std::string* chord_error = nullptr);
+    std::string command_keys_all(std::string_view title) const;  // every key of it: "Cmd+N, Cmd+T"
+    CommandNames command_names(bool scripts) const;      // every command's title, and the names some had (commandcheck.hpp)
+    std::string chord_shadowed(const std::string& chord) const;  // whose a chord is first somewhere ("Vim's in Normal mode"; "": nobody's)
     void command_keys_reset();  // every command's keys blit's own again (init.lua read again)
     u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
     u32 front_have() const;                           // the front's needs met now
@@ -2474,6 +2516,7 @@ private:
     bool panel_script_showing(const std::string& id) const;
     void right_show_script(const std::string& id);
     void right_focus(bool on);
+    bool right_has_keyboard() const;
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     void plug_install();
     void plug_update();
@@ -2637,6 +2680,7 @@ private:
     std::shared_ptr<StatusUi> status_;
     std::shared_ptr<StartUi> start_;
     std::shared_ptr<Commands> commands_;
+    std::shared_ptr<CmdUse> cmd_use_;
     bool command_sending_ = false;  // a command's keys sent by the command search: the editor's, never Vim's
     struct DebugGone {  // (the debugger let go of here, where App's own was: before the splits and their documents)
         App* app;

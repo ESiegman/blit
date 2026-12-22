@@ -67,5 +67,9 @@ std::string command_use_report(const CommandUses& uses, const std::function<std:
 // nor the editing every key does (undo, the clipboard, saving): the command
 // before those is the one meant.
 bool command_repeats(std::string_view title);
+// Whether a command's title, or a question, is about something that cannot
+// be taken back (erase, flash, burn, delete ...): repeated, its questions are
+// shown with their answers in them, and wait for Enter.
+bool command_careful(std::string_view text);
 
 }  // namespace blit

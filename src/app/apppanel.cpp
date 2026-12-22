@@ -513,7 +513,10 @@ void App::panel_apply_config(bool at_start) {
         pane_->cache_rev = ~0ull;
         dirty_ = true;
     }
-    if (at_start && cfg_.panel_open && !s.open) panel_toggle();
+    if (at_start && cfg_.panel_open && !s.open) {
+        const OpenScope why(*this, OpenBy::kStart, {}, "blit.opt.panel.open = false");
+        panel_toggle();
+    }
 }
 
 std::string App::panel_selected() const { return side_ ? side_->selected : std::string(); }

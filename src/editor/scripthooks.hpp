@@ -17,6 +17,7 @@
 
 #include "build.hpp"
 #include "buildmatch.hpp"
+#include "commandcheck.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
 #include "frame.hpp"
@@ -622,6 +623,14 @@ struct ScriptUi {
         bool group = false;
     };
     std::vector<MenuKey> menu_keys;
+    // The commands and chords scripts named (blit.keys, blit.menu, blit.run's
+    // that are none), for the conflict report (commandcheck.hpp).
+    std::vector<CommandAsk> command_asks;
+    void command_asked(CommandAsk a) {
+        for (CommandAsk& have : command_asks)
+            if (have.how == a.how && have.title == a.title && have.where == a.where) return void(have = std::move(a));
+        if (command_asks.size() < 500) command_asks.push_back(std::move(a));
+    }
     u64 menu_gen = 1;
     // Items of the right-click menus (blit.menu.context): where ("editor",
     // "tree", "tab"), what it says, what it does, and when it is offered.

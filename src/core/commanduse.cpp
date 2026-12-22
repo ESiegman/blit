@@ -2,6 +2,7 @@
 #include "commanduse.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -139,6 +140,24 @@ bool command_repeats(std::string_view title) {
     for (const std::string_view p : {"Repeat the last command", "Go to ", "Go back", "Go forward", "Find: ", "Find the next match", "Find the previous match"})
         if (title.starts_with(p)) return false;
     return true;
+}
+
+bool command_careful(std::string_view text) {
+    if (text.ends_with('?')) return true;
+    static constexpr std::string_view kWords[] = {"erase",  "flash", "burn",  "program", "write", "reset", "delete",  "discard", "remove", "drop",
+                                                  "force",  "kill",  "clean", "clear",   "wipe",  "undo",  "rewrite", "replace", "revert", "rebase",
+                                                  "amend",  "push",  "send",  "lock",    "unlock", "overwrite", "uninstall", "merge", "trash", "close"};
+    std::string word;
+    for (size_t i = 0; i <= text.size(); ++i) {
+        const unsigned char c = i < text.size() ? static_cast<unsigned char>(text[i]) : ' ';
+        if (std::isalpha(c)) {
+            word += static_cast<char>(std::tolower(c));
+        } else {
+            if (std::ranges::find(kWords, word) != std::end(kWords)) return true;
+            word.clear();
+        }
+    }
+    return false;
 }
 
 }  // namespace blit

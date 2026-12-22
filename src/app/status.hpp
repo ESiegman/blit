@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "askhistory.hpp"
 #include "common.hpp"
 
 namespace blit {
@@ -39,8 +40,11 @@ public:
     // is typed gives the typed text to `typed`.
     virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
     // A line typed by the user, a file or a folder picked, in the box at
-    // the top, starting from `typed` (nothing called if it is closed).
-    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) = 0;
+    // the top, starting from `typed` (nothing called if it is closed). A
+    // line's answers are kept, for Up in the same question later and for
+    // "Repeat the last command": keep says kNever for one that is, or may
+    // have in it, a secret (a token, a key, a URL with one).
+    virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep = AskKeep::kKeep) = 0;
     virtual void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
     virtual void ask_folder(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) = 0;
 

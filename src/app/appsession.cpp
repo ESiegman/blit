@@ -564,6 +564,7 @@ bool App::project_open(const std::string& path) {
         if (!was.empty() && !restoring_) session_leave(was, dir);
         return false;
     }
+    const OpenScope why(*this, OpenBy::kSession, {}, "blit.opt.editor.restore = false");
     session_apply(st);
     snap_restore(st);
     return true;

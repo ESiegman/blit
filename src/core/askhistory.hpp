@@ -34,6 +34,16 @@ struct AskAnswer {
     std::string text;
 };
 
+// One of the answers a command was given as it last ran: what "Repeat the
+// last command" gives again. `mode` is the box's own (App::kFindInput ...).
+struct CommandAnswer {
+    int mode = 0;
+    std::string prompt;      // ask_key's
+    std::string text;        // what was typed, the row chosen, the path
+    bool typed = false;      // a list's: what was typed, not a row
+    bool withheld = false;   // not kept (a secret, rows marked, a list that changes as one types): asked again
+};
+
 inline constexpr size_t kAskKept = 2000;        // answers in all
 inline constexpr size_t kAskLongest = 2000;     // bytes of one
 inline constexpr size_t kAskOffered = 100;      // of one question

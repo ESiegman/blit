@@ -378,7 +378,7 @@ void ShareFeature::join_pick() {
     if (!clip.empty() && clip.size() < 300 && share_parse(c, &a, &why)) typed = clip;  // (the string just copied, offered)
     status_.ask("Join string (HOST:PORT#TOKEN, unix:/path#TOKEN, ssh://HOST/PORT#TOKEN)", typed, [this](const std::string& j) {
         if (!j.empty()) join(j);
-    });
+    }, AskKeep::kNever);  // (its token)
 }
 
 bool ShareFeature::join(const std::string& join) {

@@ -1028,6 +1028,8 @@ void App::run_script(const char* script) {
         } else if (verb == "keyclashes") {  // each chord two commands have, or "no clashes"
             const std::string c = command_clashes();
             std::fprintf(stderr, "%s", c.empty() ? "no clashes\n" : c.c_str());
+        } else if (verb == "openwhy") {  // what "Why did this open?" says
+            std::fprintf(stderr, "%s", open_why_text().c_str());
         } else if (verb == "keyof") {
             if (command_key_now(arg, &e.key)) handle(e);
             else std::fprintf(stderr, "keyof: no \"%s\"\n", arg.c_str());
@@ -2810,11 +2812,11 @@ void App::run_script(const char* script) {
             for (int pass = 0; pass < 2 && !ran; ++pass)  // (the name whole, else the first that starts so: a script's can have a ; in it)
                 for (const PaletteItem& it : items)
                     if (pass == 0 ? it.title == arg : it.title.starts_with(arg)) {
-                        palette_run(it.id);
+                        palette_run(it.id, RunBy::kSearch);
                         ran = true;
                         break;
                     }
-            if (!ran) ran = command_by_title(arg);  // (one not offered here, by its whole name, or a name it had: run all the same)
+            if (!ran) ran = command_by_title(arg, RunBy::kSearch);  // (one not offered here, by its whole name, or a name it had: run all the same)
             if (!ran) std::fprintf(stderr, "command: no \"%s\"\n", arg.c_str());
         } else if (verb == "termlast") {  // termlast:TEXT, the terminal in front's last row with anything on it is TEXT (a fresh prompt: 10 s at most)
             if (!terms().wait_last(arg)) std::fprintf(stderr, "termlast: the last row is not \"%s\"\n", arg.c_str());

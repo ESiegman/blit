@@ -41,7 +41,7 @@ viewaccess""".split()
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's
 # tabs as each area registers them, main.cpp.
-APP = """app appbench appbigfile appbuild appchrome appclip appcommands appcommands_code appcommands_debug
+APP = """app appbench appbigfile appbuild appchrome appclip appcmduse appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek

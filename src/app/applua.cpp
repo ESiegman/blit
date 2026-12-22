@@ -480,6 +480,7 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     const u64 began = now_ns();
     const int floor = std::exchange(s.api_floor, script::g_in_api);
     s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;  // (the setting as it is now)
+    if (s.depth == 0) open_see();  // (what was open before it: not its doing)
     if (s.depth++ == 0) {
         // (The hook that keeps the time put back each time, whatever a
         // script did with its own: debug.sethook is blit's, but a hook set
@@ -492,6 +493,7 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     s.mem_refused = false;
     const int rc = lua_pcall(L, nargs, nres, base + 1);
     s.api_floor = floor;
+    if (s.depth == 1) open_script(base, what);
     if (--s.depth == 0) {
         diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
@@ -1004,6 +1006,7 @@ void App::script_shutdown() {
     s.backlog.clear();
     s.maps.clear();
     command_keys_reset();  // (init.lua's blit.keys: set again as it runs)
+    s.command_asks.clear();
     s.pending.clear();
     s.has_exact = false;
     s.commands.clear();
@@ -2364,6 +2367,7 @@ void App::script_chose(bool chosen, int index, const std::string& typed) {
 // a bus by mistake, or one that should not, cannot without the user's say.
 bool App::hardware_armed(const std::string& what) {
     const bool scripted = script_ && (script_->depth > 0 || script_->replaying);
+    command_is_careful();
     if (!scripted || hw_armed_until_ > now_ns()) return true;
     const int minutes = cfg_.script_hardware_arm_minutes;
     notify_act("A script tried to " + what + ": hardware is not armed for scripts", kWarn, "Arm for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),

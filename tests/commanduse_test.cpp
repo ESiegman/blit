@@ -76,6 +76,8 @@ static void test_report() {
 static void test_repeats() {
     check("a build", command_repeats("Build the project"));
     for (const char* t : {"Repeat the last command", "Command search", "Go to definition", "Save", "Why did this open?"}) check(t, !command_repeats(t));
+    for (const char* t : {"Flash the board", "Git: Delete a branch\xE2\x80\xA6", "Rewrite 3 matches?"}) check(t, command_careful(t));
+    for (const char* t : {"Build the project", "Open a man page\xE2\x80\xA6", "Show the programs"}) check(t, !command_careful(t));
 }
 
 static void test_kept(const std::string& dir) {

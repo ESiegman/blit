@@ -321,6 +321,8 @@ const Plain kPlain[] = {
     {"remote.ports_detect", &Config::ports_detect},
     {"remote.host_colors", &Config::host_colors},
     {"build.provenance", &Config::provenance},
+    {"history.commands", &Config::history_commands},
+    {"history.answers", &Config::history_answers},
     {"build.notify", &Config::build_notify},
     {"crash.reports", &Config::crash_reports},
     {"perf.hud", &Config::perf_hud},

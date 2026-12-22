@@ -15,6 +15,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
@@ -225,7 +226,16 @@ void App::commands_create() {
     for (Commands::Command& cmd : c) cmd.builtin = cmd.keys;
     for (const auto& [was, now] : commands_renamed())  // (a name it had finds it too)
         if (const auto it = commands_->by_title.find(now); it != commands_->by_title.end()) commands_->by_title.emplace(was, it->second);
+    // init.lua ran before there were commands: the keys it gave them.
+    if (script_)
+        for (CommandAsk& a : script_->command_asks) {
+            if (a.how != "blit.keys") continue;
+            const std::string wrong = command_keys_set(a.title, &a.chords, &a.error);
+            if (!wrong.empty()) notify((a.where.empty() ? std::string() : a.where + ": ") + wrong, kError);
+        }
 }
+
+bool vim_takes_ctrl(SDL_Keycode key, bool insert);  // (appvim.cpp)
 
 // A chord in Vim's notation, as init.lua's blit.keys writes it: "<C-S-y>",
 // "<D-k>" (Cmd on a Mac; Ctrl, the editor's own key, elsewhere), "<A-z>",
@@ -273,15 +283,16 @@ static bool chord_of(std::string_view notation, Chord* out, std::string* err) {
 // false for none): the command's keys, wherever they are shown, and the
 // keys that run it; another command that had one of them no longer does.
 // "" if done, else what was wrong.
-std::string App::command_keys_set(std::string_view title, const std::vector<std::string>* chords) {
+std::string App::command_keys_set(std::string_view title, const std::vector<std::string>* chords, std::string* chord_error) {
     if (!commands_) return "the commands are not made yet";
     const u32 id = command_id(title);
-    if (id == ~0u) return "blit.keys: no command is called \"" + std::string(title) + "\" (the command search's names)";
+    if (id == ~0u) return "blit.keys: " + command_name_wrong(title, command_names(false));
     std::vector<Chord> keys;
     for (const std::string& n : chords ? *chords : std::vector<std::string>()) {
         Chord ch;
         std::string err;
-        if (!chord_of(n, &ch, &err)) return "blit.keys[\"" + std::string(title) + "\"]: " + err;
+        if (!chord_of(n, &ch, &err) && chord_error) *chord_error = err;
+        if (!err.empty()) return "blit.keys[\"" + std::string(title) + "\"]: " + err;
         keys.push_back(ch);
     }
     auto same = [](const Chord& a, const Chord& b) { return a.key == b.key && a.mods == b.mods; };
@@ -317,9 +328,42 @@ std::string App::command_needs_check() const {
         if (command_id(title) == ~0u) out += "needs: no command \"" + title + "\"\n";
     for (const auto& [title, on] : commands_->states_later)
         if (command_id(title) == ~0u) out += "state: no command \"" + title + "\"\n";
-    for (const auto& [was, now] : commands_renamed())
-        if (!command_builtin(now)) out += "renamed: no command \"" + std::string(now) + "\"\n";
-    return out;
+    return out + command_table_check(command_names(false));  // (titles twice, old names that lead nowhere)
+}
+
+std::string App::command_keys_all(std::string_view title) const {
+    std::string keys;
+    if (const u32 id = command_id(title); id != ~0u)
+        for (const Chord& ch : commands_->all[id].keys) keys += (keys.empty() ? "" : ", ") + chord_text(ch.key, keymod_of(ch.mods));
+    return keys;
+}
+
+CommandNames App::command_names(bool scripts) const {
+    CommandNames n;
+    if (commands_)
+        for (const Commands::Command& c : commands_->all) n.titles.push_back(c.title);
+    if (scripts && script_)
+        for (const ScriptUi::Command& c : script_->commands)
+            if (!c.title.empty()) n.titles.push_back(c.title);
+    for (const auto& [was, now] : commands_renamed()) n.renamed.emplace_back(was, now);
+    return n;
+}
+
+// Who has a chord before a command it is given to, and where.
+std::string App::chord_shadowed(const std::string& notation) const {
+    Chord ch;
+    std::string err;
+    if (!chord_of(notation, &ch, &err)) return {};
+    const SDL_Keymod mod = keymod_of(ch.mods);
+    if (!(mod & SDL_KMOD_CTRL) || (mod & (SDL_KMOD_SHIFT | SDL_KMOD_GUI))) return {};
+    std::string whose;
+    // (On a Mac init.lua's keys come before Vim's; where Ctrl is both's, Vim's come first.)
+    if (kCtrlShared && cfg_.modal && !(mod & SDL_KMOD_ALT)) {
+        const bool normal = vim_takes_ctrl(ch.key, false), insert = vim_takes_ctrl(ch.key, true);
+        if (normal || insert) whose = normal && insert ? "Vim's in its modes" : normal ? "Vim's in Normal mode" : "Vim's in Insert mode";
+    }
+    if (ch.key < 128) whose += (whose.empty() ? "" : ", and ") + std::string("the program's where a terminal has the keyboard");
+    return whose;
 }
 
 // What is in front (and open) that commands need: CommandNeed's bits.
@@ -448,7 +492,7 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
             if (!c.user) continue;
             for (const Chord& ch : c.keys)
                 if (ch.key == key && ch.mods == m) {
-                    palette_run(i);
+                    palette_run(i, RunBy::kKey);
                     return true;
                 }
         }
@@ -464,12 +508,29 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
         if (!c.here) continue;
         for (const Chord& ch : c.keys)
             if (ch.key == key && ch.mods == m) {
-                perf::note_command(c.title);
+                command_ran(c.title, RunBy::kKey);
+                command_depth(1);
                 c.run();
+                command_depth(-1);
                 return true;
             }
     }
     return false;
+}
+
+// A key of a command handled elsewhere (on_key's own, the panel's, the
+// splits', a language server's ...), about to be: counted as that command run.
+void App::command_key_elsewhere(const SDL_KeyboardEvent& k) {
+    if (!commands_ || command_sending_ || find_open_) return;
+    const u8 m = mods_of(k.mod);
+    const SDL_Keycode key = key_of(k);
+    if (!(m & ~kS) && !(key >= SDLK_F1 && key <= SDLK_F12)) return;  // (Space and Escape in one view: not a command's anywhere else)
+    const u32 have = front_have();
+    for (const Commands::Command& c : commands_->all) {
+        if (c.here || c.user || (c.needs & ~(kNeedProject | kNeedReady) & ~have)) continue;
+        for (const Chord& ch : c.keys)
+            if (ch.key == key && ch.mods == m) return command_ran(c.title, RunBy::kKey);
+    }
 }
 
 // Whether a key is one of the commands' chords (any command's, whoever
@@ -590,16 +651,16 @@ bool App::command_builtin(std::string_view title) const {
     return commands_ && std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
 }
 
-bool App::command_by_title(std::string_view title) {
+bool App::command_by_title(std::string_view title, RunBy by) {
     title = command_renamed(title);
     if (script_)
         for (u32 i = 0; i < script_->commands.size(); ++i)
             if (!script_->commands[i].title.empty() && script_->commands[i].title == title) {
-                palette_run(0x80000000u | i);
+                palette_run(0x80000000u | i, by);
                 return true;
             }
     if (const u32 id = command_id(title); id != ~0u) {  // (by a name it had too)
-        palette_run(id);
+        palette_run(id, by);
         return true;
     }
     return false;
@@ -622,6 +683,16 @@ std::string App::command_keys_now(std::string_view title) {
     if (!font_ || !command_key_now(title, &e)) return {};
     return key_symbols(chord_text(e.key, e.mod), *font_);
 }
+
+// A mapping, and a script's command, as the command search lists them.
+static std::string mapping_title(const Keymaps::Map& m) {
+    std::string modes;
+    for (const auto& [bit, letter] : {std::pair{Keymaps::kNormal, 'n'}, {Keymaps::kInsert, 'i'}, {Keymaps::kVisual, 'v'}, {Keymaps::kPending, 'o'}, {Keymaps::kCommand, 'c'}})
+        if (m.modes & bit) modes += letter;
+    const std::string what = m.fn >= 0 ? (m.desc.empty() ? std::string("<function>") : m.desc) : m.keys + (m.desc.empty() ? "" : "  " + m.desc);
+    return "Mapping " + key_notation(m.lhs) + " (" + modes + "): " + what;
+}
+static std::string script_title(const ScriptUi::Command& c) { return !c.title.empty() ? c.title : ":" + c.name + (c.desc.empty() ? "" : "  " + c.desc); }  // (a plugin's, by the name it gave it)
 
 std::vector<App::PaletteItem> App::palette_items(bool all) {
     std::vector<PaletteItem> out;
@@ -654,8 +725,7 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
     if (script_)
         for (u32 i = 0; i < script_->commands.size(); ++i) {
             const auto& sc = script_->commands[i];
-            if (!sc.title.empty()) out.push_back({sc.title, ":" + sc.name, 0x80000000u | i});  // (a plugin's, by the name it gave it)
-            else out.push_back({":" + sc.name + (sc.desc.empty() ? "" : "  " + sc.desc), {}, 0x80000000u | i});
+            out.push_back({script_title(sc), sc.title.empty() ? std::string() : ":" + sc.name, 0x80000000u | i});
         }
     // The scripts' mappings of one chord (Cmd+B, F5, Alt+J...), which take
     // that key from a command in their modes: keys looked up find them too.
@@ -663,22 +733,24 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
         for (u32 i = 0; i < script_->maps.all().size(); ++i) {
             const Keymaps::Map& m = script_->maps.all()[i];
             if (m.lhs.size() != 1 || (m.lhs[0].kind == MapKey::kChar && !(m.lhs[0].mods & (MapKey::kCtrl | MapKey::kAlt | MapKey::kCmd)))) continue;
-            std::string modes;
-            for (const auto& [bit, letter] : {std::pair{Keymaps::kNormal, 'n'}, {Keymaps::kInsert, 'i'}, {Keymaps::kVisual, 'v'}, {Keymaps::kPending, 'o'}, {Keymaps::kCommand, 'c'}})
-                if (m.modes & bit) modes += letter;
-            const std::string what = m.fn >= 0 ? (m.desc.empty() ? std::string("<function>") : m.desc) : m.keys + (m.desc.empty() ? "" : "  " + m.desc);
             const SDL_KeyboardEvent press = press_of(m.lhs[0]);
-            out.push_back({"Mapping " + key_notation(m.lhs) + " (" + modes + "): " + what, chord_text(press.key, press.mod), kMappingItem | i});
+            out.push_back({mapping_title(m), chord_text(press.key, press.mod), kMappingItem | i});
         }
     return out;
 }
 
-void App::palette_run(u32 id) {
+void App::palette_run(u32 id, RunBy by) {
+    struct Under {  // (what it runs is part of it)
+        App& a;
+        int n = 0;
+        ~Under() { a.command_depth(-n); }
+    } under{*this};
+    const auto ran = [&](std::string_view title) { command_ran(title, by), command_depth(under.n = 1); };
     if ((id & 0xC0000000u) == kMappingItem) {  // a mapping, as its key would run it
         const u32 i = id & ~kMappingItem;
         if (!script_ || i >= script_->maps.all().size()) return;
         const Keymaps::Map m = script_->maps.all()[i];
-        perf::note_command(m.desc.empty() ? std::string_view("a mapping") : std::string_view(m.desc));  // (the last commands, for a crash report: perfhud.hpp)
+        ran(mapping_title(m));
         script_run_map(m);
         dirty_ = true;
         return;
@@ -689,14 +761,14 @@ void App::palette_run(u32 id) {
         VimRequest q;
         q.kind = VimRequest::kEx;
         q.name = script_->commands[i].name;
-        perf::note_command(script_->commands[i].title.empty() ? std::string_view(q.name) : std::string_view(script_->commands[i].title));
+        ran(script_title(script_->commands[i]));
         script_ex(q);
         dirty_ = true;
         return;
     }
     if (!commands_ || id >= commands_->all.size()) return;
     const Commands::Command& c = commands_->all[id];
-    perf::note_command(c.title);
+    ran(c.title);
     if (c.run) {
         c.run();
     } else if (!c.builtin.empty()) {  // the very key blit gives it, through the handlers that own it
@@ -1121,7 +1193,7 @@ void App::menu_filter() {
 void App::menu_take() {
     std::vector<u32> ids;
     ids.swap(menu_clicked());
-    for (const u32 id : ids) palette_run(id);
+    for (const u32 id : ids) palette_run(id, RunBy::kButton);
     dirty_ = true;
 }
 
@@ -1169,7 +1241,6 @@ void App::keys_show() {
 
 // ---------------------------------------------------------------- a tab of text, and the keys' conflicts
 
-bool vim_takes_ctrl(SDL_Keycode key, bool insert);  // (appvim.cpp)
 SDL_KeyboardEvent press_of(const MapKey& m);  // (applua.cpp)
 
 // A tab of text to read, made again in place when one of that title is
@@ -1232,12 +1303,56 @@ std::string App::keys_conflict_text() {
     std::vector<Keymaps::Map> maps;
     std::vector<Keymaps::Replaced> replaced;
     if (script_) maps = script_->maps.all(), replaced = script_->maps.replaced();
+    // What the scripts named: commands that are none, chords that are none or
+    // never come, the same one given twice (commandcheck.hpp).
+    {
+        const CommandNames names = command_names(true);
+        std::vector<CommandAsk> asks;
+        if (script_) asks = script_->command_asks;
+        for (CommandAsk& a : asks)
+            if (a.how == "blit.keys" && a.error.empty() && command_id(a.title) == ~0u && std::ranges::find(names.titles, a.title) != names.titles.end())
+                a.error = "it is a plugin's command, and blit.keys gives keys to blit's own: map one to it with blit.map";
+        CommandFindings f = command_asks_check(asks, names, kMac, [this](const std::string& chord) { return chord_shadowed(chord); });
+        auto from = [](const Keymaps::Map& m) { return (m.where.empty() ? who(m.owner) : m.owner.empty() ? m.where : m.where + " (" + who(m.owner) + ")") + ": "; };
+        for (const Keymaps::Map& m : maps) {
+            if (const std::string never = chord_never(key_notation(m.lhs), kMac); !never.empty()) f.chords.push_back(from(m) + "blit.map " + key_notation(m.lhs) + " never comes: " + never);
+            // (":Name<CR>" in what it types, a name with a capital: a script's command, or one of blit's own.)
+            size_t at = m.fn >= 0 ? std::string::npos : m.keys.starts_with(":") ? 1 : m.keys.starts_with("<cmd>") || m.keys.starts_with("<Cmd>") ? 5 : std::string::npos;
+            if (at == std::string::npos) continue;
+            size_t end = at;
+            while (end < m.keys.size() && std::isalnum(static_cast<unsigned char>(m.keys[end]))) ++end;
+            const std::string name = m.keys.substr(at, end - at);
+            if (name.empty() || !std::isupper(static_cast<unsigned char>(name[0])) || (vim_->has_user_command && vim_->has_user_command(name))) continue;
+            std::vector<std::string> have;
+            for (const ScriptUi::Command& c : script_->commands) have.push_back(c.name);
+            const std::string near = command_nearest(name, have);
+            f.names.push_back(from(m) + "blit.map " + key_notation(m.lhs) + " types :" + name + ", and there is no such command" + (near.empty() ? std::string() : " (the nearest: :" + near + ")"));
+        }
+        auto lines = [](const std::vector<std::string>& v) {
+            std::string body;
+            for (const std::string& l : v) body += "  " + l + "\n";
+            return body;
+        };
+        section("Names that are no command, or an old name", lines(f.names));
+        section("Keys that cannot be read, or never come", lines(f.chords));
+        section("A key given to two commands", lines(f.twice));
+        section("Keys given to a command that something else has first", lines(f.shadowed));
+        std::string body;
+        std::map<std::string, std::string> whose;
+        if (commands_)
+            for (const Commands::Command& c : commands_->all) whose.emplace(c.title, "blit's own");
+        if (script_)
+            for (const ScriptUi::Command& c : script_->commands)
+                if (!c.title.empty())
+                    if (const auto [it, fresh] = whose.emplace(c.title, who(c.owner) + "'s"); !fresh) body += "  \"" + c.title + "\" is " + who(c.owner) + "'s and " + it->second + "\n";
+        section("Commands with the same title", body);
+    }
     // Mappings of the same keys made over one another (the later one is the one left).
     {
         std::string body;
         for (const Keymaps::Replaced& r : replaced)
-            body += "  " + key_notation(r.lhs) + " (" + (r.context.empty() ? modes_text(r.modes) : "in " + r.context) + ")  " + who(r.now) + " over " + who(r.was) +
-                    (r.was_desc.empty() ? "" : " (it was: " + r.was_desc + ")") + "\n";
+            body += "  " + key_notation(r.lhs) + " (" + (r.context.empty() ? modes_text(r.modes) : "in " + r.context) + ")  " +
+                    (r.now == r.was ? r.now_where + " over " + r.was_where : who(r.now) + " over " + who(r.was)) + (r.was_desc.empty() ? "" : " (it was: " + r.was_desc + ")") + "\n";
         section("Mappings made over another's", body);
     }
     // A mapping that is the start of a longer one waits for the next key
