@@ -19,6 +19,7 @@
 #include "applibrary.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
+#include "apppanel.hpp"
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
 #include "appreport.hpp"
@@ -34,8 +35,14 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Open the notes", {}, [this] { notes().open(); });
     cmds.own("New note\xE2\x80\xA6", {}, [this] { notes().make(); });
     cmds.own("Open today's note", {}, [this] { notes().today(); });
+    cmds.own("Open the daily note before", {}, [this] { notes().day_step(false); });
+    cmds.own("Open the daily note after", {}, [this] { notes().day_step(true); });
+    cmds.own("New note from a template\xE2\x80\xA6", {}, [this] { notes().make_from(); });
     cmds.own("Insert a link to a note\xE2\x80\xA6", {}, [this] { notes().link(); }).needs |= kNeedText;
-    cmds.own("Show the open tasks in notes\xE2\x80\xA6", {}, [this] { notes().tasks(); });
+    cmds.own("Show the open tasks in notes\xE2\x80\xA6", {}, [this] {
+        if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
+        else notes().tasks();
+    });
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
@@ -58,6 +65,21 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
+}
+
+// The Notes window's Tasks tab: the notes' tasks, what is overdue first (appnotetasks.cpp).
+BLIT_PANEL(Tasks, 1000) {
+    tab.icon = 0xF046;  // (a box with a tick)
+    tab.mark = "T";
+    tab.shown = [this] { notes().tasks_shown(); };
+    tab.frame = [this] { notes().tasks_frame(); };
+    tab.gen = [this] { return std::array<u64, 2>{notes().tasks_gen(), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return notes().tasks_key(k); };
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        notes().tasks_click(row, col, b);
+        return true;
+    };
+    tab.draw = [this](PanelDraw& d) { notes().tasks_draw(d.box, d.font, d.focus, d.name_at); };
 }
 
 }  // namespace blit

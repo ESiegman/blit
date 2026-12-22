@@ -9,6 +9,9 @@ On this page:
 - [The notes folder](#the-notes-folder)
 - [The Notes window](#the-notes-window)
 - [Writing notes](#writing-notes)
+- [Daily notes](#daily-notes)
+- [Templates](#templates)
+- [Tasks](#tasks)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Finding in notes](#finding-in-notes)
@@ -59,8 +62,11 @@ The notes' commands are in the command menu (`\`) of every window, under
 | `\n` | `\Nn` | New note… |
 | `\l` | `\Nl` | Insert a link to a note… |
 | `\d` | `\Nd` | Open today's note |
+| `\[` | `\N[` | Open the daily note before |
+| `\]` | `\N]` | Open the daily note after |
 | `\f` | `\Nf`, `\sI` | Find in notes… |
 | `\a` | `\Na` | Show the open tasks in notes… |
+| | `\Nt` | New note from a template… |
 | | `\Nc` | Capture a note… |
 | | `\NN` | Open the notes |
 
@@ -74,17 +80,76 @@ heading, in the Notes window. `classes/Compilers` puts it in the folder
 `classes`, made if it is not there. A name that is there already opens that
 note.
 
-**Open today's note** opens `daily/2026-12-22.md`, for the day it is, and
-makes it the first time.
-
 **Insert a link to a note…** lists the notes, and the other names they go
 by; the one chosen is linked to at the cursor. Text that is selected becomes
 the link's text: `[[Compilers|the class]]`. A note is linked by its name,
 and by its path where two have the same name. A name typed that no note has
 is linked to all the same, for a note to come.
 
-**Show the open tasks in notes…** lists every `- [ ]` in the notes, those
-due first at the top, with what is overdue marked. Enter goes to the task.
+## Daily notes
+
+**Open today's note** opens `daily/2026-12-22.md`, for the day it is, and
+makes it the first time.
+
+**Open the daily note before** and **Open the daily note after** go from the
+daily note in front (from today's, in any other file) to the nearest one
+there is. Days with no note are passed over, but not today: its note is made
+if it is not there. After the last one comes the next day's, made, to plan
+it.
+
+## Templates
+
+A note in the folder `templates` of the notes folder is a template, to edit
+like any other note. A note made from it starts with its text, with these
+filled in:
+
+| In a template | In the note |
+|---|---|
+| `{{title}}` | The note's name |
+| `{{date}}` | The day, `2026-12-22`: a daily note's own, else today |
+| `{{weekday}}` | That day's name, `Tuesday` |
+| `{{time}}` | The time now, `14:05` |
+| `{{cursor}}` | Nothing: the cursor starts there (else at the end) |
+
+Two templates are used by themselves, once they are there:
+`templates/daily.md` for each daily note, and `templates/note.md` for
+**New note…**. **New note from a template…** lists them all, then asks for
+the new note's name. With no template, a note starts with its name as its
+heading.
+
+```markdown
+# {{weekday}}, {{date}}
+
+- [ ] {{cursor}}
+
+## Log
+```
+
+Tasks in a template are not listed with the others, nor is a `- [ ]` with
+nothing after it.
+
+## Tasks
+
+A line `- [ ] what to do` in any note is a task, and `due:2026-01-20` in it
+says when. **Show the open tasks in notes…** shows those of every note.
+
+In the Notes window that is the side panel's **Tasks** tab. They are under
+Overdue, Today, Next 7 days, Later and No due date, in that order, each with
+its note and its day.
+
+| Key | |
+|---|---|
+| `Space` or `x` | Tick the task, or take its tick away (a click on its circle does too) |
+| `Enter` | Open its note at the task (a double click does too) |
+| `d` | List those done too, or hide them again |
+
+Ticking a task changes its `[ ]` to `[x]` in its note and nothing else
+there. It stays in the tab, ticked, until the tab is shown again. If the
+note is open with changes not saved, the tick is put in its tab, to be saved
+with them, and the Tasks tab shows its tasks as they are there.
+
+In a code window the command lists the open tasks to choose from, those due
+first at the top, with what is overdue marked. Enter goes to the task.
 
 ## Capturing a note from code
 

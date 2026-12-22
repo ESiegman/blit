@@ -40,12 +40,14 @@ public:
     std::string status() const;
 
     // The index asked on a worker, `ask` given it there (null: it cannot be
-    // opened). A question under way or waiting is dropped for a newer one.
-    void ask(std::function<void(NotesDb*)> ask);
+    // opened). A question under way or waiting is dropped for a newer one of
+    // the same asker's: the box at the top's, or the Tasks tab's.
+    enum Asker : u8 { kBox, kTasks, kAskers };
+    void ask(std::function<void(NotesDb*)> ask, Asker who = kBox);
     // `then` called on a worker once what is being read now has been (at
     // once, if nothing is): for a question whose answer should have it all.
     void read(std::function<void()> then);
-    bool asking() const { return asks_.busy(); }
+    bool asking() const { return asks_[kBox].busy() || asks_[kTasks].busy(); }
 
 private:
     enum What : u8 { kWhole, kDirs, kFile };
@@ -62,8 +64,8 @@ private:
     std::atomic<bool> heard_{false};     // (a look at what the watcher heard is posted)
     std::unique_ptr<DirWatch> watch_;    // (lane_'s)
     std::unique_ptr<NotesDb> writer_;    // (lane_'s)
-    std::unique_ptr<NotesDb> reader_;    // (asks_'s)
-    JobLane lane_{"notes"}, asks_{"notes asked"};
+    std::unique_ptr<NotesDb> readers_[kAskers];  // (asks_', each its own)
+    JobLane lane_{"notes"}, asks_[kAskers] = {JobLane{"notes asked"}, JobLane{"notes' tasks"}};
 };
 
 }  // namespace blit

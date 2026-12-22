@@ -24,7 +24,7 @@ NotesIndex::NotesIndex(std::string folder, std::string db_path, std::function<vo
 }
 
 NotesIndex::~NotesIndex() {
-    asks_.close();
+    for (JobLane& l : asks_) l.close();
     lane_.close();
     watch_.reset();  // (what it hears until now goes to a closed lane)
 }
@@ -114,13 +114,14 @@ void NotesIndex::read(std::function<void()> then) {
         {Priority::kNormal, false, 0});
 }
 
-void NotesIndex::ask(std::function<void(NotesDb*)> ask) {
-    asks_.post(
-        [this, ask = std::move(ask)](const CancelToken& token) {
-            const bool had = reader_ != nullptr;
+void NotesIndex::ask(std::function<void(NotesDb*)> ask, Asker who) {
+    asks_[who].post(
+        [this, who, ask = std::move(ask)](const CancelToken& token) {
+            std::unique_ptr<NotesDb>& reader = readers_[who];
+            const bool had = reader != nullptr;
             bool fresh = false;
             std::string why;
-            NotesDb* db = opened(reader_, &fresh, &why);
+            NotesDb* db = opened(reader, &fresh, &why);
             if (had && fresh) look();  // (its file has gone: made again from the notes)
             if (token.current()) ask(db);
         },
