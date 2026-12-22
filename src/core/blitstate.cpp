@@ -122,9 +122,15 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             " metric TEXT NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL);"
                             "CREATE INDEX telemetry_commit ON telemetry(commit_id, metric);",
                             {}});
+    // (Each file's compile time at each commit: compiletimes.hpp.)
+    s.migrations.push_back({3,
+                            "CREATE TABLE compile_times(id INTEGER PRIMARY KEY, commit_id TEXT NOT NULL, at INTEGER NOT NULL, dir TEXT NOT NULL, output TEXT NOT NULL,"
+                            " ms REAL NOT NULL, UNIQUE(dir, output, commit_id));",
+                            {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
     s.caps.push_back({"feed", "id", "length(log) + length(cmd)", 2000, 32u << 20});
     s.caps.push_back({"telemetry", "id", "", 50000, 0});
+    s.caps.push_back({"compile_times", "at", "", 200000, 0});
     s.file_bytes = 128u << 20;
     return s;
 }

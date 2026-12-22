@@ -96,7 +96,7 @@ private:
     Editor* ed_ = nullptr;
     void let_go();
     const Folds* folds_ = nullptr;
-    u64 doc_ = 0, folds_gen_ = ~0ull;
+    u64 doc_ = 0, opened_ = 0, folds_gen_ = ~0ull;
     u32 width_ = 0, tab_ = 4;
     std::vector<u32> count_;                // each line's rows (0: folded away)
     std::vector<std::vector<u32>> starts_;  // each line's breaks (empty: one row)

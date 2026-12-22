@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ir.hpp"
+#include "ircompilers.hpp"
 #include "strutil.hpp"
 #include "syntaxtree.hpp"
 
@@ -986,16 +987,6 @@ IrShown gcc_tree(std::string_view output, std::string_view source, std::string_v
     return syntax_tree_shown(shown, code, debug);
 }
 
-std::vector<std::vector<std::string>> gcc_compilers(const std::vector<std::string>& command) {
-    const std::string kind = !command.empty() && compiler_name(command[0]).cxx ? "g++" : "gcc";
-    const std::string target = compile_target(command);
-    if (target.empty()) return {{kind}};
-    std::vector<std::vector<std::string>> out{{target + "-" + kind}};
-    // (riscv64-unknown-linux-gnu is riscv64-linux-gnu to a distribution's packages.)
-    if (const size_t vendor = target.find("-unknown-"); vendor != std::string::npos) out.push_back({target.substr(0, vendor) + target.substr(vendor + 8) + "-" + kind});
-    return out;
-}
-
 }  // namespace
 
 BLIT_IR(gcc_tree, 400, {
@@ -1006,7 +997,7 @@ BLIT_IR(gcc_tree, 400, {
     .is_file = [](std::string_view) { return false; },
     .read = [](std::string_view text, IrReader& out) { syntax_tree_read(text, out, [](std::string_view kind) -> u8 { return kind == "function" ? 12 : 0; }); },
     .tree = gcc_tree,
-    .makes = [](std::string_view version) { return version.find("Free Software Foundation") != std::string_view::npos; },
+    .makes = is_gcc,
     .compilers = gcc_compilers,
     .command = [](std::vector<std::string> command, size_t) {
         const std::vector<std::string> with{"-S", "-fdump-tree-original-lineno=stdout", "-o", "/dev/null"};

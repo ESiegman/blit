@@ -9,6 +9,7 @@
 #include <ctime>
 
 #include "blitstate.hpp"
+#include "buildkeep.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
 #include "keymods.hpp"
@@ -86,6 +87,9 @@ void RunsFeature::over(const BuildRunOver& o) {
         if (!program.empty() && !is_remote(program) && !r.commit.empty() && ::stat(program.c_str(), &st) == 0 && S_ISREG(st.st_mode))
             (void)feed_metrics_add(*db, r.commit, r.branch, r.id, r.ended, {{"program size: " + program.substr(program.rfind('/') + 1), static_cast<double>(st.st_size), "B"}});
         db->trim();
+        // (A build Ninja ran: how long each file took to compile, for "Find what makes the build slow".)
+        if (r.kind == "build")
+            for (const std::string& build : ninja_build_dirs(proj, r.started)) compile_times_keep(proj, build);
         const i64 id = r.id;
         return [this, id, doc, proj] {
             --pending_;

@@ -26,7 +26,8 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
 // A project's: runs (the last 1,000), runs.jsonl's lines moved in from
 // `old_runs` (then taken away); feed (the Recent Runs feed, the last 2,000
 // and 32 MB of their output) and telemetry (the numbers kept at each
-// commit, the last 50,000), runfeed.hpp's.
+// commit, the last 50,000), runfeed.hpp's; compile_times (each file's
+// compile time at each commit, the last 200,000), compiletimes.hpp's.
 StateSchema project_state_schema(const std::string& old_runs);
 
 // Where blit's own is (empty: none is kept, as in a run with no window),

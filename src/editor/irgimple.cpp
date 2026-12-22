@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "ir.hpp"
+#include "ircompilers.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -484,16 +485,6 @@ IrShown gimple_show(std::string_view text, std::string_view source, bool debug) 
 
 // ---------------------------------------------------------------- GCC
 
-std::vector<std::vector<std::string>> gimple_compilers(const std::vector<std::string>& command) {
-    const std::string kind = !command.empty() && compiler_name(command[0]).cxx ? "g++" : "gcc";
-    const std::string target = compile_target(command);
-    if (target.empty()) return {{kind}};
-    std::vector<std::vector<std::string>> out{{target + "-" + kind}};
-    // (riscv64-unknown-linux-gnu is riscv64-linux-gnu to a distribution's packages.)
-    if (const size_t vendor = target.find("-unknown-"); vendor != std::string::npos) out.push_back({target.substr(0, vendor) + target.substr(vendor + 8) + "-" + kind});
-    return out;
-}
-
 std::vector<std::string> gimple_command(std::vector<std::string> command, size_t form) {
     const std::string pass = form == 1 ? "optimized" : "gimple";
     const std::vector<std::string> with{"-S", "-fdump-tree-" + pass + "-lineno=stdout", "-o", "/dev/null"};
@@ -502,13 +493,7 @@ std::vector<std::string> gimple_command(std::vector<std::string> command, size_t
 }
 
 // sum.cpp.006t.gimple, sum.cpp.262t.optimized (a dump's own name), or NAME.gimple.
-bool gimple_file(std::string_view name) {
-    if (name.ends_with(".gimple")) return true;
-    const size_t dot = name.rfind('.');
-    if (dot == std::string_view::npos || dot < 5) return false;
-    const std::string_view pass = name.substr(name.rfind('.', dot - 1) + 1, dot - name.rfind('.', dot - 1) - 1);
-    return pass.size() == 4 && pass[3] == 't' && digit(pass[0]) && digit(pass[1]) && digit(pass[2]);
-}
+bool gimple_file(std::string_view name) { return name.ends_with(".gimple") || gcc_dump_file(name, 't'); }
 
 }  // namespace
 
@@ -521,8 +506,8 @@ BLIT_IR(gimple, 200, {
     .is_file = gimple_file,
     .read = gimple_read,
     .show = gimple_show,
-    .makes = [](std::string_view version) { return version.find("Free Software Foundation") != std::string_view::npos; },
-    .compilers = gimple_compilers,
+    .makes = is_gcc,
+    .compilers = gcc_compilers,
     .command = gimple_command,
 })
 

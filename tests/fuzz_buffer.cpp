@@ -1172,6 +1172,15 @@ void wrap_test() {
     ed.move_to(ed.line_end(2), true);
     ed.insert("short");  // the long line made short: its rows go
     check(w.rows() == 5 && w.rows_of(2) == 1 && w.row_of(3) == 3, "wrap: kept as a line changes");
+    {   // Another text opened in the same editor, as a page of the Docs tab made again is.
+        Editor e2;
+        e2.open_bytes({}, "one two three four\nend\nlast");
+        Wrap w2;
+        w2.set(&e2, 1, nullptr, 0, 10, 4);
+        e2.open_bytes({}, "one\nend\nfive six seven eight");
+        w2.set(&e2, 1, nullptr, 0, 10, 4);
+        check(w2.rows() == 5 && w2.rows_of(0) == 1 && w2.rows_of(2) == 3 && w2.start_col(3) == 9, "wrap: another text opened in its place");
+    }
     // Moving down by rows, along the row.
     ed.insert(" and now it is long again");
     ed.skip = &w;
