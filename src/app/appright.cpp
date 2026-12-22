@@ -357,7 +357,7 @@ int App::right_wait_ms() const {
     const u64 now = now_ns();
     auto until = [now](u64 due) { return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1; };
     const int others = outline_due_ns_ && const_cast<App*>(this)->lsp().outline_filter().on() ? until(outline_due_ns_) : -1;
-    if (!right_ || start_shown() || !outline_wanted()) return others;
+    if (!right_ || const_cast<App*>(this)->start_shown() || !outline_wanted()) return others;
     const RightUi& r = *right_;
     if (texty(*pane_->doc) && !r.waiting && r.seen_rev != r.rev) {
         const int own = until(r.change_ns + kAskAfterNs);
