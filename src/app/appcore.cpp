@@ -1876,6 +1876,7 @@ struct App::Lent final : AppCore {
     bool format_saving() override { return app.format_saving_; }
     std::pair<u32, bool> format_indent() override { return app.format_indent(); }
     void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) override { app.snippets().items(lang, out); }
+    void postfix_items(u64 at, std::vector<CompletionItem>* out, size_t* members) override { app.snippets().postfix(at, out, members); }
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }

@@ -44,6 +44,8 @@
 //               with its index off) or in the project's files that are not
 //               open too (as a partly built index); where there is none,
 //               where it is declared (as a declaration answers)
+// --postfix     offer templates of its own after a dot, as rust-analyzer does
+//               (snippets if and return), and a method not()
 // --comments    send each // comment as a comment token too (as some servers do)
 // --name NAME   what diagnostics give as their source (default "fake")
 // --signed      its NAME after each code action's title ("Make it capitals
@@ -185,6 +187,7 @@ bool rename_file = false;
 bool many = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
+bool postfix_items = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
 bool no_types = false, use_kinds = false;
 std::string commands_log;
@@ -560,6 +563,11 @@ void completion(Value id, Value params) {
         item("kepler_dv", 3, "Auto-import", order++);
         r.pop_back();  // (its "}")
         r += ",\"labelDetails\":{\"description\":\"" + std::string(module) + "\"}}";
+    }
+    if (postfix_items && start > 0 && text[start - 1] == '.') {
+        item("if", 15, "server's if", order++);
+        item("return", 15, "server's return", order++);
+        item("not", 2, "bool not()", order++);
     }
     for (long i = 0; i + static_cast<long>(std::size(words)) < pad_items; ++i)
         item("item_" + std::to_string(i) + (i % 3 ? "_value" : "Name"), 6, "int", order++);
@@ -1656,6 +1664,7 @@ int main(int argc, char** argv) {
         else if (a == "--index" && i + 1 < argc) index_ms = std::atoi(argv[++i]);
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
+        else if (a == "--postfix") postfix_items = true;
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
         else if (a == "--no-format") no_format = true;

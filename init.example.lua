@@ -186,6 +186,8 @@
 -- Tab after the trigger puts one in; Tab goes on through its stops.
 -- blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
 -- blit.snippet("todo", "// TODO($TM_FILENAME_BASE): $0")
+-- And after an expression and a dot: `a + b.twice` (docs/code.md, "Postfix templates").
+-- blit.postfix("twice", "2 * $OPERAND", {lang = "cpp", desc = "doubled"})
 
 ---------------------------------------------------------------- debugging
 -- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
@@ -279,6 +281,7 @@
 -- blit.opt.pins.max = 4                -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
 -- blit.opt.editor.persistent_undo = true  -- a file's undo history (and the undo tree's branches) kept when it is closed, and back when it is opened unchanged
 -- blit.opt.editor.word_completion = true  -- where no server completes a file: the words of the open files and your snippets are offered
+-- blit.opt.editor.postfix_completion = true  -- expr.if, expr.for, expr.ret and the like offered after a dot, and put round the expression
 -- blit.opt.editor.final_newline = true  -- a newline put at the end of a file being saved that has none (Vim's fixendofline)
 -- blit.opt.editor.trim_trailing = false  -- trailing spaces trimmed on save from the lines changed (where .editorconfig says nothing of it)
 -- blit.opt.editor.trim_whole_file = false  -- and from every line, not only those changed since the last commit
