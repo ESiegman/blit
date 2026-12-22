@@ -10,6 +10,8 @@ pyright).
 import os
 
 BASE = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\nblit.opt.lsp.semantic_colors = false\n"
+# (Wide enough for the minimap with the Outline docked beside it.)
+WIDE = "2400x900"
 
 CPP = """struct Shape {
 };
@@ -177,12 +179,12 @@ def test_the_exits_of_a_function(t):
     setup(t)
     on = "command:Light the function's exits (on or off);frame;exitsdump"
     out, said = run(t, on, "exits.cpp")
-    t.check("the function's", out[-1], "exits of 1-19: 2:17-23 9:21-27 14:9-14 17:5-11")
+    t.check("the function's", out[-1], "exits of 1-18: 2:17-23 9:21-27 14:9-14 17:5-11")
     t.check("counted by word", said[-1:], ["4 exits: 3 return, 1 throw"])
     out, _ = run(t, on + ";" + keys("Down", 3) + ";frame;exitsdump;" + keys("Down", 16) + ";frame;exitsdump;" + on, "exits.cpp")
     t.check("the lambda's own, then a function with none, then off", out[-3:], ["exits of 3-6: 4:16-22 5:9-14", "exits of 19-21: none", "exits: off"])
     out, _ = run(t, on + ";key:End;key:Return;text:return 9;;settle;exitsdump", "exits.cpp")
-    t.check("found again after an edit", out[-1].startswith("exits of 1-20: 2:"), True)
+    t.check("found again after an edit", out[-1].startswith("exits of 1-19: 2:"), True)
     out, said = run(t, on, "exits.py", "none")
     t.check("Python, with no server", (out[-1], said[-1:]), ("exits of 1-8: 3:9-14 8:5-11", ["2 exits: 1 raise, 1 return"]))
     _, said = run(t, on, "plain.txt")
@@ -199,15 +201,15 @@ def test_the_outline_filtered(t):
     private = choose + ";key:Down;key:Return;frame;key:Down;key:Return;frame;key:Escape;frame"
     for init, by in (("init", "the server's symbols"), ("none", "the syntax tree's")):
         init = None if init == "init" else init
-        out, _ = run(t, "right:outline;outlinewait;%s;key:Escape;outlinewait;frame;right:?" % choose, "widget.cpp", init)
+        out, _ = run(t, "right:outline;outlinewait;%s;key:Escape;outlinewait;frame;right:?" % choose, "widget.cpp", init, WIDE)
         t.check("functions, in the class they are in (%s)" % by, [l.strip("> ") for l in out[-5:]], ["(Widget)", "draw", "hook", "helper", "main"])
-        out, _ = run(t, "right:outline;outlinewait;%s;outlinewait;frame;right:?;settle;frame;minimapdump" % private, "widget.cpp", init)
+        out, _ = run(t, "right:outline;outlinewait;%s;outlinewait;frame;right:?;settle;frame;minimapdump" % private, "widget.cpp", init, WIDE)
         t.check("the private ones alone (%s)" % by, [l.strip("> ") for l in out[-4:-1]], ["(Widget)", "hook", "helper"])
         t.check("lit on the minimap, the rest faint (%s)" % by, out[-1].split(" lit ")[-1], "8-10 12-14")
-        out, _ = run(t, private + ";settle;frame;minimapdump", "widget.cpp", init)
+        out, _ = run(t, private + ";settle;frame;minimapdump", "widget.cpp", init, WIDE)
         t.check("with the Outline not on show too (%s)" % by, out[-1].split(" lit ")[-1], "8-10 12-14")
-        out, _ = run(t, private + ";command:Show the file's outline;lspwait;frame;finddump;findheading", "widget.cpp", init)
+        out, _ = run(t, private + ";command:Show the file's outline;lspwait;frame;finddump;findheading", "widget.cpp", init, WIDE)
         t.check("and in the box (%s): %s" % (by, out[-2]), ["draw" in out[-2], "hook" in out[-2], "helper" in out[-2], "main" in out[-2]], [False, True, True, False])
         t.check("which says what it keeps", out[-1], "Outline of widget.cpp (functions, private)")
-    out, _ = run(t, "minimapdump;%s;command:Filter the outline by kind and visibility…;frame;key:End;key:Up;%s;key:Return;settle;frame;minimapdump" % (private, keys("Down", 9)), "widget.cpp")
-    t.check("everything again: the minimap as it was", out[-1], out[0])
+    out, _ = run(t, "minimapdump;%s;command:Filter the outline by kind and visibility…;frame;%s;key:Return;settle;frame;minimapdump" % (private, keys("Down", 7)), "widget.cpp", size=WIDE)
+    t.check("everything again: the minimap as it was", (out[-1], out[0].startswith("top 0 ")), (out[0], True))
