@@ -475,6 +475,7 @@ struct TagNode {
     std::string name;  // (its last part, as first written)
     std::map<std::string, TagNode> in;
     std::vector<u32> uses;  // (one for each note, its first)
+    std::set<std::string_view> own;    // (those notes)
     std::set<std::string_view> notes;  // (with those of the tags in it)
     u32 first = 0;
 };
@@ -506,7 +507,7 @@ std::vector<NoteRow> note_tag_rows(const std::vector<NoteTagAt>& uses, const std
             if (fresh) at->name = part, at->first = i;
             at->notes.insert(uses[i].path);
         }
-        if (at != &top && std::ranges::none_of(at->uses, [&](u32 u) { return uses[u].path == uses[i].path; })) at->uses.push_back(i);
+        if (at != &top && at->own.insert(uses[i].path).second) at->uses.push_back(i);
     }
     std::vector<NoteRow> out;
     tag_rows(uses, top, {}, 0, open, &out);
