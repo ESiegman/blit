@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "blitstate.hpp"
 #include "commanduse.hpp"
 #include "statedb.hpp"
@@ -112,7 +113,8 @@ static void test_kept(const std::string& dir) {
 }
 
 int main() {
-    char dir[] = "/tmp/blit-commandcounts-XXXXXX";
+    std::string dir_name = scratch_name("blit-commandcounts-XXXXXX");
+    char* const dir = dir_name.data();
     if (!mkdtemp(dir)) return 1;
     test_counts();
     test_order();

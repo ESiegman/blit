@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "diskuse.hpp"
 
 using namespace blit;
@@ -81,7 +82,8 @@ int main() {
 
     // A folder walked: a symbolic link to a large file is not followed, a
     // hard link is counted once.
-    char tmpl[] = "/tmp/blit-diskuse-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-diskuse-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* base = ::mkdtemp(tmpl);
     if (!base) {
         std::printf("FAIL: no temporary folder\n");

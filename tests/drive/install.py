@@ -130,7 +130,7 @@ def test_python_packages(t):
         t.check("rocprof-compute's Python packages, blit's venv of its requirements.txt by uv: " + what, what in got, True)
     t.check("uv's venv, then its packages", log(t),
             'uv venv --allow-existing --python 3.12 %s/.local/share/blit/venvs/rocprof-compute ;; uv pip install --python %s/.local/share/blit/venvs/rocprof-compute/bin/python -r @/rocm/bin/../libexec/rocprofiler-compute/requirements.txt'
-            % (os.environ.get("HOME", ""), os.environ.get("HOME", "")))
+            % (t.home, t.home))
 
 
 def test_ppk2_helper(t):

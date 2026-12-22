@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "blitstate.hpp"
 #include "fpgaresults.hpp"
 #include "runfeed.hpp"
@@ -286,7 +287,8 @@ static void test_size() {
 }
 
 int main() {
-    char tmpl[] = "/tmp/blit-runfeed-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-runfeed-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* made = ::mkdtemp(tmpl);
     if (!made) return 1;
     const std::string dir = made;

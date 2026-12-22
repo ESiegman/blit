@@ -26,7 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
 
-REAL_HOME = os.environ.get("HOME", "")  # (where Arm's toolchain may be: the crash dumps' firmware)
+REAL_HOME = os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME", "")  # (where Arm's toolchain may be: the crash dumps' firmware)
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 # The editor's keys over a terminal: Cmd's on a Mac; elsewhere Ctrl alone is the
 # program's (the board's), clearing is Ctrl+Shift+K, and Find is a command.

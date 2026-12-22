@@ -162,6 +162,20 @@ add_subdirectory(src/app)
 add_subdirectory(src/editor)
 
 if(BLIT_DEV)
+  # Every test runs through tests/testhome.py: a home and a temporary folder
+  # of its own, failed if it wrote outside them, and refused in a person's
+  # own account (tests/isolated.py runs them as the runner's account). The test
+  # programs by CMake's launcher (before 3.29, what runs a cross-compiled
+  # one), the Python ones by their commands below.
+  find_program(BLIT_PYTHON NAMES python3 REQUIRED)
+  if(NOT WIN32)
+    set(blit_test_home ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/testhome.py)
+    set(CMAKE_TEST_LAUNCHER ${blit_test_home})
+    if(CMAKE_VERSION VERSION_LESS 3.29)
+      set(CMAKE_CROSSCOMPILING_EMULATOR ${blit_test_home})
+    endif()
+  endif()
+
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -742,14 +756,13 @@ if(BLIT_DEV)
   # tests/drive/run.py, 77 when it could not run here. With PARTS N, a long
   # suite is N tests, SUITE:1/N to SUITE:N/N, that run at once and together
   # are the whole suite (run.py --part): ctest -R SUITE still runs it all.
-  find_program(BLIT_PYTHON NAMES python3 REQUIRED)
   # The manual against the source: links, the command menu's keys, settings,
   # command-line options and pictures (tests/docs_check.py; nothing is run).
   add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
   if(NOT WIN32)
     # blit with no window, from the command line: --lua, --headless,
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
-    add_test(NAME headless COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
+    add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
     # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
     add_test(NAME luatest COMMAND blit --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
   endif()
@@ -757,11 +770,11 @@ if(BLIT_DEV)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
     if(arg_PARTS)
       foreach(k RANGE 1 ${arg_PARTS})
-        add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
+        add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
         set_tests_properties(${name}:${k}/${arg_PARTS} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
       endforeach()
     else()
-      add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
+      add_test(NAME ${name} COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
       set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     endif()
   endfunction()
@@ -779,7 +792,7 @@ if(BLIT_DEV)
     blit_drive_test(picking)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
-    add_test(NAME xwindows COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
+    add_test(NAME xwindows COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
     set_tests_properties(xwindows PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
@@ -936,11 +949,11 @@ if(BLIT_DEV)
     # otherwise it makes it C.UTF-8 for every program the suite starts (PEP
     # 538), and a compiler run from a case writes curly quotes where the
     # machine's own locale has straight ones. The keychain is a stand-in's
-    # (its secrets files in the build folder): no test reads or writes the
+    # (its secrets files in the test's own folder, tests/testhome.py): no test reads or writes the
     # machine's own, nor has the system ask whether it may.
     get_property(blit_tests DIRECTORY PROPERTY TESTS)
     set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0 BLIT_NO_OPEN=1 BLIT_SUDO=/usr/bin/false
-        BLIT_SECRET_TOOL=${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh BLIT_SECRET_STORE=${CMAKE_BINARY_DIR}/test-secrets)
+        BLIT_SECRET_TOOL=${CMAKE_SOURCE_DIR}/tests/fake-secret-tool.sh)
     if(NOT APPLE)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()
@@ -965,6 +978,15 @@ if(BLIT_DEV)
       else()
         set_tests_properties(${t} PROPERTIES TIMEOUT ${blit_timeout})
       endif()
+    endforeach()
+  endif()
+
+  # A test program started by hand, not through tests/testhome.py, stops (tests/guard.c).
+  if(NOT WIN32)
+    get_property(blit_programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    list(FILTER blit_programs INCLUDE REGEX "^blit_(.*_test|fuzz)$")
+    foreach(t ${blit_programs})
+      target_sources(${t} PRIVATE tests/guard.c)
     endforeach()
   endif()
 

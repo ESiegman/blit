@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "process.hpp"
 #include "pty.hpp"
 #include "secret.hpp"
@@ -55,7 +56,8 @@ static size_t lookups(const std::string& log) {
 }
 
 int main() {
-    char dir[] = "/tmp/blit-tokens-XXXXXX";
+    std::string dir_name = scratch_name("blit-tokens-XXXXXX");
+    char* const dir = dir_name.data();
     if (!mkdtemp(dir)) return std::printf("FAIL: no temporary folder\n"), 1;
     const std::string store = std::string(dir) + "/store", log = std::string(dir) + "/log";
     setenv("BLIT_SECRET_TOOL", BLIT_FAKE_SECRET_TOOL, 1);
