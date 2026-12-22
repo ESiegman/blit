@@ -185,6 +185,7 @@ Quick lookup for the most common targets:
 | Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
 | Text storage | src/agentcore/buffer.* (piece tree) |
 | Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
+| A name's case cycled, text transformed (sorted, escaped, encoded) | src/editor/texttransform.* (the table of transforms: a new one is a row), src/app/apptransform.cpp (what they are of, the list and its diff) |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
 | Structure edits (swap, split, blocks, f-strings), a language's comments, quotes and block words | src/core/structedit.*, codetext.* (`CodeStyle` table); keys in src/core/vim.*, commands in src/app/appshape.cpp |
 | Key notation, mappings | src/core/keymap.* |

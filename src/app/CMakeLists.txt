@@ -134,6 +134,7 @@ add_executable(blit
   appnav.cpp
   appnotebook.cpp
   appnumber.cpp
+  apptransform.cpp
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp

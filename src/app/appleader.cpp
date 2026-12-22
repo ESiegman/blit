@@ -199,6 +199,8 @@ std::vector<Leaf> leader_tree() {
     cmd("E/", "select pattern matches\xE2\x80\xA6", "Select each match of a pattern\xE2\x80\xA6");
     cmd("ES", "split selection\xE2\x80\xA6", "Split the selection by a pattern\xE2\x80\xA6");
     cmd("E=", "line carets up", "Line the carets up");
+    cmd("ET", "transform text\xE2\x80\xA6", "Transform the text\xE2\x80\xA6");
+    cmd("E~", "name's case", "Change the name's case (snake, camel, Pascal, kebab, upper)");
     cmd("E1", "leave one caret", "Leave one caret");
     cmd("E[", "fold block", "Fold the block at the cursor");
     cmd("E]", "unfold block", "Unfold the block at the cursor");
