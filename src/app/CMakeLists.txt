@@ -184,6 +184,7 @@ add_executable(blit
   appspell.cpp
   appspice.cpp
   appsplit.cpp
+  applayout.cpp
   appsql.cpp
   appstack.cpp
   appstart.cpp

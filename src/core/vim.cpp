@@ -4706,6 +4706,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 m.linewise = await_key_ == '\'';
                 m.to = m.linewise ? first_nonblank(ed, ed.buf.line_of(at)) : at;
                 m.jump = true;
+                marked_ = !op_;
                 return apply(m);
             }
             case kMacroStart:
@@ -4884,10 +4885,15 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     case '-': requests_.push_back({VimRequest::kCommand, "Make the split shorter"}); break;
                     case '=': requests_.push_back({VimRequest::kCommand, "Make the splits the same size"}); break;
                     case 'o': requests_.push_back({VimRequest::kCommand, "Close the other splits"}); break;
+                    // (blit's own, on letters Vim has no window command on.)
+                    case 'u': requests_.push_back({VimRequest::kCommand, "Undo the layout change"}); break;
+                    case 'U': requests_.push_back({VimRequest::kCommand, "Redo the layout change"}); break;
+                    case 'm': requests_.push_back({VimRequest::kCommand, "Maximize the split (on or off)"}); break;
+                    case 'a': requests_.push_back({VimRequest::kCommand, "Lock the split's size (on or off)"}); break;
                     case 'c':
                     case 'q': requests_.push_back({VimRequest::kClose, {}}); break;
                     default:  // (said, not nothing: Ctrl-W x, H J K L and the like are not blit's)
-                        if (c >= 0x20 && c < 0x7f) say(std::string("Ctrl-W ") + static_cast<char>(c) + " is not one of blit's (Ctrl-W h j k l w v s n c q o < > + - = are)");
+                        if (c >= 0x20 && c < 0x7f) say(std::string("Ctrl-W ") + static_cast<char>(c) + " is not one of blit's (Ctrl-W h j k l w v s n c q o < > + - = u U m a are)");
                         break;
                 }
                 return done();

@@ -353,6 +353,7 @@ const Plain kPlain[] = {
     {"search.preview", &Config::search_preview},
     {"markdown.web_pictures", &Config::markdown_web_pictures},
     {"look.colour_blind", &Config::look_colour_blind},
+    {"look.jump_pulse", &Config::look_jump_pulse},
     {"layout.debug", &Config::layout_debug},
     {"trust.projects", &Config::trust_projects},
     {"syntax.auto_install", &Config::syntax_auto_install},

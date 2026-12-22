@@ -673,7 +673,13 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
     return out;
 }
 
+// (What it changed in the arrangement of the splits is a step of its own.)
 void App::palette_run(u32 id) {
+    palette_do(id);
+    layout_tick();
+}
+
+void App::palette_do(u32 id) {
     if ((id & 0xC0000000u) == kMappingItem) {  // a mapping, as its key would run it
         const u32 i = id & ~kMappingItem;
         if (!script_ || i >= script_->maps.all().size()) return;
@@ -724,6 +730,7 @@ void App::tab_shift(int by) {
 // The tab in front, into the split on that side (made, if there is none).
 void App::tab_to_split(Edge edge) {
     Pane* const from = pane_;
+    maximize_off(from->win);  // (among the others, where it is)
     const int cx = (from->x0 + from->x1) / 2, cy = (from->y0 + from->y1) / 2;
     Pane* to = edge == kEdgeLeft    ? pane_at(from->x0 - 4, cy)
                : edge == kEdgeRight ? pane_at(from->x1 + 4, cy)
@@ -777,13 +784,15 @@ void App::split_grow(bool across, int by) {
         path.pop_back();
         return false;
     };
+    maximize_off(pane_->win);
     if (!find(tree_of(pane_).get())) return;
     for (size_t i = path.size() - 1; i-- > 0;) {
         SplitNode* n = path[i];
         if (!n->a || !n->b || n->side_by_side != across) continue;
         const bool first = n->a.get() == path[i + 1];
         const float d = 0.05f * static_cast<float>(by) * (first ? 1.0f : -1.0f);
-        n->share = std::clamp(n->share + d, 0.1f, 0.9f);
+        split_sizes().divide(*n, std::clamp(n->share + d, 0.1f, 0.9f));  // (one locked: locked at its new size)
+        layout_run(pane_->id * 2 + (across ? 1 : 0) + 2);  // (again and again: one step to undo)
         place_panes(px_w_, px_h_);
         for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
         dirty_ = true;
@@ -792,7 +801,7 @@ void App::split_grow(bool across, int by) {
 }
 
 // Ctrl-W =: the splits of each row and column made the same size (the
-// terminals' split along the bottom kept as it is).
+// terminals' split along the bottom kept as it is, and any size locked).
 void App::splits_equal() {
     auto terms = [](const SplitNode* n) {
         std::function<bool(const SplitNode*)> all = [&](const SplitNode* m) -> bool {
@@ -802,52 +811,8 @@ void App::splits_equal() {
         };
         return all(n);
     };
-    std::function<float(const SplitNode*, bool)> weight = [&](const SplitNode* n, bool across) -> float {
-        if (!n || n->pane) return 1.0f;
-        if (n->side_by_side == across) return weight(n->a.get(), across) + weight(n->b.get(), across);
-        return std::max(weight(n->a.get(), across), weight(n->b.get(), across));
-    };
-    std::function<void(SplitNode*)> even = [&](SplitNode* n) {
-        if (!n || n->pane || !n->a || !n->b) return;
-        if (!terms(n->a.get()) && !terms(n->b.get())) {
-            const float wa = weight(n->a.get(), n->side_by_side), wb = weight(n->b.get(), n->side_by_side);
-            n->share = std::clamp(wa / (wa + wb), 0.1f, 0.9f);
-        }
-        even(n->a.get()), even(n->b.get());
-    };
-    even(tree_of(pane_).get());
-    place_panes(px_w_, px_h_);
-    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
-    dirty_ = true;
-}
-
-// The split in front all but the whole window (the output of a test run
-// read at length): each division above it gives its side nearly all; the
-// same again puts the divisions back as they were.
-void App::split_fill() {
-    std::vector<SplitNode*> path;
-    std::function<bool(SplitNode*)> find = [&](SplitNode* n) {
-        if (!n) return false;
-        path.push_back(n);
-        if (n->pane == pane_) return true;
-        if (find(n->a.get()) || find(n->b.get())) return true;
-        path.pop_back();
-        return false;
-    };
-    if (!split_filled_.empty()) {
-        std::function<bool(const SplitNode*, const SplitNode*)> holds = [&](const SplitNode* n, const SplitNode* x) { return n && (n == x || holds(n->a.get(), x) || holds(n->b.get(), x)); };
-        for (const auto& [n, share] : split_filled_)
-            if (holds(tree_of(pane_).get(), n)) n->share = share;
-        split_filled_.clear();
-    } else {
-        if (!find(tree_of(pane_).get()) || path.size() < 2) return notify("The only split: it has the whole window", 1);
-        for (size_t i = 0; i + 1 < path.size(); ++i) {
-            SplitNode* n = path[i];
-            if (!n->a || !n->b) continue;
-            split_filled_.emplace_back(n, n->share);
-            n->share = n->a.get() == path[i + 1] ? 0.95f : 0.05f;
-        }
-    }
+    maximize_off(pane_->win);
+    split_sizes().even(*tree_of(pane_), [&](const SplitNode& n) { return terms(n.a.get()) || terms(n.b.get()); });
     place_panes(px_w_, px_h_);
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
     dirty_ = true;

@@ -155,7 +155,7 @@ void App::wrap_toggle() {
 
 // A document that goes: the maps made for it let go of it first.
 void App::wrap_forget(const Doc& d) {
-    for (const std::unique_ptr<Pane>& p : panes_)
+    for (Pane* const p : all_panes())
         if (p->wrap && p->wrap->doc() == d.id) {
             p->wrap.reset();
             p->cache_rev = ~0ull;

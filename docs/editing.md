@@ -361,7 +361,7 @@ above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), `zf` with a motion (`zfj`, `zfap`; on a Visual
 selection, its lines) and `zF` (count lines) to fold lines by hand, a fold that stays until `zd`
 takes it away (`zE` all of them; `zo` opens it and `zc` shuts it again), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
-`v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
+`v s` (split, showing the same file; `n` an empty one), `> < + - =` (the splits' sizes), `o` (close the others) and `c q` (close), and blit's own `u U` (layout undo and redo), `m` (maximize) and `a` (lock its size: see [Splits](#splits)), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, Neovim's `gr` keys (`grr` the references,
 in a list; `grn` rename; `gra` the code actions; `gri` the implementations;
@@ -1224,6 +1224,56 @@ back.
   (the others move all the same), and one notice says which did not. A file
   open in a tab follows it.
 
+### Layout undo
+
+Cmd+Option+Z (Ctrl+Alt+Z on Linux; Vim's Ctrl-W `u`, `\ wz`; "Undo the
+layout change") takes back the last change to how the splits are
+arranged, and the one before it, as Emacs's winner mode does; with Shift
+(Ctrl-W `U`, `\ wZ`; "Redo the layout change") it goes forward again. A
+step is a split made or closed, the other splits closed, a tab or a group
+moved to another split, a divider dragged (one step, however far), a split
+made wider or narrower (again and again: one step), the splits made the
+same size, a size locked, or a perspective put in place. Opening, closing
+and choosing tabs are not steps. Each window has its own last hundred;
+another folder's session starts afresh.
+
+It is the arrangement that goes back, not the text: what was typed stays,
+with its own undo, and no open tab is closed. A tab opened since the step
+stays in its split, or, if that split goes, joins the one that gets the
+keyboard (a new file with nothing in it goes with its split). A split that
+comes back shows its files again, those closed since opened anew where
+they were left, but for files no longer there. The terminals' split stays
+shown or hidden as it is, its programs running. From Lua:
+`blit.layout.undo()` and `blit.layout.redo()`.
+
+### A split maximized
+
+Cmd+Option+Enter (Ctrl+Alt+Enter on Linux; Ctrl-W `m`, `\ wm`; "Maximize
+the split (on or off)") gives the split with the keyboard all the room the
+splits have, and the same again puts every split back exactly as it was. A line in the accent
+along its top and "Maximized" in the status bar (a click there ends it
+too) say so. Behind it the others keep their size and their programs run
+on. Going to another split, making one or closing one shows them all
+again; a file opened goes in the maximized one. The arrangement
+itself does not change: a session or a perspective kept meanwhile has every split
+as it was, and there is no step to undo. From Lua: `blit.pane.maximize()`.
+
+### A split's size locked
+
+Cmd+Option+\ (Ctrl+Alt+\ on Linux; Ctrl-W `a`, `\ wa`; "Lock the split's
+size (on or off)") keeps the split with the keyboard at the size it has:
+its width where what is next to it is at its side, its height where that
+is above or below ("Lock the split's width (on or off)" and "Lock the
+split's height (on or off)", `\ w|` and `\ w_`, choose). Making the splits the same size,
+making and closing others and resizing the window then leave it as it is,
+as far as the window has room, and the rest share what is left. It is kept
+in columns and rows, so it shows as much text when the text's size changes. The
+divider a lock holds is thicker and in the accent, and the status bar says "Width locked",
+"Height locked" or "Size locked" (a click lets go). A locked split is still resized by
+hand, by its divider or the keys, and is then locked at its new size;
+split in two along that way, its half is. The session and perspectives
+keep the lock. From Lua: `blit.pane.lock()`.
+
 ### More windows
 
 Drag a tab out of the window and let go: it gets a
@@ -1478,13 +1528,19 @@ cursor glides from one place to the next instead of jumping (it still jumps
 when it comes to another file, or would have further to go than the view is
 wide or high). The scroll thumb shows while the view moves or the mouse is
 by it, and fades away when left alone. The place where a dragged tab would
-land is a rounded box with a rim.
+land is a rounded box with a rim. The line a jump lands on is lit in the
+accent for a little over half a second, fading: a definition, a place in the jump list, a
+mark, a search result, a reference or a problem from a list, a file opened
+at a line, and Vim's long motions (`G`, `n`, `%`) where they land out of
+view. Moving about with `j`, `k`, a page or the arrows lights nothing, and
+with animations off or motion reduced there is none.
 
 ```lua
 blit.opt.look.rounding = 6          -- corner radius in points that all of it is sized from; 0 = square corners
 blit.opt.look.shadows = true
 blit.opt.look.animations = true     -- popups fade in, the scroll thumb fades away
 blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
+blit.opt.look.jump_pulse = true     -- the line a jump lands on is lit for a moment
 blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed (0 to 0.6)
 ```
 

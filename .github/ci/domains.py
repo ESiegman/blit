@@ -44,7 +44,7 @@ viewaccess""".split()
 APP = """app appbench appbigfile appbuild appchrome appclip appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
-appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
+appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek
 appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
 apppipe apptargets appterm.cpp apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
@@ -82,7 +82,7 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
-        seqtrace timebus refslot diagrampage""",
+        seqtrace timebus refslot diagrampage splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and

@@ -67,6 +67,9 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
 | The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
 | The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
+| Undo / redo the last change to the arrangement of the splits | Cmd+Option+Z / Cmd+Option+Shift+Z | Ctrl+Alt+Z / Ctrl+Alt+Shift+Z (Vim's Ctrl-W u / U too) |
+| Maximize the split, and back | Cmd+Option+Enter | Ctrl+Alt+Enter (Ctrl-W m) |
+| Lock the split's size, and let go | Cmd+Option+\ | Ctrl+Alt+\ (Ctrl-W a) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |

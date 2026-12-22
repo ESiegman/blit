@@ -100,6 +100,8 @@ target_sources(blit PRIVATE
   loginpath.cpp
   logread.cpp
   refslot.cpp
+  splittree.cpp
+  layouthistory.cpp
   toolchains.cpp
   look.cpp
   loopback.cpp

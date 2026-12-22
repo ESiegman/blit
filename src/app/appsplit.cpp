@@ -30,19 +30,6 @@ namespace {
 constexpr float kEdgeZone = 0.28f;  // this share of a pane, in from each side, is "split here"
 constexpr u32 kBlankCell = 0;
 
-SplitNode* find_leaf(SplitNode* n, const Pane* p, SplitNode** parent = nullptr) {
-    if (!n) return nullptr;
-    if (n->pane) return n->pane == p ? n : nullptr;
-    for (SplitNode* half : {n->a.get(), n->b.get()}) {
-        if (half->pane == p) {
-            if (parent) *parent = n;
-            return half;
-        }
-        if (SplitNode* hit = find_leaf(half, p, parent)) return hit;
-    }
-    return nullptr;
-}
-
 Pane* first_pane(SplitNode* n) {
     while (n && !n->pane) n = n->a.get();
     return n ? n->pane : nullptr;
@@ -65,7 +52,7 @@ void attach(SplitNode* leaf, Pane* fresh, bool side_by_side, bool first) {
 // room of both. (Not for the last pane.)
 void detach(SplitNode* root, const Pane* p) {
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(root, p, &parent);
+    SplitNode* leaf = split_leaf(root, p, &parent);
     if (!leaf || !parent) return;
     std::unique_ptr<SplitNode> rest = std::move(parent->a.get() == leaf ? parent->b : parent->a);
     std::unique_ptr<SplitNode> a = std::move(rest->a), b = std::move(rest->b);
@@ -136,37 +123,24 @@ void App::for_each_pane(function_ref<void()> fn) {
 // divided the way the tree says.
 void App::place_panes(int w, int h) {
     if (!tree_on() || !font_) return;
-    place_node(*tree_on(), std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_mon().dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
+    SplitNode& root = *tree_on();
+    split_sizes().place(root, std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_mon().dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
+    // (One split maximized: it has all of it, and the others are put far off
+    // to the left at the size they had, so that nothing in them is laid out
+    // or drawn anew for it.)
+    const Pane* const all = maximized_in(win_on_);
+    auto put = [&](auto&& self, const SplitNode& n) -> void {
+        if (!n.pane) return self(self, *n.a), self(self, *n.b);
+        const SplitNode& r = n.pane == all ? root : n;
+        const int off = all && n.pane != all ? 1 << 20 : 0;
+        n.pane->x0 = r.x0 - off, n.pane->x1 = r.x1 - off;
+        n.pane->y0 = r.y0, n.pane->y1 = r.y1;
+    };
+    put(put, root);
     for_each_pane([this] {  // (never past the pane's own edges, however little room it has)
         pane_->text_y = std::min(pane_->y0 + tabs_px() + crumbs_px(*pane_), pane_->y1);
         pane_->text_x = std::min(pane_->x0 + gutter_px(), pane_->x1);
     });
-}
-
-void App::place_node(SplitNode& n, int x0, int y0, int x1, int y1) {
-    n.x0 = x0;
-    n.y0 = y0;
-    n.x1 = x1;
-    n.y1 = y1;
-    if (n.pane) {
-        n.pane->x0 = x0;
-        n.pane->y0 = y0;
-        n.pane->x1 = x1;
-        n.pane->y1 = y1;
-        return;
-    }
-    // Neither half gets less than a few cells, while there is room for that.
-    if (n.side_by_side) {
-        const int size = x1 - x0, least = std::min(12 * font_->cell_w(), size / 2);
-        const int mid = x0 + std::clamp(static_cast<int>(std::lround(size * n.share)), least, size - least);
-        place_node(*n.a, x0, y0, mid, y1);
-        place_node(*n.b, mid, y0, x1, y1);
-    } else {
-        const int size = y1 - y0, least = std::min(tabs_px() + 3 * font_->cell_h(), size / 2);
-        const int mid = y0 + std::clamp(static_cast<int>(std::lround(size * n.share)), least, size - least);
-        place_node(*n.a, x0, y0, x1, mid);
-        place_node(*n.b, x0, mid, x1, y1);
-    }
 }
 
 Pane* App::pane_at(int px, int py) const {
@@ -185,6 +159,7 @@ void App::focus_pane(Pane* p) {
     }
     p->focused_ns = now_ns();
     if (p == pane_) return;
+    if (const Pane* all = p->floating ? nullptr : maximized_in(p->win); all && all != p) maximize_off(p->win);  // (one behind it: on show again)
     lsp().stop_lsp(true);
     // The same file in both: Vim leaves the view it was in (Insert mode
     // ends there, at that view's cursor) and takes up the other's.
@@ -204,6 +179,7 @@ void App::focus_pane(Pane* p) {
 }
 
 void App::forget_doc(const Doc* d) {
+    layout_doc_gone(*d);  // (where it was, for a split brought back with it)
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     remote().forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)
     if (lsp().followed() == d) lsp().stop_lsp();
@@ -219,9 +195,13 @@ void App::forget_doc(const Doc* d) {
 
 Pane* App::split_pane(Pane* target, Edge edge) {
     if (!target || edge == kEdgeNone || panes_.size() >= kMaxViews) return nullptr;
-    SplitNode* leaf = find_leaf(tree_of(target).get(), target);
+    SplitNode* leaf = split_leaf(tree_of(target).get(), target);
     if (!leaf) return nullptr;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
+    // A locked split divided the way it is locked: its two halves have its
+    // room between them, so it is locked at half.
+    const bool across = edge == kEdgeLeft || edge == kEdgeRight;
+    if (float& size = across ? target->lock.cols : target->lock.rows; size > 0 && split_divided(tree_of(target).get(), target, across)) size /= 2;
     Pane* fresh = add_pane();
     fresh->win = target->win;
     attach(leaf, fresh, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
@@ -232,7 +212,7 @@ Pane* App::split_pane(Pane* target, Edge edge) {
 
 void App::split_share(Pane* p, float first) {
     SplitNode* parent = nullptr;
-    if (!find_leaf(tree_of(p).get(), p, &parent) || !parent) return;
+    if (!split_leaf(tree_of(p).get(), p, &parent) || !parent) return;
     parent->share = std::clamp(first, 0.1f, 0.9f);
     place_panes(px_w_, px_h_);
     dirty_ = true;
@@ -246,7 +226,7 @@ void App::pane_beside(Pane* p, Pane* target, Edge edge) {
     if (!tree_of(p) || tree_of(p)->pane == p) return;  // (a window's only split stays where it is)
     detach(tree_of(p).get(), p);
     p->win = target->win;
-    attach(find_leaf(tree_of(target).get(), target), p, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
+    attach(split_leaf(tree_of(target).get(), target), p, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
     place_panes(px_w_, px_h_);
     dirty_ = true;
 }
@@ -293,7 +273,7 @@ void App::split_close() {
         return;
     }
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
+    SplitNode* leaf = split_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return;
     Pane* heir = first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get());
     if (heir && heir == dock_pane())  // (not into the terminals)
@@ -326,7 +306,7 @@ void App::split_close() {
 
 void App::remove_pane(Pane* p) {
     const bool window_goes = p && p->win && tree_of(p) && tree_of(p)->pane == p;  // (another window's only split: the window goes with it)
-    if (!p || (panes_.size() < 2 && !window_goes)) return;
+    if (!p || last_split(p) || (panes_.size() < 2 && !window_goes)) return;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     for (const std::shared_ptr<Doc>& d : p->docs) {
         if (views_of(d.get()) == 1) forget_doc(d.get());  // (one another split shows stays, with its place there)
@@ -366,7 +346,7 @@ void App::remove_pane(Pane* p) {
     }
     // Its neighbour takes the room, and the keyboard if this pane had it.
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
+    SplitNode* leaf = split_leaf(tree_of(p).get(), p, &parent);
     Pane* heir = leaf && parent ? first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get()) : nullptr;
     detach(tree_of(p).get(), p);
     const bool focused = p == pane_;
@@ -388,9 +368,9 @@ void App::remove_pane(Pane* p) {
 // whole, its tabs and what runs in them, for put_pane to bring back.
 // `room`: the share of the space it had with its other half.
 std::unique_ptr<Pane> App::take_pane(Pane* p, float* room) {
-    if (!p || panes_.size() < 2) return nullptr;
+    if (!p || last_split(p) || panes_.size() < 2) return nullptr;
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
+    SplitNode* leaf = split_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return nullptr;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     const bool first = parent->a.get() == leaf;
@@ -421,7 +401,7 @@ std::unique_ptr<Pane> App::take_pane(Pane* p, float* room) {
 // split (it stays out).
 bool App::put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room) {
     if (!p || !target || edge == kEdgeNone || panes_.size() >= kMaxViews) return false;
-    SplitNode* leaf = find_leaf(tree_of(target).get(), target);
+    SplitNode* leaf = split_leaf(tree_of(target).get(), target);
     if (!leaf) return false;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     Pane* raw = p.get();
@@ -487,7 +467,7 @@ Pane* App::pane_right_of(std::unique_ptr<SplitNode>& node) {
 
 void App::split_room(Pane* p, float room) {
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
+    SplitNode* leaf = split_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return;
     parent->share = std::clamp(parent->a.get() == leaf ? room : 1 - room, 0.1f, 0.9f);
     place_panes(px_w_, px_h_);
@@ -559,13 +539,22 @@ void App::move_doc(Pane* from, size_t index, Pane* to, size_t at) {
     at = std::min(at, to->docs.size());
     to->docs.insert(to->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(d));
     bring_front(to, at);
-    if (from->docs.empty() && from != to) remove_pane(from);
+    if (from->docs.empty() && from != to && last_split(from)) {  // (the first window's only split: an empty file in it)
+        Pane* const keep = std::exchange(pane_, from);
+        add_doc(0);
+        tab_show(0);
+        pane_ = keep;
+        place_view(pane_);
+    } else if (from->docs.empty() && from != to) {
+        remove_pane(from);
+    }
     pick_theme();
     dirty_ = true;
 }
 
 // The pane next to the focused one on that side gets the keyboard.
 void App::focus_towards(Edge edge) {
+    const bool all = maximize_off(pane_->win);  // (from where it is among the others)
     const Pane& p = *pane_;
     const int cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
     Pane* next = edge == kEdgeLeft    ? pane_at(p.x0 - 4, cy)
@@ -575,7 +564,16 @@ void App::focus_towards(Edge edge) {
     if (next) {
         focus_pane(next);
         panel_focus(false);
+    } else if (all) {
+        split_maximize(1);
     }
+}
+
+bool App::divider_held() const { return drag_ && drag_->kind == kDragDivider; }
+
+SplitNode* App::divider_under(int px, int py) {
+    if (maximized_in(win_on_)) return nullptr;
+    return divider_at(tree_on().get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
 }
 
 // ---------------------------------------------------------------- input
@@ -590,7 +588,7 @@ bool App::splits_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
-    if (cmd && k.key == SDLK_BACKSLASH) {  // a new split to the right (with Shift: below), and Go to file for what goes in it
+    if (cmd && !alt && k.key == SDLK_BACKSLASH) {  // a new split to the right (with Shift: below), and Go to file for what goes in it
         if (Pane* fresh = split_pane(pane_, shift ? kEdgeBottom : kEdgeRight)) {
             focus_pane(fresh);
             add_doc(0);  // (what Esc leaves it with: a new file)
@@ -642,7 +640,7 @@ void App::drag_arm(DragKind kind, u64 doc, const std::string& path, float x, flo
 bool App::splits_mouse_down(const SDL_MouseButtonEvent& b) {
     if (b.button != SDL_BUTTON_LEFT) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
-    SplitNode* n = divider_at(tree_on().get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
+    SplitNode* n = divider_under(px, py);
     if (!n) return false;
     Drag& d = *drag_;
     d.kind = kDragDivider;
@@ -659,7 +657,7 @@ bool App::splits_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (d.kind == kDragNone) {
         // Over a divider the pointer says which way it moves.
         if (win_ && !dragging_ && !dragging_thumb_) {
-            const SplitNode* n = divider_at(tree_on().get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
+            const SplitNode* n = divider_under(px, py);
             const int want = !n ? 0 : n->side_by_side ? 1 : 2;
             if (want != d.cursor) {
                 if (!d.across) d.across = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_EW_RESIZE);
@@ -676,7 +674,7 @@ bool App::splits_mouse_motion(const SDL_MouseMotionEvent& m) {
         SplitNode& n = *d.node;
         const float size = static_cast<float>(n.side_by_side ? n.x1 - n.x0 : n.y1 - n.y0);
         const float at = static_cast<float>(n.side_by_side ? px - n.x0 : py - n.y0);
-        if (size > 0) n.share = std::clamp(at / size, 0.05f, 0.95f);
+        if (size > 0) split_sizes().divide(n, std::clamp(at / size, 0.05f, 0.95f));
         for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
         dirty_ = true;
         return true;
@@ -910,24 +908,31 @@ void App::splits_layout(int w, int h, FrameDesc& fd) {
     (void)h;
     Drag& d = *drag_;
     const int line = look().hair;
+    auto bar = [&](int x, int y, int bw, int bh, const float* colour) {
+        if (fd.popup_count >= std::size(fd.popups)) return;
+        Popup& p = fd.popups[fd.popup_count++];
+        p.x = x, p.y = y, p.w = bw, p.h = bh;
+        p.cols = p.rows = 1;
+        p.pad_x = p.w;  // no cell shows: the box is all margin, in the border's colour
+        p.cells = &kBlankCell;
+        p.border_px = 0;
+        p.bg = colour;
+    };
+    // (Where a locked size says a divider is, it is thicker, in the accent.)
+    const SplitRoom sizes = split_sizes();
     auto divider = [&](auto&& self, const SplitNode* n) -> void {
         if (!n || n->pane) return;
-        if (fd.popup_count < std::size(fd.popups)) {
-            Popup& p = fd.popups[fd.popup_count++];
-            p.x = n->side_by_side ? n->b->x0 : n->x0;
-            p.y = n->side_by_side ? n->y0 : n->b->y0;
-            p.w = n->side_by_side ? line : n->x1 - n->x0;
-            p.h = n->side_by_side ? n->y1 - n->y0 : line;
-            p.cols = p.rows = 1;
-            p.pad_x = p.w;  // no cell shows: the box is all margin, in the border's colour
-            p.cells = &kBlankCell;
-            p.border_px = 0;
-            p.bg = theme_.popup_border;
-        }
+        const bool locked = sizes.governed(*n);
+        const int thick = locked ? 2 * line : line;
+        const float* colour = locked ? theme_.palette[kInkAccent] : theme_.popup_border;
+        if (n->side_by_side) bar(n->b->x0, n->y0, thick, n->y1 - n->y0, colour);
+        else bar(n->x0, n->b->y0, n->x1 - n->x0, thick, colour);
         self(self, n->a.get());
         self(self, n->b.get());
     };
-    divider(divider, tree_on().get());
+    // (One split maximized: no dividers, and a line in the accent along its top.)
+    if (const Pane* all = maximized_in(win_on_)) bar(all->x0, all->y0, all->x1 - all->x0, 2 * line, theme_.palette[kInkAccent]);
+    else divider(divider, tree_on().get());
 
     if (d.kind == kDragNone || d.kind == kDragDivider || !d.moving || !d.away) return;
     for (const std::unique_ptr<Pane>& p : panes_) {
@@ -1001,8 +1006,6 @@ BLIT_COMMANDS(Splits, 610) {
     cmds.own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
     cmds.own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
     cmds.own("Make the splits the same size", {}, [this] { splits_equal(); });
-    cmds.own("Give the split the whole window (on or off)", {}, [this] { split_fill(); }).state = [this] { return split_filled_.empty() ? 0 : 1; };
-    cmds.renamed("Give the split the whole window, or not", "Give the split the whole window (on or off)");
     cmds.own("Close the other splits", {}, [this] { split_only(); });
 }
 

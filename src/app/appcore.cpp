@@ -457,6 +457,7 @@ struct App::Lent final : AppCore {
             const u64 to = std::min<u64>(line, d.ed.buf.line_count() - 1);
             d.ed.move_to(std::min<u64>(d.ed.buf.line_start(to) + col, d.ed.line_end(to)), false);
             app.scroll_to_cursor();
+            app.jump_landed();
         }
     }
     bool go_to(const std::string& path, u32 line, u32 col) override { return app.go_to_place(path, line, col); }
@@ -1787,7 +1788,7 @@ struct App::Lent final : AppCore {
     void splits_relaid() override {
         for (const std::unique_ptr<Pane>& p : app.panes_) p->cache_rev = ~0ull;
     }
-    void cursor_jumped() override { app.scroll_to_cursor(true); }
+    void cursor_jumped() override { app.scroll_to_cursor(true), app.jump_landed(); }
     void show_place(u64 line, u64 col) override { app.show_place(line, col); }
     int vim_mode() override { return app.vim_->mode(); }
     bool dragging() override { return app.dragging_; }

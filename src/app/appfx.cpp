@@ -16,6 +16,9 @@ namespace {
 constexpr double kFadeInS = 0.07;    // a popup, from nothing to all there
 constexpr u64 kThumbRestNs = 1'200'000'000;  // the scroll thumb stays this long after the view last moved
 constexpr double kThumbFadeS = 0.3;  // and then takes this long to go
+constexpr double kJumpS = 0.6;       // the pulse on the line a jump lands on, all of it
+constexpr float kJumpInk = 0.30f;    // how strong it is at first
+constexpr u32 kBlankCell = 0;
 
 }  // namespace
 
@@ -31,6 +34,11 @@ struct App::Fx {
     // whether the frame being laid out shows one of that kind.
     float fade[kFxKinds] = {};
     bool shown[kFxKinds] = {};
+    // Where the last jump landed, and how much is left of the pulse on its
+    // line (1 as it lands, 0: gone).
+    u64 jump_pane = 0, jump_doc = 0, jump_line = 0;
+    u64 jumps = 0;  // (how many there have been: the tests')
+    float jump_left = 0;
 };
 
 void App::fx_create() { fx_ = std::make_shared<Fx>(); }
@@ -121,6 +129,58 @@ void App::fx_cursor(const double to[4], double out[4]) {
     std::copy(f.cur, f.cur + 4, out);
 }
 
+// A jump (a definition, a mark, a search's result, a file opened at a line)
+// has put the cursor on a line of the split with the keyboard: a band of
+// the accent over that line that fades away, for the eye to find it. None
+// with animations off, or where less motion is asked for.
+void App::jump_landed() {
+    if (!cfg_.look_jump_pulse || !animations_on() || restoring_ || !pane_ || !pane_->doc || !fx_) return;
+    const Doc& d = *pane_->doc;
+    if (d.loading || !d.has_own_text()) return;
+    Fx& f = *fx_;
+    f.jump_pane = pane_->id, f.jump_doc = d.id;
+    f.jump_line = d.ed.buf.line_of(std::min(d.ed.cursor(), d.ed.buf.size()));
+    ++f.jumps;
+    if (!fx_live_) return;  // (a scripted run: drawn as it ends, with nothing there)
+    f.jump_left = 1;
+    fx_kick();
+    dirty_ = true;
+}
+
+void App::jump_pulse_layout(FrameDesc& fd) {
+    Fx& f = *fx_;
+    if (f.jump_left <= 0 || fd.popup_count >= std::size(fd.popups)) return;
+    Pane* on = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->id == f.jump_pane && p->doc && p->doc->id == f.jump_doc && !put_away(*p)) on = p.get();
+    if (!on) return;
+    Pane* const keep = pane_;
+    pane_ = on;
+    const int ch = text_ch();
+    const i64 y = on->text_y + static_cast<i64>(row_of_line(f.jump_line)) * ch - std::llround(on->scroll_y);
+    const int x1 = on->x1 - minimap_px(*on);
+    pane_ = keep;
+    const int y0 = static_cast<int>(std::clamp<i64>(y, on->text_y, on->y1)), y1 = static_cast<int>(std::clamp<i64>(y + ch, on->text_y, on->y1));
+    if (y1 <= y0 || x1 <= on->text_x) return;
+    Popup& p = fd.popups[fd.popup_count++];
+    p.x = on->text_x, p.y = y0, p.w = x1 - on->text_x, p.h = y1 - y0;
+    p.cols = p.rows = 1;
+    p.pad_x = p.w;  // (all margin, as a divider: a band of one colour)
+    p.cells = &kBlankCell;
+    p.border_px = 0;
+    p.bg = theme_.palette[kInkAccent];
+    p.opacity = kJumpInk * f.jump_left * (2 - f.jump_left);  // (strong while the eye comes to it, then gone)
+}
+
+// (The tests': how many jumps have had one, the last one's line, and how much of it is left, in tenths.)
+std::string App::jump_pulse_dump() {
+    const Fx& f = *fx_;
+    if (!f.jumps) return "no pulse";
+    std::string name;
+    if (const Doc* d = find_doc(f.jump_doc)) name = d->ed.path.substr(d->ed.path.find_last_of('/') + 1);
+    return "pulse " + std::to_string(f.jumps) + ": " + name + ":" + std::to_string(f.jump_line + 1) + (f.jump_left > 0 ? " " + std::to_string(static_cast<int>(std::ceil(f.jump_left * 10))) : std::string(" over")) + (fx_moving_ ? " moving" : "");
+}
+
 // Whether a split's scroll thumb shows, and how strongly: fully while the
 // view moves or the mouse is by it, then fading away.
 float App::fx_thumb(Pane& p, i64 sx, i64 sy) {
@@ -158,6 +218,11 @@ bool App::step_fx(double dt) {
         moving = moving || f.fade[k] < 1;
         dirty_ = true;
     }
+    if (f.jump_left > 0) {
+        f.jump_left = std::max(0.0f, f.jump_left - static_cast<float>(dt / kJumpS));
+        moving = moving || f.jump_left > 0;
+        dirty_ = true;
+    }
     if (animations_on()) {
         const u64 now = now_ns();
         for (const std::unique_ptr<Pane>& p : panes_) {
@@ -177,6 +242,7 @@ void App::fx_settle() {
     std::copy(f.to, f.to + 4, f.cur);
     for (int k = 0; k < kFxKinds; ++k)
         if (f.shown[k]) f.fade[k] = 1;
+    f.jump_left = 0;
     if (!fx_live_)
         for (const std::unique_ptr<Pane>& p : panes_) p->thumb_alpha = 1, p->thumb_until_ns = ~0ull;
     fx_moving_ = false;

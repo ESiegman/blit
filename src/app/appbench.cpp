@@ -1471,6 +1471,22 @@ void App::run_script(const char* script) {
                 out += head + d.ed.buf.text(start, d.ed.line_end(line) - start) + "]" + (p.get() == pane_ ? "<" : "");
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "splitsizes") {  // each split on show, its size in the window's cells: "a.txt 60x20"; and the layout's steps
+            place_panes(px_w_, px_h_);
+            std::string out;
+            for (const std::unique_ptr<Pane>& p : panes_) {
+                if (!p->doc || put_away(*p) || p->win != drive_window_) continue;
+                char cells[48];
+                std::snprintf(cells, sizeof cells, " %.0fx%.0f", static_cast<double>(p->x1 - p->x0) / font_->cell_w(), static_cast<double>(p->y1 - p->y0) / font_->cell_h());
+                out += (out.empty() ? "" : ", ") + (p->doc->ed.path.empty() ? std::string("untitled") : p->doc->ed.path.substr(p->doc->ed.path.find_last_of('/') + 1)) + cells;
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "layoutsteps") {  // how many layout changes there are to undo, and to redo
+            layout_tick();
+            const auto [undos, redos] = layout_steps();
+            std::fprintf(stderr, "undo %zu, redo %zu\n", undos, redos);
+        } else if (verb == "pulsedump") {  // the last jump's pulse: how many so far, its line, how much of it is left
+            std::fprintf(stderr, "%s\n", jump_pulse_dump().c_str());
         } else if (verb == "dump") {
             // How the window is split, on one line: a split is its tabs in
             // brackets, the one in front starred and the split with the
@@ -1488,7 +1504,10 @@ void App::run_script(const char* script) {
                     }
                     // (and the line at the top of its view, when that is not the first)
                     const long top = std::lround(n->pane->target_y / pane_font(*n->pane).cell_h()) + 1;
-                    return out + (top > 1 ? "]@" + std::to_string(top) : "]");
+                    // (and a size locked, "=w", "=h" or both; and "!" for the split maximized)
+                    const SplitLock& lock = n->pane->lock;
+                    const std::string kept = lock.any() ? std::string("=") + (lock.cols > 0 ? "w" : "") + (lock.rows > 0 ? "h" : "") : std::string();
+                    return out + (top > 1 ? "]@" + std::to_string(top) : "]") + kept + (maximized_in(n->pane->win) == n->pane ? "!" : "");
                 }
                 char share[16];
                 std::snprintf(share, sizeof share, ")%.2f", static_cast<double>(n->share));

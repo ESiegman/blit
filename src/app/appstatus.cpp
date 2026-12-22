@@ -70,7 +70,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kMaximized, kSizeLocked };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -300,6 +300,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(focus));
     const std::string armed = hardware_word();  // (hardware armed for scripts: the minutes left)
     mix(std::hash<std::string>{}(armed));
+    const std::string locked = split_lock_word(*pane_);  // (the split's size, kept)
+    mix(std::hash<std::string>{}(locked));
+    mix(pane_->maximized ? 1 : 0);
     // What is under way, said in one place (a build's run, a language
     // server's work, notes such as "Reading the stack usage…"): the newest,
     // and how many more. A click opens them out (progress_show).
@@ -563,6 +566,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             }
 
             // On the right, what is least needed first to go.
+            if (pane_->maximized) u.right.push_back({"Maximized", ink::kAccent, kMaximized, 2, 5});  // (a click: every split again)
+            if (!locked.empty()) u.right.push_back({locked, ink::kText, kSizeLocked, 2, 3});  // (a click: let go)
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
             add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
@@ -859,6 +864,8 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kServers) diag().servers_show();
                 else if (s.action == kServerDown) lsp().lsp_down_choose();
                 else if (s.action == kProgress) progress_show();
+                else if (s.action == kMaximized) split_maximize(0);
+                else if (s.action == kSizeLocked) split_lock(kLockWidth | kLockHeight, 0);
                 break;
             }
     }
