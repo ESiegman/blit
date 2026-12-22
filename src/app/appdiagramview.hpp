@@ -70,6 +70,7 @@ private:
     bool to_lines(const DiagramNode& n);
     void to_part(Doc& d, size_t part, int chosen);
     void tables(Doc& d);
+    void tables_again(DiagramView& v);
 
     BufferAccess& docs_;
     PanelHost& panels_;

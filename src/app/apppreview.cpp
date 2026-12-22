@@ -14,6 +14,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
 #include "appdocsets.hpp"
 #include "appimage.hpp"
@@ -129,6 +130,8 @@ bool App::preview_key(const SDL_KeyboardEvent& k) {
 BLIT_COMMANDS(Preview, 1545) {
     // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
     cmds.own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_beside(); });
+    cmds.own("Run the state machine", {}, [this] { diagram_runs().run(); });
+    cmds.own("Check the timing diagram", {}, [this] { diagram_runs().check(); });
     cmds.own("Preview in place of the file (on or off)", {key(SDLK_V, kCtrlShared ? kP | kA | kS : kP | kA)}, [this] { preview_in_place(); }).state = [this] { return pane_->doc && pane_->doc->over ? 1 : 0; };
 }
 

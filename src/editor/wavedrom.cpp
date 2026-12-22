@@ -11,182 +11,199 @@
 // one; config's hscale widens the cells. A list in "signal" is a group:
 // its first element its name, over its rows, which are set in. head's and
 // foot's text above and under it all. A gridline at each cell.
+// Its named points and the arrows between them ("node", "edge") are drawn
+// over the waves; its constraints (timingcheck.hpp, which reads it all) as
+// rows under them, one that is broken marked on its signal too.
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 #include "diagram.hpp"
-#include "json.hpp"
+#include "timingcheck.hpp"
 
 namespace blit {
-
-namespace {
-
-// WaveDrom's JSON as JSON: keys quoted, single-quoted strings double, comments and trailing commas gone.
-std::string strict_json(std::string_view s) {
-    std::string out;
-    out.reserve(s.size() + 64);
-    auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; };
-    for (size_t i = 0; i < s.size();) {
-        const char c = s[i];
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-            continue;
-        }
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            const size_t e = s.find("*/", i + 2);
-            i = e == std::string_view::npos ? s.size() : e + 2;
-            continue;
-        }
-        if (c == '"' || c == '\'') {
-            out += '"';
-            for (++i; i < s.size() && s[i] != c; ++i) {
-                if (s[i] == '\\' && i + 1 < s.size()) {
-                    if (s[i + 1] == '\'') out += '\'';
-                    else out += s.substr(i, 2);
-                    ++i;
-                    continue;
-                }
-                if (s[i] == '"') out += "\\\"";
-                else if (s[i] == '\n') out += "\\n";
-                else out += s[i];
-            }
-            out += '"';
-            ++i;
-            continue;
-        }
-        if (c == ',') {  // (a comma before a closing bracket: gone)
-            size_t j = i + 1;
-            for (;;) {  // (past spaces and comments)
-                while (j < s.size() && std::isspace(static_cast<unsigned char>(s[j]))) ++j;
-                if (s.substr(j).starts_with("//")) j = std::min(s.find('\n', j), s.size());
-                else if (s.substr(j).starts_with("/*")) j = s.find("*/", j) == std::string_view::npos ? s.size() : s.find("*/", j) + 2;
-                else break;
-            }
-            if (j < s.size() && (s[j] == '}' || s[j] == ']')) {
-                ++i;
-                continue;
-            }
-        }
-        if (ident(c) && !(std::isdigit(static_cast<unsigned char>(c)) || c == '-')) {  // a bare word: a key (quoted), or true, false, null
-            size_t e = i;
-            while (e < s.size() && ident(s[e])) ++e;
-            const std::string_view w = s.substr(i, e - i);
-            size_t j = e;
-            while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
-            if (j < s.size() && s[j] == ':') out += "\"" + std::string(w) + "\"";
-            else out += w;
-            i = e;
-            continue;
-        }
-        out += c;
-        ++i;
-    }
-    return out;
-}
-
-struct Row {
-    std::string name;
-    std::string wave;
-    std::vector<std::string> data;
-    double period = 1, phase = 0;
-    u32 depth = 0;
-    bool heading = false;  // (a group's name)
-};
-
-// The rows of signal's list: an object a signal (or a gap, {}); a list a group, its name first.
-void rows_of(const json::Value& e, u32 depth, std::vector<Row>* out) {
-    if (e.is_array()) {
-        size_t k = 0;
-        u32 in = depth;
-        if (e.size() && e.at(0).is_string()) {
-            k = 1;
-            if (!e.at(0).str().empty()) {
-                Row h;
-                h.heading = true, h.depth = depth, h.name = std::string(e.at(0).str());
-                out->push_back(std::move(h));
-            }
-            in = depth + 1;
-        }
-        for (; k < e.size(); ++k) rows_of(e.at(k), in, out);
-        return;
-    }
-    if (!e.is_object()) return;
-    Row r;
-    r.depth = depth;
-    r.name = std::string(e["name"].str());
-    r.wave = std::string(e["wave"].str());
-    if (const json::Value d = e["data"]; d.is_array()) {
-        for (const json::Value& v : d) r.data.push_back(v.is_number() ? std::to_string(static_cast<long long>(v.number())) : std::string(v.str()));
-    } else if (d.is_string()) {
-        const std::string_view t = d.str();
-        for (size_t a = 0; a < t.size();) {
-            while (a < t.size() && t[a] == ' ') ++a;
-            size_t b = a;
-            while (b < t.size() && t[b] != ' ') ++b;
-            if (b > a) r.data.emplace_back(t.substr(a, b - a));
-            a = b;
-        }
-    }
-    r.period = std::max(0.1, e["period"].number(1));
-    r.phase = e["phase"].number(0);
-    out->push_back(std::move(r));
-}
-
-std::string text_of(const json::Value& v) {
-    if (v.is_string()) return std::string(v.str());
-    if (v.is_object()) return std::string(v["text"].str());
-    if (v.is_array()) {  // (WaveDrom's tspan lists: their strings, run together)
-        std::string s;
-        for (const json::Value& x : v)
-            if (x.is_string()) s += x.str();
-            else if (x.is_array() || x.is_object()) s += text_of(x);
-        return s;
-    }
-    return {};
-}
-
-}  // namespace
 
 bool wavedrom_source(std::string_view src) {
     const size_t a = src.find_first_not_of(" \t\r\n");
     if (a == std::string_view::npos || src[a] != '{') return false;
-    const size_t sig = src.find("signal");
-    return sig != std::string_view::npos && sig < a + 64;
+    for (size_t k = src.find("signal"); k != std::string_view::npos; k = src.find("signal", k + 1)) {  // (its key: signal: "signal": 'signal' :)
+        const size_t e = src.find_first_not_of("'\" \t\r\n", k + 6);
+        if (e != std::string_view::npos && src[e] == ':') return true;
+    }
+    return false;
 }
+
+namespace {
+
+constexpr float kCheckRow = 26;  // a constraint's row's height (in units)
+constexpr size_t kMostSaid = 6;  // broken ones said under the diagram
+
+std::string check_name(const TimingCheck& c) { return c.name + (c.limit.empty() ? "" : " " + c.limit); }
+
+// The points and arrows over the waves, and the constraints under them:
+// each a row, what it measured as lengths between two ticks; one that is
+// broken in the error's colour, there and on its signal's own wave.
+struct Constraints {
+    const WaveDiagram& d;
+    const DiagramStyle& style;
+    float x0, cw, top, rh, u;
+
+    float x(double at) const { return x0 + static_cast<float>(at) * cw; }
+    float mid(int row) const { return top + rh * (static_cast<float>(row) + 0.5f); }
+
+    void broken(Drawing* out) const {
+        for (size_t k = 0; k < d.checks.size(); ++k) {
+            const TimingCheck& c = d.checks[k];
+            if (c.row < 0) continue;
+            for (const TimingMeasure& m : c.at) {
+                if (m.state != TimingMeasure::kBroken) continue;
+                const float a = x(std::min(m.from, m.to)), w = std::max(std::abs(x(m.to) - x(m.from)), 4 * u), y = mid(c.row);
+                RasterPath tint;
+                tint.rect(a, y - rh * 0.46f, w, rh * 0.92f, 2 * u);
+                out->shape(std::move(tint), style.palette.of(kMdError, 0.22f));
+                for (const double t : {m.from, m.to}) {  // (down to its row)
+                    RasterPath down;
+                    down.move_to(x(t), y + rh * 0.46f);
+                    down.line_to(x(t), top + rh * static_cast<float>(d.rows.size()) + kCheckRow * u * (static_cast<float>(k) + 0.6f));
+                    out->shape(std::move(down), {}, style.palette.of(kMdError, 0.5f), 0.8f * u, {2 * u, 2 * u});
+                }
+            }
+        }
+    }
+
+    // A word on a piece of the background, its middle at (cx, cy).
+    void word(Drawing* out, const std::string& s, float cx, float cy, float size, DiagramColour c) const {
+        const DiagramFont& font = *style.font;
+        const float w = font.width(s, size) + 4 * u, h = font.line(size);
+        RasterPath back;
+        back.rect(cx - w / 2, cy - h / 2, w, h, 3 * u);
+        out->shape(std::move(back), {style.palette.bg[0], style.palette.bg[1], style.palette.bg[2], 0.88f});
+        out->text(s, cx, cy + font.ascent(size) * 0.36f, size, c, font, 1);
+    }
+
+    // WaveDrom's edges: ~ a curve, | at right angles (- before or after it: which way first), else straight; < and > their heads.
+    void arrows(Drawing* out, DiagramGeometry* geo) const {
+        const DiagramColour c = style.palette.of(kMdAccent);
+        for (const WaveArrow& w : d.arrows) {
+            const DiagramVec a{x(w.from), mid(w.from_row)}, b{x(w.to), mid(w.to_row)};
+            RasterPath p;
+            p.move_to(a.x, a.y);
+            DiagramVec leave{b.x - a.x, b.y - a.y}, reach = leave;
+            const float across = b.x - a.x;
+            if (w.shape.find('~') != std::string::npos) {
+                p.cubic_to(a.x + across * 0.6f, a.y, b.x - across * 0.6f, b.y, b.x, b.y);
+                leave = reach = {across, 0};
+            } else if (const size_t bar = w.shape.find('|'); bar != std::string::npos && a.y != b.y) {
+                const size_t first = w.shape.find('-'), last = w.shape.rfind('-');
+                const float at = first == std::string::npos || first > bar ? a.x : last > bar ? (a.x + b.x) / 2 : b.x;
+                p.line_to(at, a.y), p.line_to(at, b.y), p.line_to(b.x, b.y);
+                leave = at == a.x ? DiagramVec{0, b.y - a.y} : DiagramVec{across, 0};
+                reach = at == b.x ? DiagramVec{0, b.y - a.y} : DiagramVec{across, 0};
+            } else {
+                p.line_to(b.x, b.y);
+            }
+            out->shape(std::move(p), {}, c, 1.1f * u);
+            auto unit = [](DiagramVec v) {
+                const float len = std::sqrt(v.x * v.x + v.y * v.y);
+                return len > 0 ? DiagramVec{v.x / len, v.y / len} : DiagramVec{1, 0};
+            };
+            if (w.shape.ends_with('>')) (void)diagram_head(*out, kHeadArrow, b, unit(reach), 7 * u, c, 1.1f * u);
+            if (w.shape.starts_with('<')) (void)diagram_head(*out, kHeadArrow, a, unit({-leave.x, -leave.y}), 7 * u, c, 1.1f * u);
+            if (!w.text.empty()) word(out, w.text, (a.x + b.x) / 2, (a.y + b.y) / 2, style.size * 0.8f, style.palette.of(kMdText));
+            if (geo) geo->lines.push_back({"", w.text, {{a.x, a.y}, {b.x, b.y}}});
+        }
+        for (const WaveNode& n : d.nodes)
+            if (n.name >= 'a' && n.name <= 'z') word(out, std::string(1, n.name), x(n.at), mid(n.row), style.size * 0.75f, c);
+    }
+
+    // The rows; how far right they reach.
+    float rows(Drawing* out, float left, float y, float wave_w, DiagramGeometry* geo) const {
+        const DiagramFont& font = *style.font;
+        const float size = style.size, small = size * 0.8f, h = kCheckRow * u;
+        const DiagramColour error = style.palette.of(kMdError), quiet = style.palette.of(kMdMuted), sure = style.palette.of(kMdAnsiGreen);
+        float wide = 0;
+        for (const TimingCheck& c : d.checks) {
+            const float line = y + h * 0.68f;
+            out->text(check_name(c), left, y + h * 0.5f + font.ascent(size) * 0.35f, size, c.broken() ? error : quiet, font);
+            if (geo) geo->boxes.push_back({"node", "constraint " + c.name, x0, y, wave_w, h});
+            if (!c.error.empty() || c.at.empty()) {
+                const std::string s = c.error.empty() ? "nothing to measure" : c.error;
+                out->text(s, x0, y + h * 0.5f + font.ascent(small) * 0.35f, small, c.error.empty() ? quiet : error, font);
+                wide = std::max(wide, x0 + font.width(s, small));
+            }
+            for (size_t k = 0; k < c.at.size(); ++k) {
+                const TimingMeasure& m = c.at[k];
+                const float a = std::min(x(m.from), x(m.to)), b = std::max(x(m.from), x(m.to));
+                const DiagramColour ink = m.state == TimingMeasure::kBroken ? error : m.state == TimingMeasure::kUnsure ? quiet : sure;
+                const float w = m.state == TimingMeasure::kBroken ? 1.8f * u : 1.1f * u;
+                RasterPath p;
+                for (const float t : {a, b}) p.move_to(t, line - 4 * u), p.line_to(t, line + 4 * u);
+                p.move_to(a, line), p.line_to(b, line);
+                out->shape(std::move(p), {}, ink, w, m.state == TimingMeasure::kUnsure ? std::vector<float>{2 * u, 2 * u} : std::vector<float>{});
+                // (its length over it; beside it where it is too short, if there is room before the next)
+                const std::string s = timing_text(m.took(), d.cell);
+                const float tw = font.width(s, small), next = k + 1 < c.at.size() ? std::min(x(c.at[k + 1].from), x(c.at[k + 1].to)) : std::max(x0 + wave_w, b + tw + 6 * u);
+                if (geo) geo->boxes.push_back({m.state == TimingMeasure::kBroken ? "broken" : m.state == TimingMeasure::kUnsure ? "unsure" : "met", c.name + " " + s, a, y, b - a, h});
+                // (what an earlier one covers of it is that one's)
+                float free = a;
+                for (size_t j = 0; j < k; ++j)
+                    if (const float end = std::max(x(c.at[j].from), x(c.at[j].to)); end < b) free = std::max(free, end);
+                if (tw < b - free) {
+                    out->text(s, (free + b) / 2, line - 3 * u, small, ink, font, 1);
+                } else if (b + tw + 5 * u <= next) {
+                    out->text(s, b + 3 * u, line + font.ascent(small) * 0.3f, small, ink, font);
+                    wide = std::max(wide, b + 3 * u + tw);
+                }
+            }
+            y += h;
+        }
+        return wide;
+    }
+
+    // Under them, those that are broken, in words. Where that ends.
+    float said(Drawing* out, float left, float y, float* wide) const {
+        const DiagramFont& font = *style.font;
+        std::vector<std::string> lines = timing_broken(d);
+        if (lines.empty()) return y;
+        if (lines.size() > kMostSaid) {
+            const size_t more = lines.size() - (kMostSaid - 1);
+            lines.resize(kMostSaid - 1);
+            lines.push_back("and " + std::to_string(more) + " more");
+        }
+        y += 6 * u;
+        for (const std::string& l : lines) {
+            out->text(l, left, y + font.ascent(style.size), style.size, style.palette.of(kMdError), font);
+            *wide = std::max(*wide, left + font.width(l, style.size));
+            y += font.line(style.size);
+        }
+        return y;
+    }
+};
+
+}  // namespace
 
 bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo) {
     if (!style.font) {
         *err = "no font";
         return false;
     }
-    json::Doc doc;
-    if (!doc.parse(strict_json(src)) || !doc.root().is_object()) {
-        *err = "not WaveJSON: its JSON does not read";
-        return false;
-    }
-    const json::Value root = doc.root();
-    if (!root["signal"].is_array()) {
-        *err = "no signal list";
-        return false;
-    }
-    std::vector<Row> rows;
-    for (const json::Value& e : root["signal"]) rows_of(e, 0, &rows);
+    WaveDiagram dia;
+    if (!wavedrom_read(src, &dia, err)) return false;
+    const std::vector<WaveRow>& rows = dia.rows;
     const DiagramFont& font = *style.font;
     const float u = style.unit(), size = style.size;
-    const double hscale = std::clamp(root["config"]["hscale"].number(1), 0.2, 10.0);
-    const float cw = static_cast<float>(20 * hscale) * u * 1.6f, rh = 30 * u, amp = 9 * u, slope = 3 * u;
+    const float cw = static_cast<float>(20 * dia.hscale) * u * 1.6f, rh = 30 * u, amp = 9 * u, slope = 3 * u;
     const float edge = 8 * u, indent = 10 * u;
     // (the names' column, and the cells across: the longest wave, each character its period's cells)
     float names = 0;
     double cells = 0;
-    for (const Row& r : rows) {
+    for (const WaveRow& r : rows) {
         names = std::max(names, font.width(r.name, size, r.heading) + indent * static_cast<float>(r.depth));
         cells = std::max(cells, static_cast<double>(r.wave.size()) * r.period - r.phase);
     }
+    for (const TimingCheck& c : dia.checks) names = std::max(names, font.width(check_name(c), size));
     names += names > 0 ? 14 * u : 0;
     const float x0 = edge + names, wave_w = static_cast<float>(cells) * cw;
-    const std::string head = text_of(root["head"]["text"]), foot = text_of(root["foot"]["text"]);
+    const std::string &head = dia.head, &foot = dia.foot;
     const float title_h = font.line(size * 1.1f) + 6 * u;
     float y = edge + (head.empty() ? 0 : title_h);
     const DiagramColour ink = style.palette.of(kMdText), quiet = style.palette.of(kMdMuted), grid = style.palette.of(kMdMuted, 0.18f);
@@ -202,7 +219,9 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
         g.line_to(gx, top + rows_h);
         out->shape(std::move(g), {}, grid, 0.6f * u, {2 * u, 2 * u});
     }
-    for (const Row& r : rows) {
+    const Constraints under{dia, style, x0, cw, top, rh, u};
+    under.broken(out);
+    for (const WaveRow& r : rows) {
         const float yh = y + (rh - 2 * amp) / 2, yl = yh + 2 * amp, ym = (yh + yl) / 2;
         const float tx = edge + indent * static_cast<float>(r.depth);
         out->text(r.name, tx, ym + font.ascent(size) * 0.35f, size, r.heading ? quiet : ink, font, 0, r.heading);
@@ -334,13 +353,17 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
         stop();
         y += rh;
     }
+    under.arrows(out, geo);
+    float wide_said = 0;
+    const float wide = under.rows(out, edge, y, wave_w, geo);
+    y = under.said(out, edge, y + kCheckRow * u * static_cast<float>(dia.checks.size()), &wide_said);
     float h = y;
     if (!head.empty()) out->text(head, x0 + wave_w / 2, edge + font.ascent(size * 1.1f), size * 1.1f, ink, font, 1, true);
     if (!foot.empty()) {
         out->text(foot, x0 + wave_w / 2, h + 4 * u + font.ascent(size), size, quiet, font, 1);
         h += title_h;
     }
-    out->w = x0 + wave_w + edge + slope;
+    out->w = std::max({x0 + wave_w, wide, wide_said}) + edge + slope;
     out->h = h + edge;
     if (rows.empty()) {
         *err = "no signals";

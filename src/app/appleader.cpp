@@ -1250,6 +1250,8 @@ std::vector<Leaf> leader_tree() {
     cmd("ue", "side panel", "Show or hide the side panel");
     cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");
+    cmd("um", "run state machine", "Run the state machine");
+    cmd("uT", "check timing diagram", "Check the timing diagram");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");

@@ -289,7 +289,47 @@ before held, `|` a gap. `period` stretches a character over several cells,
 `phase` moves it left, `config`'s `hscale` widens the cells. `{}` is an
 empty row, a list in `signal` a group (its name first, over its rows,
 which are set in), and `head`'s and `foot`'s text go above and under.
-A diagram source that is WaveJSON in a `mermaid` block is drawn the same.
+A diagram source that is WaveJSON in a `mermaid` block is drawn the same,
+and a `.wavedrom` or `.wavejson` file previews in a
+[diagram tab](#diagram-tabs), as does a Mermaid `.mmd` or `.mermaid` one.
+`node` names points on a wave, and `edge` draws arrows between them
+(`'a~>b text'`: `~` a curve, `-|` at right angles, `<` and `>` their
+heads).
+
+### Timing constraints
+
+A timing diagram can say what must hold in it, as `constraints` beside
+`signal` (WaveDrom itself passes over them):
+
+```js
+{ signal: [
+    { name: 'sck',  wave: 'p....' },
+    { name: 'mosi', wave: 'x3.4.', phase: 0.3 } ],
+  config: { cell: '10ns' },
+  constraints: [
+    'tSU: setup mosi before sck rise >= 5ns',
+    'tH: hold mosi after sck rise >= 2ns' ] }
+```
+
+Each is a name and a rule:
+
+- `setup D before CLK rise >= 5ns`: from the data's last change to each
+  such edge of the clock, where the data is known. (A change drawn at the
+  edge itself is one the edge causes: it counts for hold.)
+- `hold D after CLK rise >= 2ns`: from the edge to the data's next change.
+- `A rise to B fall <= 8ns`: from each edge to the first of the other after
+  it (`rise`, `fall` or `change`; the same one twice is a period). Points
+  that `node` names do too: `a to b 2ns..5ns`.
+- `CS low >= 40ns`, `CS high ...`: how long a level lasts.
+
+Limits are `>=`, `<=`, `>`, `<`, `=` or a range, in cells, or in time once
+`config`'s `cell` says how long a cell is. Each constraint is a row under
+the signals, with what it measured. A broken one is red there and on its
+signal's wave, and is said in words under the diagram. Over a gap (`|`)
+in a wave it measures, the time is longer than it is drawn, so only what is sure is said.
+**Check the timing diagram** (command menu `u` `T`) opens the one at the
+cursor in a diagram tab that follows the text: `j` and `k` choose a
+constraint, `Enter` goes to its line, and `t` lists every measure.
 
 A `memmap` block is a chip's memory map, its lines as a
 [`.memmap` file](embedded.md#a-memory-map-drawn) has them.
@@ -323,7 +363,43 @@ map, the import cycles' lines), `t` opens it in a tab beside it, its
 tables' columns lined up as text (made again as a followed file changes).
 A Graphviz file's boxes are its nodes, `Enter` going to the line that
 first names one.
-Mermaid blocks in Markdown files stay in the Markdown preview.
+Mermaid blocks in Markdown files stay in the Markdown preview, but for a
+state diagram that is run.
+
+### Running a state machine
+
+**Run the state machine** (command menu `u` `m`) steps a Mermaid
+`stateDiagram` through its events in a diagram tab: the one at the cursor
+in a Markdown file, a `.mmd` file's, or the state machine that
+[an HDL design's tab](hdl.md#schematics-and-state-machines) shows. The
+state it is in is lit, as is the arrow last taken, and each arrow it can
+take has a number:
+
+- `1` to `9` take that step, `u` (or `Backspace`) takes one back, and `r`
+  starts again.
+- `e` sends events that are typed: `start, tick*8, tick [bits == 8]`. It
+  stops at one the state has no transition on, and says so.
+
+An arrow's label is `event [guard] / action`, or a condition alone
+(`!rx`). blit does not work guards out: where two arrows differ only by
+theirs, you choose. Composite states, regions (`--`), choices, forks and
+joins run too.
+
+States nothing reaches are dashed in red. A state with something missing
+is outlined in yellow: an event that states beside it take and it does
+not, guards that leave a case out (`[bits < 8]` and `[bits == 8]` say
+nothing of `bits > 8`), two arrows for the same event, or no way out.
+Choosing a state says what, and `t` lists it all, with a table of every
+state against every event. Say what is left out on purpose in a comment
+in the diagram:
+
+```
+%% ignore IDLE: tick
+%% ignore *: debug_break
+```
+
+The tab follows the text as it is edited, and keeps its place in the run
+as long as the steps it took are still there.
 
 ## Pictures
 

@@ -191,6 +191,10 @@ def test_state_machine(t):
         t.check("the state machine: " + what, what in got, True)
     got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;key:j;key:j;schematicwait;key:Return;frame;statusdump" % p, p + "/uart_rx.sv", cwd=p)
     t.check("j j from IDLE is START (yosys's order: IDLE BITS START STOP); Enter: its case item", "Ln 14, Col 13" in got.split(" ;; ")[-1], True)
+    # Run: stepped in a diagram tab, its conditions the steps' names.
+    got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;command:Run the state machine;frame;key:1;key:1;frame;diagramwait;diagramtab" % p, p + "/uart_rx.sv", cwd=p)
+    for what in ("tab Run: uart_rx.state", "said At BITS", "key 1 [n == 3'd7] \u2192 STOP"):
+        t.check("the state machine run: " + what, what in got, True)
     # The same machine in plain Verilog, its states localparams: named from
     # the case on state, as the design's index has them.
     t.write("v/uart_rx.sv", UART.replace("    typedef enum logic [1:0] {IDLE, START, BITS, STOP} state_t;\n    state_t state, next;\n",

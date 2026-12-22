@@ -383,6 +383,32 @@ bool parse_edge(std::string_view s, size_t& i, Edge* e) {
     return true;
 }
 
+// linkStyle's edges, by their numbers in the source (or "default"), and their style.
+void parse_link_style(std::string_view rest, Graph& g) {
+    const size_t sp = rest.find(' ');
+    if (sp == std::string_view::npos) return;
+    const Style css = parse_css(rest.substr(sp + 1));
+    const std::string_view which = rest.substr(0, sp);
+    if (diagram_lower(which) == "default") {
+        g.link_default.over(css);
+        return;
+    }
+    std::vector<int> nums;
+    for (size_t at = 0; at <= which.size();) {
+        const size_t c = std::min(which.find(',', at), which.size());
+        if (c > at) nums.push_back(std::atoi(std::string(which.substr(at, c - at)).c_str()));
+        at = c + 1;
+    }
+    g.link_styles.push_back({nums, css});
+}
+
+// (once every edge is read)
+void take_link_styles(Graph& g) {
+    for (size_t k = 0; k < g.link_styles.size(); ++k)
+        for (const int n : g.link_styles[k].first)
+            if (n >= 0 && static_cast<size_t>(n) < g.edges.size()) g.edges[static_cast<size_t>(n)].style.over(g.link_styles[k].second);
+}
+
 bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* err) {
     {
         const std::string& head = st[0];
@@ -441,22 +467,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
             continue;
         }
         if (l.starts_with("linkstyle ")) {
-            std::string_view rest = diagram_trim(s.substr(10));
-            const size_t sp = rest.find(' ');
-            if (sp == std::string_view::npos) continue;
-            const Style css = parse_css(rest.substr(sp + 1));
-            const std::string_view which = rest.substr(0, sp);
-            if (diagram_lower(which) == "default") {
-                g.link_default.over(css);
-                continue;
-            }
-            std::vector<int> nums;
-            for (size_t at = 0; at <= which.size();) {
-                const size_t c = std::min(which.find(',', at), which.size());
-                if (c > at) nums.push_back(std::atoi(std::string(which.substr(at, c - at)).c_str()));
-                at = c + 1;
-            }
-            g.link_styles.push_back({nums, css});
+            parse_link_style(diagram_trim(s.substr(10)), g);
             continue;
         }
         if (l == "subgraph" || l.starts_with("subgraph ")) {
@@ -532,9 +543,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
         if (e.from >= 0 && as[static_cast<size_t>(e.from)] != -1) e.from = as[static_cast<size_t>(e.from)];
         if (e.to >= 0 && as[static_cast<size_t>(e.to)] != -1) e.to = as[static_cast<size_t>(e.to)];
     }
-    for (size_t k = 0; k < g.link_styles.size(); ++k)
-        for (const int n : g.link_styles[k].first)
-            if (n >= 0 && static_cast<size_t>(n) < g.edges.size()) g.edges[static_cast<size_t>(n)].style.over(g.link_styles[k].second);
+    take_link_styles(g);
     return true;
 }
 
@@ -690,6 +699,10 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
             if (sp != std::string_view::npos) g.styles.push_back({std::string(rest.substr(0, sp)), parse_css(rest.substr(sp + 1))});
             continue;
         }
+        if (l.starts_with("linkstyle ")) {
+            parse_link_style(diagram_trim(s.substr(10)), g);
+            continue;
+        }
         if (l.starts_with("state ")) {
             std::string_view rest = diagram_trim(s.substr(6));
             const bool block = rest.ends_with('{');
@@ -762,6 +775,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
         if (s.ends_with('{') && is_cluster(r)) open.push_back(cluster_of(r));
     }
     if (deep) return too_deep(st.size());
+    take_link_styles(g);
     return true;
 }
 

@@ -50,6 +50,7 @@ target_sources(blit PRIVATE
   dejagnutests.cpp
   diagram.cpp
   diagramtab.cpp
+  statemachine.cpp
   dired.cpp
   diskuse.cpp
   doclib.cpp
@@ -291,6 +292,7 @@ target_sources(blit PRIVATE
   wavecompare.cpp
   wavedecode.cpp
   wavedrom.cpp
+  timingcheck.cpp
   waveflow.cpp
   wavetabs.cpp
   wavetile.cpp

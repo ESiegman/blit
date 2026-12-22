@@ -78,8 +78,8 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
             source = diagram_lit(source, page.nodes[static_cast<size_t>(chosen)].id, diagram_hex(st.palette.tone(kMdAccent, 0.3f)), diagram_hex(st.palette.of(kMdAccent)));
         std::string e;
         const u8 made = diagram_make(source, st, &chart, &e, &geo);
-        if (made == kDiagramDrawn) drawn = true;
         if (geo_out) *geo_out = geo;
+        if (made == kDiagramDrawn) drawn = true;
         else why = made == kDiagramError ? "The diagram has a mistake: " + e : e.empty() ? std::string("Not a kind of diagram blit draws") : e;
     }
 
@@ -119,6 +119,42 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
     shift(&chart, margin, y);
     for (DiagramItem& it : chart.items) out->items.push_back(std::move(it));
     out->w = std::max(wide, chart.w) + 2 * margin, out->h = y + chart.h + margin;
+
+    // A stepped diagram's numbers, each on its arrow near where it leaves.
+    for (const DiagramPage::Badge& b : page.badges) {
+        if (b.diagram != part) continue;
+        size_t nth = b.nth;
+        for (const DiagramGeometry::Line& l : geo.lines) {
+            if (l.from != b.from || l.to != b.to || l.pts.empty() || nth--) continue;
+            const float r = size * 0.72f, far = r * 1.5f;
+            RasterPoint at = l.pts.front();
+            float gone = 0;
+            for (size_t k = 1; k < l.pts.size() && gone < far; ++k) {
+                const RasterPoint a = l.pts[k - 1], c = l.pts[k];
+                const float len = std::sqrt((c.x - a.x) * (c.x - a.x) + (c.y - a.y) * (c.y - a.y));
+                const float t = len > 0 ? std::min(1.0f, (far - gone) / len) : 1.0f;
+                at = {a.x + (c.x - a.x) * t, a.y + (c.y - a.y) * t};
+                gone += len;
+            }
+            RasterPath disc;
+            disc.ellipse(at.x + margin, at.y + y, r, r);
+            const DiagramColour fill = st.palette.of(kMdAccent);
+            const bool pale = fill.r * 0.3f + fill.g * 0.59f + fill.b * 0.11f > 0.55f;
+            out->shape(std::move(disc), fill, {st.palette.bg[0], st.palette.bg[1], st.palette.bg[2], 1}, size * 0.12f);
+            out->text(b.text, at.x + margin, at.y + y + font.ascent(size * 0.95f) * 0.36f, size * 0.95f, pale ? DiagramColour{0.1f, 0.1f, 0.12f, 1} : DiagramColour{0.96f, 0.96f, 0.97f, 1}, font, 1, true);
+            break;
+        }
+    }
+
+    // A chosen part of a kind with no style lines (a timing diagram's row): outlined.
+    if (chosen >= 0 && static_cast<size_t>(chosen) < page.nodes.size() && !styled(p->source))
+        for (const DiagramGeometry::Box& b : geo.boxes)
+            if (page.nodes[static_cast<size_t>(chosen)].diagram == part && b.kind == "node" && b.name == page.nodes[static_cast<size_t>(chosen)].id) {
+                RasterPath box;
+                box.rect(b.x + margin, b.y + y, b.w, b.h, size * 0.25f);
+                out->shape(std::move(box), {}, st.palette.of(kMdAccent), size * 0.12f);
+                break;
+            }
 
     if (placed) {
         for (size_t k = 0; k < page.nodes.size(); ++k) {
