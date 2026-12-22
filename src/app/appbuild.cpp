@@ -36,6 +36,7 @@
 #include "appvariant.hpp"
 #include "appcrash.hpp"
 #include "apppio.hpp"
+#include "appcmdbench.hpp"
 #include "appcoz.hpp"
 #include "appomniprobe.hpp"
 #include "debugger.hpp"
@@ -141,6 +142,7 @@ struct App::BuildUi final : Builds::Host {
     }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.assembly().gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override {
+        if (app.cmd_bench().ended(dir, name, cmd)) return;
 #if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
         app.variants().bench_task_ended(doc, dir, cmd, name, started_at);
 #else

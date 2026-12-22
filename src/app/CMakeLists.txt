@@ -44,6 +44,7 @@ add_executable(blit
   appcontainer.cpp
   appcontainers.cpp
   appcore.cpp
+  appcmdbench.cpp
   appcoz.cpp
   appcpp.cpp
   appcrash.cpp
