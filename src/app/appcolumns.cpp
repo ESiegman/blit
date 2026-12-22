@@ -74,7 +74,7 @@ Doc* ColumnsFeature::writable() {
 void ColumnsFeature::align(bool every) {
     if (!writable()) return;
     status_.ask(every ? "Align on every" : "Align on", "", [this, every](const std::string& typed) { align_on(typed, every); });
-    status_.find_ask_footer("One character is taken as it is; more is a pattern, as / takes it");
+    status_.find_ask_footer("One character, or a pattern as / takes");
 }
 
 void ColumnsFeature::align_on(const std::string& typed, bool every) {
@@ -132,7 +132,7 @@ void ColumnsFeature::sequence() {
         if (n.size() == 1) first = text.substr(n[0].start, n[0].end - n[0].start);
     }
     status_.ask("Fill with a sequence from", first, [this](const std::string& typed) { sequence_put(typed); });
-    status_.find_ask_footer("Start, step, base, width: \"0x10 4\", \"0 1 hex 4\", \"1.5 0.5\"");
+    status_.find_ask_footer("Start step base width, as in 0 1 hex 4");
 }
 
 void ColumnsFeature::sequence_put(const std::string& typed) {
@@ -209,7 +209,7 @@ void ColumnsFeature::arithmetic(bool multiply) {
         for (size_t i = 0; i < made.size(); ++i) changes.push_back({n.line_at[i] + n.all[i].start, n.line_at[i] + n.all[i].end, made[i]});
         if (!changes.empty()) docs_.front_changes(changes, {changes[0].at});
     });
-    status_.find_ask_footer(std::to_string(now.all.size()) + (now.all.size() == 1 ? " number" : " numbers") + ", each written as it is now: 5, -1, 0x10, 1.5, 1 << 4");
+    status_.find_ask_footer(std::to_string(now.all.size()) + (now.all.size() == 1 ? " number" : " numbers") + ": 5, -1, 0x10, 1.5, 1 << 4");
 }
 
 void ColumnsFeature::sum() {
