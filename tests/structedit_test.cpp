@@ -228,6 +228,7 @@ void strings() {
     edit("none in JSON", "json", "§a§", "(No string that takes values is known for this language)", add);
     auto to = [](const StructText& in, const auto&) { return string_to_format(in); };
     edit("a string made one", "python", "x = 'a §{b}'", "x = f'a §{b}'", to);
+    edit("a string made one, the cursor on its character", "cpp", "x = \"a §b\";", "x = std::format(\"a §b\");", to);
     edit("already one", "python", "x = f'a §{b}'", "(The string takes values already)", to);
     edit("bytes", "python", "x = b'§a'", "(A string of bytes takes no values)", to);
     auto from = [](const StructText& in, const auto&) { return format_to_string(in, '"'); };

@@ -1714,7 +1714,6 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         const int y = y0 + card_h - frame_.pt(12) - foot_h;
         ui.rect(x0 + pad, y - frame_.pt(5), card_w - 2 * pad, std::max(1, frame_.pt(1)), c.line);
         const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
-        ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
         std::vector<std::pair<std::string, std::string>> keys =
             u.open ? std::vector<std::pair<std::string, std::string>>{{lead + " :", "every command"}, {"Esc", "close"}, {"\xE2\x8C\xAB", "back"}}
@@ -1730,6 +1729,7 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
             ui.text_mid(x + kw / 2, y + (foot_h - frame_.pt(18)) / 2, frame_.pt(18), k, 10.5f, c.text, true);
             x -= frame_.pt(16);
         }
+        if (x0 + pad + ui.text_w(say, 11.5f) <= x) ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted);  // (where the keys leave it room)
     }
     ui.unclip();
 }

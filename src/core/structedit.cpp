@@ -1126,7 +1126,8 @@ StructPlan string_to_format(const StructText& in) {
     std::string why;
     const std::string with = formatted(*in.style, in.text.substr(s, e - s), &why);
     if (with.empty()) return refuse(why);
-    return join_pieces(in.text, {{s, e, with, true}}, in.cur - s + 1);
+    // (The cursor stays on its character, past what goes before the quote.)
+    return join_pieces(in.text, {{s, e, with, true}}, in.cur - s + (in.style->triple ? 1 : before_quote(*in.style).size()));
 }
 
 StructPlan format_to_string(const StructText& in, char quote) {
