@@ -364,6 +364,10 @@ if(BLIT_DEV)
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)
+  # Compiler definition files: TableGen's and GCC's, the code generated from them (tests/compdefs_test.cpp).
+  add_executable(blit_compdefs_test tests/compdefs_test.cpp src/editor/compdefs.cpp src/editor/compdefs_gccmd.cpp src/editor/compdefs_tablegen.cpp src/editor/compdefsask.cpp)
+  target_link_libraries(blit_compdefs_test PRIVATE blit_core)
+  add_test(NAME compdefs_read COMMAND blit_compdefs_test ${CMAKE_SOURCE_DIR}/tests/compdefs)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
@@ -878,6 +882,8 @@ if(BLIT_DEV)
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     blit_drive_test(langs)
+    # LLVM's TableGen files and GCC's machine descriptions: their colours, definitions, generated code and what they expand to, with a stand-in for llvm-tblgen and with the real one.
+    blit_drive_test(compdefs)
     blit_drive_test(find)
     # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
     blit_drive_test(finding)

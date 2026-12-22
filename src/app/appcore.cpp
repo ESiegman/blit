@@ -58,6 +58,7 @@
 #include "appmisra.hpp"
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
+#include "appcompdefs.hpp"
 #include "appcxxmodules.hpp"
 #include "apptrustzone.hpp"
 #include "appghactions.hpp"
@@ -1867,6 +1868,7 @@ struct App::Lent final : AppCore {
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
+    bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2130,6 +2132,7 @@ struct App::Features {
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
     CxxModulesFeature cxx_modules{core, core, core, core};
+    CompDefsFeature compiler_defs{core, core, core, core};
     TodosFeature todos{core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
@@ -2289,6 +2292,7 @@ HlsFeature& App::hls() { return features().hls; }
 GhActionsFeature& App::gh_actions() { return features().gh_actions; }
 TrustZoneFeature& App::trustzone() { return features().trustzone; }
 CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
+CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
@@ -2436,6 +2440,7 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy()) out.push_back("kicad");
+    if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;
 }

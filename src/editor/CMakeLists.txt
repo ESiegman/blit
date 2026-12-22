@@ -26,6 +26,10 @@ target_sources(blit PRIVATE
   checkfail.cpp
   classdiagram.cpp
   cmakeproj.cpp
+  compdefs.cpp
+  compdefs_gccmd.cpp
+  compdefs_tablegen.cpp
+  compdefsask.cpp
   compiledb.cpp
   compute.cpp
   configsync.cpp

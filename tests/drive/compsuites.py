@@ -219,11 +219,11 @@ def test_two_builds(t):
     got = last(run(t, P, "testdump;command:Run the test at the cursor;testdump", add))
     t.check("the file run in both: failed on one target, not one of the other's", [g for g in got.split(" | ") if g.startswith("gcc.target/riscv")], ["gcc.target/riscv: xadd3.c .body.c", "gcc.target/riscv (comp-x86): -add3.c .body.c"])
     t.write("comp/.blit/init.lua", "")
-    t.init(INIT + 'blit.opt.test.builds = { "%s" }\n' % t.path("else"))
+    t.init(INIT + 'blit.opt.compiler.builds = { "%s" }\n' % t.path("else"))
     shutil.copytree(t.path("comp-x86"), t.path("else"))
     os.remove(t.path("else/config.status"))
     got = last(run(t, P, "testdump", add))
-    t.check("and a build elsewhere, by test.builds", "gcc.target/riscv (else): .add3.c .body.c" in got, True)
+    t.check("and a build elsewhere, by compiler.builds", "gcc.target/riscv (else): .add3.c .body.c" in got, True)
 
 
 def test_in_the_build_tab(t):

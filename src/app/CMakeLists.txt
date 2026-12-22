@@ -47,6 +47,7 @@ add_executable(blit
   appcoz.cpp
   appcpp.cpp
   appcrash.cpp
+  appcompdefs.cpp
   appcxxmodules.cpp
   appcxxtools.cpp
   appcython.cpp

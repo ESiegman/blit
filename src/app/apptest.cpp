@@ -535,7 +535,7 @@ namespace {
 constexpr size_t kChecksShown = 500;  // (failed tests of a compiler's whose checks are problems)
 constexpr size_t kManyTests = 500;  // (in a compiler's suites: their headings are shut at first)
 
-// test.builds' folders: "~/" the home folder's.
+// compiler.builds' folders: "~/" the home folder's.
 std::vector<std::string> suite_folders(std::vector<std::string> named) {
     const char* home = std::getenv("HOME");
     for (std::string& f : named)
@@ -566,7 +566,7 @@ void TestsFeature::find(bool built) {
     if (built && u.root == root)
         for (const TestCase& t : u.tests)
             if (t.adapter && t.adapter->suite) kept.push_back(t);
-    u.worker = std::jthread([&u, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().test_builds), task_tests](std::stop_token stop) {
+    u.worker = std::jthread([&u, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().compiler_builds), task_tests](std::stop_token stop) {
         TestUi::Found f;
         f.root = root;
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
