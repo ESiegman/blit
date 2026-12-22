@@ -43,6 +43,8 @@ std::string clean(std::string_view l, std::string_view source, u32* line) {
             l = l.substr(0, c);
         }
     }
+    // (The blocks a block is reached from, which their branches say too.)
+    if (const size_t from = l.find("; preds = "); from != std::string_view::npos && !l.starts_with(' ')) l = str_trim_right(l.substr(0, from));
     std::string out;
     for (size_t i = 0; i < l.size();) {
         if (l[i] == '"') {
@@ -242,7 +244,7 @@ BLIT_PASSES(llvm, 100, {
     .name = "LLVM's passes",
     .ir = "llvm-ir",
     .began = "The IR the passes get",
-    .numbered = true,
+    .numbered = PassNumbers::kSigned,
     .command = command,
     .read = read,
     .recorded = [](std::string_view, std::string_view text) { return text.find("*** IR Dump A") != std::string_view::npos; },

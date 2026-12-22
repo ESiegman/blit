@@ -55,7 +55,7 @@ private:
         std::string tool;           // (an IR file's: the command)
         std::string whose;          // whose passes, for the heading: the compiler, the build
         u32 line = 0;               // the source's line it was asked on (its function is what is shown first)
-        std::shared_ptr<const PassRecord> record;
+        std::shared_ptr<const PassRecord> record, had;  // (had: the one before, where the last try made none)
         u32 unit = ~0u, step = 0, from = kBefore;
         u32 shown = ~0u;            // the step the IR tab has
         std::vector<u32> rows;      // the step of each of the list's rows

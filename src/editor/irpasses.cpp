@@ -30,10 +30,30 @@ std::vector<std::string_view> lines_of(std::string_view text) {
 // ---------------------------------------------------------------- values numbered again
 
 // The names in a line that a compiler makes up as it prints it: a value's
-// (%5, %arg3), a block's (^bb2, or 5: where it starts).
+// (%5, %arg3; s_16, _4), a block's (^bb2, or 5: where it starts; <bb 4>).
 template <class Each>
-void each_name(std::string_view l, Each&& each) {
+void each_name(std::string_view l, PassNumbers how, Each&& each) {
     size_t i = 0;
+    if (how == PassNumbers::kSuffix) {
+        for (; i < l.size(); ++i) {
+            if (l[i] == '"') {
+                while (++i < l.size() && l[i] != '"')
+                    if (l[i] == '\\') ++i;
+            } else if (l.substr(i, 4) == "<bb " && i + 4 < l.size() && digit(l[i + 4])) {
+                const size_t from = i += 4;
+                while (i < l.size() && digit(l[i])) ++i;
+                each(from, i--);
+            } else if (name_char(l[i])) {
+                const size_t from = i;
+                while (i < l.size() && name_char(l[i])) ++i;
+                size_t number = i;
+                while (number > from && digit(l[number - 1])) --number;
+                if (number < i && number > from && l[number - 1] == '_') each(from, i);
+                --i;
+            }
+        }
+        return;
+    }
     while (i < l.size() && name_char(l[i])) ++i;
     if (i && i < l.size() && l[i] == ':') each(size_t{0}, i);
     else i = 0;
@@ -58,10 +78,10 @@ std::string_view stem(std::string_view name) {
     }
     return name;
 }
-std::string without_numbers(std::string_view l) {
+std::string without_numbers(std::string_view l, PassNumbers how) {
     std::string out;
     size_t kept = 0;
-    each_name(l, [&](size_t from, size_t to) {
+    each_name(l, how, [&](size_t from, size_t to) {
         out += l.substr(kept, from - kept);
         out += stem(l.substr(from, to - from));
         kept = to;
@@ -73,6 +93,7 @@ std::string without_numbers(std::string_view l) {
 // same but for their numbers have them.
 class Renamed {
 public:
+    explicit Renamed(PassNumbers how) : how_(how) {}
     // What two such lines define: taken as the same.
     void define(std::string_view a, std::string_view b) {
         const size_t eq = a.find(" = ");
@@ -96,18 +117,19 @@ private:
         return false;
     }
     template <class Each>
-    static bool pairs(std::string_view a, std::string_view b, Each&& each) {
+    bool pairs(std::string_view a, std::string_view b, Each&& each) const {
         std::vector<std::pair<size_t, size_t>> in;
-        each_name(b, [&](size_t from, size_t to) { in.emplace_back(from, to); });
+        each_name(b, how_, [&](size_t from, size_t to) { in.emplace_back(from, to); });
         size_t k = 0;
         bool ok = true;
-        each_name(a, [&](size_t from, size_t to) {
+        each_name(a, how_, [&](size_t from, size_t to) {
             if (k >= in.size()) return void(ok = false);
             ok &= each(a.substr(from, to - from), b.substr(in[k].first, in[k].second - in[k].first), from);
             ++k;
         });
         return ok && k == in.size();
     }
+    PassNumbers how_;
     std::unordered_map<std::string_view, std::string_view> to_, from_;
 };
 
@@ -119,9 +141,9 @@ struct Row {
     u8 sign = 0;  // (as PassDiff::sign)
 };
 
-std::vector<Row> compare(const std::vector<std::string_view>& a, const std::vector<std::string_view>& b, bool numbered) {
+std::vector<Row> compare_as(const std::vector<std::string_view>& a, const std::vector<std::string_view>& b, PassNumbers numbered) {
     std::vector<u64> ha, hb;
-    auto hash = [&](std::string_view l) { return numbered ? std::hash<std::string>{}(without_numbers(l)) : std::hash<std::string_view>{}(l); };
+    auto hash = [&](std::string_view l) { return numbered != PassNumbers::kStay ? std::hash<std::string>{}(without_numbers(l, numbered)) : std::hash<std::string_view>{}(l); };
     for (const std::string_view l : a) ha.push_back(hash(l));
     for (const std::string_view l : b) hb.push_back(hash(l));
     std::vector<Row> rows;
@@ -135,8 +157,8 @@ std::vector<Row> compare(const std::vector<std::string_view>& a, const std::vect
         for (u32 k = 0; k < h.count; ++k) rows.push_back({i, j++, 1});
     }
     both(static_cast<u32>(b.size()));
-    if (!numbered) return rows;
-    Renamed names;
+    if (numbered == PassNumbers::kStay) return rows;
+    Renamed names(numbered);
     for (const Row& r : rows)
         if (!r.sign) names.define(a[r.a], b[r.b]);
     std::vector<Row> out, added;
@@ -156,6 +178,15 @@ std::vector<Row> compare(const std::vector<std::string_view>& a, const std::vect
     }
     flush();
     return out;
+}
+
+// As they are written, or by all but the numbers: whichever finds less changed.
+std::vector<Row> compare(const std::vector<std::string_view>& a, const std::vector<std::string_view>& b, PassNumbers numbered) {
+    std::vector<Row> rows = compare_as(a, b, PassNumbers::kStay);
+    auto changed = [](const std::vector<Row>& of) { return std::ranges::count_if(of, &Row::sign); };
+    if (numbered == PassNumbers::kStay || !changed(rows)) return rows;
+    std::vector<Row> other = compare_as(a, b, numbered);
+    return changed(other) < changed(rows) ? other : rows;
 }
 
 }  // namespace
@@ -253,9 +284,9 @@ std::vector<PassHit> pass_find(const PassRecord& r, std::string_view text, u32 u
     if (text.empty()) return out;
     // (As it is written; where values are numbered again in each text, else by all but the numbers.)
     for (const bool numbers : {true, false}) {
-        if (!numbers && (!r.numbered || !out.empty())) break;
-        const std::string want = numbers ? std::string(text) : without_numbers(text);
-        auto has = [&](std::string_view l) { return numbers ? l.find(want) != std::string_view::npos : without_numbers(l).find(want) != std::string::npos; };
+        if (!numbers && (r.numbered == PassNumbers::kStay || !out.empty())) break;
+        const std::string want = numbers ? std::string(text) : without_numbers(text, r.numbered);
+        auto has = [&](std::string_view l) { return numbers ? l.find(want) != std::string_view::npos : without_numbers(l, r.numbered).find(want) != std::string::npos; };
         for (u32 u = 0; u < r.units.size(); ++u) {
             if (unit != ~0u && unit != u) continue;
             const PassText* before = nullptr;
@@ -277,7 +308,7 @@ std::vector<PassHit> pass_find(const PassRecord& r, std::string_view text, u32 u
 
 // ---------------------------------------------------------------- a recorder's reading
 
-PassReader::PassReader(bool numbered) {
+PassReader::PassReader(PassNumbers numbered) {
     out_.numbered = numbered;
     out_.steps.emplace_back();
 }

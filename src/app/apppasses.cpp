@@ -15,6 +15,7 @@
 #include "apppasses.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #include "asm.hpp"
@@ -71,6 +72,7 @@ PassesFeature::Stepper* PassesFeature::front_said() {
     Stepper* const s = front();
     if (!s) return status_.notify("No passes recorded of this file: Step through the compiler's passes first"), nullptr;
     if (!s->record) return status_.notify(s->asking ? "The passes are still being recorded" : "No passes were recorded: the list says why"), nullptr;
+    sync();  // (its list's cursor may have moved since the last frame)
     return s;
 }
 
@@ -134,7 +136,7 @@ void PassesFeature::start(Doc& d, const PassRecorder& by, Compile compile, std::
     for (Stepper& x : all_)
         if (x.source == d.id) s = &x;
     if (!s) s = &all_.emplace_back();
-    if (s->by != &by) s->record = nullptr, s->unit = ~0u, s->from = kBefore;
+    if (s->by != &by) s->record = s->had = nullptr, s->unit = ~0u, s->from = kBefore;
     s->source = d.id;
     s->path = full_path(d.ed.path);
     s->by = &by;
@@ -261,7 +263,7 @@ void PassesFeature::run(Stepper& s, const std::string& host, std::vector<std::st
 void PassesFeature::failed(Stepper& s, const std::string& why) {
     s.asking = false;
     status_.unnotify(recording(s.path));
-    s.record = nullptr;
+    if (s.record) s.had = std::exchange(s.record, nullptr);
     s.rows.clear();
     s.hunks.clear();
     s.shown = ~0u;
@@ -279,7 +281,9 @@ void PassesFeature::made(Stepper& s, std::shared_ptr<const PassRecord> r) {
     s.asking = false;
     status_.unnotify(recording(s.path));
     // (Made again: the same function, and the same pass, by how many of its name came before it.)
-    const std::shared_ptr<const PassRecord> had = std::exchange(s.record, std::move(r));
+    if (s.record) s.had = std::move(s.record);
+    s.record = std::move(r);
+    const std::shared_ptr<const PassRecord> had = std::exchange(s.had, nullptr);
     const PassRecord& now = *s.record;
     if (had) {
         const std::string name = s.unit == ~0u ? std::string() : had->units[s.unit].name;
@@ -291,7 +295,7 @@ void PassesFeature::made(Stepper& s, std::shared_ptr<const PassRecord> r) {
             if (step == kBefore || !step) return step;
             const std::string& pass = had->steps[step].name;
             auto nth = std::ranges::count(had->steps.begin(), had->steps.begin() + step, pass, &PassStep::name);
-            u32 last = 0;
+            u32 last = pass_steps_of(now, s.unit).back();  // (no more there: where its passes end)
             for (u32 k = 1; k < now.steps.size(); ++k)
                 if (now.steps[k].name == pass) {
                     last = k;
@@ -317,9 +321,8 @@ void PassesFeature::made(Stepper& s, std::shared_ptr<const PassRecord> r) {
 void PassesFeature::list_fill(Stepper& s) {
     const PassRecord& r = *s.record;
     s.rows = pass_steps_of(r, s.unit);
-    size_t wide = 0, changed = 0;
+    size_t changed = 0;
     for (const u32 k : s.rows) {
-        wide = std::max(wide, std::min<size_t>(r.steps[k].name.size(), 34));
         const PassCount c = pass_count(r, k, s.unit);
         changed += c.added || c.removed || !r.steps[k].note.empty();
     }
@@ -340,18 +343,15 @@ void PassesFeature::list_fill(Stepper& s) {
         t.add(3, s.from == k ? "\xE2\x97\x8F" : " ");
         t.add(4, std::string(n.size() < 4 ? 4 - n.size() : 0, ' ') + n + "  ");
         t.add(quiet ? 4 : 0, p.name);
-        const size_t pad = wide > p.name.size() ? wide - p.name.size() : 0;
-        if (c.added || c.removed) {
-            t.add(0, std::string(pad, ' '));
-            t.add(1, "  +" + std::to_string(c.added));
-            t.add(2, " -" + std::to_string(c.removed));
-        } else if (!p.note.empty()) {
-            t.add(4, std::string(pad, ' ') + "  " + p.note);
-        }
+        // (Its lines right after its name, as its split may be narrow.)
+        if (c.added) t.add(1, " +" + std::to_string(c.added));
+        if (c.removed) t.add(2, " -" + std::to_string(c.removed));
+        if (!p.note.empty()) t.add(4, "  " + p.note);
         // (What it ran on: its function, where all are listed, and the loop in it.)
         std::string on = p.on;
         if (s.unit == ~0u && p.units.size() == 1) on += (on.empty() ? "" : " in ") + unit_name(s, p.units[0]);
         if (!on.empty()) t.add(4, "  " + on);
+        if (!p.detail.empty()) t.add(4, "  " + p.detail);
         if (row + 1 < s.rows.size()) t.add(0, "\n");
     }
     if (!r.stopped.empty()) t.add(2, "\n\nThe compiler stopped here:\n"), t.add(4, r.stopped);
@@ -377,6 +377,16 @@ void PassesFeature::show(Stepper& s, const PassHit* hit) {
                 line = static_cast<i64>(k);
                 break;
             }
+            at = nl + 1;
+        }
+    }
+    if (line < 0) {  // (nothing changed: on the line it was on, the nearest with its text)
+        const i64 was = static_cast<i64>(d->ed.buf.line_of(d->ed.cursor()));
+        const std::string text = panels_.tab_cursor_text(s.ir);
+        size_t at = 0;
+        for (i64 k = 0; at <= v.text.size(); ++k) {
+            const size_t nl = std::min(v.text.find('\n', at), v.text.size());
+            if (std::string_view(v.text).substr(at, nl - at) == text && (line < 0 || std::abs(k - was) < std::abs(line - was))) line = k;
             at = nl + 1;
         }
     }
@@ -554,6 +564,7 @@ bool PassesFeature::key(const SDL_KeyboardEvent& k) {
     if (bracket || !list) return false;
     if (k.key == SDLK_M) {
         panels_.key_taken();
+        sync();
         s->from = s->from == s->step ? kBefore : s->step;
         list_fill(*s);
         show(*s);

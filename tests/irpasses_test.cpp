@@ -121,7 +121,7 @@ static void llvm() {
     const u32 total = unit(r, "_Z5totalPKii"), clear = unit(r, "_Z5clearPii"), twice = unit(r, "_ZL5twicei"), stamp = step(r, "StampTheReturns");
     check("LLVM: every pass is a step, and no manager of them", std::to_string(r.steps.size()), "216");
     check("LLVM: the first is what they get", r.steps[0].name, "The IR the passes get");
-    check("LLVM: what a function went through", changes(r, total).substr(0, 125), "SimplifyCFGPass+4-10 SROAPass+8-27 GlobalOptPass+2-2 InstCombinePass+3-3 InlinerPass+2-2 PostOrderFunctionAttrsPass+1-1 Reass");
+    check("LLVM: what a function went through", changes(r, total).substr(0, 124), "SimplifyCFGPass+3-9 SROAPass+8-27 GlobalOptPass+2-2 InstCombinePass+3-3 InlinerPass+2-2 PostOrderFunctionAttrsPass+1-1 Reass");
     check("LLVM: a function inlined is gone, though the compiler does not say so", r.units[twice].texts.back().gone && r.steps[r.units[twice].texts.back().step].name == "InlinerPass");
     // The plugin's pass, by its name, with its change, after all of the compiler's own on it.
     check("LLVM: a plugin's pass", changed(pass_diff(r, stamp - 1, stamp, total)), "-7 ret i32 %s.0.lcssa|+ %stamped = xor i32 %s.0.lcssa, 42|+7 ret i32 %stamped");
@@ -170,7 +170,7 @@ static void gcc() {
     const PassRecord r = pass_read(by("gimple"), gcc_dumps(), "/src/scale.cpp");
     sound("GCC", r);
     const u32 total = unit(r, "_Z5totalPKii"), twice = unit(r, "_ZL5twicei"), last = static_cast<u32>(r.steps.size() - 1);
-    check("GCC: the steps", changes(r, total), "cfg+23-18 ssa+18-12 forwprop1+3-7 inline+20-15 fre3+1-5 ivopts+38-20 optimized+11-23 expand+85-40 vregs+16-16 combine+56-56 final+54-58");
+    check("GCC: the steps", changes(r, total), "cfg+23-18 ssa+18-12 forwprop1+3-7 inline+13-8 fre3+1-5 ivopts+35-17 optimized+8-20 expand+85-40 vregs+16-16 combine+56-56 final+54-58");
     check("GCC: one that changed nothing", counted(pass_count(r, step(r, "ccp2"))) + (r.steps[step(r, "ccp2")].changed ? "!" : ""), "+0-0");
     check("GCC: the pass that inlined a function", hits(r, "twice (_", total), "start _Z5totalPKii: D.4625 = twice (_4);|-ssa _Z5totalPKii: D.4625 = twice (_4);|+ssa _Z5totalPKii: _15 = twice (_4);|-inline _Z5totalPKii: _15 = twice (_4);");
     check("GCC: which is gone then", r.units[twice].texts.back().gone && r.units[twice].texts.back().step == step(r, "inline"));

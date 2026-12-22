@@ -303,7 +303,7 @@ if(BLIT_DEV)
   # The IR after each of a compiler's passes: recordings of three compilers read, compared and searched (tests/irpasses_test.cpp).
   add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
-  add_test(NAME irpasses COMMAND blit_irpasses_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/passes)
+  add_test(NAME irpassesread COMMAND blit_irpasses_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/passes)
   # The source's places in compilers' assembly and IR, for two compilers and three targets (tests/lineplaces_test.cpp).
   add_executable(blit_lineplaces_test tests/lineplaces_test.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_lineplaces_test PRIVATE blit_syntax)
@@ -876,6 +876,8 @@ if(BLIT_DEV)
     blit_drive_test(cxx)
     # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
+    # The IR after each of a compiler's passes: LLVM's with a plugin's, GCC's and mlir-opt's (apppasses.cpp).
+    blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
     blit_drive_test(irlink)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

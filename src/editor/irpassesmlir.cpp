@@ -44,7 +44,9 @@ void dump(std::string_view text, std::string_view source, PassReader& out) {
         const u32 line = row < v.line.size() ? v.line[row] : 0;
         const size_t blanks = std::min(l.find_first_not_of(' '), l.size());
         if (in) {
-            fn.text += std::string(l) + "\n";
+            // (Without the blocks a block is reached from, which their branches say too.)
+            const size_t from = l.substr(blanks).starts_with('^') ? l.rfind("  // ") : std::string_view::npos;
+            fn.text += std::string(from != std::string_view::npos && l.find("pred", from) != std::string_view::npos ? l.substr(0, from) : l) + "\n";
             fn.line.push_back(line);
             if (blanks == indent && l.substr(blanks).starts_with('}')) {
                 out.unit(name, "mlir", std::move(fn));
@@ -123,7 +125,7 @@ BLIT_PASSES(mlir, 150, {
     .name = "MLIR's passes (ClangIR)",
     .ir = "mlir",
     .began = "The MLIR the passes get",
-    .numbered = true,
+    .numbered = PassNumbers::kSigned,
     .command = [](std::vector<std::string> compile) {
         std::vector<std::string> with{"-fclangir", "-emit-cir", "-o", "-"};
         for (const std::string& o : kPrint) with.insert(with.end(), {"-mmlir", o});

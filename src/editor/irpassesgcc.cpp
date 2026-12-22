@@ -195,6 +195,7 @@ BLIT_PASSES(gcc, 200, {
     .name = "GCC's passes",
     .ir = "gimple",
     .began = "The GIMPLE the passes get",
+    .numbered = PassNumbers::kSuffix,
     .command = command,
     .read = read,
     .recorded = [](std::string_view name, std::string_view) { return dump_file(name); },

@@ -48,10 +48,14 @@ struct PassStep {
     bool changed = false;   // it changed a line, or the compiler says that it changed something
     bool ran_on(u32 unit) const;
 };
+// How values are named that the compiler numbers again in each text, so that
+// another number alone is no change: they are not; %5, %arg3 and ^bb2; s_16
+// and _4 (with <bb 4>).
+enum class PassNumbers : u8 { kStay, kSigned, kSuffix };
 struct PassRecord {
     std::vector<PassStep> steps;  // the first is the IR as the passes got it
     std::vector<PassUnit> units;
-    bool numbered = false;        // its values are numbered again in each text (%5), so a number alone is no change
+    PassNumbers numbered = PassNumbers::kStay;
     std::string stopped;          // what the compiler said as it stopped in the middle ("": it did not)
 };
 
@@ -95,7 +99,7 @@ std::vector<PassHit> pass_find(const PassRecord& r, std::string_view text, u32 u
 // passes got them, then each step and the functions after it.
 class PassReader {
 public:
-    explicit PassReader(bool numbered);
+    explicit PassReader(PassNumbers numbered);
     // A pass ran: on the whole file, or on the functions named.
     void step(std::string name, std::string detail = {}, std::string on = {}, const std::vector<std::string>& units = {});
     // A function's text after the step (one that is as it was is no change).
@@ -125,7 +129,7 @@ struct PassRecorder {
     std::string name;   // as the list to choose from has it ("LLVM passes")
     std::string ir;     // the adapter whose compilers it asks (ir.hpp), by its id
     std::string began;  // what the first step is called
-    bool numbered = false;
+    PassNumbers numbered = PassNumbers::kStay;
     // A compile command (as IrAdapter::command takes) made into one that
     // writes the recording to its standard output.
     std::vector<std::string> (*command)(std::vector<std::string> compile);
