@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -359,6 +359,11 @@ if(BLIT_DEV)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
+  # Edits by structure (swap, split or join, blocks, f-strings) and the folds
+  # by kind, over text (tests/structedit_test.cpp).
+  add_executable(blit_structedit_test tests/structedit_test.cpp)
+  target_link_libraries(blit_structedit_test PRIVATE blit_core)
+  add_test(NAME structedit COMMAND blit_structedit_test)
   # Names that are no command, chords that never come, one given twice, and
   # a command list's own faults (tests/commandcheck_test.cpp); what opened a
   # panel or a tab, in words (tests/openwhy_test.cpp).
@@ -699,6 +704,10 @@ if(BLIT_DEV)
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
   add_test(NAME rapl COMMAND blit_rapl_test)
+  # Rust: Cargo.toml, cargo test's and cargo-nextest's lists, runs and reports, rustc's errors, the debuggers' scripts for its types (tests/cargo_test.cpp).
+  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
+  target_link_libraries(blit_cargo_test PRIVATE blit_core)
+  add_test(NAME cargo COMMAND blit_cargo_test)
   # Mutation testing: mutmut's results, mutation-testing-elements reports (tests/mutation_test.cpp).
   add_executable(blit_mutation_test tests/mutation_test.cpp src/editor/mutation.cpp)
   target_link_libraries(blit_mutation_test PRIVATE blit_core blit_lsp)
@@ -813,6 +822,8 @@ if(BLIT_DEV)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
+    # Rust: Cargo, its tests, rust-analyzer and the debugger, with a stand-in for cargo and with the real one.
+    blit_drive_test(rust)
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
     blit_drive_test(dired)
@@ -834,6 +845,8 @@ if(BLIT_DEV)
     # Search in files' toggles and scopes, vendored code, the quickfix list, pickaxe, ast-grep, test and binding files.
     blit_drive_test(search)
     blit_drive_test(shape)
+    # Swap, split, surround and fold by kind, in C++, Python, SystemVerilog and MATLAB.
+    blit_drive_test(structure)
     # Reading and navigation aids: a type both ways, the next read or write, a function's exits, the outline filtered.
     blit_drive_test(reading)
     blit_drive_test(edit)
@@ -1011,13 +1024,15 @@ endif()
 # src/app/app.hpp, which about 185 of the editor's files include (each App
 # feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
 # files, app*.cpp and main.cpp, get it precompiled; the others, which do not
-# all include it, compile as before. (ccache is told the sloppiness it
+# all include it, compile as before, as does applsp.cpp, which declares
+# what it needs of app.hpp itself. (ccache is told the sloppiness it
 # needs to cache them, above.)
 if(BLIT_PCH)
   get_target_property(blit_sources blit SOURCES)
   foreach(f ${blit_sources})
     get_filename_component(n ${f} NAME)
-    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$")
+    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$" OR n STREQUAL "applsp.cpp")
+      get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
       set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
   endforeach()

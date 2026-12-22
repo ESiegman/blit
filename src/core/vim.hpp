@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "editor.hpp"
+#include "structedit.hpp"
 #include "vimpattern.hpp"
 #include "regex.hpp"
 
@@ -131,6 +132,9 @@ inline constexpr VimCommandKey kVimCommands[] = {
     {'3', "Go to pinned file 3"},
     {'4', "Go to pinned file 4"},
 };
+
+// An edit of the code's structure (Vim::structure, below).
+enum class StructEdit : u8 { kNext, kPrevious, kSplit, kBlock, kUnblock, kFormat };
 
 class Vim final : public EditWatch {
 public:
@@ -298,6 +302,20 @@ public:
     // The syntax tree's nodes around the bytes [lo, hi), the smallest
     // first, each larger than the one before (an and in, Neovim's).
     std::function<bool(u64 lo, u64 hi, std::vector<std::pair<u64, u64>>*)> nodes_around;
+    // The blocks of statements around a byte as the tree has them (g) and
+    // g( on a statement), and the facts of the language's text that the
+    // edits by structure go by (structedit.hpp; never null).
+    std::function<bool(u64 at, std::vector<CodeStatements>*)> statements;
+    const CodeStyle* code = &code_style({});
+    // The edits by structure as Normal mode's keys do them, for a caller
+    // with no modes: g) and g( (count places on), g| (a list split or
+    // joined), ysse (a block, with `header` where the language's has one,
+    // around the bytes [lo, hi)'s lines), dse, and a string that takes
+    // values made of [lo, hi) or, with nothing there, of the string at the
+    // cursor or the word. One step to undo. False: message() says why not.
+    bool structure(Editor& ed, StructEdit what, u32 count = 1, u64 lo = 0, u64 hi = 0, std::string_view header = {});
+    // What makes the string at the cursor one that takes values: cs"F or its like; else the word there: ysiwF.
+    std::string format_keys(const Editor& ed) const;
 
     // The search pattern whose matches are to be shown (hlsearch), or empty.
     // A pattern with nothing special in it is looked for as text (the
@@ -428,6 +446,15 @@ private:
     bool text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise);
     void reindent(Editor& ed, u64 line0, u64 line1);
+    // What the edits by structure read: the text (of a huge file, what is
+    // around the cursor: from `base` on).
+    struct Around {
+        std::string text;
+        u64 base = 0;
+        StructText in;
+    };
+    void around(const Editor& ed, u64 cur, Around* a) const;
+    bool carry_out(Editor& ed, const StructPlan& p, u64 base);
     void surround_add(Editor& ed, u32 ch);
     bool surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi);
     void surround_change(Editor& ed, u32 ch, bool to_new);
@@ -683,7 +710,7 @@ private:
         bool line_content = false;  // yss: the line's text, its blanks at either end left out
         bool own_lines = false, indent = false;
         u64 lo = 0, hi = 0;
-        char kind = 0;  // 't' a tag, 'f' a function call, being named
+        char kind = 0;  // 't' a tag, 'f' a function call, 'e' a block's header, being typed
         char from = 0;  // cs: what is around now
         bool change = false;
         std::string name;

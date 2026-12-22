@@ -95,7 +95,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "compiledb build buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -122,7 +122,7 @@ DOMAINS = {
         applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
-    "debug": """valgrind debugtext coredumps debugger dap crash hungstacks heaptrace bitfields
+    "debug": """valgrind debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
@@ -134,7 +134,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests testpick mutation apptest appmutation",
+    "tests": "tests cargotests testpick mutation apptest appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",

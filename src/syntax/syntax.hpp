@@ -91,6 +91,16 @@ struct SyntaxStructure {
     void edit(const TextEdit& e);
 };
 
+// The statements of one block, in order (a file's, a function's, a class's
+// members, a switch's cases), without the comments between them.
+struct SyntaxStatements {
+    struct Item {
+        u64 start = 0, end = 0;
+        bool fixed = false;  // not to be moved nor passed: "public:", an `ifdef, what does not parse
+    };
+    std::vector<Item> items;
+};
+
 // The exits of a function: each return, throw, raise, co_return (and a `?`
 // that returns early), its keyword's bytes, and the function they leave; the
 // functions inside that one (lambdas, closures), whose exits are their own.
@@ -185,6 +195,8 @@ public:
     // The nodes around bytes [lo, hi), the smallest first, each larger than
     // the one before (Expand selection).
     bool ask_around(const Buffer& buf, u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out, int wait_ms = 200);
+    // The blocks of statements around the byte `at`, the innermost first.
+    bool ask_statements(const Buffer& buf, u64 at, std::vector<SyntaxStatements>* out, int wait_ms = 500);
     // The whole file's folds and definitions (the outline, folding all).
     bool ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms = 500);
     // The exits of the innermost function around byte `at` (out->end 0: it is in none).
@@ -230,14 +242,15 @@ private:
         std::string message;
     };
     struct Engine;  // everything tree-sitter, used only by the worker
-    // A question for the worker (ask_around, ask_all, ask_exits), answered once its
+    // A question for the worker (ask_around, ask_statements, ask_all, ask_exits), answered once its
     // tree is of `version`.
     struct Ask {
-        enum : u8 { kNone, kAround, kAll, kExits } kind = kNone;
+        enum : u8 { kNone, kAround, kStatements, kAll, kExits } kind = kNone;
         u64 version = 0;
         u64 lo = 0, hi = 0;
         bool answered = false, ok = false;
         std::vector<std::pair<u64, u64>> ranges;
+        std::vector<SyntaxStatements> blocks;
         SyntaxStructure all;
         SyntaxExits exits;
     };

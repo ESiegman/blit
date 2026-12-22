@@ -325,10 +325,63 @@ whole lines (`ysj{`) get the pair on lines of their own. `ds{char}` takes
 away the pair round the cursor (`ds(` the blanks inside too, `dst` a tag,
 `dsf` a function call, keeping its argument), `cs{old}{new}` changes it
 (`cs'"`, `cs])`, `cst<b>`). `{Visual}S{char}` surrounds what is selected.
+`e` is a block and `F` a string that takes values ([Structure edits](#structure-edits)).
 `cx{motion}` marks a piece of text (lit until the second), and a second
 `cx{motion}` swaps the two; `cxx` is a line, `{Visual}X` what is selected,
 `cxc` forgets the first. One inside the other: the larger becomes the
 smaller. A count and `.` work as with any operator.
+
+### Structure edits
+
+These move and reshape code by its structure, in any file whose language
+blit knows, with or without Vim's keys. Each is one step for Undo, and `.`
+does it again at the cursor.
+
+| Edit | Keys | Menu |
+|---|---|---|
+| Swap the argument, list item or statement at the cursor with the next one, or the one before | `g)`, `g(` | `\ E )`, `\ E (` |
+| Split the list at the cursor onto a line each, or join it back | `g\|` | `\ E ,` |
+| Put a block round the lines (`begin` and `end`, braces, an `if`), or take away the one around the cursor and keep its lines | `ysse`, `{Visual}Se`, `dse` | `\ E {`, `\ E }` |
+| Make a string that takes values (an f-string) of the string or word at the cursor | `cs"F`, `ysiwF` | `\ E "` |
+
+The commands are in the command search too, as "Swap with the next
+argument, item or statement", "Split the list onto a line each, or join
+it", "Surround the lines with a block (begin and end, braces)", "Remove the
+block around the cursor, keeping its lines" and "Make an f-string of the
+string or word".
+
+**Swap** takes the smallest thing with a neighbour that the cursor is in:
+the arguments or parameters between two brackets, the items of a list (the
+elements or the rows of a MATLAB matrix, the terms of an `always @(a or b)`),
+else the statement in its block, the member in its class or the function in its
+file. The cursor goes along, so `2g)`, or `g)` and then `.`, moves it on by
+two. Comments go with what they are about. With nothing beside it that way
+it stays, and says so. Statements are the syntax tree's, so they need the
+language's grammar; nothing passes a preprocessor line, a `public:` or
+code that does not parse.
+
+**Split** gives each item a line of its own, a level in, and keeps the commas
+right: Python, Rust and Go get one after the last item, MATLAB gets `...` at the
+line ends (a matrix is split at its rows), and the others get none.
+The same key on a list that is split joins it. A list with a comment to the
+end of a line is not joined, and one with an `#ifdef` in it is left as it is.
+
+**Blocks** are the surround `e`: `begin` and `end` in Verilog and
+SystemVerilog, braces in C, C++, Rust and the like. In Python and MATLAB a
+block has a first line, which is asked for (`ysseif x` Enter puts the line
+under `if x:`, or between `if x` and `end`). Round the one statement under an
+`if` or an `always`, the block opens on that line. `dse` leaves a function's own body alone,
+and a block with an `else`, a `case` or a `catch` of its own.
+
+**Strings that take values** are the surround `F`: `f"..."` in Python,
+`$"..."` in C#, a backtick string in JavaScript, `format!("...")` in Rust,
+`std::format("...")` in C++, `$sformatf("...")` in SystemVerilog,
+`sprintf("...")` in MATLAB and `string.format("...")` in Lua. `cs"F` makes one
+of a string, `csF"` makes it a plain string again, and `dsF` takes away the
+quotes and what is around them.
+
+[Folding](code.md#folding-and-the-scroll-bars-marks) can also hide every
+comment, `#ifdef` branch or function body of the file at once.
 
 ### Comments
 
@@ -376,7 +429,8 @@ and a capital that Vim and Neovim leave free: `gS` stages the change at the
 cursor (Git), `gL` shows the file's history (Git), `gX` runs the tests,
 `gC` reconnects to the servers that dropped, `gB` flashes the board
 (see [Flashing the board](embedded.md#flashing-the-board)), and `gW` opens the last
-simulation run's waves (see [Waves](hdl.md#waves)). The command search shows these
+simulation run's waves (see [Waves](hdl.md#waves)). `g)`, `g(` and `g|` are the
+[structure edits](#structure-edits). The command search shows these
 keys beside the commands; the other commands are there, and `blit.map`
 gives any of them a key (or takes one of these over).
 

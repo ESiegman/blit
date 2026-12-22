@@ -66,7 +66,8 @@ constexpr Hint2 kHintsG[] = {
     {"n", "select next match"}, {"N", "select prev match"}, {"s", "jump labels"},    {"&", ":s on every line"},
     {"S", "git: stage change"}, {"L", "git: file history"}, {"X", "run the tests"},  {"B", "flash the board"},
     {"W", "last run's waves"}, {"C", "reconnect servers"}, {"1", "pinned file 1"},   {"2", "pinned file 2"},
-    {"3", "pinned file 3"},    {"4", "pinned file 4"},
+    {"3", "pinned file 3"},    {"4", "pinned file 4"},    {")", "swap with next item"}, {"(", "swap with previous"},
+    {"|", "split / join list"},
 };
 constexpr Hint2 kHintsGr[] = {
     {"r", "references"}, {"n", "rename"}, {"a", "code actions"}, {"i", "implementation"}, {"t", "type definition"},
@@ -228,6 +229,15 @@ std::vector<Leaf> leader_tree() {
     cmd("E]", "unfold block", "Unfold the block at the cursor");
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
+    cmd("EI", "fold #ifdef branches", "Fold or unfold every #ifdef branch");
+    cmd("EC", "fold comments", "Fold or unfold every comment");
+    cmd("EB", "fold function bodies", "Fold or unfold every function body");
+    cmd("E)", "swap with next", "Swap with the next argument, item or statement");
+    cmd("E(", "swap with previous", "Swap with the previous argument, item or statement");
+    cmd("E,", "split / join list", "Split the list onto a line each, or join it");
+    cmd("E{", "surround with block", "Surround the lines with a block (begin and end, braces)");
+    cmd("E}", "remove block", "Remove the block around the cursor, keeping its lines");
+    cmd("E\"", "make f-string", "Make an f-string of the string or word");
 
     group("E#", "numbers");
     cmd("E#f", "fill carets with sequence\xE2\x80\xA6", "Fill the carets with a sequence\xE2\x80\xA6");

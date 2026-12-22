@@ -3032,10 +3032,101 @@ bool surround_pair(u32 ch, std::string* open, std::string* close) {
 
 }  // namespace
 
+// ---- edits by structure (structedit.hpp)
+
+void Vim::around(const Editor& ed, u64 cur, Around* a) const {
+    constexpr u64 kWhole = 8u << 20, kReach = 2u << 20;
+    const u64 size = ed.buf.size();
+    u64 hi = size;
+    if (size > kWhole) {
+        a->base = ed.buf.line_start(ed.buf.line_of(cur > kReach ? cur - kReach : 0));
+        hi = ed.line_end(ed.buf.line_of(std::min(cur + kReach, size)));
+    }
+    a->text = ed.buf.text(a->base, hi - a->base);
+    a->in.text = a->text;
+    a->in.cur = cur - a->base;
+    a->in.style = code;
+    a->in.shift = shift;
+    a->in.nl = line_break(ed);
+    if (statements)
+        a->in.statements = [this, base = a->base, end = hi](u64 at, std::vector<CodeStatements>* out) {
+            if (!statements(at + base, out)) return false;
+            for (CodeStatements& b : *out) {  // (of a huge file, those in what was read)
+                std::erase_if(b.items, [&](const CodeStatements::Item& i) { return i.s < base || i.e > end; });
+                for (CodeStatements::Item& i : b.items) i.s -= base, i.e -= base;
+            }
+            return true;
+        };
+}
+
+bool Vim::carry_out(Editor& ed, const StructPlan& p, u64 base) {
+    if (!p.ok) {
+        message_ = p.why;
+        failed_ = true;
+        return false;
+    }
+    ed.begin_group();
+    ed.replace(base + p.lo, base + p.hi, p.with);
+    ed.end_group();
+    changing_ = true;
+    go(ed, base + p.cursor);
+    return true;
+}
+
+bool Vim::structure(Editor& ed, StructEdit what, u32 count, u64 lo, u64 hi, std::string_view header) {
+    message_.clear();
+    if (refuse()) return false;
+    bool any = false;
+    ed.begin_group();
+    for (u32 i = 0; i < std::max<u32>(1, count); ++i) {
+        Around a;
+        around(ed, std::min(ed.cursor(), ed.buf.size()), &a);
+        StructPlan p;
+        switch (what) {
+            case StructEdit::kNext: p = swap_items(a.in, true); break;
+            case StructEdit::kPrevious: p = swap_items(a.in, false); break;
+            case StructEdit::kSplit: p = split_or_join(a.in); break;
+            case StructEdit::kBlock: p = block_add(a.in, lo - a.base, hi - a.base, header); break;
+            case StructEdit::kUnblock: p = block_remove(a.in, count); break;
+            case StructEdit::kFormat:
+                if (hi <= lo) {
+                    if (p = string_to_format(a.in); p.ok) break;
+                    bool lines = false;
+                    if (format_keys(ed) != "ysiwF" || !text_object(ed, 'w', false, 1, &lo, &hi, &lines)) break;
+                }
+                p = format_add(a.in, lo - a.base, hi - a.base);
+                break;
+        }
+        if (any && !p.ok) break;  // (as far as it goes)
+        if (!carry_out(ed, p, a.base)) break;
+        any = true;
+        if (what != StructEdit::kNext && what != StructEdit::kPrevious) break;
+    }
+    ed.end_group();
+    return any;
+}
+
+std::string Vim::format_keys(const Editor& ed) const {
+    Around a;
+    around(ed, std::min(ed.cursor(), ed.buf.size()), &a);
+    CodeLexer lex(a.text, *code);
+    for (CodeToken k = lex.next(); k.kind != CodeToken::kEnd && k.s <= a.in.cur; k = lex.next())
+        if (k.kind == CodeToken::kString && a.in.cur < k.e) return std::string("cs") + (a.text[k.e - 1] == '\'' ? '\'' : '"') + "F";
+    return "ysiwF";
+}
+
 // The pair goes around the text an operator went over (surround_.lo to
 // .hi): on lines of their own for whole lines (and with yS a level in).
 void Vim::surround_add(Editor& ed, u32 ch) {
     std::string open, close;
+    if (ch == 'e' || ch == 'F') {  // (a block, a string that takes values: the language's)
+        if (refuse()) return;
+        Around a;
+        around(ed, std::min(surround_.lo, ed.buf.size()), &a);
+        const u64 lo = a.in.cur, hi = std::max(lo, std::min<u64>(surround_.hi - a.base, a.text.size()));
+        carry_out(ed, ch == 'e' ? block_add(a.in, lo, hi, surround_.name) : format_add(a.in, lo, hi), a.base);
+        return;
+    }
     if (ch == 't' || ch == 'f') {
         if (surround_.name.empty()) return;
         if (ch == 't') {
@@ -3094,6 +3185,13 @@ void Vim::surround_add(Editor& ed, u32 ch) {
 // inside along; a tag (t) is its two tags; f is a function call, its name
 // and brackets.
 bool Vim::surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi) {
+    if (ch == 'F') {
+        Around a;
+        around(ed, ed.cursor(), &a);
+        if (!format_find(a.in, olo, ohi, clo, chi)) return false;
+        for (u64* x : {olo, ohi, clo, chi}) *x += a.base;
+        return true;
+    }
     u32 obj = ch;
     switch (ch) {
         case 'r': obj = '['; break;
@@ -3147,6 +3245,17 @@ bool Vim::surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* 
 void Vim::surround_change(Editor& ed, u32 ch, bool to_new) {
     (void)to_new;
     std::string open, close;
+    const char from = surround_.from;
+    auto quote = [](u32 c) { return c == '"' || c == '\'' || c == '`'; };
+    if (ch == 'F' && !quote(static_cast<u8>(from)) && from != 'e') open = code->format_open, close = code->format_close;
+    if ((ch == 'e' && from == 'e') || (ch == 'F' && open.empty()) || (from == 'F' && quote(ch))) {
+        if (refuse()) return;
+        Around a;
+        around(ed, ed.cursor(), &a);
+        const u32 count = static_cast<u32>(std::max<u64>(1, surround_.lo));
+        carry_out(ed, ch == 'e' ? block_change(a.in, count, surround_.name, {}, {}) : ch == 'F' ? string_to_format(a.in) : format_to_string(a.in, static_cast<char>(ch)), a.base);
+        return;
+    }
     if (ch == 't' || ch == 'f') {
         if (surround_.name.empty()) return;
         if (ch == 't') {
@@ -3156,13 +3265,25 @@ void Vim::surround_change(Editor& ed, u32 ch, bool to_new) {
             open = surround_.name + "(";
             close = ")";
         }
-    } else if (!surround_pair(ch, &open, &close)) {
+    } else if (ch != 'e' && ch != 'F' && !surround_pair(ch, &open, &close)) {
         return;
     }
     if (refuse()) return;
+    if (from == 'e') {
+        Around a;
+        around(ed, ed.cursor(), &a);
+        carry_out(ed, block_change(a.in, static_cast<u32>(std::max<u64>(1, surround_.lo)), {}, open, close), a.base);
+        return;
+    }
     u64 olo, ohi, clo, chi;
     if (!surround_find(ed, static_cast<u8>(surround_.from), static_cast<u32>(std::max<u64>(1, surround_.lo)), &olo, &ohi, &clo, &chi)) {
         failed_ = true;
+        return;
+    }
+    if (ch == 'e') {
+        Around a;
+        around(ed, ed.cursor(), &a);
+        carry_out(ed, pair_to_block(a.in, olo - a.base, ohi - a.base, clo - a.base, chi - a.base), a.base);
         return;
     }
     ed.begin_group();
@@ -4601,12 +4722,13 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             case kSurroundAdd:
             case kSurroundChangeTo:
                 if (ctrl || c == kBack) return done();
-                if (c == 't' || c == '<' || c == 'f') {  // (a tag's name, or a function's, typed next: Enter ends it)
-                    surround_.kind = c == 'f' ? 'f' : 't';
-                    surround_.name.clear();
+                surround_.name.clear();
+                if (c == 't' || c == '<' || c == 'f' || (c == 'e' && code->headed && (a == kSurroundAdd || surround_.from == 'e'))) {
+                    // (a tag's name, a function's, or a block's header, typed next: Enter ends it)
+                    surround_.kind = c == 'f' || c == 'e' ? static_cast<char>(c) : 't';
                     surround_.change = a == kSurroundChangeTo;
                     await_ = kSurroundName;
-                    message_ = c == 'f' ? "function: " : "<";
+                    message_ = c == 'f' ? "function: " : c == 'e' ? "block: " : "<";
                     return kHandled;
                 }
                 if (a == kSurroundAdd) surround_add(ed, c);
@@ -4626,11 +4748,17 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     surround_.name += utf8_of(c);
                 }
                 await_ = kSurroundName;
-                message_ = (surround_.kind == 'f' ? "function: " : "<") + surround_.name;
+                message_ = (surround_.kind == 'f' ? "function: " : surround_.kind == 'e' ? "block: " : "<") + surround_.name;
                 return kHandled;
             case kSurroundDelete: {
                 if (ctrl) return done();
                 if (refuse()) return done();
+                if (c == 'e') {  // (a block's words, or its header)
+                    Around in;
+                    around(ed, cur, &in);
+                    carry_out(ed, block_remove(in.in, total()), in.base);
+                    return done();
+                }
                 u64 olo, ohi, clo, chi;
                 if (!surround_find(ed, c, total(), &olo, &ohi, &clo, &chi)) return fail();
                 ed.begin_group();
@@ -5661,6 +5789,14 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             go(ed, ls);
             return done();
         }
+        // The argument, item or statement at the cursor changed places with
+        // the one after it or before it; a list split or joined.
+        case kG | ')':
+        case kG | '(':
+        case kG | '|':
+            if (op_ || visual()) return fail();
+            structure(ed, c == (kG | ')') ? StructEdit::kNext : c == (kG | '(') ? StructEdit::kPrevious : StructEdit::kSplit, times);
+            return done();
         case '.': {
             if (dot_.empty() || replaying_) return done();
             clear_pending();

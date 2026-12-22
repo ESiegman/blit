@@ -36,6 +36,8 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
 | Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |
 | Fold / unfold the block at the cursor | Cmd+Option+[ / ] | Ctrl+Alt+[ / ] |
+| Fold or unfold every `#ifdef` branch / comment / function body | the command search, or `\ E I` / `\ E C` / `\ E B` | same |
+| Swap the argument, item or statement with the next / the one before; split a list or join it ([Structure edits](editing.md#structure-edits)) | `g)` / `g(`; `g\|` in Vim's Normal mode, or the command search | same |
 | Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
 | Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
 | Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |

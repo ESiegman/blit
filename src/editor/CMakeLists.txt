@@ -19,6 +19,8 @@ target_sources(blit PRIVATE
   buildsdk.cpp
   callorder.cpp
   can.cpp
+  cargo.cpp
+  cargotests.cpp
   cdc.cpp
   chart.cpp
   classdiagram.cpp
@@ -34,6 +36,7 @@ target_sources(blit PRIVATE
   cython.cpp
   dap.cpp
   datafile.cpp
+  debugformat.cpp
   debugger.cpp
   debugtext.cpp
   diagram.cpp

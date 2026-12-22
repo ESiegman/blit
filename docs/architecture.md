@@ -188,6 +188,7 @@ Quick lookup for the most common targets:
 | Text in columns: aligning, sequences, sums, tables and matrices by rows and columns | src/editor/aligntext.*, numbercol.*, tableedit.hpp (mdtable.cpp, matrixedit.cpp: how each language writes a matrix is its `MatrixSyntax`), src/app/appcolumns.cpp; the changes made at once: `BufferAccess::front_changes` |
 | A name's case cycled, text transformed (sorted, escaped, encoded) | src/editor/texttransform.* (the table of transforms: a new one is a row), src/app/apptransform.cpp (what they are of, the list and its diff) |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
+| Structure edits (swap, split, blocks, f-strings), a language's comments, quotes and block words | src/core/structedit.*, codetext.* (`CodeStyle` table); keys in src/core/vim.*, commands in src/app/appshape.cpp |
 | Key notation, mappings | src/core/keymap.* |
 | Drawing a frame | src/editor/render.*, frame.hpp (plain data); cells: src/view/grid.*; fonts: src/view/font.*, shape.* |
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |

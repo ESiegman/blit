@@ -95,6 +95,10 @@ void match_defs(const std::vector<TestCase>& tests, const std::string& full, boo
         const size_t before = at->size();
         for (size_t i = 0; i < tests.size(); ++i) {
             const TestCase& t = tests[i];
+            if (t.adapter) {  // (its own way of saying so; each case of one)
+                if (t.adapter->defined(t, full, name)) at->emplace_back(line, static_cast<int>(i));
+                continue;
+            }
             if (py ? t.runner == TestCase::kPytest && unparametrised(t.id) == t.group + "::" + name && full.ends_with("/" + t.group)
                    : t.runner != TestCase::kPytest && (t.id == name || t.id.ends_with("." + name) || t.id.ends_with("/" + name))) {
                 at->emplace_back(line, static_cast<int>(i));
@@ -191,6 +195,15 @@ bool report_is(const TestCase& t, const std::string& of) {
         case TestCase::kFramework: return !t.command.empty() && of == "framework:" + t.command[0];
         default: return false;
     }
+}
+
+// A test as the output said it ended.
+void mark_live(TestCase* t, const BuildScan::TestResult& r) {
+    t->result = static_cast<TestCase::Result>(r.result);
+    t->message = r.message;
+    t->seconds = r.seconds;
+    t->fail_path = r.result == TestCase::kFailed ? r.path : std::string();
+    t->fail_line = r.result == TestCase::kFailed ? r.line : 0;
 }
 
 bool cpp_path(std::string_view p) {
@@ -357,6 +370,7 @@ void TestsFeature::after_build(u64 doc, int status) {
     const TestUi& u = *testui_;
     if (!u.looked || u.looking || u.running) return;
     const std::string cmd = build_.task_command(doc);
+    if (cmd.starts_with("cargo ") && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter; })) return find();
     if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
     if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
     find();
@@ -400,7 +414,7 @@ void TestsFeature::find() {
         if (!t.config && t.system != "CMake" && t.system != "Python" && (n.ends_with(" test") || n.ends_with(" tests") || n.ends_with(" check")))
             task_tests.emplace_back(t.name, t.system + "\t" + t.name);  // (task_key's form)
     }
-    u.worker = std::jthread([&u, root, py = python_.python_waiter(), runners = tests_.test_runners(), task_tests] {
+    u.worker = std::jthread([&u, root, py = python_.python_waiter(), runners = tests_.test_runners(), task_tests](std::stop_token stop) {
         TestUi::Found f;
         f.root = root;
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
@@ -518,6 +532,7 @@ void TestsFeature::find() {
         std::vector<std::string> folders{root};
         for (const FsEntry& e : fs_list(root))
             if (e.dir && !e.name.starts_with('.') && e.name != "node_modules" && !e.name.starts_with("build") && !e.name.starts_with("cmake-build")) folders.push_back(root + "/" + e.name);
+        std::vector<const TestAdapter*> whole;  // (adapters the folder itself is one's: the folders in it are listed with it)
         std::string runner_said;  // (a runner found whose list said nothing: its last line)
         for (const std::string& d : folders) {
             const std::vector<FsEntry> here = fs_list(d);
@@ -542,6 +557,42 @@ void TestsFeature::find() {
                 }
             }
             for (const TestRunner& r : runners) {
+                if (r.adapter && d != root && std::ranges::any_of(whole, [&](const TestAdapter* a) { return a->extension == std::string_view(r.adapter->extension); })) continue;
+                if (!r.unless.empty() && fs_kind(d + "/" + r.unless) == 1) continue;
+                if (r.adapter) {
+                    if (std::ranges::none_of(r.detect, [&](const std::string& g) { return fs_kind(d + "/" + g) == 1; })) continue;
+                    if (d == root) whole.push_back(r.adapter);
+                    std::string out;
+                    std::string check;
+                    for (const std::string& p : r.adapter->programs) check += "command -v " + p + " >/dev/null 2>&1 || { echo blit-no-" + p + "; exit 1; }; ";
+                    // (Every test program is built to be asked: a first build takes minutes.)
+                    fs_run(d, exports + check + "cd " + sh_word(on_host(d)) + " && { " + r.list + "; } 2>&1", &out, 1'800'000, stop);
+                    if (stop.stop_requested()) return;
+                    if (out.starts_with("blit-no-")) {
+                        const std::string missing = not_installed(out.substr(8, out.find('\n') - 8), host);
+                        f.missing += (f.missing.empty() ? "" : "; ") + missing + ", so " + r.name + "'s tests are not listed";
+                        runner_said += (runner_said.empty() ? "" : "; ") + missing;
+                        continue;
+                    }
+                    std::vector<TestCase> listed = r.adapter->list(out);
+                    if (listed.empty()) {
+                        const std::string line = runner_said_line(out);
+                        runner_said += (runner_said.empty() ? "" : "; ") + r.name + (line.empty() || line.starts_with('{') ? " listed no tests" : ": " + line);
+                    }
+                    for (TestCase& t : listed) {
+                        t.runner = TestCase::kHdl;
+                        t.adapter = r.adapter;
+                        t.dir = d;
+                        t.cwd = r.name;
+                        if (remote) {  // (paths there: debugged, and its files opened, there)
+                            for (std::string* p : {&t.home, &t.source})
+                                if (p->starts_with('/')) *p = remote_path(host, *p);
+                            if (!t.command.empty()) t.command[0] = remote_path(host, t.command[0]);
+                        }
+                        f.tests.push_back(std::move(t));
+                    }
+                    continue;
+                }
                 const FsEntry* hit = nullptr;
                 for (const FsEntry& e : here)
                     if (!e.dir && std::ranges::any_of(r.detect, [&](const std::string& g) { return fnmatch(g.c_str(), e.name.c_str(), 0) == 0; })) {
@@ -936,10 +987,11 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
             continue;
         }
         std::vector<std::string> chosen;
+        std::vector<const TestCase*> cases;  // (the same, for an adapter)
         size_t of_it = 0;
         for (const TestCase& t : u.tests) of_it += t.runner == TestCase::kHdl && t.dir == d && t.cwd == name;
         for (const size_t i : pick)
-            if (const TestCase& t = u.tests[i]; t.runner == TestCase::kHdl && t.dir == d && t.cwd == name) chosen.push_back(t.id);
+            if (const TestCase& t = u.tests[i]; t.runner == TestCase::kHdl && t.dir == d && t.cwd == name) chosen.push_back(t.id), cases.push_back(&t);
         if (chosen.size() == of_it) chosen.clear();
         std::string out;
         if (r->junit.empty()) {
@@ -959,7 +1011,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
             u.cov_reports.push_back({cobertura, d, false, 'c'});
             helper("rm -f " + here(cobertura));
         }
-        const std::string runner = test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
+        const std::string runner = r->adapter ? r->adapter->run(cases, chosen.empty(), on_host(out)) : test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
         parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") +
                         (env.empty() && debug.empty() ? runner : env + debug + "sh -c " + sh_word(runner)) + ")");
     }
@@ -1058,13 +1110,22 @@ void TestsFeature::run_touched() {
             const bool fresh = f.starts_with('?');
             if (fresh) f.erase(0, 1);
             if (f.empty() || std::ranges::find(changed, f) != changed.end()) continue;
-            if (fresh && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
+            if (fresh && !test_adapter_for(f) && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
             changed.push_back(std::move(f));
         }
         if (changed.empty()) return status_.notify("Nothing has changed since the last commit");
         const std::vector<std::string> touched = files_touched(changed, arch_deps(files));
         TestUi& u = *testui_;
         std::vector<size_t> which;
+        // (An adapter's: those of the package a changed file is in, the innermost.)
+        for (const std::string& f : changed) {
+            const std::string full = root + "/" + f;
+            size_t deepest = 0;
+            for (const TestCase& t : u.tests)
+                if (t.adapter && !t.home.empty() && full.starts_with(t.home + "/")) deepest = std::max(deepest, t.home.size());
+            for (size_t i = 0; deepest && i < u.tests.size(); ++i)
+                if (const TestCase& t = u.tests[i]; t.adapter && t.home.size() == deepest && full.starts_with(t.home + "/") && std::ranges::find(which, i) == which.end()) which.push_back(i);
+        }
         for (const ArchFile& f : files) {
             if (!std::ranges::binary_search(touched, f.path)) continue;
             const bool py = python_path(f.path);
@@ -1119,9 +1180,14 @@ void TestsFeature::ended(u64 doc) {
     std::vector<std::pair<char, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
     for (const TestUi::CovReport& r : u.cov_reports) covs.emplace_back(r.kind, on_host(r.dir));
     const size_t nreports = u.reports.size();
-    auto parse = [covs, nreports](const std::vector<std::string>& texts) {
+    std::vector<const TestAdapter*> readers;  // (each report's: an adapter's, else JUnit's)
+    for (const auto& [r, of] : u.reports) {
+        const auto t = std::ranges::find_if(u.tests, [&](const TestCase& c) { return c.adapter && report_is(c, of); });
+        readers.push_back(t == u.tests.end() ? nullptr : t->adapter);
+    }
+    auto parse = [covs, nreports, readers](const std::vector<std::string>& texts) {
         auto parsed = std::make_shared<TestUi::Parsed>();
-        for (size_t i = 0; i < nreports && i < texts.size(); ++i) parsed->junit.push_back(parse_junit(texts[i]));
+        for (size_t i = 0; i < nreports && i < texts.size(); ++i) parsed->junit.push_back(readers[i] ? readers[i]->report(texts[i]) : parse_junit(texts[i]));
         for (size_t i = 0; i < covs.size() && nreports + i < texts.size(); ++i) {
             const std::string& text = texts[nreports + i];
             const auto& [kind, dir] = covs[i];
@@ -1199,7 +1265,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     std::unordered_multimap<std::string, size_t> by_name;
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
-        by_name.emplace(t.runner == TestCase::kCTest || t.runner == TestCase::kHdl || (t.runner == TestCase::kFramework && t.framework == "GoogleTest") ? t.id
+        by_name.emplace(t.adapter ? t.name : t.runner == TestCase::kCTest || t.runner == TestCase::kHdl || (t.runner == TestCase::kFramework && t.framework == "GoogleTest") ? t.id
                         : t.runner == TestCase::kFramework                                                                              ? t.id.substr(0, t.id.find('/'))
                                                                                                                                         : t.name,
                         i);
@@ -1216,14 +1282,21 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         out->erase(std::unique(out->begin(), out->end()), out->end());
     };
     std::vector<size_t> found;
+    bool unlisted = false;  // (a test written since they were listed, an adapter's: listed again after)
     for (size_t ri = 0; ri < u.reports.size(); ++ri) {
         const std::string& of = u.reports[ri].second;
         const std::string& xml = texts[k++];
         for (const TestOutcome& o : parsed && ri < parsed->junit.size() ? parsed->junit[ri] : parse_junit(xml)) {
             bool known = false;
             candidates(o, &found);
+            if (std::ranges::any_of(found, [&](size_t ti) { return u.tests[ti].adapter && report_is(u.tests[ti], of); })) {
+                std::erase_if(found, [&](size_t ti) { return !report_is(u.tests[ti], of); });
+                const int one = adapter_test(u.tests, found, o.name, o.classname, u.last_run);
+                found.clear();
+                if (one >= 0) found.push_back(static_cast<size_t>(one));
+            }
             for (const size_t ti : found)
-                if (TestCase& t = u.tests[ti]; report_is(t, of) && outcome_is(o, t)) {  // (two build folders have tests of the same name)
+                if (TestCase& t = u.tests[ti]; report_is(t, of) && (t.adapter || outcome_is(o, t))) {  // (two build folders have tests of the same name)
                     // (Failed, then passed with nothing saved since: flaky.)
                     if (o.result == TestCase::kFailed) u.failed_at[t.id] = u.saves;
                     else if (const auto f = u.failed_at.find(t.id); o.result == TestCase::kPassed && f != u.failed_at.end() && f->second == u.saves) t.flaky = true;
@@ -1237,6 +1310,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     known = true;
                     break;
                 }
+            unlisted = unlisted || (!known && ri < u.reports.size() && std::ranges::any_of(u.tests, [&](const TestCase& t) { return t.adapter && report_is(t, of); }));
             if (known || !of.empty() || !o.classname.empty() || o.result != TestCase::kFailed) continue;
             if (!uncollected.empty()) {
                 ++more;
@@ -1249,6 +1323,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     }
     u.reports.clear();
     u.keep.clear();
+    if (unlisted) find();
     if (more) uncollected += " (and " + std::to_string(more) + " more)";
     // Formal runs: how each task went, its failed properties problems, its counterexample kept for its waves.
     if (!u.formal.empty()) {
@@ -1518,9 +1593,16 @@ std::string TestsFeature::failure_dump() {
 // added, under the task's name and its framework.
 void TestsFeature::output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) {
     TestUi& u = *testui_;
+    std::vector<size_t> all;  // (an adapter's tests)
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (u.tests[i].adapter) all.push_back(i);
     for (const BuildScan::TestResult& r : results) {
         const std::string group = task + " (" + r.framework + ")";
         bool marked = false;
+        if (const int i = r.program.empty() ? -1 : adapter_test(u.tests, all, r.name, r.program, {}); i >= 0) {
+            mark_live(&u.tests[static_cast<size_t>(i)], r);
+            continue;
+        }
         size_t after = u.tests.size();  // (a new one: after the others of its group)
         for (size_t i = 0; i < u.tests.size(); ++i) {
             TestCase& t = u.tests[i];
@@ -1563,23 +1645,26 @@ void TestsFeature::task_ended(const std::string& task, int status, bool stopped)
     }
 }
 
-// The Tests tab's run's pytest tests, each as it ends (blit's plugin's
-// word, through the output's scan): marked at once, a failure with where
+// The Tests tab's run's pytest tests and an adapter's, each as it ends
+// (blit's plugin's word or the runner's own, through the output's scan): marked at once, a failure with where
 // in its file it failed.
 void TestsFeature::live(u64 doc, const std::vector<BuildScan::TestResult>& results) {
     if (!testui_) return;
     TestUi& u = *testui_;
     if (!u.running || doc != u.term) return;
     bool any = false;
+    std::vector<size_t> adapted;
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (u.tests[i].adapter) adapted.push_back(i);
     for (const BuildScan::TestResult& r : results) {
+        if (!r.program.empty()) {
+            if (const int i = adapter_test(u.tests, adapted, r.name, r.program, u.last_run); i >= 0) mark_live(&u.tests[static_cast<size_t>(i)], r), any = true;
+            continue;
+        }
         if (r.framework != "pytest") continue;
         for (TestCase& t : u.tests)
             if (t.runner == TestCase::kPytest && t.id == r.name) {
-                t.result = static_cast<TestCase::Result>(r.result);
-                t.message = r.message;
-                t.seconds = r.seconds;
-                t.fail_path = r.result == TestCase::kFailed ? r.path : std::string();
-                t.fail_line = r.result == TestCase::kFailed ? r.line : 0;
+                mark_live(&t, r);
                 any = true;
                 break;
             }
@@ -1691,10 +1776,11 @@ const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
     // once the project is known to have no tests.)
     // (A project with none found, found for the folder worked in: a file's
     // own folder's, before the project's was chosen, is looked at again.)
-    if ((!py && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty() && u.root == workspace_.build_root())) return x.at;
+    const TestAdapter* const adapter = test_adapter_for(path);
+    if ((!py && !adapter && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty() && u.root == workspace_.build_root())) return x.at;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string full = full_path(path);
-    const std::vector<std::pair<u32, std::string>> defs = find_test_defs(text, py);
+    const std::vector<std::pair<u32, std::string>> defs = adapter ? adapter->defs(text) : find_test_defs(text, py);
     if (!defs.empty() && tests_stale()) find();  // (a file with tests in it: the project's are looked for)
     match_defs(u.tests, full, py, defs, &x.at);
     return x.at;
@@ -1819,7 +1905,8 @@ void TestsFeature::debug(size_t i) {
     const TestCase& t = u.tests[i];
     if (t.runner == TestCase::kPytest) return debug_.debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
     if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return debug_cocotb(i);
-    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's and a test program's own tests can be debugged");
+    if (t.adapter) return debug_adapted(i);
+    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's and a test program's own tests can be debugged");
     // (The program after a launcher CTest puts before it, valgrind's, env's:
     // that is what is debugged, in the test's own environment, after the
     // run configuration's, as ctest runs it.)
@@ -1845,6 +1932,28 @@ void TestsFeature::debug(size_t i) {
         env.push_back(std::move(e));
     }
     debug_.debug_once_in(t.command[at], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
+}
+
+// An adapter's test debugged: its program built as it is now (what is to
+// be done said if that fails), then run in the debugger with the arguments
+// that run that test alone.
+void TestsFeature::debug_adapted(size_t i) {
+    const TestCase t = testui_->tests[i];
+    const std::string build = t.adapter->build(t);
+    if (build.empty()) return status_.notify(t.name + " has no program of its own to debug (a documentation test): Run runs it");
+    std::string host, there;
+    split_remote(t.dir, &host, &there);
+    status_.notify("Building " + t.group + "\xE2\x80\xA6");
+    const std::string cmd = project_env_exports(project_env(t.dir).vars) + "cd " + sh_word(on_host(t.dir)) + " && " + build;
+    tasks_.host_run(host, {"sh", "-c", cmd}, host.empty() ? t.dir : std::string(), [this, t, host](int status, const std::string& out, const std::string& err) {
+        std::vector<std::string> env;
+        if (const BuildTask* c = build_.run_config()) env = c->env;
+        const std::string program = t.adapter->built(t, out, &env);
+        if (status != 0 || program.empty()) return status_.notify("Cannot debug " + t.name + ", its program does not build: " + runner_said_line(err.empty() ? out : err), 1);
+        std::string args;
+        for (size_t k = 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
+        debug_.debug_once_in(host.empty() ? program : remote_path(host, program), args, t.home, env);
+    });
 }
 
 // A cocotb test debugged: run as it is (make, in the output terminal), its
