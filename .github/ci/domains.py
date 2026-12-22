@@ -87,7 +87,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram
+    "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit""",
@@ -105,7 +105,7 @@ DOMAINS = {
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
-        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom waveflow wavetabs
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
@@ -128,8 +128,10 @@ DOMAINS = {
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
-    # irgcctree), the names in them gone to, and their functions drawn.
-    "ir": "ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph",
+    # irgcctree), the names in them gone to, their functions drawn, and the IR
+    # after each of a compiler's passes.
+    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph
+        irpasses irpassesllvm irpassesmlir irpassesgcc apppasses""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
@@ -151,7 +153,7 @@ DOMAINS = {
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview""",
+        appcompare appdiagramview appdiagramrun""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
@@ -178,9 +180,9 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "ir": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
+    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",

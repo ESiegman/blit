@@ -54,6 +54,7 @@ target_sources(blit PRIVATE
   diagram.cpp
   diagramlang.cpp
   diagramtab.cpp
+  statemachine.cpp
   dired.cpp
   diskuse.cpp
   doclib.cpp
@@ -115,6 +116,10 @@ target_sources(blit PRIVATE
   irllvm.cpp
   irgraph.cpp
   irmlir.cpp
+  irpasses.cpp
+  irpassesgcc.cpp
+  irpassesllvm.cpp
+  irpassesmlir.cpp
   irrtl.cpp
   isa.cpp
   kernel.cpp
@@ -293,6 +298,7 @@ target_sources(blit PRIVATE
   wavecompare.cpp
   wavedecode.cpp
   wavedrom.cpp
+  timingcheck.cpp
   waveflow.cpp
   wavetabs.cpp
   wavetile.cpp

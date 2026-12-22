@@ -64,6 +64,9 @@ public:
     virtual bool hdl_wait_far(std::function<void()> then) = 0;
     virtual void hdl_wave_add(const std::string& module, const std::string& name) = 0;
     virtual void schematic_open(bool fsm, std::string cone) = 0;
+    // The state machine a tab of an HDL design's shows (false: none): its
+    // name, and it as a Mermaid state diagram.
+    virtual bool state_machine_shown(const Doc& d, std::string* name, std::string* mermaid) = 0;
 
     // For the tests: a counterexample's dump's failed property; a Verilog
     // testbench at a line, run.

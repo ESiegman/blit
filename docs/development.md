@@ -187,7 +187,9 @@ src/editor/sequence.cpp     sequence diagrams laid out: participants, lifelines,
 src/editor/pie.cpp          pie charts laid out: wedges, their shares, a legend, as drawings
 src/editor/gantt.cpp        Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
 src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, as drawings
-src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
+src/editor/wavedrom.cpp     WaveDrom timing diagrams: the signals' waves, points, arrows and constraints as drawings
+src/editor/timingcheck.*    WaveJSON read (as its examples write it), and its named constraints read and checked against the waves
+src/editor/statemachine.*   a Mermaid state diagram as a machine: stepped by its events, checked for what is unreachable or missing
 src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
 src/editor/diagramsay.hpp   what those readers share: statements with their lines, words as labels, a flowchart built up node by node
 src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind it is (plantuml.cpp), then sequence and state, class and component, activity, and mindmap, work breakdown and Gantt

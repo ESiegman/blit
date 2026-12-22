@@ -82,6 +82,7 @@
 #include "appprojects.hpp"
 #include "appstack.hpp"
 #include "appkconfig.hpp"
+#include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
@@ -101,6 +102,7 @@
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
@@ -659,6 +661,7 @@ struct App::Lent final : AppCore {
     bool hdl_wait_far(std::function<void()> then) override { return app.hdl().hdl_wait_far(std::move(then)); }
     void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl().hdl_wave_add(module, name); }
     void schematic_open(bool fsm, std::string cone) override { app.hdl().schematic_open(fsm, std::move(cone)); }
+    bool state_machine_shown(const Doc& d, std::string* name, std::string* mermaid) override { return app.hdl().state_machine_shown(d, name, mermaid); }
     void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_rows(prompt, typed, std::move(chose)); }
     void find_set_items(std::vector<std::string> items) override { app.find_set_items(std::move(items)); }
     bool find_open() override { return app.find_open_; }
@@ -2113,6 +2116,7 @@ struct App::Features {
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
+    PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
@@ -2191,6 +2195,7 @@ struct App::Features {
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
+    DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2277,6 +2282,7 @@ DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
+PassesFeature& App::passes() { return features().passes; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
@@ -2350,6 +2356,7 @@ FlashFeature& App::flashing() { return features().flashing; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
+DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

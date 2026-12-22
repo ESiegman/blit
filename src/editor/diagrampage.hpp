@@ -9,6 +9,7 @@
 // Plain data: any feature's logic may make one.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -45,6 +46,19 @@ struct DiagramPage {
     std::string heading;
     std::vector<DiagramPart> diagrams;  // the first shown first
     std::vector<DiagramNode> nodes;
+    // For a diagram that is stepped (a state machine's run): a numbered mark
+    // on an arrow, by its two ends and which of the arrows between them it
+    // is; and the tab's bottom row while no node is chosen, with keys that
+    // are the feature's own, before the tab's.
+    struct Badge {
+        size_t diagram = 0;
+        std::string from, to;
+        size_t nth = 0;
+        std::string text;
+    };
+    std::vector<Badge> badges;
+    std::string said;
+    std::vector<std::pair<std::string, std::string>> keys;
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };

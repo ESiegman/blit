@@ -14,6 +14,7 @@
 #include "lsp.hpp"
 #include "apparch.hpp"
 #include "appasm.hpp"
+#include "apppasses.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appcompdefs.hpp"
@@ -120,6 +121,15 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
     cmds.own("Show the source, its IR and its assembly side by side", {}, [this] { assembly().panes_open(); });
     cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
+    cmds.own("Step through the compiler's passes\xE2\x80\xA6", {}, [this] {
+        passes().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); });
+    });
+    cmds.own("Go to the next pass that changed something", {}, [this] { passes().step(1); });
+    cmds.own("Go to the previous pass that changed something", {}, [this] { passes().step(-1); });
+    cmds.own("Compare the IR with another pass's\xE2\x80\xA6", {}, [this] { passes().against(); });
+    cmds.own("Find the pass that added or removed a line\xE2\x80\xA6", {}, [this] { passes().find(); });
+    cmds.own("Choose the function whose passes are shown\xE2\x80\xA6", {}, [this] { passes().function(); });
+    cmds.own("Show the lines a pass removed (on or off)", {}, [this] { passes().removed(); });
     cmds.own("Show the IR's debug information (on or off)", {}, [this] { assembly().ir_debug_info(); });
     auto ir_graph = [this](IrGraphKind kind) {  // (where the cursor is, first: the IR's tab may come to the front)
         IrGraphFeature::From from = ir_graphs().here();

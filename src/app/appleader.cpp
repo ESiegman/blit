@@ -462,6 +462,14 @@ std::vector<Leaf> leader_tree() {
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
+    group("c>", "compiler's passes");
+    cmd("c>s", "step through them\xE2\x80\xA6", "Step through the compiler's passes\xE2\x80\xA6");
+    cmd("c>n", "next that changed it", "Go to the next pass that changed something");
+    cmd("c>p", "previous that changed it", "Go to the previous pass that changed something");
+    cmd("c>c", "compare with\xE2\x80\xA6", "Compare the IR with another pass's\xE2\x80\xA6");
+    cmd("c>/", "find a line's pass\xE2\x80\xA6", "Find the pass that added or removed a line\xE2\x80\xA6");
+    cmd("c>f", "function\xE2\x80\xA6", "Choose the function whose passes are shown\xE2\x80\xA6");
+    cmd("c>r", "removed lines", "Show the lines a pass removed (on or off)");
     group("cQ", "compiler definitions");
     cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
     cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
@@ -1234,6 +1242,8 @@ std::vector<Leaf> leader_tree() {
     cmd("ue", "side panel", "Show or hide the side panel");
     cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");
+    cmd("um", "run state machine", "Run the state machine");
+    cmd("uT", "check timing diagram", "Check the timing diagram");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");

@@ -305,7 +305,7 @@ u64 AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form, bool 
     Pane* had_in = nullptr;
     Doc* had = nullptr;
     layout_.each_tab_split([&](Pane* p, Doc& x, bool) {
-        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && x.asmv->form == form && x.asmv->cc.empty()) had_in = p, had = &x;
+        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && x.asmv->form == form && x.asmv->cc.empty() && !x.asmv->remake) had_in = p, had = &x;
     });
     if (had) {
         Pane* const editing = input_.keys_split();
@@ -381,7 +381,7 @@ void AsmFeature::panes_open() {
     const std::string path = full_path(src->ed.path), name = path.substr(path.find_last_of('/') + 1);
     u64 ir = 0, code = 0;
     layout_.each_tab([&](const Doc& x, bool) {
-        if (!x.asmv || x.asmv->source != id || !x.asmv->cc.empty()) return;
+        if (!x.asmv || x.asmv->source != id || !x.asmv->cc.empty() || x.asmv->remake) return;
         if (x.asmv->ir && !x.asmv->ir->tree && !ir) ir = x.id;
         if (x.asmv->kind == AsmKind::kAssembly && x.asmv->program.empty() && x.asmv->listing.empty() && !code) code = x.id;
     });
@@ -461,11 +461,12 @@ void AsmFeature::ir_open(const IrChoice& what) {
     if (!front.asmv) return void(tab_beside(AsmKind::kIr, what.ir, what.form));
     AsmTab& t = *front.asmv;
     if (!t.ir) return status_.notify((what.ir->tree ? "A syntax tree" : "A compiler's IR") + std::string(" is made from a source file: go to it first"));
+    if (t.remake) return status_.notify("This is the IR after a pass: go to its file first");
     if (t.ir == what.ir && t.form == what.form) return;
     // (Another tab of the file's has it already: that one.)
     u64 other = 0;
     layout_.each_tab([&](const Doc& x, bool) {
-        if (x.asmv && x.asmv->source == t.source && x.asmv->ir == what.ir && x.asmv->form == what.form) other = x.id;
+        if (x.asmv && x.asmv->source == t.source && x.asmv->ir == what.ir && x.asmv->form == what.form && !x.asmv->remake) other = x.id;
     });
     if (other) return layout_.tab_to_front(other);
     if (t.pick) status_.unnotify(compiling(t)), t.pick = false;  // (chosen now)
@@ -478,9 +479,9 @@ void AsmFeature::ir_open(const IrChoice& what) {
 // The debug information's own lines in the IR beside the file (or in front), or not.
 void AsmFeature::ir_debug_info() {
     Doc* const front = docs_.front_doc();
-    Doc* tab = front && front->asmv && front->asmv->ir ? front : nullptr;
+    Doc* tab = front && front->asmv && front->asmv->ir && !front->asmv->remake ? front : nullptr;
     for (Doc* d : docs_.open_docs())
-        if (!tab && front && d->asmv && d->asmv->ir && d->asmv->source == front->id) tab = d;
+        if (!tab && front && d->asmv && d->asmv->ir && !d->asmv->remake && d->asmv->source == front->id) tab = d;
     if (!tab) return status_.notify("No compiler's IR beside this file: Show the compiler's IR beside the file first");
     tab->asmv->debug_info = !tab->asmv->debug_info;
     if (tab->asmv->ir->tree) status_.notify(tab->asmv->debug_info ? "The syntax tree with each node's place in the file" : "The syntax tree without its places");
@@ -488,9 +489,29 @@ void AsmFeature::ir_debug_info() {
     asm_ask(*tab);
 }
 
+// A file's compile command, found as a tab's is, without what goes before
+// its compiler (a HIP file's: its GPU code's).
+void AsmFeature::compile_command(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then) {
+    tasks_.job([this, path, root = workspace_.build_root(), then = std::move(then)](std::stop_token) -> std::function<void()> {
+        std::vector<std::string> argv;
+        std::string dir, from;
+        const bool ok = command_for(path, root, &argv, &dir, nullptr, AsmKind::kIr, {}, &from);
+        return [this, path, then, ok, argv = without_launcher(std::move(argv)), dir = std::move(dir), from = std::move(from)]() mutable {
+            std::string host, there, arch;
+            std::vector<std::string> archs;
+            if (ok && hip_command(argv, split_remote(path, &host, &there) ? there : path)) {
+                const std::string& set = workspace_.config().gpu_arch;
+                hip_device_command(&argv, !set.empty() ? set : gpu_project_arch(), &archs, &arch);
+            }
+            then(ok, std::move(argv), std::move(dir), std::move(from));
+        };
+    });
+}
+
 // An assembly tab's text asked for (again), from its file as it is saved.
 void AsmFeature::asm_ask(Doc& d) {
     AsmTab& t = *d.asmv;
+    if (t.remake) return t.remake();
     if (t.asking) {
         t.again = true;
         return;

@@ -16,6 +16,7 @@ namespace {
 std::vector<DiagramSaid> as_it_is(std::string_view source) {
     DiagramSaid d;
     d.mermaid = std::string(source);
+    d.why = "Nothing in it";  // (of an empty one)
     return {d};
 }
 
@@ -23,7 +24,7 @@ std::vector<DiagramSaid> mermaid_read(std::string_view source) { return c4_merma
 
 constexpr DiagramLanguage kLanguages[] = {
     {"Mermaid", "mermaid", ".mmd .mermaid", mermaid_read},
-    {"WaveDrom", "wavedrom", "", as_it_is},
+    {"WaveDrom", "wavedrom", ".wavedrom .wavejson", as_it_is},
     {"PlantUML", "plantuml puml", ".puml .plantuml .pu .iuml .wsd", plantuml_read},
     {"D2", "d2", ".d2", d2_read},
     {"C4", "c4", ".c4", c4_read},

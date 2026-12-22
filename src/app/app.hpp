@@ -132,6 +132,7 @@ class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
+class PassesFeature;
 class SigSyncFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
@@ -210,6 +211,7 @@ class FlashFeature;
 class RttFeature;
 class EmbFeature;
 class ImagesFeature;
+class DiagramRunFeature;
 class DiagramViewFeature;
 class MarkdownFeature;
 class LeaderFeature;
@@ -1995,6 +1997,7 @@ private:
     ExitsFeature& exits();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
+    PassesFeature& passes();
     SigSyncFeature& signatures();
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
@@ -2073,6 +2076,7 @@ private:
     RttFeature& rtt();
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
+    DiagramRunFeature& diagram_runs();   // (appdiagramrun.hpp: state machines stepped, timing diagrams checked)
     DiagramViewFeature& diagram_tabs();  // (appdiagramview.hpp: a feature's diagrams in tabs of their own)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)

@@ -15,6 +15,7 @@
 #include "appconfigsync.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
+#include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -85,6 +86,7 @@
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2273,6 +2275,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
         events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
     }
     time_bus_sync();  // (the tabs' time cursors: one moved by hand moves the linked others, apptimebus.cpp)
+    // (Before the splits are laid out: what they show of a tab whose text these
+    // fill again, a diagram's tables, would be gone by the time it is drawn.)
+    ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
+    diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
+    diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
     preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
     peek_layout();  // (a peek's box: placed over its split, laid out last)
@@ -2305,6 +2312,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // bottom line, a menu's on everything).
     if (first) fx_begin_layout();
     if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
+    if (first) passes().sync();  // (the pass the cursor went to in its list: its IR in the tab beside it)
     splits_layout(w, h, fd);
     jump_pulse_layout(fd);
     if (first) start_layout(fd);
@@ -2312,8 +2320,6 @@ void App::layout(int w, int h, FrameDesc& fd) {
     profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     markdown().layout(fd);    // (and a Markdown preview's)
-    ir_graphs().sync();       // (an IR asked for its graphs that is there now, or one drawn that changed)
-    diagram_tabs().sync();    // (a diagram tab whose file was edited, or a new look: painted again)
     images().layout(fd);  // (and an image file's)
     pdfs().layout(fd);    // (and a PDF's)
     tables().layout(fd);  // (and a table's)
@@ -3358,6 +3364,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
+        if (passes().key(k)) return;       // the steps of a compiler's passes: ]p, [p, ]c, [c, m, Enter (apppasses.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
@@ -3366,6 +3373,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
+        if (diagram_runs().key(k)) return;  // a state machine's run (appdiagramrun.cpp), before its tab's own keys
         if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
         if (images().key(k)) return;  // an image file's (appimage.cpp)
         if (pdfs().key(k)) return;    // a PDF's (apppdf.cpp)

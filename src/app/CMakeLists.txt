@@ -60,6 +60,7 @@ add_executable(blit
   appdiag.cpp
   appdoctor.cpp
   appdired.cpp
+  appdiagramrun.cpp
   appdiagramview.cpp
   appdiskuse.cpp
   appdoccomment.cpp
@@ -149,6 +150,7 @@ add_executable(blit
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp
+  apppasses.cpp
   apppdf.cpp
   apppeek.cpp appdrawer.cpp apppreview.cpp
   appperfhud.cpp
