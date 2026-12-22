@@ -163,8 +163,10 @@ def test_elsewhere(t):
     """A file on another machine: its compilers asked there, and run there."""
     d = setup(t)
     t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
+    # (First on the PATH its login shell ends with: macOS's puts /usr/bin before what it was given.)
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
     b = t.blit("ssh://box%s/sum.cpp" % d, env={"BLIT_INIT": t.write("plain.lua", INIT), "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there"),
-                                               "BLIT_FAKE_DOWN": t.path("down"), "PATH": t.path("bin") + ":" + os.environ["PATH"]})
+                                               "BLIT_FAKE_DOWN": t.path("down")})
     b("remotewait;vim:9G;irdump:open:LLVM IR")
     t.check("made there, by the compiler there", called(t)[-1], "clang++ -S -emit-llvm -g -fno-discard-value-names -o - -DX=1 -O1 sum.cpp")
     t.check("and linked to the file", b.one("asmdump"), "9: 14 15 16")
