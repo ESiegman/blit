@@ -12,10 +12,12 @@
 // are kept in step with the text (see Highlights::edit).
 //
 // Grammars and highlight queries are not built in. They are loaded at run
-// time from blit's own data folder, where grammars.hpp puts them.
+// time from blit's own data folder, where grammars.hpp puts them. (A few
+// languages are read by functions of blit's own instead: TextReader.)
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string>
@@ -110,6 +112,30 @@ struct SyntaxExits {
     std::vector<std::pair<u64, u64>> inner;
 };
 
+// A language read by a function of blit's own instead of a grammar, where
+// what is wanted of the text is more than a tree gives (a compiler's IR:
+// src/editor/ir.hpp). Everything that is asked of a Syntax for its colours,
+// folds and definitions is answered from what it gives, so a file of such a
+// language is one like any other; it is always there, with nothing to
+// install.
+struct TextRead {
+    std::vector<u32> off;    // its colours: from each byte on, a style (ascending)
+    std::vector<u8> style;   // (1: the reader's first of `styles`; 0: plain)
+    SyntaxStructure shape;   // (the whole text's)
+    std::shared_ptr<const void> facts;  // what else it found, for those who know the language (Syntax::facts)
+};
+struct TextReader {
+    std::string lang;                 // the language's id
+    std::string name;                 // and its name, as people write it
+    std::vector<std::string> styles;  // capture names, as a highlight query's
+    std::function<bool(std::string_view file)> is_file;  // whether a file of this name (without its folder) is of it
+    std::function<TextRead(std::string_view text)> read;  // (on the worker)
+};
+// Added as blit starts (static initializers), and never taken away.
+void text_reader_add(TextReader r);
+const std::vector<TextReader>& text_readers();
+const TextReader* text_reader(std::string_view lang);  // null: a grammar's language
+
 struct SyntaxStats {
     double setup_ms = 0;    // from attach until a compiled query was available
     double quick_ms = 0;    // big files: parsing and colouring just the start, before the full parse
@@ -201,6 +227,9 @@ public:
     bool ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms = 500);
     // The exits of the innermost function around byte `at` (out->end 0: it is in none).
     bool ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms = 200);
+    // What a TextReader found besides, of the text as it is now (null: a
+    // grammar's language, or not read yet, `wait_ms` waited for it at most).
+    std::shared_ptr<const void> facts(const Buffer& buf, int wait_ms = 0);
     // Capture names by style id, e.g. "keyword.function". Index 0 is plain text.
     const std::vector<std::string>& style_names() const { return names_; }
     // Something the user should know (grammar failed to load, ...), once.
@@ -238,14 +267,15 @@ private:
         u64 version = 0;
         Highlights hl;
         SyntaxStructure shape;
+        std::shared_ptr<const void> facts;
         std::vector<std::string> names;
         std::string message;
     };
     struct Engine;  // everything tree-sitter, used only by the worker
-    // A question for the worker (ask_around, ask_statements, ask_all, ask_exits), answered once its
+    // A question for the worker (ask_around, ask_statements, ask_all, ask_exits, facts), answered once its
     // tree is of `version`.
     struct Ask {
-        enum : u8 { kNone, kAround, kStatements, kAll, kExits } kind = kNone;
+        enum : u8 { kNone, kAround, kStatements, kAll, kExits, kFacts } kind = kNone;
         u64 version = 0;
         u64 lo = 0, hi = 0;
         bool answered = false, ok = false;
@@ -253,12 +283,14 @@ private:
         std::vector<SyntaxStatements> blocks;
         SyntaxStructure all;
         SyntaxExits exits;
+        std::shared_ptr<const void> facts;
     };
     bool ask(const Buffer& buf, Ask& q, int wait_ms);
     void answer(Ask& q);
 
     void run();
     void work(Job& job);
+    void work_reader(Job& job);
     void publish(Result&& r);
 
     // Main thread.
@@ -272,6 +304,8 @@ private:
     u64 asked_first_ = 0, asked_last_ = 0;  // lines covered by the last request
     Highlights hl_;
     SyntaxStructure shape_;
+    std::shared_ptr<const void> facts_;
+    u64 facts_version_ = 0;
     std::vector<std::string> names_;
     std::string message_;
     Notify notify_;

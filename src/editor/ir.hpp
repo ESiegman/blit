@@ -1,0 +1,172 @@
+#pragma once
+// Compilers' intermediate representations, behind one interface: the IR
+// tab (appasm.cpp), its names (appir.cpp) and what is built on them know
+// only what is here, and each IR is an adapter in a file of its own (its
+// name after ir: irllvm.cpp, irgimple.cpp), which alone knows its text and
+// the compiler that writes it. A new IR is a new file that ends with
+// BLIT_IR(...), and a line in CMakeLists.txt.
+//
+// An adapter gives four things: whether a file is of it, by its name; its
+// text read (colours, folds, functions, and every name with where it is
+// defined); a compiler's output as the tab beside a file shows it, each
+// line with the source line it is of; and the command that makes it out of
+// the file's own build command.
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "common.hpp"
+#include "syntax.hpp"
+
+namespace blit {
+
+// ---------------------------------------------------------------- an IR's text, read
+
+// The colours an adapter gives its words, each a theme's capture (ir.cpp).
+enum class IrInk : u8 { kPlain, kKeyword, kType, kNumber, kString, kConstant, kFunction, kGlobal, kValue, kLabel, kAttribute, kComment, kPunctuation };
+
+// A name where it is written, and the thing it is the name of.
+struct IrName {
+    u32 at = 0, len = 0;  // bytes
+    u32 of = 0;           // IrText::things
+    bool def = false;     // it is defined here
+};
+// A value, a block, a function, a global, a type, a metadata node...
+struct IrThing {
+    std::string name;     // as the IR writes it
+    u32 def = ~0u;        // where it is defined (a byte; ~0: nowhere in this text)
+    u32 uses = 0;         // the names of it that do not define it
+};
+// What reading an IR's text gives besides its colours: the facts a Syntax
+// keeps of it (Syntax::facts).
+struct IrText {
+    std::vector<IrName> names;    // by where they are
+    std::vector<IrThing> things;
+    // The name at a byte (or that ends there); null: none.
+    const IrName* name_at(u64 at) const;
+};
+
+// How an adapter says what it read: colours in the text's order, names in
+// any, each in the scope it is written in. A name not defined in its scope
+// is looked for in the one around it, whatever the order they are written
+// in, so a branch to a later block and a global's use are one rule.
+class IrReader {
+public:
+    explicit IrReader(std::string_view text);
+    void ink(size_t from, size_t to, IrInk ink);
+    void open();   // a scope in the one there is (a function's, a region's)
+    void close();
+    u32 depth() const { return static_cast<u32>(open_.size() - 1); }
+    // `key`: the name as every use of it is written (the text there may be
+    // longer: x_4(D) is a use of x). `out`: how many scopes out from the
+    // innermost it belongs to (a label inside a nested block is its function's).
+    void use(std::string_view key, size_t at, size_t len, u32 out = 0) { note(key, at, len, false, out); }
+    void define(std::string_view key, size_t at, size_t len, u32 out = 0) { note(key, at, len, true, out); }
+    // Defined at a place with no name written there (a block that is not labelled).
+    void define_unwritten(std::string_view key, size_t at);
+    void fold(size_t header_line, size_t last_line);  // lines from 0; the header stays on show
+    // What the outline lists (`kind` a language server's SymbolKind: 12 a function, 13 a variable, 23 a struct).
+    void symbol(std::string_view name, u8 kind, size_t start, size_t end, size_t name_at);
+    TextRead take();
+
+private:
+    struct Scope {
+        std::unordered_map<std::string, u32> things;
+    };
+    void note(std::string_view key, size_t at, size_t len, bool def, u32 out);
+    u32 thing(Scope& s, std::string_view key);
+    std::string_view text_;
+    std::vector<Scope> open_;
+    std::shared_ptr<IrText> out_;
+    std::vector<u32> into_;  // (a thing found to be one of an outer scope: which)
+    TextRead read_;
+};
+
+// ---------------------------------------------------------------- a compiler's output, shown
+
+// A compiler's output as the tab beside a file shows it: its text, and for
+// each of its lines the source line it is of (from 1; 0: none, or another file's).
+struct IrShown {
+    std::string text;
+    std::vector<u32> line;
+};
+// Whether a path a compiler names is the file compiled: the same, or (a
+// relative one) its end.
+inline bool same_source(std::string_view named, std::string_view source) {
+    if (named.empty()) return false;
+    if (named == source) return true;
+    if (named.starts_with("./")) named.remove_prefix(2);
+    return source.ends_with(named) && (source.size() == named.size() || source[source.size() - named.size() - 1] == '/');
+}
+
+// ---------------------------------------------------------------- the command that makes it
+
+// A compiler as a build names it: riscv32-unknown-elf-g++-14 is for the
+// target "riscv32-unknown-elf", its kind "g++", its version "14".
+struct CompilerName {
+    std::string dir;      // its folder with the /, if it has one
+    std::string target, kind, version;
+    bool cxx = false;     // it is asked for C++ (its kind ends in ++)
+};
+CompilerName compiler_name(std::string_view program);
+// The target a command's compiler builds for: by --target or -target, else
+// by the compiler's name ("": this machine's).
+std::string compile_target(const std::vector<std::string>& command);
+// A compile command's words without its compiler that another compiler takes
+// too: those that say what the code is (its folders, macros, language,
+// optimization, machine) and the file, without its warnings and its
+// compiler's own options.
+std::vector<std::string> portable_options(const std::vector<std::string>& command);
+// The command without what goes before its compiler (ccache and its like).
+std::vector<std::string> without_launcher(std::vector<std::string> command);
+
+struct IrAdapter {
+    std::string lang;                // its language's id ("llvm-ir")
+    std::string name;                // its name ("LLVM IR")
+    std::vector<std::string> forms;  // what of it a compiler can be asked for, each as the list to choose from has it
+    std::string maker;               // the program that makes it, as one says it is not installed
+    bool (*is_file)(std::string_view name);
+    void (*read)(std::string_view text, IrReader& out);
+    // (debug: the debug information's own lines too, as the compiler wrote them.)
+    IrShown (*show)(std::string_view output, std::string_view source, bool debug);
+    // Whether a compiler makes it, by what its --version says.
+    bool (*makes)(std::string_view version);
+    // The compilers to look for where the file's own does not, for the same
+    // target, the best first: each a program and the options it needs for that.
+    std::vector<std::vector<std::string>> (*compilers)(const std::vector<std::string>& command);
+    // A compile command (one of a compiler that makes it, its object and
+    // dependency files left out) turned into one that writes a form of it to
+    // its standard output.
+    std::vector<std::string> (*command)(std::vector<std::string> command, size_t form);
+};
+const std::vector<const IrAdapter*>& ir_adapters();  // in the order of their BLIT_IR
+const IrAdapter* ir_adapter(std::string_view lang);  // null: not an IR's
+
+// A form of an IR to choose: the adapter, and which of its forms.
+struct IrChoice {
+    const IrAdapter* ir = nullptr;
+    size_t form = 0;
+    const std::string& name() const { return ir->forms[form]; }
+};
+std::vector<IrChoice> ir_choices();  // every one, the adapters in order
+
+// Which compilers there are is asked of the file's machine at once: a
+// command for sh that prints the version of each that is there (the file's
+// own first), its answer read, and the command that makes the IR with the
+// first that can. Empty: none can.
+std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command);
+std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra);
+
+struct IrAdded {
+    IrAdded(int order, IrAdapter ir);
+};
+// At the end of an adapter's file, in namespace blit: its place in the list,
+// and its IrAdapter. (`name`_ir can be named from outside, so that a
+// program linking the file from a library, a test, can ask for it.)
+#define BLIT_IR(name, order, ...)    \
+    extern const IrAdded name##_ir; \
+    const IrAdded name##_ir{order, __VA_ARGS__};
+
+}  // namespace blit

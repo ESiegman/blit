@@ -1,0 +1,112 @@
+
+;; Function norm (_Z4normRK5Point, funcdef_no=1, decl_uid=2993, cgraph_uid=3, symbol_order=2)
+
+__attribute__((noinline))
+int norm (const struct Point & p)
+{
+  int calls.0_1;
+  int _2;
+  int _3;
+  int _4;
+  int _5;
+  int _6;
+  int _10;
+
+  <bb 2> [local count: 1073741824]:
+  [sum.cpp:9:5] # DEBUG BEGIN_STMT
+  [sum.cpp:9:5] calls.0_1 = calls;
+  [sum.cpp:9:5] _2 = calls.0_1 + 1;
+  [sum.cpp:9:5] calls = _2;
+  [sum.cpp:10:5] # DEBUG BEGIN_STMT
+  [sum.cpp:10:14] _3 = [sum.cpp:10:14] p_9(D)->x;
+  [sum.cpp:10:16] _4 = _3 * _3;
+  [sum.cpp:10:26] _5 = [sum.cpp:10:26] p_9(D)->y;
+  [sum.cpp:10:28] _6 = _5 * _5;
+  [sum.cpp:10:32] _10 = _4 + _6;
+  [sum.cpp:10:32 discrim 1] return _10;
+
+}
+
+
+
+;; Function total (_Z5totalPK5Pointi, funcdef_no=2, decl_uid=2997, cgraph_uid=4, symbol_order=3)
+
+Removing basic block 8
+Removing basic block 9
+Removing basic block 10
+Removing basic block 11
+int total (const struct Point * p, int n)
+{
+  unsigned long ivtmp.10;
+  int s;
+  const struct Point * _3;
+  int _4;
+  int _5;
+  int _16;
+  unsigned long _27;
+  unsigned long _28;
+  unsigned long _30;
+
+  <bb 2> [local count: 118111600]:
+  [sum.cpp:13:5] # DEBUG BEGIN_STMT
+  [sum.cpp:14:5] # DEBUG BEGIN_STMT
+  # DEBUG i => 0
+  # DEBUG s => 0
+  [sum.cpp:14:23 discrim 2] # DEBUG BEGIN_STMT
+  [sum.cpp:14:23 discrim 2] if (n_12(D) > 0)
+    goto <bb 3>; [89.00%]
+  else
+    goto <bb 7>; [11.00%]
+
+  <bb 3> [local count: 105119324]:
+  ivtmp.10_19 = (unsigned long) p_14(D);
+  _27 = (unsigned long) n_12(D);
+  _28 = _27 * 8;
+  _30 = ivtmp.10_19 + _28;
+
+  <bb 4> [local count: 955630224]:
+  # s_22 = PHI <s_6(6), [sum.cpp:13:9] 0(3)>
+  # ivtmp.10_7 = PHI <ivtmp.10_21(6), ivtmp.10_19(3)>
+  # DEBUG i => (int) ((ivtmp.10_7 - (unsigned long) p_14(D)) /[ex] 8)
+  # DEBUG s => s_22
+  [sum.cpp:15:9] # DEBUG BEGIN_STMT
+  [sum.cpp:15:16] _3 = (const struct Point *) ivtmp.10_7;
+  [sum.cpp:15:18] _4 = MEM[(int *)_3];
+  [sum.cpp:15:9] if (_4 > 0)
+    goto <bb 5>; [41.48%]
+  else
+    goto <bb 6>; [58.52%]
+
+  <bb 5> [local count: 396395420]:
+  [sum.cpp:15:25 discrim 1] # DEBUG BEGIN_STMT
+  [sum.cpp:15:34 discrim 1] _5 = norm (_3);
+  [sum.cpp:15:34 discrim 1] # DEBUG v => _5
+  [clip.hpp:1:12] # DEBUG INLINE_ENTRY clip
+  [clip.hpp:1:26] # DEBUG BEGIN_STMT
+  [clip.hpp:1:49] _16 = MIN_EXPR <_5, 255>;
+  [sum.cpp:15:34 discrim 2] # DEBUG v => NULL
+  [sum.cpp:15:27 discrim 3] s_17 = _16 + s_22;
+  [sum.cpp:15:27 discrim 3] # DEBUG s => s_17
+
+  <bb 6> [local count: 955630224]:
+  # s_6 = PHI <s_22(4), [sum.cpp:15:27 discrim 3] s_17(5)>
+  [sum.cpp:14:5 discrim 1] # DEBUG BEGIN_STMT
+  # DEBUG i => (int) ((ivtmp.10_7 - (unsigned long) p_14(D)) /[ex] 8) + 1
+  # DEBUG s => s_6
+  [sum.cpp:14:23 discrim 2] # DEBUG BEGIN_STMT
+  [sum.cpp:14:23 discrim 2] ivtmp.10_21 = ivtmp.10_7 + 8;
+  [sum.cpp:14:23 discrim 2] if (ivtmp.10_21 != _30)
+    goto <bb 4>; [89.00%]
+  else
+    goto <bb 7>; [11.00%]
+
+  <bb 7> [local count: 118111600]:
+  # s_23 = PHI <s_6(6), [sum.cpp:13:9] 0(2)>
+  [sum.cpp:17:5] # DEBUG BEGIN_STMT
+  [sum.cpp:17:11] printf ([sum.cpp:17:12] "sum; %d {\n", s_23);
+  [sum.cpp:18:5] # DEBUG BEGIN_STMT
+  [sum.cpp:18:12 discrim 1] return s_23;
+
+}
+
+

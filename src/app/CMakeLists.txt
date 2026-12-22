@@ -106,6 +106,7 @@ add_executable(blit
   appinstance.cpp
   appioc.cpp
   appirqshare.cpp
+  appir.cpp
   appisa.cpp
   appissues.cpp
   appjson.cpp

@@ -30,6 +30,7 @@
 #include "appfind.hpp"
 #include "findbox.hpp"
 #include "jobqueue.hpp"
+#include "appir.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
 #include "appgit.hpp"
@@ -3855,8 +3856,8 @@ BLIT_COMMANDS(Finding, 300) {
     cmds.own("Find the next match", {kMac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     cmds.own("Find the previous match", {kMac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
-    cmds.own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp().lsp_step(1)) finding().step(1); });
-    cmds.own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp().lsp_step(-1)) finding().step(-1); });
+    cmds.own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!ir().step(1) && !lsp().lsp_step(1)) finding().step(1); });
+    cmds.own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!ir().step(-1) && !lsp().lsp_step(-1)) finding().step(-1); });
     cmds.own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     cmds.own("Reopen the last finder", {}, [this] { find_resume(); });
     cmds.own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)

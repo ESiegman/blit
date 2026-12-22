@@ -96,6 +96,7 @@
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appir.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
@@ -1862,6 +1863,8 @@ struct App::Lent final : AppCore {
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
+    bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
+    bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
     void script_complete_ask(u64 anchor) override { app.plugins().script_complete_ask(anchor); }
     void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) override { app.plugins().script_hover_ask(off, w0, w1, mouse); }
@@ -2086,6 +2089,7 @@ struct App::Features {
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
+    IrFeature ir{core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
@@ -2242,6 +2246,7 @@ VariantFeature& App::variants() { return features().variants; }
 ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
+IrFeature& App::ir() { return features().ir; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }

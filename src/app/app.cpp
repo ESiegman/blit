@@ -81,6 +81,7 @@
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appir.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
@@ -2319,6 +2320,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     exits().marks(fd);  // (and the exits of its function, asked for)
+    ir().marks(fd);     // (and in a compiler's IR, the name's definition and uses)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);

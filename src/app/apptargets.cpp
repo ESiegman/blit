@@ -3570,7 +3570,9 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // assembly tab), the GPU's registers and occupancy (a kernel's).
     if (f.callable && (c_family(f.lang) || (native_lang(f.lang) && remark_insns >= 0) || assembly().isa_resources_of(f.path))) {
         u32 insns = 0;
-        if (const Doc* at = assembly().asm_tab_of(&f.d); at && at->asmv && body) {
+        const Doc* at = assembly().asm_tab_of(&f.d);
+        const bool made = at && at->asmv->kind == AsmKind::kAssembly;
+        if (made && body) {
             const AsmTab& a = *at->asmv;
             for (size_t k = 0; k < a.line.size(); ++k) {
                 if (a.line[k] < ext.first || a.line[k] > ext.second) continue;
@@ -3596,7 +3598,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             if (kr->scratch > 0) f.kv("scratch", std::to_string(kr->scratch) + " bytes a lane", kTAmber);
             if (kr->vgpr_spill > 0 || kr->sgpr_spill > 0) f.kv("spills", std::to_string(std::max(0, kr->vgpr_spill)) + " VGPR \xC2\xB7 " + std::to_string(std::max(0, kr->sgpr_spill)) + " SGPR", kTRed);
         }
-        if (c_family(f.lang)) f.cmd(assembly().asm_tab_of(&f.d) ? "Go to the assembly" : "Open the assembly", "", "asm");
+        if (c_family(f.lang)) f.cmd(made ? "Go to the assembly" : "Open the assembly", "", "asm");
     }
 
     // Its bytes in the program: where the linker put it, how big it is,

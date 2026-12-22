@@ -219,6 +219,7 @@ Quick lookup for the most common targets:
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread); src/app/appnotes.cpp ("Find in notes…") |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
+| Compilers' IRs (LLVM IR, GIMPLE) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp and irgimple.cpp; made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
@@ -293,6 +294,15 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 (`.github/ci/suites.py` checks every suite is registered). See
 [tests/drive/README.md](../tests/drive/README.md) for `t.blit`, scripts,
 `layoutdump` and the fakes.
+
+**A compiler's IR.** Write `src/editor/irNAME.cpp` ending in a
+`BLIT_IR(NAME, order, {...})`: how a file of it is known, its text read
+(colours, folds, functions, and each name with where it is defined, told
+to an `IrReader`), a compiler's output with each line's source line, and
+which compilers make it and how. It is the only file that names that IR or
+its compiler: the tab, its commands, colours, folds, outline, definitions
+and uses work from what it says. Give `tests/ir_test.cpp` a real dump of
+`tests/ir/sum.cpp`.
 
 **Something that writes to hardware** (flashes, resets or programs a board,
 sends to a port, a bus or an instrument). Start its entry point with

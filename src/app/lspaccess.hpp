@@ -121,6 +121,11 @@ public:
     virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
     virtual void cdb_check(const std::string& path) = 0;
     virtual bool bindings_definition(const LspLocation* server) = 0;
+    // In a compiler's IR (appir.cpp): the name at a byte of the file in
+    // front gone to where it is defined, or its uses listed (false: it is no
+    // IR; clicked, there is no name there either).
+    virtual bool ir_definition(u64 off, bool clicked) = 0;
+    virtual bool ir_uses(u64 off) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their
     // blit.lsp.request answers.
