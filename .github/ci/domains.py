@@ -87,7 +87,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram markdown
+    "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram markdown
         htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.

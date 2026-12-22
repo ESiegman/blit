@@ -1,6 +1,7 @@
 #include "owngrammars.hpp"
 
 extern "C" const TSLanguage* tree_sitter_gccmd(void);
+extern "C" const TSLanguage* tree_sitter_sql(void);
 
 namespace blit {
 
@@ -50,8 +51,31 @@ constexpr std::string_view kGccMdInjections = R"scm(
   (#set! injection.language "cpp"))
 )scm";
 
+// SQL, SQLite's and PostgreSQL's alike.
+constexpr std::string_view kSqlHighlights = R"scm(
+(identifier) @variable
+(quoted_name) @variable
+(member name: (identifier) @property)
+(member name: (quoted_name) @property)
+(call function: (identifier) @function.call)
+(keyword) @keyword
+(type) @type
+(null) @constant.builtin
+(boolean) @boolean
+(string) @string
+(dollar_string) @string
+(number) @number
+(parameter) @variable.parameter
+(operator) @operator
+["(" ")" "[" "]"] @punctuation.bracket
+["," "." ";"] @punctuation.delimiter
+(comment) @comment
+(block_comment) @comment
+)scm";
+
 constexpr OwnGrammar kOwn[] = {
     {"gccmd", tree_sitter_gccmd, kGccMdHighlights, kGccMdInjections},
+    {"sql", tree_sitter_sql, kSqlHighlights, {}},
 };
 
 }  // namespace

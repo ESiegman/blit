@@ -47,7 +47,14 @@ bool ends_with_nocase(std::string_view s, std::string_view tail) {
 
 constexpr char kMagic[] = "SQLite format 3";  // (and its nul: the file's first 16 bytes)
 
-int stop_asked(void* p) { return static_cast<const std::stop_token*>(p)->stop_requested() ? 1 : 0; }
+struct Until {
+    const std::stop_token* stop;
+    u64 ns;  // (0: no limit)
+};
+int stop_asked(void* p) {
+    const auto* u = static_cast<const Until*>(p);
+    return u->stop->stop_requested() || (u->ns && now_ns() > u->ns) ? 1 : 0;
+}
 
 std::string said(sqlite3* db) {
     std::string s = db ? sqlite3_errmsg(db) : "out of memory";
@@ -130,7 +137,7 @@ SqlDb::~SqlDb() {
     if (db_) sqlite3_close_v2(db_);
 }
 
-std::unique_ptr<SqlDb> SqlDb::open_file(const std::string& path, std::string* why) {
+std::unique_ptr<SqlDb> SqlDb::open_file(const std::string& path, std::string* why, bool write) {
     if (FILE* f = std::fopen(path.c_str(), "rb")) {
         char head[16] = {};
         const size_t n = std::fread(head, 1, sizeof head, f);
@@ -140,8 +147,9 @@ std::unique_ptr<SqlDb> SqlDb::open_file(const std::string& path, std::string* wh
         return *why = std::strerror(errno), nullptr;
     }
     std::unique_ptr<SqlDb> d(new SqlDb);
-    if (sqlite3_open_v2(path.c_str(), &d->db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return *why = said(d->db_), nullptr;
-    sqlite3_busy_timeout(d->db_, 1000);
+    if (sqlite3_open_v2(path.c_str(), &d->db_, write ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return *why = said(d->db_), nullptr;
+    if (write && sqlite3_db_readonly(d->db_, "main") == 1) return *why = "the file cannot be written to", nullptr;
+    sqlite3_busy_timeout(d->db_, write ? 5000 : 1000);
     return d;
 }
 
@@ -180,9 +188,35 @@ std::unique_ptr<SqlTable> SqlDb::query(std::string_view sql, u64 most, std::stop
     return run(sql, most, stop, what, cut, why);
 }
 
+std::unique_ptr<SqlTable> SqlDb::ask(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool write, SqlSaid* said) {
+    std::lock_guard lock(mu_);
+    return run(sql, most, stop, what, write, said);
+}
+
+bool SqlDb::check(std::string_view sql, SqlSaid* out) {
+    std::lock_guard lock(mu_);
+    *out = {};
+    if (!db_) return true;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v3(db_, sql.data(), static_cast<int>(sql.size()), 0, &st, nullptr) != SQLITE_OK) return out->why = said(db_), out->at = sqlite3_error_offset(db_), false;
+    sqlite3_finalize(st);
+    return true;
+}
+
+bool SqlDb::in_transaction() const { return db_ && !sqlite3_get_autocommit(db_); }
+
 std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why) {
-    *cut = false;
-    why->clear();
+    SqlSaid said;
+    auto t = run(sql, most, stop, what, false, &said);
+    *cut = said.cut;
+    *why = std::move(said.why);
+    return t;
+}
+
+std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool write, SqlSaid* out_said) {
+    *out_said = {};
+    std::string* const why = &out_said->why;
+    bool* const cut = &out_said->cut;
     if (remote_) {  // (asked there: the agent's answer read into a table)
         if (stop.stop_requested()) return nullptr;
         std::string a;
@@ -194,7 +228,7 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
         blit_wire::Reader r(a.data(), a.size());
         const u8 status = r.u8();
         const std::string err = r.str();
-        if (status != 0) return *why = err.empty() ? std::string("it could not be asked") : err, nullptr;
+        if (status != 0) return out_said->writes = err == "only what reads", *why = err.empty() ? std::string("it could not be asked") : err, nullptr;
         *cut = r.u8() != 0;
         std::vector<std::string> names(r.u32());
         for (std::string& n : names) n = r.str();
@@ -210,7 +244,8 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
         out->done();
         return out;
     }
-    sqlite3_progress_handler(db_, kStepsBetweenLooks, stop_asked, &stop);
+    Until until{&stop, limit_ms_ ? now_ns() + limit_ms_ * 1'000'000ull : 0};
+    sqlite3_progress_handler(db_, kStepsBetweenLooks, stop_asked, &until);
     struct Unhook {
         sqlite3* db;
         ~Unhook() { sqlite3_progress_handler(db, 0, nullptr, nullptr); }
@@ -218,14 +253,15 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
     sqlite3_stmt* st = nullptr;
     const char* tail = nullptr;
     if (sqlite3_prepare_v3(db_, sql.data(), static_cast<int>(sql.size()), 0, &st, &tail) != SQLITE_OK) {
-        if (!stop.stop_requested()) *why = said(db_);
+        if (!stop.stop_requested()) *why = said(db_), out_said->at = sqlite3_error_offset(db_);
         return nullptr;
     }
     std::unique_ptr<sqlite3_stmt, int (*)(sqlite3_stmt*)> hold(st, sqlite3_finalize);
     if (!st) return *why = "no statement", nullptr;
     for (const char* p = tail; p && p < sql.data() + sql.size(); ++p)
         if (*p != ' ' && *p != '\n' && *p != '\t' && *p != '\r' && *p != ';') return *why = "one statement at a time", nullptr;
-    if (!sqlite3_stmt_readonly(st)) return *why = "only what reads", nullptr;
+    if (!write && !sqlite3_stmt_readonly(st)) return out_said->writes = true, *why = "only what reads", nullptr;
+    const i64 changed = sqlite3_total_changes64(db_);
     const int n = sqlite3_column_count(st);
     std::vector<std::string> names;
     for (int c = 0; c < n; ++c) {
@@ -248,6 +284,7 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
         for (int c = 0; c < n; ++c) cells[static_cast<size_t>(c)] = value_text(st, c, &out->seen_[static_cast<size_t>(c)]);
         out->add(cells);
     }
+    if (!sqlite3_stmt_readonly(st)) out_said->changed = sqlite3_total_changes64(db_) == changed ? 0 : sqlite3_changes64(db_);
     out->done();
     return out;
 }
