@@ -615,7 +615,7 @@ def test_diagram_languages(t):
     lines = run(t, "3600x1100", f)
     t.check("diagram languages: a picture for each", count(lines, r"^picture: diagram:"), want)
     f = t.write("wrong.md", "# Wrong\n\n```plantuml\n@startuml\nskinparam monochrome true\nA -> B : hi\n@enduml\n```\n\n```d2\na -> b\nb ->\n```\n\n```puml\n@startjson\n{}\n@endjson\n```\n")
-    lines = run(t, "1600x1100", f)
+    lines = run(t, "3600x1100", f)
     for what, pat in (("what is not drawn, at its line, under the picture", r"plantuml: line 2: skinparam is not drawn"), ("a mistake at its line", r"d2: line 2: something is wanted at the arrow's end"),
                       ("a kind that is not drawn", r"puml: line 1: PlantUML's JSON diagrams are not drawn"), ("one picture", r"^picture: diagram:")):
         t.check("diagram languages: " + what, count(lines, pat), 1)
@@ -633,7 +633,7 @@ def test_diagram_language_files(t):
     d = t.write("boxes.d2", "a -> b\nlayers: {\n  inside: {\n    x -> y\n  }\n}\n")
     again = tab(t, "1600x1100", d, edit="text:c -> a;key:Return")
     t.check("a D2 file, edited: painted again", sorted(l.split()[1] for l in again if l.startswith("node ")), ["n0", "n1", "n2"])
-    t.check("its layer, the next diagram", [l for l in tab(t, "1600x1100", d, keys="text:];frame;diagramwait;key:j") if l.startswith("> ")], ["> n0: x (boxes.d2:4)"])
+    t.check("its layer, the next diagram", [l for l in tab(t, "1600x1100", d, keys="key:];frame;diagramwait;key:j") if l.startswith("> ")], ["> n0: x (boxes.d2:4)"])
     m = t.write("flow.mmd", "flowchart TD\n  a --> b\n")
     t.check("a Mermaid file", count(tab(t, "1600x1100", m), r"^node "), 2)
     bad = t.write("bad.puml", "@startuml\nclass A\nA --|>\n@enduml\n")
