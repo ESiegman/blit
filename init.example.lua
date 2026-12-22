@@ -373,6 +373,8 @@
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
 -- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
 -- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
+-- blit.opt.history.commands = true   -- how often each command is run counted, on this machine only: the command search's order, "Show the commands you use most"
+-- blit.opt.history.answers = true    -- the answers to blit's questions kept, on this machine only: Up in the same question (never a password or a token)
 -- blit.opt.build.provenance = true   -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
 
 ---------------------------------------------------------------- tests

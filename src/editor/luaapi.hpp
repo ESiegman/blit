@@ -108,6 +108,17 @@ struct ScriptApi {
         return {};
     }
 
+    // Where the call is written: the first file of Lua on the stack and its
+    // line, "init.lua:12" ("" for :lua's).
+    static std::string place(lua_State* L) {
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "Sl", &ar);
+            if (ar.source && ar.source[0] == '@') return std::string(ar.source + 1) + ":" + std::to_string(ar.currentline);
+        }
+        return {};
+    }
+
     // The document a script means: a number, or nil or 0 for the one in front.
     static Doc* doc_at(lua_State* L, int i) {
         App& a = app(L);

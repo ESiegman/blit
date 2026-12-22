@@ -205,8 +205,14 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         } else {
             return fail("blit.keys[\"%s\"]: a key (\"<C-S-y>\"), a list of them, or false for none", title.c_str());
         }
-        const std::string wrong = app(L).command_keys_set(title, none ? nullptr : &chords);
-        if (!wrong.empty()) return fail("%s", wrong.c_str());
+        // (One that is wrong is said, and is in "Show the key conflicts"; the
+        // rest of the file still runs.)
+        std::string chord_error;
+        const std::string wrong = app(L).command_keys_set(title, none ? nullptr : &chords, &chord_error);
+        const std::string where = place(L);
+        ui(L).command_asked({"blit.keys", title, chords, chord_error, owner(L), where});
+        if (!app(L).commands_) return 0;  // (init.lua, before there are commands: given once they are made, commands_create)
+        if (!wrong.empty()) app(L).notify((where.empty() ? std::string() : where + ": ") + wrong, 2);
         return 0;
     }
 
@@ -755,10 +761,11 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         for (int pass = 0; pass < 2; ++pass)
             for (const App::PaletteItem& it : items)
                 if (pass == 0 ? it.title == name : it.title.starts_with(name)) {
-                    a.palette_run(it.id);
+                    a.palette_run(it.id, RunBy::kScript);
                     lua_pushboolean(L, 1);
                     return 1;
                 }
+        ui(L).command_asked({"blit.run", std::string(name), {}, {}, owner(L), place(L)});
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -851,6 +858,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         m.remap = lua_toboolean(L, 4);
         if (is_str(L, 5)) m.desc = std::string(str_at(L, 5));
         m.owner = owner(L);
+        m.where = place(L);
         if (!context_of(L, 7, &m.context)) return s.unref(m.fn), fail("blit.map: a context is a name (\"terminal\", \"files\", \"git\", a panel's id)");
         if (!lua_isnoneornil(L, 6) && !(lua_isboolean(L, 6) && !lua_toboolean(L, 6))) {  // {buffer = true, 0 or a buffer}: only in it
             Doc* d = lua_isboolean(L, 6) ? a.pane_->doc : doc_at(L, 6);

@@ -483,8 +483,8 @@ struct App::Lent final : AppCore {
         app.find_choose_item(prompt, std::move(items), std::move(chosen), typed);
     }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
-    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) override {
-        app.find_choose(App::kFindInput, prompt, typed, std::move(answered));
+    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
+        app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
     }
     void ask_file(const std::string& prompt, const std::string& start, std::function<void(const std::string&)> picked) override {
         app.find_choose(App::kFindOpen, prompt, start, std::move(picked));
@@ -588,7 +588,7 @@ struct App::Lent final : AppCore {
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
     std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
-    bool command_by_title(std::string_view title) override { return app.command_by_title(title); }
+    bool command_by_title(std::string_view title, RunBy by) override { return app.command_by_title(title, by); }
     void hdl_go_path(const std::string& path, const std::string& file, u32 line) override { app.hdl().hdl_go_path(path, file, line); }
     void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.lsp().outline_show(std::move(list), pick); }
     bool outline_docked() override { return app.outline_dock_ask_; }

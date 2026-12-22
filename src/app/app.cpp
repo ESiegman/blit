@@ -390,7 +390,8 @@ bool App::init(std::string* err) {
     plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     {  // blit's own state (blitstate.hpp): kept as sessions are, by a blit with a window of its own
         const bool keeps = !(opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0 || opt_.info);
-        blit_state_use(keeps ? blit_state_dir() + "/state.db" : std::string(), keeps && !cache_dir().empty() ? cache_dir() + "/undo" : std::string());
+        blit_state_use(keeps ? blit_state_dir() + "/state.db" : std::string(), keeps && !cache_dir().empty() ? cache_dir() + "/undo" : std::string(),
+                       command_uses_old_file(keeps));
         if (keeps || std::getenv("BLIT_STATE_DB")) (void)blit_state();
         if (const std::string said = blit_state_note(); !said.empty()) notify(said, 1);
     }
@@ -2741,6 +2742,8 @@ void App::handle(const SDL_Event& e) {
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
         handle_event(e);
     }
+    command_replay();  // (a command being repeated: its next question answered)
+    open_event_over();  // (what this event opened, and why: appcmduse.cpp)
     windows_tick();
     if (!save_waiting_.empty()) save_ask_next();  // (a save's question waiting for the box: asked once it is free)
 }
@@ -2835,6 +2838,7 @@ void App::handle_event(const SDL_Event& e) {
             if (!images().pinch(e.pinch.scale) && !pdfs().pinch(e.pinch.scale)) wave_pinch(e.pinch.scale);  // (a picture, a PDF or waves are zoomed)
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            command_input(OpenBy::kClick, {});
             if (e.button.button == SDL_BUTTON_LEFT) text_press_ = false;
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
@@ -2921,10 +2925,12 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
+            open_event(-1);
             if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
+            open_event(e.user.code);
 #if BLIT_DEV
             if (e.user.code == static_cast<Sint32>(Wake::kBench)) {  // benchmark timer
                 running_ = false;
@@ -3272,6 +3278,8 @@ void App::on_text(const char* text) {
 }
 
 void App::on_key(const SDL_KeyboardEvent& k) {
+    const bool lone_mod = k.key == SDLK_LSHIFT || k.key == SDLK_RSHIFT || k.key == SDLK_LCTRL || k.key == SDLK_RCTRL || k.key == SDLK_LALT || k.key == SDLK_RALT || k.key == SDLK_LGUI || k.key == SDLK_RGUI;
+    if (!command_sending_ && !(script_ && script_->feeding) && !lone_mod) command_input(OpenBy::kKey, chord_text(k.key, k.mod));  // (what opens from here is its doing: appcmduse.cpp)
     script_drop_text_ = false;
     terms().keep_text();  // (only the text a key itself brings is dropped)
     plugins().context_text_clear();
@@ -3371,6 +3379,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }
+    command_key_elsewhere(k);  // (one of the commands' keys that is handled below: counted as that command)
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const bool cmd = k.mod & kCmd;
     const i64 page = std::max(1, visible_rows() - 1);
@@ -3816,6 +3825,8 @@ bool App::loop_once(int block_ms) {
         script_tick();  // timers, events, keys of a mapping that waited long enough
         diag().slow_note("plugins' timers and events", now_ns() - t0);
     }
+    command_replay();
+    open_see();
     layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();

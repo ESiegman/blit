@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "commanduse.hpp"
 #include "common.hpp"
 
 struct SDL_KeyboardEvent;
@@ -27,8 +28,8 @@ class InputAccess {
 public:
     virtual ~InputAccess() = default;
 
-    // A command run as the command search runs it, by its title.
-    virtual bool command_by_title(std::string_view title) = 0;
+    // A command run as the command search runs it, by its title; what ran it.
+    virtual bool command_by_title(std::string_view title, RunBy by = RunBy::kButton) = 0;
 
     // The box at the top saying what it waits for (a list still to come), and
     // whether it is still open, waiting, under that prompt.

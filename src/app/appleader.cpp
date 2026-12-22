@@ -855,6 +855,11 @@ std::vector<Leaf> leader_tree() {
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
     cmd("sK", "key conflicts", "Show the key conflicts");
+    cmd("sz", "repeat the last command", "Repeat the last command");
+    cmd("sZ", "repeat, asking again", "Repeat the last command, asking again");
+    cmd("sw", "why did this open", "Why did this open?");
+    cmd("sx", "commands used most", "Show the commands you use most");
+    cmd("sD", "forget counts, answers", "Forget the command counts and answers");
     cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
     cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
     cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
@@ -1381,7 +1386,7 @@ void LeaderFeature::take(const std::string& key) {
     if (l->run) {
         l->run(scripts_, *this);
     } else if (!l->command.empty()) {
-        if (!input_.command_by_title(l->command)) status_.notify("No command \"" + l->command + "\"", 1);
+        if (!input_.command_by_title(l->command, RunBy::kMenu)) status_.notify("No command \"" + l->command + "\"", 1);
     } else if (!l->vim.empty() && workspace_.config().modal && !layout_.start_shown()) {
         input_.vim_keys(l->vim);
     }

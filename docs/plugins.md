@@ -353,6 +353,14 @@ one over a key of Vim's own, a plugin's key in the command menu over
 blit's, and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
 
+It also lists what is wrong in init.lua and the plugins, each with its file
+and line: a name in `blit.keys`, `blit.menu`, `blit.run` or a mapping's
+`:Name<CR>` that is no command (with the nearest that is) or that a command
+had before, keys that cannot be read or can never come, one chord given to
+two commands, keys mapped twice in your own files, a chord given to a command
+where Vim's modes or a terminal's program have it first, and two commands
+with the same title.
+
 ![the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/keys.png)
 
 ### A command's own keys
@@ -365,7 +373,9 @@ The keys it had are no longer the command's (one of them that only it had
 then does nothing; Vim, a terminal and a mapping that want it still get
 it), another command with one of the new keys loses it, and the command
 search, the menus and the hints show the new keys. Reading init.lua again
-starts from blit's own keys.
+starts from blit's own keys. A name that is no command, or keys that cannot
+be a command's, are said in a message with their line, and the rest of the
+file still runs.
 
 **The API**, in the table `blit` (lines are numbered from 1, -1 is the
 last; columns are bytes from 1; `buf` is a number, 0 or nil for the file in

@@ -374,6 +374,25 @@ button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in
     )
 
 
+def test_repeated(t):
+    # "Repeat the last command" of a flash: the user's runs, as the command
+    # itself does (it asks nothing); a script's only once hardware is armed.
+    setup(t)
+    board(t, "{%s}" % STLINK)
+    again = "command:Flash anyway;flashwait;buildwait;frame;"
+
+    def writes(script):
+        got = flash(t, "probe-rs", go(t, "go:a;go:b;") + script)
+        return got, len([l for l in got.split("\n") if l.startswith("probe-rs download")])
+
+    t.check("the user's repeat flashes again", writes(again + "key:cmd+';flashwait;buildwait")[1], 2)
+    got, n = writes(again + "lua:blit.run('Repeat the last command');frame;frame;buildsettle")
+    t.check("a script's, not armed: refused, and the user told", ("A script tried to flash the board: hardware is not armed for scripts" in got, n), (True, 1))
+    got, n = writes(again + "lua:blit.feed(\"%s\");frame;frame;buildsettle" % ("<D-'>" if t.mac else "<C-'>"))
+    t.check("nor by its keys", ("A script tried to flash the board: hardware is not armed for scripts" in got, n), (True, 1))
+    t.check("armed by the user: it flashes", writes("command:Arm hardware for scripts;" + again + "lua:blit.run('Repeat the last command');flashwait;buildwait")[1], 2)
+
+
 def test_an_st_link_through_openocd(t):
     # The same through OpenOCD: the ST-LINK's interface, its serial number, the
     # STM32F4's target, program verify reset exit.

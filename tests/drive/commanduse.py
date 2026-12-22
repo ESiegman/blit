@@ -1,0 +1,251 @@
+"""Commands looked back on: how often each is run (the command search's
+order, "Show the commands you use most"), the answers blit's questions had
+(Up in the box), "Repeat the last command", "Why did this open?", and what
+"Show the key conflicts" says of names and chords that are wrong. What is
+kept is in a state.db of the test's own.
+"""
+
+import os
+import sqlite3
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+TEXT = "lua:print(table.concat(blit.lines(0, 1, -1), '|'))"
+
+
+def setup(t, more=""):
+    t.write("work/notes.txt", "alpha\nbeta\ngamma\n")
+    t.write("work/other.txt", "beta\n")
+    t.init(INIT + more)
+    t.env["BLIT_STATE_DB"] = t.path("state/state.db")
+    t.env["BLIT_RECENT_FILE"] = t.path("recent/recent")
+
+
+def lines(t, script, file="work/notes.txt", **kw):
+    out = t.once("workdir:%s;%s" % (t.path("work"), script), t.path(file), size="1200x700", **kw)
+    return [x.replace(t.dir, "@") for x in out]
+
+
+def last(t, script, **kw):
+    out = lines(t, script, **kw)
+    return out[-1] if out else ""
+
+
+def rows(t, sql):
+    db = sqlite3.connect(t.path("state/state.db"))
+    try:
+        return db.execute(sql).fetchall()
+    finally:
+        db.close()
+
+
+def first_command(dump):
+    """The row chosen in a finddump of the command search."""
+    return dump.split(">", 1)[-1].split(" (", 1)[0]
+
+
+def test_counts_and_order(t):
+    setup(t)
+    t.write("recent/commands", "Show Problems\nShow Build\n")
+    got = last(t, "key:cmd+shift+p;finddump")
+    t.check("the file of commands run lately moved in: first with nothing typed", first_command(got), "Show Problems")
+    t.check("and taken away", os.path.exists(t.path("recent/commands")), False)
+    pick = "key:cmd+shift+p;text:%s;key:Return;frame"
+    got = last(t, (pick % "Show Build") + ";key:cmd+shift+p;finddump")
+    t.check("one run from the search: first", first_command(got), "Show Build")
+    t.check("across runs", first_command(last(t, "key:cmd+shift+p;finddump")), "Show Build")
+    lines(t, "key:cmd+b;key:cmd+b;key:cmd+b")
+    t.check("by its key, by the search", rows(t, "SELECT runs, by_key, by_search FROM command_use WHERE title = 'Show or hide the side panel'"), [(3, 3, 0)])
+    lines(t, "key:cmd+c;keyof:Go to the next tab")
+    t.check("a key another file handles counts too", rows(t, "SELECT runs, by_key FROM command_use WHERE title IN ('Copy', 'Go to the next tab') ORDER BY title"), [(1, 1), (1, 1)])
+    lines(t, "lua:blit.run('Show Problems')")
+    t.check("a script's run is no key's nor the search's", rows(t, "SELECT runs, by_key, by_search FROM command_use WHERE title = 'Show Problems'"), [(2, 0, 1)])
+
+
+def test_the_most_used(t):
+    setup(t)
+    lines(t, ";".join(["command:Show or hide the side panel"] * 4 + ["key:cmd+b"]))
+    out = last(t, "command:Show the commands you use most;frame;" + TEXT)
+    key = "Cmd+B" if t.mac else "Ctrl+B"
+    t.check("the most used, with its key", "     5  Show or hide the side panel  (" + key in out, True)
+    t.check("run from the search though it has a key", "Show or hide the side panel: " + key in out and "4 times from the search, 1 time by its key" in out, True)
+    out = last(t, "command:Forget the command counts and answers;command:Show the commands you use most;frame;" + TEXT)
+    t.check("forgotten", "side panel" in out, False)
+    setup(t, "blit.opt.history.commands = false\n")
+    lines(t, "command:Show or hide the side panel")
+    t.check("history.commands off: not counted", rows(t, "SELECT count(*) FROM command_use WHERE title = 'Show or hide the side panel'"), [(0,)])
+
+
+ASK = "command:Open a man page;text:%s;key:Return"
+
+
+def test_answers(t):
+    setup(t)
+    lines(t, ASK % "ls" + ";frame;" + ASK % "cat")
+    got = [x for x in lines(t, "command:Open a man page;key:Up;finddump;key:Up;finddump;key:Up;finddump;key:Down;finddump;key:Down;finddump") if x.startswith("input")]
+    t.check("Up: the answers before, the latest first; Down: back", [g.split("[", 1)[-1].split("]")[0] for g in got], ["cat", "ls", "ls", "cat", ""])
+    got = last(t, "command:Open a man page;text:dr;key:Up;key:Down;finddump")
+    t.check("what was being typed comes back", "[dr]" in got, True)
+    got = last(t, "command:Search the history;key:Up;finddump")
+    t.check("another question has none of them", "cat" in got, False)
+    setup(t, "blit.opt.history.answers = false\n")
+    t.check("history.answers off: none offered", "[]" in last(t, "command:Open a man page;key:Up;finddump"), True)
+
+
+def test_secrets_are_not_kept(t):
+    setup(t)
+    lines(t, "command:Join a shared session;text:127.0.0.1:1#s3cret-token;key:Return;frame")
+    lines(t, "command:Open documentation at an address;text:http://127.0.0.1:1/?token=s3cret;key:Return;frame")
+    kept = rows(t, "SELECT answer FROM ask_history")
+    t.check("a token's question, and an address with a token in it: not kept", [r for r in kept if "s3cret" in r[0]], [])
+    with open(t.path("state/state.db"), "rb") as f:
+        t.check("nowhere in the file", b"s3cret" in f.read(), False)
+
+
+def test_repeat(t):
+    setup(t, "n = 0 blit.command('Hello', function() n = n + 1 blit.notify('hello ' .. n) end, { title = 'Say hello' })\n")
+    t.check("nothing to repeat yet", "No command to repeat yet" in " ".join(lines(t, "key:cmd+';toastdump")), True)
+    said = " ".join(lines(t, "command:Say hello;frame;command:Dismiss the messages;key:cmd+';key:cmd+';frame"))
+    t.check("the last command again, twice, a message put away between", "hello 3" in said and "hello 4" not in said, True)
+    # One with a question: answered as it was.
+    got = lines(t, ASK % "ls" + ";frame;key:cmd+';frame;finddump")
+    t.check("repeated: its question not shown", got[-1:] == ["closed"], True)
+    got = last(t, ASK % "ls" + ";frame;key:cmd+shift+';frame;finddump")
+    t.check("the other one: the question, filled in", "[ls]" in got, True)
+    got = last(t, ASK % "ls" + ";frame;key:cmd+shift+';key:Escape;key:cmd+shift+';frame;finddump")
+    t.check("given up, and asked again: still there", "[ls]" in got, True)
+
+
+def test_repeat_is_careful(t):
+    # A list whose question is whether to delete: shown again, nothing chosen for anyone.
+    setup(t)
+    keep = "command:Save perspective as;text:%s;key:Return;frame"
+    first = keep % "one" + ";" + keep % "two" + ";command:Delete perspective;key:Return;frame"
+    got = last(t, first + ";key:cmd+';frame;finddump")
+    t.check("the list to delete from is shown, not answered", got.startswith("pick"), True)
+
+
+def test_repeat_several_rows(t):
+    # Several rows of a list, marked: repeated, the same rows (by what they
+    # say, wherever they are now); if one is gone,
+    # the list again with none marked; never other rows.
+    setup(t, "function say(...) for _, m in ipairs({...}) do blit.notify(m) end end\n")
+    muted = "lua:io.stderr:write('muted: ' .. table.concat(blit.opt.notify.muted, ',') .. '\\n')"
+    unmute = "lua:blit.run('Unmute messages\u2026') blit.feed('%s<CR>');frame;frame;"  # (a script's: not the command repeated)
+
+    def ran(script):  # (what is muted stays so in overrides.conf: each run afresh)
+        if os.path.exists(t.path("overrides.conf")):
+            os.remove(t.path("overrides.conf"))
+        return [x for x in lines(t, script) if x.startswith(("muted: ", "pick", "closed")) or "marked" in x or x == ""]
+
+    three = "lua:say('kind apple', 'kind berry', 'kind cherry');frame;"
+    # (The newest is first: cherry, berry, apple. The first two are marked.)
+    for how, mark in ("Tab", "key:Tab;key:Tab"), ("the marking key", "key:alt+M;key:alt+M"):
+        setup(t, "function say(...) for _, m in ipairs({...}) do blit.notify(m) end end\n")
+        two = three + "command:Mute messages like;text:kind;frame;" + mark + ";key:Return;frame;"
+        again = two + muted + ";" + unmute % "<Tab><Tab>" + muted + ";lua:say('kind damson', 'kind elder');frame;"
+        got = ran(again + "key:cmd+';frame;" + muted + ";finddump")
+        t.check("%s: the same two, though others come before them now" % how, (sorted(got[0][7:].split(",")), got[1], sorted(got[2][7:].split(",")), got[3]), (["kind berry", "kind cherry"], "muted: ", ["kind berry", "kind cherry"], "closed"))
+        got = ran(again + "key:cmd+shift+';frame;finddump;findfoot;" + muted)
+        t.check("%s: asking again: the list, the two marked, nothing done" % how, (got[-3].startswith("pick"), "2 marked" in got[-2], got[-1]), (True, True, "muted: "))
+        got = ran(again + "key:cmd+shift+';frame;key:Return;frame;" + muted)
+        t.check("%s: and Enter takes them" % how, sorted(got[-1][7:].split(",")), ["kind berry", "kind cherry"])
+        got = ran(two + unmute % "" + muted + ";key:cmd+';frame;finddump;findfoot;" + muted)
+        t.check("%s: one of them gone: the list, none marked, nothing done" % how, (len(got[0].split(",")), got[-3].startswith("pick"), "marked" in got[-2], got[-1] == got[0]), (1, True, False, True))
+    # And where it deletes, nothing is marked for anyone.
+    keep = "command:Save perspective as;text:%s;key:Return;frame;"
+    got = lines(t, "".join(keep % n for n in ("one", "two", "three", "four")) + "command:Delete perspective;frame;key:Tab;key:Tab;key:Return;frame;key:cmd+';frame;finddump;findfoot")
+    t.check("a list to delete from: shown, none marked, the two others still there", (got[-2].startswith("pick [] 2 "), "marked" in got[-1]), (True, False))
+
+
+def test_why(t):
+    setup(t)
+    key = "Cmd+B" if t.mac else "Ctrl+B"
+    got = " ".join(lines(t, "key:cmd+b;openwhy"))
+    t.check("a command's key", 'opened just now: you ran the command "Show or hide the side panel" with %s.' % key in got, True)
+    got = " ".join(lines(t, "command:Show the commands you use most;openwhy"))
+    t.check("from the command search", 'The tab "Commands used" opened just now: you ran the command "Show the commands you use most" from the command search.' in got, True)
+    got = " ".join(lines(t, "lua:blit.open('%s');openwhy" % t.path("work/other.txt")))
+    t.check("a script", 'The tab "other.txt" opened just now: Lua you ran opened it' in got, True)
+    got = " ".join(lines(t, "openwhy"))
+    t.check("the file blit was given", 'The tab "notes.txt" opened' in got and "blit started with it" in got, True)
+    setup(t, "blit.opt.panel.open = true\n")
+    got = " ".join(lines(t, "openwhy"))
+    t.check("the panel at the start, and its setting", "blit started with it. blit.opt.panel.open = false stops that." in got, True)
+    got = " ".join(lines(t, "command:Why did this open?;frame;" + TEXT))
+    t.check("the command: a tab that says so", 'blit.opt.panel.open = false stops that.' in got, True)
+
+
+def test_why_right_and_bottom(t):
+    # The tool window on the right and the panel along the bottom.
+    setup(t)
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"
+    right = "The %s tool window on the right opened just now: "
+    got = " ".join(lines(t, "command:Show or hide the Inspector;frame;openwhy"))
+    t.check("the right one, by a command", right % "Inspector" + 'you ran the command "Show or hide the Inspector" from the command search.' in got, True)
+    got = " ".join(lines(t, "lua:blit.run('Show or hide the Inspector');frame;openwhy"))
+    t.check("by a script", right % "Inspector" + "Lua you ran opened it" in got, True)
+    probe = drive.Layout(t.once("workdir:%s;frame;layoutdump" % t.path("work"), t.path("work/notes.txt"), size="1200x700"))
+    got = " ".join(lines(t, "frame;click:%d,115;release;frame;right:?;openwhy" % (sum(probe.right) // 2)))  # (the strip's second button)
+    t.check("by its button in the strip", "right: outline" in got and right % "Outline" + "you clicked." in got, True)
+    setup(t, 'blit.panel.add("tools", { side = "right", title = "Tools", rows = { "hammer" } })\n')
+    got = " ".join(lines(t, "lua:blit.panel.show('tools');frame;openwhy"))
+    t.check("a plugin's own", right % "Tools" + "Lua you ran opened it" in got, True)
+    setup(t)
+    bottom = "The panel along the bottom opened just now: "
+    got = " ".join(lines(t, "keyof:Show or hide the terminal;frame;openwhy"))
+    t.check("the bottom one, by its key", bottom + 'you ran the command "Show or hide the terminal" with Ctrl+`.' in got, True)
+    got = " ".join(lines(t, "command:Show or hide the terminal;frame;openwhy"))
+    t.check("from the search", bottom + 'you ran the command "Show or hide the terminal" from the command search.' in got, True)
+    got = " ".join(lines(t, "lua:blit.run('Show or hide the terminal');frame;openwhy"))
+    t.check("by a script", bottom + "Lua you ran opened it" in got, True)
+    got = " ".join(lines(t, "command:Problems in the drawer;frame;openwhy"))
+    t.check("the drawer", 'The drawer opened just now: you ran the command "Problems in the drawer" from the command search.' in got, True)
+
+
+def test_why_by_itself(t):
+    # What blit opens by itself: Problems when a build fails (the session's tabs: tests/drive/session.py).
+    setup(t)
+    t.write("work/a.c", "int a;\n")
+    t.write("work/Makefile", 'errs:\n\t@echo "a.c:1:5: error: bad"; exit 1\n')
+    got = " ".join(lines(t, "frame;buildrun:make errs;buildwait;frame;frame;openwhy"))
+    t.check("Problems, after a build that failed", "The side panel's Problems tab opened just now: the build ended with errors, and Problems lists them. blit.opt.editor.toolbar = false" in got, True)
+
+
+def test_wrong_names_and_keys(t):
+    setup(t, "\n".join([
+        "blit.keys['Show Biuld'] = '<C-S-F9>'",
+        "blit.keys['Show Build'] = '<C-S-F8>'",
+        "blit.keys['Show Problems'] = '<S-C-F8>'",
+        "blit.keys['Show Git'] = 'x'",
+        "blit.keys['Compare with another image\u2026'] = '<C-S-F7>'",
+        "blit.map('n', '<C-!>', ':w<CR>')",
+        "blit.map('n', '<F9>', ':NoSuchThing<CR>')",
+        "blit.map('n', '<F10>', ':w<CR>')",
+        "blit.map('n', '<F10>', ':wa<CR>')",
+        "blit.menu.add('zq', 'Nothing', 'Show Porblems')",
+        "blit.notify('the end of init.lua')",
+    ]) + "\n")
+    all_ = lines(t, "command:Show the key conflicts;frame;" + TEXT)
+    t.check("the rest of init.lua still runs", "the end of init.lua" in " ".join(all_), True)
+    out = all_[-1]
+    for what, want in {
+        "a name that is none, with the nearest": 'init.lua:4: blit.keys: no command is called "Show Biuld" (the nearest: "Show Build")',
+        "a name it had": '"Compare with another image\u2026" is called "Compare the firmware image with another build\u2026" now',
+        "a key with no Ctrl": 'init.lua:7: blit.keys["Show Git"]: "x" has no Ctrl, Alt or Cmd',
+        "a chord given twice": 'init.lua:6: <S-C-F8> is given to "Show Problems", and was to "Show Build" at init.lua:5: only the last has it',
+        "a chord that never comes": "init.lua:9: blit.map <C-!> never comes",
+        "a mapping's command that is none": "init.lua:10: blit.map <F9> types :NoSuchThing, and there is no such command",
+        "a mapping made twice": "init.lua:12 over init.lua:11",
+        "a menu's": 'init.lua:13: blit.menu.add: no command is called "Show Porblems" (the nearest: "Show Problems")',
+    }.items():
+        t.check(what, want if want in out else out, want)
+
+
+def test_keys_given_as_blit_starts(t):
+    # init.lua runs before the commands are made: its blit.keys are given once they are.
+    setup(t, "blit.keys['Show Build'] = '<C-S-F8>'\n")
+    t.check("the key init.lua gave", "Show Build (Ctrl+Shift+F8)" in last(t, "key:cmd+shift+p;text:show build;finddump"), True)

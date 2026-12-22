@@ -88,6 +88,7 @@ def test_frecency(t):
 def test_recent_commands(t):
     t.init(INIT)
     fresh(t)
+    t.env["BLIT_STATE_DB"] = t.path("state/state.db")  # (where they are kept)
     W = t.path("work")
     script = "workdir:%s;frame;key:cmd+shift+p;text:toggle soft wrap;key:Return;key:cmd+shift+p;finddump" % W
     got = last(t.once(script, W + "/README.md", size=NARROW))

@@ -175,6 +175,8 @@ void App::right_show_script(const std::string& id) {
     dirty_ = true;
 }
 
+bool App::right_has_keyboard() const { return right_ && right_->tool && right_->focus; }
+
 void App::right_focus(bool on) {
     if (!right_ || !right_->tool) return;
     right_->focus = on;
