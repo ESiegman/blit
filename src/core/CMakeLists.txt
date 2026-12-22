@@ -4,6 +4,7 @@
 # output read): no SDL, no GPU.
 add_library(blit_core STATIC
   addrsrc.cpp
+  askhistory.cpp
   boardactions.cpp
   buildmatch.cpp
   buildmatlab.cpp
@@ -14,6 +15,8 @@ add_library(blit_core STATIC
   buildtools.cpp
   buildvalidation.cpp
   calc.cpp
+  commandcheck.cpp
+  commanduse.cpp
   config.cpp
   crashscan.cpp
   cxxtext.cpp
@@ -37,6 +40,7 @@ add_library(blit_core STATIC
   memview.cpp
   missing.cpp
   netlog.cpp
+  openwhy.cpp
   overrides.cpp
   paste.cpp
   pio.cpp

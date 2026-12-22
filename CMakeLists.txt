@@ -333,6 +333,15 @@ if(BLIT_DEV)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
+  # Names that are no command, chords that never come, one given twice, and
+  # a command list's own faults (tests/commandcheck_test.cpp); what opened a
+  # panel or a tab, in words (tests/openwhy_test.cpp).
+  add_executable(blit_commandcheck_test tests/commandcheck_test.cpp)
+  target_link_libraries(blit_commandcheck_test PRIVATE blit_core)
+  add_test(NAME commandcheck COMMAND blit_commandcheck_test)
+  add_executable(blit_openwhy_test tests/openwhy_test.cpp)
+  target_link_libraries(blit_openwhy_test PRIVATE blit_core)
+  add_test(NAME openwhy COMMAND blit_openwhy_test)
   # A file written safely: beside itself then in its place, links, read-only
   # files, hard links, a FIFO (tests/safewrite_test.cpp).
   if(NOT WIN32)
@@ -354,6 +363,15 @@ if(BLIT_DEV)
     add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
+    # Commands: how often each is run and the order that gives, the old
+    # recent-commands file moved in (tests/commanduse_test.cpp); the answers
+    # kept for questions, and those that never are (tests/askhistory_test.cpp).
+    add_executable(blit_commanduse_test tests/commanduse_test.cpp)
+    target_link_libraries(blit_commanduse_test PRIVATE blit_core)
+    add_test(NAME commanduse COMMAND blit_commanduse_test)
+    add_executable(blit_askhistory_test tests/askhistory_test.cpp)
+    target_link_libraries(blit_askhistory_test PRIVATE blit_core)
+    add_test(NAME askhistory COMMAND blit_askhistory_test)
   endif()
   # The performance HUD's figures and the ring of the last commands, and a
   # crash report carrying them (tests/perfhud_test.cpp).

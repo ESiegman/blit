@@ -55,15 +55,34 @@ bool runs_move_in(StateDb& db, const std::string& file, std::string* why) {
     return true;
 }
 
+// The commands run lately from the command search, kept before as a file of
+// names, the latest first: each counted once, from the search.
+bool commands_move_in(StateDb& db, const std::string& file, std::string* why) {
+    std::string text;
+    struct stat st;
+    if (file.empty() || fs_kind(file) != 1 || ::stat(file.c_str(), &st) != 0 || !fs_read(file, &text, 1u << 20)) return true;
+    i64 when = static_cast<i64>(st.st_mtime) * 1000;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        if (end > at && !db.exec("INSERT OR IGNORE INTO command_use(title, runs, by_key, by_search, last, picked) VALUES (?, 1, 0, 1, ?, ?)",
+                                 {StateValue(std::string_view(text).substr(at, end - at)), StateValue(when), StateValue(when)}, why))
+            return false;
+        --when;
+        at = end + 1;
+    }
+    std::remove(file.c_str());
+    return true;
+}
+
 std::mutex g_mu;
-std::string g_path, g_old_undo, g_note;
+std::string g_path, g_old_undo, g_old_commands, g_note;
 bool g_tried = false;
 std::unique_ptr<StateDb> g_db;
 std::map<std::string, std::shared_ptr<StateDb>> g_projects;
 
 }  // namespace
 
-StateSchema blit_state_schema(const std::string& old_undo_dir) {
+StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string& old_commands) {
     StateSchema s;
     s.name = "blit's state";
     s.migrations.push_back({1,
@@ -73,8 +92,17 @@ StateSchema blit_state_schema(const std::string& old_undo_dir) {
     s.migrations.push_back({2,
                             "CREATE TABLE file_tx(id INTEGER PRIMARY KEY, made INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0, what TEXT NOT NULL, tx BLOB NOT NULL);",
                             {}});
+    // (How often each command is run, commanduse.hpp; the answers given to blit's questions, askhistory.hpp.)
+    s.migrations.push_back({3,
+                            "CREATE TABLE command_use(title TEXT PRIMARY KEY, runs INTEGER NOT NULL, by_key INTEGER NOT NULL, by_search INTEGER NOT NULL,"
+                            " last INTEGER NOT NULL, picked INTEGER NOT NULL);"
+                            "CREATE TABLE ask_history(id INTEGER PRIMARY KEY, prompt TEXT NOT NULL, command TEXT NOT NULL, answer TEXT NOT NULL, at INTEGER NOT NULL);"
+                            "CREATE INDEX ask_history_prompt ON ask_history(prompt, command);",
+                            [old_commands](StateDb& db, std::string* why) { return commands_move_in(db, old_commands, why); }});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
+    s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});
+    s.caps.push_back({"ask_history", "at", "length(answer)", 2000, 1u << 20});
     s.file_bytes = 192u << 20;
     return s;
 }
@@ -101,11 +129,12 @@ StateSchema project_state_schema(const std::string& old_runs) {
     return s;
 }
 
-void blit_state_use(const std::string& path, const std::string& old_undo_dir) {
+void blit_state_use(const std::string& path, const std::string& old_undo_dir, const std::string& old_commands) {
     std::lock_guard lock(g_mu);
     const char* own = std::getenv("BLIT_STATE_DB");
     g_path = own && *own ? std::string(own) : path;
     g_old_undo = old_undo_dir;
+    g_old_commands = old_commands;
     g_tried = false;
     g_db.reset();
 }
@@ -118,7 +147,7 @@ StateDb* blit_state() {
             if (const char* own = std::getenv("BLIT_STATE_DB"); own && *own) g_path = own;  // (a run that never said: the tests' own)
         if (!g_path.empty()) {
             std::string why, note;
-            g_db = StateDb::open(g_path, blit_state_schema(g_old_undo), &why, &note);
+            g_db = StateDb::open(g_path, blit_state_schema(g_old_undo, g_old_commands), &why, &note);
             g_note = g_db ? note : "blit's state is not kept: " + why;
         }
     }
