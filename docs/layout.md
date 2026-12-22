@@ -359,6 +359,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
+- `notetasks.cpp, notetasks.hpp`: The Tasks tab's rows
+- `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
@@ -634,6 +636,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
+- `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)

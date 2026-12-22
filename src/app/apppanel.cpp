@@ -657,7 +657,7 @@ void App::panel_reveal_path(const std::string& path) {
 bool App::panel_tab_here(u32 tab) const {
     if (tab >= side_->plugin_tab()) return true;
     const std::string& name = side_->tabs[tab].name;
-    if (name == "Links" || name == "Tags") return opt_.notes;
+    if (name == "Links" || name == "Tags" || name == "Tasks") return opt_.notes;
     return !opt_.notes || name == "Files" || name == "Problems" || name == "Git";
 }
 

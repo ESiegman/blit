@@ -18,6 +18,7 @@
 #include "notelinks.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
+#include "notetemplate.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -280,10 +281,11 @@ void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek
                     const std::string name = note_new_file(link.wiki ? link.target : beside, &why);
                     if (name.empty()) return status_.notify(why.empty() ? "The link names no note" : why, 1);
                     if (peek) return status_.notify("There is no note \"" + shown(name) + "\" yet: following the link makes it");
-                    const std::string path = notes_.made_note(name, &why);
+                    NoteStart start;
+                    const std::string path = notes_.made_note(name, &why, &start);
                     if (path.empty()) return status_.notify(why, 2);
                     input_.remember_place();
-                    docs_.open_at(path, 2, 0);  // (under its heading)
+                    docs_.open_at(path, start.line, start.col);
                     status_.notify("Made the note " + shown(name));
                 };
             });
