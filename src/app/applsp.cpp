@@ -3038,6 +3038,10 @@ bool LspFeature::filter_completions() {
     // where it gave one (it ranks by scope, type and use: the member before
     // libc's name of the same length), its preselected item first, else the
     // closer match.
+    // After a dot (where the postfix templates are), what a kernel or a
+    // plugin knows the value has comes before them and the files' words.
+    const bool dotted = !a.postfix_items.empty() && a.postfix_anchor == a.comp_anchor;
+    const auto guess = [dotted](const CompletionItem& it) { return dotted && (it.postfix || it.kind == 1); };
     if (!prefix.empty())
         std::sort(a.shown.begin(), a.shown.end(), [&](const Assist::Shown& x, const Assist::Shown& y) {
             const int cx = lsp_match_class(x.score), cy = lsp_match_class(y.score);
@@ -3045,6 +3049,7 @@ bool LspFeature::filter_completions() {
             const CompletionItem &ix = items[x.item], &iy = items[y.item];
             if (ix.preselect != iy.preselect) return ix.preselect;
             if (ix.sorted != iy.sorted) return ix.sorted;  // (a server's ranked items before the words of the open files)
+            if (guess(ix) != guess(iy)) return guess(iy);
             if (!ix.sorted && x.score != y.score) return x.score > y.score;
             return x.item < y.item;
         });
