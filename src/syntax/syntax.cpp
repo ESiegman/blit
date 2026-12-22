@@ -1811,7 +1811,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
         {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},
-        {"sh", "bash"}, {"bash", "bash"}, {"zsh", "bash"}, {"lua", "lua"},
+        {"sh", "bash"}, {"bash", "bash"}, {"zsh", "bash"}, {"lua", "lua"}, {"rs", "rust"},
         {"sv", "systemverilog"}, {"svh", "systemverilog"}, {"v", "verilog"}, {"vh", "verilog"}, {"vhd", "vhdl"}, {"vhdl", "vhdl"}, {"vho", "vhdl"},
         {"tcl", "tcl"}, {"tk", "tcl"}, {"tm", "tcl"}, {"xdc", "tcl"}, {"sdc", "tcl"},
         {"glsl", "glsl"}, {"vert", "glsl"}, {"frag", "glsl"}, {"comp", "glsl"}, {"geom", "glsl"}, {"tesc", "glsl"}, {"tese", "glsl"},
@@ -1836,7 +1836,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         const char* name;
         const char* lang;
     } by_name[] = {
-        {"CMakeLists.txt", "cmake"}, {"Makefile", "make"}, {"makefile", "make"}, {"GNUmakefile", "make"},
+        {"CMakeLists.txt", "cmake"}, {"Makefile", "make"}, {"makefile", "make"}, {"GNUmakefile", "make"}, {"Cargo.lock", "toml"},
         {".bashrc", "bash"}, {".zshrc", "bash"}, {".zprofile", "bash"}, {".bash_profile", "bash"}, {".profile", "bash"},
         // (Kconfig's own files, and the configurations made with it, which its grammar reads too.)
         {"Kconfig", "kconfig"}, {"Kconfig.*", "kconfig"}, {"sdkconfig", "kconfig"}, {"sdkconfig.*", "kconfig"},

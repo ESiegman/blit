@@ -8,6 +8,7 @@
 #include <string_view>
 #include <thread>
 
+#include "cargo.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "fsio.hpp"
@@ -529,12 +530,15 @@ void platformio(Look& c) { find_platformio(c.root, c.files, c.out); }
 void arduino(Look& c) { find_arduino(c.root, c.files, c.out); }
 void micropython(Look& c) { find_micropython(c.root, c.files, c.out); }
 
+// Rust's (cargo.cpp).
+void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
+
 struct System {
     const char* name;
     void (*find)(Look&);
 };
-// (C, C++ and HIP's, firmware's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}, {"MATLAB", matlab}};
+// (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }

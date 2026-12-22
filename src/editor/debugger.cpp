@@ -14,6 +14,7 @@
 // (appdebug.cpp); what the debugger asks of the rest of blit is
 // Debugger::Host (debugger.hpp).
 #include "debugger.hpp"
+#include "debugformat.hpp"
 #include "debugtext.hpp"
 #include "strutil.hpp"
 #include "pyvalue.hpp"
@@ -2255,10 +2256,10 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     }
     // (On another machine, chosen there: in the project's folder if that is
     // on the same machine, else in the program's.)
-    std::string launch = native(adapter);
+    std::string launch = formatter_probe() + native(adapter);  // (a Rust or a Go program's: its language's own formatters looked for first)
     if (!python && !adapter.empty() && adapter != "lldb-dap" && adapter != "gdb") {  // a command line of the run configuration's
         const std::string first = adapter.substr(0, adapter.find(' '));
-        launch = (base_name(first).find("gdb") != std::string::npos ? "echo 'blit-debugger: gdb' >&2; " : "") + adapter;  // (arm-none-eabi-gdb, gdb-multiarch: a gdb)
+        launch = (base_name(first).find("gdb") != std::string::npos ? formatter_probe() + "echo 'blit-debugger: gdb' >&2; " : "") + adapter;  // (arm-none-eabi-gdb, gdb-multiarch: a gdb)
     }
     u.python.clear();
     if (python) launch = host_.py_adapter(near.empty() ? dir : parent_of(near), &u.python);  // (the project's Python, with debugpy)
@@ -5597,23 +5598,24 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                host_.notify(std::string("The folder's ") + init + " was left out: the folder is not trusted (\"Trust this folder\" lets it run)", 1);
                                text.clear();
                            }
-                           if (has && !text.empty()) {
-                               std::vector<std::string> lines;
-                               for (size_t at = 0; at < text.size();) {
-                                   size_t nl = text.find('\n', at);
-                                   if (nl == std::string::npos) nl = text.size();
-                                   const std::string l = trimmed(text.substr(at, nl - at));
-                                   at = nl + 1;
-                                   if (!l.empty() && l[0] != '#') lines.push_back(l);
-                               }
-                               if (v.gdb) {
-                                   std::erase_if(lines, [&](const std::string& l) { return std::ranges::find(v.after, l) != v.after.end(); });  // (a restart's: there already)
-                                   v.after.insert(v.after.begin(), lines.begin(), lines.end());
-                               } else if (!lines.empty()) {
-                                   std::string cmds = ",\"initCommands\":[";
-                                   for (size_t k = 0; k < lines.size(); ++k) cmds += (k ? "," : "") + json::quoted(lines[k]);
-                                   args.insert(args.size() - 1, cmds + "]");
-                               }
+                           // (The program's language's own formatters first: debugformat.hpp.)
+                           std::string unformatted;
+                           std::vector<std::string> lines = formatter_commands(v.dap->errors(), v.gdb, &unformatted);
+                           if (!unformatted.empty()) v.print(unformatted);
+                           for (size_t at = 0; at < text.size();) {
+                               size_t nl = text.find('\n', at);
+                               if (nl == std::string::npos) nl = text.size();
+                               const std::string l = trimmed(text.substr(at, nl - at));
+                               at = nl + 1;
+                               if (!l.empty() && l[0] != '#') lines.push_back(l);
+                           }
+                           if (v.gdb) {
+                               std::erase_if(lines, [&](const std::string& l) { return std::ranges::find(v.after, l) != v.after.end(); });  // (a restart's: there already)
+                               v.after.insert(v.after.begin(), lines.begin(), lines.end());
+                           } else if (!lines.empty()) {
+                               std::string cmds = ",\"initCommands\":[";
+                               for (size_t k = 0; k < lines.size(); ++k) cmds += (k ? "," : "") + json::quoted(lines[k]);
+                               args.insert(args.size() - 1, cmds + "]");
                            }
                        }
                        args = laid_over(args, v.over);
@@ -6510,7 +6512,7 @@ void Debugger::debug_sync_session(bool* stopped) {
     }
     if (u.dap && u.dap->ended()) {  // the debugger itself went
         if (u.state == State::kStarting || u.exit_code < 0) {
-            std::string why = u.dap->errors();
+            std::string why = without_formatter_lines(u.dap->errors());
             const std::string missing = debugger_missing(why, u.remote);
             if (const size_t said = why.find(kGdbSays); said != std::string::npos) why.erase(said, std::min(why.size(), why.find('\n', said) + 1) - said);  // (with its new line)
             while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
