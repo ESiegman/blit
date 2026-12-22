@@ -280,6 +280,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
 - `install.cpp, install.hpp`: Installing what a feature needs, on the machine it runs on.
 - `instance.cpp, instance.hpp`: One blit takes the files
+- `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...

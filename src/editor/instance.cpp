@@ -16,9 +16,6 @@
 #include <unistd.h>
 
 #include "remote.hpp"
-#if defined(__APPLE__)
-#include "macapp.h"
-#endif
 
 namespace blit {
 
@@ -313,14 +310,6 @@ int instance_hand_over(const InstanceAsk& ask, void (*taken)(int pid), const std
     ::close(fd);
     if (reply.starts_with("no")) return -1;  // (it could not read the ask: start one of our own)
     return reply.starts_with("ok") || reply.find("done") != std::string::npos ? 0 : 1;
-}
-
-void instance_front(int pid) {
-#if defined(__APPLE__)
-    if (!blit_mac_front_process(pid)) blit_mac_front_bundle(program_path().c_str());
-#else
-    (void)pid;
-#endif
 }
 
 bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::string& socket) {

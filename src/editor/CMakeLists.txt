@@ -91,6 +91,7 @@ target_sources(blit PRIVATE
   inspect.cpp
   install.cpp
   instance.cpp
+  instancefront.cpp
   irqshare.cpp
   isa.cpp
   kernel.cpp

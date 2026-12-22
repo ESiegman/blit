@@ -110,7 +110,7 @@ DOMAINS = {
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """forwardspec containers remotefiles share instance forward secret tokens appremote
+    "remote": """forwardspec containers remotefiles share instance instancefront forward secret tokens appremote
         appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
         appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
