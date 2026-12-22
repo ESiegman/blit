@@ -302,6 +302,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `irgraph.cpp, irgraph.hpp`: A compiler's IR drawn (appirgraph.cpp shows it, in a diagram tab)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
 - `irmlir.cpp`: MLIR (ir.hpp's adapter)
+- `irpasses.cpp, irpasses.hpp`: A compiler's passes, one after another
+- `irpassesgcc.cpp`: The IR after every pass, as GCC dumps it (irpasses.hpp's recorder)
+- `irpassesllvm.cpp`: The IR after every pass, as LLVM prints it (irpasses.hpp's recorder)
+- `irpassesmlir.cpp`: The IR after every pass, as MLIR's pass manager prints it (irpasses.hpp's recorder)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
@@ -644,6 +648,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
 - `apppanel.cpp, apppanel.hpp`: The side panel's tabs (the panel itself: apppanel.cpp), and how each area adds its own
+- `apppasses.cpp, apppasses.hpp`: "Step through the compiler's passes" (apppasses.cpp)
 - `apppdf.cpp, apppdf.hpp`: PDFs in tabs of their own (apppdf.cpp; pdftabs.hpp has what they show and are asked), and LaTeX and Typst built into them, with SyncTeX's places both ways (a...
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `appperfhud.cpp`: The performance HUD (perf.hud, "Performance HUD (on or off)", \ xh)

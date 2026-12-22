@@ -304,6 +304,10 @@ if(BLIT_DEV)
   add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # The IR after each of a compiler's passes: recordings of three compilers read, compared and searched (tests/irpasses_test.cpp).
+  add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
+  target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
+  add_test(NAME irpassesread COMMAND blit_irpasses_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/passes)
   # The source's places in compilers' assembly and IR, for two compilers and three targets (tests/lineplaces_test.cpp).
   add_executable(blit_lineplaces_test tests/lineplaces_test.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_lineplaces_test PRIVATE blit_syntax)
@@ -884,6 +888,8 @@ if(BLIT_DEV)
     blit_drive_test(cxx)
     # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
+    # The IR after each of a compiler's passes: LLVM's with a plugin's, GCC's and mlir-opt's (apppasses.cpp).
+    blit_drive_test(irpasses)
     # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
     blit_drive_test(irlink)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).

@@ -1,5 +1,6 @@
 #pragma once
 // A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct AsmTab {
     const IrAdapter* ir = nullptr;
     size_t form = 0;
     bool debug_info = false;
+    // An IR another feature fills (the pass stepper's, apppasses.cpp): how it
+    // is made again, as the file is saved or its options changed.
+    std::function<void()> remake;
     LinePlaces places;  // (every place each line is of, settled: lineplaces.hpp; empty: `line` is all there is)
     // The source, an IR and the assembly side by side (AsmFeature::panes_open):
     // the IR's to be the one the file's own compiler makes (`pick`); its

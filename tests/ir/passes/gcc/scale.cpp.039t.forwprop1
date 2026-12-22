@@ -1,0 +1,86 @@
+
+;; Function twice (_ZL5twicei, funcdef_no=0, decl_uid=4617, cgraph_uid=1, symbol_order=0)
+
+int twice (int v)
+{
+  int _2;
+
+  <bb 2> :
+  [scale.cpp:2:38] _2 = v_1(D) * 2;
+  [scale.cpp:2:38 discrim 1] return _2;
+
+}
+
+
+
+;; Function total (_Z5totalPKii, funcdef_no=1, decl_uid=4621, cgraph_uid=2, symbol_order=1)
+
+int total (const int * a, int n)
+{
+  int i;
+  int s;
+  long unsigned int _1;
+  long unsigned int _2;
+  const int * _3;
+  int _4;
+  int _15;
+
+  <bb 2> :
+  [scale.cpp:6:5] goto <bb 4>; [INV]
+
+  <bb 3> :
+  [scale.cpp:6:46 discrim 1] _1 = (long unsigned int) i_6;
+  [scale.cpp:6:47 discrim 1] _2 = _1 * 4;
+  [scale.cpp:6:47 discrim 1] _3 = a_13(D) + _2;
+  [scale.cpp:6:43 discrim 1] _4 = [scale.cpp:6:43] *_3;
+  [scale.cpp:6:43 discrim 1] _15 = twice (_4);
+  [scale.cpp:6:35 discrim 2] s_16 = s_5 + _15;
+  [scale.cpp:6:5 discrim 2] i_17 = i_6 + 1;
+
+  <bb 4> :
+  # s_5 = PHI <[scale.cpp:5:9] 0(2), [scale.cpp:6:35 discrim 2] s_16(3)>
+  # i_6 = PHI <[scale.cpp:6:14] 0(2), [scale.cpp:6:5 discrim 2] i_17(3)>
+  [scale.cpp:6:23 discrim 3] if (i_6 < n_11(D))
+    goto <bb 3>; [INV]
+  else
+    goto <bb 5>; [INV]
+
+  <bb 5> :
+  [scale.cpp:7:12 discrim 1] return s_5;
+
+}
+
+
+
+;; Function clear (_Z5clearPii, funcdef_no=2, decl_uid=4632, cgraph_uid=3, symbol_order=2)
+
+void clear (int * a, int n)
+{
+  int i;
+  long unsigned int _1;
+  long unsigned int _2;
+  int * _3;
+
+  <bb 2> :
+  [scale.cpp:11:5] goto <bb 4>; [INV]
+
+  <bb 3> :
+  [scale.cpp:11:35 discrim 1] _1 = (long unsigned int) i_4;
+  [scale.cpp:11:36 discrim 1] _2 = _1 * 4;
+  [scale.cpp:11:36 discrim 1] _3 = a_9(D) + _2;
+  [scale.cpp:11:38 discrim 1] [scale.cpp:11:36] *_3 = 0;
+  [scale.cpp:11:5 discrim 1] i_11 = i_4 + 1;
+
+  <bb 4> :
+  # i_4 = PHI <[scale.cpp:11:14] 0(2), [scale.cpp:11:5 discrim 1] i_11(3)>
+  [scale.cpp:11:23 discrim 2] if (i_4 < n_8(D))
+    goto <bb 3>; [INV]
+  else
+    goto <bb 5>; [INV]
+
+  <bb 5> :
+  [scale.cpp:12:1] return;
+
+}
+
+

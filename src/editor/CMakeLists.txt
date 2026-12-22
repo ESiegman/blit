@@ -111,6 +111,10 @@ target_sources(blit PRIVATE
   irllvm.cpp
   irgraph.cpp
   irmlir.cpp
+  irpasses.cpp
+  irpassesgcc.cpp
+  irpassesllvm.cpp
+  irpassesmlir.cpp
   irrtl.cpp
   isa.cpp
   kernel.cpp

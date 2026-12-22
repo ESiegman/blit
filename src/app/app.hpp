@@ -132,6 +132,7 @@ class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
+class PassesFeature;
 class SigSyncFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
@@ -1995,6 +1996,7 @@ private:
     ExitsFeature& exits();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
+    PassesFeature& passes();
     SigSyncFeature& signatures();
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();

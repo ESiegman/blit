@@ -149,6 +149,7 @@ add_executable(blit
   appomniprobe.cpp
   apppacks.cpp
   apppanel.cpp
+  apppasses.cpp
   apppdf.cpp
   apppeek.cpp appdrawer.cpp apppreview.cpp
   appperfhud.cpp
