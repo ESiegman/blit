@@ -82,7 +82,7 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
-        seqtrace timebus refslot diagrampage""",
+        seqtrace timebus refslot diagrampage keyshow""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
@@ -134,9 +134,9 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests testpick mutation apptest appmutation",
-    "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder
+    "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
-        appvulns apparch appcallorder""",
+        appvulns apparch appcallorder appconfigsync""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",

@@ -108,6 +108,11 @@ bool PdfFeature::text(const char* text) {
     return true;
 }
 
+bool PdfFeature::asks_password() const {
+    const Doc* const d = docs_.front_doc();
+    return d && d->pdf && PdfTabs::locked(*d->pdf);
+}
+
 bool PdfFeature::key(const SDL_KeyboardEvent& k) {
     Doc* const d = docs_.front_doc();
     if (!d || !d->pdf) return false;

@@ -28,6 +28,7 @@
 #include "appstudio.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
+#include "appconfigsync.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appdiagramview.hpp"
@@ -2112,6 +2113,14 @@ void App::run_script(const char* script) {
         } else if (verb == "focusdump") {  // distraction-free or presentation mode: which, the text's size, and what the chrome takes
             frame();
             std::fprintf(stderr, "%s\n", focus_dump().c_str());
+        } else if (verb == "keysdump") {  // presenting: the keys on show, or "no keys"
+            frame();
+            std::fprintf(stderr, "%s\n", keys_line_.empty() ? "no keys" : keys_line_.c_str());
+        } else if (verb == "configsync") {  // whether blit's configuration is committed, once looked at (20 s at most): the status bar's words, or "no config repository"
+            config_sync().start();
+            for (const u64 until = now_ns() + 20'000'000'000ull; config_sync().looking() && now_ns() < until;) loop_once(5);
+            const std::string word = config_sync().word(true);
+            std::fprintf(stderr, "%s\n", word.empty() ? "no config repository" : word.c_str());
         } else if (verb == "caretdump") {  // every caret of the file in front: line:column (from 1), a selection's other end after a dash, the primary starred
             std::fprintf(stderr, "%s\n", caret_dump().c_str());
         } else if (verb == "docdump") {  // docdump:N, the tab in front's title, then its lines from N before the cursor's to N after (the cursor's marked >, and in it the cursor |)

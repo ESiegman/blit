@@ -34,6 +34,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appconfigsync.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -70,7 +71,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kConfigSync };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -300,6 +301,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(focus));
     const std::string armed = hardware_word();  // (hardware armed for scripts: the minutes left)
     mix(std::hash<std::string>{}(armed));
+    const std::string config = config_sync().word(font.has(0x2191) && font.has(0x2193));  // (git.config_status: blit's own configuration, committed and pushed or not)
+    mix(std::hash<std::string>{}(config));
     // What is under way, said in one place (a build's run, a language
     // server's work, notes such as "Reading the stack usage…"): the newest,
     // and how many more. A click opens them out (progress_show).
@@ -563,6 +566,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             }
 
             // On the right, what is least needed first to go.
+            if (!config.empty()) u.right.push_back({config, config_sync().behindhand() ? ink::kText : ink::kMuted, kConfigSync, 2, 1});
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
             add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
@@ -859,6 +863,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kServers) diag().servers_show();
                 else if (s.action == kServerDown) lsp().lsp_down_choose();
                 else if (s.action == kProgress) progress_show();
+                else if (s.action == kConfigSync) config_sync().say();
                 break;
             }
     }

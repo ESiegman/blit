@@ -69,6 +69,8 @@ public:
 
     void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
 
+    bool console_doc(const Doc& d) const;  // its console: what is typed goes to its program
+
 private:
     void stop();
     void start_far(const std::string& host, const std::string& root);  // (the project's MATLAB on another machine, over SSH)
@@ -86,7 +88,6 @@ private:
     void console_said(const std::string& text, u8 style, const std::string& link = {});
     void main_pane();
     static void read_history(MatlabUi& u);
-    bool console_doc(const Doc& d) const;
     void workspace_shown(const std::string& json);
     void value(const std::string& name, const std::string& slice = {});
     BufferAccess& docs_;

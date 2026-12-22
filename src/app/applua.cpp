@@ -241,7 +241,7 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
     if (!argv.empty()) spec.env = token_env(argv[0]);
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
-    s.native_jobs[s.jobs->start(std::move(spec))] = std::move(done);
+    s.native_jobs[s.jobs->start(std::move(spec))] = carry_asked(std::move(done));
 }
 
 bool App::script_has_command(std::string_view name) const {
@@ -1116,11 +1116,13 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
     if (!cfg_.notify_muted.empty() && notify_muted(text)) return;  // (muted: in the history only)
+    const bool note = progress_note(text, level, detail);
+    if (!note && message_hold(level)) return;  // (presenting, and nobody asked: in the history only)
     a11y_say(text, level == kError);  // (a screen reader reads it out)
     // A note of what is under way: the status bar's progress says it, not a
     // box (and what is said after one that is not such a note takes the
     // notes down: it is what they came to).
-    if (progress_note(text, level, detail)) {
+    if (note) {
         std::erase_if(s.doing, [&](const ScriptUi::Doing& o) { return o.text == text; });
         s.doing.push_back({text, now_ns()});
         dirty_ = true;
@@ -1131,6 +1133,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
         ScriptUi::Toast t;
         t.text = text;
         t.level = level;
+        t.asked = user_asked_;
         // An offer to install a program this says is missing ("neocmakelsp
         // is not installed on this Mac [Install]") is this toast's button:
         // one toast, in these fuller words.
@@ -1169,8 +1172,9 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
 // length, as an offer to install is.
 void App::notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) {
     std::fprintf(stderr, "blit: %s\n", text.c_str());
-    a11y_say(text + " (" + action + ": Press the message's button)", level >= kError);
     keep_message(text);
+    if (message_hold(level)) return offer_keep(text, action, std::move(act));
+    a11y_say(text + " (" + action + ": Press the message's button)", level >= kError);
     ScriptUi& s = *script_;
     std::erase_if(s.toasts, [&](const ScriptUi::Toast& t) { return t.text == text; });
     ScriptUi::Toast t;
@@ -1178,6 +1182,7 @@ void App::notify_act(const std::string& text, int level, const std::string& acti
     t.level = level;
     t.action = action;
     t.act = std::move(act);
+    t.asked = user_asked_;
     s.toasts.push_back(std::move(t));
     toast_room();
     dirty_ = true;
@@ -2366,6 +2371,7 @@ bool App::hardware_armed(const std::string& what) {
     const bool scripted = script_ && (script_->depth > 0 || script_->replaying);
     if (!scripted || hw_armed_until_ > now_ns()) return true;
     const int minutes = cfg_.script_hardware_arm_minutes;
+    const AskedScope asked(user_asked_, true);  // (it waits for the user: shown while presenting too)
     notify_act("A script tried to " + what + ": hardware is not armed for scripts", kWarn, "Arm for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
                [this] { hardware_arm(true); });
     return false;
@@ -2629,6 +2635,7 @@ void App::script_jobs() {
         auto it = s.job_calls.find(e.id);
         if (it == s.job_calls.end()) continue;
         ScriptUi::JobCalls calls = it->second;
+        const AskedScope asked(user_asked_, calls.asked);
         lua_State* L = s.L;
         if (e.kind == JobEvent::kOut || e.kind == JobEvent::kErr) {
             const int fn = e.kind == JobEvent::kOut ? calls.out : calls.err;
@@ -3136,13 +3143,16 @@ void App::toast_drop(size_t i, bool taken) {
     ScriptUi& s = *script_;
     ScriptUi::Toast t = std::move(s.toasts[i]);
     s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
-    if (!taken && t.act && t.action != "All of it") {
-        std::erase_if(s.offers, [&](const ScriptUi::Offer& o) { return o.text == t.text; });
-        s.offers.push_back({t.text, t.action, t.act});
-        if (s.offers.size() > 20) s.offers.erase(s.offers.begin());
-    }
+    if (!taken && t.act && t.action != "All of it") offer_keep(t.text, t.action, t.act);
     if (s.toasts.empty()) toast_hover(-1, -1);
     dirty_ = true;
+}
+
+void App::offer_keep(const std::string& text, const std::string& action, std::function<void()> act) {
+    ScriptUi& s = *script_;
+    std::erase_if(s.offers, [&](const ScriptUi::Offer& o) { return o.text == text; });
+    s.offers.push_back({text, action, std::move(act)});
+    if (s.offers.size() > 20) s.offers.erase(s.offers.begin());
 }
 
 // Room for the message just added: three on show at most. The one just

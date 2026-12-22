@@ -199,6 +199,8 @@ Quick lookup for the most common targets:
 | Syntax highlighting | src/syntax/syntax.*, grammars.*; src/core/highlight.hpp |
 | Language servers | src/lsp/lsp.* (client), src/app/applsp.cpp (the UI) |
 | Git | src/editor/git.* (runs git, parses output), src/app/appgit.cpp, appgitmore.cpp, appcommands_git.cpp |
+| Whether blit's own configuration is committed and pushed | src/editor/configsync.* (in words), src/app/appconfigsync.cpp (looks, off the main thread) |
+| Presentation mode: the keys on show, messages held | src/app/appfocus.cpp (`keys_note`, `keys_private`, `message_hold`, `event_asked`), src/editor/keyshow.* (the line of keys) |
 | Pull requests, CI, issues | src/editor/forgeread.* (parsing), src/app/apppr.cpp, appci.cpp, appissues.cpp, appgitlab.cpp |
 | Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |

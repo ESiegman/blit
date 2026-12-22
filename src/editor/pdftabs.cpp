@@ -1772,6 +1772,8 @@ bool PdfTabs::busy(std::span<PdfView* const> all) const {
 }
 
 // A PDF tab (the first in front), as the tests see it.
+bool PdfTabs::locked(const PdfView& v) { return v.locked; }
+
 int PdfTabs::pages(const PdfView& v) { return v.state == PdfView::kReady && !v.locked ? static_cast<int>(v.pages.size()) : 0; }
 
 void PdfTabs::show(PdfView& v, int page, const std::string& find) {
