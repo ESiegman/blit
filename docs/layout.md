@@ -383,6 +383,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svregress.cpp, svregress.hpp`: Regressions (appsv.cpp runs them)
 - `svuvm.cpp, svuvm.hpp`: What a SystemVerilog testbench's sources say of UVM and of randomization, read from their text (no elaboration; appsv.cpp shows it)
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
+- `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
 - `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
@@ -417,6 +418,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `uipaint.cpp, uipaint.hpp`: The chrome's own painter
 - `ulp.cpp, ulp.hpp`: An ESP-IDF project's ULP programs (the ESP32's FSM coprocessor, the S2's and S3's ULP RISC-V, the C6's, C5's and P4's LP core), as its build left them
 - `usbdesc.cpp, usbdesc.hpp`: A USB device's descriptors (appusbdesc.cpp)
+- `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
 - `valgrind.cpp, valgrind.hpp`: Valgrind's report read (apppytools.cpp runs it, the Problems tab lists it)
 - `variants.cpp, variants.hpp`: Code variants for experiments (Variolite: Kery, Horvath and Myers, CHI 2017)
 - `vhdlindex.cpp`: A VHDL design's entities, architectures and packages read into the same index as Verilog's modules (hdlindex.hpp)
@@ -510,6 +512,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appemb.cpp, appemb.hpp`: Embedded tools around a board (appemb.cpp, embcheck.hpp)
 - `appencoding.cpp, appencoding.hpp`: The encoding a file is in
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
+- `appexits.cpp, appexits.hpp`: The exits of the function at the cursor lit (appexits.cpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...

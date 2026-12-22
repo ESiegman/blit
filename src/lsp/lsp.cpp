@@ -919,6 +919,7 @@ struct In {
     LspLocation loc;
     std::vector<LspPlace> places;
     std::vector<RawRange> ranges;  // (each place's, as the server counts)
+    std::vector<u8> use_kinds;     // (kInHighlight: what each does, documentHighlight's kinds)
     RawRange range;
     bool flag = false;
     std::vector<LspTextEdit> edits;
@@ -1260,7 +1261,7 @@ struct Lsp::Impl {
     std::vector<u32> insp_ids_;  // (the questions inspect() has under way)
     std::vector<LspPlace> places_;
     PlaceKind place_kind_ = kImplementation;
-    std::vector<std::pair<u64, u64>> highlights_;
+    std::vector<LspUse> highlights_;
     u64 highlight_at_ = 0;
     std::vector<LspSymbol> outline_, found_;
     std::vector<std::pair<u32, Server*>> found_more_;  // the project's symbols asked of each server, not yet answered
@@ -2228,12 +2229,15 @@ struct Lsp::Conn::Worker {
         return act;
     }
 
-    // The uses of a symbol in one document: their ranges.
+    // The uses of a symbol in one document: their ranges, and what each does.
     void on_highlight(u32 id, Value result) {
         In m;
         m.kind = kInHighlight;
         m.id = id;
-        for (Value h : result) m.ranges.push_back(range_of(h["range"]));
+        for (Value h : result) {
+            m.ranges.push_back(range_of(h["range"]));
+            m.use_kinds.push_back(static_cast<u8>(std::clamp<i64>(h["kind"].integer(1), 1, 3)));
+        }
         c.push(std::move(m));
     }
 
@@ -2254,6 +2258,9 @@ struct Lsp::Conn::Worker {
             const RawRange r = range_of(at);
             y.line = r.l0;
             y.character = r.c0;
+            const RawRange all = range_of(v["range"].exists() ? v["range"] : v["location"]["range"]);
+            y.first_line = all.l0;
+            y.last_line = all.c1 == 0 && all.l1 > all.l0 ? all.l1 - 1 : all.l1;  // (one that ends at a line's start ends on the line before)
             m.symbols.push_back(std::move(y));
             for (Value kid : v["children"]) self(self, kid, depth + 1);
         };
@@ -3913,7 +3920,7 @@ const LspLink& Lsp::link_target() const { return impl_->link_; }
 const std::vector<LspPlace>& Lsp::reference_list() const { return impl_->refs_; }
 const std::vector<LspPlace>& Lsp::place_list() const { return impl_->places_; }
 Lsp::PlaceKind Lsp::place_kind() const { return impl_->place_kind_; }
-const std::vector<std::pair<u64, u64>>& Lsp::highlights() const { return impl_->highlights_; }
+const std::vector<LspUse>& Lsp::highlights() const { return impl_->highlights_; }
 u64 Lsp::highlight_offset() const { return impl_->highlight_at_; }
 const std::vector<LspSymbol>& Lsp::outline_list() const { return impl_->outline_; }
 const std::vector<LspSymbol>& Lsp::found_symbols() const { return impl_->found_; }
@@ -5463,9 +5470,10 @@ u32 Lsp::poll() {
                 if (m.id != impl_->highlight_id_ || !front_asked || impl_->front_ != impl_->highlight_doc_) break;
                 impl_->highlight_id_ = 0;
                 impl_->highlights_.clear();
-                for (const RawRange& r : m.ranges) {
+                for (size_t i = 0; i < m.ranges.size(); ++i) {
+                    const RawRange& r = m.ranges[i];
                     const u64 a = offset_at(*impl_->front_->buf, r.l0, r.c0, s->caps.utf16), b = offset_at(*impl_->front_->buf, r.l1, r.c1, s->caps.utf16);
-                    if (b > a) impl_->highlights_.push_back({a, b});
+                    if (b > a) impl_->highlights_.push_back({a, b, m.use_kinds[i]});
                 }
                 news |= kHighlights;
                 break;

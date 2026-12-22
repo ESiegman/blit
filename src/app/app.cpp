@@ -80,6 +80,7 @@
 #include "appfwimage.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
+#include "appexits.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
@@ -2315,6 +2316,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (keys) lsp().lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
+    exits().marks(fd);  // (and the exits of its function, asked for)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);
@@ -3784,7 +3786,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3824,6 +3826,7 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        if (exits().wait_ms() == 0) dirty_ = true;   // (typing paused: the function's exits found again)
         if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
         if (perf_wait_ms() == 0) dirty_ = true;  // (the performance HUD: its figures drawn again, twice a second)
     }
