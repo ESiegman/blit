@@ -57,7 +57,7 @@ def run(t, script, file, tblgen=True, init=None):
 def where(t, script, file, **kw):
     """The place gone to: "FILE | Ln L, Col C"."""
     got = [l for l in run(t, script + ";frame;statusdump", file, **kw) if " | Ln " in l]
-    return re.sub(r"(Col \d+).*", r"\1", got[-1]) if got else "nowhere"
+    return re.sub(r"^(?:.*/)?([^/ ]+)[^|]*(\| Ln \d+, Col \d+).*", r"\1 \2", got[-1]) if got else "nowhere"
 
 
 def said(t, script, file, **kw):
@@ -103,6 +103,12 @@ def test_colours_of_gccs(t):
     t.check("a machine description's colours", [k for k in ("comment", "keyword", "string", "function", "constant") if not any(re.match(k + r"(\.|$)", x) for x in kinds)], [])
 
 
+def test_outline_of_gccs(t):
+    setup(t)
+    got = run(t, "command:Show the file's outline;finddump", RVMD)[-1]
+    t.check("its definitions in the outline, a nameless one by its kind", [n for n in ("add<mode>3", "*addsi3_extended", "define_split", "unspec") if n not in got], [])
+
+
 def test_colours_of_tablegen(t):
     setup(t)
     t.grammar("tablegen")
@@ -112,8 +118,9 @@ def test_colours_of_tablegen(t):
 
 def test_to_the_generated_code(t):
     setup(t)
-    got = run(t, to(t, RV, "def ADDI", 5) + GO + ";finddump", RV)[-1]
-    t.check("ADDI's code listed, the place the generator says first", "Generated from def ADDI" in got and got.index("ADDI                = 1") < got.index("case RISCV::ADDI:"), True)
+    got = run(t, to(t, RV, "def ADDI", 5) + GO + ";finddump;findheading", RV)
+    t.check("ADDI's code listed, the place the generator says first", got[-2], "pick [] 5 : >ADDI = 1, // RISCVInstrInfo.td:12 4242U, // ADDI case RISCV::ADDI: // ADDI /* 4 */ \"ADDI\\000\"")
+    t.check("of what, said", got[-1], "Generated from def ADDI")
     t.check("one chosen", where(t, to(t, RV, "def ADDI", 5) + GO + ";key:Return", RV), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
     t.check("and back to where it was asked", where(t, to(t, RV, "def ADDI", 5) + GO + ";key:Return;keyof:Go back", RV), "RISCVInstrInfo.td | Ln 12, Col 6")
     t.check("another one typed for", where(t, to(t, RV, "defm VADD_V", 6) + GO + ";text:vadd_vx;key:Return", RV), "RISCVGenInstrInfo.inc | Ln 14, Col 5")
@@ -121,7 +128,7 @@ def test_to_the_generated_code(t):
     t.check("GCC's RISC-V, by the iterator's names", where(t, to(t, RVMD, "add<mode>3", 1) + GO + ";text:gen_adddf3;key:Return", RVMD), "insn-emit.cc | Ln 13, Col 1")
     M = "gcc/gcc/config/msp430/msp430.md"
     t.check("GCC's MSP430, in its own build", where(t, to(t, M, "add<mode>3", 1) + GO + ";text:gen_addhi3;key:Return", M), "insn-emit.cc | Ln 13, Col 1")
-    t.check("the keys", where(t, to(t, RV, "def ADDI", 5) + "text:\\cIg;settle;key:Return", RV, init=t.write("vim.lua", INIT.replace("modal = false", "modal = true"))), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
+    t.check("the keys", where(t, to(t, RV, "def ADDI", 5) + "text:\\;text:c;text:I;text:g;settle;key:Return", RV, init=t.write("vim.lua", INIT.replace("modal = false", "modal = true"))), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
 
 
 def test_back_to_the_definition(t):
@@ -154,7 +161,7 @@ def test_what_it_expands_to(t):
     t.check("each field with where it is set", "  bit isCommutable = 1;  // RISCVInstrInfo.td:17" in text, True)
     with open(t.path("asked")) as f:
         t.check("asked of the target's own file", re.sub(r".*(-I \S+) \S+/(\S+)\n", r"\2", f.read().splitlines(True)[-1]), "RISCV.td")
-    t.check("from the expansion on to the generated code of that record", where(t, to(t, RV, "defm VADD_V", 6) + EXPAND + ";key:cmd+p;text::22;key:Return;" + GO + ";text:enum;key:Escape;" + GO + ";key:Return", RV), "RISCVGenInstrInfo.inc | Ln 14, Col 5")
+    t.check("from the expansion on to the generated code of that record", where(t, to(t, RV, "defm VADD_V", 6) + EXPAND + ";key:cmd+p;text::22;key:Return;" + GO, RV), "RISCVGenInstrInfo.inc | Ln 14, Col 5")
     t.check("and to a definition", where(t, to(t, RV, "defm VADD_V", 6) + EXPAND + ";key:cmd+p;text::6;key:Return;key:End;key:F12;settle", RV), "RISCVInstrInfo.td | Ln 2, Col 7")
     run(t, to(t, RVMD, "add<mode>3", 1) + EXPAND, RVMD, tblgen=False)
     text = expansion(t, "add_mode_3.md")
@@ -183,5 +190,5 @@ def test_what_is_missing(t):
     t.check("no build beside the source: the setting named", said(t, to(t, RV, "def ADDI", 5) + GO, RV), "No build of RISCV's compiler found beside its source: name its folder in compiler.builds (Settings)")
     t.init(INIT + 'blit.opt.compiler.builds = { "%s" }\n' % t.path("far/away/llvm"))
     t.check("compiler.builds: found there", where(t, to(t, RV, "def ADDI", 5) + GO + ";key:Return", RV), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
-    got = run(t, to(t, RV, "def ADDI", 5) + "key:Home;key:Return;key:Down;" + GO + ";findfoot", RV)[-1]
-    t.check("changed since the build: said, and found by name", "has changed since the compiler was built" in got, True)
+    got = run(t, to(t, RV, "def ADDI", 5) + "key:Home;key:Return;" + GO + ";findfoot;key:Return;frame;statusdump", RV)
+    t.check("changed since the build: said, and found by name", ["has changed since the compiler was built" in got[-2], "RISCVGenAsmWriter.inc" in got[-1]], [True, True])

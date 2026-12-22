@@ -1309,7 +1309,7 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
             u8 kind;
         };
         static constexpr Row kTd[] = {{"class", 5}, {"multiclass", 2}, {"def", 19}, {"defm", 19}, {"defset", 18}};
-        static constexpr Row kMd[] = {{"pattern_definition", 12}, {"attribute_definition", 7}, {"iterator_definition", 26},
+        static constexpr Row kMd[] = {{"pattern_definition", 19}, {"attribute_definition", 7}, {"iterator_definition", 26},
                                       {"operand_definition", 11}, {"constant_definition", 10}, {"pipeline_definition", 19}};
         for (const Row& r : bundle->tablegen ? std::span<const Row>(kTd) : std::span<const Row>(kMd))
             if (type == r.type) k.definition = r.kind, k.named = 5;

@@ -97,14 +97,14 @@ static void tablegen() {
 
     // To its generated code: a def, a defm's, one of a multiclass's (every user's).
     check("tablegen: ADDI's code", shown(def_generated_code(ask(rv, "def ADDI", 5), 50)),
-          "ADDI                = 1, // RISCVInstrInfo.td:12 @ lib/Target/RISCV/RISCVGenInstrInfo.inc:12 | 4242U,\t// ADDI @ lib/Target/RISCV/RISCVGenAsmWriter.inc:11 | "
-          "case RISCV::ADDI: @ lib/Target/RISCV/RISCVGenAsmWriter.inc:16 | // ADDI @ lib/Target/RISCV/RISCVGenAsmWriter.inc:17 | /* 4 */ \"ADDI\\000\" @ lib/Target/RISCV/RISCVGenInstrInfo.inc:24");
+          "ADDI = 1, // RISCVInstrInfo.td:12 @ RISCVGenInstrInfo.inc:12 | 4242U, // ADDI @ RISCVGenAsmWriter.inc:11 | "
+          "case RISCV::ADDI: @ RISCVGenAsmWriter.inc:16 | // ADDI @ RISCVGenAsmWriter.inc:17 | /* 4 */ \"ADDI\\000\" @ RISCVGenInstrInfo.inc:24");
     const DefAnswer v = def_generated_code(ask(rv, "defm VADD_V"), 50);
-    check("tablegen: a defm's code", v.title + ", " + std::to_string(v.rows.size()) + ": " + (v.rows.empty() ? "" : v.rows[0].where), "defm VADD_V, 4: lib/Target/RISCV/RISCVGenAsmWriter.inc:12");
+    check("tablegen: a defm's code", v.title + ", " + std::to_string(v.rows.size()) + ": " + (v.rows.empty() ? "" : v.rows[0].where), "defm VADD_V, 4: RISCVGenAsmWriter.inc:12");
     check("tablegen: at most so many", std::to_string(def_generated_code(ask(rv, "defm VADD_V"), 1).rows.size()), "1");
     const DefAnswer m = def_generated_code(ask(msp, "def 16rr", 4), 50);
     check("tablegen: MSP430's, in a multiclass", shown(m),
-          "ADD16rr             = 1, // MSP430InstrInfo.td:10 @ lib/Target/MSP430/MSP430GenInstrInfo.inc:12 | XOR16rr             = 4, // MSP430InstrInfo.td:10 @ lib/Target/MSP430/MSP430GenInstrInfo.inc:15");
+          "ADD16rr = 1, // MSP430InstrInfo.td:10 @ MSP430GenInstrInfo.inc:12 | XOR16rr = 4, // MSP430InstrInfo.td:10 @ MSP430GenInstrInfo.inc:15");
     check("tablegen: none for a class", shown(def_generated_code(ask(rv, "class ALU_ri"), 50)), "(Nothing generated from class ALU_ri in ~/llvm/build (3 files read))");
     check("tablegen: outside any", shown(def_generated_code(ask(rv, "// RISC-V's"), 50)), "(No definition here: put the cursor in one, or on its name)");
 
@@ -129,7 +129,7 @@ static void tablegen() {
     typed.text.insert(typed.text.find("def ADDI"), "\n"), ++typed.line;
     const DefAnswer moved = def_generated_code(typed, 50);
     check("tablegen: lines moved since the build", shown(moved) + "; " + moved.note,
-          "XORI                = 6, // RISCVInstrInfo.td:13 @ lib/Target/RISCV/RISCVGenInstrInfo.inc:17; RISCVInstrInfo.td has changed since the compiler was built");
+          "XORI = 6, // RISCVInstrInfo.td:13 @ RISCVGenInstrInfo.inc:17; RISCVInstrInfo.td has changed since the compiler was built");
 
     // Every entry.
     const DefAnswer all = def_entries(ask(msp, "defm ADD"));
@@ -163,18 +163,18 @@ static void gccmd() {
 
     // To its generated code.
     check("gcc: add<mode>3's code", shown(def_generated_code(ask(rv, "\"add<mode>3\"", 2), 50)),
-          "gen_addsf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ gcc/insn-emit.cc:6 | gen_adddf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ gcc/insn-emit.cc:13 | "
-          "\"addsf3\", @ gcc/insn-output.cc:16 | \"adddf3\", @ gcc/insn-output.cc:21 | CODE_FOR_addsf3 = 1, @ gcc/insn-codes.h:6 | CODE_FOR_adddf3 = 2, @ gcc/insn-codes.h:7");
+          "gen_addsf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ insn-emit.cc:6 | gen_adddf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ insn-emit.cc:13 | "
+          "\"addsf3\", @ insn-output.cc:16 | \"adddf3\", @ insn-output.cc:21 | CODE_FOR_addsf3 = 1, @ insn-codes.h:6 | CODE_FOR_adddf3 = 2, @ insn-codes.h:7");
     const DefAnswer star = def_generated_code(ask(rv, "The immediate has"), 50);  // (in its C code)
     check("gcc: a nameless one's, from inside it", star.title + ": " + shown(star),
-          "define_insn *addsi3_extended: /* ../../gcc/config/riscv/riscv.md:23 */  output_2 (rtx *operands ATTRIBUTE_UNUSED, rtx_insn *insn ATTRIBUTE_UNUSED) @ gcc/insn-output.cc:4 | "
-          "\"*addsi3_extended\", @ gcc/insn-output.cc:26");
+          "define_insn *addsi3_extended: /* ../../gcc/config/riscv/riscv.md:23 */ output_2 (rtx *operands ATTRIBUTE_UNUSED, rtx_insn *insn ATTRIBUTE_UNUSED) @ insn-output.cc:4 | "
+          "\"*addsi3_extended\", @ insn-output.cc:26");
     check("gcc: a split's, by its place only", shown(def_generated_code(ask(rv, "reload_completed"), 50)),
-          "/* ../../gcc/config/riscv/riscv.md:35 */  gen_split_1 (rtx_insn *curr_insn ATTRIBUTE_UNUSED, rtx *operands ATTRIBUTE_UNUSED) @ gcc/insn-emit.cc:18");
-    check("gcc: a constant's", shown(def_generated_code(ask(rv, "UNSPEC_AUIPC", 3), 50)), "UNSPEC_AUIPC = 0, @ gcc/insn-constants.h:5");
+          "/* ../../gcc/config/riscv/riscv.md:35 */ gen_split_1 (rtx_insn *curr_insn ATTRIBUTE_UNUSED, rtx *operands ATTRIBUTE_UNUSED) @ insn-emit.cc:18");
+    check("gcc: a constant's", shown(def_generated_code(ask(rv, "UNSPEC_AUIPC", 3), 50)), "UNSPEC_AUIPC = 0, @ insn-constants.h:5");
     const DefAnswer m = def_generated_code(ask(msp, "add<mode>3", 1), 50);
     check("gcc: MSP430's, in its own build", shown(m),
-          "gen_addqi3 (const rtx operand0, const rtx operand1, const rtx operand2) @ gcc/insn-emit.cc:6 | gen_addhi3 (const rtx operand0, const rtx operand1, const rtx operand2) @ gcc/insn-emit.cc:13");
+          "gen_addqi3 (const rtx operand0, const rtx operand1, const rtx operand2) @ insn-emit.cc:6 | gen_addhi3 (const rtx operand0, const rtx operand1, const rtx operand2) @ insn-emit.cc:13");
 
     // And back.
     check("gcc: back, by the name", shown(def_source(ask("gcc/build-riscv/gcc/insn-codes.h", "CODE_FOR_adddf3", 12))), "define_insn add<mode>3 @ riscv.md:15");
@@ -199,7 +199,7 @@ static void gccmd() {
           "\t\t   (match_operand:DF 2 \"arith_operand\"    \" f\")))]\n  \"TARGET_HARD_FLOAT\"\n  \"fadd.d\\t%0,%1,%2\"\n  [(set_attr \"type\" \"fadd\")])\n");
     put(top + "/cache/add.md", e.text);
     check("gcc: from the expansion, that copy's code only", shown(def_generated_code(ask("cache/add.md", "fadd.d", 1), 50)),
-          "CODE_FOR_adddf3 = 2, @ gcc/insn-codes.h:7 | gen_adddf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ gcc/insn-emit.cc:13 | \"adddf3\", @ gcc/insn-output.cc:21");
+          "CODE_FOR_adddf3 = 2, @ insn-codes.h:7 | gen_adddf3 (const rtx operand0, const rtx operand1, const rtx operand2) @ insn-emit.cc:13 | \"adddf3\", @ insn-output.cc:21");
     check("gcc: from the expansion, a definition", shown(def_definition(ask("cache/add.md", "arith_operand", 2))), "define_predicate arith_operand @ predicates.md:1");
 }
 
@@ -211,6 +211,12 @@ static void builds() {
     check("no build", shown(def_generated_code(ask(rv, "def ADDI", 5), 50)), "(No build of RISCV's compiler found beside its source: name its folder in compiler.builds (Settings))");
     DefAsk a = ask(rv, "def ADDI", 5);
     a.builds = {top + "/nowhere", top + "/some/where/away"};
+    fs::copy(top + "/some/where/away", top + "/some/where/other", fs::copy_options::recursive);
+    DefAsk two = a;
+    two.builds.push_back(top + "/some/where/other");
+    const DefAnswer both = def_generated_code(two, 50);
+    check("two builds: which one, said", both.rows.size() < 2 ? "" : both.rows[0].where + " " + both.rows[1].where,
+          "away/lib/Target/RISCV/RISCVGenInstrInfo.inc:12 other/lib/Target/RISCV/RISCVGenInstrInfo.inc:12");
     check("a build kept elsewhere, named", std::to_string(def_generated_code(a, 50).rows.size()), "5");
     fs::remove_all(top + "/some/where/away/lib");
     check("a build with nothing built", shown(def_generated_code(a, 50)), "(No generated code in ~/some/where/away yet: build the compiler first)");

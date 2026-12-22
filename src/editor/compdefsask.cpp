@@ -169,19 +169,29 @@ DefAnswer def_generated_code(const DefAsk& a, size_t most, std::stop_token stop)
         }
     }
     // (Those the generator says are from it, then those found by name.)
+    // Each is shown with its file's name; where two have the same one (two
+    // builds, a bootstrap's stages), with its folders from the build's.
+    std::map<std::string, std::set<std::string>, std::less<>> named_so;
+    for (const std::vector<GeneratedHit>* hits : {&placed, &named})
+        for (const GeneratedHit& h : *hits) named_so[std::string(path_base(h.path))].insert(h.path);
     for (std::vector<GeneratedHit>* hits : {&placed, &named})
         for (GeneratedHit& h : *hits) {
             if (out.rows.size() == most) {
                 ++out.more;
                 continue;
             }
-            std::string where = h.path;
-            for (const std::string& b : builds)
-                if (h.path.starts_with(b + "/")) {
-                    where = h.path.substr(builds.size() > 1 ? parent_of(b).size() + 1 : b.size() + 1);
-                    break;
-                }
-            out.rows.push_back({h.path, h.line, h.col, std::move(h.text), where + ":" + std::to_string(h.line + 1)});
+            std::string where(path_base(h.path));
+            if (named_so[where].size() > 1)
+                for (const std::string& b : builds)
+                    if (h.path.starts_with(b + "/")) {
+                        where = h.path.substr(builds.size() > 1 ? parent_of(b).size() + 1 : b.size() + 1);
+                        break;
+                    }
+            std::string text;  // (what lines it up in columns, one space)
+            for (const char c : h.text)
+                if (const bool space = c == ' ' || c == '\t'; !space) text += c;
+                else if (!text.ends_with(' ')) text += ' ';
+            out.rows.push_back({h.path, h.line, h.col, std::move(text), where + ":" + std::to_string(h.line + 1)});
         }
     if (!out.rows.empty()) return out;
     const std::string dir = builds.size() == 1 ? builds[0] : std::to_string(builds.size()) + " builds";

@@ -1639,6 +1639,11 @@ void config_test() {
               Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
           "clangd's, clang-format's and clang-tidy's settings are YAML");
     check(Syntax::language_for("src/main.rs", "") == "rust" && Syntax::language_for("Cargo.lock", "") == "toml", "Rust's files, and Cargo's lock file");
+    check(Syntax::language_for("RISCV.td", "") == "tablegen" && Syntax::language_for("gcc/config/riscv/riscv.md", "") == "gccmd" &&
+              Syntax::language_for("/src/gcc/gcc/config/arm/arm.md", "") == "gccmd" && Syntax::language_for("sync.md", ";; Machine description") == "gccmd" &&
+              Syntax::language_for("x.md", "(define_insn \"x\"") == "gccmd" && Syntax::language_for("gcc/config/README.md", "# Ports") == "markdown" &&
+              Syntax::language_for("notes.md", "(a note)") == "markdown",
+          "compiler definition files, and GCC's .md told from Markdown's");
     check(Syntax::language_for("app.ts", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),
