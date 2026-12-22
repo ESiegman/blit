@@ -300,6 +300,10 @@ if(BLIT_DEV)
   add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # The IR after each of a compiler's passes: recordings of three compilers read, compared and searched (tests/irpasses_test.cpp).
+  add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
+  target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
+  add_test(NAME irpasses COMMAND blit_irpasses_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/passes)
   # Compilers' syntax trees read and linked to their source (tests/syntaxtree_test.cpp).
   add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
   target_link_libraries(blit_syntaxtree_test PRIVATE blit_syntax)

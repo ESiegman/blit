@@ -110,6 +110,10 @@ target_sources(blit PRIVATE
   irgimple.cpp
   irllvm.cpp
   irmlir.cpp
+  irpasses.cpp
+  irpassesgcc.cpp
+  irpassesllvm.cpp
+  irpassesmlir.cpp
   irrtl.cpp
   isa.cpp
   kernel.cpp
