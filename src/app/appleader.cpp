@@ -574,12 +574,17 @@ std::vector<Leaf> leader_tree() {
     cmd("Nn", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6");
     cmd("Nf", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
     cmd("Nl", "link to a note\xE2\x80\xA6", "Insert a link to a note\xE2\x80\xA6");
-    cmd("Nt", "note from template\xE2\x80\xA6", "New note from a template\xE2\x80\xA6");
+    cmd("NT", "note from template\xE2\x80\xA6", "New note from a template\xE2\x80\xA6");
     cmd("Nd", "today's note", "Open today's note");
     cmd("N[", "daily note before", "Open the daily note before");
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
+    cmd("Ng", "follow the link", "Follow the link to a note");
+    cmd("Np", "peek at the linked note", "Peek at the linked note");
+    cmd("Nb", "links to this note", "Show the links to this note");
+    cmd("Nt", "the notes' tags", "Show the notes' tags");
+    cmd("Nr", "rename or move this note\xE2\x80\xA6", "Rename or move this note\xE2\x80\xA6");
 
     group("n", "notebook / cells");
     cmd("nn", "run cell", "Run the cell (# %%)");

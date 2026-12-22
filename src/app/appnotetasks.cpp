@@ -77,7 +77,7 @@ void NotesFeature::tasks_read() {
     // (Once what is being read now has been: a note just ticked, all of them the first time.)
     index_->read([this, n = tab_.asked, ask = std::move(ask), main = tasks_.main_queue().handle()] {
         main.post([this, n, ask] {
-            if (index_ && tab_.asked == n) index_->ask(ask, NotesIndex::kTasks);
+            if (index_ && tab_.asked == n) index_->look_up(ask);
         });
     });
 }

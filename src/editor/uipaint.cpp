@@ -599,6 +599,20 @@ void draw_icon(UiIcon which, IconDraw& d) {
         case UiIcon::kMenu:  // (three bars: every command)
             for (float y : {3.5f, 8.0f, 12.5f}) d.line(2, y, 14, y);
             break;
+        case UiIcon::kLink:  // (a chain's two ends)
+            d.lines.arc(5, 8, 3.4f, 3.4f, 1.5708f, 4.7124f);
+            d.line(5, 4.6f, 6.8f, 4.6f);
+            d.line(5, 11.4f, 6.8f, 11.4f);
+            d.lines.move_to(11, 4.6f);
+            d.lines.arc(11, 8, 3.4f, 3.4f, -1.5708f, 1.5708f);
+            d.line(9.2f, 4.6f, 11, 4.6f);
+            d.line(9.2f, 11.4f, 11, 11.4f);
+            d.line(5.4f, 8, 10.6f, 8);
+            break;
+        case UiIcon::kTag:  // (a price tag)
+            d.poly({2, 2, 8, 2, 14.2f, 8.2f, 8.2f, 14.2f, 2, 8}, true);
+            d.circle(5.3f, 5.3f, 1, true);
+            break;
         case UiIcon::kCount: break;
     }
 }

@@ -24,7 +24,8 @@ NotesIndex::NotesIndex(std::string folder, std::string db_path, std::function<vo
 }
 
 NotesIndex::~NotesIndex() {
-    for (JobLane& l : asks_) l.close();
+    asks_.close();
+    looks_.close();
     lane_.close();
     watch_.reset();  // (what it hears until now goes to a closed lane)
 }
@@ -114,18 +115,21 @@ void NotesIndex::read(std::function<void()> then) {
         {Priority::kNormal, false, 0});
 }
 
-void NotesIndex::ask(std::function<void(NotesDb*)> ask, Asker who) {
-    asks_[who].post(
-        [this, who, ask = std::move(ask)](const CancelToken& token) {
-            std::unique_ptr<NotesDb>& reader = readers_[who];
-            const bool had = reader != nullptr;
-            bool fresh = false;
-            std::string why;
-            NotesDb* db = opened(reader, &fresh, &why);
-            if (had && fresh) look();  // (its file has gone: made again from the notes)
-            if (token.current()) ask(db);
-        },
-        {Priority::kInteractive, true, 0});
+void NotesIndex::answer(std::unique_ptr<NotesDb>& db, const std::function<void(NotesDb*)>& ask, const CancelToken& token) {
+    const bool had = db != nullptr;
+    bool fresh = false;
+    std::string why;
+    NotesDb* at = opened(db, &fresh, &why);
+    if (had && fresh) look();  // (its file has gone: made again from the notes)
+    if (token.current()) ask(at);
+}
+
+void NotesIndex::ask(std::function<void(NotesDb*)> ask) {
+    asks_.post([this, ask = std::move(ask)](const CancelToken& token) { answer(reader_, ask, token); }, {Priority::kInteractive, true, 0});
+}
+
+void NotesIndex::look_up(std::function<void(NotesDb*)> ask) {
+    looks_.post([this, ask = std::move(ask)](const CancelToken& token) { answer(looker_, ask, token); }, {Priority::kInteractive, false, 0});
 }
 
 }  // namespace blit

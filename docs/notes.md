@@ -12,6 +12,7 @@ On this page:
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
+- [Links between notes](#links-between-notes)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Finding in notes](#finding-in-notes)
@@ -66,7 +67,12 @@ The notes' commands are in the command menu (`\`) of every window, under
 | `\]` | `\N]` | Open the daily note after |
 | `\f` | `\Nf`, `\sI` | Find in notes… |
 | `\a` | `\Na` | Show the open tasks in notes… |
-| | `\Nt` | New note from a template… |
+| | `\NT` | New note from a template… |
+| | `\Ng` | Follow the link to a note |
+| | `\Np` | Peek at the linked note |
+| | `\Nb` | Show the links to this note |
+| | `\Nt` | Show the notes' tags |
+| | `\Nr` | Rename or move this note… |
 | | `\Nc` | Capture a note… |
 | | `\NN` | Open the notes |
 
@@ -81,7 +87,8 @@ heading, in the Notes window. `classes/Compilers` puts it in the folder
 note.
 
 **Insert a link to a note…** lists the notes, and the other names they go
-by; the one chosen is linked to at the cursor. Text that is selected becomes
+by; the one chosen is linked to at the cursor (typing `[[` does the same,
+[below](#links-between-notes)). Text that is selected becomes
 the link's text: `[[Compilers|the class]]`. A note is linked by its name,
 and by its path where two have the same name. A name typed that no note has
 is linked to all the same, for a note to come.
@@ -113,7 +120,7 @@ filled in:
 
 Two templates are used by themselves, once they are there:
 `templates/daily.md` for each daily note, and `templates/note.md` for
-**New note…**. **New note from a template…** lists them all, then asks for
+**New note…** and a note made by following a link to it. **New note from a template…** lists them all, then asks for
 the new note's name. With no template, a note starts with its name as its
 heading.
 
@@ -150,6 +157,60 @@ with them, and the Tasks tab shows its tasks as they are there.
 
 In a code window the command lists the open tasks to choose from, those due
 first at the top, with what is overdue marked. Enter goes to the task.
+
+## Links between notes
+
+**Typing one.** After `[[` in a note, a list of the notes opens, those
+changed last at the top, and narrows as you type: a name that starts with
+what is typed first, then one with a word that does, then one with its
+letters in order. The other names a note goes by (`aliases`) are found too,
+and link as `[[Compilers|COP 4020]]`. Return or Tab takes one and closes its
+`]]`. It opens by itself where completion does
+([unless `blit.opt.lsp.completion` is false](code.md#completions-hover-and-documentation)); Ctrl+Space inside the brackets asks for it.
+A name with a `#` in it, which `[[ ]]` cannot say, is put in as a Markdown
+link.
+
+**Following one.** With the cursor on a link, **Follow the link to a note**
+(`\Ng`), F12, Cmd+click (Ctrl+click on Linux) and Vim's `gd`, `gf` and `gx`
+open the note, at the heading if the link names one (`[[Compilers#Parsing]]`,
+or `#parsing` as on a web page). A link to a note there is none of makes it,
+in the folder the link names (else at the top), as **New note…** does. A link to another file opens the file, and one to a web page the
+browser. **Peek at the linked note** (`\Np`, Alt+Shift+F12) shows it in a box
+in the text instead, and makes nothing.
+
+A `[[link]]` names a note by its path from the notes folder, the end of its
+path (`[[math/Groups]]`), its name, or another name it goes by, in capitals
+or not. Where several have the name, it is the one beside the note the link
+is in, then the one nearest the top. A Markdown link is from the note's own
+folder, else from the top.
+
+**The Links tab** of the Notes window's side panel, **Show the links to this
+note** (`\Nb`), is of the note in front, and has three parts, each shut and opened with Enter or a click:
+
+- **Outline**: its headings.
+- **Links here**: the notes with a link to it, and the lines with them.
+- **Mentioned, not linked**: the lines of other notes that say its name, or
+  another it goes by, as whole words, with no link there. `l` on one makes it
+  a link, with the text as it was written. (Names under three characters are not
+  looked for, and the first 200 are listed.)
+
+Enter or a double click on a row goes there. In a code window, and with
+Shift+F12 in any, the links to a note are a list of places, as a name's uses
+are; on a link, they are those to the note it names.
+
+**The Tags tab** of the same panel, **Show the notes' tags** (`\Nt`), has every tag as a tree, `algebra` under `math` for
+`#math/algebra`, with how many notes have each. Opened, a tag lists its
+notes; Enter on one goes to where the tag is. In a code window the tags are
+a list to choose from, and the one chosen is put in **Find in notes…**.
+
+**Renaming.** **Rename or move this note…** (`\Nr`) asks for its new name, or
+`folder/name`, and rewrites every link to it: `[[links]]`, Markdown links
+and embeds, by name or by path, and the moved note's own links to what is
+beside it. A link's heading and its text stay as they are. The same happens
+when a note, or a folder of them, is renamed or moved in the side panel's
+Files tab or in the folder as text. Notes open with changes not saved keep them.
+**Undo the last change to files** takes the move and every link back in one step.
+A move made outside blit changes no links.
 
 ## Capturing a note from code
 
@@ -225,5 +286,6 @@ sync program, another editor), and the box shows how many notes it has. It
 is a copy of what the files say: deleted or damaged, it is made again.
 
 Ten thousand notes (32 MB) take about 2 seconds to read the first time, and
-a changed note is found in under a tenth of a second.
+a changed note is found in under a tenth of a second. A name typed after
+`[[` is looked up in them in a few milliseconds.
 A file over 8 MB is found by its name only.

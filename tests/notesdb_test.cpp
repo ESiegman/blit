@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "scratch.hpp"
+#include "notelinks.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
 
@@ -81,6 +83,13 @@ static std::string shown(const std::vector<NoteHit>& hits) {
         out += (out.empty() ? "" : " | ") + h.path + (h.text.empty() ? "" : ":" + std::to_string(h.line) + ":" + std::to_string(h.col) + " " + text);
     }
     return out;
+}
+// The lines of other notes that link to one, and those that only say its name.
+static std::string to(NotesDb& db, const std::string& path) { return shown(db.links_to(path, NoteNames(db.notes(), dir))); }
+static std::string said(NotesDb& db, const std::string& path, size_t most = 50) {
+    bool more = false;
+    const std::string out = shown(db.mentions(path, NoteNames(db.notes(), dir), most, &more));
+    return out + (more ? " +" : "");
 }
 static std::string find(NotesDb& db, const std::string& typed, size_t most = 50) {
     std::vector<NoteHit> hits;
@@ -243,6 +252,42 @@ static void settled(NotesIndex& ix) {
     for (const u64 until = now_ns() + 20'000'000'000ull; ix.busy() && now_ns() < until;) ::usleep(2'000);
 }
 
+// Links the other way: from a folder of its own.
+static void test_linked() {
+    const std::string was_dir = dir, was_db = db_path;
+    dir = top + "/Linked", db_path = notes_db_path(top + "/cache", dir);
+    put("Compilers.md", "---\naliases: [COP 4020]\n---\n# Compilers\n\nCompilers, and [[#Parsing]].\n#cs #math/algebra\n");
+    put("math/Groups.md", "See [[compilers#Parsing|that]] and [[Compilers]]\n\n- [this](../Compilers.md)\n\nCOP 4020 is on. #Math\n");
+    put("math/Compilers.md", "[[Compilers]] is this one.\n");
+    put("Rings.md", "decompilers, `compilers`, [[Groups]] compilers and Compilers\n");
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    check("read", scan(*db), "4 0");
+    check("what links to a note", to(*db, "Compilers.md"), "math/Compilers.md:0:0 <[[Compilers]]> is this one. | math/Groups.md:0:4 See <[[compilers#Parsing|that]]> and [[Compilers]] | math/Groups.md:2:2 - <[this](../Compilers.md)>");
+    check("by its path where two have its name", to(*db, "math/Compilers.md"), "");
+    check("to one in a folder", to(*db, "math/Groups.md"), "Rings.md:0:26 decompilers, `compilers`, <[[Groups]]> compilers and Compilers");
+    check("no note there", to(*db, "None.md") + said(*db, "None.md"), "");
+    check("what only says its name", said(*db, "Compilers.md"), "Rings.md:0:37 decompilers, `compilers`, [[Groups]] <compilers> and Compilers | math/Groups.md:4:0 <COP 4020> is on. #Math");
+    check("no more than asked for", said(*db, "Compilers.md", 1), "Rings.md:0:37 decompilers, `compilers`, [[Groups]] <compilers> and Compilers +");
+    std::string tags, links;
+    for (const NoteTagAt& t : db->tags_at()) tags += t.name + " " + t.path + ":" + std::to_string(t.line) + ";";
+    check("each place of a tag", tags, "cs Compilers.md:6;Math math/Groups.md:4;math/algebra Compilers.md:6;");
+    std::vector<std::string> every;  // (a note's together, the notes in any order)
+    db->each_link([&](const std::string& path, const NoteLink& l) { every.push_back(path + ">" + l.target + ";"); });
+    std::ranges::sort(every);
+    for (const std::string& l : every) links += l;
+    check("every link", links, "Compilers.md>;Rings.md>Groups;math/Compilers.md>Compilers;math/Groups.md>../Compilers.md;math/Groups.md>Compilers;math/Groups.md>compilers;");
+    db.reset();
+    // Looked up: each answered, though others are asked meanwhile.
+    NotesIndex ix(dir, db_path, {});
+    settled(ix);
+    std::atomic<int> answered{0};
+    for (int k = 0; k < 20; ++k) ix.look_up([&](NotesDb* d) { answered += d != nullptr; });
+    for (const u64 until = now_ns() + 20'000'000'000ull; answered < 20 && now_ns() < until;) ::usleep(1'000);
+    check("each question answered", answered.load(), 20);
+    dir = was_dir, db_path = was_db;
+}
+
 static void test_watched() {
     std::atomic<int> told{0};
     NotesIndex ix(dir + "/", db_path, [&] { ++told; });
@@ -294,6 +339,7 @@ int main() {
     test_kept();
     test_found();
     test_changes();
+    test_linked();
     test_watched();
     test_lost();
     std::filesystem::remove_all(top);

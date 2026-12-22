@@ -164,6 +164,7 @@ private:
         if (l.ends_with('\r')) l.remove_suffix(1);
         return l;
     }
+    void verbatim(size_t from, size_t to) { note_.verbatim.emplace_back(static_cast<u32>(from), static_cast<u32>(to)); }
     u32 place(std::string_view part) const { return static_cast<u32>(part.data() - text_.data()); }
 
     // One line (or the lines of a block that says where it ends) read:
@@ -239,7 +240,7 @@ private:
         if (para_.empty() || starts)
             while (!lists.empty() && ind < lists.back()) lists.pop_back();
         const u32 base = lists.empty() ? 0 : std::min(lists.back(), ind);
-        if (para_.empty() && ind - base >= 4) return step();  // (indented code)
+        if (para_.empty() && ind - base >= 4) return verbatim(place(body), place(body) + body.size()), step();  // (indented code)
 
         if (opens && callout(body)) return step();
         // The list items it starts, and a task.
@@ -259,7 +260,7 @@ private:
                     if (body.empty()) return step();
                     break;
                 }
-                if (gap > 4) return step();  // (indented code in the item)
+                if (gap > 4) return verbatim(place(body), place(body) + body.size()), step();  // (indented code in the item)
             }
         }
         if (fence_line(body, &mark, &len)) {
@@ -412,6 +413,7 @@ private:
             const size_t end = find_any_case(text_, close, place(body) + open.size());
             if (end == kNone) next = text_.size();
             else line_at(end, &next);
+            verbatim(at, next);
             line_ += static_cast<u32>(std::count(text_.begin() + static_cast<std::ptrdiff_t>(at), text_.begin() + static_cast<std::ptrdiff_t>(next), '\n'));
             return next;
         }
@@ -690,8 +692,9 @@ private:
                 case '`': {
                     size_t k = i;
                     while (k < s.size() && s[k] == '`') ++k;
-                    const size_t close = tick_close(k, k - i);
-                    i = close == kNone ? k : close + (k - i);
+                    const size_t close = tick_close(k, k - i), len = k - i;
+                    if (close != kNone) verbatim(off(i), off(close + len - 1) + 1);
+                    i = close == kNone ? k : close + len;
                     continue;
                 }
                 case '$':
@@ -723,6 +726,7 @@ private:
                 case '<':
                     if (s.compare(i, 4, "<!--") == 0) {
                         if (const size_t close = comment.from(s, i + 4); close != kNone) {
+                            verbatim(off(i), off(close + 2) + 1);
                             i = close + 3;
                             continue;
                         }

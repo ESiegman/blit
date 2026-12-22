@@ -144,6 +144,7 @@
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
+#include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
@@ -1871,6 +1872,11 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at); }
+    bool note_peek(u64 at) override { return app.note_links().peek(at); }
+    bool note_uses(u64 at) override { return app.note_links().uses(at); }
+    bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2056,6 +2062,7 @@ struct App::Features {
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
+    NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2218,6 +2225,7 @@ ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NotesFeature& App::notes() { return features().notes; }
+NoteLinksFeature& App::note_links() { return features().note_links; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }

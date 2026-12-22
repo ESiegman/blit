@@ -26,6 +26,7 @@ namespace blit {
 class Font;
 class NotesDb;
 class NotesIndex;
+struct NoteStart;
 struct Ink;
 struct TextBox;
 
@@ -48,7 +49,7 @@ public:
     // `path` (a note's; "" none) opened in it. In the Notes window itself,
     // opened here.
     void open(const std::string& path = {}, u64 line = 0, u64 col = 0);
-    void make(const std::string& from = "note");  // "New note…": its name asked, the note made (of the template `from`, if there is one) and opened in the Notes window
+    void make(const std::string& from = {});  // "New note…": its name asked, the note made (of the template `from`, if there is one) and opened in the Notes window
     void make_from();  // "New note from a template…": the template chosen first
     void today();      // "Open today's note", made if it is not there
     void day_step(bool after);  // "Open the daily note after" (or before) the one in front, else today's
@@ -75,6 +76,18 @@ public:
     void tasks_draw(TextBox& box, Font& font, bool focused, const std::function<void(u32, u32, const std::string&, u32, Ink)>& name_at);
     bool tasks_key(const SDL_KeyboardEvent& k);
     void tasks_click(int row, int col, const SDL_MouseButtonEvent& b);
+    // A file's path from the notes folder ("": it is not in it).
+    std::string inside(const std::string& path) const;
+    // Whether this is the Notes window.
+    bool own_window() const { return !workspace_.notes_window().empty(); }
+    // The note `file` (from the notes folder) made, if it is not there: its
+    // whole path ("" and *why: it could not be). It starts from the template
+    // `from` ("": daily for a day's note, else note), or with its name as its
+    // heading where there is no such template; *start: what it was given, if
+    // it was made now.
+    std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // Told, on the main thread, when the index says something else.
+    std::function<void()> on_changed;
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -94,9 +107,7 @@ private:
     void ask_read(std::function<std::function<void()>(NotesDb*)> ask);
     void changed();
     const char* wrong_folder(const std::string& at) const;  // why it cannot be a notes folder (null: it can)
-    // A note of the folder's: made if it is not there, of the template
-    // `from` ("" or not there: its name as its heading), for `day`, and opened.
-    void open_new(const std::string& file, const std::string& from, const std::string& day);
+    void open_new(const std::string& file, const std::string& from = {});  // made_note, and opened
     Doc* open_changed(const std::string& path) const;       // the tab that has a file with changes not saved (null: none)
     std::string write(const std::string& path, const std::string& text);  // "" or why not
     bool other_windows() const;  // whether this run may talk to the Notes window (not a test's, but at its own socket)
@@ -130,6 +141,7 @@ private:
     TaskTab tab_;
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
+    mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
     u64 asked_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };

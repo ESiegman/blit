@@ -17,6 +17,7 @@
 #include "appimage.hpp"
 #include "appjson.hpp"
 #include "applibrary.hpp"
+#include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
 #include "apppanel.hpp"
@@ -44,6 +45,11 @@ BLIT_COMMANDS(Docs, 1500) {
         else notes().tasks();
     });
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
+    cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
+    cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
+    cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
+    cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
+    cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     cmds.own("Open a man page\xE2\x80\xA6", {}, [this] {
@@ -80,6 +86,35 @@ BLIT_PANEL(Tasks, 1000) {
         return true;
     };
     tab.draw = [this](PanelDraw& d) { notes().tasks_draw(d.box, d.font, d.focus, d.name_at); };
+}
+
+// The side panel's Links tab (the Notes window's): the note in front's
+// outline, the notes that link to it, and those that only mention it.
+BLIT_PANEL(Links, 910) {
+    tab.icon = 0xF0C1;  // (a chain's links)
+    tab.mark = "L";
+    tab.gen = [this] { return std::array<u64, 2>{note_links().gen(NoteLinksFeature::kLinks), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return note_links().panel_key(NoteLinksFeature::kLinks, k); };
+    tab.click = [this](int row, int, const SDL_MouseButtonEvent& b) {
+        note_links().panel_click(NoteLinksFeature::kLinks, row, b);
+        return true;
+    };
+    tab.wheel = [this](float dy) { note_links().panel_wheel(NoteLinksFeature::kLinks, dy); };
+    tab.draw = [this](PanelDraw& d) { note_links().panel_draw(NoteLinksFeature::kLinks, d.box, d.focus); };
+}
+
+// And its Tags tab: every note's tags, as a tree.
+BLIT_PANEL(Tags, 920) {
+    tab.icon = 0xF02C;  // (tags)
+    tab.mark = "#";
+    tab.gen = [this] { return std::array<u64, 2>{note_links().gen(NoteLinksFeature::kTags), 0}; };
+    tab.key = [this](const SDL_KeyboardEvent& k) { return note_links().panel_key(NoteLinksFeature::kTags, k); };
+    tab.click = [this](int row, int, const SDL_MouseButtonEvent& b) {
+        note_links().panel_click(NoteLinksFeature::kTags, row, b);
+        return true;
+    };
+    tab.wheel = [this](float dy) { note_links().panel_wheel(NoteLinksFeature::kTags, dy); };
+    tab.draw = [this](PanelDraw& d) { note_links().panel_draw(NoteLinksFeature::kTags, d.box, d.focus); };
 }
 
 }  // namespace blit

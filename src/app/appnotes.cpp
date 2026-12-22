@@ -4,6 +4,7 @@
 #include "appnotes.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -174,26 +175,49 @@ std::string NotesFeature::write(const std::string& path, const std::string& text
     return {};
 }
 
-void NotesFeature::open_new(const std::string& file, const std::string& from, const std::string& day) {
-    std::string why;
-    const std::string at = made_folder(&why);
-    if (at.empty()) return status_.notify(why, 1);
-    const std::string path = at + "/" + file;
-    if (fs_kind(path) != 0) return open(path);
+std::string NotesFeature::made_note(const std::string& file, std::string* why, NoteStart* start, const std::string& from) {
+    const std::string at = made_folder(why);
+    if (at.empty()) return {};
+    std::string path = at + "/" + file;
+    if (fs_kind(path) != 0) return path;
+    const std::string day = note_day_of(file), model = note_template_file(!from.empty() ? from : day.empty() ? "note" : "daily"), in = at + "/" + model;
     std::string text = note_new_text("{{title}}");
-    if (const std::string model = note_template_file(from), in = at + "/" + model; !from.empty() && fs_kind(in) == 1)
-        if (!fs_read_whole(in, &text, &why, 8u << 20, {})) return status_.notify(model + " could not be read: " + why, 2);
-    const NoteStart start = note_from_template(text, note_title(file), day, note_time());
-    if (why = write(path, start.text); !why.empty()) return status_.notify(why, 2);
-    open(path, start.line + 1, start.col + 1);
+    if (fs_kind(in) == 1)
+        if (std::string err; !fs_read_whole(in, &text, &err, 8u << 20, {})) return *why = model + " could not be read: " + err, std::string();
+    const NoteStart begun = note_from_template(text, note_title(file), day.empty() ? note_today() : day, note_time());
+    if (*why = write(path, begun.text); !why->empty()) return {};
+    if (start) *start = begun;
+    return path;
+}
+
+void NotesFeature::open_new(const std::string& file, const std::string& from) {
+    std::string why;
+    NoteStart start;
+    const std::string path = made_note(file, &why, &start, from);
+    if (path.empty()) return status_.notify(why, 1);
+    if (start.text.empty()) open(path);  // (there already)
+    else open(path, start.line + 1, start.col + 1);
+}
+
+std::string NotesFeature::inside(const std::string& path) const {
+    const std::string at = folder();
+    if (at.empty() || !at.starts_with('/')) return {};
+    if (real_of_ != at) {
+        char real[PATH_MAX];
+        real_ = ::realpath(at.c_str(), real) ? std::string(real) : std::string();
+        real_of_ = real_.empty() ? std::string() : at;  // (not there yet: looked at again)
+    }
+    for (const std::string* top : {&at, &std::as_const(real_)})
+        if (!top->empty() && path.size() > top->size() + 1 && path.starts_with(*top + "/")) return path.substr(top->size() + 1);
+    return {};
 }
 
 void NotesFeature::make(const std::string& from) {
-    status_.ask(from == "note" ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) {
+    status_.ask(from.empty() ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) {
         std::string why;
         const std::string file = note_new_file(typed, &why);
         if (!why.empty()) return status_.notify(why, 1);
-        if (!file.empty()) open_new(file, from, note_today());
+        if (!file.empty()) open_new(file, from);
     });
     status_.find_ask_footer("Its name, or folder/name");
 }
@@ -208,7 +232,7 @@ void NotesFeature::make_from() {
     });
 }
 
-void NotesFeature::today() { open_new(note_day_file(note_today()), "daily", note_today()); }
+void NotesFeature::today() { open_new(note_day_file(note_today())); }
 
 void NotesFeature::day_step(bool after) {
     const std::string today = note_today(), front = note_day_of(docs_.front_file()), from = front.empty() ? today : front;
@@ -217,7 +241,7 @@ void NotesFeature::day_step(bool after) {
         if (std::string day = note_day_of("daily/" + e.name); !e.dir && !day.empty()) have.push_back(std::move(day));
     const std::string day = note_day_step(have, from, today, after);
     if (day.empty()) return status_.notify("There is no daily note before " + from);
-    open_new(note_day_file(day), "daily", day);
+    open_new(note_day_file(day));
 }
 
 void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) {
@@ -345,6 +369,7 @@ std::string NotesFeature::captured(const std::string& line) {
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
     if (tab_.on) tasks_read();
+    if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();
     if (!box || !index_) return;
     status_.find_ask_footer(index_->status());

@@ -633,7 +633,8 @@ void App::panel_show_named(std::string_view name) {
     Side& s = *side_;
     const int t = panel_tab_numbered(name);
     if (t < 0) return;
-    if (!panel_tab_here(static_cast<u32>(t))) return notify(opt_.notes ? "The Notes window has no " + std::string(name) + " tab: a code window has it" : "The " + std::string(name) + " tab is the Notes window's", 1);
+    if (!panel_tab_here(static_cast<u32>(t)))
+        return notify(opt_.notes ? "The Notes window has no " + std::string(name) + " tab: a code window has it" : "The " + std::string(name) + " tab is the Notes window's", 1);
     s.tab = static_cast<u32>(t);
     panel_focus(true);
     s.was_shown();
@@ -651,12 +652,12 @@ void App::panel_reveal_path(const std::string& path) {
     panel_reveal();
 }
 
-// (The Notes window: Files, Problems, Git and its own Tasks, not the tabs of
-// building, debugging and boards; a code window: all but the Notes window's.)
+// (The Notes window: Files, Problems and Git, not the tabs of building,
+// debugging and boards; and the notes' own, which a code window has not.)
 bool App::panel_tab_here(u32 tab) const {
     if (tab >= side_->plugin_tab()) return true;
     const std::string& name = side_->tabs[tab].name;
-    if (name == "Tasks") return opt_.notes;
+    if (name == "Links" || name == "Tags" || name == "Tasks") return opt_.notes;
     return !opt_.notes || name == "Files" || name == "Problems" || name == "Git";
 }
 
