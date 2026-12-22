@@ -289,17 +289,24 @@ BoardStreams RttFeature::streams(const BuildTask& c, const std::string& elf, con
     return board_streams(c.board, preset, re, fresh_port, files, standalone);
 }
 
+// The files a board's tool here reads or writes, made before it starts (it
+// reads pyOCD's config at once). One on another machine has its own there,
+// written on the worker that made it ready (make_ready).
+void RttFeature::write_files(const BoardStreams& s) {
+    std::string why;
+    if (!s.pyocd_config.empty() && !fs_write(s.pyocd_path, s.pyocd_config, &why)) status_.notify("Cannot write " + s.pyocd_path + " for pyOCD's RTT: " + why, 1);
+    if (!s.server_out.empty() && !fs_write(s.server_out, "", &why)) status_.notify("Cannot write " + s.server_out + " for the board's output: " + why, 1);  // (emptied: this session's alone)
+}
+
 // The tabs a board's streams have, opened (or found open, and pointed at
-// this session's ports), the OpenOCD driver started, pyOCD's config
-// written, and what this preset cannot give said.
+// this session's ports), the OpenOCD driver started, and what this preset
+// cannot give said.
 void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardStreams& s) {
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
     RttUi& u = *rttui_;
     for (const std::string& n : s.notes) status_.notify(n, 1);
-    std::string why, host, there;
-    const bool far = split_remote(elf, &host, &there);  // (its files there written on the worker that made it ready: make_ready)
-    if (!far && !s.pyocd_config.empty() && !fs_write(s.pyocd_path, s.pyocd_config, &why)) status_.notify("Cannot write " + s.pyocd_path + " for pyOCD's RTT: " + why, 1);
-    if (!far && !s.server_out.empty() && !fs_write(s.server_out, "", &why)) status_.notify("Cannot write " + s.server_out + " for the board's output: " + why, 1);  // (emptied: this session's alone)
+    std::string host, there;
+    const bool far = split_remote(elf, &host, &there);
     for (const StreamPlan& p : s.tabs) tab(c, elf, p);
     // OpenOCD's driver: one for each board, pointed at this OpenOCD's Tcl port.
     std::erase_if(u.drivers, [&](const std::shared_ptr<RttDriver>& d) { return d->board == c.name; });
@@ -503,6 +510,7 @@ void RttFeature::session(const BuildTask& c, const std::string& elf, bool attach
     keep_live(&s);
     *plan = board_debug(b, elf, attach, flash_tool_for(b).empty(), &s);
     board_add_symbols(b, workspace_.build_root(), plan);
+    write_files(s);
     serve(c, elf, s);
 }
 
@@ -642,6 +650,7 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
         status_.notify("RTT on " + c.name + "'s board through " + preset + " on " + host);
         return;
     }
+    write_files(s);
     srv->proc = spawn_piped({"/bin/sh", "-c", sh}, root, false, false, true, &why);
     if (srv->proc.pid < 0) return status_.notify("Cannot start " + tool + ": " + why, 1);
     RttServer* raw = srv.get();

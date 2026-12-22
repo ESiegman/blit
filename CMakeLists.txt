@@ -421,6 +421,11 @@ if(BLIT_DEV)
   add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/editor/usbdesc.cpp)
   target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
   add_test(NAME usbdesc COMMAND blit_usbdesc_test)
+  # Whose the Ctrl+Alt chords are in a terminal (tests/termkeys_test.cpp).
+  add_executable(blit_termkeys_test tests/termkeys_test.cpp)
+  target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
+  target_include_directories(blit_termkeys_test PRIVATE src/editor)
+  add_test(NAME termkeys COMMAND blit_termkeys_test)
   # Filesystem images (tests/fsimage_test.cpp).
   add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)
@@ -594,6 +599,13 @@ if(BLIT_DEV)
   add_executable(blit_refslot_test tests/refslot_test.cpp src/editor/refslot.cpp)
   target_link_libraries(blit_refslot_test PRIVATE blit_base)
   add_test(NAME refslot COMMAND blit_refslot_test)
+  # The splits' sizes, those locked too (tests/splittree_test.cpp), and layout undo's steps and plans (tests/layouthistory_test.cpp).
+  add_executable(blit_splittree_test tests/splittree_test.cpp src/editor/splittree.cpp)
+  target_link_libraries(blit_splittree_test PRIVATE blit_core)
+  add_test(NAME splittree COMMAND blit_splittree_test)
+  add_executable(blit_layouthistory_test tests/layouthistory_test.cpp src/editor/layouthistory.cpp src/editor/splittree.cpp)
+  target_link_libraries(blit_layouthistory_test PRIVATE blit_core)
+  add_test(NAME layouthistory COMMAND blit_layouthistory_test)
   # Tokens kept in the keychain (through tests/fake-secret-tool.sh) and
   # handed to a program in its environment, not its arguments (tests/tokens_test.cpp).
   add_executable(blit_tokens_test tests/tokens_test.cpp src/editor/tokens.cpp src/editor/secret.cpp)
@@ -731,6 +743,8 @@ if(BLIT_DEV)
     # Tabs and splits through scripted mouse and key events (skipped where
     # the default font's cell size is not the one its positions assume).
     blit_drive_test(splits)
+    # Layout undo, a split maximized, sizes locked, the pulse where a jump lands (applayout.cpp, appfx.cpp).
+    blit_drive_test(arrange)
     blit_drive_test(windows)
     # Side panel tabs as tabs, torn off and docked; the reference slot (appreference.cpp).
     blit_drive_test(reference)

@@ -279,6 +279,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `keymods.hpp`: The keyboard's modifiers as blit uses them on each platform.
 - `keyshow.cpp, keyshow.hpp`: The keys shown while presenting
 - `kicad.cpp, kicad.hpp`: KiCad schematics (.kicad_sch, KiCad 6 and later: S-expressions)
+- `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
 - `libfuzz.cpp, libfuzz.hpp`: A project's own fuzz targets (libFuzzer's LLVMFuzzerTestOneInput, run by libFuzzer or by AFL++'s afl-fuzz)
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
@@ -371,6 +372,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
+- `splittree.cpp, splittree.hpp`: How a window is split, and how much room each split gets
 - `sql.cpp, sql.hpp`: SQLite, linked in (third_party/sqlite, compiled as C)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
@@ -551,6 +553,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
+- `applayout.cpp`: The arrangement of a window's splits as a whole
 - `appleader.cpp, appleader.hpp`: The command menu (appleader.cpp)
 - `applfs.cpp, applfs.hpp`: "Fetch the Git LFS file", "Fetch the Git LFS files" and "Lock the file (Git LFS)" (applfs.cpp)
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)

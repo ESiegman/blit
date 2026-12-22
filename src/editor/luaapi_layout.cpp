@@ -33,12 +33,14 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
     }
 
     // blit.pane.get() -> {zoom = points more than the window's, size = its
-    // points, cell = {w =, h =} in pixels}: the split with the keyboard.
+    // points, cell = {w =, h =} in pixels, maximized = whether it has the
+    // window, locked = false or {width =, height =} in cells (false where
+    // that one is not)}: the split with the keyboard.
     static int pane_get(lua_State* L) {
         App& a = app(L);
         if (!a.pane_) return fail("blit.pane.get: there is no split");
         const Font& f = a.pane_font(*a.pane_);
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 5);
         lua_pushinteger(L, a.pane_->zoom);
         lua_setfield(L, -2, "zoom");
         lua_pushnumber(L, a.pane_->font ? a.pane_pt(*a.pane_) : a.pt_);
@@ -49,6 +51,49 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         lua_pushinteger(L, f.cell_h());
         lua_setfield(L, -2, "h");
         lua_setfield(L, -2, "cell");
+        lua_pushboolean(L, a.maximized_in(a.pane_->win) == a.pane_);
+        lua_setfield(L, -2, "maximized");
+        const SplitLock& lock = a.pane_->lock;
+        if (lock.any()) {
+            lua_createtable(L, 0, 2);
+            for (const auto& [name, cells] : {std::pair{"width", lock.cols}, {"height", lock.rows}}) {
+                if (cells > 0) lua_pushnumber(L, static_cast<lua_Number>(cells));
+                else lua_pushboolean(L, false);
+                lua_setfield(L, -2, name);
+            }
+        } else {
+            lua_pushboolean(L, false);
+        }
+        lua_setfield(L, -2, "locked");
+        return 1;
+    }
+
+    // blit.pane.maximize(on) -> whether it is: the split with the keyboard
+    // over the whole split area, or every split again (nothing: the other).
+    static int pane_maximize(lua_State* L) {
+        App& a = app(L);
+        if (!a.pane_) return fail("blit.pane.maximize: there is no split");
+        if (!lua_isnoneornil(L, 1) && !lua_isboolean(L, 1)) return fail("blit.pane.maximize: true, false or nothing is wanted");
+        a.split_maximize(lua_isnoneornil(L, 1) ? -1 : lua_toboolean(L, 1));
+        lua_pushboolean(L, a.maximized_in(a.pane_->win) == a.pane_);
+        return 1;
+    }
+
+    // blit.pane.lock(what) -> whether anything is locked: "width", "height"
+    // or "both" of the split with the keyboard kept at the size it has;
+    // false: let go; nothing: as the command does.
+    static int pane_lock(lua_State* L) {
+        App& a = app(L);
+        if (!a.pane_) return fail("blit.pane.lock: there is no split");
+        const int all = App::kLockWidth | App::kLockHeight;
+        const std::string_view what = is_str(L, 1) ? str_at(L, 1) : std::string_view();
+        if (lua_isnoneornil(L, 1)) a.split_lock_toggle();
+        else if (lua_isboolean(L, 1) && !lua_toboolean(L, 1)) a.split_lock(all, 0);
+        else if (what == "width") a.split_lock(App::kLockWidth, 1);
+        else if (what == "height") a.split_lock(App::kLockHeight, 1);
+        else if (what == "both") a.split_lock(all, 1);
+        else return fail("blit.pane.lock: \"width\", \"height\", \"both\", false or nothing is wanted");
+        lua_pushboolean(L, a.pane_->lock.any());
         return 1;
     }
 
@@ -189,6 +234,18 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
     static int layout_equalize(lua_State* L) {
         app(L).splits_equal();
         return 0;
+    }
+
+    // blit.layout.undo(), blit.layout.redo() -> whether there was a step to go over
+    static int layout_undo(lua_State* L) { return layout_step(L, false); }
+    static int layout_redo(lua_State* L) { return layout_step(L, true); }
+    static int layout_step(lua_State* L, bool redo) {
+        App& a = app(L);
+        a.layout_tick();  // (what the script changed just now: a step too)
+        const auto [undos, redos] = a.layout_steps();
+        if (redo ? redos : undos) a.layout_step(redo);
+        lua_pushboolean(L, (redo ? redos : undos) > 0);
+        return 1;
     }
 
     static void push_names(lua_State* L, const std::vector<std::string>& names) {
@@ -585,8 +642,8 @@ const luaL_Reg kTheme[] = {{"name", api<Api::theme_name>}, {"dark", api<Api::the
 const luaL_Reg kTree[] = {{"decorate", api<Api::tree_decorate>}, {"clear", api<Api::tree_clear>},     {"root", api<Api::tree_root>},
                           {"selected", api<Api::tree_selected>}, {"refresh", api<Api::tree_refresh>}, {nullptr, nullptr}};
 const luaL_Reg kDoc[] = {{"_new", api<Api::doc_new>}, {"show", api<Api::doc_show>}, {"is_open", api<Api::doc_is_open>}, {nullptr, nullptr}};
-const luaL_Reg kLayout[] = {{"get", api<Api::layout_get>}, {"set", api<Api::layout_set>}, {"equalize", api<Api::layout_equalize>}, {"save", api<Api::layout_save>}, {"restore", api<Api::layout_restore>}, {"names", api<Api::layout_names>}, {"delete", api<Api::layout_delete>}, {nullptr, nullptr}};
-const luaL_Reg kPane[] = {{"zoom", api<Api::pane_zoom>}, {"get", api<Api::pane_get>}, {nullptr, nullptr}};
+const luaL_Reg kLayout[] = {{"get", api<Api::layout_get>}, {"set", api<Api::layout_set>}, {"equalize", api<Api::layout_equalize>}, {"undo", api<Api::layout_undo>}, {"redo", api<Api::layout_redo>}, {"save", api<Api::layout_save>}, {"restore", api<Api::layout_restore>}, {"names", api<Api::layout_names>}, {"delete", api<Api::layout_delete>}, {nullptr, nullptr}};
+const luaL_Reg kPane[] = {{"zoom", api<Api::pane_zoom>}, {"get", api<Api::pane_get>}, {"maximize", api<Api::pane_maximize>}, {"lock", api<Api::pane_lock>}, {nullptr, nullptr}};
 const luaL_Reg kPerspective[] = {{"list", api<Api::layout_names>}, {"save", api<Api::layout_save>}, {"switch", api<Api::layout_restore>}, {"delete", api<Api::layout_delete>}, {"current", api<Api::perspective_current>}, {nullptr, nullptr}};
 const luaL_Reg kWorkspace[] = {{"current", api<Api::workspace_current>}, {"list", api<Api::workspace_list>}, {"open", api<Api::workspace_open>}, {"save", api<Api::workspace_save>}, {"delete", api<Api::workspace_delete>}, {"set", api<Api::workspace_set>}, {nullptr, nullptr}};
 const luaL_Reg kProfile[] = {{"add", api<Api::profile_add>}, {"active", api<Api::profile_active>}, {"list", api<Api::profile_list>}, {"display", api<Api::profile_display>}, {nullptr, nullptr}};

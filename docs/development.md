@@ -120,6 +120,9 @@ src/editor/tree.*           the file tree: reading folders in the background, ne
 src/app/apppanel.cpp        the side panel: tabs, the tree, the problems list
 src/app/apptabs.cpp         the open files: the tab bar, switching, closing, reordering; line numbers
 src/app/appsplit.cpp        splits: placing them, dividers, dragging tabs, groups and files between them
+src/editor/splittree.*      the tree of splits and the sizes in it, those locked too
+src/editor/layouthistory.*  layout undo: the arrangement's steps, and what going back to one comes to
+src/app/applayout.cpp       layout undo and redo, a split maximized, a split's size locked
 src/editor/tabbar.hpp       a split's tab bar and line numbers as cells
 src/core/vim.*              modal editing: modes, counts, operators, motions, text objects, registers, marks and jumps, the command line
 src/app/appvim.cpp          keys on their way to Vim, what it asks of the application, the bottom line, search matches, the block selection
@@ -321,7 +324,7 @@ end of its file (src/app/appcommands.hpp):
 BLIT_COMMANDS(Splits, 610) {
     cmds.own("Close the other splits", {}, [this] { split_only(); });
     cmds.sent("Split to the right", {key(SDLK_BACKSLASH, kP)});
-    cmds.own("Give the split the whole window (on or off)", {}, [this] { split_fill(); }).state = [this] { return split_filled_.empty() ? 0 : 1; };
+    cmds.own("Lock the split's width (on or off)", {}, [this] { split_lock(kLockWidth); }).state = [this] { return pane_ && pane_->lock.cols > 0 ? 1 : 0; };
 }
 ```
 
@@ -524,6 +527,7 @@ ctest --test-dir build-debug  # random edits and undo against a model, settings,
 ./build-debug/blit --offscreen 1400x440 --shot out.bmp \
     --script 'key:End;text:hello;key:shift+Home' file.txt
 python3 tests/drive/run.py splits build-debug/blit  # tabs and splits, by scripted mouse and keys (also run by ctest)
+python3 tests/drive/run.py arrange build-debug/blit  # layout undo, a split maximized, sizes locked, the pulse on a jump's line
 python3 tests/drive/run.py picking build-debug/blit  # the find box's filters and several rows marked
 python3 tests/drive/run.py drawer build-debug/blit  # a tool over the text, and what closes it
 python3 tests/drive/run.py preview build-debug/blit  # a file's preview in place of it, and back

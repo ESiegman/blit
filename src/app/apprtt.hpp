@@ -45,6 +45,7 @@ public:
 
 private:
     struct RttUi;
+    void write_files(const BoardStreams& s);  // (before the tool that reads them starts)
     void serve(const BuildTask& c, const std::string& elf, const BoardStreams& s);
     u64 tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
     void start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);

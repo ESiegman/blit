@@ -19,4 +19,25 @@ inline constexpr SDL_Keymod kWordMod = SDL_KMOD_CTRL;
 // (docs/commands.md, "Keys without Cmd"; vim_owns_key() in appvim.cpp).
 inline constexpr bool kCtrlShared = kPrimaryMod == SDL_KMOD_CTRL;
 
+// Where it is both, the Ctrl+Alt chords that stay the editor's with the
+// keyboard in a terminal; the others there are the program's (Esc, then
+// Ctrl's character).
+constexpr bool editors_in_terminal(SDL_Keycode key, bool ctrl, bool alt, bool shift) {
+    if (!ctrl || !alt) return false;
+    if (shift) return true;  // (the splits' sizes, tabs moved to them, the layout change made again)
+    switch (key) {
+        case SDLK_LEFT:
+        case SDLK_RIGHT:
+        case SDLK_UP:
+        case SDLK_DOWN:  // (the splits)
+        case SDLK_Z:
+        case SDLK_RETURN:
+        case SDLK_BACKSLASH:  // (the layout change undone, the split maximized, its size locked: Ctrl+\ alone is copy mode's still)
+        case SDLK_GRAVE:  // (the drawer)
+        case SDLK_Y:  // (the debug console, from a terminal beside it: readline's Ctrl+Alt+Y is Esc then Ctrl+Y still)
+            return true;
+        default: return false;
+    }
+}
+
 }  // namespace blit

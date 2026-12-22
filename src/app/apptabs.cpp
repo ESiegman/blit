@@ -309,7 +309,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         Doc* d = pane_->docs[i].get();
         pane_->places.erase(d->id);
         if (d->placed == pane_->id) d->placed = 0;  // (whichever split shows it next takes its own place)
-        if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // (another window's last: it closes)
+        if (pane_->docs.size() == 1 && ((panes_.size() > 1 && !last_split(pane_)) || pane_->win)) {  // (another window's last: it closes)
             lsp().stop_lsp();
             remove_pane(pane_);
             return true;
@@ -320,7 +320,10 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             pane_->doc = nullptr;
         }
         pane_->docs.erase(pane_->docs.begin() + static_cast<std::ptrdiff_t>(i));
-        if (front) {
+        if (pane_->docs.empty()) {  // (the first window's only split, the file in another window's too)
+            add_doc(0);
+            tab_show(0);
+        } else if (front) {
             tab_show(std::min(i, pane_->docs.size() - 1));
         } else {
             for (size_t k = 0; k < pane_->docs.size(); ++k)
@@ -373,7 +376,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     const bool front = pane_->docs[i].get() == pane_->doc;
     const u64 notebook = pane_->docs[i]->nb ? pane_->docs[i]->id : 0;  // (a notebook's view goes with it)
-    if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
+    if (pane_->docs.size() == 1 && ((panes_.size() > 1 && !last_split(pane_)) || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
         lsp().stop_lsp();
         remove_pane(pane_);
         if (notebook) markdown().nb_view_close(notebook);

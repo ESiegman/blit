@@ -272,7 +272,7 @@ void App::tool_docked(const std::string& tab) {
 Pane* App::ref_pane() const {
     if (!ref_id_ || panes_.size() < 2) return nullptr;  // (the only split left is not beside anything)
     for (const std::unique_ptr<Pane>& p : panes_)
-        if (p->id == ref_id_ && !p->floating) return p.get();
+        if (p->id == ref_id_ && !p->floating) return last_split(p.get()) ? nullptr : p.get();
     return nullptr;
 }
 

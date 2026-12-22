@@ -375,8 +375,14 @@ void App::vim_after(u32 result) {
     }
     keep_errors();  // (and what the application said was wrong in doing what was asked)
     vim_attach();  // (what was asked for may have brought another document to the front)
-    const bool jumped = vim_->take_jumped();
+    const bool jumped = vim_->take_jumped(), marked = vim_->take_marked();
+    // (A mark's place is shown with a pulse, and so is where a long motion
+    // lands (G, n, %) if that was out of view; a search still being typed is not.)
+    refresh_cursor_cache();
+    const double row = static_cast<double>(pane_->cur_row) * text_ch();
+    const bool unseen = row < pane_->target_y || row + text_ch() > pane_->target_y + view_h();
     if (!scrolled) scroll_to_cursor(jumped);
+    if (marked || (jumped && unseen && vim_->mode() != Vim::kCommand)) jump_landed();
     if (script_modes_) script_mode_seen();
     dirty_ = true;
 }

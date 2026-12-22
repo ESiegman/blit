@@ -10,8 +10,15 @@ namespace blit {
 
 Wrap::~Wrap() { detach(); }
 
+// The editor no longer goes by these rows (up and down: by its folds again).
+void Wrap::let_go() {
+    if (!ed_) return;
+    ed_->unlisten(this);
+    if (ed_->skip == this) ed_->skip = folds_;
+}
+
 void Wrap::detach() {
-    if (ed_) ed_->unlisten(this);
+    let_go();
     ed_ = nullptr;
     doc_ = 0;
     count_.clear();
@@ -105,7 +112,7 @@ void Wrap::set(Editor* ed, u64 doc, const Folds* folds, u64 folds_gen, u32 width
         hints_key_ = ~0ull;
     }
     if (ed != ed_) {
-        if (ed_) ed_->unlisten(this);
+        let_go();
         ed_ = ed;
         if (ed_) ed_->listen(this);
     }
