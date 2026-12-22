@@ -116,6 +116,7 @@ std::string encode(const InstanceAsk& ask) {
     if (!ask.eval.empty()) out += "eval " + escaped(ask.eval) + "\n";
     if (!ask.query.empty()) out += "query " + escaped(ask.query) + "\n";
     if (ask.has_text) out += "text " + escaped(ask.text) + "\n";
+    if (!ask.capture.empty()) out += "capture " + escaped(ask.capture) + "\n";
     if (!ask.compare.empty()) out += "compare " + escaped(ask.compare) + "\n";
     for (const OpenAsk& f : ask.files) {
         if (f.path.empty() || f.path.find('\n') != std::string::npos) continue;
@@ -145,6 +146,8 @@ bool decode(std::string_view text, InstanceAsk* ask) {
             ask->eval = unescaped(line.substr(5)), ask->remote = true;
         } else if (line.starts_with("query ")) {
             ask->query = unescaped(line.substr(6)), ask->remote = true;
+        } else if (line.starts_with("capture ")) {
+            ask->capture = unescaped(line.substr(8));
         } else if (line.starts_with("compare ")) {
             ask->compare = unescaped(line.substr(8));
         } else if (line.starts_with("text ") || line == "text") {
@@ -192,10 +195,42 @@ bool same_user(int fd) {
 #endif
 }
 
+// The process at the other end, 0 if the system does not say.
+int peer_pid(int fd) {
+#if defined(__linux__)
+    struct ucred cred{};
+    socklen_t len = sizeof cred;
+    return ::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 ? static_cast<int>(cred.pid) : 0;
+#elif defined(__APPLE__)
+    pid_t pid = 0;
+    socklen_t len = sizeof pid;
+    return ::getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) == 0 ? static_cast<int>(pid) : 0;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
+// A name's part of a socket's: FNV-1a.
+u32 hash_of(std::string_view s) {
+    u32 h = 2166136261u;
+    for (const char c : s) {
+        h ^= static_cast<u8>(c);
+        h *= 16777619u;
+    }
+    return h;
+}
+
 }  // namespace
 
-std::string instance_socket() {
-    if (const char* own = std::getenv("BLIT_INSTANCE_SOCKET"); own && *own) return own;  // (the tests': a socket of their own)
+std::string instance_socket(const std::string& notes) {
+    std::string which;  // (the Notes window's for one folder: that folder's hash after the program's)
+    if (!notes.empty()) {
+        char real[PATH_MAX], hash[16];
+        std::snprintf(hash, sizeof hash, ".n%08x", hash_of(::realpath(notes.c_str(), real) ? std::string_view(real) : std::string_view(notes)));
+        which = hash;
+    }
+    if (const char* own = std::getenv("BLIT_INSTANCE_SOCKET"); own && *own) return own + which;  // (the tests': a socket of their own)
     std::string dir;
 #if defined(__APPLE__)
     // The user's own temporary folder, as the system has it (the same for a
@@ -222,13 +257,8 @@ std::string instance_socket() {
 #endif
     }
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    u32 h = 2166136261u;  // (FNV-1a of the program's path)
-    for (const char c : program_path()) {
-        h ^= static_cast<u8>(c);
-        h *= 16777619u;
-    }
     char name[64];
-    std::snprintf(name, sizeof name, "/blit-%u-%08x.sock", static_cast<unsigned>(::getuid()), h);
+    std::snprintf(name, sizeof name, "/blit-%u-%08x%s.sock", static_cast<unsigned>(::getuid()), hash_of(program_path()), which.c_str());
     std::string path = dir + name;
     if (path.size() >= sizeof(sockaddr_un{}.sun_path)) {
         const std::string own = "/tmp/blit-" + std::to_string(static_cast<unsigned>(::getuid()));
@@ -237,9 +267,9 @@ std::string instance_socket() {
     return path;
 }
 
-bool instance_remote(const InstanceAsk& ask, std::string* reply) {
+bool instance_remote(const InstanceAsk& ask, std::string* reply, const std::string& socket, int ms) {
     reply->clear();
-    const int fd = connect_to(instance_socket());
+    const int fd = connect_to(socket);
     if (fd < 0) return false;
     if (!write_all(fd, encode(ask))) {
         ::close(fd);
@@ -247,6 +277,7 @@ bool instance_remote(const InstanceAsk& ask, std::string* reply) {
     }
     char buf[4096];
     for (;;) {
+        if (pollfd p{fd, POLLIN, 0}; ms > 0 && ::poll(&p, 1, ms) == 0) break;
         const ssize_t n = ::read(fd, buf, sizeof buf);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
@@ -257,8 +288,8 @@ bool instance_remote(const InstanceAsk& ask, std::string* reply) {
     return !reply->empty();
 }
 
-int instance_hand_over(const InstanceAsk& ask, void (*taken)()) {
-    const int fd = connect_to(instance_socket());
+int instance_hand_over(const InstanceAsk& ask, void (*taken)(int pid), const std::string& socket) {
+    const int fd = connect_to(socket);
     if (fd < 0) return -1;
     if (!write_all(fd, encode(ask))) {
         ::close(fd);
@@ -272,7 +303,7 @@ int instance_hand_over(const InstanceAsk& ask, void (*taken)()) {
         if (n <= 0) break;
         const bool had = reply.find('\n') != std::string::npos;
         reply.append(buf, static_cast<size_t>(n));
-        if (!had && reply.starts_with("ok\n") && taken) taken();
+        if (!had && reply.starts_with("ok\n") && taken) taken(peer_pid(fd));
         if (reply.find('\n') != std::string::npos && !(ask.wait && reply.starts_with("ok"))) break;
         if (ask.wait && reply.find("done\n") != std::string::npos) break;
     }
@@ -281,8 +312,8 @@ int instance_hand_over(const InstanceAsk& ask, void (*taken)()) {
     return reply.starts_with("ok") || reply.find("done") != std::string::npos ? 0 : 1;
 }
 
-bool InstanceServer::start(std::function<void(InstanceAsk)> got) {
-    path_ = instance_socket();
+bool InstanceServer::start(std::function<void(InstanceAsk)> got, const std::string& socket) {
+    path_ = socket;
     sockaddr_un a;
     if (!address(path_, &a)) return false;
     fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
@@ -343,8 +374,8 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got) {
                 answer(c, "no\n");
                 continue;
             }
-            if (ask.remote) {
-                ask.fd = c;  // (answered with its JSON by the main thread)
+            if (ask.remote || !ask.capture.empty()) {
+                ask.fd = c;  // (answered by the main thread: its JSON, or whether the line is kept)
             } else if (ask.wait) {
                 ask.fd = c;  // (answered when its tabs have closed)
                 write_all(c, "ok\n");

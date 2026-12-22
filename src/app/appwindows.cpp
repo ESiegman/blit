@@ -534,7 +534,7 @@ std::string App::window_title_of(const Pane& p) {
 #else
     const bool dot = d.ed.modified();
 #endif
-    return (dot ? "\xE2\x97\x8F " : "") + name + " \xE2\x80\x94 blit";
+    return (dot ? "\xE2\x97\x8F " : "") + name + " \xE2\x80\x94 " + (opt_.notes ? "Notes" : "blit");
 }
 
 // The tests': each window (the first is 0), its splits and their tabs, the

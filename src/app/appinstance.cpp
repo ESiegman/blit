@@ -19,8 +19,9 @@
 
 namespace blit {
 
-void InstanceFeature::start() {
-    if (!workspace_.windowed() && !std::getenv("BLIT_INSTANCE_SOCKET")) return;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
+bool InstanceFeature::start(const std::string& socket) {
+    if (server_) return true;
+    if (socket.empty() && !workspace_.windowed() && !std::getenv("BLIT_INSTANCE_SOCKET")) return false;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
     server_ = std::make_unique<InstanceServer>();
     const bool listening = server_->start([this](InstanceAsk ask) {
         {
@@ -28,8 +29,9 @@ void InstanceFeature::start() {
             in_.push_back(std::move(ask));
         }
         post_wake(Wake::kInstance);
-    });
+    }, socket.empty() ? instance_socket() : socket);
     if (!listening) server_.reset();  // (another blit of this program has the socket: this one is on its own)
+    return listening;
 }
 
 // Its asker told that blit is done with its files.
@@ -88,11 +90,17 @@ void InstanceFeature::take() {
         std::lock_guard lock(mu_);
         asks.swap(in_);
     }
+    if (asks.empty()) return;
     const Doc* front = docs_.front_doc();
     const u64 term = front && front->term ? front->id : 0;  // (EDITOR run in it, most likely)
     for (InstanceAsk& ask : asks) {
         if (ask.remote) {  // a script's: answered with its JSON, the window left where it is
             InstanceServer::answer(ask.fd, (session_.script_answer(ask) + "\n").c_str());
+            continue;
+        }
+        if (!ask.capture.empty()) {  // a code window's note, for Inbox.md: the window left where it is too
+            const std::string why = on_capture ? on_capture(ask.capture) : "it takes no notes";
+            InstanceServer::answer(ask.fd, why.empty() ? "ok\n" : ("failed " + why + "\n").c_str());
             continue;
         }
         if (ask.focus_doc) {  // a notification clicked: its tab
@@ -115,7 +123,7 @@ void InstanceFeature::take() {
         if (ask.wait && any) waits_.push_back(std::move(ask));
         else instance_answer(ask);  // (one that did not wait has had its answer)
     }
-    if (!asks.empty() && std::ranges::all_of(asks, [](const InstanceAsk& a) { return a.remote; })) return;
+    if (std::ranges::all_of(asks, [](const InstanceAsk& a) { return a.remote || !a.capture.empty(); })) return;
     session_.window_raise();
     status_.redraw();
 }
