@@ -902,6 +902,8 @@ if(BLIT_DEV)
     blit_drive_test(slurm)
     # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
     blit_drive_test(library)
+    # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
+    blit_drive_test(notes)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.

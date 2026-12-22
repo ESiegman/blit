@@ -188,6 +188,10 @@ src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, 
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
+src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
+src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
+src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
+src/app/appnotes.cpp        "Find in notes…", the notes folder's index started when first asked for
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
@@ -553,6 +557,7 @@ python3 tests/drive/run.py lsp build-debug/blit  # language servers against the 
 python3 tests/drive/run.py build build-debug/blit  # the Build tab (each kind of folder, init.lua's systems, running), a fake build's problems (F8, Cmd+click) and new projects (a stand-in vcpkg)
 python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code
+python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found
 python3 tests/drive/run.py notebook build-debug/blit  # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
 python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
 python3 tests/drive/run.py images build-debug/blit  # pictures and PDFs (tests/images): the tabs, their pixels, zoom, pages, too large, broken, changed, over ssh, in the preview

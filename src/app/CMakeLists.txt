@@ -133,6 +133,7 @@ add_executable(blit
   appmutation.cpp
   appnav.cpp
   appnotebook.cpp
+  appnotes.cpp
   appnumber.cpp
   appomniprobe.cpp
   apppacks.cpp

@@ -1041,13 +1041,15 @@ int notes(const char* top, int n) {
     for (const std::string& typed : {std::string("a"), vocabulary[0], vocabulary[1] + " " + vocabulary[5], vocabulary[19'000], std::string("tag:topic/7"), vocabulary[0] + " path:\"topic 1\"", std::string()}) {
         double best = 1e30;
         size_t lines = 0;
+        std::string name = typed.empty() ? "(the last changed)" : typed;
+        std::erase(name, '"');
         for (int k = 0; k < 5; ++k) {
             t0 = now_ns();
             lines = found(ix, typed).size();
             best = std::min(best, ms_since(t0));
         }
-        emit(dir.c_str(), ("notes_find_ms " + typed.substr(0, typed.find('"'))).c_str(), "ms", best);
-        emit(dir.c_str(), ("notes_find_lines " + typed.substr(0, typed.find('"'))).c_str(), "count", static_cast<double>(lines));
+        emit(dir.c_str(), ("notes_find_ms " + name).c_str(), "ms", best);
+        emit(dir.c_str(), ("notes_find_lines " + name).c_str(), "count", static_cast<double>(lines));
     }
     return 0;
 }

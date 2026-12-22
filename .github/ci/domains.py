@@ -140,6 +140,8 @@ DOMAINS = {
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
+    # The notes folder: a note's Markdown read, the index over every note.
+    "notes": "notemd notesdb notesindex appnotes",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
@@ -170,7 +172,7 @@ LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
-    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "",
+    "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",
 }
@@ -178,7 +180,7 @@ FEATURE_USES = {
     "data": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "docs": "python notebook git", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
+    "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
     "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

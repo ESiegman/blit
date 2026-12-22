@@ -408,6 +408,7 @@ const Plain kPlain[] = {
     {"python.interpreter", &Config::python_interpreter},
     {"docs.devdocs", &Config::docs_devdocs},
     {"docs.packs", &Config::docs_packs},
+    {"notes.folder", &Config::notes_folder},
     {"matlab.release", &Config::matlab_release},
     {"hdl.filelist", &Config::hdl_filelist},
     {"gpu.arch", &Config::gpu_arch},

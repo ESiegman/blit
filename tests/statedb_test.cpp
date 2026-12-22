@@ -134,6 +134,16 @@ static void test_transactions() {
     });
     check("its bytes, the zero too", got == std::string("a\0b", 3));
 
+    // One statement run for many rows, each bound in turn.
+    check("many rows, one statement", db->exec_each("INSERT INTO b VALUES (?, ?)", {{StateValue("r1"), StateValue("x")}, {StateValue("r2"), StateValue()}, {StateValue("r3"), StateValue("z")}}));
+    check("each with its own values", str(*db, "SELECT group_concat(k || '=' || coalesce(v, 'none'), ',') FROM (SELECT k, v FROM b WHERE k LIKE 'r_' ORDER BY k)"), "r1=x,r2=none,r3=z");
+    check("no rows: nothing to do", db->exec_each("INSERT INTO b VALUES (?, ?)", {}));
+    why.clear();
+    check("one that fails, in a transaction: none of them", !db->transaction([&] { return db->exec_each("INSERT INTO b VALUES (?, ?)", {{StateValue("r4"), StateValue("x")}, {StateValue("r1"), StateValue("again")}}, &why); }));
+    check("and why", !why.empty());
+    check("(the fourth is not there)", num(*db, "SELECT count(*) FROM b WHERE k LIKE 'r_'"), 3);
+    check("taken out again", db->exec("DELETE FROM b WHERE k LIKE 'r_'"));
+
     // (A second connection reads what was there while the first writes.)
     std::unique_ptr<StateDb> other = StateDb::open(dir + "/tx.db", schema(3), &why);
     if (!other) return check("a second connection", false);
