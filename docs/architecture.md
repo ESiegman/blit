@@ -103,8 +103,8 @@ uses it.
 
 Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
 `fuzz/`, `bench/`, `third_party/` (vendored, each with a `VERSION` file),
-`res/` (the macOS app bundle), `packaging/`, `Formula/` (Homebrew),
-`cmake/`, `.github/ci/` (the CI scripts named on this page).
+`res/` (the macOS app bundle), `packaging/`, `cmake/`,
+`.github/ci/` (the CI scripts named on this page).
 
 ## Inside the editor: App, AppCore and features
 
@@ -185,6 +185,7 @@ Quick lookup for the most common targets:
 | Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
 | Text storage | src/agentcore/buffer.* (piece tree) |
 | Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
+| A name's case cycled, text transformed (sorted, escaped, encoded) | src/editor/texttransform.* (the table of transforms: a new one is a row), src/app/apptransform.cpp (what they are of, the list and its diff) |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
 | Key notation, mappings | src/core/keymap.* |
 | Drawing a frame | src/editor/render.*, frame.hpp (plain data); cells: src/view/grid.*; fonts: src/view/font.*, shape.* |

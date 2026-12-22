@@ -484,6 +484,10 @@ if(BLIT_DEV)
   add_executable(blit_selpipe_test tests/selpipe_test.cpp src/editor/selpipe.cpp)
   target_link_libraries(blit_selpipe_test PRIVATE blit_core)
   add_test(NAME selpipe COMMAND blit_selpipe_test)
+  # Names' cases and the text transforms (tests/texttransform_test.cpp).
+  add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
+  target_link_libraries(blit_texttransform_test PRIVATE blit_core)
+  add_test(NAME texttransform COMMAND blit_texttransform_test)
   # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
   add_executable(blit_mltbx_test tests/mltbx_test.cpp src/editor/mltbx.cpp)
   target_link_libraries(blit_mltbx_test PRIVATE blit_core)

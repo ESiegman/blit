@@ -200,6 +200,9 @@ def test_keep_case(t):
     t.check("Option+P: each match's case kept", got, "text [foo] with> [bar] Ab in [*.txt] 1 of 1 : >src/k.txt:1:1=bar Bar BAR bar")
     got = last(t.once("workdir:%s;frame;open:%s/src/k.txt;key:cmd+alt+F;text:foo;key:Tab;text:bar;key:alt+P;key:cmd+Return;vimdump" % (w, w), w + "/README.md", size="1400x800"))
     t.check("in the file too", got.split(" | ")[3], "bar Bar BAR bar")
+    t.write("work/src/k.txt", "foo_bar Foo_Bar FOO_BAR\n")
+    got = last(t.once("workdir:%s;frame;open:%s/src/k.txt;key:cmd+alt+F;text:foo_bar;key:Tab;text:baz_qux;key:alt+P;key:cmd+Return;vimdump" % (w, w), w + "/README.md", size="1400x800"))
+    t.check("each word of a name", got.split(" | ")[3], "baz_qux Baz_Qux BAZ_QUX")
 
 
 def test_structural(t):

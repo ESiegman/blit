@@ -220,8 +220,7 @@ src/editor/pathmap.*        paths printed by a build elsewhere (/build/src/...) 
 src/gpu/macapp.*            the application around blit on macOS: coming to the front (Objective-C)
 res/                        blit.app: Info.plist, the icon and the script that draws it (icon.py)
 third_party/libfst/         libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names
-Formula/                    the Homebrew formula (this repository is its own tap)
-.github/workflows/          tests on every push and pull request (macOS and Linux), the nightly sanitizer, fuzz and release-build runs, the Linux agents built from their sources, the formula built and installed when it changes, the release for a tag
+.github/workflows/          tests on every push and pull request (macOS and Linux), the nightly sanitizer, fuzz and release-build runs, the Linux agents built from their sources, the release for a tag
 shaders/                    GLSL sources (grid: the text; popup: boxes over it; image: pictures), build script, compiled blobs (gen/)
 bench/                      benchmark tools (Debug builds)
 tests/                      fuzz and unit tests, and a language server that answers predictably (Debug builds)
@@ -773,14 +772,10 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   `src/agent/build.sh`, in `agents/bin`, are taken over them. On main, when
   agents.cmake names agents built from other sources, the ones built are
   published as that release (`src/agent/publish.sh`) and a pull request that
-  names them (in agents.cmake and the Homebrew formula's resources) is
-  opened. A fetch that fails leaves blit without that agent (a warning); a
-  sum that differs stops the configure.
+  names them in agents.cmake is opened. A fetch that fails leaves blit
+  without that agent (a warning); a sum that differs stops the configure.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
   AppImage and the tarball, with the installer, on the Releases page.
-  **formula** builds and installs the Homebrew formula when it changes
-  (on main and on a pull request); the release workflow opens a pull
-  request that moves the formula to each release's sources.
 - **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
   advisories at the version kept, and checked for newer releases
   (`.github/ci/vendored.py`); an advisory opens an issue.

@@ -15,7 +15,7 @@ name: agents
 # - On main (and by hand): when agents.cmake names a release built from
 #   other sources than main's, the ones built here published as
 #   agents-HASH (src/agent/publish.sh) and a pull request that names them in
-#   agents.cmake (and in the Homebrew formula's resources).
+#   agents.cmake.
 on:
   push:
     branches: [main]
@@ -146,8 +146,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add src/agent/agents.cmake Formula/blit.rb
+          git add src/agent/agents.cmake
           git commit -qm "Linux agents: $tag, built from ${GITHUB_SHA:0:7}'s sources"
           git push -q origin "$branch"
           gh pr create --head "$branch" --title "Linux agents: $tag" \
-            --body "src/agent/agents.cmake and Formula/blit.rb's resources now name the $tag release: the Linux agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."
+            --body "src/agent/agents.cmake now names the $tag release: the Linux agents src/agent/build.sh built from ${GITHUB_SHA}'s sources (the agents workflow), published by src/agent/publish.sh."

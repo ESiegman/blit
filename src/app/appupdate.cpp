@@ -17,8 +17,8 @@
 // AppImage, blit.app in an Applications folder) is updated without asking,
 // with updates.auto on (as it is unless turned off); any other blit.app (one
 // built here) is asked about first, at the start with a toast's button
-// rather than a box in the way. A blit installed some other way (Homebrew,
-// a package, a build of the program alone) is only told of it.
+// rather than a box in the way. A blit installed some other way (a
+// package, a build of the program alone) is only told of it.
 //
 // BLIT_UPDATES_URL names another place to ask (the tests: a file:// one),
 // BLIT_UPDATE_TARGET another blit to replace (and one meant to be), and
@@ -176,7 +176,6 @@ Target target() {
     const size_t app = b.find(".app/");
     if (app == std::string::npos) return {};
     std::string where = b.substr(0, app + 4);
-    if (where.find("/Cellar/") != std::string::npos) return {};  // (Homebrew's: brew updates it)
     const std::string listed = installed("app");
     const bool meant = (!listed.empty() && real(where) == real(listed)) || folder_of(where).ends_with("/Applications");
     return {where, meant};

@@ -161,7 +161,7 @@ void TclFeature::open() {
             return;
         start(static_cast<size_t>(i));
     });
-    hdl_tools_.find_notes(std::move(notes));
+    status_.find_notes(std::move(notes));
 }
 
 // "Open the routed checkpoint in the Tcl console": the build's routed
