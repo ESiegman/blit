@@ -118,9 +118,9 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
     "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
-        energy lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
+        energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
-        applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
+        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
@@ -180,7 +180,7 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",

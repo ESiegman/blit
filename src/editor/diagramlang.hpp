@@ -49,8 +49,12 @@ const DiagramLanguage* diagram_fence(std::string_view word);
 const DiagramLanguage* diagram_file_language(std::string_view path);
 // A file whose preview is a diagram tab following it (Graphviz's .dot and
 // .gv, a Vivado block design's .bd, and the diagram languages': .mmd,
-// .puml, .d2...), not the Markdown preview.
+// .puml, .d2..., a memory map's .memmap and .ld), not the Markdown preview.
 inline bool diagram_file(std::string_view path) { return path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd") || diagram_file_language(path); }
+// A memory map (.memmap, or a linker script's .ld and .lds), and which of
+// them are scripts, read into one.
+inline bool memmap_file(std::string_view path) { return diagram_file_language(path) && diagram_file_language(path) == diagram_fence("memmap"); }
+inline bool memmap_script(std::string_view path) { return memmap_file(path) && path.back() != 'p' && path.back() != 'P'; }
 // Whether a Markdown text has a fence of one of them in it.
 bool diagram_fences_in(std::string_view markdown);
 
