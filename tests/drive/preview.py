@@ -7,6 +7,11 @@ read on; for everything that has a preview beside its file.
 `viewtop` the first line on show and the cursor's.
 """
 
+import os
+import shutil
+
+import notebook
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 SIZE = "1200x800"
 HERE = "command:Preview in place of the file (on or off);frame;mdwait;frame"
@@ -74,3 +79,20 @@ def test_from_one_to_the_other(t):
     t.check("in place, with one beside", last(t, BESIDE + ";" + HERE + ";dump", a), "H(>[a.md Preview: a.md*] | [Preview: a.md*])0.50")
     t.check("and back: the one beside stays", last(t, BESIDE + ";" + HERE + ";key:Escape;frame;dump", a), "H(>[a.md*] | [Preview: a.md*])0.50")
     t.check("left by its tab, and gone back to", last(t, HERE + ";command:Go to the previous tab;frame;" + HERE + ";dump", a), ">[a.md Preview: a.md*]")
+
+
+def test_ones_read_first(t):
+    # A notebook, a markup (through its program: read on a thread) and the
+    # tables of an FPGA tool's report (one is chosen first).
+    setup(t)
+    n = t.path("work/n.ipynb")
+    notebook.make(n)
+    got = t.once("open:%s;mdwait;keyof:Preview beside the file;frame;%s;dump;key:Escape;frame;dump" % (n, HERE), size=SIZE)
+    t.check("a notebook, its view beside it shut first", got[-2:], [">[n.ipynb Notebook: n.ipynb*]", ">[n.ipynb*]"])
+    shutil.copy(os.path.join(t.here, "reports", "util.rpt"), t.path("work/util.rpt"))
+    got = t.once(HERE + ";key:Return;frame;frame;dump;key:Escape;frame;dump", t.path("work/util.rpt"), size=SIZE)
+    t.check("a report's table", got[-2:], [">[util.rpt Report: util.rpt \u00b7 Summary*]", ">[util.rpt*]"])
+    t.write("bin/rst2html5", "#!/bin/sh\ncat >/dev/null\nprintf '<html><head><title>From rst</title></head><body><p>read</p></body></html>'\n", 0o755)
+    env = dict(t.env, PATH=t.path("bin") + ":/usr/bin:/bin")
+    got = t.once("command:Preview in place of the file (on or off);settle;frame;frame;dump;key:Escape;frame;dump", t.write("work/x.rst", "Title\n=====\n"), size=SIZE, env=env)
+    t.check("reStructuredText", got[-2:], [">[x.rst Docs: From rst*]", ">[x.rst*]"])
