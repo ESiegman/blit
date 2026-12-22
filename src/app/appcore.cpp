@@ -82,6 +82,7 @@
 #include "appprojects.hpp"
 #include "appstack.hpp"
 #include "appkconfig.hpp"
+#include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
@@ -434,7 +435,8 @@ struct App::Lent final : AppCore {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
-    void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
+    u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
+    void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
     bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
@@ -657,6 +659,7 @@ struct App::Lent final : AppCore {
     bool hdl_wait_far(std::function<void()> then) override { return app.hdl().hdl_wait_far(std::move(then)); }
     void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl().hdl_wave_add(module, name); }
     void schematic_open(bool fsm, std::string cone) override { app.hdl().schematic_open(fsm, std::move(cone)); }
+    bool state_machine_shown(const Doc& d, std::string* name, std::string* mermaid) override { return app.hdl().state_machine_shown(d, name, mermaid); }
     void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_rows(prompt, typed, std::move(chose)); }
     void find_set_items(std::vector<std::string> items) override { app.find_set_items(std::move(items)); }
     bool find_open() override { return app.find_open_; }
@@ -2187,6 +2190,7 @@ struct App::Features {
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core};
+    DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2345,6 +2349,7 @@ FlashFeature& App::flashing() { return features().flashing; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
+DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

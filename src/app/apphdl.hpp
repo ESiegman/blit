@@ -87,6 +87,7 @@ public:
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
     void hdl_wave_marks(FrameDesc& fd, Font& font);
+    bool state_machine_shown(const Doc& d, std::string* name, std::string* mermaid) const;  // (HdlAccess)
     void schematic_wave_follow();  // (each frame) a state machine on show lit at the state the waves' cursor is in
     std::string hdl_wave_marks_dump();
     void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)

@@ -588,6 +588,85 @@ def test_dot(t):
     t.check("not a graph: why", "said" if any(l.startswith("why ") and "not a DOT graph" in l for l in tab(t, "1600x1100", bad)) else tab(t, "1600x1100", bad), "said")
 
 
+UART = """# UART receiver
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> START : rx_low
+    START --> DATA : tick [rx == 0]
+    START --> IDLE : tick [rx == 1]
+    DATA --> DATA : tick [bits < 8]
+    DATA --> STOP : tick [bits == 8]
+    STOP --> IDLE : tick [rx == 1]
+    PARITY --> STOP : tick
+    %% ignore START, DATA, STOP: rx_low
+```
+
+# SPI
+
+```wavedrom
+{ signal: [
+    { name: 'sck', wave: 'p...' },
+    { name: 'mosi', wave: 'x3.4', phase: 0.3 } ],
+  config: { cell: '10ns' },
+  constraints: [
+    'tSU: setup mosi before sck rise >= 5ns',
+    'tP: sck rise to sck rise >= 10ns' ] }
+```
+"""
+
+
+def test_state_machine_run(t):
+    # A Mermaid state diagram stepped in a diagram tab: its steps numbered,
+    # taken by key and by events typed, taken back; what is missing in it;
+    # and followed as its text is edited.
+    setup(t)
+    f = t.write("uart.md", UART)
+
+    def ran(keys):
+        lines = [l for l in once(t, "1400x1000", "frame;" + "key:Down;" * 5 + "command:Run the state machine;frame;" + keys + ";frame;diagramwait;diagramtab", f) if not l.startswith("[")]
+        return [l for l in lines if l.startswith(("tab ", "about ", "said ", "key 1", "key 2", "why "))], lines
+
+    said, lines = ran("frame")
+    t.check("begun", said, ["tab Run: UART receiver", "about At IDLE", "said At IDLE", "key 1 rx_low \u2192 START"])
+    t.check("a state nothing reaches, events missed", [l for l in lines if l.startswith(("  PARITY", "  IDLE"))],
+            ["  IDLE: IDLE: rx_low \u2192 START \u00b7 IDLE has no transition on tick (uart.md:5)", "  PARITY: PARITY: tick \u2192 STOP \u00b7 PARITY is never reached (uart.md:12)"])
+    t.check("the state lit", count(lines, r"^\| +style IDLE fill:#"), 1)
+    said, lines = ran("key:1;key:1")
+    t.check("two steps by their numbers", said, ["tab Run: UART receiver", "about At DATA", "said At DATA", "key 1 tick [bits < 8] \u2192 DATA", "key 2 tick [bits == 8] \u2192 STOP"])
+    t.check("the arrow taken, lit", count(lines, r"^\| +linkStyle 2 stroke:#"), 1)
+    t.check("one back", ran("key:1;key:1;key:u")[0][1], "about At START")
+    t.check("from the start again", ran("key:1;key:1;key:r")[0][1], "about At IDLE")
+    t.check("events typed", ran("key:e;text:rx_low, tick [rx == 0], tick [bits < 8]*8, tick [bits == 8];key:Return")[0][1], "about At STOP")
+    got = once(t, "1400x1000", "frame;" + "key:Down;" * 5 + "command:Run the state machine;frame;key:e;text:tick;key:Return;frame;statusdump", f)
+    t.check("one it has no transition on: said", any("IDLE has no transition on tick" in l for l in got), True)
+    # Edited: the run goes on where it was; the missing one added is missing no more.
+    edit = "key:1;key:1;command:Go to the previous tab;frame;key:End;key:Return;text:IDLE --> IDLE : tick;frame;command:Go to the next tab"
+    said, lines = ran(edit)
+    t.check("edited: still there, nothing missed in IDLE", (said[1], [l for l in lines if l.startswith("  IDLE")]), ("about At DATA", ["  IDLE: IDLE: rx_low \u2192 START, tick \u2192 IDLE (uart.md:5)"]))
+    tables = once(t, "1400x1000", "frame;" + "key:Down;" * 5 + "command:Run the state machine;frame;key:t;settle;frame;docdump:60", f)
+    t.check("its tables", all(any(w in l for l in tables) for w in ("PARITY is never reached", "missing", "ignored")), True)
+
+
+def test_timing_constraints(t):
+    # A timing diagram's constraints: the broken one marked in the preview's
+    # drawing and in a diagram tab of its own, each a row to choose, gone to.
+    setup(t)
+    f = t.write("uart.md", UART)
+    layout = once(t, "1400x1000", "frame;mdpreview;frame;frame;diagramdump", f)
+    t.check("the preview marks the broken", (count(layout, r"^broken tSU 3 ns "), count(layout, r"^met tP 10 ns ")), (2, 3))
+    lines = [l for l in once(t, "1400x1000", "frame;" + "key:Down;" * 21 + "command:Check the timing diagram;frame;diagramwait;key:j;frame;diagramwait;diagramtab;key:Return;frame;statusdump", f) if not l.startswith("[")]
+    t.check("in a tab", [l for l in lines if l.startswith(("tab ", "about ", "> "))],
+            ["tab Timing: SPI", "about 1 of 2 constraints hold \u00b7 1 broken", "> constraint tSU: tSU: setup mosi before sck rise >= 5ns \u00b7 measured 3 times, broken 2 (uart.md:24)"])
+    # Files of their own: a preview beside each.
+    w = t.write("spi.wavedrom", "{ signal: [ { name: 'cs', wave: '10.1' } ], constraints: ['tCS: cs low >= 3'] }\n")
+    t.check("a .wavedrom file", [l for l in tab(t, "1400x1000", w) if l.startswith(("tab ", "about ", "broken "))][:2], ["tab Diagram: spi.wavedrom", "about 0 of 1 constraint holds \u00b7 1 broken"])
+    m = t.write("m.mmd", "stateDiagram-v2\n    [*] --> A\n    A --> [*] : go\n")
+    t.check("a .mmd file", count(tab(t, "1400x1000", m), r"^node A "), 1)
+    t.check("neither in it: said", any("No timing diagram in this file" in l for l in once(t, "1400x1000", "frame;command:Check the timing diagram;frame;statusdump", m)), True)
+
+
 def test_block_design(t):
     # A Vivado block design (.bd, JSON): drawn in a diagram tab beside it,
     # a flowchart of its blocks and the design's ports, interfaces and nets

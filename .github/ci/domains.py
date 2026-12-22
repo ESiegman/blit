@@ -87,7 +87,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram markdown
+    "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram markdown
         htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
@@ -104,7 +104,7 @@ DOMAINS = {
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
-        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom waveflow wavetabs
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
@@ -150,7 +150,7 @@ DOMAINS = {
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview""",
+        appcompare appdiagramview appdiagramrun""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",

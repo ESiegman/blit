@@ -517,6 +517,9 @@ isn't drawn. `j` and `k` choose a state, and Enter or `gd` goes to its
 signal, the state the machine is in at the wave cursor is the one lit,
 following the cursor (for the instance the row chosen there is of, else
 the first). `g w` adds the state signal to the waves and chooses it.
+**Run the state machine** steps the one on show, a condition at a time, and
+marks states nothing reaches
+([Running a state machine](files.md#running-a-state-machine)).
 
 ## Waves
 

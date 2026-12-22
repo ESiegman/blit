@@ -20,6 +20,7 @@
 #include "docsaccess.hpp"
 #include "dot.hpp"
 #include "imagetabs.hpp"
+#include "timingcheck.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
 #include "frame.hpp"
@@ -100,6 +101,16 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         if (p.diagrams.empty()) p.heading = name, p.diagrams.push_back({"", "", why, {}});
         return p;
     }
+    if (diagram_source_file(path)) {
+        if (path.ends_with(".wavedrom") || path.ends_with(".wavejson")) {  // (its constraints as its nodes)
+            p = timing_page(name, text, path, 1);
+            p.title = "Diagram: " + name;
+            return p;
+        }
+        p.heading = name;
+        p.diagrams.push_back({"", text, "Nothing in it", {}});
+        return p;
+    }
     p.heading = name;
     std::string why;
     std::vector<DotNode> nodes;
@@ -135,15 +146,16 @@ u64 look_of(const TabLooks& lk) {
 
 }  // namespace
 
-void DiagramViewFeature::open(DiagramPage page) {
+u64 DiagramViewFeature::open(DiagramPage page) {
     for (Doc* dp : docs_.open_docs())
         if (dp->diagram && !dp->diagram->follows && dp->title == page.title) {  // (shown again: the same tab, its page from now)
             DiagramView& v = *dp->diagram;
             v.page = std::move(page);
             v.part = 0, v.back.clear(), v.chosen = -1;
-            docs_.show_doc(dp->id);
+            const u64 id = dp->id;
+            docs_.show_doc(id);
             paint(*dp);
-            return;
+            return id;
         }
     auto v = std::make_shared<DiagramView>();
     v->page = std::move(page);
@@ -155,8 +167,36 @@ void DiagramViewFeature::open(DiagramPage page) {
     static const u8 kClear[4] = {0, 0, 0, 0};
     panels_.picture_made(v->picture, kClear, 1, 1);
     d->image = panels_.picture_view(v->picture);
-    docs_.show_doc(d->id);
+    const u64 id = d->id;
+    docs_.show_doc(id);
     paint(*d);
+    return id;
+}
+
+void DiagramViewFeature::again(u64 tab, DiagramPage page) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->diagram) return;
+    DiagramView& v = *d->diagram;
+    const std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
+    v.page = std::move(page);
+    v.chosen = -1;
+    const size_t n = v.page.diagrams.size();
+    if (v.part >= n) v.part = 0, v.back.clear();
+    std::erase_if(v.back, [&](size_t p) { return p >= n; });
+    for (size_t k = 0; k < v.page.nodes.size() && !id.empty(); ++k)
+        if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) v.chosen = static_cast<int>(k);
+    d->title = v.page.title;
+    tables_again(v);
+    paint(*d);
+    status_.redraw();
+}
+
+// Its tables, where they are open: made again, where they are.
+void DiagramViewFeature::tables_again(DiagramView& v) {
+    if (!v.tables || !panels_.tab_open(v.tables)) return;
+    DiagramText t = diagram_tables(v.page.details);
+    v.table_links = std::move(t.links);
+    panels_.view_fill(v.tables, std::move(t.text), std::move(t.off), std::move(t.style), -1, 0);
 }
 
 void DiagramViewFeature::beside() {
@@ -168,7 +208,7 @@ void DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd)", 1);
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd, .mmd, .wavedrom)", 1);
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
@@ -298,11 +338,7 @@ void DiagramViewFeature::sync() {
                 v.page = file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size()));
                 v.part = std::min(v.part, v.page.diagrams.empty() ? 0 : v.page.diagrams.size() - 1);
                 if (v.chosen >= static_cast<int>(v.page.nodes.size())) v.chosen = -1;
-                if (v.tables && panels_.tab_open(v.tables)) {  // (its tables, open: made again, where they are)
-                    DiagramText t = diagram_tables(v.page.details);
-                    v.table_links = std::move(t.links);
-                    panels_.view_fill(v.tables, std::move(t.text), std::move(t.off), std::move(t.style), -1, 0);
-                }
+                tables_again(v);
                 again = true;
             }
         if (again) paint(*dp);
@@ -329,11 +365,13 @@ void DiagramViewFeature::footer(Doc& d) {
         info = n->about.empty() ? n->id : n->about;
     } else if (!v.why.empty()) {
         info = v.why;
+    } else if (!v.page.said.empty()) {
+        info = v.page.said;
     } else {
         if (v.page.diagrams.size() > 1) info = v.page.diagrams[v.part].name + " \xC2\xB7 " + std::to_string(v.part + 1) + " of " + std::to_string(v.page.diagrams.size());
         if (!v.placed.empty()) info += (info.empty() ? "" : " \xC2\xB7 ") + std::to_string(v.placed.size()) + (v.placed.size() == 1 ? " node" : " nodes");
     }
-    std::vector<std::pair<std::string, std::string>> hints;
+    std::vector<std::pair<std::string, std::string>> hints = v.page.keys;
     if (!v.placed.empty()) hints.push_back({"j k", "choose"});
     if (n && n->into >= 0) hints.push_back({"Enter", "into"});
     if (n && !n->file.empty()) hints.push_back({n->into >= 0 ? "s" : "Enter", "its source"});
@@ -484,6 +522,8 @@ std::string DiagramViewFeature::dump() {
                (n.into >= 0 ? " (into " + std::to_string(n.into + 1) + ")" : n.file.empty() ? "" : " (" + leaf(n.file) + ":" + std::to_string(n.line) + ")") + "\n";
     }
     if (!v.page.details.empty()) out += "tables\n";
+    if (!v.page.said.empty()) out += "said " + v.page.said + "\n";
+    for (const auto& [key, what] : v.page.keys) out += "key " + key + " " + what + "\n";
     if (v.part < v.page.diagrams.size())  // (its source, each line after "| ")
         for (size_t at = 0; at < v.page.diagrams[v.part].source.size();) {
             const std::string& src = v.page.diagrams[v.part].source;

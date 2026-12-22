@@ -36,8 +36,10 @@ public:
     DiagramViewFeature& operator=(const DiagramViewFeature&) = delete;
 
     // A page in a tab of its own (the tab of the same title, if one is
-    // open, shows it from now).
-    void open(DiagramPage page);
+    // open, shows it from now): that tab. Its page given again, as what it is
+    // of changed: the diagram on show and the node chosen are kept.
+    u64 open(DiagramPage page);
+    void again(u64 tab, DiagramPage page);
     // The front tab's file drawn as a diagram beside it (diagram_file: a
     // Graphviz file, a block design), painted again as it is edited; from
     // that diagram tab, back to the file.
@@ -60,6 +62,7 @@ private:
     void choose(Doc& d, int node, bool show);
     void footer(Doc& d);
     void tables(Doc& d);
+    void tables_again(DiagramView& v);
 
     BufferAccess& docs_;
     PanelHost& panels_;

@@ -1037,6 +1037,14 @@ void HdlFeature::schematic_cone(SchView& v, bool fresh) {
     }
 }
 
+bool HdlFeature::state_machine_shown(const Doc& d, std::string* name, std::string* mermaid) const {
+    if (!d.sch || !d.sch->fsm_mode || d.sch->fsm < 0) return false;
+    const Fsm& f = d.sch->fsms[static_cast<size_t>(d.sch->fsm)];
+    *name = f.module.empty() ? f.signal : f.module + "." + f.signal;
+    *mermaid = fsm_mermaid(f, -1, "", "");
+    return true;
+}
+
 bool HdlFeature::schematic_idle() const { return !schui_ || schui_->busy == 0; }
 
 std::string HdlFeature::schematic_dump() {
