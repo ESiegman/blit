@@ -27,7 +27,7 @@ namespace {
 
 constexpr u32 kNone = SourceCode::kNone;
 constexpr size_t kShown = 90;  // (how much of a node's text a line has)
-constexpr int kDeepest = 400;  // (expressions inside one another: a stack's worth)
+constexpr int kDeepest = 250;  // (nodes inside one another: what a thread's stack has room for, 512 KB on a Mac)
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' || static_cast<unsigned char>(c) >= 0x80; }
@@ -458,7 +458,7 @@ private:
         u32 n = operand(&spine);
         for (skip(); n != kNone; skip()) {
             const std::string_view op = infix();
-            if (op.empty() || strength(op) <= least) break;
+            if (op.empty() || strength(op) <= least || spine.size() >= static_cast<size_t>(kDeepest)) break;
             i_ += op.size();
             std::vector<u32> kids{n};
             if (op == "?") {

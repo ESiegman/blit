@@ -229,6 +229,14 @@ static void cut_short() {
     check("brackets without end", std::to_string(ir_adapter("gcc-tree")->tree(";; Function f (null)\n[a.c:1:1] f " + std::string(100000, '('), "a.c", "f(", false).span.empty()), "0");
 }
 
+// Nodes very deep in one another (a sum of thousands) end in one read whole, not in the stack's end.
+static void very_deep() {
+    std::string sum = "x", calls;
+    for (int k = 0; k < 5000; ++k) sum += " + x", calls += "f (";
+    const Tree t("gcc-tree", ";; Function f (null)\n[a.c:1:1] " + sum + ";\n[a.c:1:1] " + calls + "1" + std::string(5000, ')') + ";\n[a.c:1:1] g (2);\n", "f(x);", false, "a.c");
+    check("what follows them is read", join({t.trimmed(t.lines.size() - 2), t.trimmed(t.lines.size() - 1)}), "call g (2) constant 2");
+}
+
 static void commands() {
     std::string names, irs;
     for (const IrChoice& c : ir_choices(true)) names += (names.empty() ? "" : " | ") + c.name();
@@ -250,6 +258,7 @@ int main(int argc, char** argv) {
     gcc();
     reading();
     cut_short();
+    very_deep();
     commands();
     if (failed) std::printf("%d failed\n", failed);
     else std::puts("ok");
