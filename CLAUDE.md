@@ -19,7 +19,7 @@ The rules that most often break a PR:
   don't edit it.
 - Docs must match the code (`tests/docs_check.py`).
 - Tests never use a real host, the real clipboard, or open GUI windows (Finder).
-- Never link a Claude thread or session (any claude.ai/code link, `Claude-Session:`
+- Never link a Claude thread or session (any claude.ai/code/... link, `Claude-Session:`
   lines included) in a PR, issue, comment, review, commit or squash message.
 - A PR that changes anything visible has screenshots of it in its description
   ([how](#screenshots-in-a-pr)). Look at them first: they show it renders properly.
