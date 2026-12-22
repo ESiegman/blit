@@ -82,6 +82,7 @@ class CmakeFeature;
 class ProjFeature;
 class SpellFeature;
 class LibraryFeature;
+class NoteLinksFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -1946,6 +1947,7 @@ private:
     SpellFeature& spelling();
     LibraryFeature& doc_library();
     NotesFeature& notes();
+    NoteLinksFeature& note_links();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();

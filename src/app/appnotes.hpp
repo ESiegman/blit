@@ -56,6 +56,16 @@ public:
     // and *why if it cannot be.
     std::string made_folder(std::string* why) const;
 
+    // A file's path from the notes folder ("": it is not in it).
+    std::string inside(const std::string& path) const;
+    // Whether this is the Notes window.
+    bool own_window() const { return !workspace_.notes_window().empty(); }
+    // The note `file` (from the notes folder) made, if it is not there: its
+    // whole path ("" and *why: it could not be; *is_new: it was made now).
+    std::string made_note(const std::string& file, std::string* why, bool* is_new = nullptr);
+    // Told, on the main thread, when the index says something else.
+    std::function<void()> on_changed;
+
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
 
@@ -84,6 +94,7 @@ private:
     TaskRunner& tasks_;
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
+    mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
     u64 asked_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };

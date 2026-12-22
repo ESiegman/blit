@@ -601,8 +601,8 @@ keys move, Enter opens, `m` is the menu, and Esc leaves it.
 `stop`, `terminal`, `plug`, `flask`, `chart`, `search`, `gear`, `list`,
 `bell`, `close`, `plus`, `minus`, `more`, `refresh`, `chip`, `cube`, `gpu`,
 `monitor`, `check`, `download`, `server`, `dot`, `book`, `wave`, `history`,
-`inspect`, `keyboard`, `sidebar`; any other text is drawn as its first
-letter.
+`inspect`, `keyboard`, `sidebar`, `link`, `tag`; any other text is drawn
+as its first letter.
 
 ### Menus, the gutter and the tree
 

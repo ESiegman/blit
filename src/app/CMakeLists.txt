@@ -141,6 +141,7 @@ add_executable(blit
   appmutation.cpp
   appnav.cpp
   appnotebook.cpp
+  appnotelinks.cpp
   appnotes.cpp
   appnumber.cpp
   apptransform.cpp

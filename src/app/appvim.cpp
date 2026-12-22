@@ -17,6 +17,7 @@
 #include "appremote.hpp"
 #include "appdocs.hpp"
 #include "applibrary.hpp"
+#include "appnotelinks.hpp"
 #include "appnumber.hpp"
 #include "builds.hpp"
 #include "fsio.hpp"
@@ -233,6 +234,7 @@ void App::vim_after(u32 result) {
                 break;
             case VimRequest::kOpen: {
                 if (q.n == 1) {  // gf
+                    if (note_links().follow(pane_->doc->ed.cursor())) break;  // (a link in a note)
                     open_named(q.arg);
                     break;
                 }

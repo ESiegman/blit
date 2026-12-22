@@ -476,6 +476,7 @@ struct LspFeature::Assist {
     // one's own snippets for it. own: it is the one shown.
     bool own = false;
     bool moved = false;  // (a choice moved to in the list since it was filled: Return takes it)
+    bool note_names = false;  // (it is of notes' names, for a [[link]]: note_completion)
     bool asked = false;  // (the list asked for, Ctrl+Space: Return takes its first)
     std::vector<CompletionItem> own_items;
     u64 own_serial = 1ull << 62;
@@ -1694,6 +1695,7 @@ Doc* LspFeature::lsp_edit_doc(const std::string& path) {
 void LspFeature::lsp_references() {
     Assist& a = *assist_;
     if (code_.ir_uses(docs_.front_doc()->ed.cursor())) return;  // (a name in a compiler's IR: appir.cpp)
+    if (code_.note_uses(docs_.front_doc()->ed.cursor())) return;  // (a note: the links to it, or to the one its link names)
     if (!lsp_->ready() || !lsp_->can_references()) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_none(*docs_.front_doc()));
@@ -1706,6 +1708,7 @@ void LspFeature::lsp_references() {
 
 // Alt+Shift+F12: where the definition is, asked for a peek (apppeek.cpp).
 void LspFeature::peek_open() {
+    if (code_.note_peek(docs_.front_doc()->ed.cursor())) return;  // (a link in a note: appnotelinks.cpp)
     if (!lsp_->ready() || !lsp_->can_define()) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find definitions" : why_none(*docs_.front_doc()));
@@ -2890,8 +2893,47 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     }
 }
 
+// The names that go with a [[link]] being typed in a note, listed as they
+// come from the notes (any text goes in a name: not only a word's letters);
+// the list shut where the cursor has left the link.
+bool LspFeature::note_completion(bool ask) {
+    Assist& a = *assist_;
+    const bool on = a.comp_open && a.note_names;
+    if (!ask && !on && !workspace_.config().lsp_completion) return false;
+    std::vector<CompletionItem> items;
+    u64 from = 0;
+    u32 tail = 0;
+    if (!code_.note_names(!on, &from, &tail, &items)) {
+        if (on) lsp_close(kPopCompletion), status_.redraw();
+        return false;
+    }
+    lsp_close(kPopAll);
+    a.kernel_items.clear();
+    a.kernel_anchor = ~0ull;
+    a.script_by.clear();
+    a.script_items.clear();
+    a.script_anchor = ~0ull;
+    a.own_items = std::move(items);
+    ++a.own_serial;
+    a.own = a.note_names = a.asked = true;  // (asked: Return takes the first)
+    a.comp_anchor = a.comp_from = from;
+    a.comp_prefix = docs_.front_doc()->ed.buf.text(from, docs_.front_doc()->ed.cursor() - from);
+    a.comp_trigger = 0;
+    a.comp_pending = false;
+    a.shown.clear();
+    for (u32 i = 0; i < a.own_items.size(); ++i) a.shown.push_back({i, 0});
+    a.comp_serial = comp_items_serial();
+    a.sel = a.top = 0;
+    a.moved = false;
+    a.comp_open = !a.shown.empty();
+    status_.redraw();
+    return true;
+}
+
 void LspFeature::request_completion(char trigger, bool again) {
     Assist& a = *assist_;
+    if (!again && note_completion(true)) return;
+    a.note_names = false;
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
     a.script_by.clear();
@@ -3326,6 +3368,7 @@ void LspFeature::lsp_mouse(float x, float y) {
 void LspFeature::goto_definition() {
     Assist& a = *assist_;
     if (code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return;  // (a name in a compiler's IR: appir.cpp)
+    if (code_.note_follow(docs_.front_doc()->ed.cursor())) return;           // (a link in a note: appnotelinks.cpp)
     if (board_.ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
     if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
@@ -3423,6 +3466,7 @@ void LspFeature::lsp_typed(std::string_view text) {
     Assist& a = *assist_;
     a.typed_ns = now_ns();
     if (text.empty()) return;
+    if (note_completion(false)) return;
     if (own_completion()) {  // (no server completes it: its words and snippets, from the third letter of a word typed in code)
         const char c = text.back();
         const bool ident = word_byte(static_cast<u8>(c));
@@ -3552,7 +3596,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     // References, rename, formatting and code actions (each says why, when
     // nobody can answer). (The text Option+Shift+F types is not typed.)
     if (k.key == SDLK_F12 && shift && !ctrl && !alt && !cmd) return lsp_references(), true;
-    if (k.key == SDLK_F12 && !shift && !ctrl && !alt && !cmd && code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return true;
+    if (k.key == SDLK_F12 && !shift && !ctrl && !alt && !cmd && (code_.ir_definition(docs_.front_doc()->ed.cursor(), false) || code_.note_follow(docs_.front_doc()->ed.cursor()))) return true;
     if (k.key == SDLK_F2 && !shift && !ctrl && !alt && !cmd) return lsp_rename(), true;
     if (k.key == SDLK_F && alt && shift && !ctrl && !cmd) {
         lsp_format();
@@ -3622,6 +3666,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
 // After a key that moved the cursor or changed the text (other than typing).
 void LspFeature::lsp_after_key(SDL_Keycode key) {
     Assist& a = *assist_;
+    if (a.comp_open && a.note_names) return void(note_completion(false));
     if (!lsp_->attached()) return;
     lsp_close(kPopHover);
     if (a.comp_open || a.comp_pending) {
@@ -3652,7 +3697,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
         return true;
     }
     lsp_close(kPopAll);
-    if (cmd && code_.ir_definition(frame_.offset_at_point(x, y), true)) return true;
+    if (cmd && (code_.ir_definition(frame_.offset_at_point(x, y), true) || code_.note_follow(frame_.offset_at_point(x, y)))) return true;
     if (cmd && (lsp_->can_link() || lsp_->can_define())) {
         lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
@@ -3666,6 +3711,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
 // place), each time: they change with the text, and are wanted seldom.
 void LspFeature::lsp_link(u64 offset, std::string word, bool click) {
     Assist& a = *assist_;
+    if (code_.note_follow(offset)) return;  // (a link in a note: appnotelinks.cpp)
     if (lsp_->can_link()) {
         a.link_pending = click ? 2 : 1;
         a.link_off = offset;
@@ -5293,6 +5339,7 @@ void LspFeature::complete_path() {
     a.comp_trigger = 0;
     a.comp_pending = false;
     a.own = true;
+    a.note_names = false;
     a.shown.clear();
     for (u32 i = 0; i < a.own_items.size(); ++i) a.shown.push_back({i, 0});
     if (a.shown.empty() || (a.shown.size() == 1 && a.own_items[0].insert == name)) {

@@ -4,8 +4,11 @@ tag: and path: as they are typed, a row for each line found; one chosen
 opens there; a note saved in blit, or written by another program while the
 box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
-notes made, linked, listed and captured. (The reading and the searching themselves:
-tests/notemd_test.cpp and tests/notesdb_test.cpp.)
+notes made, linked, listed and captured. Links between notes: names completed
+after [[, a link followed (its note made, if there is none), peeked at and
+its uses listed, the Links and Tags tabs, and a note renamed with every link
+to it. (The reading, the searching and the links' edits themselves:
+tests/notemd_test.cpp, tests/notesdb_test.cpp and tests/notelinks_test.cpp.)
 """
 
 import datetime
@@ -251,3 +254,139 @@ def test_capture(t):
     os.remove(inbox)
     code("command:Capture a note…;text:afresh;key:Return;settle:10000")
     t.check("no Inbox.md: made", read(inbox), "# Inbox\n\n" + here % "afresh")
+
+
+# ---------------------------------------------------------------- links between notes
+
+LINKED = {
+    "Compilers.md": "---\naliases: [COP 4020]\ntags: [cs/pl]\n---\n# Compilers\n\n## Parsing\n\nSee [[Groups]].\n",
+    "math/Groups.md": "# Groups\n\nUsed by [[Compilers#Parsing|the class]] and [it](../Compilers.md).\n",
+    "Inbox.md": "- [[Nobody yet]]\n- read on compilers\n",
+    "math/Rings.md": "# Rings\n\n#math/algebra\n",
+}
+
+
+def linked(t):
+    d = t.path("My Notes")
+    for name, text in LINKED.items():
+        os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    return d
+
+
+def test_link_completed(t):
+    # [[ lists the notes, the last changed first; typed on, those that match,
+    # by their other names too; what is taken has its ]].
+    d = linked(t)
+    note = os.path.join(d, "Inbox.md")
+    b = window(t, d, note)
+    b("notesdump:start;noteswait")
+    out = b("text:[;text:[;noteswait;compwait:Rings;compdump")[-1]
+    t.check("every name", [n in out for n in ("Compilers", "Groups", "Inbox", "Rings")], [True] * 4)
+    out = b("text:c;text:o;text:p;text: ;text:4;frame;compdump")[-1]
+    t.check("another name, a space in it", ("COP 4020" in out, "Rings" in out), (True, False))
+    b("key:Return;save;settle")
+    t.check("taken: its note, and that name shown", read(note).split("\n")[0], "[[Compilers|COP 4020]]- [[Nobody yet]]")
+    b("key:Home;text:[;text:[;text:gro;compwait:Groups;key:Return;text: ;save;settle;frame")
+    t.check("a name", read(note).split("\n")[0], "[[Groups]] [[Compilers|COP 4020]]- [[Nobody yet]]")
+    out = b("key:Left;key:Left;key:Left;key:Backspace;key:Backspace;text:p;compwait:Groups;compdump;key:Return;save;settle;frame")
+    t.check("changed inside its ]]", read(note).split("\n")[0], "[[Groups]] [[Compilers|COP 4020]]- [[Nobody yet]]")
+    out = b("key:End;text:[;text:[;text:zzzz;frame;compdump")[-1]
+    t.check("no such note: no list", "zzzz" in out or "Groups" in out, False)
+    out = t.once("notesdump:start;noteswait;text:[;text:[;noteswait;frame;compdump", t.write("a.md", "\n"))[-1]
+    t.check("a file that is no note: none", "Groups" in out, False)
+
+
+def test_link_followed(t):
+    # Followed by each of its keys, to its note, a heading there, or a note
+    # made for it; peeked at in a box.
+    d = linked(t)
+    groups = os.path.join(d, "math/Groups.md")
+    b = window(t, d, groups)
+    at = "open:%s;frame;lua:blit.set_cursor(3, 14);" % groups
+    for how in ("command:Follow the link to a note", "key:F12", "leader:Ng"):
+        out = b(at + how + ";noteswait;settle:5000;frame;statusdump")[-1]
+        t.check("%s: its note, at the heading" % how, "Compilers.md" in out and "Ln 7" in out, True)
+    out = b(at + "lua:blit.set_cursor(3, 50);command:Follow the link to a note;noteswait;settle:5000;frame;statusdump")[-1]
+    t.check("a Markdown link", "Compilers.md" in out and "Ln 1," in out, True)
+    out = b(at + "command:Peek at the linked note;noteswait;settle:5000;frame;peekdump")[-1]
+    t.check("peeked at, where one is", "Compilers.md:7" in out, True)
+    b("key:Escape;frame")
+    out = b(at + "lua:blit.set_cursor(1, 1);command:Follow the link to a note;frame;toastdump")
+    t.check("no link there: said", any("There is no link under the cursor" in l for l in out), True)
+    inbox = os.path.join(d, "Inbox.md")
+    b("open:%s;frame;lua:blit.set_cursor(1, 6);command:Peek at the linked note;noteswait;settle:5000" % inbox)
+    t.check("a peek makes nothing", os.path.exists(os.path.join(d, "Nobody yet.md")), False)
+    b("command:Follow the link to a note;noteswait;settle:5000;frame;text:new;save;settle")
+    t.check("no such note: made, and gone to", read(d, "Nobody yet.md"), "# Nobody yet\n\nnew\n")
+    out = t.once("command:Follow the link to a note;frame;toastdump", t.write("a.txt", "[[Groups]]\n"))
+    t.check("in a file that is no note: said", any("Links are followed in a note" in l for l in out), True)
+
+
+def test_links_tab(t):
+    # The outline, what links here and what only mentions it; a mention made a link.
+    d = linked(t)
+    b = window(t, d, os.path.join(d, "Compilers.md"), size="1600x1000")
+    show = "command:Show the links to this note;frame;noteswait;frame;"
+    rows = b(show + "notesdump:links")[-1]
+    t.check("its three parts", rows, "notes Outline 2 | Compilers |   Parsing | Links here 1 | math/Groups |   Used by [[Compilers#Parsing|the class]] and [it](../Compilers.md). | Mentioned, not linked 1 | Inbox |   - read on compilers")
+    b("key:End;key:l;noteswait;settle:5000;frame")
+    t.check("l: the mention is a link, as it was written", read(d, "Inbox.md"), "- [[Nobody yet]]\n- read on [[compilers]]\n")
+    came = drive.wait_for(lambda: "Mentioned, not linked 0" in b("noteswait;frame;notesdump:links")[-1])
+    t.check("and is listed as one", (came, "Links here 2" in b("notesdump:links")[-1]), (True, True))
+    out = b("key:Home;key:Down;key:Down;key:Return;settle;frame;statusdump")[-1]
+    t.check("a heading chosen: gone to", "Compilers.md" in out and "Ln 7" in out, True)
+    rows = b("open:%s;frame;noteswait;frame;notesdump:links" % os.path.join(d, "math/Rings.md"))[-1]
+    t.check("another note in front: its own", rows, "notes Outline 1 | Rings | Links here 0 | Mentioned, not linked 0")
+    # In a code window: listed as places are.
+    out = t.once("notesdump:start;noteswait;command:Show the links to this note;noteswait;settle:5000;frame;qfdump", os.path.join(d, "Compilers.md"))
+    t.check("a code window: a list of places", any("Links to Compilers" in l for l in out), True)
+
+
+def test_tags_tab(t):
+    d = linked(t)
+    b = window(t, d, os.path.join(d, "Compilers.md"), size="1600x1000")
+    rows = b("command:Show the notes' tags;frame;noteswait;frame;notesdump:tags")[-1]
+    t.check("every tag, and its notes", rows, "notes #cs 1 | #math 1")
+    rows = b("key:Down;key:Right;key:Down;key:Right;notesdump:tags")[-1]
+    t.check("opened, as a tree", rows, "notes #cs 1 | #math 1 |   algebra 1 |     math/Rings")
+    out = b("key:Down;key:Return;settle:5000;frame;statusdump")[-1]
+    t.check("a note chosen: where the tag is", "Rings.md" in out and "Ln 3" in out, True)
+    out = t.once("notesdump:start;noteswait;command:Show the notes' tags;noteswait;frame;finddump;key:Return;settle:2000;noteswait;frame;finddump")
+    t.check("a code window: chosen from a list, then found", (any("#math" in l for l in out), any("Compilers:3" in l for l in out)), (True, True))
+
+
+def test_renamed(t):
+    # A note with 50 links to it, in notes shut, open and open with changes:
+    # renamed, none is broken; one undo has it all back.
+    d = linked(t)
+    for i in range(10):
+        with open(os.path.join(d, "n%d.md" % i), "w") as f:
+            f.write("[[Compilers]] [[compilers#Parsing|p]]\n[c](Compilers.md) ![[Compilers]] [[COP 4020]]\n")
+    was = {n: read(d, n) for n in ["n%d.md" % i for i in range(10)] + list(LINKED)}
+    b = window(t, d, os.path.join(d, "n1.md"))
+    b("key:End;text: mine;open:%s;frame" % os.path.join(d, "Compilers.md"))
+    b("command:Rename or move this note…;key:cmd+A;text:classes/PL one;key:Return;noteswait;settle:20000;frame")
+    t.check("moved", (os.path.exists(os.path.join(d, "Compilers.md")), os.path.exists(os.path.join(d, "classes/PL one.md"))), (False, True))
+    now = "[[PL one]] [[PL one#Parsing|p]]\n[c](classes/PL%20one.md) ![[PL one]] [[COP 4020]]\n"
+    t.check("every link to it follows", [read(d, "n%d.md" % i) for i in range(10) if i != 1], [now] * 9)
+    t.check("in the one open with changes too", b("open:%s;frame;lsptext" % os.path.join(d, "n1.md"))[-1].startswith("[[PL one]] [[PL one#Parsing|p]] mine / [c](classes/PL%20one.md)"), True)
+    t.check("and those in its folder", read(d, "math/Groups.md"), "# Groups\n\nUsed by [[PL one#Parsing|the class]] and [it](../classes/PL%20one.md).\n")
+    b("command:Undo the last change to files;remotewait;settle;noteswait;frame")
+    t.check("one undo: the note and every link", {n: read(d, n) for n in was if n != "n1.md"}, {n: x for n, x in was.items() if n != "n1.md"})
+    b.close()
+
+
+def test_moved_folder(t):
+    # A folder moved in blit's file tree: links by path into it follow, and
+    # those of its notes out of it.
+    d = linked(t)
+    b = window(t, d, os.path.join(d, "Inbox.md"))
+    with open(os.path.join(d, "By path.md"), "w") as f:
+        f.write("[[math/Groups]] [r](math/Rings.md)\n")
+    b("notesdump:start;noteswait")
+    b("key:cmd+shift+E;panel;text:math;key:F2;key:cmd+A;text:algebra;key:Return;treewait;settle;noteswait;settle:5000;noteswait;frame")
+    t.check("links into it", read(d, "By path.md"), "[[algebra/Groups]] [r](algebra/Rings.md)\n")
+    t.check("and out of it, as they were right", read(d, "algebra/Groups.md"), LINKED["math/Groups.md"])
