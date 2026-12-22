@@ -1633,7 +1633,7 @@ void Syntax::Engine::exits(u32 at, SyntaxExits* out) {
     };
     TSTreeCursor c = ts_tree_cursor_new(fn);
     u32 levels = 0;
-    auto walk = [&](auto&& self, bool caught) -> void {
+    auto down = [&](auto&& self, bool caught) -> void {
         if (levels >= kMostLevels || !ts_tree_cursor_goto_first_child(&c)) return;
         ++levels;
         // (A try: what its body throws is caught, where one of its handlers takes all.)
@@ -1674,7 +1674,7 @@ void Syntax::Engine::exits(u32 at, SyntaxExits* out) {
         ts_tree_cursor_goto_parent(&c);
         --levels;
     };
-    walk(walk, false);
+    down(down, false);
     ts_tree_cursor_delete(&c);
     std::ranges::sort(out->exits);
 }
