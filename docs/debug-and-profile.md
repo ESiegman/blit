@@ -427,7 +427,9 @@ later (`gdb -i dap`: it speaks the Debug Adapter Protocol itself; a
 run configuration's `debug.adapter` asks for one or the other, below),
 and debugpy for a `.py` program, run
 with the [project's Python](python.md#the-projects-python) (the program's
-folder's: its project's or subproject's), which runs the program too.
+folder's: its project's or subproject's), which runs the program too;
+and Microsoft's js-debug for a JavaScript or TypeScript one
+([Debugging Node programs](typescript.md#debugging-node-programs)).
 Where none is installed on the program's machine, starting says which
 (`No debugger: neither lldb-dap nor gdb is installed on this Mac`, or
 `arm-none-eabi-gdb is not installed on lab` for a `debug.adapter` of

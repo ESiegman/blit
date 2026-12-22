@@ -18,6 +18,7 @@
 #include "debugaccess.hpp"
 #include "frameaccess.hpp"
 #include "hdlaccess.hpp"
+#include "jstests.hpp"
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
@@ -89,8 +90,10 @@ private:
     void debug(size_t i);
     void debug_cocotb(size_t i);
     void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
+    void debug_suite(size_t i);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
     void take_run(std::vector<std::string> texts);
+    void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
     void each(std::vector<size_t> which, std::function<void()> done);  // (done: with what each ran, until it returns)
     void each_next();
     void take_hypothesis(const std::string& jsonl);
