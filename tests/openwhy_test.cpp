@@ -27,6 +27,8 @@ int main() {
           "This tab opened 9 seconds ago: the plugin tools opened it (blit.panel.show).");
     check("a setting", open_why("The Problems tab", {OpenBy::kBuild, "the build failed", "", "", "blit.opt.editor.toolbar = false", now}, now),
           "The Problems tab opened just now: the build failed. blit.opt.editor.toolbar = false stops that.");
+    check("the debugger", open_why("The tab \"count.c\"", {OpenBy::kDebug, "the debugger stopped there", "", "", "", now}, now),
+          "The tab \"count.c\" opened just now: the debugger stopped there.");
     check("the session", open_why("This tab", {OpenBy::kSession, "", "", "", "", now - 3ll * 24 * 3600 * 1000}, now),
           "This tab opened 3 days ago: the folder's session was brought back as you left it.");
     if (!failed) std::printf("openwhy: ok\n");

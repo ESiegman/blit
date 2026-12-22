@@ -98,6 +98,7 @@ std::string script_said(const char* source, const std::string& owner) {
     if (!owner.empty()) return "the plugin " + owner;
     return source[0] == '@' ? std::string(source + 1) : std::string("Lua you ran");
 }
+constexpr int kInspector = -1;  // (the Inspector, on the right as the tool windows are: no tool of right_tool()'s)
 constexpr const char* kWhyTab = "Why did this open?";
 }  // namespace
 
@@ -350,10 +351,10 @@ void App::open_see(const OpenCause* given) {
     if (!side_ || !pane_) return;
     CmdUse::Seen now;
     now.panel = panel_is_open();
-    now.right = right_tool() != 0;
+    now.right = right_tool() != 0 || lab_inspector_on();
     now.dock = dock_pane() != nullptr;
     now.panel_tab = panel_tab();
-    now.right_tool = right_tool();
+    now.right_tool = lab_inspector_on() ? kInspector : right_tool();
     now.next_doc = next_doc_id_;
     CmdUse::Seen& was = u.seen;
     const bool panel = now.panel && (!was.panel || now.panel_tab != was.panel_tab || panel_script_id_ != was.panel_script);
@@ -370,6 +371,7 @@ void App::open_see(const OpenCause* given) {
             lua_Debug ar;
             for (int level = 0; lua_getstack(script_->L, level, &ar); ++level) {
                 lua_getinfo(script_->L, "S", &ar);
+                if (level == 0 || ar.what[0] != 'C') c.what = script_said("=", {});
                 if (ar.source && ar.source[0] == '@') {
                     c.what = script_said(ar.source, script_->owner_of_source(ar.source));
                     break;
@@ -444,7 +446,11 @@ std::string App::open_why_text() {
         if (tab.empty()) tab = plugins().script_panel_title(panel_script_id_);
         add(in_panel, open_why("The side panel's " + tab + " tab", u.panel, now));
     }
-    if (right_tool()) add(in_right, open_why("The tool window on the right", u.right, now));
+    if (right_tool() || lab_inspector_on()) {
+        const int t = right_tool();
+        std::string name = lab_inspector_on() ? "Inspector" : t == kRightOutline ? "Outline" : t == kRightHistory ? "History" : t == kRightMessages ? "Messages" : plugins().script_panel_title(right_script_id_);
+        add(in_right, open_why("The " + name + " tool window on the right", u.right, now));
+    }
     if (dock_pane()) add(false, open_why("The panel along the bottom", u.dock, now));
     std::string out;
     for (size_t i = 0; i < lines.size(); ++i) out += (i == 1 ? "\nAlso on show:\n\n" : "") + lines[i] + "\n";

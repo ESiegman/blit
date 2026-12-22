@@ -7,6 +7,10 @@ kept is in a state.db of the test's own.
 
 import os
 import sqlite3
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 TEXT = "lua:print(table.concat(blit.lines(0, 1, -1), '|'))"
@@ -140,6 +144,31 @@ def test_why(t):
     t.check("the panel at the start, and its setting", "blit started with it. blit.opt.panel.open = false stops that." in got, True)
     got = " ".join(lines(t, "command:Why did this open?;frame;" + TEXT))
     t.check("the command: a tab that says so", 'blit.opt.panel.open = false stops that.' in got, True)
+
+
+def test_why_right_and_bottom(t):
+    # The tool window on the right and the panel along the bottom.
+    setup(t)
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"
+    right = "The %s tool window on the right opened just now: "
+    got = " ".join(lines(t, "command:Show or hide the Inspector;frame;openwhy"))
+    t.check("the right one, by a command", right % "Inspector" + 'you ran the command "Show or hide the Inspector" from the command search.' in got, True)
+    got = " ".join(lines(t, "lua:blit.run('Show or hide the Inspector');frame;openwhy"))
+    t.check("by a script", right % "Inspector" + "Lua you ran opened it" in got, True)
+    probe = drive.Layout(t.once("workdir:%s;frame;layoutdump" % t.path("work"), t.path("work/notes.txt"), size="1200x700"))
+    got = " ".join(lines(t, "frame;click:%d,115;release;frame;right:?;openwhy" % (sum(probe.right) // 2)))  # (the strip's second button)
+    t.check("by its button in the strip", "right: outline" in got and right % "Outline" + "you clicked." in got, True)
+    setup(t, 'blit.panel.add("tools", { side = "right", title = "Tools", rows = { "hammer" } })\n')
+    got = " ".join(lines(t, "lua:blit.panel.show('tools');frame;openwhy"))
+    t.check("a plugin's own", right % "Tools" + "Lua you ran opened it" in got, True)
+    setup(t)
+    bottom = "The panel along the bottom opened just now: "
+    got = " ".join(lines(t, "keyof:Show or hide the terminal;frame;openwhy"))
+    t.check("the bottom one, by its key", bottom + 'you ran the command "Show or hide the terminal" with Ctrl+`.' in got, True)
+    got = " ".join(lines(t, "command:Show or hide the terminal;frame;openwhy"))
+    t.check("from the search", bottom + 'you ran the command "Show or hide the terminal" from the command search.' in got, True)
+    got = " ".join(lines(t, "lua:blit.run('Show or hide the terminal');frame;openwhy"))
+    t.check("by a script", bottom + "Lua you ran opened it" in got, True)
 
 
 def test_why_by_itself(t):
