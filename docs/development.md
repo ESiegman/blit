@@ -172,6 +172,7 @@ src/editor/isa.*,           src/app/appisa.cpp  the ISA tab: a HIP file's or a p
 src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
 src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
+src/editor/cmdbench*.*,      src/app/appcmdbench.cpp  commands benchmarked: timed in turn (blit --bench-commands), outliers and noise, the order, against earlier commits
 src/editor/build.*          what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/app/appbuild.cpp        the Build tab, the Run button, the output terminal; the folder looked at on a thread
 src/editor/project.*        new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make

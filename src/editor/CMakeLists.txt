@@ -9,6 +9,8 @@ target_sources(blit PRIVATE
   asm.cpp
   atspi.cpp
   benchres.cpp
+  cmdbench.cpp
+  cmdbenchrun.cpp
   bitfields.cpp
   ble.cpp
   blockdesign.cpp

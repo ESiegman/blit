@@ -70,6 +70,7 @@
 #include "apppyconsole.hpp"
 #include "appcallorder.hpp"
 #include "appomniprobe.hpp"
+#include "appcmdbench.hpp"
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
@@ -2092,6 +2093,7 @@ struct App::Features {
     DoctorFeature doctor_tools{core, core, core, core};
     FwImageFeature fwimage{core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
+    CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
@@ -2251,6 +2253,7 @@ SysviewFeature& App::sysview_rec() { return features().sysview_rec; }
 DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
+CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }

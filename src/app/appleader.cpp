@@ -1107,6 +1107,9 @@ std::vector<Leaf> leader_tree() {
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
+    cmd("pn", "benchmark commands\xE2\x80\xA6", "Benchmark commands\xE2\x80\xA6");
+    cmd("pN", "benchmark again", "Benchmark the same commands again");
+    cmd("pL", "last benchmark", "Show the last benchmark of commands");
     cmd("pk", "keep bench results\xE2\x80\xA6", "Keep the benchmark results\xE2\x80\xA6");
     cmd("pK", "compare bench results\xE2\x80\xA6", "Compare benchmark results\xE2\x80\xA6");
     cmd("pz", "flame: zoom in", "Zoom the flame graph into the chosen function");
