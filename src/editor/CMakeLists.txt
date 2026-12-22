@@ -196,6 +196,8 @@ target_sources(blit PRIVATE
   serialtab.cpp
   share.cpp
   shellint.cpp
+  signatureedit.cpp
+  signatures.cpp
   simprof.cpp
   simrun.cpp
   slurm.cpp

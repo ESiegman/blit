@@ -56,6 +56,69 @@ has the `#include`s that named it fixed
 ([A file renamed or moved](code.md#a-file-renamed-or-moved)). The include
 folders are those of `compile_commands.json`.
 
+### Header and source in step
+
+When a function's declaration and its definition no longer match, both are
+marked, whichever file you changed: the name is underlined, and after the
+line it says where the other one is and what differs
+(`≠ widget.hpp:12: parameters and const`). The marks come a moment after you
+stop typing. They are blit's own, read from the text, so they need no
+compiler, no language server and no `compile_commands.json`, and work for C
+as for C++. They compare:
+
+- the parameters' types (not their names, and not what C++ allows to differ,
+  such as `const int` and `int`, or `int a[]` and `int* a`);
+- the return type, `const`, `volatile`, `&` and `&&`, `noexcept`, `requires`
+  and `constexpr`;
+- the template's parameters, whatever each side calls them;
+- a default argument on the definition, which belongs on the declaration.
+
+With the cursor on either one:
+
+| | |
+|---|---|
+| **Match the other side's signature to this one…** | `\cHm` |
+| **Match this signature to the other side's…** | `\cHt` |
+| **Create the missing declaration or definition…** | `\cHc` |
+| **List the signatures that do not match…**, of the file in front | `\cHl` |
+
+Option+Enter offers the first three as well, where they apply.
+
+Each shows its change first, in the
+[preview of changes](code.md#changes-looked-over-first): nothing is changed
+until you make it there, and one undo takes it back. What a side has of its
+own is left as it is: `virtual`, `static`, `override`, attributes, comments,
+and the way the parameters are laid out.
+
+- **Default arguments** stay on the declaration. One typed in the definition
+  moves there. If a new parameter would need a default, because one before it
+  has one, the bottom line says so.
+- **A parameter renamed** is renamed on the other side too, in the body of a
+  definition as well, unless the body already uses the new name (the
+  bottom line says so). A name that differs is not marked, but matching
+  carries it. A declaration that leaves a name out still does.
+- **Types** are qualified where the other side needs it:
+  `Iter Widget::begin()` in a header becomes `Widget::Iter Widget::begin()` in
+  the source, and a `string` found through `using namespace std;` goes to the
+  header as `std::string`.
+
+A missing definition is written with an empty body after the one of the
+function declared before it, with its class and namespace, and braces where
+that file puts them. A template's, or a `constexpr` function's, goes in the
+header. If a header has no source, one that includes it is made beside it
+(in `src` beside an `include` folder). A missing declaration goes into its
+class, or its header, after its neighbour's.
+
+The other side is looked for in the file's header or source (as Option+F12
+finds it), in the project's files that it includes and, for a header, those
+that include it, by way of others too, so a function defined once for each
+platform is matched in all of them. In a project with more than 4,000 C and
+C++ files, those that include a header are not looked through; on another
+machine, only the header or source is read. An overload that could go
+with more than one other, and a function made by a macro, are not marked.
+`blit.opt.lsp.signature_marks = false` turns the marks off; the commands
+still work.
+
 "Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
 call at the cursor expanded a step at a time (each step one round of
 replacement, from the definitions the preprocessor has at that line with

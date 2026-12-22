@@ -406,6 +406,11 @@ if(BLIT_DEV)
     add_executable(blit_headermove_test tests/headermove_test.cpp src/editor/headermove.cpp)
     target_link_libraries(blit_headermove_test PRIVATE blit_agentcore blit_core)
     add_test(NAME headermove COMMAND blit_headermove_test)
+    # C and C++ signatures: read, a declaration paired with its definition,
+    # what differs carried from one to the other, the missing one written.
+    add_executable(blit_signatures_test tests/signatures_test.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
+    target_link_libraries(blit_signatures_test PRIVATE blit_lsp)
+    add_test(NAME signatures COMMAND blit_signatures_test)
     # The Recent Runs feed: its tables in a project's state.db, the commit
     # read from git's files, the "what changed" digest, an FPGA build's
     # numbers (tests/runfeed_test.cpp).
@@ -850,6 +855,7 @@ if(BLIT_DEV)
     blit_drive_test(dired)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
+    blit_drive_test(sigsync)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

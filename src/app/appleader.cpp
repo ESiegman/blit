@@ -428,6 +428,11 @@ std::vector<Leaf> leader_tree() {
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cV", "code action, each edit shown", "Code actions, showing each edit first\xE2\x80\xA6");
+    group("cH", "header and source sync");
+    cmd("cHm", "match the other side\xE2\x80\xA6", "Match the other side's signature to this one\xE2\x80\xA6");
+    cmd("cHt", "match this side\xE2\x80\xA6", "Match this signature to the other side's\xE2\x80\xA6");
+    cmd("cHc", "create what is missing\xE2\x80\xA6", "Create the missing declaration or definition\xE2\x80\xA6");
+    cmd("cHl", "list what does not match\xE2\x80\xA6", "List the signatures that do not match\xE2\x80\xA6");
     group("cN", "changes shown first");
     cmd("cNm", "make those ticked", "Preview: make the changes ticked");
     cmd("cNt", "tick / untick", "Preview: tick the change, or untick it");
