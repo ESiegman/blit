@@ -53,6 +53,9 @@ target_sources(blit PRIVATE
   d2parse.cpp
   diagram.cpp
   diagramlang.cpp
+  diagramsave.cpp
+  sysblocks.cpp
+  sysblocksdraw.cpp
   diagramtab.cpp
   statemachine.cpp
   dired.cpp
@@ -320,5 +323,5 @@ set_source_files_properties(wavetile.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DI
 # x86 (GCC 16) fuses them again across the files (Nov 2026: half the
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
-set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp
+set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp sysblocks.cpp sysblocksdraw.cpp
   DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")

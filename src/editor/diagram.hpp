@@ -137,6 +137,11 @@ struct DiagramGeometry {
     };
     std::vector<Box> boxes;
     std::vector<Line> lines;
+    // A canvas's grid (sysblocksdraw.cpp): a cell's size (0: there is none),
+    // where 0, 0 is, and the cells shown; and how far a tab moved the whole
+    // (its heading over it, diagramtab.hpp).
+    float cell = 0, at_x = 0, at_y = 0, off_x = 0, off_y = 0;
+    int grid[4] = {0, 0, 0, 0};
     int edges = -1;  // how many edges the source has that are drawn (each should have a line)
     std::string dump() const;
 };
@@ -153,6 +158,7 @@ struct DiagramStyle {
     float room = 600;     // how wide it may be (it is made smaller to fit, if it is wider)
     DiagramPalette palette;
     std::stop_token stop;  // (asked to stop: it gives up, "stopped")
+    bool canvas = false;  // (a system of blocks: with its grid and room around it, to be edited)
     i64 today = kDiagramNoDay;  // the local date, in days from 1 January 1970
     float unit() const { return size / 16; }  // (Mermaid's sizes are for 16 pixel text: in proportion)
 };
@@ -283,6 +289,8 @@ std::vector<RasterPoint> diagram_sample(const RasterPath& p, int n);
 
 // Flowcharts (graph, flowchart) and state diagrams (flowchart.cpp).
 bool flowchart_layout(const std::vector<std::string>& st, bool state, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
+// Systems of blocks wired on a canvas (sysblocks.hpp, sysblocksdraw.cpp).
+bool sysblocks_layout(std::string_view source, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 // Sequence diagrams (sequence.cpp).
 bool sequence_layout(const std::vector<std::string>& st, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 // Pie charts (pie.cpp).

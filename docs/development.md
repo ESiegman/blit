@@ -190,12 +190,15 @@ src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, 
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: the signals' waves, points, arrows and constraints as drawings
 src/editor/timingcheck.*    WaveJSON read (as its examples write it), and its named constraints read and checked against the waves
 src/editor/statemachine.*   a Mermaid state diagram as a machine: stepped by its events, checked for what is unreachable or missing
-src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
+src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4, blit's own blocks): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
 src/editor/diagramsay.hpp   what those readers share: statements with their lines, words as labels, a flowchart built up node by node
 src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind it is (plantuml.cpp), then sequence and state, class and component, activity, and mindmap, work breakdown and Gantt
 src/editor/d2*.cpp, c4.cpp  D2 read (its maps in d2parse.cpp), and C4's macros
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
+src/editor/sysblocks.*      systems of blocks (.blocks): their text read and checked, the canvas's edits as changes to it; sysblocksdraw.cpp lays them out on a grid, routes the wires and draws them
+src/app/appsyscanvas.*      the canvas: its keys and the mouse, over the diagram tab that follows the file
+src/editor/diagramsave.*    a diagram as a PNG's or an SVG's bytes
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows

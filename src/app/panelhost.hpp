@@ -54,11 +54,14 @@ public:
     // A feature's diagrams in a tab of their own, drawn by blit
     // (appdiagramview.cpp), which it gives; that tab's page given again, as
     // what it is of changed (the diagram and the node chosen are kept); a
-    // click on a diagram tab's picture (window pixels): true where it chose
-    // a node.
+    // press on a diagram tab's picture (window pixels): true where it chose
+    // a node or took hold of one, which the mouse then moves and lets go of
+    // (true: it held one).
     virtual u64 open_diagram(DiagramPage page) = 0;
     virtual void diagram_again(u64 tab, DiagramPage page) = 0;
-    virtual bool diagram_click(Doc& d, float px, float py) = 0;
+    virtual bool diagram_click(Doc& d, float px, float py, int clicks) = 0;
+    virtual bool diagram_drag(float px, float py) = 0;
+    virtual bool diagram_drop() = 0;
     // The front tab's file drawn natively beside it (diagram_file: a
     // Graphviz file, a block design), following its edits.
     virtual void diagram_beside() = 0;

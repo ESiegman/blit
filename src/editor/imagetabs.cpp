@@ -213,6 +213,12 @@ void ImageTabs::drawn(ImageView& v, double per, double least) {
     v.per = per > 0 ? per : 1, v.least = least;
 }
 
+void ImageTabs::resized(ImageView& v, int was_w, int was_h, int w, int h, double dx, double dy) {
+    if (w <= 0 || h <= 0) return;
+    v.cx = (v.cx * was_w + dx) / w;
+    v.cy = (v.cy * was_h + dy) / h;
+}
+
 void ImageTabs::reveal(ImageView& v, double fx, double fy) { v.reveal = {std::clamp(fx, 0.0, 1.0), std::clamp(fy, 0.0, 1.0)}; }
 
 void ImageTabs::footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints) {

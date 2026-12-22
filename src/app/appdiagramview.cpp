@@ -18,11 +18,15 @@
 
 #include "blockdesign.hpp"
 #include "diagramlang.hpp"
+#include "diagramsave.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "dot.hpp"
+#include "fsio.hpp"
 #include "imagetabs.hpp"
+#include "remote.hpp"
+#include "sysblocks.hpp"
 #include "timingcheck.hpp"
 #include "uipaint.hpp"
 #include "look.hpp"
@@ -52,7 +56,9 @@ struct DiagramView {
     u64 tables = 0;    // its tables' tab (t), or 0
     std::vector<std::string> table_links;  // (each of that tab's lines' place, Enter's)
     std::string why;  // (it could not be drawn)
-    std::string layout;  // (the diagram's own, for the tests: DiagramGeometry::dump)
+    DiagramGeometry geo;  // the diagram's own (a canvas's grid; the tests: DiagramGeometry::dump)
+    std::string next;  // the node to choose once its file is read again (choose_next)
+    bool next_set = false;
 };
 
 struct DiagramViewFeature::Ui {
@@ -62,7 +68,8 @@ struct DiagramViewFeature::Ui {
         std::vector<u8> rgba;
         std::vector<DiagramPlaced> placed;
         float scale = 1;
-        std::string why, layout;
+        std::string why;
+        DiagramGeometry geo;
     };
     struct Job {
         std::jthread thread;
@@ -115,6 +122,7 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         p.title = "Diagram: " + name;
         return p;
     }
+    if (sys_file(path)) return sys_page(name, text, path);  // (its ports and wires as nodes too, with a canvas's keys)
     p.heading = name;
     if (language) {
         for (DiagramSaid& d : language->read(text)) {
@@ -177,6 +185,20 @@ void take_page(DiagramView& v, DiagramPage page) {
     v.centre = v.chosen >= 0;
 }
 
+// The page a view shows from now, as what it is of changed: the diagram on
+// show and the node chosen (by its id) are kept, or the one asked for.
+void page_again(DiagramView& v, DiagramPage page) {
+    std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
+    if (v.next_set) id = std::exchange(v.next, {}), v.next_set = false, v.centre = !id.empty();
+    v.page = std::move(page);
+    v.chosen = -1;
+    const size_t n = v.page.diagrams.size();
+    if (v.part >= n) v.part = 0, v.back.clear();
+    std::erase_if(v.back, [&](size_t p) { return p >= n; });
+    for (size_t k = 0; k < v.page.nodes.size() && !id.empty(); ++k)
+        if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) v.chosen = static_cast<int>(k);
+}
+
 }  // namespace
 
 u64 DiagramViewFeature::open(DiagramPage page) {
@@ -208,14 +230,7 @@ void DiagramViewFeature::again(u64 tab, DiagramPage page) {
     Doc* const d = docs_.find_doc(tab);
     if (!d || !d->diagram) return;
     DiagramView& v = *d->diagram;
-    const std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
-    v.page = std::move(page);
-    v.chosen = -1;
-    const size_t n = v.page.diagrams.size();
-    if (v.part >= n) v.part = 0, v.back.clear();
-    std::erase_if(v.back, [&](size_t p) { return p >= n; });
-    for (size_t k = 0; k < v.page.nodes.size() && !id.empty(); ++k)
-        if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) v.chosen = static_cast<int>(k);
+    page_again(v, std::move(page));
     d->title = v.page.title;
     tables_again(v);
     paint(*d);
@@ -230,22 +245,22 @@ void DiagramViewFeature::tables_again(DiagramView& v) {
     panels_.view_fill(v.tables, std::move(t.text), std::move(t.off), std::move(t.style), -1, 0);
 }
 
-void DiagramViewFeature::beside() {
+u64 DiagramViewFeature::beside() {
     Doc* const front = docs_.front_doc();
-    if (!front) return;
+    if (!front) return 0;
     if (front->diagram && front->diagram->follows) {  // (its picture: back to its text)
         Pane* p = nullptr;
         size_t at = 0;
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
-        return;
+        return 0;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .wavedrom, .bd)", 1);
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .wavedrom, .bd)", 1), 0;
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
             layout_.tab_to_front(dp->id);
             status_.redraw();
-            return;
+            return dp->id;
         }
     Pane* const editing = input_.keys_split();
     Pane* into = layout_.split_beside(editing);
@@ -262,9 +277,29 @@ void DiagramViewFeature::beside() {
     static const u8 kClear[4] = {0, 0, 0, 0};
     panels_.picture_made(v->picture, kClear, 1, 1);
     d->image = panels_.picture_view(v->picture);
+    const u64 made = d->id;
     paint(*d);
     input_.keys_back(editing);
     status_.redraw();
+    return made;
+}
+
+// What a diagram tab is drawn in, now.
+DiagramViewFeature::Look DiagramViewFeature::look_now() {
+    const TabLooks lk = panels_.tab_looks();
+    Look out;
+    DiagramPalette& pal = out.palette;
+    md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
+    std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
+    // (Boxes in a neutral grey, their words in the UI face: the chosen one,
+    // lit in the accent, is what stands out.)
+    std::copy(pal.ink[kMdMuted], pal.ink[kMdMuted] + 3, pal.ink[kMdBorder]);
+    out.font_path = diagram_face().empty() ? lk.font->path() : diagram_face();
+    out.font_index = diagram_face().empty() ? lk.font->index() : 0;
+    out.density = std::max(1.0f, lk.density);
+    out.size = lk.font->px() / out.density;
+    out.fallbacks = font_fallbacks();
+    return out;
 }
 
 // The tab's diagram laid out and painted on a thread, its chosen node lit;
@@ -272,49 +307,36 @@ void DiagramViewFeature::beside() {
 void DiagramViewFeature::paint(Doc& d) {
     DiagramView& v = *d.diagram;
     Ui& u = ui();
-    const TabLooks lk = panels_.tab_looks();
-    v.look = look_of(lk);
+    v.look = look_of(panels_.tab_looks());
     v.painting = true;
     const u64 gen = ++v.gen;
-    DiagramPalette pal;
-    md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
-    std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
-    // (Boxes in a neutral grey, their words in the UI face: the chosen one,
-    // lit in the accent, is what stands out.)
-    std::copy(pal.ink[kMdMuted], pal.ink[kMdMuted] + 3, pal.ink[kMdBorder]);
-    const std::string font_path = diagram_face().empty() ? lk.font->path() : diagram_face();
-    const int font_index = diagram_face().empty() ? lk.font->index() : 0;
-    const float density = std::max(1.0f, lk.density);
-    const float size = lk.font->px() / density;
-    std::vector<FontFile> fallbacks = font_fallbacks();
+    Look look = look_now();
     auto over = std::make_shared<std::atomic<bool>>(false);
     std::lock_guard l(u.mu);
     ++u.busy;
     // (the threads that are over let go of: joined, as they are done)
     std::erase_if(u.jobs, [](const Ui::Job& j) { return j.over->load(); });
     std::weak_ptr<Ui> weak = ui_;
-    u.jobs.push_back({std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, pal, font_path, font_index, size, density,
-                                    fallbacks = std::move(fallbacks)](std::stop_token stop) {
+    u.jobs.push_back({std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, look = std::move(look)](std::stop_token stop) {
                           Ui::Done r;
                           r.doc = id, r.gen = gen;
                           DiagramFont font;
-                          font.open(font_path, font_index, fallbacks);
+                          font.open(look.font_path, look.font_index, look.fallbacks);
                           DiagramStyle st;
                           st.font = &font;
-                          st.size = size;
+                          st.size = look.size;
                           st.room = 1e6f;  // (as wide as it is: the tab zooms)
-                          st.palette = pal;
+                          st.palette = look.palette;
                           st.stop = stop;
                           st.today = diagram_today();
+                          st.canvas = true;
                           Drawing dr;
-                          DiagramGeometry geo;
-                          (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &geo);
-                          r.layout = geo.dump();
+                          (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
                           // (at the display's density, no side more than a picture may have)
-                          const float scale = std::min({density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
+                          const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
                           RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
                           diagram_paint(dr, scale, font, &img);
-                          diagram_opaque(img, pal);
+                          diagram_opaque(img, look.palette);
                           r.w = img.w(), r.h = img.h(), r.scale = scale;
                           r.rgba = std::move(img.pixels());
                           if (const std::shared_ptr<Ui> owner = weak.lock()) {
@@ -341,7 +363,12 @@ void DiagramViewFeature::done() {
         DiagramView& v = *d->diagram;
         if (r.gen != v.gen) continue;  // (another since)
         v.painting = false;
-        v.placed = std::move(r.placed), v.scale = r.scale, v.why = std::move(r.why), v.layout = std::move(r.layout);
+        // (A canvas that grew to its left or its top: what it shows stays where it is.)
+        const auto grid = [](const DiagramGeometry& g, float s) { return std::pair{(g.off_x + g.at_x) * s, (g.off_y + g.at_y) * s}; };
+        const bool held = v.geo.cell > 0 && r.geo.cell > 0 && v.w > 0 && v.h > 0;
+        const auto was = grid(v.geo, v.scale), now = grid(r.geo, r.scale);
+        if (held) ImageTabs::resized(*d->image, v.w, v.h, r.w, r.h, static_cast<double>(now.first - was.first), static_cast<double>(now.second - was.second));
+        v.placed = std::move(r.placed), v.scale = r.scale, v.why = std::move(r.why), v.geo = std::move(r.geo);
         v.w = r.w, v.h = r.h;
         v.picture = "diagram:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
         panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);
@@ -367,9 +394,7 @@ void DiagramViewFeature::sync() {
         if (v.follows)
             if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev) {
                 v.follows_rev = src->ed.revision();
-                v.page = file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size()));
-                v.part = std::min(v.part, v.page.diagrams.empty() ? 0 : v.page.diagrams.size() - 1);
-                if (v.chosen >= static_cast<int>(v.page.nodes.size())) v.chosen = -1;
+                page_again(v, file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size())));
                 tables_again(v);
                 again = true;
             }
@@ -403,6 +428,7 @@ void DiagramViewFeature::footer(Doc& d) {
         if (v.page.diagrams.size() > 1) info = v.page.diagrams[v.part].name + " \xC2\xB7 " + std::to_string(v.part + 1) + " of " + std::to_string(v.page.diagrams.size());
         if (!v.placed.empty()) info += (info.empty() ? "" : " \xC2\xB7 ") + std::to_string(v.placed.size()) + (v.placed.size() == 1 ? " node" : " nodes");
     }
+    if (v.page.own_keys) return ImageTabs::footer(*d.image, info, n && !n->keys.empty() ? n->keys : v.page.keys);
     std::vector<std::pair<std::string, std::string>> hints = v.page.keys;
     if (!v.placed.empty()) hints.push_back({"j k", "choose"});
     if (n && n->into >= 0) hints.push_back({"Enter", "into"});
@@ -593,6 +619,133 @@ bool DiagramViewFeature::click(Doc& d, float px, float py) {
     return true;
 }
 
+// ---------------------------------------------------------------- for a feature that edits what a tab shows
+
+u64 DiagramViewFeature::follows(const Doc& d) const { return d.diagram ? d.diagram->follows : 0; }
+
+std::string DiagramViewFeature::chosen(const Doc& d) const {
+    const DiagramView& v = *d.diagram;
+    return v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
+}
+
+void DiagramViewFeature::choose_id(Doc& d, const std::string& id, bool show) {
+    const DiagramView& v = *d.diagram;
+    int node = -1;
+    for (size_t k = 0; k < v.page.nodes.size() && !id.empty() && node < 0; ++k)
+        if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) node = static_cast<int>(k);
+    choose(d, node, show);
+}
+
+void DiagramViewFeature::choose_next(Doc& d, std::string id) {
+    // (An edit that changed nothing: its file is not read again.)
+    if (const Doc* src = docs_.find_doc(d.diagram->follows); src && src->ed.revision() == d.diagram->follows_rev) return choose_id(d, id, true);
+    d.diagram->next = std::move(id), d.diagram->next_set = true;
+}
+
+bool DiagramViewFeature::painting(const Doc& d) const { return d.diagram && d.diagram->painting; }
+
+bool DiagramViewFeature::grid_at(const Doc& d, float px, float py, float* x, float* y) const {
+    if (!d.diagram || !d.image) return false;
+    const DiagramView& v = *d.diagram;
+    double ix = 0, iy = 0;
+    if (v.geo.cell <= 0 || v.scale <= 0 || !ImageTabs::picture_at(*d.image, px, py, &ix, &iy)) return false;
+    *x = (static_cast<float>(ix) / v.scale - v.geo.off_x - v.geo.at_x) / v.geo.cell;
+    *y = (static_cast<float>(iy) / v.scale - v.geo.off_y - v.geo.at_y) / v.geo.cell;
+    return true;
+}
+
+bool DiagramViewFeature::grid_shown(const Doc& d, int* x0, int* y0, int* x1, int* y1) const {
+    if (!d.diagram || d.diagram->geo.cell <= 0) return false;
+    const DiagramGeometry& g = d.diagram->geo;
+    *x0 = g.grid[0], *y0 = g.grid[1], *x1 = g.grid[2], *y1 = g.grid[3];
+    return true;
+}
+
+int DiagramViewFeature::line_at(const Doc& d, float px, float py) const {
+    float x = 0, y = 0;
+    if (!grid_at(d, px, py, &x, &y)) return -1;
+    const DiagramGeometry& g = d.diagram->geo;
+    const float at_x = x * g.cell + g.at_x, at_y = y * g.cell + g.at_y;
+    int best = -1;
+    float least = g.cell * 0.8f;
+    for (size_t k = 0; k < g.lines.size(); ++k)
+        for (size_t i = 1; i < g.lines[k].pts.size(); ++i) {
+            const RasterPoint a = g.lines[k].pts[i - 1], b = g.lines[k].pts[i];
+            const float len = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+            const float t = len > 0 ? std::clamp(((at_x - a.x) * (b.x - a.x) + (at_y - a.y) * (b.y - a.y)) / len, 0.0f, 1.0f) : 0.0f;
+            const float far = std::hypot(a.x + (b.x - a.x) * t - at_x, a.y + (b.y - a.y) * t - at_y);
+            if (far < least) least = far, best = static_cast<int>(k);
+        }
+    return best;
+}
+
+// ---------------------------------------------------------------- saved as a picture
+
+// "Save the diagram as a picture…": the diagram on show, whole, as a PNG
+// (two pixels to a point) or an SVG, by the name it is given; laid out and
+// written on a worker.
+void DiagramViewFeature::save() {
+    const Doc* const d = docs_.front_doc();
+    if (!d || !d->diagram) return status_.notify("No diagram tab in front (Preview beside the file opens a diagram file's)", 1);
+    const DiagramView& v = *d->diagram;
+    if (v.part >= v.page.diagrams.size() || v.page.diagrams[v.part].source.empty() || !v.why.empty()) return status_.notify("The diagram is not drawn: nothing to save", 1);
+    std::string start;
+    if (const Doc* src = v.follows ? docs_.find_doc(v.follows) : nullptr; src && !is_remote(src->ed.path)) {
+        const std::string full = full_path(src->ed.path);
+        start = full.substr(0, full.find_last_of('.'));
+    } else {
+        std::string name = d->title;
+        for (char& c : name)
+            if (c == '/' || c == ':' || c == ' ') c = '-';
+        start = workspace_.work_root() + "/" + name;
+    }
+    if (v.page.diagrams.size() > 1) start += "-" + std::to_string(v.part + 1);
+    status_.ask("Save the picture as (.png or .svg)", start + ".png", [this, id = d->id](const std::string& typed) {
+        const Doc* const now = docs_.find_doc(id);
+        if (typed.empty() || !now || !now->diagram) return;
+        const DiagramView& view = *now->diagram;
+        std::string path = full_path(typed);
+        const bool svg = path.ends_with(".svg");
+        if (!svg && !path.ends_with(".png")) path += ".png";
+        if (fs_kind(path) == 2) return status_.notify(path + " is a folder", 1);
+        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return;
+        DiagramPage page = view.page;
+        if (view.follows) page.heading.clear(), page.diagrams[view.part].about.clear(), page.diagrams[view.part].name.clear();  // (a file's: the diagram alone)
+        if (view.follows && page.diagrams.size() > 1) {
+            page.diagrams = {page.diagrams[view.part]};
+            page.nodes.clear(), page.badges.clear();
+        }
+        const size_t part = view.follows ? 0 : view.part;
+        tasks_.job([this, look = look_now(), page = std::move(page), part, path, svg](std::stop_token stop) -> std::function<void()> {
+            DiagramFont font;
+            font.open(look.font_path, look.font_index, look.fallbacks);
+            DiagramStyle st;
+            st.font = &font, st.size = look.size, st.room = 1e6f, st.palette = look.palette, st.stop = stop, st.today = diagram_today();
+            Drawing dr;
+            std::string why, bytes, size;
+            if (diagram_tab_draw(page, part, -1, st, &dr, nullptr, &why)) {
+                if (svg) {
+                    bytes = svg_text(dr, font, look.palette);
+                } else {
+                    constexpr float kMost = 8192;  // (pixels on a side)
+                    const float scale = std::min({2.0f, kMost / std::max(1.0f, dr.w), kMost / std::max(1.0f, dr.h)});
+                    RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+                    diagram_paint(dr, scale, font, &img);
+                    diagram_opaque(img, look.palette);
+                    bytes = png_bytes(img.pixels().data(), img.w(), img.h());
+                    size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
+                }
+                if (bytes.empty()) why = "it could not be packed";
+                else if (!fs_write(path, bytes, &why) && why.empty()) why = "it could not be written";
+            }
+            return [this, path, why, size] {
+                if (why.empty()) status_.notify("Saved " + leaf(path) + size, 0, path);
+                else status_.notify("Not saved: " + why, 1);
+            };
+        });
+    });
+}
+
 bool DiagramViewFeature::busy() const {
     if (!ui_) return false;
     std::lock_guard l(ui_->mu);
@@ -627,7 +780,17 @@ std::string DiagramViewFeature::dump() {
             at = nl + 1;
         }
     if (ui_ && !ui_->shown.empty()) out += "lit " + ui_->shown + "\n";
-    out += v.layout;
+    if (v.geo.cell > 0 && d->image) {  // (a canvas's grid in the window, in points: 0 0, and a cell)
+        float x = 0, y = 0, x1 = 0, y1 = 0;
+        const double ox = static_cast<double>((v.geo.off_x + v.geo.at_x) * v.scale), oy = static_cast<double>((v.geo.off_y + v.geo.at_y) * v.scale), cell = static_cast<double>(v.geo.cell * v.scale);
+        if (ImageTabs::window_at(*d->image, ox, oy, &x, &y) && ImageTabs::window_at(*d->image, ox + cell * 100, oy, &x1, &y1)) {
+            const float density = std::max(1.0f, panels_.tab_looks().density);
+            char b[96];
+            std::snprintf(b, sizeof b, "grid %.2f %.2f %.4f\n", static_cast<double>(x / density), static_cast<double>(y / density), static_cast<double>((x1 - x) / density / 100));
+            out += b;
+        }
+    }
+    out += v.geo.dump();
     if (d->image) out += ImageTabs::path(*d->image).substr(0, ImageTabs::path(*d->image).find(':')) + (v.painting ? " painting" : " painted") + "\n";
     return out;
 }
