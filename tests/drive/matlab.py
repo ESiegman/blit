@@ -443,6 +443,21 @@ def test_release_pinned(t):
     t.check("in the project's settings", open(t.path("p/.blit/init.lua")).read(), "blit.opt.matlab.release = \"R2098b\"\n")
 
 
+def drawn_axes(b):
+    """The figure's axes (plotsaxes), once drawn: its picture comes from
+    MATLAB after the figure, and until then they are at 0,0,0,0, where a
+    click or a wheel misses them."""
+    axes = [b.last("plotsaxes")]
+
+    def drawn():
+        axes[0] = b.last("frame;plotsaxes")
+        return " at 0,0,0,0 " not in axes[0]
+
+    if " at 0,0,0,0 " in axes[0]:
+        drive.wait_for(drawn, seconds=30)
+    return axes[0]
+
+
 def test_session_figures(t):
     # A figure drawn in blit's MATLAB: in the Plots tab, live: the wheel
     # zooms it (MATLAB draws it again at the new limits), two clicks go home; and
@@ -452,17 +467,7 @@ def test_session_figures(t):
     b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
     try:
         b("workdir:%s;frame;matlabwait;matlabcmd:plot([0 10], [0 100]);matlabanswered;plotswait:1;frame;frame" % P)
-        # (The figure's picture comes from MATLAB after the figure: its axes
-        # are at 0,0,0,0 until it is drawn, and a wheel there misses them.)
-        axes = [b.last("plotsaxes")]
-
-        def drawn():
-            axes[0] = b.last("frame;plotsaxes")
-            return " at 0,0,0,0 " not in axes[0]
-
-        if " at 0,0,0,0 " in axes[0]:
-            drive.wait_for(drawn, seconds=30)
-        axes = axes[0]
+        axes = drawn_axes(b)
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes, where drawn, and their limits", (bool(m), axes if not m else ""), (True, ""))
         if m:
@@ -496,7 +501,7 @@ def test_data_tips(t):
     b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
     try:
         b("workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:plot([0 5 10], [0 50 100]);matlabanswered;plotswait:1;frame;frame" % P)
-        axes = b.last("plotsaxes")
+        axes = drawn_axes(b)
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes", (bool(m), axes if not m else ""), (True, ""))
         if m:
