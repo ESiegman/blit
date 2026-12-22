@@ -6,6 +6,7 @@
 #include "diagramtab.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "frame.hpp"
 #include "look.hpp"
 #include "statemachine.hpp"
 #include "timingcheck.hpp"
