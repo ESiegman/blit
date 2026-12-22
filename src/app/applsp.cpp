@@ -1343,7 +1343,7 @@ void LspFeature::sync_lsp() {
                     status_.notify(pick->title);
                 }
             }
-        } else if (lsp_->front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty())) {
+        } else if (lsp_->front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty() && code_.signature_actions().empty())) {
             a.actions_only = 0;
             status_.notify("No actions here");
         } else {
@@ -1373,6 +1373,15 @@ void LspFeature::sync_lsp() {
                     x.kind = "quickfix";
                     x.command = R"({"command":"blit.addLibrary","arguments":[)";
                     json::quote(x.command, include_wanted("#include <" + h + ">"));
+                    x.command += "]}";
+                    own.push_back(std::move(x));
+                }
+                for (auto& [title, what] : code_.signature_actions()) {  // (the declaration or definition that goes with the one here)
+                    LspAction x;
+                    x.title = std::move(title);
+                    x.kind = "refactor";
+                    x.command = R"({"command":"blit.signature","arguments":[)";
+                    json::quote(x.command, what);
                     x.command += "]}";
                     own.push_back(std::move(x));
                 }
@@ -1903,13 +1912,14 @@ std::string other_half_there(const std::string& path, const std::string& project
 // The file of the same name with the other kind of extension: beside it;
 // then in the include and source folders of the folders above it; then
 // anywhere in the project (the nearest to it), a few thousand entries at most.
-// (Not another machine's: other_half_open looks for that there.)
-std::string LspFeature::other_half(const std::string& path) const {
-    if (path.empty() || is_remote(path)) return {};
+// (Another machine's is looked for there, on a worker's thread: other_half
+// leaves it out, and other_half_open asks on an errand.)
+std::string other_half_of(const std::string& path, const std::string& root) {
+    if (path.empty()) return {};
+    if (is_remote(path)) return other_half_there(path, root);
     const std::string full = full_path(path);
-    const std::string* root = workspace_.open_folder();
     Halves h;
-    if (!halves_of(full, root ? *root : std::string(), &h)) return {};
+    if (!halves_of(full, root, &h)) return {};
     auto is_file = [](const std::string& p) {
         struct stat st;
         return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
@@ -1917,11 +1927,11 @@ std::string LspFeature::other_half(const std::string& path) const {
     for (const std::string& p : h.near)
         if (is_file(p)) return p;
     // Anywhere in the project: the one whose folder shares most of the path.
-    if (!root) return {};
+    if (root.empty()) return {};
     std::string best;
     size_t best_common = 0, seen = 0;
     std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(*root, std::filesystem::directory_options::skip_permission_denied, ec);
+    for (auto it = std::filesystem::recursive_directory_iterator(root, std::filesystem::directory_options::skip_permission_denied, ec);
          it != std::filesystem::recursive_directory_iterator() && seen < 20000; it.increment(ec), ++seen) {
         if (ec) break;
         const std::string name = it->path().filename().string();
@@ -1935,6 +1945,11 @@ std::string LspFeature::other_half(const std::string& path) const {
         nearer(it->path().string(), full, &best, &best_common);
     }
     return best;
+}
+
+std::string LspFeature::other_half(const std::string& path) const {
+    const std::string* root = workspace_.open_folder();
+    return is_remote(path) ? std::string() : other_half_of(path, root ? *root : std::string());
 }
 
 // The other half opened, where there is one (and the place left
@@ -2534,11 +2549,24 @@ void LspFeature::lsp_format_on_save() {
     code_.format_changed_set(false);
 }
 
+// What can be done about the signature at the cursor, as a list of its own.
+bool LspFeature::signature_actions_offer() {
+    std::vector<std::pair<std::string, std::string>> some = code_.signature_actions();
+    if (some.empty()) return false;
+    std::vector<std::string> titles, whats;
+    for (auto& [title, what] : some) titles.push_back(std::move(title)), whats.push_back(std::move(what));
+    status_.choose("Actions", std::move(titles), [this, whats](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < whats.size()) code_.signature_run(whats[static_cast<size_t>(i)]);
+    });
+    return true;
+}
+
 void LspFeature::lsp_actions() {
     Assist& a = *assist_;
     a.actions_preview = false;
     if (code_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
+        if (signature_actions_offer()) return;  // (blit's own, with no server)
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_none(*docs_.front_doc()));
         return;
@@ -4878,6 +4906,10 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
     const json::Value args = v["arguments"];
     if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
         board_.fw_lib_add(std::string(args.at(0).str()));
+        return true;
+    }
+    if (name == "blit.signature") {  // (a declaration and its definition made to match: appsigsync.cpp)
+        code_.signature_run(args.at(0).str());
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)

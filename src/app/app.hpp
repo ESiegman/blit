@@ -127,6 +127,7 @@ class VariantFeature;
 class ScratchFeature;
 class DocCommentFeature;
 class ExitsFeature;
+class SigSyncFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class DevDocsFeature;
@@ -1973,6 +1974,7 @@ private:
     ScratchFeature& scratch();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
+    SigSyncFeature& signatures();
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
     DevDocsFeature& dev_docs();
