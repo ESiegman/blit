@@ -297,11 +297,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
   # Compilers' IRs read, shown beside their source and made (tests/ir_test.cpp).
-  add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp)
+  add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # Compilers' syntax trees read and linked to their source (tests/syntaxtree_test.cpp).
-  add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
+  add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
   target_link_libraries(blit_syntaxtree_test PRIVATE blit_syntax)
   add_test(NAME syntaxtree COMMAND blit_syntaxtree_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
@@ -870,7 +870,7 @@ if(BLIT_DEV)
     blit_drive_test(lsp PARTS 2)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
-    # A compiler's IR or syntax tree beside its source: LLVM IR, GIMPLE, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
+    # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
     blit_drive_test(js)

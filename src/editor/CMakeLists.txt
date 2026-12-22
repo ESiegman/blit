@@ -106,8 +106,11 @@ target_sources(blit PRIVATE
   ir.cpp
   irclangast.cpp
   irgcctree.cpp
+  ircompilers.cpp
   irgimple.cpp
   irllvm.cpp
+  irmlir.cpp
+  irrtl.cpp
   isa.cpp
   kernel.cpp
   kerneltable.cpp
