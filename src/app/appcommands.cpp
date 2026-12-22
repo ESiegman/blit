@@ -465,6 +465,7 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
         for (const Chord& ch : c.keys)
             if (ch.key == key && ch.mods == m) {
                 perf::note_command(c.title);
+                command_ns_ = now_ns();
                 c.run();
                 return true;
             }
@@ -680,6 +681,8 @@ void App::palette_run(u32 id) {
 }
 
 void App::palette_do(u32 id) {
+    const AskedScope asked(user_asked_, true);
+    command_ns_ = now_ns();
     if ((id & 0xC0000000u) == kMappingItem) {  // a mapping, as its key would run it
         const u32 i = id & ~kMappingItem;
         if (!script_ || i >= script_->maps.all().size()) return;

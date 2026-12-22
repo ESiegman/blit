@@ -34,6 +34,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appconfigsync.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -70,7 +71,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kMaximized, kSizeLocked };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kConfigSync, kMaximized, kSizeLocked };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -303,6 +304,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const std::string locked = split_lock_word(*pane_);  // (the split's size, kept)
     mix(std::hash<std::string>{}(locked));
     mix(pane_->maximized ? 1 : 0);
+    const std::string config = config_sync().word(font.has(0x2191) && font.has(0x2193));  // (git.config_status: blit's own configuration, committed and pushed or not)
+    mix(std::hash<std::string>{}(config));
     // What is under way, said in one place (a build's run, a language
     // server's work, notes such as "Reading the stack usage…"): the newest,
     // and how many more. A click opens them out (progress_show).
@@ -568,6 +571,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // On the right, what is least needed first to go.
             if (pane_->maximized) u.right.push_back({"Maximized", ink::kAccent, kMaximized, 2, 5});  // (a click: every split again)
             if (!locked.empty()) u.right.push_back({locked, ink::kText, kSizeLocked, 2, 3});  // (a click: let go)
+            if (!config.empty()) u.right.push_back({config, config_sync().behindhand() ? ink::kText : ink::kMuted, kConfigSync, 2, 1});
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
             add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
@@ -866,6 +870,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kProgress) progress_show();
                 else if (s.action == kMaximized) split_maximize(0);
                 else if (s.action == kSizeLocked) split_lock(kLockWidth | kLockHeight, 0);
+                else if (s.action == kConfigSync) config_sync().say();
                 break;
             }
     }

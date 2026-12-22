@@ -1929,3 +1929,66 @@ def test_ignore_escapes_the_name(t):
     run(t, poem, "frame;gitwait;git:ignore:a[1].txt;gitwait;gitwait")
     t.check("the line, escaped", read(t.path("ada/.gitignore")), "/a\\[1\\].txt\n")
     t.check("and git leaves out that file alone", git(t, "ada", "status", "--porcelain", "--untracked-files=all").split(), ["??", ".gitignore", "??", "a1.txt"])
+
+
+def test_the_configuration_committed_and_pushed(t):
+    # blit's configuration kept in a repository (dotfiles), reached by a
+    # symlink to the file or to its folder: how many of its files are not
+    # committed, how far ahead and behind; nothing outside a repository, and
+    # nothing said of an upstream there is none of. Nothing is fetched.
+    setup(t)
+    fresh(t)
+    t.write("ada/blit/init.lua", INIT)
+    os.makedirs(t.path("home/.config"))
+    os.symlink(t.path("ada/blit"), t.path("home/.config/blit"))
+    os.makedirs(t.path("home/single"))
+    os.symlink(t.path("ada/blit/init.lua"), t.path("home/single/init.lua"))
+    t.write("plain/init.lua", INIT)
+    t.write("plain/a.txt", "x\n")
+    folder, single = {"BLIT_INIT": t.path("home/.config/blit/init.lua")}, {"BLIT_INIT": t.path("home/single/init.lua")}
+
+    def word(script="", env=folder):
+        return run(t, t.path("plain/a.txt"), "frame;%sconfigsync" % script, env=env)
+
+    t.check("not in a repository: nothing", word(env={"BLIT_INIT": t.path("plain/init.lua")}), "no config repository")
+    t.check("in one's folder, none of it committed: nothing", word(), "no config repository")
+    git(t, "ada", "add", "blit")
+    git(t, "ada", "commit", "-q", "-m", "blit's")
+    t.check("a commit to push", word(), "config: ↑1")
+    git(t, "ada", "push", "-q")
+    t.check("in sync, through the folder's link", word(), "config: in sync")
+    t.check("and the file's", word(env=single), "config: in sync")
+    # Another file of the repository's is not the configuration's.
+    t.write("ada/other.txt", "changed\n")
+    t.check("the rest of the dotfiles not counted", word(), "config: in sync")
+    t.write("ada/blit/plugin.lua", "-- new\n")
+    t.write("ada/blit/init.lua", INIT + "-- more\n")
+    t.check("two not committed", word(), "config: 2 changed")
+    t.check("the setting off", word(env={"BLIT_INIT": t.write("ada/blit/off.lua", INIT + "blit.opt.git.config_status = false\n")}), "no config repository")
+    os.remove(t.path("ada/blit/off.lua"))
+    # Bo pushes: not known here until it is fetched, and blit does not.
+    t.write("bo/more.txt", "bo\n")
+    git(t, "bo", "pull", "-q")
+    git(t, "bo", "add", "more.txt")
+    git(t, "bo", "commit", "-q", "-m", "Bo's")
+    git(t, "bo", "push", "-q")
+    t.check("not fetched by blit", word(), "config: 2 changed")
+    git(t, "ada", "fetch", "-q")
+    t.check("fetched: one to pull", word(), "config: 2 changed ↓1")
+    # Committed elsewhere while blit is open: seen as it comes to the front.
+    b = t.blit(t.path("plain/a.txt"), size="1400x700", env=folder)
+    try:
+        first = b.last("frame;configsync")
+        git(t, "ada", "commit", "-qam", "Mine")
+        t.check("looked at again at the front", (first, b.last("focus;configsync")), ("config: 2 changed ↓1", "config: 1 changed ↑1 ↓1"))
+        bar = b.last("frame;statusdump")
+        t.check("on the status bar", "config: 1 changed ↑1 ↓1" in bar, True)
+        said = b.last("statusclick:config;messagewait:blit's configuration;toastdump")
+        t.check("a click says it in full", said.replace(os.path.realpath(t.dir), "@"), "blit's configuration is in @/ada (main): 1 file is not committed, 1 commit to push to origin/main, 1 commit to pull (as last fetched)")
+    finally:
+        b.close()
+    git(t, "ada", "checkout", "-q", "-b", "alone")
+    t.check("no upstream: only what is not committed", word(), "config: 1 changed")
+    git(t, "ada", "add", "blit")
+    git(t, "ada", "commit", "-q", "-m", "All")
+    t.check("and never called in sync", word(), "config: committed")

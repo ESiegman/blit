@@ -283,6 +283,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
     cmd("g!", "scan for secrets", "Git: Scan the changes for secrets");
+    cmd("g.", "blit's configuration", "Git: Is blit's configuration committed and pushed?");
     cmd("gS", "pickaxe (added / removed)\xE2\x80\xA6", "Git: Commits that added or removed text\xE2\x80\xA6");
     cmd("gX", "pickaxe (regex)\xE2\x80\xA6", "Git: Commits whose changes match a regular expression\xE2\x80\xA6");
     cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");

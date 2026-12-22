@@ -38,6 +38,7 @@ struct GitStatus {
     std::string head;      // the commit, shortened
     std::string head_full; // and whole
     int ahead = 0, behind = 0;
+    bool compared = false; // that branch is known here: ahead and behind are counted
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
     std::vector<GitEntry> entries;

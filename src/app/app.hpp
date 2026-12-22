@@ -37,6 +37,7 @@
 #include "githunk.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
+#include "keyshow.hpp"
 #include "keymods.hpp"
 #include "layouthistory.hpp"
 #include "look.hpp"
@@ -156,6 +157,7 @@ class MisraFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
+class ConfigSyncFeature;
 class IrqShareFeature;
 class FpgaGenFeature;
 class PinsFeature;
@@ -858,6 +860,7 @@ private:
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
+    bool find_secret() const;  // what is typed in the box is, or may be, a password
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
@@ -1113,6 +1116,48 @@ private:
     float focus_pt_ = 0;
     bool focus_full_ = false;
     bool focus_dock_ = false;  // the terminals' split was on show before presentation mode hid it
+    // While presenting (look.presentation_keys): the last keys pressed on
+    // show, but none of a password's, nor of a terminal's or a console's
+    // (a program there may ask for one without blit knowing).
+    void keys_note(const SDL_KeyboardEvent& k);
+    void keys_note_text(const SDL_TextInputEvent& t);
+    bool keys_secret();   // a password is being typed, or a question of ssh's or a program's answered
+    bool keys_private();  // or the keyboard is a terminal's or a console's
+    void keys_layout(int w, int h, FrameDesc& fd);
+    int keys_wait_ms() const;
+    void keys_tick();
+    KeyShow keys_show_;
+    TextBox keys_box_;
+    std::string keys_line_;   // (as keys_box_ has it)
+    u64 keys_pass_ns_ = 0;    // the key just down was a letter that may be shown: its event's time + 1 (0: none), for its text
+    u64 keys_skip_ns_ = 0;    // or a chord shown already, whose text (Option+E's) is not
+    // And (look.presentation_quiet) what nobody asked for is not shown: the
+    // messages in the history alone, the system's notifications there too.
+    // user_asked_: what is being done now is the user's doing, or comes of it.
+    struct AskedScope {
+        AskedScope(bool& flag, bool yes) : flag_(flag), was_(flag) { flag = yes; }
+        ~AskedScope() { flag_ = was_; }
+        AskedScope(const AskedScope&) = delete;
+        AskedScope& operator=(const AskedScope&) = delete;
+        bool& flag_;
+        bool was_;
+    };
+    static bool event_asked(const SDL_Event& e);
+    template <class... A>
+    std::function<void(A...)> carry_asked(std::function<void(A...)> then) {  // (a job's end, its messages the user's if its start was)
+        if (!user_asked_ || !then) return then;
+        return [this, then = std::move(then)](A... a) {
+            const AskedScope scope(user_asked_, true);
+            then(std::forward<A>(a)...);
+        };
+    }
+    bool message_hold(int level);  // this message is held (and counted)
+    void offer_keep(const std::string& text, const std::string& action, std::function<void()> act);  // a message's button, kept with it in the Messages list
+    void system_say(const std::string& title, const std::string& body, u64 doc);  // the system's notification, or held
+    void held_say();               // on leaving: how many
+    bool user_asked_ = false;
+    u64 command_ns_ = 0;  // when a command was last run (a warning or an error soon after it is taken for its answer)
+    u32 held_ = 0;
     u64 focus_md_source_ = 0;  // presenting a Markdown file: its source, whose tab comes back after (its preview presented)
     // Soft wrap (appwrap.cpp).
     bool wrap_wanted(const Pane& p, const Doc* d = nullptr) const;  // (d: one of its files not in front)
@@ -1331,7 +1376,7 @@ private:
 
     // Looks and motion (appfx.cpp).
     struct Fx;
-    enum : int { kFxCompletion, kFxDoc, kFxHover, kFxSignature, kFxMenu, kFxGhost, kFxFinder, kFxScript, kFxToast, kFxKinds };
+    enum : int { kFxCompletion, kFxDoc, kFxHover, kFxSignature, kFxMenu, kFxGhost, kFxFinder, kFxScript, kFxToast, kFxKeys, kFxKinds };
     void fx_create();
     Look look() const;
     TabLooks tab_looks() const;  // (what the tabs drawn by classes of their own are drawn with: wavetabs.hpp, pdftabs.hpp)
@@ -1873,6 +1918,7 @@ private:
     HdlPkgFeature& hdl_pkg();
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
+    ConfigSyncFeature& config_sync();
     IrqShareFeature& irq_share();
     FpgaGenFeature& fpga_gen();
     PinsFeature& pins();

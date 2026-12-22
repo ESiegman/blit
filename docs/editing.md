@@ -1047,6 +1047,26 @@ one mode to the other; the same one again leaves it. Asking for the side
 panel (showing it, or one of its tabs) leaves the mode too, so that the
 panel is there to be used.
 
+In presentation mode the keys pressed show at the bottom of the window,
+for those watching: chords (`Cmd+Shift+P`), the command menu's and Vim's
+keys one by one (`\ u p`, `d i w`), what is typed as words, and a key
+pressed again and again once with how often (`j ×12`). They fade two
+seconds after the last. Never shown: a password or a passphrase, whatever
+asks for it (ssh, sudo, a token for the keychain, a locked PDF), and
+anything typed into a terminal, the debug console, the Tcl console or
+MATLAB's command window, where a program may ask for one without blit
+knowing. `blit.opt.look.presentation_keys = false` shows none.
+
+Messages that come by themselves are held meanwhile: a server that
+stopped, a port that opened, a plugin's timer, news of a batch job, and
+the system's notifications of runs and terminals. They are kept in the
+Messages list, an offer on one (**Install**, **Reach it**) with it, and
+leaving the mode says how many there were, with a button that shows them.
+What answers something you did still shows, at once or when it comes, as do
+the questions that need an answer. (A warning or an error in the ten
+seconds after a command shows too, as it may be its answer.)
+`blit.opt.look.presentation_quiet = false` holds nothing.
+
 ![distraction-free mode, then presentation mode](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/focus.gif)
 
 Presenting a Markdown file shows its preview rather than its source, as
@@ -1801,6 +1821,7 @@ is guessed.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
   `blit.opt.terminal.notify = false` keeps them all on the bottom line.
+  [Presentation mode](#distraction-free-and-presentation-modes) holds them.
 - A theme's `ansi` (16 colours, black to white and then the bright ones)
   is what programs' colours are drawn with; without it, blit's own.
 

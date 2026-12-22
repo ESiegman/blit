@@ -177,6 +177,7 @@
 -- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
 -- blit.opt.git.change_coupling = true  -- the status bar says which files the one in front usually changes with, by git's history
 -- blit.opt.git.secret_scan = true      -- a commit from the Git tab looks for keys and tokens in what it takes, and asks before committing one
+-- blit.opt.git.config_status = true    -- the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
 
 ---------------------------------------------------------------- snippets
 -- Tab after the trigger puts one in; Tab goes on through its stops.
@@ -328,6 +329,8 @@
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+-- blit.opt.look.presentation_keys = true  -- presentation mode shows the keys pressed (never those of a password or a terminal)
+-- blit.opt.look.presentation_quiet = true -- presentation mode holds the messages and notifications nobody asked for, and says how many as it is left
 -- blit.opt.look.ui_scale = 1          -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
 
 ---------------------------------------------------------------- files

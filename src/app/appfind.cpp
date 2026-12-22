@@ -1516,6 +1516,10 @@ void App::find_for_split(Pane* p) {
     find_->into_pane = p ? p->id : 0;
 }
 
+// What is typed in the box is a secret, or answers a question of ssh's or a
+// program's (which may want one without saying so).
+bool App::find_secret() const { return find_open_ && (find_->secret || find_->mode == kFindAsk); }
+
 u64 App::find_ask_id() const { return find_open_ && find_->mode == kFindAsk ? find_->ask_id : 0; }
 
 // The question went unanswered (the connection ended): the box goes.

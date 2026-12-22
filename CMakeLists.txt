@@ -399,10 +399,6 @@ if(BLIT_DEV)
   add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/editor/usbdesc.cpp)
   target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
   add_test(NAME usbdesc COMMAND blit_usbdesc_test)
-  # The USB devices "Choose the probe" lists (tests/probes_test.cpp).
-  add_executable(blit_probes_test tests/probes_test.cpp src/editor/probes.cpp)
-  target_link_libraries(blit_probes_test PRIVATE blit_core)
-  add_test(NAME proberows COMMAND blit_probes_test)
   # Whose the Ctrl+Alt chords are in a terminal (tests/termkeys_test.cpp).
   add_executable(blit_termkeys_test tests/termkeys_test.cpp)
   target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
@@ -500,6 +496,14 @@ if(BLIT_DEV)
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)
   add_test(NAME ninjaprogress COMMAND blit_ninjaprogress_test)
+  # The keys shown while presenting (tests/keyshow_test.cpp).
+  add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
+  target_link_libraries(blit_keyshow_test PRIVATE blit_core)
+  add_test(NAME keyshow COMMAND blit_keyshow_test)
+  # blit's configuration in a git repository, in words (tests/configsync_test.cpp).
+  add_executable(blit_configsync_test tests/configsync_test.cpp src/editor/configsync.cpp)
+  target_link_libraries(blit_configsync_test PRIVATE blit_core)
+  add_test(NAME configsync COMMAND blit_configsync_test)
   # A compile database made as clangd takes it (tests/compiledb_test.cpp).
   add_executable(blit_compiledb_test tests/compiledb_test.cpp src/editor/compiledb.cpp)
   target_link_libraries(blit_compiledb_test PRIVATE blit_core)

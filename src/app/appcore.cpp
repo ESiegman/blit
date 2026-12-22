@@ -51,6 +51,7 @@
 #include "appwokwi.hpp"
 #include "appirqshare.hpp"
 #include "appsecrets.hpp"
+#include "appconfigsync.hpp"
 #include "appusbdesc.hpp"
 #include "apphdlpkg.hpp"
 #include "appmisra.hpp"
@@ -193,8 +194,13 @@ void App::cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job)
     if (!cpp_) cpp_ = std::make_shared<CppWork>();
     CppWork* w = cpp_.get();
     ++w->running;
-    w->threads.emplace_back([w, job = std::move(job)](std::stop_token stop) {
+    w->threads.emplace_back([w, asked = user_asked_, job = std::move(job)](std::stop_token stop) {
         std::function<void(App&)> then = job(stop);
+        if (then && asked)  // (what the user asked for: so is what is said of it)
+            then = [then = std::move(then)](App& a) {
+                const AskedScope scope(a.user_asked_, true);
+                then(a);
+            };
         {
             std::lock_guard lock(w->mu);
             w->done.push_back(then ? std::move(then) : [](App&) {});
@@ -226,6 +232,7 @@ struct App::Lent final : AppCore {
     std::string version() override { return App::version(); }
     void notify(const std::string& text, int level, const std::string& detail) override { app.notify(text, level, detail); }
     void unnotify(const std::string& text) override { app.unnotify(text); }
+    bool answering(bool yes) override { return std::exchange(app.user_asked_, yes); }
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) override {
         app.notify_act(text, level, action, std::move(act));
     }
@@ -394,7 +401,7 @@ struct App::Lent final : AppCore {
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.builds().build_command(dir, cmd, title);
-        if (ended && term) app.ended_then_[term] = std::move(ended);
+        if (ended && term) app.ended_then_[term] = app.carry_asked(std::move(ended));
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
     std::string python_for(const std::string& dir) override {
@@ -539,7 +546,17 @@ struct App::Lent final : AppCore {
             app.scroll_to_cursor();
         }
     }
-    bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override { return app.remote().errand(std::move(work)); }
+    bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) override { 
+        if (!app.user_asked_) return app.remote().errand(std::move(work));
+        return app.remote().errand([a = &app, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+            std::function<void()> then = work(stop);
+            if (!then) return {};
+            return [a, then = std::move(then)] {
+                const AskedScope scope(a->user_asked_, true);
+                then();
+            };
+        });
+    }
     void panel_focus(bool on) override { app.panel_focus(on); }
     void panel_refresh() override { app.panel_refresh(); }
     void tree_reveal(const std::string& path) override { app.panel_reveal_path(path); }
@@ -998,7 +1015,9 @@ struct App::Lent final : AppCore {
         t.action = "Install";
         t.act = std::move(act);
         app.keep_message(t.text, kWarn);
+        if (app.message_hold(kWarn)) return app.offer_keep(t.text, t.action, std::move(t.act));  // (presenting: its button waits with it in the Messages list)
         app.a11y_say(t.text + " (Install: Press the message's button)", false);
+        t.asked = app.user_asked_;
         app.script_->toasts.push_back(std::move(t));
         app.toast_room();
         app.dirty_ = true;
@@ -1320,6 +1339,7 @@ struct App::Lent final : AppCore {
         if (app.lsp().followed() == &d && app.lsp_->attached()) app.lsp_->did_save();
         else if (&d == app.pane_->doc) app.lsp_pending_ = true;  // (a new file has a name now: a server can have it)
         if (app.cfg_.git) app.git_->refresh();  // git has something new to say about it
+        if (!is_remote(path)) app.config_sync().look();
         if (app.script_) app.script_write(true, d.id);
         // (As a save here does: the run configurations read again, a build
         // file's tabs following, once it is written there.)
@@ -2089,6 +2109,7 @@ struct App::Features {
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
+    ConfigSyncFeature config_sync{core, core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
@@ -2240,6 +2261,7 @@ MisraFeature& App::misra() { return features().misra; }
 HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
+ConfigSyncFeature& App::config_sync() { return features().config_sync; }
 IrqShareFeature& App::irq_share() { return features().irq_share; }
 FpgaGenFeature& App::fpga_gen() { return features().fpga_gen; }
 PinsFeature& App::pins() { return features().pins; }

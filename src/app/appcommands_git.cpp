@@ -21,6 +21,7 @@
 #include "apppr.hpp"
 #include "apppytools.hpp"
 #include "appsecrets.hpp"
+#include "appconfigsync.hpp"
 #include "appsyntaxdiff.hpp"
 #include "appvulns.hpp"
 #include "appworkset.hpp"
@@ -54,6 +55,7 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
     cmds.own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
     cmds.renamed("Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");
+    cmds.own("Git: Is blit's configuration committed and pushed?", {}, [this] { config_sync().say(); });
     cmds.own("Git: Scan the changes for secrets", {}, [this] { secrets().scan(); });
     cmds.own("Fetch the Git LFS file", {}, [this] { lfs().fetch(false); });
     cmds.own("Fetch the Git LFS files", {}, [this] { lfs().fetch(true); });

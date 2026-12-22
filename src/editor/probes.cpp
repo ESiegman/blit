@@ -174,7 +174,7 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
     std::vector<ProbeRow> named, others;
     for (const UsbDevice& d : devices) {
         if (d.cls == 9) continue;  // (a hub)
-        // (As shown: some name themselves with a space at the start, " SanDisk 3.2Gen1".)
+        // (Some names begin with a space, or are nothing but spaces.)
         const std::string product(str_trim(d.product)), maker(str_trim(d.manufacturer));
         ProbeRow r;
         r.host = host;

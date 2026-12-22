@@ -24,6 +24,7 @@ target_sources(blit PRIVATE
   cmakeproj.cpp
   compiledb.cpp
   compute.cpp
+  configsync.cpp
   containers.cpp
   coredumps.cpp
   corereg.cpp
@@ -90,6 +91,7 @@ target_sources(blit PRIVATE
   isa.cpp
   kernel.cpp
   kerneltable.cpp
+  keyshow.cpp
   kicad.cpp
   lfs.cpp
   libfuzz.cpp

@@ -1148,6 +1148,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         lua_pushvalue(L, 3);
         calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
         const u64 id = s.next_there++;
+        calls.asked = app(L).user_asked_;
         s.job_calls[id] = calls;
         if (timeout_ms > 0) spec.timeout_ms = static_cast<u32>(timeout_ms);
         const bool stream_out = calls.out != LUA_NOREF, stream_err = calls.err != LUA_NOREF;
@@ -1336,6 +1337,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             lua_pushvalue(L, 3);
             calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
             const u64 id = s.jobs->start(std::move(spec));
+            calls.asked = app(L).user_asked_;
             s.job_calls[id] = calls;
             lua_pushinteger(L, static_cast<lua_Integer>(id));
             return 1;

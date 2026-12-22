@@ -298,3 +298,56 @@ def test_distraction_free_and_presentation(t):
     )
     got = "".join(re.sub(r" ([a-z]*) [1-9][0-9]*", r" \1 N", l) + "#" for l in out[-2:])
     t.check("the side panel asked for in those modes", got, "off | 13pt | tabs N status N gutter N panel N crumbs N#off | 13pt | tabs N status N gutter N panel N crumbs N#")
+
+
+def present(t, script, extra="", file=None, env=None):
+    """What a run printed after presentation mode came on ("blit: " left off)."""
+    t.write("show.lua", MAP + "blit.opt.editor.modal = true\n" + extra)
+    e = {"BLIT_INIT": t.path("show.lua")}
+    e.update(env or {})
+    out = t.once("workdir:%s;frame;command:Presentation mode (on or off);%s" % (t.path("work"), script), file or t.path("work/a.txt"), size="1300x700", env=e)
+    return [re.sub(r"^blit: ", "", l) for l in out]
+
+
+def test_keys_shown_while_presenting(t):
+    setup(t)
+    up = "key:u;text:u;"
+    check = lambda what, script, want, **kw: t.check(what, present(t, script + ";keysdump", **kw)[-1], want)
+    check("nothing pressed", "frame", "no keys")
+    check("Vim's keys apart, repeats counted", "key:j;text:j;key:j;text:j;key:j;text:j;key:d;text:d;key:d;text:d", "j ×3 d ×2")
+    check("typed text together, and a chord", "text:i;text:hello all;key:Escape;key:ctrl+D", "i hello all Esc Ctrl+D")
+    check("Shift alone is no key", "key:Left Shift;key:shift+g;text:G", "G")
+    check("the command menu's", "text:\\;" + up + "frame", "\\ u")
+    check("the setting off", "key:j;text:j", "no keys", extra="blit.opt.look.presentation_keys = false\n")
+    check("left again: gone", "text:j;command:Presentation mode (on or off)", "no keys")
+    out = t.once("workdir:%s;frame;text:j;keysdump" % t.path("work"), t.path("work/a.txt"), size="1300x700", env={"BLIT_INIT": t.path("show.lua")})
+    t.check("not presenting: none", out[-1], "no keys")
+    # Gone after a while, and then nothing more is drawn.
+    out = present(t, "text:j;keysdump;wait:3000;keysdump;frame;settle;imageframes:600")
+    t.check("faded", [out[-3], out[-2]], ["j", "no keys"])
+    t.check("and idle after", out[-1].startswith("0 frames drawn"), True)
+
+
+def test_no_secret_shown_while_presenting(t):
+    setup(t)
+    # A token typed into the box that hides it: neither the letters nor how many.
+    out = present(t, "command:Keep a token in the keychain\u2026;key:Return;wait:2500;text:hunter2;key:Backspace;keysdump;key:Escape")
+    t.check("a token's letters", out[-1], "no keys")
+    # A terminal: a program in it may ask for a password.
+    out = present(t, "command:New terminal;wait:2500;key:h;text:h;text:unter2;key:Return;key:ctrl+C;keysdump")
+    t.check("a terminal's keys", out[-1], "no keys")
+    # But a box over the terminal, and the command menu, are blit's.
+    out = present(t, "command:New terminal;wait:2500;command:Command search;text:abc;keysdump")
+    t.check("a box over a terminal", out[-1], "abc")
+
+
+def test_messages_held_while_presenting(t):
+    setup(t)
+    show = "command:Presentation mode (on or off)"
+    out = present(t, "lua:blit.defer(50, function() blit.notify('by itself') end);wait:300;toastdump;command:Say it;toastdump;messagewait:by itself;%s;toastdump" % show, extra="blit.command('Say', function() blit.notify('asked') end, { title = 'Say it' })\n")
+    t.check("held, what is asked shown, and how many said on leaving", [l for l in out if "messages were" in l or "message was" in l][-1:], ["asked | 1 message was held while presenting [Show]"])
+    t.check("not on show meanwhile", "by itself" in " ".join(l for l in out if " | " in l), False)
+    out = present(t, "lua:blit.defer(50, function() blit.notify('by itself') end);wait:300;toastdump", extra="blit.opt.look.presentation_quiet = false\n")
+    t.check("the setting off: shown", out[-1], "by itself")
+    out = present(t, show + ";toastdump")
+    t.check("nothing held: nothing said", "held" in out[-1], False)

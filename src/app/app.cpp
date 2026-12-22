@@ -12,6 +12,7 @@
 #include "appterm.hpp"
 #include "appdebug.hpp"
 #include "applsp.hpp"
+#include "appconfigsync.hpp"
 #include "appdesktop.hpp"
 #include "appleader.hpp"
 #include "appdiagramview.hpp"
@@ -1014,6 +1015,7 @@ void App::apply_config(Config next) {
         grammars_->forgive();
         grammars_pending_ = true;
     }
+    config_sync().look();  // (a setting written: init.lua or overrides.conf is another)
     panel_apply_config(false);
     if (font_changed) {
         if (cfg_.font_size != old_size && opt_.pt <= 0) pt_ = cfg_.font_size;
@@ -1462,6 +1464,7 @@ bool App::save() {
         watch_files();  // (a new file in its place: watched again)
     }
     if (cfg_.git) git_->refresh();  // git has something new to say about it
+    if (saved) config_sync().look();
     const std::string path = pane_->doc->ed.path;
     if (saved) {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
@@ -1629,7 +1632,7 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
     auto self = std::make_shared<std::shared_ptr<Engine>>();
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
-        [this, out, err, done = std::move(done), self](const EngineExit& x) {
+        [this, out, err, done = carry_asked(std::move(done)), self](const EngineExit& x) {
             const int code = x.started ? x.code : -1;
             if (code < 0 && !x.error.empty()) err->append(x.error);
             main_.post([this, code, out, err, done, self] {
@@ -2342,6 +2345,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
         if (find_open_) find_layout(w, h, fd);
     }
+    if (first) keys_layout(w, h, fd);  // presenting: the keys pressed (appfocus.cpp)
     splits_carry_layout(w, h, fd);
     if (first) perf_layout(w, h, fd);  // the performance HUD (perf.hud: appperfhud.cpp)
     if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
@@ -2708,6 +2712,7 @@ Renderer::Result App::frame(FrameStats* st) {
         git().follow();  // and git, about the file in front
     }
     builds().build_follow();  // and what the working folder builds with
+    config_sync().start();    // and whether blit's configuration is committed
     if (r != Renderer::kDrawn) {
         // Nothing to present to (minimized, covered, no image of the
         // window to be had): settle instead of spinning.
@@ -2751,6 +2756,7 @@ void App::handle(const SDL_Event& e) {
 }
 
 void App::handle_event(const SDL_Event& e) {
+    const AskedScope asked(user_asked_, event_asked(e));
     switch (e.type) {
         case SDL_EVENT_QUIT:
             request_quit();
@@ -2805,6 +2811,7 @@ void App::handle_event(const SDL_Event& e) {
             reload_changed(); // and open files that were written
             python().again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_->refresh();
+            config_sync().look();  // (a commit or a push made elsewhere)
             script_focus(true);  // and init.lua, if it was changed in another program
             profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
@@ -2820,6 +2827,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_KEY_DOWN:
             perf_note_key(e.key);  // (a chord, for a crash report: appperfhud.cpp)
+            keys_note(e.key);      // (and shown while presenting: appfocus.cpp)
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_EDITING:
@@ -2827,6 +2835,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_TEXT_INPUT:
             desktop().ime_clear();  // (what was composed, committed)
+            keys_note_text(e.text);
             typed_text(e.text.text);  // the finder box, the side panel, a mapping, or the text (applua.cpp)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -3057,6 +3066,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGit)) {  // git has finished something
                 git().sync();
+                config_sync().git_news();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWidest)) {  // a file's widest line has been found
@@ -3750,7 +3760,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3797,6 +3807,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    keys_tick();      // (presenting: the keys on show fade)
     hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
     if (script_) {
         const u64 t0 = now_ns();
@@ -4112,7 +4123,7 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
 void App::job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) {
     if (front_ || cfg_.notify_job_seconds <= 0) return;
     if (started_ns && static_cast<double>(now_ns() - started_ns) * 1e-9 < static_cast<double>(cfg_.notify_job_seconds)) return;
-    if (notify_missing().empty()) system_notify(title, body, doc);
+    if (notify_missing().empty()) system_say(title, body, doc);
 }
 
 // What is working in the background that can be stopped from here, and
