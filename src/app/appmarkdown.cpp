@@ -643,8 +643,8 @@ void MarkdownFeature::open() {
     Doc* const front = docs_.front_doc();
     if (!front) return;
     Doc& src = *front;
-    // A Graphviz file (.dot, .gv), a block design (.bd) or a diagram
-    // language's (.puml, .d2, .mmd...): drawn natively
+    // A Graphviz file (.dot, .gv), a block design (.bd), a memory map (.memmap,
+    // a linker script's) or a diagram language's (.puml, .d2, .mmd...): drawn natively
     // beside it, in a diagram tab of its own (appdiagramview.cpp).
     if (src.diagram || diagram_file(src.ed.path)) return panels_.diagram_beside();
     if (src.md) {

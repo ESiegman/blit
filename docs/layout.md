@@ -355,6 +355,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `mcuboot.cpp, mcuboot.hpp`: MCUboot's images and slots (appmcuboot.cpp)
 - `mdtable.cpp`: The Markdown table at the cursor, edited by rows and columns (tableedit.hpp).
 - `memchart.cpp, memchart.hpp`: rocprof-compute's memory chart (report block 3), drawn from its layout
+- `memmap.cpp, memmap.hpp`: A chip's memory map as text (a .memmap file)
+- `memmapdraw.cpp`: A memory map drawn (memmap.hpp has the map, diagram.hpp the drawing)
+- `memmapld.cpp`: An existing GNU ld script read as a memory map (memmap.hpp)
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
@@ -651,6 +654,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them
 - `appmca.cpp, appmca.hpp`: "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
 - `appmcuboot.cpp`: MCUboot (mcuboot.hpp).
+- `appmemmap.cpp, appmemmap.hpp`: The memory-map designer (memmap.hpp has the map)
 - `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
 - `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)

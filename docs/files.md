@@ -31,7 +31,7 @@ cursor, its undo and its unsaved text as they were. A Markdown preview
 begins at the lines the file showed; read on in it, and the file comes back
 at the lines you got to. It is there for all that has a preview beside its
 file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
-`.d2`, `.mmd`, `.c4`, `.bd`),
+`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
@@ -332,6 +332,9 @@ in a wave it measures, the time is longer than it is drawn, so only what is sure
 cursor in a diagram tab that follows the text: `j` and `k` choose a
 constraint, `Enter` goes to its line, and `t` lists every measure.
 
+A `memmap` block is a chip's memory map, its lines as a
+[`.memmap` file](embedded.md#a-memory-map-drawn) has them.
+
 A diagram with a mistake in it shows its code, under a line that says
 what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
 line that says so.
@@ -379,7 +382,7 @@ over the code.
 ### Diagram tabs
 
 The diagrams blit makes of what it reads (a trace as a sequence diagram,
-a block design, a Graphviz, PlantUML or D2 file, an import graph, a Simulink model, a
+a block design, a [memory map](embedded.md#a-memory-map-drawn), a Graphviz, PlantUML or D2 file, an import graph, a Simulink model, a
 module's block diagram, the architecture checked, the debugger's graph
 of a value, a compiler's IR as a
 [control-flow graph](c-cpp.md#control-flow-dominators-and-calls)) each open in a tab of their own, laid out and drawn by blit

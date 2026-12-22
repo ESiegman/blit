@@ -196,6 +196,7 @@ src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind i
 src/editor/d2*.cpp, c4.cpp  D2 read (its maps in d2parse.cpp), and C4's macros
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
+src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp  a chip's memory map: its text read and laid out, a linker script and a C header written, a script read back in, drawn as a diagram
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows

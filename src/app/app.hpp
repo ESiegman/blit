@@ -132,6 +132,7 @@ class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
+class MemmapFeature;
 class PassesFeature;
 class SigSyncFeature;
 class SqlFeature;
@@ -1998,6 +1999,7 @@ private:
     ExitsFeature& exits();
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
+    MemmapFeature& memory_maps();
     PassesFeature& passes();
     SigSyncFeature& signatures();
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)

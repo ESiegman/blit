@@ -12,7 +12,7 @@ namespace blit {
 
 namespace {
 
-// Mermaid's and WaveDrom's own: as they are.
+// Mermaid's, WaveDrom's and a memory map's own: as they are.
 std::vector<DiagramSaid> as_it_is(std::string_view source) {
     DiagramSaid d;
     d.mermaid = std::string(source);
@@ -28,6 +28,7 @@ constexpr DiagramLanguage kLanguages[] = {
     {"PlantUML", "plantuml puml", ".puml .plantuml .pu .iuml .wsd", plantuml_read},
     {"D2", "d2", ".d2", d2_read},
     {"C4", "c4", ".c4", c4_read},
+    {"Memory map", "memmap", ".memmap .ld .lds", as_it_is},  // (a linker script's made of it by its tab: memmap_from_ld)
 };
 
 // Whether `word` is one of a list's, apart by spaces.

@@ -79,6 +79,7 @@ int main() {
     check("fences", std::string(diagram_fence("PlantUML")->name) + diagram_fence("puml")->name + diagram_fence("d2")->name + diagram_fence("c4")->name + diagram_fence("mermaid")->name + (diagram_fence("cpp") ? "?" : ""),
           "PlantUMLPlantUMLD2C4Mermaid");
     check("files", std::string(diagram_file_language("/a.b/x.PUML")->name) + diagram_file_language("x.d2")->name + diagram_file_language("x.mmd")->name + (diagram_file_language("d2") || diagram_file_language("/x/.d2") ? "?" : ""), "PlantUMLD2Mermaid");
+    check("a memory map's, and a linker script's", std::to_string(memmap_file("a.memmap") && memmap_file("/x/a.LD") && memmap_file("a.lds") && !memmap_file("a.d2") && !memmap_file("ld") && memmap_script("a.ld") && !memmap_script("a.memmap")), "1");
     check("fences in a text", std::to_string(diagram_fences_in("# x\n```d2\na\n```\n")) + std::to_string(diagram_fences_in("  ~~~ plantuml\n")) + std::to_string(diagram_fences_in("```cpp\nd2\n```\n")), "110");
 
     // Every kind, drawn; what each has that is not, by its line.

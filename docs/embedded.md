@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
 
 ## ESP-IDF and PlatformIO
 
@@ -1046,7 +1046,94 @@ a section, where it is placed and loaded from; over a symbol, what it is
 set to. Completion offers the script's own regions, sections and symbols
 first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
 ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
-language server is needed.
+language server is needed. Cmd+Shift+V (Ctrl+Alt+V on Linux) draws the script's
+[memory map](#a-memory-map-drawn) beside it.
+
+## A memory map drawn
+
+A `.memmap` file is a chip's memory laid out once: its regions, what goes
+in each, and its peripherals. blit draws it beside the text as you type,
+and writes the GNU linker script and the C header from it. **New memory
+map…** (`\ h = n`) starts one for a RISC-V soft core or an Arm
+microcontroller; **Read a linker script into a memory map…** (`\ h = i`)
+makes one of a script you have. A map is lines of text:
+
+```memmap
+memmap "Sensor board"
+target riscv
+stack_size = 4K
+
+region FLASH rx  at 0x20400000 size 512K "SPI flash, run in place"
+region RAM   rwx at 0x80000000 size 16K
+device UART0 at 0x10013000 size 4K "console"
+
+script ENTRY(_start)
+section .init in FLASH keep
+section .text in FLASH size 96K
+section .data in RAM from FLASH size 2K
+section .bss in RAM size 1K
+section .stack in RAM at ORIGIN(RAM) + LENGTH(RAM) - stack_size size stack_size
+```
+
+| Line | What it says |
+|---|---|
+| `region NAME rwx at ADDRESS size SIZE "note"` | A region of the script's MEMORY; `rwx` is what it is for |
+| `device NAME at ADDRESS size SIZE "note"` | Registers: in the picture and the header, not in the script |
+| `section .name in REGION` | An output section. Sections are linked in the order they are written |
+| `NAME = NUMBER` | A number with a name, for the lines after it, the script and the header |
+| `script STATEMENT`, `script { ... }` | The linker's own statements, kept as they are (`ENTRY`, `PROVIDE`, `ASSERT`) |
+| `target riscv`, `target arm` | What the processor's scripts need: its architecture, RISC-V's global pointer, Arm's unwind table |
+| `linker FILE`, `header FILE`, `prefix SOC_` | The files written (else the map's own name) and what the header's names start with (else `MEM_`) |
+| `# ...` | A comment |
+
+A section can also say `from REGION` (where it is loaded from, to be
+copied at start: `> RAM AT> FLASH`), `at ADDRESS`, `size SIZE`, `align N`,
+`keep` (never dropped as unused), `noload`, and `reserve` (it only takes
+room, as `.stack` and `.heap` do). Numbers are the linker's: `0x20000000`, `64K`, `1M`,
+`ORIGIN(RAM) + LENGTH(RAM) - 4K`. Without lines of its own, a section
+takes the input sections its name says (`.data` takes `.data`, `.data.*`
+and the small data) between two symbols, `__data_start` and `__data_end`,
+and `__data_load` is where it is loaded from. Lines in `{ }` after it are the
+linker's, used in place of those. A size you give is a budget: the script stops the
+link when the section is larger.
+
+**In the picture**, the lowest address is at the top. Each region is a box
+with a row for each thing in it: sections, the copies they are loaded
+from, the room reserved, and what is free, with the region to scale at its
+right. Dashed boxes between regions are addresses nothing has. What
+overlaps, and what does not fit, is a row in red, said under the picture
+with its line. A section with no size has "size not said", and the free
+room after it "at most".
+
+| Key | In the picture |
+|---|---|
+| `j` `k`, or a click | choose a box; Enter goes to its line |
+| `a`, `r` | add a section (in the chosen region), a region |
+| `c`, `x` | change the chosen one's line, take it out |
+| `J` `K` | move it after the next one, before the one above |
+| `w` | write the linker script and the C header |
+| `t` | the map as tables |
+
+Each is one edit of the text, which undo takes back. The commands
+(**Add a region to the memory map…**, **Add a section to the memory
+map…**, **Change the memory map's line…**, **Write the memory map's linker
+script and C header**) do the same from the text, at the cursor.
+
+**Writing** makes `board.ld` and `board.h` beside `board.memmap`. Nothing
+is written while a line cannot be read, sections overlap or something does not fit: the
+Problems tab lists why. Regions that overlap (one memory at two addresses)
+are only a warning. blit asks before it writes over a file it did not write, and
+"Undo the last change to files" takes both back. The header has each region's
+and device's `MEM_RAM_ORIGIN`, `MEM_RAM_LENGTH` and `MEM_RAM_END`, the
+named numbers, and the sections' symbols for startup code.
+
+**Reading a script back in** keeps everything in it: a section's own lines, `PHDRS`,
+`REGION_ALIAS`, `/DISCARD/`, comments. Writing the map again gives a script that
+links the same. What it cannot keep (an `INCLUDE` inside MEMORY) is said, with
+its line. The script is written for GNU ld, and LLVM's lld reads it too.
+
+A Markdown file draws a map in a code block that starts with
+` ```memmap `, as it draws Mermaid's diagrams.
 
 ## Board actions
 
