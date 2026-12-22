@@ -27,23 +27,23 @@ class Blit < Formula
   # (src/agent/publish.sh --write keeps these in step with it): fetched by
   # brew, not by the configure.
   resource "agent-x86_64" do
-    url "https://github.com/ESiegman/blit/releases/download/agents-c949656b11cf2bcd/blit-agent-linux-x86_64"
-    sha256 "bb53dc9a12ac4fcdfe3250f26f6ebf72805c371f11df83ac35b5e80d9c604a83"
+    url "https://github.com/ESiegman/blit/releases/download/agents-d0568dcd61a9d24e/blit-agent-linux-x86_64"
+    sha256 "b923c13444f0621c787a598029908b60a12c34fa39039935991e6daab8280011"
   end
 
   resource "agent-aarch64" do
-    url "https://github.com/ESiegman/blit/releases/download/agents-c949656b11cf2bcd/blit-agent-linux-aarch64"
-    sha256 "00d2a77c8be4fb8417eb1ed653969f754c3a9e199b6747c71ad8ceb451fefc01"
+    url "https://github.com/ESiegman/blit/releases/download/agents-d0568dcd61a9d24e/blit-agent-linux-aarch64"
+    sha256 "7c0685f8c8fe9a547eec4318a3ef7f4ab6821ed2b68a97dd10258ec7e5ddc9d7"
   end
 
   resource "agent-armv7" do
-    url "https://github.com/ESiegman/blit/releases/download/agents-c949656b11cf2bcd/blit-agent-linux-armv7"
-    sha256 "6e9b58aea6f501a932d8b821fc4849d42437ec7ca99fd70ddb5e0bd9d895850e"
+    url "https://github.com/ESiegman/blit/releases/download/agents-d0568dcd61a9d24e/blit-agent-linux-armv7"
+    sha256 "2504b0aef38f68cbeb02f2c0f4045aeeac3bbe0c4546ba38c6d60017bcfdc592"
   end
 
   resource "agent-riscv64" do
-    url "https://github.com/ESiegman/blit/releases/download/agents-c949656b11cf2bcd/blit-agent-linux-riscv64"
-    sha256 "f0092210a324546ec2a804727d7fd4e20360438b006626b8478759b8403455d2"
+    url "https://github.com/ESiegman/blit/releases/download/agents-d0568dcd61a9d24e/blit-agent-linux-riscv64"
+    sha256 "75aa52602d285a78fbafb7b6e49ab43220b7551029c0f32ffaf6379fd3daa064"
   end
 
   def install
