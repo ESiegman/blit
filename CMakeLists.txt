@@ -337,6 +337,11 @@ if(BLIT_DEV)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
+  # Edits by structure (swap, split or join, blocks, f-strings) and the folds
+  # by kind, over text (tests/structedit_test.cpp).
+  add_executable(blit_structedit_test tests/structedit_test.cpp)
+  target_link_libraries(blit_structedit_test PRIVATE blit_core)
+  add_test(NAME structedit COMMAND blit_structedit_test)
   # Names that are no command, chords that never come, one given twice, and
   # a command list's own faults (tests/commandcheck_test.cpp); what opened a
   # panel or a tab, in words (tests/openwhy_test.cpp).
@@ -791,6 +796,8 @@ if(BLIT_DEV)
     # Search in files' toggles and scopes, vendored code, the quickfix list, pickaxe, ast-grep, test and binding files.
     blit_drive_test(search)
     blit_drive_test(shape)
+    # Swap, split, surround and fold by kind, in C++, Python, SystemVerilog and MATLAB.
+    blit_drive_test(structure)
     blit_drive_test(edit)
     blit_drive_test(testing)
     blit_drive_test(lua)
@@ -954,13 +961,15 @@ endif()
 # src/app/app.hpp, which about 185 of the editor's files include (each App
 # feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
 # files, app*.cpp and main.cpp, get it precompiled; the others, which do not
-# all include it, compile as before. (ccache is told the sloppiness it
+# all include it, compile as before, as does applsp.cpp, which declares
+# what it needs of app.hpp itself. (ccache is told the sloppiness it
 # needs to cache them, above.)
 if(BLIT_PCH)
   get_target_property(blit_sources blit SOURCES)
   foreach(f ${blit_sources})
     get_filename_component(n ${f} NAME)
-    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$")
+    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$" OR n STREQUAL "applsp.cpp")
+      get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
       set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
   endforeach()

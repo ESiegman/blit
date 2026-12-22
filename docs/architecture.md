@@ -186,6 +186,7 @@ Quick lookup for the most common targets:
 | Text storage | src/agentcore/buffer.* (piece tree) |
 | Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
 | Vim | src/core/vim.* (modes, motions, registers), src/app/appvim.cpp, appvimfeature.cpp (keys on their way in) |
+| Structure edits (swap, split, blocks, f-strings), a language's comments, quotes and block words | src/core/structedit.*, codetext.* (`CodeStyle` table); keys in src/core/vim.*, commands in src/app/appshape.cpp |
 | Key notation, mappings | src/core/keymap.* |
 | Drawing a frame | src/editor/render.*, frame.hpp (plain data); cells: src/view/grid.*; fonts: src/view/font.*, shape.* |
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |

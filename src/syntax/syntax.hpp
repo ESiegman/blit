@@ -91,6 +91,16 @@ struct SyntaxStructure {
     void edit(const TextEdit& e);
 };
 
+// The statements of one block, in order (a file's, a function's, a class's
+// members, a switch's cases), without the comments between them.
+struct SyntaxStatements {
+    struct Item {
+        u64 start = 0, end = 0;
+        bool fixed = false;  // not to be moved nor passed: "public:", an `ifdef, what does not parse
+    };
+    std::vector<Item> items;
+};
+
 struct SyntaxStats {
     double setup_ms = 0;    // from attach until a compiled query was available
     double quick_ms = 0;    // big files: parsing and colouring just the start, before the full parse
@@ -176,6 +186,8 @@ public:
     // The nodes around bytes [lo, hi), the smallest first, each larger than
     // the one before (Expand selection).
     bool ask_around(const Buffer& buf, u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out, int wait_ms = 200);
+    // The blocks of statements around the byte `at`, the innermost first.
+    bool ask_statements(const Buffer& buf, u64 at, std::vector<SyntaxStatements>* out, int wait_ms = 500);
     // The whole file's folds and definitions (the outline, folding all).
     bool ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms = 500);
     // Capture names by style id, e.g. "keyword.function". Index 0 is plain text.
@@ -219,14 +231,15 @@ private:
         std::string message;
     };
     struct Engine;  // everything tree-sitter, used only by the worker
-    // A question for the worker (ask_around, ask_all), answered once its
+    // A question for the worker (ask_around, ask_statements, ask_all), answered once its
     // tree is of `version`.
     struct Ask {
-        enum : u8 { kNone, kAround, kAll } kind = kNone;
+        enum : u8 { kNone, kAround, kStatements, kAll } kind = kNone;
         u64 version = 0;
         u64 lo = 0, hi = 0;
         bool answered = false, ok = false;
         std::vector<std::pair<u64, u64>> ranges;
+        std::vector<SyntaxStatements> blocks;
         SyntaxStructure all;
     };
     bool ask(const Buffer& buf, Ask& q, int wait_ms);

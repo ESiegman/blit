@@ -1,7 +1,9 @@
 // The shape of the text, from its syntax tree (the worker's SyntaxStructure,
 // made with the colours): the bracket that pairs with the one at the cursor,
 // and the word that pairs with the one it is in (begin and end).
-// (Brackets coloured by depth come with the colours themselves.)
+// (Brackets coloured by depth come with the colours themselves.) Folds,
+// one at a time or every one of a kind, and the commands that edit by the
+// structure (structedit.hpp).
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -15,6 +17,7 @@
 #include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
+#include "utf8.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -845,6 +848,113 @@ void App::fold_all(bool close) {
     dirty_ = true;
 }
 
+void App::fold_kind(FoldKind kind) {
+    Doc& d = *pane_->doc;
+    if (!d.has_own_text()) return;
+    Editor& ed = d.ed;
+    const Buffer& b = ed.buf;
+    std::vector<std::pair<u64, u64>> runs;
+    if (kind == FoldKind::kFunctions) {
+        SyntaxStructure all;
+        if (!d.syntax.active()) return notify("Finding functions takes the language's grammar, which is not installed for " + (file_language().empty() ? std::string("this file") : file_language()), 1);
+        if (!d.syntax.ask_all(b, &all)) return notify("The file is still being read: try again in a moment", 1);
+        for (const SyntaxScope& s : all.scopes) {
+            if (s.kind != 12 && s.kind != 6 && s.kind != 9) continue;
+            // (Its body is the longest fold in it that goes to its end.)
+            const u64 l0 = b.line_of(s.start), l1 = b.line_of(s.end > s.start ? s.end - 1 : s.end);
+            for (auto f = std::ranges::lower_bound(all.folds, l0, {}, &SyntaxFold::header); f != all.folds.end() && f->header <= l1; ++f)
+                if (f->last <= l1 && f->last + 1 >= l1) {
+                    if (runs.empty() || runs.back() != std::pair<u64, u64>{f->header, f->last}) runs.emplace_back(f->header, f->last);
+                    break;
+                }
+        }
+    } else {
+        vim_attach();  // (the language's facts)
+        vim_language();
+        runs = code_folds(b.text(0, b.size()), *vim_->code, kind == FoldKind::kComments ? CodeFold::kComments : CodeFold::kBranches);
+    }
+    if (runs.empty())
+        return notify(kind == FoldKind::kBranches ? "No #ifdef branches to fold in this file" : kind == FoldKind::kComments ? "No comments of two lines or more in this file" : "No function bodies to fold in this file");
+    const bool open = std::ranges::all_of(runs, [&](const auto& r) { return d.folds.has(b, r.first, r.second); });
+    for (const auto& [header, last] : runs) {
+        if (open) d.folds.take(b, header, last);
+        else d.folds.add(b, header, last);
+    }
+    // (The cursor in lines now hidden goes to the line they are under.)
+    d.folds.sync(b, ed.revision());
+    if (u64 line = b.line_of(ed.cursor()); d.folds.hidden(line)) {
+        while (line > 0 && d.folds.hidden(line)) --line;
+        ed.move_to(b.line_start(line), false);
+        vim_mouse();
+    }
+    fold_listen(d);
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+void App::structure_edit(StructEdit what) {
+    Doc& d = *pane_->doc;
+    if (!d.has_own_text() || d.settings || vendor_refuse(d)) return;
+    if (d.read_only) return notify("This tab is only to read");
+    if (panel_has_keyboard()) panel_focus(false);
+    vim_attach();
+    vim_language();
+    if (!cfg_.modal) vim_->shift = indent_unit(), vim_->read_only = false;  // (attaching sets these with modes on)
+    Editor& ed = d.ed;
+    const bool visual = cfg_.modal && vim_->visual();
+    if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {  // (by their keys, which "." repeats)
+        std::string keys;
+        switch (what) {
+            case StructEdit::kNext: keys = "g)"; break;
+            case StructEdit::kPrevious: keys = "g("; break;
+            case StructEdit::kSplit: keys = "g|"; break;
+            case StructEdit::kUnblock: keys = "dse"; break;
+            case StructEdit::kFormat: keys = visual ? "SF" : vim_->format_keys(ed); break;
+            case StructEdit::kBlock: return structure_block();
+        }
+        vim_->keys(ed, visual && what != StructEdit::kFormat ? "<Esc>" + keys : keys);
+    } else if (!vim_->structure(ed, what, 1, ed.sel_min(), ed.sel_max())) {
+        notify(vim_->message());
+    }
+    vim_after(Vim::kHandled);
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+void App::structure_block() {
+    Doc& d = *pane_->doc;
+    if (!d.has_own_text() || d.settings || vendor_refuse(d)) return;
+    if (d.read_only) return notify("This tab is only to read");
+    if (panel_has_keyboard()) panel_focus(false);
+    vim_attach();
+    vim_language();
+    if (!cfg_.modal) vim_->shift = indent_unit(), vim_->read_only = false;  // (attaching sets these with modes on)
+    auto put = [this](const std::string& header) {
+        if (!pane_ || !pane_->doc) return;
+        Editor& ed = pane_->doc->ed;
+        if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
+            vim_->keys(ed, vim_->visual() ? "Se" : "ysse");
+            if (vim_->code->headed) {
+                for (size_t i = 0; i < header.size();) {
+                    const Decoded c = decode_utf8(reinterpret_cast<const u8*>(header.data()) + i, header.size() - i);
+                    vim_->feed(ed, VimKey{VimKey::kChar, c.cp, false});
+                    i += std::max<size_t>(1, c.len);
+                }
+                vim_->feed(ed, VimKey{VimKey::kEnter, 0, false});
+            }
+        } else if (!vim_->structure(ed, StructEdit::kBlock, 1, ed.sel_min(), ed.sel_max(), header)) {
+            notify(vim_->message());
+        }
+        vim_after(Vim::kHandled);
+        scroll_to_cursor();
+        dirty_ = true;
+    };
+    if (!vim_->code->headed) return put({});
+    find_choose(kFindInput, vim_->code->colon ? "Block, such as if x or with open(p) as f" : "Block, such as if x or for k = 1:3", "", [put](const std::string& typed) {
+        if (!typed.empty()) put(typed);
+    });
+}
+
 // The cursor has gone into lines folded away (a search, a jump, an edit):
 // the folds that hide its line open.
 void App::fold_reveal() {
@@ -1065,6 +1175,16 @@ BLIT_COMMANDS(Selection, 410) {
     cmds.own("Fold or unfold the block at the cursor", {}, [this] { fold_toggle(); });
     cmds.own("Fold every block", {}, [this] { fold_all(true); });
     cmds.own("Unfold every block", {}, [this] { fold_all(false); });
+    // (Their keys in Normal mode: g) g( g| ysse dse, and cs"F or ysiwF.)
+    cmds.own("Swap with the next argument, item or statement", {}, [this] { structure_edit(StructEdit::kNext); });
+    cmds.own("Swap with the previous argument, item or statement", {}, [this] { structure_edit(StructEdit::kPrevious); });
+    cmds.own("Split the list onto a line each, or join it", {}, [this] { structure_edit(StructEdit::kSplit); });
+    cmds.own("Surround the lines with a block (begin and end, braces)", {}, [this] { structure_block(); });
+    cmds.own("Remove the block around the cursor, keeping its lines", {}, [this] { structure_edit(StructEdit::kUnblock); });
+    cmds.own("Make an f-string of the string or word", {}, [this] { structure_edit(StructEdit::kFormat); });
+    cmds.own("Fold or unfold every #ifdef branch", {}, [this] { fold_kind(FoldKind::kBranches); });
+    cmds.own("Fold or unfold every comment", {}, [this] { fold_kind(FoldKind::kComments); });
+    cmds.own("Fold or unfold every function body", {}, [this] { fold_kind(FoldKind::kFunctions); });
     cmds.own("Shrink the selection", {kMac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
 }
 
