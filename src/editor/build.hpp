@@ -1,7 +1,7 @@
 #pragma once
 // What a folder builds with: the build systems of C, C++ and HIP (CMake,
 // Meson, make, autotools, Ninja), firmware's (ESP-IDF, PlatformIO:
-// buildsdk.cpp) and Python's (uv, pip), found from the files in it, and
+// buildsdk.cpp), Rust's (Cargo: cargo.cpp) and Python's (uv, pip), found from the files in it, and
 // the tasks each offers (configure, build, test, run, flash, its own
 // targets). The Build tab shows them (appbuild.cpp); any other is
 // init.lua's to add, with blit.build.add.

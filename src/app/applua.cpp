@@ -669,6 +669,9 @@ void App::script_build(const std::string& root, const std::vector<FsEntry>& file
             }
         }
         for (BuildTask& t : got) t.system = h.name;
+        // (One named as a built-in system is in place of it, as a test runner is.)
+        if (std::none_of(script_->build_hooks.begin(), script_->build_hooks.begin() + static_cast<std::ptrdiff_t>(i), [&](const ScriptUi::BuildHook& o) { return o.name == h.name; }))
+            std::erase_if(*tasks, [&](const BuildTask& t) { return t.system == h.name; });
         (h.first ? first : *tasks).insert((h.first ? first : *tasks).end(), got.begin(), got.end());
     }
     tasks->insert(tasks->begin(), first.begin(), first.end());

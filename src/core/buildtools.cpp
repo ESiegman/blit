@@ -252,7 +252,7 @@ bool BuildScan::tool_line(std::string_view text) {
             break;
         case ' ': {
             const std::string_view t = trim(text);
-            // The place under Ruff's and naga's (codespan's) heading: " --> a.py:3:5", "┌─ s.wgsl:2:9".
+            // The place under Ruff's, rustc's and naga's (codespan's) heading: " --> a.py:3:5", "┌─ s.wgsl:2:9".
             const size_t arrow = t.starts_with("--> ") ? 4 : t.starts_with("\xE2\x94\x8C\xE2\x94\x80 ") ? 7 : 0;
             Place q;
             if (arrow && tool_header_at_ + 1 == lines_ && place_at_start(t.substr(arrow), &q)) {
@@ -653,9 +653,22 @@ bool BuildScan::tool_more(std::string_view text) {
             }
             return true;
         }
-        case kHeldDiagram:  // the diagram under Ruff's or naga's place, naga's "= more" lines in it
+        case kHeldDiagram:  // the diagram under Ruff's, naga's or rustc's place, "= more" lines in it
             if (text.empty() || (text[0] != ' ' && !digit(text[0]))) return false;
             if (const std::string_view t = trim(text); t.starts_with("= ")) note({}, 0, 0, t.substr(2));
+            // rustc's other places in the diagram, each a note at its line:
+            // "3 |     let first = &v[0];", and under it "  |     - immutable borrow occurs here".
+            if (const size_t bar = text.find('|'); bar != std::string_view::npos && p.path.ends_with(".rs")) {
+                if (digit(trim(text.substr(0, bar)).empty() ? ' ' : trim(text.substr(0, bar))[0])) {
+                    size_t i = text.find_first_not_of(' ');
+                    tool_diagram_line_ = 0;
+                    number_at(text, &i, &tool_diagram_line_);
+                } else if (const size_t mark = text.find_first_not_of(' ', bar + 1); tool_diagram_line_ && mark != std::string_view::npos && text[mark] == '-') {
+                    const size_t said = text.find_first_not_of('-', mark);
+                    if (said != std::string_view::npos && text[said] == ' ' && text.find_first_of("^|", said) == std::string_view::npos)
+                        note(p.path, tool_diagram_line_, static_cast<u32>(mark - bar - 1), trim(text.substr(said)));
+                }
+            }
             return true;
         case kHeldPyright:  // its message's other lines, four spaces in
             if (!text.starts_with("    ")) return false;

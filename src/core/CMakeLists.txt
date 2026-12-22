@@ -11,6 +11,7 @@ add_library(blit_core STATIC
   buildprogress.cpp
   buildread.cpp
   buildscan.cpp
+  buildrust.cpp
   buildtests.cpp
   buildtools.cpp
   buildvalidation.cpp

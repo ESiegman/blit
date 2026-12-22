@@ -71,7 +71,7 @@ Never for a time. A script waits for what it means:
   `debugstoppedwait:N` (N debugging sessions stopped), `tclsays:TEXT` (the Tcl
   console shows TEXT, its command running or not), `machinewait:N|+N`, `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
-  `gitwait`, `outlinewait` (the right strip's Outline filled for the file
+  `gitwait`, `compwait:TEXT` (the completion list has TEXT), `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the
   unsaved snapshots written), `lspgone:NAME` (that
   server stopped), `messagewait:TEXT` (blit has said it, a line :messages

@@ -8,6 +8,7 @@
 // The splits, the editor and the frame are the app's (appbuild.cpp); what
 // the build asks of the rest of blit is Builds::Host (builds.hpp).
 #include "builds.hpp"
+#include "cargo.hpp"
 #include "hwtools.hpp"
 
 #include <SDL3/SDL.h>
@@ -144,7 +145,7 @@ std::string foreign_elf(const std::string& path) {
 
 // The program the folder's build made, for Debug and Profile when nothing
 // says what to run: the newest file under its build folders (build*,
-// cmake-build-*, builddir, out) that this machine can run (an executable
+// cmake-build-*, builddir, out, Cargo's target) that this machine can run (an executable
 // Mach-O or ELF of its own; no library, and not a test's by its name),
 // three folders in at most. "" when there is none.
 std::string built_program(const std::string& root) {
@@ -207,6 +208,7 @@ std::string built_program(const std::string& root) {
     walk(root, 0);  // (a Makefile's cc -o app: beside the sources, its folders not walked)
     for (const FsEntry& e : fs_list(root))
         if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build-") || e.name == "builddir" || e.name == "out")) walk(root + "/" + e.name, 3);
+    if (fs_kind(root + "/Cargo.toml") == 1) walk(cargo_target_dir(root), 1);  // (Cargo's: debug/ and release/, not the dependencies and build scripts under them)
     return best;
 }
 

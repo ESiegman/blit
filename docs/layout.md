@@ -62,6 +62,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildmatlab.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildprogress.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildread.cpp, buildread.hpp`: Problems from a file a tool wrote ("Read the problems from this file", appbuild.cpp)
+- `buildrust.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildscan.cpp, buildscan.hpp`: What a build says is wrong, read from its output as it comes
 - `buildtests.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -202,6 +203,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
+- `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
+- `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
@@ -217,6 +220,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
 - `dap.cpp, dap.hpp`: A debugger, through the Debug Adapter Protocol
 - `datafile.cpp, datafile.hpp`: Data files shown in the table view (tabletabs.hpp) that are not text
+- `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.

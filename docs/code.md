@@ -522,6 +522,7 @@ installed.
 |---|---|
 | C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
 | Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
+| Rust | `rust-analyzer` (one for a whole Cargo workspace: [Rust](rust.md)) |
 | CMake | `neocmakelsp`, `cmake-language-server` |
 | JSON | `vscode-json-language-server` |
 | TOML | `taplo` |
@@ -636,11 +637,11 @@ blit.opt.lsp.servers.clangd = {   -- change a built-in server: only what is list
 blit.opt.lsp.servers.marksman = { enabled = false }   -- never start this one
 
 -- A language blit does not have built in: its files, then its server.
-blit.opt.syntax.grammars.rust = { extensions = { "rs" } }   -- (add repo and rev for colours too)
-blit.opt.lsp.servers["rust-analyzer"] = {
-  command = { "rust-analyzer" },
-  languages = { "rust" },
-  roots = { "Cargo.toml", ".git" },
+blit.opt.syntax.grammars.go = { extensions = { "go" } }   -- (add repo and rev for colours too)
+blit.opt.lsp.servers.gopls = {
+  command = { "gopls" },
+  languages = { "go" },
+  roots = { "go.work", "go.mod", ".git" },
 }
 ```
 
@@ -739,6 +740,7 @@ blit recognises by itself:
 |---|---|---|
 | C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
 | Python | `python` | `.py`, `.pyi`, notebooks |
+| Rust | `rust` | `.rs` |
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |
@@ -770,17 +772,17 @@ Verilog, Metal and PIO use another language's grammar under their own
 names (see `parser` below): installing one installs that grammar, and
 none of them gets a server of that language. Each is installed when asked for,
 as any grammar is; until then the status bar says `(no colours)` beside
-the language. A file of any other type, a `.rs` or a `.ts` say, opens as
+the language. A file of any other type, a `.go` or a `.kt` say, opens as
 plain text.
 
 Any other language is added in init.lua: where its grammar comes from, and
 which file endings are that language.
 
 ```lua
-blit.opt.syntax.grammars.rust = {
-  repo = "tree-sitter/tree-sitter-rust",   -- "owner/name" on GitHub
-  rev = "v0.24.2",                         -- a commit or a tag
-  extensions = { "rs" },                   -- files ending in .rs are Rust
+blit.opt.syntax.grammars.go = {
+  repo = "tree-sitter/tree-sitter-go",     -- "owner/name" on GitHub
+  rev = "v0.25.0",                         -- a commit or a tag
+  extensions = { "go" },                   -- files ending in .go are Go
 }
 -- Two more fields when a grammar needs them: path, the folder in the
 -- repository that holds src/parser.c when it is not the top, and inherits,
@@ -788,8 +790,8 @@ blit.opt.syntax.grammars.rust = {
 blit.opt.syntax.grammars.c = { extensions = { "h" } }   -- .h files as C rather than C++
 ```
 
-The name (`rust`) is the language's name everywhere in blit: a language
-server's `languages` use it, and `blit --install-grammar rust` gets the
+The name (`go`) is the language's name everywhere in blit: a language
+server's `languages` use it, and `blit --install-grammar go` gets the
 grammar. A grammar named like a built-in one changes only what it
 lists. Endings from init.lua win over the built-in ones. Once init.lua
 names a language, `extensions` alone is enough to have its files picked
