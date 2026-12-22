@@ -589,7 +589,7 @@ blit knows how to start the servers for the languages it has built in, and
 uses the first one for the file's language that it finds on `PATH` or in
 `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin` or
 `~/go/bin`. `blit --info FILE` says which. Nothing is downloaded or
-installed.
+installed unless you press Install on the message that names a missing one.
 
 ![a language server that is not installed, with Install on the message](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/install.png)
 
@@ -598,6 +598,7 @@ installed.
 | C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
 | Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
 | Rust | `rust-analyzer` (one for a whole Cargo workspace: [Rust](rust.md)) |
+| TypeScript, JavaScript (with JSX) | `tsc` of TypeScript 7 or later, `vtsls`, `typescript-language-server`; the project's own in `node_modules/.bin` first ([TypeScript](typescript.md#errors-and-completion)) |
 | CMake | `neocmakelsp`, `cmake-language-server` |
 | JSON | `vscode-json-language-server` |
 | TOML | `taplo` |
@@ -721,15 +722,15 @@ blit.opt.lsp.servers.gopls = {
 ```
 
 The server is told the language by that name, unless its `language_id`
-says another (`typescriptreact`, `csharp`, ...): one name for every
+says another (`cuda-cpp`, `csharp`, ...): one name for every
 language it takes, or a table of them by language, the rest keeping
 theirs. Without one, blit's one translation is `bash` to `shellscript`.
 
 ```lua
-blit.opt.lsp.servers.tsserver = {
-  command = { "typescript-language-server", "--stdio" },
-  languages = { "typescript", "tsx" },
-  language_id = { tsx = "typescriptreact" },   -- or language_id = "typescript" for both
+blit.opt.lsp.servers.svelte = {
+  command = { "svelteserver", "--stdio" },
+  languages = { "svelte", "sveltejs" },
+  language_id = { sveltejs = "javascript" },   -- or language_id = "svelte" for both
 }
 ```
 
@@ -805,7 +806,8 @@ first time a language shows without colours, a message says so, with an
 file is coloured then), or why it could not be. It needs `curl`, `tar` and a C compiler (`cc`), which
 macOS has once the command line tools are installed.
 
-blit knows where to get the grammars for C, C++, HIP and Python, for what
+blit knows where to get the grammars for C, C++, HIP, Python, JavaScript
+and TypeScript, for what
 the files around them are written in (CMake, Make, JSON, TOML, YAML,
 Markdown, shell scripts and Lua), and for hardware, shader, GPU, firmware
 and document languages. These are all of them, and the only file types
@@ -816,6 +818,8 @@ blit recognises by itself:
 | C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
 | Python | `python` | `.py`, `.pyi`, notebooks |
 | Rust | `rust` | `.rs` |
+| JavaScript | `javascript` | `.js`, `.mjs`, `.cjs`, `.jsx`, a `#!` line for `node` |
+| TypeScript | `typescript`, `tsx` | `.ts`, `.mts`, `.cts`, a `#!` line for `tsx`, `ts-node`, `deno` or `bun`; `.tsx` |
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |

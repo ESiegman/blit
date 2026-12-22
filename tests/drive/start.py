@@ -13,7 +13,7 @@ import shutil
 import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
-ACTIONS = "n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit"
+ACTIONS = "n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… N:Notes c:Settings q:Quit"
 AFTER_N = ACTIONS[len("n:New file ") :]
 # (The welcome page starts on New Project, its main button.)
 AT_P = "start n:New file >" + AFTER_N
@@ -78,7 +78,7 @@ def test_its_keys(t):
     forget(t)
     t.check("n: an empty file, and what is typed goes into it", run(t, "text:n;text:hi;frame;statusdump"), "untitled ● | Ln 1, Col 3 Spaces: 4 LF Plain text")
     t.check("Esc: gone", run(t, "key:Escape;frame;startdump"), "no start screen")
-    t.check("j and k, Down and Up choose (the plain frame: down its one column)", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump", init="plain"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit")
+    t.check("j and k, Down and Up choose (the plain frame: down its one column)", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump", init="plain"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… N:Notes c:Settings q:Quit")
     # The application's own chords reach it past the page: Command search, Go
     # to file (Ctrl+P where Ctrl is the shortcut key: not a move up the list,
     # which is Ctrl+P only on a Mac) and Flash the board (Alt+Shift+B there).
@@ -124,13 +124,35 @@ def test_opened_lately(t):
     t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
 
 
+def test_recent_notes(t):
+    # The last three notes opened in the Notes window (its list is in notes/,
+    # beside the code windows' own), of the notes folder there is now; under
+    # the Notes button, or a heading of their own in the plain frame.
+    setup(t)
+    forget(t)
+    notes = os.path.realpath(t.path("Vault"))
+    for n in ("a.md", "b.md", "in/c.md", "d.md"):
+        t.write("Vault/" + n, "x\n")
+    t.write("notes/recent", "")
+    with open(t.path("notes/recent"), "w") as f:
+        f.write("d\t%s\n" % notes + "".join("f\t%s\n" % p for p in (notes + "/in/c.md", notes + "/gone.md", "/elsewhere/o.md", notes + "/a.md", notes + "/b.md", notes + "/d.md")))
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % notes)
+    t.write("plain.lua", INIT + 'blit.opt.editor.toolbar = false\nblit.opt.notes.folder = "%s"\n' % notes)
+    three = " :~/Vault/in/c.md :~/Vault/a.md :~/Vault/b.md"
+    t.check("the last three, those there still", run(t, "startdump"), AT_P + three)
+    t.check("in the plain frame too", run(t, "startdump", init="plain"), "start >n:New file " + AFTER_N + three)
+    on_page = "key:Tab;" * 11  # (past the big buttons and the small ones)
+    t.check("Tab goes through them after the buttons", run(t, on_page + "frame;startdump", size="1800x1400").split(" >")[1], ":~/Vault/a.md :~/Vault/b.md")
+    t.check("one chosen: for the Notes window", [l for l in lines(t, "frame;" + on_page + "key:Return;settle:3000", size="1800x1400") if "Notes window" in l], ["blit: opens the Notes window: ~/Vault ~/Vault/a.md"])
+
+
 def test_arrows_on_the_welcome_page(t):
     # The arrows go to what is beside the chosen thing that way, as the page
-    # is laid out: the four big buttons in a row, the small ones under them,
+    # is laid out: the five big buttons in a row, the small ones under them,
     # Recent Projects under those at the left and the templates beside it in
     # two columns. Tab goes in the order it reads in. (In a room large enough
     # for all of Recent and the templates, and wide enough that the small
-    # buttons end before Connect to Server.)
+    # buttons end before Notes.)
     setup(t)
     forget(t)
     W = t.path("work")
@@ -139,21 +161,21 @@ def test_arrows_on_the_welcome_page(t):
     c = lambda keys, **kw: chosen(t, keys, **kw)
     t.check("it starts on New Project", c(""), "p")
     t.check("Right: along the big buttons", [c("key:Right"), c("key:Right;key:Right"), c("key:Right;key:Right;key:Right")], ["d", "o", "r"])
-    t.check("and no further than their row's end, either way", [c("key:Right;key:Right;key:Right;key:Right"), c("key:Left")], ["r", "p"])
+    t.check("and no further than their row's end, either way", [c("key:Right;key:Right;key:Right;key:Right;key:Right"), c("key:Left")], ["N", "p"])
     t.check("Down from New Project: New File, under it", c("key:Down"), "n")
     t.check("then down Recent Projects, to its end", [c("key:Down;key:Down"), c("key:Down;key:Down;key:Down;key:Down"), c("key:Down;key:Down;key:Down;key:Down;key:Down")], ["1", "3", "3"])
     t.check("and Up back the way it came", c("key:Down;key:Down;key:Up;key:Up"), "p")
     t.check("along the small buttons", c("key:Down;key:Right;key:Right;key:Right;key:Right"), "q")
     t.check("Up and Down keep to the column they began in", c("key:Down;key:Right;key:Right;key:Right;key:Down;key:Up"), "c")
     # (Where the keys are spelled out, "Ctrl+Shift+F" and not "⇧⌘F", the
-    # small buttons reach under Connect to Server: Down goes to the last.)
-    t.check("Down from Connect to Server: what is under it", c("key:Right;key:Right;key:Right;key:Down"), "template:HIP" if t.mac else "q")
-    t.check("and Up from there, back", c("key:Right;key:Right;key:Right;key:Down;key:Up"), "r")
+    # small buttons reach under Notes: Down goes to the last.)
+    t.check("Down from Notes, the last: what is under it", c("key:Right;key:Right;key:Right;key:Right;key:Down"), "template:HIP" if t.mac else "q")
+    t.check("and Up from there, back", c("key:Right;key:Right;key:Right;key:Right;key:Down;key:Up"), "N")
     t.check("Right from Recent Projects: the template beside it", c("key:Down;key:Down;key:Right"), "template:C++")
     t.check("and Left, back", c("key:Down;key:Down;key:Right;key:Left"), "1")
     t.check("around the templates' grid", [c("key:Down;key:Down;key:Right;key:Right"), c("key:Down;key:Down;key:Right;key:Down")], ["template:HIP", "template:C"])
     t.check("h j k l as the arrows", c("text:j;text:l;text:h;text:k"), "p")
-    t.check("Tab: in the order it reads in", [c("key:Tab"), c("key:Tab;key:Tab;key:Tab;key:Tab"), c("key:Tab;key:shift+Tab")], ["d", "n", "p"])
+    t.check("Tab: in the order it reads in", [c("key:Tab"), c("key:Tab;" * 5), c("key:Tab;key:shift+Tab")], ["d", "n", "p"])
     t.check("Shift+Tab from the first: round to the last template", c("key:shift+Tab"), "template:MATLAB")
     t.check("Home and End: the first and the last", [c("key:End"), c("key:End;key:Home")], ["template:MATLAB", "p"])
     got = run(t, "key:Down;key:Down;key:Right;key:Right;key:Down;key:Return;frame;startdump", size="1800x1400")

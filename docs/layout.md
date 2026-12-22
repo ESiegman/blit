@@ -281,13 +281,17 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `inspect.cpp, inspect.hpp`: The inspector (milestone 9)
 - `install.cpp, install.hpp`: Installing what a feature needs, on the machine it runs on.
 - `instance.cpp, instance.hpp`: One blit takes the files
+- `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
+- `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
+- `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
 - `kerneltable.cpp, kerneltable.hpp`: A DataFrame in a notebook's kernel, as a table (the DataFrame grid)
 - `keymods.hpp`: The keyboard's modifiers as blit uses them on each platform.
 - `keyshow.cpp, keyshow.hpp`: The keys shown while presenting
 - `kicad.cpp, kicad.hpp`: KiCad schematics (.kicad_sch, KiCad 6 and later: S-expressions)
+- `langdebug.cpp, langdebug.hpp`: The debuggers of languages whose programs are run by another program
 - `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
 - `libfuzz.cpp, libfuzz.hpp`: A project's own fuzz targets (libFuzzer's LLVMFuzzerTestOneInput, run by libFuzzer or by AFL++'s afl-fuzz)
@@ -328,6 +332,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread

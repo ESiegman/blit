@@ -312,6 +312,10 @@ if(BLIT_DEV)
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
   add_test(NAME notemd COMMAND blit_notemd_test)
+  # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
+  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notefiles_test PRIVATE blit_core)
+  add_test(NAME notefiles COMMAND blit_notefiles_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
@@ -625,6 +629,10 @@ if(BLIT_DEV)
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)
   add_test(NAME debugtext COMMAND blit_debugtext_test)
+  # JavaScript and TypeScript projects: Vitest's and Jest's tests and reports, their packages, Node's debugger (tests/jstests_test.cpp).
+  add_executable(blit_jstests_test tests/jstests_test.cpp src/editor/jstests.cpp src/editor/jsproject.cpp src/editor/langdebug.cpp src/editor/tests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_jstests_test PRIVATE blit_core)
+  add_test(NAME jstests COMMAND blit_jstests_test)
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -787,7 +795,7 @@ if(BLIT_DEV)
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
     add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
     # The Lua tests, tests/lua/*_test.lua, run by blit --lua-test.
-    add_test(NAME luatest COMMAND blit --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
+    add_test(NAME luatest COMMAND ${blit_test_home} $<TARGET_FILE:blit> --clean --lua-test ${CMAKE_SOURCE_DIR}/tests/lua)
   endif()
   function(blit_drive_test name)
     cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
@@ -829,6 +837,8 @@ if(BLIT_DEV)
     blit_drive_test(lsp PARTS 2)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
+    # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
+    blit_drive_test(js)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.

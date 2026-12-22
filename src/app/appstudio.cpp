@@ -84,6 +84,10 @@ constexpr ToolDef kToolDefs[kTools] = {
 constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile, kTRuns};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
 constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
+// (The Notes window's: none of building, debugging or boards.)
+constexpr Tool kNotesLeft[] = {kTProject, kTGit, kTProblems};
+constexpr Tool kNotesFoot[] = {kTTerminal};
+constexpr Tool kNotesRight[] = {kTOutline, kTHistory, kTMessages};
 
 // The targets a project can be run on, found from its files.
 enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip, kRemote };  // (as apptargets.cpp numbers them)
@@ -533,8 +537,9 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     const bool running = build_.build_live(), debugging = debug_.debug_running();
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
-    const bool flash_button = board && (!build_.lab_scanned() || build_.lab_ready(static_cast<int>(tk)));
-    const int right_fixed = frame_.pt(10) + (7 + (flash_button ? 1 : 0)) * frame_.pt(30) + frame_.pt(8) + frame_.pt(14) + frame_.pt(6);
+    const bool notes = !workspace_.notes_window().empty();  // (the Notes window: nothing to run, so no buttons, chooser or activity for it)
+    const bool flash_button = !notes && board && (!build_.lab_scanned() || build_.lab_ready(static_cast<int>(tk)));
+    const int right_fixed = frame_.pt(10) + (notes ? 4 : 7 + (flash_button ? 1 : 0)) * frame_.pt(30) + frame_.pt(8) + frame_.pt(14) + frame_.pt(6);
     int search_w = std::clamp(w / 6, frame_.pt(150), frame_.pt(250));
     int left_room = w - right_fixed - search_w - x - frame_.pt(10);
     if (left_room < frame_.pt(200)) search_w = 0, left_room = w - right_fixed - frame_.pt(28) - x - frame_.pt(10);
@@ -642,81 +647,84 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         r -= frame_.pt(14);
     }
     // Run, debug, flash, stop.
-    button(UiIcon::kStop, kHStop, c.red, false, running || debugging, debugging ? "Stop debugging" : "Stop the build  " + input_.command_keys_shown("Stop the build"), 14);
-    // (Flash, or Program, only for a board the project has: no gap for one it has not.)
-    if (flash_button) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + input_.command_keys_shown("Flash the board"));
-    button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + input_.command_keys_shown("Start or continue debugging"));
-    button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + input_.command_keys_shown("Run the chosen task"), 15);
-    button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
-    r -= frame_.pt(6);
-    // The run chooser: the task, then the target, as one field in two halves.
-    {
-        const std::string chosen = build_.build_chosen();
-        std::string task = chosen.empty() ? std::string("No task") : chosen.substr(chosen.find('\t') + 1);
-        const std::string system = chosen.empty() ? std::string() : chosen.substr(0, chosen.find('\t'));
-        const std::string tname = s.target < s.targets.size() ? s.targets[s.target].name : std::string("My Mac");
-        const int tw1 = std::min(ui.text_w(task, title_pt), frame_.pt(150)), tw2 = std::min(ui.text_w(tname, title_pt), frame_.pt(130));
-        const int half1 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw1 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8), half2 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw2 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8);
-        const int x0 = r - half1 - half2;
-        if (x0 > left_end + frame_.pt(10)) {
-            r = x0;
-            const int mid = x0 + half1;
-            ui.frame(x0, by, half1 + half2, bh, c.line, c.field, frame_.pt(7), std::max(1, frame_.pt(1)));
-            if (hovered(kHTask) || s.menu == 1) ui.rect(x0 + frame_.pt(1), by + frame_.pt(1), half1 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
-            if (hovered(kHTarget) || s.menu == 2) ui.rect(mid, by + frame_.pt(1), half2 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
-            ui.rect(mid, by + frame_.pt(6), std::max(1, frame_.pt(1)), bh - frame_.pt(12), c.line);
-            UiIcon ticon = UiIcon::kHammer;
-            if (system == "Run" || task.find("Test") != std::string::npos) ticon = task.find("Test") != std::string::npos ? UiIcon::kFlask : UiIcon::kPlay;
-            ui.icon(ticon, x0 + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
-            ui.text(x0 + frame_.pt(31), by, bh, task, title_pt, c.text, false, frame_.pt(150));
-            ui.icon(UiIcon::kChevronDown, x0 + frame_.pt(31) + tw1 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
-            ui.icon(target_icon(tk), mid + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), target_ink(c, tk));
-            ui.text(mid + frame_.pt(31), by, bh, tname, title_pt, c.text, false, frame_.pt(130));
-            ui.icon(UiIcon::kChevronDown, mid + frame_.pt(31) + tw2 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
-            spot(x0, by, mid, by + bh, kHTask, 0, system.empty() ? std::string("The task Run runs") : "The " + system + " task Run runs");
-            spot(mid, by, mid + half2, by + bh, kHTarget, 0, "What it runs on");
-            r -= frame_.pt(10);
+    if (!notes) {
+        button(UiIcon::kStop, kHStop, c.red, false, running || debugging, debugging ? "Stop debugging" : "Stop the build  " + input_.command_keys_shown("Stop the build"), 14);
+        // (Flash, or Program, only for a board the project has: no gap for one it has not.)
+        if (flash_button) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + input_.command_keys_shown("Flash the board"));
+        button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + input_.command_keys_shown("Start or continue debugging"));
+        button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + input_.command_keys_shown("Run the chosen task"), 15);
+        button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
+        r -= frame_.pt(6);
+        // The run chooser: the task, then the target, as one field in two halves.
+        {
+            const std::string chosen = build_.build_chosen();
+            std::string task = chosen.empty() ? std::string("No task") : chosen.substr(chosen.find('\t') + 1);
+            const std::string system = chosen.empty() ? std::string() : chosen.substr(0, chosen.find('\t'));
+            const std::string tname = s.target < s.targets.size() ? s.targets[s.target].name : std::string("My Mac");
+            const int tw1 = std::min(ui.text_w(task, title_pt), frame_.pt(150)), tw2 = std::min(ui.text_w(tname, title_pt), frame_.pt(130));
+            const int half1 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw1 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8), half2 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw2 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8);
+            const int x0 = r - half1 - half2;
+            if (x0 > left_end + frame_.pt(10)) {
+                r = x0;
+                const int mid = x0 + half1;
+                ui.frame(x0, by, half1 + half2, bh, c.line, c.field, frame_.pt(7), std::max(1, frame_.pt(1)));
+                if (hovered(kHTask) || s.menu == 1) ui.rect(x0 + frame_.pt(1), by + frame_.pt(1), half1 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
+                if (hovered(kHTarget) || s.menu == 2) ui.rect(mid, by + frame_.pt(1), half2 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
+                ui.rect(mid, by + frame_.pt(6), std::max(1, frame_.pt(1)), bh - frame_.pt(12), c.line);
+                UiIcon ticon = UiIcon::kHammer;
+                if (system == "Run" || task.find("Test") != std::string::npos) ticon = task.find("Test") != std::string::npos ? UiIcon::kFlask : UiIcon::kPlay;
+                ui.icon(ticon, x0 + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
+                ui.text(x0 + frame_.pt(31), by, bh, task, title_pt, c.text, false, frame_.pt(150));
+                ui.icon(UiIcon::kChevronDown, x0 + frame_.pt(31) + tw1 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
+                ui.icon(target_icon(tk), mid + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), target_ink(c, tk));
+                ui.text(mid + frame_.pt(31), by, bh, tname, title_pt, c.text, false, frame_.pt(130));
+                ui.icon(UiIcon::kChevronDown, mid + frame_.pt(31) + tw2 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
+                spot(x0, by, mid, by + bh, kHTask, 0, system.empty() ? std::string("The task Run runs") : "The " + system + " task Run runs");
+                spot(mid, by, mid + half2, by + bh, kHTarget, 0, "What it runs on");
+                r -= frame_.pt(10);
+            }
         }
-    }
-    // The activity field, between: the last run, as Xcode's.
-    {
-        const int aw = std::min(frame_.pt(420), r - left_end - frame_.pt(20));
-        if (aw > frame_.pt(160)) {
-            const int ax = left_end + (r - left_end - aw) / 2;
-            ui.frame(ax, by, aw, bh, c.line, c.field, frame_.pt(7), std::max(1, frame_.pt(1)));
-            std::string label = build_.build_activity();
-            const bool busy_now = running;
-            for (const char* lead : {"\xE2\x96\xB6 ", "\xE2\x96\xA0 "})
-                if (label.starts_with(lead)) label.erase(0, std::strlen(lead));
-            std::string what, how;
-            const size_t dot = label.find(" \xC2\xB7 ");
-            if (busy_now) what = "Running", how = label;
-            else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
-            else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
-            bool failed_run = false;
-            if (const std::string failed = build_.lab_failed_note(); !busy_now && !failed.empty()) what = (what.empty() || what == "Ready" ? std::string("Build") : what) + " failed", how = failed, failed_run = true;  // (Problems has come forward: a click there too)
-            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || failed_run;
-            const bool warn = !bad && how.find("warning") != std::string::npos;
-            // Its lamp, a small square: dark while idle, the signal colour while
-            // something runs, red when it failed, amber with warnings.
-            const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : build_.lab_built_ok() ? c.green : c.faint;
-            int tx = ax + frame_.pt(10);
-            ui.rect(tx, by + (bh - frame_.pt(8)) / 2, frame_.pt(8), frame_.pt(8), ink);
-            tx += frame_.pt(18);
-            const int ww = ui.text(tx, by, bh, what, small_pt + 0.5f, c.text, true, aw / 2);
-            if (!how.empty()) ui.text(tx + ww + frame_.pt(8), by, bh, how, small_pt + 0.5f, c.muted, false, ax + aw - frame_.pt(10) - (tx + ww + frame_.pt(8)));
-            spot(ax, by, ax + aw, by + bh, kHActivity, 0, failed_run ? "Show the problems" : "Show the Build window");
-            // While it runs, a thin bar along the field's foot.
-            if (busy_now) {
-                const double t = static_cast<double>(now_ns() % 1'600'000'000ull) / 1.6e9;
-                const int bw = aw / 4, bx = ax + static_cast<int>((aw - bw) * (0.5 - 0.5 * std::cos(t * 6.283185307)));
-                ui.rect(bx, by + bh - frame_.pt(2), bw, frame_.pt(2), c.accent, frame_.pt(1));
-                status_.redraw();
+        // The activity field, between: the last run, as Xcode's.
+        {
+            const int aw = std::min(frame_.pt(420), r - left_end - frame_.pt(20));
+            if (aw > frame_.pt(160)) {
+                const int ax = left_end + (r - left_end - aw) / 2;
+                ui.frame(ax, by, aw, bh, c.line, c.field, frame_.pt(7), std::max(1, frame_.pt(1)));
+                std::string label = build_.build_activity();
+                const bool busy_now = running;
+                for (const char* lead : {"\xE2\x96\xB6 ", "\xE2\x96\xA0 "})
+                    if (label.starts_with(lead)) label.erase(0, std::strlen(lead));
+                std::string what, how;
+                const size_t dot = label.find(" \xC2\xB7 ");
+                if (busy_now) what = "Running", how = label;
+                else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
+                else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
+                bool failed_run = false;
+                if (const std::string failed = build_.lab_failed_note(); !busy_now && !failed.empty()) what = (what.empty() || what == "Ready" ? std::string("Build") : what) + " failed", how = failed, failed_run = true;  // (Problems has come forward: a click there too)
+                const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || failed_run;
+                const bool warn = !bad && how.find("warning") != std::string::npos;
+                // Its lamp, a small square: dark while idle, the signal colour while
+                // something runs, red when it failed, amber with warnings.
+                const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : build_.lab_built_ok() ? c.green : c.faint;
+                int tx = ax + frame_.pt(10);
+                ui.rect(tx, by + (bh - frame_.pt(8)) / 2, frame_.pt(8), frame_.pt(8), ink);
+                tx += frame_.pt(18);
+                const int ww = ui.text(tx, by, bh, what, small_pt + 0.5f, c.text, true, aw / 2);
+                if (!how.empty()) ui.text(tx + ww + frame_.pt(8), by, bh, how, small_pt + 0.5f, c.muted, false, ax + aw - frame_.pt(10) - (tx + ww + frame_.pt(8)));
+                spot(ax, by, ax + aw, by + bh, kHActivity, 0, failed_run ? "Show the problems" : "Show the Build window");
+                // While it runs, a thin bar along the field's foot.
+                if (busy_now) {
+                    const double t = static_cast<double>(now_ns() % 1'600'000'000ull) / 1.6e9;
+                    const int bw = aw / 4, bx = ax + static_cast<int>((aw - bw) * (0.5 - 0.5 * std::cos(t * 6.283185307)));
+                    ui.rect(bx, by + bh - frame_.pt(2), bw, frame_.pt(2), c.accent, frame_.pt(1));
+                    status_.redraw();
+                }
             }
         }
     }
 
     // ------------------------------------------------ the strips
+    const std::span<const Tool> left_top = notes ? std::span<const Tool>(kNotesLeft) : kLeftTop, left_foot = notes ? std::span<const Tool>(kNotesFoot) : kLeftFoot, right_tools = notes ? std::span<const Tool>(kNotesRight) : kRight;
     auto strip = [&](int x0, int width, bool right_side) {
         ui.rect(x0, tb, width, bottom - tb, c.chrome);
         ui.rect(right_side ? x0 : x0 + width - 1, tb, 1, bottom - tb, c.line);
@@ -725,7 +733,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         // them, they are made shorter, and then their names go (icons alone),
         // so that none is below the status bar (what still does not fit, on
         // the left, under a "More" button at the foot).
-        const int count = right_side ? static_cast<int>(std::size(kRight) + scripts_.script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + scripts_.script_panel_count(false));
+        const int count = right_side ? static_cast<int>(right_tools.size() + scripts_.script_panel_count(true)) : static_cast<int>(left_top.size() + left_foot.size() + scripts_.script_panel_count(false));
         const int room = (bottom - tb - frame_.pt(12) - (right_side ? 0 : frame_.pt(16))) / std::max(1, count) - gap;  // (the left: room for the rule above its foot)
         const int bhh = std::clamp(room, frame_.pt(26), frame_.pt(46));
         const bool named = bhh >= frame_.pt(40);
@@ -806,8 +814,8 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         };
         if (!right_side) {
             s.strip_more.clear();
-            std::vector<Tool> top(std::begin(kLeftTop), std::end(kLeftTop)), foot;
-            for (Tool t : kLeftFoot)
+            std::vector<Tool> top(left_top.begin(), left_top.end()), foot;
+            for (Tool t : left_foot)
                 if (t != kTSerial || build_.lab_allows("Open the board's serial monitor")) foot.push_back(t);  // (a board's monitor only with a board)
             const int plugin_panels = static_cast<int>(scripts_.script_panel_count(false));
             const int n = static_cast<int>(top.size() + foot.size()) + plugin_panels;
@@ -845,7 +853,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
             }
         } else {
             int y = tb + frame_.pt(6);
-            for (Tool t : kRight)
+            for (Tool t : right_tools)
                 if (y + bhh <= bottom) tool_button(t, y), y += bhh + gap;
             for (u32 i = 0, n = scripts_.script_panel_count(true); i < n; ++i)
                 if (y + bhh <= bottom) script_button(scripts_.script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;

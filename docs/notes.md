@@ -7,6 +7,9 @@ works with the same folder.
 On this page:
 
 - [The notes folder](#the-notes-folder)
+- [The Notes window](#the-notes-window)
+- [Writing notes](#writing-notes)
+- [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
@@ -15,9 +18,9 @@ On this page:
 
 Notes are in `~/Notes`, in any folders inside it, unless
 `blit.opt.notes.folder` (Settings, or `init.lua`) names another. It is a
-folder of this machine, and blit does not make it: until it is there, what
-needs it says so. Files and folders whose names start with a dot (`.git`)
-are left out.
+folder of this machine. The first time the Notes window opens, or a first
+note is made, blit makes it, if the folder it is to be in is there. Files and
+folders whose names start with a dot (`.git`) are left out.
 
 ```lua
 blit.opt.notes.folder = "~/Documents/Notes"
@@ -25,6 +28,77 @@ blit.opt.notes.folder = "~/Documents/Notes"
 
 A note opens, is edited and is saved like any other file, and has its
 [preview](files.md#markdown-preview).
+
+## The Notes window
+
+Notes have a window of their own, beside the code windows. It opens from
+three places, and each of them brings the same window to the front if it is
+open already:
+
+- **Notes** on the start screen (`N` there), with the last few notes opened
+  listed on the page. Choosing one opens it in the Notes window.
+- **Open the notes** (`\NN`, or the command search) in any code window.
+- `blit --notes` in a terminal. `blit --notes ~/Documents/Papers` opens a
+  folder other than the one in the settings, which has a Notes window of its
+  own; `blit --notes note.md` opens a note too.
+
+It keeps its own session: closed, it opens next time with the tabs, splits
+and side panel it had. What was opened in it is not in the code windows'
+list of recent files, nor theirs in its own.
+
+It is blit as everywhere else, with Vim, themes, splits, spelling, git and
+language servers, less what is for building: the Build, Debug, Tests,
+Profile, Targets and Runs tabs, the Inspector, the run and debug buttons,
+the minimap and the commands for all of these are not there.
+
+The notes' commands are in the command menu (`\`) of every window, under
+`N`. In the Notes window the ones used most are a key each:
+
+| In the Notes window | In any window | |
+|---|---|---|
+| `\n` | `\Nn` | New note… |
+| `\l` | `\Nl` | Insert a link to a note… |
+| `\d` | `\Nd` | Open today's note |
+| `\f` | `\Nf`, `\sI` | Find in notes… |
+| `\a` | `\Na` | Show the open tasks in notes… |
+| | `\Nc` | Capture a note… |
+| | `\NN` | Open the notes |
+
+What those keys are for in a code window is on other keys there: the file
+commands under `\F`, Go to line on `\L`, the notebook's cells under `\J`.
+
+## Writing notes
+
+**New note…** asks for a name and makes the note, with its name as its
+heading, in the Notes window. `classes/Compilers` puts it in the folder
+`classes`, made if it is not there. A name that is there already opens that
+note.
+
+**Open today's note** opens `daily/2026-12-22.md`, for the day it is, and
+makes it the first time.
+
+**Insert a link to a note…** lists the notes, and the other names they go
+by; the one chosen is linked to at the cursor. Text that is selected becomes
+the link's text: `[[Compilers|the class]]`. A note is linked by its name,
+and by its path where two have the same name. A name typed that no note has
+is linked to all the same, for a note to come.
+
+**Show the open tasks in notes…** lists every `- [ ]` in the notes, those
+due first at the top, with what is overdue marked. Enter goes to the task.
+
+## Capturing a note from code
+
+**Capture a note…** (`\Nc`) puts a line at the end of `Inbox.md`, without
+leaving the code. It starts with the line the cursor is on (or what is
+selected), to type over or add to, and what is captured links back to where
+it came from:
+
+```markdown
+- this wants a test ([lexer.cpp:142](/home/me/lab/src/lexer.cpp#L142))
+```
+
+The link opens that file at that line. With the Notes window open and
+changes in `Inbox.md` not saved yet, the line goes after them, in its tab.
 
 ## What is written in a note
 

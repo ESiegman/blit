@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <random>
@@ -1639,9 +1640,13 @@ void config_test() {
               Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
           "clangd's, clang-format's and clang-tidy's settings are YAML");
     check(Syntax::language_for("src/main.rs", "") == "rust" && Syntax::language_for("Cargo.lock", "") == "toml", "Rust's files, and Cargo's lock file");
-    check(Syntax::language_for("app.ts", "").empty() &&
+    check(Syntax::language_for("app.ts", "") == "typescript" && Syntax::language_for("app.d.mts", "") == "typescript" && Syntax::language_for("App.tsx", "") == "tsx" &&
+              Syntax::language_for("a.cjs", "") == "javascript" && Syntax::language_for("App.jsx", "") == "javascript" && Syntax::language_for("s", "#!/usr/bin/env node") == "javascript" &&
+              Syntax::language_for("s", "#!/usr/bin/env ts-node") == "typescript",
+          "JavaScript, TypeScript and TSX are built in");
+    check(Syntax::language_for("app.svelte", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
-              Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),
+              Syntax::language_for("s", "#!/usr/bin/env ruby").empty() && Syntax::language_for("defconfig.txt", "").empty(),
           "other languages are plain text unless the settings add them");
     // filenames' patterns: * any run, ? any one character.
     check(Syntax::name_fits("Kconfig", "Kconfig") && Syntax::name_fits("board_defconfig", "*_defconfig") &&
@@ -1652,11 +1657,11 @@ void config_test() {
     Config xc = settings({{"syntax.grammars.rust.repo", "\"tree-sitter/tree-sitter-rust\""},
                           {"syntax.grammars.rust.rev", "\"v0.24.0\""},
                           {"syntax.grammars.rust.extensions", "[\".RS\"]"},
-                          {"syntax.grammars.typescript.extensions", "[\"ts\", \"mts\"]"},
+                          {"syntax.grammars.typescript.extensions", "[\"ts\", \"xts\"]"},
                           {"syntax.grammars.c.extensions", "[\"h\"]"}});
     check(xc.warnings.empty() && xc.grammars.size() == 3 && xc.grammars[0].extensions == std::vector<std::string>{"rs"},
           "grammar extensions: small letters, no dot");
-    check(Syntax::language_for("src/main.rs", "", xc.grammars) == "rust" && Syntax::language_for("a.mts", "", xc.grammars) == "typescript" &&
+    check(Syntax::language_for("src/main.rs", "", xc.grammars) == "rust" && Syntax::language_for("a.xts", "", xc.grammars) == "typescript" &&
               Syntax::language_for("x.h", "", xc.grammars) == "c" && Syntax::language_for("x.hpp", "", xc.grammars) == "cpp",
           "the settings add languages, and can take an ending from a built-in one");
     check(!settings({{"syntax.grammars.x.extensions", "\"rs\""}}).warnings.empty() &&
@@ -3961,6 +3966,31 @@ void json_test() {
     for (const LspServer& s : builtin_lsp_servers())
         for (const std::string& l : s.languages)
             check(find_grammar(builtin_grammars(), l) != nullptr, "built-in servers are only for the languages built in");
+    {
+        // TypeScript's own server is in tsc from its version 7 on: an older
+        // tsc is passed over for the next server, whichever way npm put it there.
+        const std::string top = (std::filesystem::temp_directory_path() / ("blit-tsc-" + std::to_string(::getpid()))).string(), bin = top + "/node_modules/.bin", pkg = top + "/node_modules/typescript";
+        std::filesystem::create_directories(bin);
+        std::filesystem::create_directories(pkg + "/bin");
+        auto put = [](const std::string& path, const std::string& text) {
+            std::ofstream(path) << text;
+            std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+        };
+        put(pkg + "/bin/tsc", "#!/bin/sh\n");
+        put(bin + "/vtsls", "#!/bin/sh\n");
+        const std::vector<LspServer>& all = builtin_lsp_servers();
+        auto picked = [&](const char* version) {
+            put(pkg + "/package.json", std::string("{\"name\":\"typescript\",\"version\":\"") + version + "\"}");
+            const LspServer* s = Lsp::pick(all, "tsx", nullptr, bin);
+            return s ? s->name : std::string();
+        };
+        std::filesystem::create_symlink("../typescript/bin/tsc", bin + "/tsc");
+        check(picked("7.1.2") == "typescript" && picked("6.0.3") == "vtsls", "tsc is a language server from TypeScript 7 on (a link)");
+        std::filesystem::remove(bin + "/tsc");
+        put(bin + "/tsc", "#!/bin/sh\nexec node ../typescript/bin/tsc\n");
+        check(picked("7.1.2") == "typescript" && picked("5.9.3") == "vtsls", "and where node_modules/.bin has a script, as pnpm's");
+        std::filesystem::remove_all(top);
+    }
     check(!settings({{"lsp.enabled", "false"}}).lsp && !settings({{"lsp.servers.x.command", "\"x\""}}).warnings.empty(),
           "lsp off, and a bad server entry warns");
     const Config themed = settings({{"themes.rose-pine.error", "\"#ff0000\""}});
@@ -8983,7 +9013,7 @@ void instance_test() {
     check(!second.start([](InstanceAsk) {}), "instance: a second blit of the program leaves the socket to the first");
     InstanceAsk ask;
     ask.files = {{"/tmp/a b:c.txt", 12, 3}, {"ssh://host/x", 0, 0}};
-    check(instance_hand_over(ask, [] { instance_taken = true; }) == 0 && instance_taken, "instance: handed over");
+    check(instance_hand_over(ask, [](int) { instance_taken = true; }) == 0 && instance_taken, "instance: handed over");
     check(arrived(1), "instance: the ask arrives");
     {
         std::lock_guard lock(mu);
@@ -8998,7 +9028,7 @@ void instance_test() {
     w.files = {{"/tmp/c", 0, 0}};
     std::atomic<int> rc{-2};
     instance_taken = false;
-    std::jthread asker([&] { rc = instance_hand_over(w, [] { instance_taken = true; }); });
+    std::jthread asker([&] { rc = instance_hand_over(w, [](int) { instance_taken = true; }); });
     check(arrived(3), "instance: a waiting ask arrives");
     for (int i = 0; i < 400 && !instance_taken; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (deliberate: a while in which it must not have given up)

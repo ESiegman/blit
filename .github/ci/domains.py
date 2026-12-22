@@ -95,7 +95,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -110,7 +110,7 @@ DOMAINS = {
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
-    "remote": """forwardspec containers remotefiles share instance forward secret tokens appremote
+    "remote": """forwardspec containers remotefiles share instance instancefront forward secret tokens appremote
         appremotemore appshare appinstance appforward appcontainer appcontainers appdesktop.hpp
         appdesktopfeature appupdate""",
     # The terminals and the tabs of their kind: a serial port's, a board's
@@ -122,7 +122,7 @@ DOMAINS = {
         applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
-    "debug": """valgrind debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
+    "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
@@ -134,7 +134,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests cargotests testpick mutation apptest appmutation",
+    "tests": "tests cargotests jstests testpick mutation apptest appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
@@ -142,7 +142,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notemd notesdb notesindex appnotes",
+    "notes": "notefiles notemd notesdb notesindex appnotes",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
@@ -172,7 +172,7 @@ DOMAINS = {
 LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
+    "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",

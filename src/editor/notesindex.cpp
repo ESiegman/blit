@@ -106,6 +106,14 @@ std::string NotesIndex::status() const {
     return out;
 }
 
+void NotesIndex::read(std::function<void()> then) {
+    lane_.post(
+        [then = std::move(then)](const CancelToken& token) {
+            if (!token.cancelled()) then();
+        },
+        {Priority::kNormal, false, 0});
+}
+
 void NotesIndex::ask(std::function<void(NotesDb*)> ask) {
     asks_.post(
         [this, ask = std::move(ask)](const CancelToken& token) {

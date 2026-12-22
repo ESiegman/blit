@@ -46,6 +46,9 @@ public:
     // Whether blit has a window (false: a test run's, which starts nothing
     // apart).
     virtual bool windowed() = 0;
+    // The notes folder this window is the Notes window of (blit --notes),
+    // its whole path; "" for a code window.
+    virtual const std::string& notes_window() = 0;
 };
 
 }  // namespace blit

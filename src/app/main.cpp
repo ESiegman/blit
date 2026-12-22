@@ -43,6 +43,7 @@ void usage() {
         "       blit [options] ssh://host/path    (a file or a folder on another machine)\n"
         "       blit [options] docker://name/path (one in a running container; podman://name/path, Podman's)\n"
         "       blit [options] k8s://pod/path     (one in a Kubernetes pod; k8s://namespace+pod+container/path)\n"
+        "       blit [options] --notes [FOLDER] [note.md...]   (the Notes window: the notes folder of the settings, or one given)\n"
         "With a blit already running, the files open in its window and this one goes.\n"
         "  -n, --new          a blit of its own, even with one running\n"
         "  -w, --wait         wait until the files' tabs are closed (git's editor: blit -w)\n"
@@ -157,11 +158,6 @@ int uninstall(int argc, char** argv) {
     return 127;
 }
 
-void bring_front() {
-#if defined(__APPLE__)
-    blit_mac_front_bundle(blit::program_path().c_str());
-#endif
-}
 #endif
 
 }  // namespace
@@ -253,6 +249,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "-")) from_stdin = true;
         else if (!std::strcmp(a, "-n") || !std::strcmp(a, "--new")) alone = true;
         else if (!std::strcmp(a, "-w") || !std::strcmp(a, "--wait")) wait = true;
+        else if (!std::strcmp(a, "--notes")) opt.notes = true;
         else if (!std::strcmp(a, "--diff")) compare = "diff";
         else if (!std::strcmp(a, "--merge")) compare = "merge";
         else if (!std::strcmp(a, "--headless")) opt.headless = true;
@@ -295,6 +292,15 @@ int main(int argc, char** argv) {
         named.clear();
         for (const std::string& r : raw) named.push_back({blit::is_remote(r) ? r : blit::full_path(r), 0, 0});
         wait = true;
+    }
+    if (opt.notes) {  // (the Notes window: a folder named first is its own, the rest are notes to open in it)
+        if (wait || from_stdin || !compare.empty()) {
+            std::fprintf(stderr, "blit: --notes opens the Notes window: not with --wait, --diff, --merge or -\n");
+            return 2;
+        }
+        if (!raw.empty() && !named[0].path.ends_with(".md")) opt.notes_dir = raw[0], named.erase(named.begin());
+        for (blit::OpenAsk& f : named) f.path = blit::is_remote(f.path) ? f.path : blit::full_path(f.path);
+        opt.alone = alone;
     }
     if (opt.goto_line > 0 && !named.empty() && named[0].line == 0) named[0].line = opt.goto_line;
 
@@ -347,18 +353,18 @@ int main(int argc, char** argv) {
 #if BLIT_DEV
     tool = tool || opt.off_w > 0 || opt.bench || opt.shot || opt.script || opt.drive;
 #endif
-    if (!tool && !alone) {
+    if (!tool && !alone && !opt.notes) {  // (the Notes window hands over by itself, once its folder is known: App::notes_begin)
         blit::InstanceAsk ask;
         ask.wait = wait && !named.empty();
         for (const blit::OpenAsk& f : named) ask.files.push_back({blit::is_remote(f.path) ? f.path : blit::full_path(f.path), f.line, f.col});
         if (from_stdin) ask.has_text = true, ask.text = stdin_text;
         ask.compare = compare;
-        int rc = blit::instance_hand_over(ask, bring_front);
+        int rc = blit::instance_hand_over(ask, blit::instance_front);
         if (rc >= 0) return rc;
         if (ask.wait && start_apart()) {
             for (int tries = 0; tries < 200 && rc < 0; ++tries) {  // (ten seconds for it to start listening)
                 ::usleep(50'000);
-                rc = blit::instance_hand_over(ask, bring_front);
+                rc = blit::instance_hand_over(ask, blit::instance_front);
             }
             if (rc >= 0) return rc;
         }
@@ -368,7 +374,9 @@ int main(int argc, char** argv) {
     if (!tool || std::getenv("BLIT_LOGIN_ENV")) blit::adopt_login_path();  // (started from the Dock, a desktop's launcher: a login shell's environment)
 #endif
     static std::string first;  // (opt.file points into it)
-    if (!named.empty()) {
+    if (opt.notes) {
+        opt.more = std::move(named);
+    } else if (!named.empty()) {
         first = named[0].path;
         opt.file = first.c_str();
         if (named[0].line > 0) opt.goto_line = named[0].line;

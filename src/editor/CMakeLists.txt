@@ -92,6 +92,7 @@ target_sources(blit PRIVATE
   inspect.cpp
   install.cpp
   instance.cpp
+  instancefront.cpp
   irqshare.cpp
   isa.cpp
   kernel.cpp
@@ -143,6 +144,7 @@ target_sources(blit PRIVATE
   netlist.cpp
   ninjaprogress.cpp
   notebook.cpp
+  notefiles.cpp
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
@@ -218,6 +220,9 @@ target_sources(blit PRIVATE
   tclsession.cpp
   termtabs.cpp
   tokens.cpp
+  jsproject.cpp
+  jstests.cpp
+  langdebug.cpp
   testpick.cpp
   tests.cpp
   tex.cpp

@@ -26,10 +26,11 @@ constexpr u64 kScratchMost = 16u << 20;  // (a larger one is not kept)
 // where BLIT_SCRATCH_DIR says.
 std::string ScratchFeature::folder() const {
     if (!workspace_.config().keep_scratch) return {};
-    if (const char* own = std::getenv("BLIT_SCRATCH_DIR"); own && *own) return own;
+    const std::string mine = workspace_.notes_window().empty() ? "" : "-notes";  // (the Notes window's are its own: each keeps all it has open)
+    if (const char* own = std::getenv("BLIT_SCRATCH_DIR"); own && *own) return own + mine;
     if (!workspace_.windowed()) return {};
     const std::string data = grammar_dir();
-    return data.empty() ? std::string() : data + "/scratch";
+    return data.empty() ? std::string() : data + "/scratch" + mine;
 }
 
 bool ScratchFeature::kept(const Doc& d) const {

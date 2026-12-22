@@ -1,4 +1,5 @@
 #import <objc/runtime.h>
+#include <unistd.h>
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 
@@ -14,6 +15,24 @@ void blit_mac_activate(void) {
 
 int blit_mac_reduce_motion(void) {
     return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion] ? 1 : 0;
+}
+
+int blit_mac_front_process(int pid) {
+    @autoreleasepool {
+        NSRunningApplication* app = pid > 0 ? [NSRunningApplication runningApplicationWithProcessIdentifier:pid] : nil;
+        if (app == nil) return 0;
+        if (NSApp != nil) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [NSApp yieldActivationToApplication:app];
+            });
+        }
+        for (int tries = 0; tries < 10; ++tries) {  // (half a second)
+            [app activateWithOptions:NSApplicationActivateAllWindows];
+            usleep(50000);
+            if ([app isActive]) return 1;
+        }
+        return 0;
+    }
 }
 
 int blit_mac_front_bundle(const char* program) {
