@@ -41,46 +41,57 @@ env:
 # compiles only what changed. The grammars are kept
 # the same way, fetched and built again when the list of them changes.
 jobs:
-  # Eren's Mac and Arch box run the jobs when they are online and idle
+  # Eren's Mac and Arch box run the jobs when they are online
   # (.github/ci/runner.sh): the Mac every macOS job, built once and tested
   # in one part (no queue behind GitHub's five Macs, and a ccache that stays
-  # on the machine), the Arch box every Linux one. Only for a push to main,
-  # a run by hand, or a pull request from this repository's own branches,
-  # never a fork's (whose code would run on those machines); otherwise, or
-  # when a machine is busy, asleep or the check fails, GitHub's own run them.
+  # on the machine), the Arch box every Linux one. A machine busy with one
+  # run is waited for, 15 minutes at most; with another waiting already, or
+  # when it is asleep or the check fails, GitHub's own run them
+  # (.github/ci/pick.py). Only for a push to main, a run by hand, or a pull
+  # request from this repository's own branches, never a fork's (whose code
+  # would run on those machines).
   # (GitHub's token cannot see the runners: RUNNERS_TOKEN is a fine-grained
-  # token that can read this repository's administration, nothing more.)
-  runners:
+  # token that can read this repository's administration, nothing more.
+  # The repository variable RUNNERS_OFF turns them off by hand, from
+  # anywhere: "mac", "arch" or "all"; gh variable set RUNNERS_OFF -b all,
+  # and delete it to turn them on again.)
+  mac-machine:
+    name: mac machine
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     outputs:
-      mac: ${{ steps.pick.outputs.mac }}
-      linux: ${{ steps.pick.outputs.linux }}
+      at: ${{ steps.pick.outputs.at }}
     steps:
-      - name: Which machines
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Which machine
         id: pick
         env:
-          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+          RUNNERS_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-          # (The repository variable RUNNERS_OFF turns them off by hand,
-          # from anywhere: "mac", "arch" or "all";
-          # gh variable set RUNNERS_OFF -b all, and delete it to turn
-          # them on again.)
           OFF: ${{ vars.RUNNERS_OFF }}
         run: |
-          mac=hosted linux=hosted
-          case " $OFF " in *" all "*) OFF="mac arch" ;; esac
-          [ -n "$OFF" ] && echo "turned off by hand (RUNNERS_OFF): $OFF"
-          if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
-            idle=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" \
-              --jq '.runners[] | select(.status == "online" and (.busy | not)) | .labels[].name') \
-              || echo "::warning title=Runners::could not list the self-hosted runners: GitHub's machines run the jobs"
-            case " $OFF " in *" mac "*) ;; *) grep -qx mac <<< "$idle" && mac=self ;; esac
-            case " $OFF " in *" arch "*) ;; *) grep -qx arch <<< "$idle" && linux=self ;; esac
-          fi
-          echo "macOS: $mac, Linux: $linux"
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
-          echo "linux=$linux" >> "$GITHUB_OUTPUT"
+          at=$(python3 .github/ci/pick.py mac)
+          echo "at=$at" >> "$GITHUB_OUTPUT"
+
+  arch-machine:
+    name: arch machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      at: ${{ steps.pick.outputs.at }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Which machine
+        id: pick
+        env:
+          RUNNERS_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          OWN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          OFF: ${{ vars.RUNNERS_OFF }}
+        run: |
+          at=$(python3 .github/ci/pick.py arch)
+          echo "at=$at" >> "$GITHUB_OUTPUT"
 
   # (When the Mac's own runner runs the tests, one of GitHub's Macs builds
   # and tests too, build-debugger and test-debugger below, for the debugger
@@ -89,8 +100,8 @@ jobs:
   # with these steps, so that the Mac's tests start when the Mac's build is
   # done and do not wait for GitHub's.)
   build:
-    needs: runners
-    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
+    needs: mac-machine
+    runs-on: ${{ needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
     timeout-minutes: 60
     env: &mac-build-env
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
@@ -200,12 +211,12 @@ jobs:
           compression-level: 1
 
   test:
-    needs: [runners, build]
-    runs-on: ${{ needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
-    timeout-minutes: ${{ needs.runners.outputs.mac == 'self' && 90 || 45 }}
+    needs: [mac-machine, build]
+    runs-on: ${{ needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
+    timeout-minutes: ${{ needs.mac-machine.outputs.at == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.runners.outputs.mac == 'self' && '{"part":[1],"which":["nodebugger"]}' || '{"part":[1, 2, 3, 4],"which":[""]}') }}
+      matrix: ${{ fromJSON(needs.mac-machine.outputs.at == 'self' && '{"part":[1],"which":["nodebugger"]}' || '{"part":[1, 2, 3, 4],"which":[""]}') }}
     name: test (${{ matrix.part }} of ${{ strategy.job-total }})
     steps: &mac-test-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -344,8 +355,8 @@ jobs:
   # rest run on the Mac's own runner. (Not its build sent over: that is for
   # its own macOS version.)
   build-debugger:
-    needs: runners
-    if: needs.runners.outputs.mac == 'self'
+    needs: mac-machine
+    if: needs.mac-machine.outputs.at == 'self'
     name: build (debugger)
     runs-on: macos-26
     timeout-minutes: 60
@@ -373,6 +384,8 @@ jobs:
       # is not done again by hand elsewhere (.github/ci/greps.py).
       - name: One place for each
         run: python3 .github/ci/greps.py
+      - name: Which machine a run goes to
+        run: python3 .github/ci/pick.py --test
 
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC
@@ -380,8 +393,8 @@ jobs:
   # once and run in eight parts (20 Linux jobs may run at once, against five
 # Macs). `linux` is the one check.
   linux-build:
-    needs: runners
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
+    needs: arch-machine
+    runs-on: ${{ needs.arch-machine.outputs.at == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
@@ -461,13 +474,13 @@ jobs:
           compression-level: 1
 
   linux-test:
-    needs: [runners, linux-build]
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
-    timeout-minutes: ${{ needs.runners.outputs.linux == 'self' && 90 || 45 }}
+    needs: [arch-machine, linux-build]
+    runs-on: ${{ needs.arch-machine.outputs.at == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
+    timeout-minutes: ${{ needs.arch-machine.outputs.at == 'self' && 90 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.runners.outputs.linux == 'self' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        part: ${{ fromJSON(needs.arch-machine.outputs.at == 'self' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     name: linux test (${{ matrix.part }} of ${{ strategy.job-total }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -562,8 +575,8 @@ jobs:
   # and references, unused captures and fields that GCC does not; any warning
   # in src/ is red.
   clang:
-    needs: [runners, linux-build]
-    runs-on: ${{ needs.runners.outputs.linux == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
+    needs: [arch-machine, linux-build]
+    runs-on: ${{ needs.arch-machine.outputs.at == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -598,8 +611,8 @@ jobs:
           - {os: ubuntu-latest, shells: 'dash bash', lint: true}
           - {os: ubuntu-latest, container: 'archlinux:latest', shells: 'sh'}
           - {os: macos-26, shells: 'sh bash'}
-    needs: runners
-    runs-on: ${{ matrix.os == 'macos-26' && needs.runners.outputs.mac == 'self' && fromJSON('["self-hosted","mac"]') || matrix.os }}
+    needs: mac-machine
+    runs-on: ${{ matrix.os == 'macos-26' && needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 10
     name: installer (${{ matrix.container || matrix.os }})

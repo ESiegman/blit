@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "lineplaces.hpp"
 #include "syntax.hpp"
 
 namespace blit {
@@ -42,11 +43,38 @@ struct IrThing {
     u32 def = ~0u;        // where it is defined (a byte; ~0: nowhere in this text)
     u32 uses = 0;         // the names of it that do not define it
 };
+// A function's code as the graphs of it need it (irgraph.hpp): its blocks in
+// the text's order, the ways from each to others, and the functions called.
+struct IrWay {
+    u32 to = 0;           // IrFunction::blocks
+    std::string when;     // "true", a switch's "3, 7", "unwind" ("": always, or the IR does not say)
+};
+struct IrBlock {
+    std::string name;     // as it is read ("for.body", "bb 4"), without the IR's marks
+    u32 at = 0, end = 0;  // its text: from its label to past its last line with something in it
+    std::vector<IrWay> ways;
+};
+struct IrCall {
+    std::string name;     // as the IR writes it, without the IR's marks
+    u32 at = 0;
+    u32 callee = ~0u;     // IrText::functions (~0: its code is not here)
+    u32 def = ~0u;        // where it is declared or defined (~0: nowhere)
+};
+struct IrFunction {
+    std::string name;     // (a C++ one as its symbol, in an IR that writes those)
+    u32 at = 0, end = 0, name_at = 0;
+    std::vector<IrBlock> blocks;  // the first is where it starts; none: the IR has none, or they were not read
+    std::vector<IrCall> calls;
+    u32 indirect = 0;     // calls through a pointer
+};
 // What reading an IR's text gives besides its colours: the facts a Syntax
 // keeps of it (Syntax::facts).
 struct IrText {
     std::vector<IrName> names;    // by where they are
     std::vector<IrThing> things;
+    std::vector<IrFunction> functions;  // those with their code here, by where they are
+    // The function a byte is in (null: none).
+    const IrFunction* function_at(u64 at) const;
     // The name at a byte (or that ends there); null: none.
     const IrName* name_at(u64 at) const;
 };
@@ -72,6 +100,20 @@ public:
     void fold(size_t header_line, size_t last_line);  // lines from 0; the header stays on show
     // What the outline lists (`kind` a language server's SymbolKind: 12 a function, 13 a variable, 23 a struct).
     void symbol(std::string_view name, u8 kind, size_t start, size_t end, size_t name_at);
+    // What the graphs of a function are drawn from, said in this order: the
+    // function, each of its blocks with the ways on from it and the calls in
+    // it, its end. `key`: the block as the ways to it name it, whether they
+    // are written before it or after ("": none do); `from_above`: the block
+    // before goes on into it. Its number is given back.
+    void function(std::string_view name, size_t at, size_t name_at);
+    u32 block(std::string_view key, std::string_view name, size_t at, bool from_above = false);
+    void also(std::string_view key);  // the block being read goes by this name too
+    void way(std::string_view key, std::string_view when = {});  // on from the block being read
+    void link(u32 from, u32 to, std::string_view when = {});     // between two, by their numbers
+    // A call, where its name is written (used there too: a name that turns
+    // out to be a value of the function's is a call through a pointer; "" is one).
+    void call(std::string_view name, size_t at);
+    void function_end(size_t end);
     TextRead take();
 
 private:
@@ -84,6 +126,13 @@ private:
     std::vector<Scope> open_;
     std::shared_ptr<IrText> out_;
     std::vector<u32> into_;  // (a thing found to be one of an outer scope: which)
+    struct Way {
+        u32 from = 0, to = 0;  // (to ~0: by its key)
+        std::string key, when;
+    };
+    std::vector<Way> ways_;  // of the function being read, as they were said
+    std::unordered_map<std::string, u32> blocks_;
+    bool in_function_ = false;
     TextRead read_;
 };
 
@@ -94,6 +143,9 @@ private:
 struct IrShown {
     std::string text;
     std::vector<u32> line;
+    // Every place each line is of, headers' and the calls it was inlined at
+    // too, where the adapter tells them (else `line` is all there is).
+    LinePlaces places;
     // A syntax tree's: the piece of the source each line's node is of. More
     // exact than the line, and what the tab is linked by where there are any.
     std::vector<struct IrSpan> span;
@@ -114,14 +166,6 @@ struct IrSpan {
 std::vector<u32> ir_nodes_at(const std::vector<IrSpan>& spans, IrPlace at);
 // Those of the smallest node that has all of a piece of the source in it.
 std::vector<u32> ir_nodes_around(const std::vector<IrSpan>& spans, const IrSpan& piece);
-// Whether a path a compiler names is the file compiled: the same, or (a
-// relative one) its end.
-inline bool same_source(std::string_view named, std::string_view source) {
-    if (named.empty()) return false;
-    if (named == source) return true;
-    if (named.starts_with("./")) named.remove_prefix(2);
-    return source.ends_with(named) && (source.size() == named.size() || source[source.size() - named.size() - 1] == '/');
-}
 
 // ---------------------------------------------------------------- the command that makes it
 
@@ -142,12 +186,20 @@ std::string compile_target(const std::vector<std::string>& command);
 // compiler's own options.
 std::vector<std::string> portable_options(const std::vector<std::string>& command);
 // The command without what goes before its compiler (ccache and its like).
-std::vector<std::string> without_launcher(std::vector<std::string> command);
+inline std::vector<std::string> without_launcher(std::vector<std::string> command) {
+    auto launcher = [](std::string_view program) {
+        program.remove_prefix(program.find_last_of('/') + 1);
+        return program == "ccache" || program == "sccache" || program == "distcc" || program == "icecc";
+    };
+    while (command.size() > 1 && launcher(command[0])) command.erase(command.begin());
+    return command;
+}
 
 struct IrAdapter {
     std::string lang;                // its language's id ("llvm-ir")
     std::string name;                // its name ("LLVM IR")
     std::vector<std::string> forms;  // what of it a compiler can be asked for, each as the list to choose from has it
+    size_t last_form = 0;            // the one nearest the assembly, shown between it and the source
     std::string maker;               // the program that makes it, as one says it is not installed
     bool (*is_file)(std::string_view name);
     void (*read)(std::string_view text, IrReader& out);
@@ -183,6 +235,14 @@ std::vector<IrChoice> ir_choices(bool trees);  // every one of the IRs, or of th
 // own first), its answer read, and the command that makes the IR with the
 // first that can. Empty: none can.
 std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command);
+std::vector<std::string> ir_look_command(const std::vector<std::string>& command);  // (for any of the IRs)
+// The compiler that makes it, with the file's options (all of them, the
+// file's own; another, those it takes), not asked for anything yet: what
+// ir_make_command asks for the IR, and what makes the assembly beside it.
+std::vector<std::string> ir_compiler(const IrAdapter& ir, const std::vector<std::string>& command, std::string_view looked);
+// The IR to show between a file and its assembly: the one its own compiler
+// makes, in the form nearest the assembly; else one some compiler there makes.
+IrChoice ir_between(const std::vector<std::string>& command, std::string_view looked);
 std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra);
 
 struct IrAdded {

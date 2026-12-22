@@ -1,0 +1,149 @@
+int pick (int k, int (*<T8f2>) (int) f)
+{
+  int D.6053;
+
+  [flow.cpp:7:5] switch (k) <[flow.cpp:13:9] default: <D.6015>, [flow.cpp:8:9] case 1: <D.6009>, [flow.cpp:9:9] case 2: <D.6010>, [flow.cpp:9:17] case 3: <D.6011>, [flow.cpp:10:9] case 4: <D.6012>, [flow.cpp:11:9] case 7: <D.6013>, [flow.cpp:12:9] case 9: <D.6014>>
+  [flow.cpp:8:9] <D.6009>:
+  [flow.cpp:8:28] D.6053 = work (10);
+  [flow.cpp:8:31] return D.6053;
+  [flow.cpp:9:9] <D.6010>:
+  [flow.cpp:9:17] <D.6011>:
+  [flow.cpp:9:30] other ();
+  [flow.cpp:9:34] goto <D.6016>;
+  [flow.cpp:10:9] <D.6012>:
+  [flow.cpp:10:25] f.0_1 = f;
+  [flow.cpp:10:25] D.6053 = f.0_1 (k);
+  [flow.cpp:10:27] return D.6053;
+  [flow.cpp:11:9] <D.6013>:
+  [flow.cpp:11:28] _2 = work (3);
+  [flow.cpp:11:34] D.6053 = _2 * 2;
+  [flow.cpp:11:34] return D.6053;
+  [flow.cpp:12:9] <D.6014>:
+  [flow.cpp:12:22] other ();
+  [flow.cpp:12:33] D.6053 = 5;
+  [flow.cpp:12:33] return D.6053;
+  [flow.cpp:13:9] <D.6015>:
+  [flow.cpp:13:23] abort ();
+  <D.6016>:
+  [flow.cpp:15:12] D.6053 = 0;
+  [flow.cpp:15:12] return D.6053;
+}
+
+
+int guard (int n)
+[flow.cpp:28:1] {
+  void * D.6032;
+  void * D.6033;
+  register int * D.6044;
+  int D.6060;
+
+  [flow.cpp:28:1] try
+    {
+      [flow.cpp:22:5] {
+        struct Lock l;
+
+        try
+          {
+            [flow.cpp:19:14] Lock::Lock ([flow.cpp:19:14] &l);
+            [flow.cpp:19:14] try
+              {
+                [flow.cpp:20:9] if (n < 0) goto <D.6058>; else goto <D.6059>;
+                <D.6058>:
+                [flow.cpp:20:20] D.6032 = 0B;
+                [flow.cpp:20:26] D.6033 = __cxa_allocate_exception (4);
+                [flow.cpp:20:20] try
+                  {
+                    [flow.cpp:20:26] [flow.cpp:20:26] MEM[(int *)D.6033] = n;
+                    [flow.cpp:20:20] D.6032 = D.6033;
+                  }
+                catch
+                  {
+                    [flow.cpp:20:26] __cxa_free_exception (D.6033);
+                  }
+                [flow.cpp:20:26] __cxa_throw (D.6032, &_ZTIi, 0B);
+                <D.6059>:
+                [flow.cpp:21:13] work (n);
+              }
+            finally
+              {
+                [flow.cpp:22:5] Lock::~Lock ([flow.cpp:22:5] &l);
+              }
+          }
+        finally
+          {
+            l = {CLOBBER(eos)};
+          }
+      }
+    }
+  catch
+    {
+      [flow.cpp:22:7] catch (int)
+        {
+          [flow.cpp:24:5] {
+            int e;
+
+            [flow.cpp:22:18] try
+              {
+                [flow.cpp:22:18] _1 = __builtin_eh_pointer (0);
+                [flow.cpp:22:18] D.6044 = __cxa_begin_catch (_1);
+                [flow.cpp:22:18] e = [flow.cpp:22:18] *D.6044;
+                [flow.cpp:23:16] D.6060 = e;
+                [flow.cpp:23:16] return D.6060;
+              }
+            finally
+              {
+                [flow.cpp:24:5] __cxa_end_catch ();
+              }
+          }
+        }
+      [flow.cpp:24:7] catch (NULL)
+        {
+          [flow.cpp:24:14] try
+            {
+              [flow.cpp:24:14] _2 = __builtin_eh_pointer (0);
+              [flow.cpp:24:14] __cxa_begin_catch (_2);
+              [flow.cpp:25:14] other ();
+            }
+          finally
+            {
+              [flow.cpp:26:5] __cxa_end_catch ();
+            }
+        }
+    }
+  [flow.cpp:27:16] D.6060 = work (1);
+  [flow.cpp:27:18] return D.6060;
+}
+
+
+int early (int n)
+{
+  int D.6049;
+  bool retval.1;
+  bool retval.2;
+  int D.6077;
+
+  [flow.cpp:30:1] again:
+  [flow.cpp:31:5] if (n > 5) goto <D.6072>; else goto <D.6073>;
+  <D.6072>:
+  [flow.cpp:31:27] D.6049 = work (n);
+  [flow.cpp:31:20] n = n - D.6049;
+  [flow.cpp:31:37] // predicted unlikely by goto predictor.
+  [flow.cpp:31:37] goto again;
+  <D.6073>:
+  [flow.cpp:32:5] goto <D.6051>;
+  <D.6052>:
+  [flow.cpp:32:25] _1 = work (n);
+  [flow.cpp:32:29] retval.1 = _1 == 3;
+  [flow.cpp:32:17] if (retval.1 != 0) goto <D.6050>; else goto <D.6075>;
+  <D.6075>:
+  <D.6051>:
+  [flow.cpp:32:13] n.3_2 = n;
+  [flow.cpp:32:13] n = n.3_2 + -1;
+  [flow.cpp:32:13] retval.2 = n.3_2 != 0;
+  [flow.cpp:32:13] if (retval.2 != 0) goto <D.6052>; else goto <D.6050>;
+  <D.6050>:
+  [flow.cpp:33:12] D.6077 = n;
+  [flow.cpp:33:12] return D.6077;
+}
+
+

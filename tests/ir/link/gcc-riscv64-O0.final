@@ -1,0 +1,618 @@
+
+;; Function clip (_Z4clipi, funcdef_no=0, decl_uid=2457, cgraph_uid=1, symbol_order=0)
+
+
+
+clip
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp] 8 [s0]
+;;  eh block artificial uses 	 2 [sp] 8 [s0] 64 [arg] 65 [frame]
+;;  entry block defs 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 65 [frame] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 65 [frame] 69 [frm]
+;;  regs ever live 	 8 [s0] 10 [a0] 13 [a3] 14 [a4] 15 [a5]
+;;  ref usage 	r1={2d,3u} r2={3d,15u} r8={3d,9u} r10={2d,3u} r11={1d} r12={1d} r13={2d,1u} r14={2d,1u} r15={5d,4u} r16={1d} r17={1d} r42={1d} r43={1d} r44={1d} r45={1d} r46={1d} r47={1d} r48={1d} r49={1d} r65={1d,1u} r69={1d,1u} 
+;;    total ref usage 71{33d,38u,0e} in 20{20 regular + 0 call} insns.
+(note 1 0 6 NOTE_INSN_DELETED)
+(note 6 1 28 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn/f 28 6 29 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int -32 [0xffffffffffffffe0]))) "../clip.hpp":1:24 5 {*adddi3}
+     (nil))
+(insn/f 29 28 30 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])
+        (reg:DI 1 ra)) "../clip.hpp":1:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 24 [0x18])) [2  S8 A64])
+            (reg:DI 1 ra))
+        (nil)))
+(insn/f 30 29 31 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 16 [0x10])) [2  S8 A64])
+        (reg/f:DI 8 s0)) "../clip.hpp":1:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 16 [0x10])) [2  S8 A64])
+            (reg/f:DI 8 s0))
+        (nil)))
+(insn/f 31 30 32 (set (reg/f:DI 8 s0)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))) "../clip.hpp":1:24 5 {*adddi3}
+     (nil))
+(insn 32 31 33 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "../clip.hpp":1:24 487 {stack_tiedi}
+     (nil))
+(note 33 32 2 NOTE_INSN_PROLOGUE_END)
+(insn 2 33 4 (set (reg:DI 15 a5 [136])
+        (reg:DI 10 a0 [ v ])) "../clip.hpp":1:24 275 {*movdi_64bit}
+     (nil))
+(insn 4 2 5 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -20 [0xffffffffffffffec])) [1 v+0 S4 A32])
+        (reg:SI 15 a5 [137])) "../clip.hpp":1:24 276 {*movsi_internal}
+     (nil))
+(note 5 4 8 NOTE_INSN_FUNCTION_BEG)
+(insn 8 5 10 (set (reg:DI 15 a5 [139])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -20 [0xffffffffffffffec])) [1 v+0 S4 A32]))) "../clip.hpp":1:49 125 {*extendsidi2_internal}
+     (nil))
+(insn 10 8 11 (set (reg:DI 13 a3 [140])
+        (sign_extend:DI (reg:SI 15 a5 [orig:138 _2 ] [138]))) "../clip.hpp":1:49 125 {*extendsidi2_internal}
+     (nil))
+(insn 11 10 12 (set (reg:DI 14 a4 [141])
+        (const_int 255 [0xff])) "../clip.hpp":1:49 275 {*movdi_64bit}
+     (nil))
+(jump_insn 12 11 25 (set (pc)
+        (if_then_else (le (reg:DI 13 a3 [140])
+                (reg:DI 14 a4 [141]))
+            (label_ref 14)
+            (pc))) "../clip.hpp":1:49 369 {*branchdi}
+     (nil)
+ -> 14)
+(note 25 12 13 [bb 3] NOTE_INSN_BASIC_BLOCK)
+(insn 13 25 14 (set (reg:SI 15 a5 [orig:138 _2 ] [138])
+        (const_int 255 [0xff])) "../clip.hpp":1:49 276 {*movsi_internal}
+     (nil))
+(code_label 14 13 26 2 (nil) [1 uses])
+(note 26 14 15 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(insn 15 26 22 (set (reg:DI 15 a5 [orig:134 _2 ] [134])
+        (sign_extend:DI (reg:SI 15 a5 [orig:138 _2 ] [138]))) "../clip.hpp":1:49 125 {*extendsidi2_internal}
+     (nil))
+(insn 22 15 23 (set (reg/i:DI 10 a0)
+        (reg:DI 15 a5 [orig:135 <retval> ] [135])) "../clip.hpp":1:52 275 {*movdi_64bit}
+     (nil))
+(insn 23 22 34 (use (reg/i:DI 10 a0)) "../clip.hpp":1:52 -1
+     (nil))
+(note 34 23 35 NOTE_INSN_EPILOGUE_BEG)
+(insn/f 35 34 36 (set (reg:DI 1 ra)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])) "../clip.hpp":1:52 275 {*movdi_64bit}
+     (expr_list:REG_CFA_RESTORE (reg:DI 1 ra)
+        (nil)))
+(insn/f 36 35 37 (set (reg/f:DI 8 s0)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 16 [0x10])) [2  S8 A64])) "../clip.hpp":1:52 275 {*movdi_64bit}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))
+        (expr_list:REG_CFA_RESTORE (reg/f:DI 8 s0)
+            (nil))))
+(insn 37 36 38 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "../clip.hpp":1:52 487 {stack_tiedi}
+     (nil))
+(insn/f 38 37 39 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))) "../clip.hpp":1:52 5 {*adddi3}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 0 [0]))
+        (nil)))
+(jump_insn 39 38 40 (parallel [
+            (simple_return)
+            (use (reg:DI 1 ra))
+        ]) "../clip.hpp":1:52 463 {simple_return_internal}
+     (nil)
+ -> simple_return)
+(barrier 40 39 27)
+(note 27 40 0 NOTE_INSN_DELETED)
+
+;; Function flip (_ZL4flipi, funcdef_no=1, decl_uid=2460, cgraph_uid=2, symbol_order=1)
+
+
+
+flip
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp] 8 [s0]
+;;  eh block artificial uses 	 2 [sp] 8 [s0] 64 [arg] 65 [frame]
+;;  entry block defs 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 65 [frame] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 65 [frame] 69 [frm]
+;;  regs ever live 	 8 [s0] 10 [a0] 15 [a5]
+;;  ref usage 	r1={2d,3u} r2={3d,13u} r8={3d,7u} r10={2d,3u} r11={1d} r12={1d} r13={1d} r14={1d} r15={5d,4u} r16={1d} r17={1d} r42={1d} r43={1d} r44={1d} r45={1d} r46={1d} r47={1d} r48={1d} r49={1d} r65={1d,1u} r69={1d,1u} 
+;;    total ref usage 63{31d,32u,0e} in 17{17 regular + 0 call} insns.
+(note 1 0 6 NOTE_INSN_DELETED)
+(note 6 1 22 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn/f 22 6 23 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int -32 [0xffffffffffffffe0]))) "dot.cpp":3:24 5 {*adddi3}
+     (nil))
+(insn/f 23 22 24 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])
+        (reg:DI 1 ra)) "dot.cpp":3:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 24 [0x18])) [2  S8 A64])
+            (reg:DI 1 ra))
+        (nil)))
+(insn/f 24 23 25 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 16 [0x10])) [2  S8 A64])
+        (reg/f:DI 8 s0)) "dot.cpp":3:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 16 [0x10])) [2  S8 A64])
+            (reg/f:DI 8 s0))
+        (nil)))
+(insn/f 25 24 26 (set (reg/f:DI 8 s0)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))) "dot.cpp":3:24 5 {*adddi3}
+     (nil))
+(insn 26 25 27 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":3:24 487 {stack_tiedi}
+     (nil))
+(note 27 26 2 NOTE_INSN_PROLOGUE_END)
+(insn 2 27 4 (set (reg:DI 15 a5 [136])
+        (reg:DI 10 a0 [ x ])) "dot.cpp":3:24 275 {*movdi_64bit}
+     (nil))
+(insn 4 2 5 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -20 [0xffffffffffffffec])) [1 x+0 S4 A32])
+        (reg:SI 15 a5 [137])) "dot.cpp":3:24 276 {*movsi_internal}
+     (nil))
+(note 5 4 8 NOTE_INSN_FUNCTION_BEG)
+(insn 8 5 10 (set (reg:DI 15 a5 [139])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -20 [0xffffffffffffffec])) [1 x+0 S4 A32]))) "dot.cpp":4:16 125 {*extendsidi2_internal}
+     (nil))
+(insn 10 8 11 (set (reg:DI 15 a5 [140])
+        (xor:DI (reg:DI 15 a5 [138])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 108 {*xordi3}
+     (nil))
+(insn 11 10 18 (set (reg:DI 15 a5 [orig:134 _2 ] [134])
+        (sign_extend:DI (reg:SI 15 a5 [140]))) "dot.cpp":4:16 125 {*extendsidi2_internal}
+     (nil))
+(insn 18 11 19 (set (reg/i:DI 10 a0)
+        (reg:DI 15 a5 [orig:135 <retval> ] [135])) "dot.cpp":5:1 275 {*movdi_64bit}
+     (nil))
+(insn 19 18 28 (use (reg/i:DI 10 a0)) "dot.cpp":5:1 -1
+     (nil))
+(note 28 19 29 NOTE_INSN_EPILOGUE_BEG)
+(insn/f 29 28 30 (set (reg:DI 1 ra)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])) "dot.cpp":5:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_RESTORE (reg:DI 1 ra)
+        (nil)))
+(insn/f 30 29 31 (set (reg/f:DI 8 s0)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 16 [0x10])) [2  S8 A64])) "dot.cpp":5:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))
+        (expr_list:REG_CFA_RESTORE (reg/f:DI 8 s0)
+            (nil))))
+(insn 31 30 32 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":5:1 487 {stack_tiedi}
+     (nil))
+(insn/f 32 31 33 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 32 [0x20]))) "dot.cpp":5:1 5 {*adddi3}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 0 [0]))
+        (nil)))
+(jump_insn 33 32 34 (parallel [
+            (simple_return)
+            (use (reg:DI 1 ra))
+        ]) "dot.cpp":5:1 463 {simple_return_internal}
+     (nil)
+ -> simple_return)
+(barrier 34 33 21)
+(note 21 34 0 NOTE_INSN_DELETED)
+
+;; Function dot (_Z3dotPKiPVi, funcdef_no=2, decl_uid=2464, cgraph_uid=3, symbol_order=2)
+
+
+
+dot
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp] 8 [s0]
+;;  eh block artificial uses 	 2 [sp] 8 [s0] 64 [arg] 65 [frame]
+;;  entry block defs 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 65 [frame] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 65 [frame] 69 [frm]
+;;  regs ever live 	 1 [ra] 2 [sp] 8 [s0] 10 [a0] 11 [a1] 14 [a4] 15 [a5] 69 [frm]
+;;  ref usage 	r0={1d} r1={3d,3u} r2={3d,17u} r3={1d} r4={1d} r5={1d} r6={1d} r7={1d} r8={3d,22u} r10={4d,5u} r11={2d,1u} r12={2d} r13={2d} r14={6d,4u} r15={17d,15u} r16={2d} r17={2d} r28={1d} r29={1d} r30={1d} r31={1d} r32={1d} r33={1d} r34={1d} r35={1d} r36={1d} r37={1d} r38={1d} r39={1d} r42={2d} r43={2d} r44={2d} r45={2d} r46={2d} r47={2d} r48={2d} r49={2d} r60={1d} r61={1d} r62={1d} r63={1d} r65={1d,1u} r66={1d} r67={1d} r68={1d} r69={2d,2u} r70={1d} r71={1d} r72={1d} r73={1d} r74={1d} r75={1d} r76={1d} r77={1d} r78={1d} r79={1d} r80={1d} r81={1d} r82={1d} r83={1d} r84={1d} r85={1d} r86={1d} r87={1d} r88={1d} r89={1d} r90={1d} r91={1d} r92={1d} r93={1d} r94={1d} r95={1d} r96={1d} r97={1d} r98={1d} r99={1d} r100={1d} r101={1d} r102={1d} r103={1d} r104={1d} r105={1d} r106={1d} r107={1d} r108={1d} r109={1d} r110={1d} r111={1d} r112={1d} r113={1d} r114={1d} r115={1d} r116={1d} r117={1d} r118={1d} r119={1d} r120={1d} r121={1d} r122={1d} r123={1d} r124={1d} r125={1d} r126={1d} r127={1d} 
+;;    total ref usage 218{148d,70u,0e} in 42{41 regular + 1 call} insns.
+(note 1 0 5 NOTE_INSN_DELETED)
+(note 5 1 62 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn/f 62 5 63 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int -48 [0xffffffffffffffd0]))) "dot.cpp":7:42 5 {*adddi3}
+     (nil))
+(insn/f 63 62 64 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 40 [0x28])) [2  S8 A64])
+        (reg:DI 1 ra)) "dot.cpp":7:42 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 40 [0x28])) [2  S8 A64])
+            (reg:DI 1 ra))
+        (nil)))
+(insn/f 64 63 65 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 32 [0x20])) [2  S8 A64])
+        (reg/f:DI 8 s0)) "dot.cpp":7:42 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 32 [0x20])) [2  S8 A64])
+            (reg/f:DI 8 s0))
+        (nil)))
+(insn/f 65 64 66 (set (reg/f:DI 8 s0)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))) "dot.cpp":7:42 5 {*adddi3}
+     (nil))
+(insn 66 65 67 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":7:42 487 {stack_tiedi}
+     (nil))
+(note 67 66 2 NOTE_INSN_PROLOGUE_END)
+(insn 2 67 3 (set (mem/f/c:DI (plus:DI (reg/f:DI 8 s0)
+                (const_int -40 [0xffffffffffffffd8])) [3 a+0 S8 A64])
+        (reg:DI 10 a0 [ a ])) "dot.cpp":7:42 275 {*movdi_64bit}
+     (nil))
+(insn 3 2 4 (set (mem/f/c:DI (plus:DI (reg/f:DI 8 s0)
+                (const_int -48 [0xffffffffffffffd0])) [3 out+0 S8 A64])
+        (reg:DI 11 a1 [ out ])) "dot.cpp":7:42 275 {*movdi_64bit}
+     (nil))
+(note 4 3 7 NOTE_INSN_FUNCTION_BEG)
+(insn 7 4 8 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -20 [0xffffffffffffffec])) [1 s+0 S4 A32])
+        (const_int 0 [0])) "dot.cpp":8:9 276 {*movsi_internal}
+     (nil))
+(insn 8 7 59 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -24 [0xffffffffffffffe8])) [1 i+0 S4 A64])
+        (const_int 0 [0])) "dot.cpp":10:14 276 {*movsi_internal}
+     (nil))
+(jump_insn 59 8 60 (set (pc)
+        (label_ref 34)) "dot.cpp":10:19 454 {jump}
+     (nil)
+ -> 34)
+(barrier 60 59 46)
+(code_label 46 60 11 8 (nil) [1 uses])
+(note 11 46 12 [bb 3] NOTE_INSN_BASIC_BLOCK)
+(insn 12 11 13 (set (reg:DI 15 a5 [orig:134 _1 ] [134])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -24 [0xffffffffffffffe8])) [1 i+0 S4 A64]))) "dot.cpp":11:28 125 {*extendsidi2_internal}
+     (nil))
+(insn 13 12 14 (set (reg:DI 15 a5 [orig:135 _2 ] [135])
+        (ashift:DI (reg:DI 15 a5 [orig:134 _1 ] [134])
+            (const_int 2 [0x2]))) "dot.cpp":11:29 297 {ashldi3}
+     (nil))
+(insn 14 13 15 (set (reg:DI 14 a4 [142])
+        (mem/f/c:DI (plus:DI (reg/f:DI 8 s0)
+                (const_int -40 [0xffffffffffffffd8])) [3 a+0 S8 A64])) "dot.cpp":11:29 275 {*movdi_64bit}
+     (nil))
+(insn 15 14 16 (set (reg/f:DI 15 a5 [orig:136 _3 ] [136])
+        (plus:DI (reg:DI 14 a4 [142])
+            (reg:DI 15 a5 [orig:135 _2 ] [135]))) "dot.cpp":11:29 5 {*adddi3}
+     (nil))
+(insn 16 15 17 (set (reg:DI 15 a5 [orig:137 _4 ] [137])
+        (sign_extend:DI (mem:SI (reg/f:DI 15 a5 [orig:136 _3 ] [136]) [1 *_3+0 S4 A32]))) "dot.cpp":11:25 125 {*extendsidi2_internal}
+     (nil))
+(insn 17 16 18 (set (reg:DI 10 a0)
+        (reg:DI 15 a5 [orig:137 _4 ] [137])) "dot.cpp":11:25 275 {*movdi_64bit}
+     (nil))
+(call_insn 18 17 19 (parallel [
+            (set (reg:DI 10 a0)
+                (call (mem:SI (symbol_ref:DI ("_ZL4flipi") [flags 0x3]  <function_decl # flip>) [0 flip S4 A32])
+                    (const_int 0 [0])))
+            (use (unspec:SI [
+                        (const_int 0 [0])
+                    ] UNSPEC_CALLEE_CC))
+            (clobber (reg:SI 1 ra))
+        ]) "dot.cpp":11:25 470 {call_value_internal}
+     (expr_list:REG_CALL_DECL (symbol_ref:DI ("_ZL4flipi") [flags 0x3]  <function_decl # flip>)
+        (expr_list:REG_EH_REGION (const_int 0 [0])
+            (nil)))
+    (expr_list:SI (use (reg:DI 10 a0))
+        (nil)))
+(insn 19 18 21 (set (reg:DI 15 a5 [143])
+        (reg:DI 10 a0)) "dot.cpp":11:25 275 {*movdi_64bit}
+     (nil))
+(insn 21 19 23 (set (reg:DI 14 a4 [146])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -20 [0xffffffffffffffec])) [1 s+0 S4 A32]))) "dot.cpp":11:18 discrim 1 125 {*extendsidi2_internal}
+     (nil))
+(insn 23 21 25 (set (reg:DI 15 a5 [147])
+        (sign_extend:DI (plus:SI (reg:SI 14 a4 [145])
+                (reg:SI 15 a5 [orig:140 _16 ] [140])))) "dot.cpp":11:18 discrim 1 6 {addsi3_extended}
+     (nil))
+(insn 25 23 26 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -20 [0xffffffffffffffec])) [1 s+0 S4 A32])
+        (reg:SI 15 a5 [orig:144 s_17 ] [144])) "dot.cpp":11:18 discrim 1 276 {*movsi_internal}
+     (nil))
+(insn 26 25 27 (set (reg/f:DI 15 a5 [148])
+        (mem/f/c:DI (plus:DI (reg/f:DI 8 s0)
+                (const_int -48 [0xffffffffffffffd0])) [3 out+0 S8 A64])) "dot.cpp":11:14 discrim 1 275 {*movdi_64bit}
+     (nil))
+(insn 27 26 28 (set (reg:DI 14 a4 [149])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -20 [0xffffffffffffffec])) [1 s+0 S4 A32]))) "dot.cpp":11:14 discrim 1 125 {*extendsidi2_internal}
+     (nil))
+(insn 28 27 29 (set (mem/v:SI (reg/f:DI 15 a5 [148]) [1 *out_18(D)+0 S4 A32])
+        (reg:SI 14 a4 [149])) "dot.cpp":11:14 discrim 1 276 {*movsi_internal}
+     (nil))
+(insn 29 28 31 (set (reg:DI 15 a5 [152])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -24 [0xffffffffffffffe8])) [1 i+0 S4 A64]))) "dot.cpp":10:19 discrim 1 125 {*extendsidi2_internal}
+     (nil))
+(insn 31 29 33 (set (reg:DI 15 a5 [153])
+        (sign_extend:DI (plus:SI (reg:SI 15 a5 [151])
+                (const_int 1 [0x1])))) "dot.cpp":10:19 discrim 1 6 {addsi3_extended}
+     (nil))
+(insn 33 31 34 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -24 [0xffffffffffffffe8])) [1 i+0 S4 A64])
+        (reg:SI 15 a5 [orig:150 i_20 ] [150])) "dot.cpp":10:19 discrim 1 276 {*movsi_internal}
+     (nil))
+(code_label 34 33 35 7 (nil) [1 uses])
+(note 35 34 36 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(insn 36 35 38 (set (reg:DI 15 a5 [156])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -24 [0xffffffffffffffe8])) [1 i+0 S4 A64]))) "dot.cpp":10:19 discrim 2 125 {*extendsidi2_internal}
+     (nil))
+(insn 38 36 39 (set (reg:DI 14 a4 [158])
+        (sign_extend:DI (reg:SI 15 a5 [155]))) "dot.cpp":10:19 discrim 2 125 {*extendsidi2_internal}
+     (nil))
+(insn 39 38 40 (set (reg:DI 15 a5 [160])
+        (const_int 3 [0x3])) "dot.cpp":10:19 discrim 2 275 {*movdi_64bit}
+     (nil))
+(insn 40 39 41 (set (reg:DI 15 a5 [161])
+        (gt:DI (reg:DI 14 a4 [158])
+            (reg:DI 15 a5 [160]))) "dot.cpp":10:19 discrim 2 424 {*sgt_didi}
+     (nil))
+(insn 41 40 44 (set (reg:DI 15 a5 [159])
+        (eq:DI (reg:DI 15 a5 [161])
+            (const_int 0 [0]))) "dot.cpp":10:19 discrim 2 413 {*seq_zero_didi}
+     (nil))
+(insn 44 41 47 (set (reg:DI 15 a5 [orig:138 _5 ] [138])
+        (zero_extend:DI (reg:QI 15 a5 [orig:154 _5 ] [154]))) "dot.cpp":10:19 discrim 2 124 {*zero_extendqidi2_internal}
+     (nil))
+(jump_insn 47 44 48 (set (pc)
+        (if_then_else (ne (reg:DI 15 a5 [orig:138 _5 ] [138])
+                (const_int 0 [0]))
+            (label_ref 46)
+            (pc))) "dot.cpp":10:19 discrim 3 369 {*branchdi}
+     (nil)
+ -> 46)
+(note 48 47 49 [bb 5] NOTE_INSN_BASIC_BLOCK)
+(insn 49 48 56 (set (reg:DI 15 a5 [orig:139 _13 ] [139])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -20 [0xffffffffffffffec])) [1 s+0 S4 A32]))) "dot.cpp":12:12 125 {*extendsidi2_internal}
+     (nil))
+(insn 56 49 57 (set (reg/i:DI 10 a0)
+        (reg:DI 15 a5 [orig:141 <retval> ] [141])) "dot.cpp":13:1 275 {*movdi_64bit}
+     (nil))
+(insn 57 56 68 (use (reg/i:DI 10 a0)) "dot.cpp":13:1 -1
+     (nil))
+(note 68 57 69 NOTE_INSN_EPILOGUE_BEG)
+(insn/f 69 68 70 (set (reg:DI 1 ra)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 40 [0x28])) [2  S8 A64])) "dot.cpp":13:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_RESTORE (reg:DI 1 ra)
+        (nil)))
+(insn/f 70 69 71 (set (reg/f:DI 8 s0)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 32 [0x20])) [2  S8 A64])) "dot.cpp":13:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))
+        (expr_list:REG_CFA_RESTORE (reg/f:DI 8 s0)
+            (nil))))
+(insn 71 70 72 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":13:1 487 {stack_tiedi}
+     (nil))
+(insn/f 72 71 73 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))) "dot.cpp":13:1 5 {*adddi3}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 0 [0]))
+        (nil)))
+(jump_insn 73 72 74 (parallel [
+            (simple_return)
+            (use (reg:DI 1 ra))
+        ]) "dot.cpp":13:1 463 {simple_return_internal}
+     (nil)
+ -> simple_return)
+(barrier 74 73 61)
+(note 61 74 0 NOTE_INSN_DELETED)
+
+;; Function both (_Z4bothii, funcdef_no=3, decl_uid=2475, cgraph_uid=4, symbol_order=3)
+
+
+
+both
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp] 8 [s0]
+;;  eh block artificial uses 	 2 [sp] 8 [s0] 64 [arg] 65 [frame]
+;;  entry block defs 	 1 [ra] 2 [sp] 8 [s0] 9 [s1] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 65 [frame] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 8 [s0] 9 [s1] 10 [a0] 65 [frame] 69 [frm]
+;;  regs ever live 	 1 [ra] 2 [sp] 8 [s0] 9 [s1] 10 [a0] 11 [a1] 14 [a4] 15 [a5] 69 [frm]
+;;  ref usage 	r0={2d} r1={4d,3u} r2={3d,17u} r3={2d} r4={2d} r5={2d} r6={2d} r7={2d} r8={3d,9u} r9={3d,3u} r10={6d,7u} r11={3d,1u} r12={3d} r13={3d} r14={4d,1u} r15={11d,8u} r16={3d} r17={3d} r28={2d} r29={2d} r30={2d} r31={2d} r32={2d} r33={2d} r34={2d} r35={2d} r36={2d} r37={2d} r38={2d} r39={2d} r42={3d} r43={3d} r44={3d} r45={3d} r46={3d} r47={3d} r48={3d} r49={3d} r60={2d} r61={2d} r62={2d} r63={2d} r65={1d,1u} r66={2d} r67={2d} r68={2d} r69={3d,3u} r70={2d} r71={2d} r72={2d} r73={2d} r74={2d} r75={2d} r76={2d} r77={2d} r78={2d} r79={2d} r80={2d} r81={2d} r82={2d} r83={2d} r84={2d} r85={2d} r86={2d} r87={2d} r88={2d} r89={2d} r90={2d} r91={2d} r92={2d} r93={2d} r94={2d} r95={2d} r96={2d} r97={2d} r98={2d} r99={2d} r100={2d} r101={2d} r102={2d} r103={2d} r104={2d} r105={2d} r106={2d} r107={2d} r108={2d} r109={2d} r110={2d} r111={2d} r112={2d} r113={2d} r114={2d} r115={2d} r116={2d} r117={2d} r118={2d} r119={2d} r120={2d} r121={2d} r122={2d} r123={2d} r124={2d} r125={2d} r126={2d} r127={2d} 
+;;    total ref usage 296{243d,53u,0e} in 30{28 regular + 2 call} insns.
+(note 1 0 9 NOTE_INSN_DELETED)
+(note 9 1 34 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn/f 34 9 35 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int -48 [0xffffffffffffffd0]))) "dot.cpp":15:24 5 {*adddi3}
+     (nil))
+(insn/f 35 34 36 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 40 [0x28])) [2  S8 A64])
+        (reg:DI 1 ra)) "dot.cpp":15:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 40 [0x28])) [2  S8 A64])
+            (reg:DI 1 ra))
+        (nil)))
+(insn/f 36 35 37 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 32 [0x20])) [2  S8 A64])
+        (reg/f:DI 8 s0)) "dot.cpp":15:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 32 [0x20])) [2  S8 A64])
+            (reg/f:DI 8 s0))
+        (nil)))
+(insn/f 37 36 38 (set (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])
+        (reg:DI 9 s1)) "dot.cpp":15:24 275 {*movdi_64bit}
+     (expr_list:REG_FRAME_RELATED_EXPR (set/f (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                    (const_int 24 [0x18])) [2  S8 A64])
+            (reg:DI 9 s1))
+        (nil)))
+(insn/f 38 37 39 (set (reg/f:DI 8 s0)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))) "dot.cpp":15:24 5 {*adddi3}
+     (nil))
+(insn 39 38 40 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":15:24 487 {stack_tiedi}
+     (nil))
+(note 40 39 2 NOTE_INSN_PROLOGUE_END)
+(insn 2 40 5 (set (reg:DI 15 a5 [138])
+        (reg:DI 10 a0 [ a ])) "dot.cpp":15:24 275 {*movdi_64bit}
+     (nil))
+(insn 5 2 4 (set (reg:DI 14 a4 [140])
+        (reg:DI 11 a1 [ b ])) "dot.cpp":15:24 275 {*movdi_64bit}
+     (nil))
+(insn 4 5 6 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -36 [0xffffffffffffffdc])) [1 a+0 S4 A32])
+        (reg:SI 15 a5 [139])) "dot.cpp":15:24 276 {*movsi_internal}
+     (nil))
+(insn 6 4 7 (set (reg:SI 15 a5 [141])
+        (reg:SI 14 a4 [140])) "dot.cpp":15:24 276 {*movsi_internal}
+     (nil))
+(insn 7 6 8 (set (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                (const_int -40 [0xffffffffffffffd8])) [1 b+0 S4 A32])
+        (reg:SI 15 a5 [141])) "dot.cpp":15:24 276 {*movsi_internal}
+     (nil))
+(note 8 7 11 NOTE_INSN_FUNCTION_BEG)
+(insn 11 8 12 (set (reg:DI 15 a5 [142])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -36 [0xffffffffffffffdc])) [1 a+0 S4 A32]))) "dot.cpp":16:16 125 {*extendsidi2_internal}
+     (nil))
+(insn 12 11 13 (set (reg:DI 10 a0)
+        (reg:DI 15 a5 [142])) "dot.cpp":16:16 275 {*movdi_64bit}
+     (nil))
+(call_insn 13 12 14 (parallel [
+            (set (reg:DI 10 a0)
+                (call (mem:SI (symbol_ref:DI ("_ZL4flipi") [flags 0x3]  <function_decl # flip>) [0 flip S4 A32])
+                    (const_int 0 [0])))
+            (use (unspec:SI [
+                        (const_int 0 [0])
+                    ] UNSPEC_CALLEE_CC))
+            (clobber (reg:SI 1 ra))
+        ]) "dot.cpp":16:16 470 {call_value_internal}
+     (expr_list:REG_CALL_DECL (symbol_ref:DI ("_ZL4flipi") [flags 0x3]  <function_decl # flip>)
+        (expr_list:REG_EH_REGION (const_int 0 [0])
+            (nil)))
+    (expr_list:SI (use (reg:DI 10 a0))
+        (nil)))
+(insn 14 13 15 (set (reg:DI 15 a5 [143])
+        (reg:DI 10 a0)) "dot.cpp":16:16 275 {*movdi_64bit}
+     (nil))
+(insn 15 14 16 (set (reg:DI 9 s1 [orig:134 _1 ] [134])
+        (reg:DI 15 a5 [143])) "dot.cpp":16:16 275 {*movdi_64bit}
+     (nil))
+(insn 16 15 17 (set (reg:DI 15 a5 [144])
+        (sign_extend:DI (mem/c:SI (plus:DI (reg/f:DI 8 s0)
+                    (const_int -40 [0xffffffffffffffd8])) [1 b+0 S4 A32]))) "dot.cpp":16:26 discrim 1 125 {*extendsidi2_internal}
+     (nil))
+(insn 17 16 18 (set (reg:DI 10 a0)
+        (reg:DI 15 a5 [144])) "dot.cpp":16:26 discrim 1 275 {*movdi_64bit}
+     (nil))
+(call_insn 18 17 19 (parallel [
+            (set (reg:DI 10 a0)
+                (call (mem:SI (symbol_ref/i:DI ("_Z4clipi") [flags 0x3]  <function_decl # clip>) [0 clip S4 A32])
+                    (const_int 0 [0])))
+            (use (unspec:SI [
+                        (const_int 0 [0])
+                    ] UNSPEC_CALLEE_CC))
+            (clobber (reg:SI 1 ra))
+        ]) "dot.cpp":16:26 discrim 1 470 {call_value_internal}
+     (expr_list:REG_CALL_DECL (symbol_ref/i:DI ("_Z4clipi") [flags 0x3]  <function_decl # clip>)
+        (expr_list:REG_EH_REGION (const_int 0 [0])
+            (nil)))
+    (expr_list:SI (use (reg:DI 10 a0))
+        (nil)))
+(insn 19 18 21 (set (reg:DI 15 a5 [145])
+        (reg:DI 10 a0)) "dot.cpp":16:26 discrim 1 275 {*movdi_64bit}
+     (nil))
+(insn 21 19 23 (set (reg:DI 15 a5 [147])
+        (sign_extend:DI (minus:SI (reg:SI 9 s1 [orig:134 _1 ] [134])
+                (reg:SI 15 a5 [orig:135 _2 ] [135])))) "dot.cpp":16:28 discrim 2 15 {subsi3_extended}
+     (nil))
+(insn 23 21 30 (set (reg:DI 15 a5 [orig:136 _8 ] [136])
+        (sign_extend:DI (reg:SI 15 a5 [orig:146 _8 ] [146]))) "dot.cpp":16:28 discrim 2 125 {*extendsidi2_internal}
+     (nil))
+(insn 30 23 31 (set (reg/i:DI 10 a0)
+        (reg:DI 15 a5 [orig:137 <retval> ] [137])) "dot.cpp":17:1 275 {*movdi_64bit}
+     (nil))
+(insn 31 30 41 (use (reg/i:DI 10 a0)) "dot.cpp":17:1 -1
+     (nil))
+(note 41 31 42 NOTE_INSN_EPILOGUE_BEG)
+(insn/f 42 41 43 (set (reg:DI 1 ra)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 40 [0x28])) [2  S8 A64])) "dot.cpp":17:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_RESTORE (reg:DI 1 ra)
+        (nil)))
+(insn/f 43 42 44 (set (reg/f:DI 8 s0)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 32 [0x20])) [2  S8 A64])) "dot.cpp":17:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))
+        (expr_list:REG_CFA_RESTORE (reg/f:DI 8 s0)
+            (nil))))
+(insn/f 44 43 45 (set (reg:DI 9 s1)
+        (mem/c:DI (plus:DI (reg/f:DI 2 sp)
+                (const_int 24 [0x18])) [2  S8 A64])) "dot.cpp":17:1 275 {*movdi_64bit}
+     (expr_list:REG_CFA_RESTORE (reg:DI 9 s1)
+        (nil)))
+(insn 45 44 46 (set (mem:BLK (scratch) [0  A8])
+        (unspec:BLK [
+                (reg/f:DI 2 sp)
+                (reg/f:DI 8 s0)
+            ] UNSPEC_TIE)) "dot.cpp":17:1 487 {stack_tiedi}
+     (nil))
+(insn/f 46 45 47 (set (reg/f:DI 2 sp)
+        (plus:DI (reg/f:DI 2 sp)
+            (const_int 48 [0x30]))) "dot.cpp":17:1 5 {*adddi3}
+     (expr_list:REG_CFA_DEF_CFA (plus:DI (reg/f:DI 2 sp)
+            (const_int 0 [0]))
+        (nil)))
+(jump_insn 47 46 48 (parallel [
+            (simple_return)
+            (use (reg:DI 1 ra))
+        ]) "dot.cpp":17:1 463 {simple_return_internal}
+     (nil)
+ -> simple_return)
+(barrier 48 47 33)
+(note 33 48 0 NOTE_INSN_DELETED)

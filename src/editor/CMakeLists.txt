@@ -113,6 +113,7 @@ target_sources(blit PRIVATE
   ircompilers.cpp
   irgimple.cpp
   irllvm.cpp
+  irgraph.cpp
   irmlir.cpp
   irrtl.cpp
   isa.cpp

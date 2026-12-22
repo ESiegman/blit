@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
+#include <utility>
 
 #include "strutil.hpp"
 #include "config.hpp"
@@ -47,6 +49,7 @@ struct ImageView {
     double cx = 0.5, cy = 0.5;  // the point of the picture at the middle of the tab (0 to 1 across it)
     double per = 1;             // its pixels to a point: 100% is that size (a diagram blit drew at the display's density: its words' own)
     double least = 0;           // fitted, never made smaller than this much of 100% (a diagram's words kept readable): 0, as small as it takes
+    std::optional<std::pair<double, double>> reveal;  // a point to have in view when it is next drawn
     u64 source = 0;             // the text tab this shows the picture of (an SVG's, Cmd+Shift+V), or 0
     std::string name;           // what its bottom row calls it, where that is not its file's name (a plot's title)
     // A picture blit drew for a view of its own (a schematic, the Sizes'
@@ -210,6 +213,8 @@ void ImageTabs::drawn(ImageView& v, double per, double least) {
     v.per = per > 0 ? per : 1, v.least = least;
 }
 
+void ImageTabs::reveal(ImageView& v, double fx, double fy) { v.reveal = {std::clamp(fx, 0.0, 1.0), std::clamp(fy, 0.0, 1.0)}; }
+
 void ImageTabs::footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints) {
     if (v.footer == info && v.hints == hints) return;
     v.footer = std::move(info), v.hints = std::move(hints);
@@ -284,6 +289,10 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         if (p->state == PictureInfo::kReady) {
             v.scale = v.zoom > 0 ? v.zoom : std::clamp(fit_scale(*p, v.aw, v.ah, density), v.least * density / v.per, v.least > 0 ? density / v.per : 64.0);  // (one blit drew: no larger than its own size)
             keep_in(v, *p, v.scale);
+            if (const auto to = std::exchange(v.reveal, std::nullopt)) {
+                const bool seen = std::abs(to->first - v.cx) * p->full_w * v.scale < v.aw * 0.4 && std::abs(to->second - v.cy) * p->full_h * v.scale < v.ah * 0.4;
+                if (!seen) v.cx = to->first, v.cy = to->second, keep_in(v, *p, v.scale);
+            }
         }
         // The bottom row: what it is, how large, how far zoomed, and the keys
         // (made again only when one of those changes).

@@ -131,6 +131,7 @@ class ScratchFeature;
 class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
+class IrGraphFeature;
 class SigSyncFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
@@ -1993,6 +1994,7 @@ private:
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
     IrFeature& ir();
+    IrGraphFeature& ir_graphs();
     SigSyncFeature& signatures();
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();

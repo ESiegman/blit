@@ -4,6 +4,7 @@
 // of attributes, $ a comdat, ^ a module summary's entry.
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -52,6 +53,22 @@ IrInk word_ink(std::string_view w) {
     if (constants.contains(w)) return IrInk::kConstant;
     if (w == "to" || w == "x" || w == "unwind" || w == "type") return IrInk::kKeyword;
     return IrInk::kAttribute;
+}
+
+// A name as people read it: without the quotes of one that has odd characters.
+std::string_view plain_name(std::string_view name) { return name.size() > 1 && name.front() == '"' && name.back() == '"' ? name.substr(1, name.size() - 2) : name; }
+
+// When the way to a block a line names ("label %7", the % at `at`, the name's
+// end at `end`) is taken: by a branch's condition, a switch's value, or what
+// an invoke says of it.
+std::string_view way_when(std::string_view l, size_t at, size_t end) {
+    const std::string_view before = trim(l.substr(0, at - 6)), t = trim(l);
+    if (before.ends_with("unwind")) return "unwind";
+    if (t.starts_with("switch ")) return "default";
+    if (t.starts_with("br i1 ")) return l.substr(end).starts_with(", label ") ? "true" : "false";
+    // ("    i32 3, label %case": a row of a switch's.)
+    if (const size_t type = before.find(' '); before.ends_with(',') && before.starts_with('i') && type != std::string_view::npos && std::ranges::all_of(before.substr(1, type - 1), digit)) return before.substr(type + 1, before.size() - type - 2);
+    return {};
 }
 
 struct Line {
@@ -116,8 +133,13 @@ void read_words(const Line& ln, IrReader& out, bool first_is_keyword, u32* unnam
             }
             const bool type = c == '%' && !def && (!ln.in_function || name.starts_with("%struct.") || name.starts_with("%class.") || name.starts_with("%union.") || name.starts_with("%\"struct.") || name.starts_with("%\"class.") || name.starts_with("%\"union."));
             const bool called = c == '@' && (end < l.size() && l[end] == '(');
+            const bool way = ln.in_function && c == '%' && l.substr(0, from).ends_with("label ");
+            if (way) out.way(name, way_when(l, from, end));
+            // (The compiler's own intrinsics are instructions in all but how they are written.)
+            if (ln.in_function && called && !name.starts_with("@llvm.")) out.call(plain_name(name.substr(1)), ln.at + from);
+            else if (ln.in_function && c == '%' && !type && end < l.size() && l[end] == '(') out.call({}, ln.at + from);
             out.ink(ln.at + from, ln.at + end, c == '!' || c == '#' || c == '$' || c == '^' ? IrInk::kAttribute : type || (c == '%' && !ln.in_function && !ln.params) ? IrInk::kType : called ? IrInk::kFunction : c == '@' ? IrInk::kGlobal
-                                               : l.substr(0, from).ends_with("label ") ? IrInk::kLabel : IrInk::kValue);
+                                               : way ? IrInk::kLabel : IrInk::kValue);
             if (def && c == '@' && ln.params) out.define(name, ln.at + from, name.size(), 1);
             else if (def) out.define(name, ln.at + from, name.size());
             else out.use(name, ln.at + from, name.size());
@@ -190,9 +212,9 @@ void llvm_read(std::string_view text, IrReader& out) {
             if (n != std::string_view::npos) {
                 const size_t end = sigil_end(l, n);
                 ln.params = end;
-                name = std::string(l.substr(n + 1, end - n - 1));
-                if (name.size() > 1 && name.front() == '"') name = name.substr(1, name.size() - 2);
+                name = std::string(plain_name(l.substr(n + 1, end - n - 1)));
                 name_at = at + n;
+                out.function(name, at, name_at);
                 head_row = row, head_at = at;
                 unnamed = 0;
                 out.open();
@@ -206,12 +228,14 @@ void llvm_read(std::string_view text, IrReader& out) {
             out.close();
             if (row > head_row + 1) out.fold(head_row, row - 1);
             out.symbol(name, 12, head_at, at + 1, name_at);
+            out.function_end(at);
             in = false;
         } else if (in) {
             const size_t label = label_length(l);
             if (first && !label && !trim(l).empty()) {
                 // The first block, with no label: named by the number after the parameters'.
                 out.define_unwritten("%" + std::to_string(unnamed), at);
+                out.block("%" + std::to_string(unnamed), std::to_string(unnamed), at);
                 first = false;
             }
             if (label) {
@@ -220,6 +244,7 @@ void llvm_read(std::string_view text, IrReader& out) {
                 block = row;
                 out.ink(at, at + label + 1, IrInk::kLabel);
                 out.define("%" + std::string(l.substr(0, label)), at, label);
+                out.block("%" + std::string(l.substr(0, label)), plain_name(l.substr(0, label)), at);
                 ln.at += label + 1;
                 ln.s.remove_prefix(label + 1);
                 read_words(ln, out, false, &unnamed);
@@ -240,9 +265,7 @@ void llvm_read(std::string_view text, IrReader& out) {
             } else {
                 const size_t eq = l.empty() ? 0 : sigil_end(l, 0);
                 if (!l.empty() && (l[0] == '@' || l[0] == '%') && l.substr(std::min(eq, l.size())).starts_with(" = ")) {
-                    std::string n(l.substr(1, eq - 1));
-                    if (n.size() > 1 && n.front() == '"') n = n.substr(1, n.size() - 2);
-                    out.symbol(n, l[0] == '@' ? 13 : 23, at, at + l.size(), at);
+                    out.symbol(plain_name(l.substr(1, eq - 1)), l[0] == '@' ? 13 : 23, at, at + l.size(), at);
                 }
                 read_words(ln, out, true, &unnamed);
             }
@@ -283,6 +306,7 @@ struct DebugNode {
     enum : u8 { kOther, kFile, kPlace, kScope } kind = kOther;
     u32 line = 0, scope = ~0u, file = ~0u, inlined = ~0u;  // (~0: it names none)
     bool ours = false;  // (a file: the one compiled)
+    std::string path;   // (a file's)
 };
 using DebugNodes = std::unordered_map<u32, DebugNode>;
 
@@ -302,6 +326,7 @@ DebugNodes debug_nodes(std::string_view text, std::string_view source) {
             n.kind = DebugNode::kFile;
             const std::string_view name = field(l, "filename: "), dir = field(l, "directory: ");
             n.ours = same_source(name, source) || (!name.starts_with('/') && !dir.empty() && same_source(std::string(dir) + "/" + std::string(name), source));
+            n.path = n.ours ? std::string(source) : name.starts_with('/') || dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
         } else if (l.starts_with("!DILocation(")) {
             n.kind = DebugNode::kPlace;
         } else if (l.starts_with("!DISubprogram(") || l.starts_with("!DILexicalBlock")) {
@@ -318,22 +343,27 @@ DebugNodes debug_nodes(std::string_view text, std::string_view source) {
 }
 
 // The line of the file compiled that a place is of: its own, or, inlined
-// from another file (a header), the line it was inlined at.
-u32 source_line(const DebugNodes& nodes, u32 id) {
+// from another file (a header), the line it was inlined at. And every place
+// on the way out, its calls' too, told to `places`.
+u32 source_line(const DebugNodes& nodes, u32 id, LinePlaces* places) {
+    std::optional<u32> ours;
     for (int hops = 0; hops < 64; ++hops) {
         const auto n = nodes.find(id);
-        if (n == nodes.end()) return 0;
+        if (n == nodes.end()) break;
         u32 file = n->second.file;
         for (u32 scope = n->second.scope, up = 0; file == ~0u && up < 64; ++up) {
             const auto s = nodes.find(scope);
             if (s == nodes.end()) break;
             file = s->second.file, scope = s->second.scope;
         }
-        if (const auto f = nodes.find(file); f != nodes.end() && f->second.ours) return n->second.line;
-        if (n->second.kind != DebugNode::kPlace || n->second.inlined == ~0u) return 0;
+        if (const auto f = nodes.find(file); f != nodes.end()) {
+            if (f->second.ours && !ours) ours = n->second.line;
+            places->add(places->file(f->second.path), n->second.line);
+        }
+        if (n->second.kind != DebugNode::kPlace || n->second.inlined == ~0u) break;
         id = n->second.inlined;
     }
-    return 0;
+    return ours.value_or(0);
 }
 
 // Every numbered node a line names (not those in its strings).
@@ -384,9 +414,8 @@ IrShown llvm_show(std::string_view text, std::string_view source, bool debug) {
     bool blank = true;
     each_line([&](std::string_view l) {
         std::string_view t = trim(l);
-        u32 line = 0;
         const size_t dbg = l.starts_with('!') ? std::string_view::npos : l.rfind("!dbg !");
-        if (dbg != std::string_view::npos) line = source_line(nodes, number(l.substr(dbg + 6)));
+        const u32 place = dbg != std::string_view::npos ? number(l.substr(dbg + 6)) : ~0u;
         std::string cut;
         if (!debug) {
             if (debug_line(t)) return;
@@ -419,11 +448,12 @@ IrShown llvm_show(std::string_view text, std::string_view source, bool debug) {
         blank = t.empty();
         v.text += l;
         v.text += '\n';
-        v.line.push_back(line);
+        v.line.push_back(place == ~0u ? 0 : source_line(nodes, place, &v.places));
+        v.places.line_done();
     });
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }

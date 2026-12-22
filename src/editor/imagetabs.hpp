@@ -85,6 +85,9 @@ public:
     // as it takes), the rest of a wide one a drag or a key away; its top left
     // shown first (the first time).
     static void drawn(ImageView& v, double per, double least);
+    // A point of the picture (0 to 1 across it) in view from when it is next
+    // drawn, at the scale it then has: the picture centred on it if it is not.
+    static void reveal(ImageView& v, double fx, double fy);
     // A view's own bottom row (a schematic's, the treemap's): what it says of
     // what is shown, and the view's keys ({"h j k l", "move"}), in place of a
     // picture's size and its zoom's keys. Nothing given: a picture's.
