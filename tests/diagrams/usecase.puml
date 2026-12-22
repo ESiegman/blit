@@ -1,0 +1,18 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+actor Guest as g
+:Head chef: as c
+package Restaurant {
+  usecase "Eat food" as UC1
+  usecase UC2 as "Pay for
+  the food"
+  (Cook) as UC3
+}
+g --> UC1
+g --> UC2
+UC1 .> UC2 : <<include>>
+c --> UC3
+UC3 <|- UC1
+note right of UC3 : with salt
+@enduml

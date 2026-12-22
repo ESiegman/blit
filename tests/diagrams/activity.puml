@@ -1,0 +1,39 @@
+@startuml
+|Shop|
+start
+:Take the order;
+if (In stock?) then (yes)
+  :Pack it;
+else (no)
+  #pink:Order more;
+  note right: takes a week
+  if (Still sold?) then (no)
+    stop
+  endif
+endif
+|#AntiqueWhite|Courier|
+repeat
+  :Knock;
+backward :Wait a day;
+repeat while (Anyone in?) is (no) not (yes)
+fork
+  :Hand over;
+fork again
+  :Take a photo]
+end fork
+while (More parcels?) is (yes)
+  :Next one|
+endwhile (no)
+partition "The end" {
+  -> at last;
+  :Drive home/
+  switch (Weather?)
+  case (sun)
+    :Walk;
+  case (rain)
+    :Bus;
+  endswitch
+}
+(A)
+stop
+@enduml

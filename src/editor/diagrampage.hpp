@@ -38,6 +38,7 @@ struct DiagramPart {
     std::string why;
     std::string about;   // (under its name: what is its own, such as its clocks' colours)
     int up = -1;         // the diagram it is a part of (Backspace goes there, if it was not gone into from one)
+    std::vector<u32> lines{};  // the file's line each of its statements is from (diagramlang.hpp), or none
 };
 
 struct DiagramPage {
@@ -61,20 +62,5 @@ struct DiagramPage {
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };
-
-// A file that is one diagram's own source, as it is drawn: Mermaid's .mmd
-// and .mermaid, a WaveDrom timing diagram's .wavedrom and .wavejson.
-inline bool diagram_source_file(std::string_view path) {
-    for (const std::string_view e : {".mmd", ".mermaid", ".wavedrom", ".wavejson"})
-        if (path.ends_with(e)) return true;
-    return false;
-}
-
-// A memory map: its own .memmap, or a linker script's .ld and .lds.
-inline bool memmap_file(std::string_view path) { return path.ends_with(".memmap") || path.ends_with(".ld") || path.ends_with(".lds"); }
-
-// A file whose preview is a diagram tab following it (those, Graphviz's
-// .dot and .gv, a Vivado block design's .bd, a memory map), not the Markdown preview.
-inline bool diagram_file(std::string_view path) { return diagram_source_file(path) || path.ends_with(".dot") || path.ends_with(".gv") || path.ends_with(".bd") || memmap_file(path); }
 
 }  // namespace blit

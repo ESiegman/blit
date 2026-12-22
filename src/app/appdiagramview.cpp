@@ -1,8 +1,9 @@
 // The diagram tabs: each a page of a feature's diagrams (diagrampage.hpp),
 // laid out and painted on a thread of its own (diagramtab.hpp, then the
 // diagrams' rasterizer), the picture shown as the picture tabs show theirs.
-// A Graphviz file's (.dot, .gv), a block design's (.bd) or a memory map's
-// (.memmap, a linker script's) tab beside its text follows it: painted
+// A Graphviz file's (.dot, .gv), a block design's (.bd), a memory map's
+// (.memmap, a linker script's) or a diagram language's (.puml, .d2,
+// .mmd...) tab beside its text follows it: painted
 // again as it is edited.
 #include "appdiagramview.hpp"
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "blockdesign.hpp"
+#include "diagramlang.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
@@ -110,7 +112,7 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     if (memmap_file(path)) {
-        if (!path.ends_with(".memmap")) {  // (a linker script: as the map it says)
+        if (memmap_script(path)) {  // (a linker script: as the map it says)
             const MemMap m = memmap_from_ld(text, nullptr);
             return memmap_page(m, memmap_text(m), path);
         }
@@ -118,17 +120,23 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         p.keys = {{"a", "section"}, {"r", "region"}, {"c", "change"}, {"x", "take out"}, {"J K", "move"}, {"w", "write .ld and .h"}};
         return p;
     }
-    if (diagram_source_file(path)) {
-        if (path.ends_with(".wavedrom") || path.ends_with(".wavejson")) {  // (its constraints as its nodes)
-            p = timing_page(name, text, path, 1);
-            p.title = "Diagram: " + name;
-            return p;
-        }
-        p.heading = name;
-        p.diagrams.push_back({"", text, "Nothing in it", {}});
+    const DiagramLanguage* language = diagram_file_language(path);
+    if (language && language == diagram_fence("wavedrom")) {  // (its constraints as its nodes)
+        p = timing_page(name, text, path, 1);
+        p.title = "Diagram: " + name;
         return p;
     }
     p.heading = name;
+    if (language) {
+        for (DiagramSaid& d : language->read(text)) {
+            // (what it has that is not drawn, each at its line, under its name)
+            std::string about;
+            for (const std::string& left : d.left_out) about += (about.empty() ? "" : "\n") + left;
+            for (DiagramSaidNode& n : d.nodes) p.nodes.push_back({p.diagrams.size(), std::move(n.id), std::move(n.about), path, n.line, -1});
+            p.diagrams.push_back({std::move(d.name), std::move(d.mermaid), std::move(d.why), std::move(about), -1, std::move(d.lines)});
+        }
+        return p;
+    }
     std::string why;
     std::vector<DotNode> nodes;
     std::string chart = dot_to_mermaid(text, &why, &nodes);
@@ -241,7 +249,7 @@ void DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .gv, .bd, .mmd, .wavedrom, .memmap, .ld)", 1);
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .wavedrom, .bd, .memmap, .ld)", 1);
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {

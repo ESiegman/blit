@@ -1,0 +1,32 @@
+@startuml
+title Signing in
+autonumber
+actor User as u #LightBlue
+participant "Web app" as web
+database Accounts as db
+queue Mail
+
+box "Behind the wall" #EEE
+  participant Auth
+end box
+
+u -> web ++ : opens **the page**
+web -> Auth ++ : token?
+note right of Auth: checks the\nsignature
+Auth -[#red]-> db : look up
+db --> Auth : a row
+alt known
+  Auth --> web : yes
+else unknown
+  Auth --> web -- : no
+end
+group Later [in the background]
+  web ->> Mail : say hello
+end
+== Done ==
+web -> web : tidy
+...5 minutes later...
+return ok
+u ->x Mail : lost
+ref over u, web : see the other page
+@enduml

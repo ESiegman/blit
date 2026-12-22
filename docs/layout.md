@@ -205,6 +205,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
@@ -229,6 +230,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
+- `d2.cpp, d2.hpp`: D2's text as a tree of maps (d2parse.cpp), which d2.cpp makes the diagram of
+- `d2parse.cpp`: D2's text read into its maps (d2.hpp).
 - `dap.cpp, dap.hpp`: A debugger, through the Debug Adapter Protocol
 - `datafile.cpp, datafile.hpp`: Data files shown in the table view (tabletabs.hpp) that are not text
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
@@ -236,7 +239,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
+- `diagramlang.cpp, diagramlang.hpp`: Diagrams written in other languages than Mermaid's (PlantUML, D2, C4's macros), said again as Mermaid sources, which blit lays out and draws itself (diagram....
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
+- `diagramsay.hpp`: What the readers of other diagram languages (diagramlang.hpp) share
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
@@ -382,6 +387,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
 - `pins.cpp, pins.hpp`: An FPGA design's pins (native-fpga.md 10)
+- `plantuml.cpp, plantuml.hpp`: PlantUML's readers (diagramlang.hpp's plantuml_read)
+- `plantumlactivity.cpp`: PlantUML's activity diagrams (plantuml.hpp) as flowcharts
+- `plantumlgraph.cpp`: PlantUML's diagrams of things and relations (plantuml.hpp)
+- `plantumlplan.cpp`: PlantUML's plans (plantuml.hpp)
+- `plantumlsequence.cpp`: PlantUML's sequence and state diagrams, as Mermaid's (plantuml.hpp).
 - `plotfiles.cpp, plotfiles.hpp`: A live figure's files read (blit_mpl and blit_session write them beside its picture; appplots.cpp draws and brushes it)
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)

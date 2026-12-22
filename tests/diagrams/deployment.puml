@@ -1,0 +1,38 @@
+@startuml
+actor actor
+agent agent
+artifact artifact
+boundary boundary
+card card
+cloud cloud
+collections collections
+component component
+control control
+database database
+entity entity
+file file
+folder folder
+frame frame
+hexagon hexagon
+interface interface
+node node
+package package
+person person
+queue queue
+rectangle rectangle
+stack stack
+storage storage
+usecase usecase
+actor --> card
+agent ==> cloud #line:red
+artifact -[dashed,#blue]-> collections
+boundary --* component
+control --+ database
+entity --^ file
+folder --# frame
+hexagon --@ interface
+node ~~> package
+person --|> queue
+rectangle <--> stack : both
+storage --o usecase
+@enduml

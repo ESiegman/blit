@@ -1,0 +1,49 @@
+title: |md
+  # A small shop
+| {near: top-center}
+direction: right
+vars: {
+  colour: "#dbeafe"
+}
+classes: {
+  store: {
+    shape: cylinder
+    style.fill: ${colour}
+    style.font-color: "#111"
+  }
+}
+customer: Customer {shape: person}
+shop: The shop {
+  web: Web pages {style.multiple: true}
+  api -> db: reads {
+    style.stroke-dash: 3
+    target-arrowhead: many {shape: cf-many}
+  }
+  db.class: store
+  web -> api: calls
+  web -> api
+  queue: jobs {shape: queue}
+  api -> queue -> worker
+}
+customer -> shop.web: "buys; pays"
+shop.worker <-> mail: {source-arrowhead.shape: diamond}
+(shop.web -> shop.api)[1].style.stroke: red
+mail: {shape: cloud; icon: https://example.com/mail.svg}
+note: |md
+  **Closed** on Sundays
+  - and holidays
+|
+shapes: {
+  a: {shape: page}
+  b: {shape: parallelogram}
+  c: {shape: document}
+  d: {shape: package}
+  e: {shape: step}
+  f: {shape: callout}
+  g: {shape: stored_data}
+  h: {shape: diamond}
+  i: {shape: oval}
+  j: {shape: circle; style.double-border: true}
+  k: {shape: hexagon}
+  l: {shape: square; style.3d: true}
+}

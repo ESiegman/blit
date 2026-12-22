@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "buildscan.hpp"
+#include "diagramlang.hpp"
 #include "diagrampage.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -129,7 +130,7 @@ void MemmapFeature::read_text(const std::string& from, const std::string& text) 
 
 void MemmapFeature::read_script() {
     const Doc* const d = docs_.front_doc();
-    if (d && !d->diagram && memmap_file(d->ed.path) && !d->ed.path.ends_with(".memmap")) return read_text(d->ed.path, text_of(*d));
+    if (d && !d->diagram && memmap_script(d->ed.path)) return read_text(d->ed.path, text_of(*d));
     status_.ask_file("Read which linker script?", workspace_.work_root(), [this](const std::string& path) {
         std::string text;
         if (!fs_read(path, &text, 16u << 20)) return status_.notify("Could not read " + path, 2);

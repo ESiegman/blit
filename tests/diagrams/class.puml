@@ -1,0 +1,33 @@
+@startuml
+!theme plain
+package shapes {
+  abstract class Shape {
+    # name : String
+    {static} count : int
+    __
+    + {abstract} area() : double
+    + draw(Canvas c)
+  }
+  interface Drawable
+  class Circle extends Shape implements Drawable {
+    - radius : double
+    .. made by ..
+    + Circle(double r)
+  }
+  class "A square" as Square #LightGreen
+}
+enum Colour {
+  RED
+  GREEN
+}
+class List<T>
+Shape <|-- Square
+Shape "1" *-- "0..*" Point : corners >
+Shape --> Colour
+Square ..> List : uses
+Circle -up-o Canvas
+note right of Circle : a **round** one
+note "Loose words" as N1
+N1 .. Colour
+Square : + side : double
+@enduml
