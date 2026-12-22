@@ -64,6 +64,11 @@ static std::string cells(const std::string& s) {
         add(out, std::to_string(c.line) + "-" + std::to_string(c.end) + " " + c.lang + (c.closed ? "" : " open") + (c.output() ? " out" : "") + " {" + note_cell_code(s, c) + "}");
     return out;
 }
+static std::string verbatim(const std::string& s) {
+    std::string out;
+    for (const auto& [from, to] : note_read(s).verbatim) add(out, s.substr(from, to - from));
+    return out;
+}
 static std::string headings(const std::string& s) {
     std::string out;
     for (const NoteHeading& h : note_read(s).headings) add(out, std::to_string(h.line) + " " + std::to_string(h.level) + " " + h.text);
@@ -180,6 +185,13 @@ static void test_headings() {
 }
 
 // (A file made so that a reader that looks ahead again and again never ends.)
+static void test_verbatim() {
+    check("code in a line", verbatim("a `b [[c]]` d ``e ` f``"), "`b [[c]]` | ``e ` f``");
+    check("a comment, and one of many lines", verbatim("a <!-- b --> c\n\n<!-- d\n\ne -->\nf"), "<!-- b --> | <!-- d\n\ne -->\n");
+    check("indented code", verbatim("a\n\n    b\n\nc"), "b");
+    check("text", verbatim("a *b* [[c]] $d$\n\n```\ne\n```\n"), "");
+}
+
 static void test_slow() {
     const size_t n = 100'000;
     const auto many = [&](const char* s) {
@@ -207,6 +219,7 @@ int main() {
     test_callouts();
     test_cells();
     test_headings();
+    test_verbatim();
     test_slow();
     check("names", std::string(note_title("a/b.c.md")) + " " + std::string(note_title("x.MD")) + (note_file(".md") ? " y" : " n") + (note_file("a.txt") ? "y" : "n") + (note_file(".hidden.md") ? "y" : "n"), "b.c x nnn");
     if (failed == 0) std::printf("notemd ok\n");
