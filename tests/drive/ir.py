@@ -259,11 +259,12 @@ def test_this_machines_own(t):
     for form, tools, want in (("GIMPLE", ("g++-16", "g++-15", "g++-14"), "twice (int x)"), ("GCC RTL, final", ("g++-16", "g++-15", "g++-14"), "(_Z5twicei, "), ("LLVM IR", ("clang++",), "@_Z5twicei(")):
         if not any(shutil.which(p) for p in tools):
             continue
-        t.write("own/two.cpp", "int twice(int x) {\n    return 2 * x;\n}\n")
+        # (Line 3 is a store: arithmetic alone GCC may fold into the return, with the return's line, as it does for AArch64.)
+        t.write("own/two.cpp", "int calls;\nint twice(int x) {\n    calls = x;\n    return 2 * x;\n}\n")
         b = t.blit(t.path("own/two.cpp"), env={"BLIT_INIT": t.write("plain.lua", INIT)})
         b("irdump:open:%s" % form)
         found.append(form)
         t.check("%s: the function in it" % form, want in b.one("asmdump:grep:" + want), True)
-        t.check("%s: line 2 of the file has some of it" % form, len(b.one("vim:2G;asmdump")) > len("2:"), True)
+        t.check("%s: line 3 of the file has some of it" % form, len(b.one("vim:3G;asmdump")) > len("3:"), True)
     if not found:
         t.skip("neither GCC (as g++-16) nor Clang is here")
