@@ -6,7 +6,7 @@ the code the build made of it and back, and what one entry expands to.
 
 **Out of the box**, in a checkout of LLVM or GCC with a build beside it:
 open `RISCVInstrInfo.td` or `riscv.md`, put the cursor in an entry and press
-`\cIg`. Nothing goes in init.lua, and no language server is needed.
+`\cHg`. Nothing goes in init.lua, and no language server is needed.
 
 On this page: [Colours](#colours) · [Definitions](#definitions) · [Generated code, and back](#generated-code-and-back) · [What an entry expands to](#what-an-entry-expands-to) · [Which build](#which-build) · [What is missing](#what-is-missing)
 
@@ -32,14 +32,14 @@ an `include`, it opens the file. A name with several definitions gives a
 list. A language server for TableGen set up in init.lua answers instead, as
 for any language.
 
-**Go to a compiler definition…** (`\cIf`) lists every entry of these files,
+**Go to a compiler definition…** (`\cHf`) lists every entry of these files,
 to type a part of its name.
 
 What is typed and not saved yet counts, in every file that is open.
 
 ## Generated code, and back
 
-**Go between a compiler definition and its generated code** (`\cIg`) looks
+**Go between a compiler definition and its generated code** (`\cHg`) looks
 through what the build generated for the entry the cursor is in, or the one
 it names:
 
@@ -64,7 +64,7 @@ generated code says. blit then goes by the names alone, and says so.
 
 ## What an entry expands to
 
-**Show what the compiler definition expands to** (`\cIe`) opens it in a tab:
+**Show what the compiler definition expands to** (`\cHe`) opens it in a tab:
 
 - TableGen: the records `llvm-tblgen` makes of the entry, each field with
   its final value and the line that set it. blit runs the `llvm-tblgen` of
@@ -74,7 +74,7 @@ generated code says. blit then goes by the names alone, and says so.
 - GCC: a copy of the pattern for each value of its iterators, with every
   attribute filled in, as GCC's generators see it. No tool is needed.
 
-The commands above work in that tab too: `\cIg` on one record or copy finds
+The commands above work in that tab too: `\cHg` on one record or copy finds
 the code of that one alone.
 
 ## Which build
