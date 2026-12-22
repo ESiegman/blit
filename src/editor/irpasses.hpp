@@ -103,6 +103,10 @@ public:
     // The functions given since the step are all there are now; one of them is gone.
     void whole();
     void gone(std::string_view name);
+    // The functions there are at the end, where the compiler does not say
+    // which it dropped on the way: another is gone from the step that took
+    // the last mention of it, as `sign` starts one (@name).
+    void ended(const std::vector<std::string>& names, char sign);
     // The step changed something that it does not print.
     void hidden(std::string note);
     void stopped(std::string said) { out_.stopped = std::move(said); }
@@ -152,9 +156,10 @@ std::string pass_run_line(const PassRecorder& by, std::string_view text, const s
 // unless there is a recording with `mark` in it all the same (a pass that
 // crashed is the one to look at), then ended by a line kPassStopped and what
 // was said last. `more`: options an older compiler may not know, left out
-// where it fails with them.
-std::vector<std::string> pass_from_errors(std::vector<std::string> command, const std::string& mark, const std::string& more = {});
-inline constexpr std::string_view kPassStopped = "@@ stopped";
+// where it fails with them. `end`: what it writes to its standard output
+// after the recording, after a line kPassEnd.
+std::vector<std::string> pass_from_errors(std::vector<std::string> command, const std::string& mark, const std::string& more = {}, bool end = false);
+inline constexpr std::string_view kPassStopped = "@@ stopped", kPassEnd = "@@ end";
 
 struct PassesAdded {
     PassesAdded(int order, PassRecorder r);

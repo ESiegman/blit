@@ -1,0 +1,91 @@
+
+;; Function total (_Z5totalPKii, funcdef_no=1, decl_uid=4621, cgraph_uid=2, symbol_order=1)
+
+Removing basic block 6
+Removing basic block 7
+Removing basic block 8
+int total (const int * a, int n)
+{
+  unsigned long ivtmp.8;
+  int s;
+  int _4;
+  int _13;
+  void * _18;
+  unsigned long _19;
+  unsigned long _20;
+  unsigned long _22;
+
+  <bb 2> [local count: 118111600]:
+  [scale.cpp:6:23 discrim 3] if (n_8(D) > 0)
+    goto <bb 3>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 3> [local count: 105119324]:
+  ivtmp.8_10 = (unsigned long) a_9(D);
+  _19 = (unsigned long) n_8(D);
+  _20 = _19 * 4;
+  _22 = ivtmp.8_10 + _20;
+
+  <bb 4> [local count: 955630224]:
+  # s_15 = PHI <s_11(4), [scale.cpp:5:9] 0(3)>
+  # ivtmp.8_5 = PHI <ivtmp.8_14(4), ivtmp.8_10(3)>
+  _18 = (void *) ivtmp.8_5;
+  [scale.cpp:6:43 discrim 1] _4 = MEM[(const int *)_18];
+  [scale.cpp:2:38] _13 = _4 * 2;
+  [scale.cpp:6:35 discrim 2] s_11 = _13 + s_15;
+  [scale.cpp:6:23 discrim 3] ivtmp.8_14 = ivtmp.8_5 + 4;
+  [scale.cpp:6:23 discrim 3] if (ivtmp.8_14 != _22)
+    goto <bb 4>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 5> [local count: 118111600]:
+  # s_16 = PHI <s_11(4), [scale.cpp:5:9] 0(2)>
+  [scale.cpp:7:12 discrim 1] return s_16;
+
+}
+
+
+
+;; Function clear (_Z5clearPii, funcdef_no=2, decl_uid=4632, cgraph_uid=3, symbol_order=2)
+
+Removing basic block 6
+Removing basic block 7
+Removing basic block 8
+void clear (int * a, int n)
+{
+  unsigned long ivtmp.16;
+  void * _16;
+  unsigned long _17;
+  unsigned long _18;
+  unsigned long _20;
+
+  <bb 2> [local count: 118111600]:
+  [scale.cpp:11:23 discrim 2] if (n_7(D) > 0)
+    goto <bb 3>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 3> [local count: 105119324]:
+  ivtmp.16_11 = (unsigned long) a_8(D);
+  _17 = (unsigned long) n_7(D);
+  _18 = _17 * 4;
+  _20 = ivtmp.16_11 + _18;
+
+  <bb 4> [local count: 955630224]:
+  # ivtmp.16_4 = PHI <ivtmp.16_12(4), ivtmp.16_11(3)>
+  _16 = (void *) ivtmp.16_4;
+  [scale.cpp:11:38 discrim 1] MEM[(int *)_16] = 0;
+  [scale.cpp:11:23 discrim 2] ivtmp.16_12 = ivtmp.16_4 + 4;
+  [scale.cpp:11:23 discrim 2] if (ivtmp.16_12 != _20)
+    goto <bb 4>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 5> [local count: 118111600]:
+  [scale.cpp:12:1] return;
+
+}
+
+

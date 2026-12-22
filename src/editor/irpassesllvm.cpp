@@ -181,6 +181,7 @@ void step(const Mark& m, PassReader& out) {
 void read(std::string_view text, std::string_view source, PassReader& out) {
     Mark open;
     size_t from = 0;
+    std::string_view loop;  // (what the last pass ran on, where that was a loop)
     auto close = [&](size_t to) {
         if (open.kind == Mark::kStart) dump(text.substr(from, to - from), source, out);
         if (open.kind != Mark::kDump) return;
@@ -194,17 +195,27 @@ void read(std::string_view text, std::string_view source, PassReader& out) {
             close(at);
             return out.stopped(std::string(str_trim(text.substr(std::min(nl + 1, text.size())))));
         }
+        if (l == kPassEnd) {
+            close(at);
+            std::vector<std::string> names;
+            for (at = nl + 1; at < text.size(); at = std::min(text.find('\n', at), text.size()) + 1)
+                if (text.substr(at, 7) == "define ") names.push_back(name_at(text.substr(at, text.find('\n', at) - at)));
+            return out.ended(names, '@');
+        }
         if (const Mark m = mark_of(l); m.kind != Mark::kNone) {
             close(at);
             open = m;
             from = std::min(nl + 1, text.size());
+            if (!m.on.empty()) loop = m.on.contains(" in function ") ? m.on : std::string_view{};
             if (m.kind == Mark::kSame) step(m, out);
             if (m.kind == Mark::kGone) {
                 step(m, out);
                 out.gone(m.on);
             }
-            if (m.kind == Mark::kLost) {
-                step(m, out);
+            // (A manager of passes is none itself. The compiler names no more
+            // than the pass: it ran on the loop of the one before it.)
+            if (m.kind == Mark::kLost && !m.pass.starts_with("PassManager<")) {
+                step({m.kind, m.pass, m.on.empty() ? loop : m.on}, out);
                 out.hidden("what it ran on is gone: what it changed is with the next pass's");
             }
         } else if (l.starts_with("*** IR ") || l.starts_with("; *** IR ")) {
@@ -222,7 +233,7 @@ std::vector<std::string> command(std::vector<std::string> compile) {
     const std::vector<std::string> with{"-S", "-emit-llvm", "-g", "-fno-discard-value-names", "-mllvm", "-print-changed", "-o", "-"};
     compile.insert(compile.begin() + 1, with.begin(), with.end());
     // (From LLVM 20 on: a loop's pass prints the function, and each instruction its line.)
-    return pass_from_errors(std::move(compile), kMark, "-mllvm -print-loop-func-scope -mllvm -print-inst-debug-locs");
+    return pass_from_errors(std::move(compile), kMark, "-mllvm -print-loop-func-scope -mllvm -print-inst-debug-locs", true);
 }
 
 }  // namespace
@@ -238,8 +249,14 @@ BLIT_PASSES(llvm, 100, {
     .tool = "opt",
     .tool_default = "opt -passes='default<O2>'",
     .tool_command = [](std::vector<std::string> words) {
-        words.insert(words.end(), {"-disable-output", "-print-changed"});
-        return pass_from_errors(std::move(words), kMark, "-print-loop-func-scope -print-inst-debug-locs");
+        for (size_t k = 1; k < words.size();) {  // (what is said below: each may be there once)
+            const std::string_view w = std::string_view(words[k]).substr(words[k].starts_with("--") ? 1 : 0);
+            const size_t n = w == "-o" ? std::min<size_t>(2, words.size() - k) : w == "-S" || w == "-disable-output" || w == "-print-changed" ? 1 : 0;
+            words.erase(words.begin() + static_cast<std::ptrdiff_t>(k), words.begin() + static_cast<std::ptrdiff_t>(k + n));
+            k += !n;
+        }
+        words.insert(words.end(), {"-S", "-o", "-", "-print-changed"});
+        return pass_from_errors(std::move(words), kMark, "-print-loop-func-scope -print-inst-debug-locs", true);
     },
 })
 

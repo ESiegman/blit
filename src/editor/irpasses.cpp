@@ -1,6 +1,7 @@
 #include "irpasses.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -330,6 +331,38 @@ void PassReader::gone(std::string_view name) {
     put(find(name), std::move(t));
 }
 
+void PassReader::ended(const std::vector<std::string>& names, char sign) {
+    const u32 last = static_cast<u32>(out_.steps.size() - 1);
+    for (u32 u = 0; last && u < out_.units.size(); ++u) {
+        PassUnit& unit = out_.units[u];
+        if (unit.name.empty() || unit.texts.empty() || unit.texts.back().gone || std::ranges::contains(names, unit.name)) continue;
+        u32 at = unit.texts.back().step;  // (the last step it was in)
+        for (u32 k = last; k > at; --k)
+            if (std::ranges::contains(out_.steps[k].units, u)) at = k;
+        const std::string name = sign + unit.name;
+        auto names_it = [&](const PassText& t) {
+            for (size_t i = t.text.find(name); !t.gone && i != std::string::npos; i = t.text.find(name, i + 1)) {
+                const char after = i + name.size() < t.text.size() ? t.text[i + name.size()] : ' ';
+                if (!std::isalnum(static_cast<unsigned char>(after)) && after != '_' && after != '.' && after != '$') return true;
+            }
+            return false;
+        };
+        u32 step = std::min(at + 1, last);
+        for (const PassUnit& other : out_.units)
+            for (size_t k = 1; &other != &unit && k < other.texts.size(); ++k)
+                if (names_it(other.texts[k - 1]) && !names_it(other.texts[k])) step = std::max(step, other.texts[k].step);
+        PassText gone;
+        gone.step = step;
+        gone.gone = true;
+        gone.removed = 1 + static_cast<u32>(std::ranges::count(unit.texts.back().text, '\n'));
+        if (unit.texts.back().step == step) unit.texts.pop_back();
+        unit.texts.push_back(std::move(gone));
+        PassStep& by = out_.steps[step];
+        by.changed = true;
+        if (!by.units.empty() && !std::ranges::contains(by.units, u)) by.units.push_back(u);
+    }
+}
+
 void PassReader::whole() {
     for (u32 u = 0; u < out_.units.size(); ++u)
         if (!std::ranges::contains(given_, u)) gone(std::string(out_.units[u].name));
@@ -376,6 +409,8 @@ PassRecord pass_read(const PassRecorder& by, std::string_view output, std::strin
     by.read(output, source, reader);
     PassRecord r = reader.take();
     r.steps.front().name = by.began;
+    // (What was said last begins in the middle of an IR printed: from its end on.)
+    if (const size_t end = r.stopped.rfind("\n}\n"); end != std::string::npos) r.stopped = std::string(str_trim(std::string_view(r.stopped).substr(end + 3)));
     return r;
 }
 
@@ -438,17 +473,17 @@ std::string pass_run_line(const PassRecorder& by, std::string_view text, const s
     return {};
 }
 
-std::vector<std::string> pass_from_errors(std::vector<std::string> command, const std::string& mark, const std::string& more) {
+std::vector<std::string> pass_from_errors(std::vector<std::string> command, const std::string& mark, const std::string& more, bool end) {
     std::vector<std::string> out{"sh", "-c",
-                                 "mark=$1; more=$2; shift 2\n"
+                                 "mark=$1; more=$2; end=$3; shift 3\n"
                                  "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-passes.XXXXXX\") || exit 1\n"
                                  "trap 'rm -rf \"$d\"' EXIT\n"
-                                 "\"$@\" $more >/dev/null 2>\"$d/said\" </dev/null; s=$?\n"
-                                 "if [ $s != 0 ] && [ -n \"$more\" ] && ! grep -q -e \"$mark\" \"$d/said\"; then \"$@\" >/dev/null 2>\"$d/said\" </dev/null; s=$?; fi\n"
-                                 "if [ $s = 0 ]; then cat \"$d/said\"; exit 0; fi\n"
+                                 "\"$@\" $more >\"$d/end\" 2>\"$d/said\" </dev/null; s=$?\n"
+                                 "if [ $s != 0 ] && [ -n \"$more\" ] && ! grep -q -e \"$mark\" \"$d/said\"; then \"$@\" >\"$d/end\" 2>\"$d/said\" </dev/null; s=$?; fi\n"
+                                 "if [ $s = 0 ]; then cat \"$d/said\"; [ -z \"$end\" ] || { echo; echo \"$end\"; cat \"$d/end\"; }; exit 0; fi\n"
                                  "if grep -q -e \"$mark\" \"$d/said\"; then cat \"$d/said\"; echo; echo \"" + std::string(kPassStopped) + "\"; tail -n 40 \"$d/said\"; exit 0; fi\n"
                                  "cat \"$d/said\" >&2; exit $s",
-                                 "sh", mark, more};
+                                 "sh", mark, more, end ? std::string(kPassEnd) : std::string()};
     out.insert(out.end(), std::make_move_iterator(command.begin()), std::make_move_iterator(command.end()));
     return out;
 }

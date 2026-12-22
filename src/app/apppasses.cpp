@@ -354,7 +354,7 @@ void PassesFeature::list_fill(Stepper& s) {
         if (!on.empty()) t.add(4, "  " + on);
         if (row + 1 < s.rows.size()) t.add(0, "\n");
     }
-    if (!r.stopped.empty()) t.add(4, "\n      the compiler stopped here: " + r.stopped.substr(0, r.stopped.find('\n')));
+    if (!r.stopped.empty()) t.add(2, "\n\nThe compiler stopped here:\n"), t.add(4, r.stopped);
     panels_.view_fill(s.list, std::move(t.text), std::move(t.off), std::move(t.style), at, 0);
 }
 
