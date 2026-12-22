@@ -189,6 +189,7 @@ add_executable(blit
   appslurm.cpp
   appslx.cpp
   appsnippet.cpp
+  appslowbuild.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp

@@ -131,6 +131,55 @@ do the same.
 The commit is read from git's own files, so nothing is run for it. Runs
 in a folder on another machine are not kept.
 
+### What makes the build slow
+
+"Find what makes the build slow" (`\` p f) reads the last build Ninja ran
+in the project's folder (the build folder built last, if there are
+several; if there is none, it asks for the build folder) and opens a page that says where its time went. The lines at the
+top name the slowest header, how long the critical path is, the file that
+got slower and the change that would save the most. The page opens at
+once, and is made again when the headers have been timed, which takes
+about a minute at most.
+
+**Headers.** Each header the project's files include, with how many files
+read it, how long it takes on its own (without the headers it includes),
+with them, and its own time in all of those files. Where the build ran
+Clang with `-ftime-trace`, those are the times Clang wrote. Otherwise blit
+runs the build's own compiler on each header alone, with the flags of a
+file that includes it, and takes off the compiler's own start. That works
+the same with GCC and Clang. The headers that bring the most text to the most
+files are timed first, and the page says how many were left out when the
+time ran out, and which do not compile by themselves. What a precompiled
+header brings to a file counts for nothing there.
+
+**Critical path.** The longest chain of steps in the last build that each
+wait for the one before, from Ninja's log and its graph (`ninja -t
+query`), with how long each took and how long it waited for a free job. No
+number of jobs builds the project faster than that chain.
+
+**Slowest files.** The ten that take the longest to compile. With Clang's
+traces, how long reading each took and how long making its code did.
+
+**Slower than before.** Each build run from blit keeps how long every
+file took to compile at the commit checked out, the last 200,000 of those
+times. A file is listed when it takes at least 1.3 times as long, and
+0.2 seconds more, at every commit since one than at those before it. The
+page gives both times and that commit. A build that was slower for every
+file alike (a busier machine, a new compiler) does not list them all: the
+page says so in one line.
+
+**Precompiled headers** and **unity builds.** For each of the three
+targets that take the longest (of three files or more), what each would
+save, in time spent compiling and on the clock. A precompiled header is
+made in blit's cache of the headers most of the target's files read, and
+timed as it is made and as it is loaded. For a unity build, eight of the
+target's files at a time, the headers of its first eight files are timed
+apart and together. The page shows the lines that turn it on with CMake or
+Meson, and says when a target has it already or would save too little.
+
+It needs `ninja` (CMake's own, or the one on the PATH). Nothing is written
+in the build folder.
+
 What the build prints is read for problems as it comes, on the terminal's
 own reading thread (nothing per frame): GCC's and Clang's
 `path:line:col: error: message` (and `warning`, `fatal error`; Clang's

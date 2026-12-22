@@ -106,8 +106,10 @@ void Wrap::breaks(std::string_view t, u32 width, u32 tab, std::vector<u32>* out,
 
 void Wrap::set(Editor* ed, u64 doc, const Folds* folds, u64 folds_gen, u32 width, u32 tab) {
     width = std::max<u32>(width, 8);
-    if (ed == ed_ && doc == doc_ && width == width_ && tab == tab_ && folds_gen == folds_gen_ && folds == folds_) return;
-    if (ed != ed_ || doc != doc_) {  // (another text: its notes are not these)
+    const u64 opened = ed ? ed->openings() : 0;
+    const bool same_text = ed == ed_ && doc == doc_ && opened == opened_;  // (not one opened in its place: a page of the Docs tab made again)
+    if (same_text && width == width_ && tab == tab_ && folds_gen == folds_gen_ && folds == folds_) return;
+    if (!same_text) {  // (another text: its notes are not these)
         notes_.clear();
         hints_key_ = ~0ull;
     }
@@ -119,9 +121,9 @@ void Wrap::set(Editor* ed, u64 doc, const Folds* folds, u64 folds_gen, u32 width
     // (Only the width changed, as each frame of a window or split being
     // dragged does: a line known to fit in one row at the new width is
     // not looked at again; only those that may not are measured.)
-    const bool only_width = ed == ed_ && doc == doc_ && tab == tab_ && folds_gen == folds_gen_ && folds == folds_ && ed_ && count_.size() == ed_->buf.line_count() &&
+    const bool only_width = same_text && tab == tab_ && folds_gen == folds_gen_ && folds == folds_ && ed_ && count_.size() == ed_->buf.line_count() &&
                             fit_.size() == count_.size();
-    doc_ = doc, folds_ = folds, folds_gen_ = folds_gen, width_ = width, tab_ = tab;
+    doc_ = doc, opened_ = opened, folds_ = folds, folds_gen_ = folds_gen, width_ = width, tab_ = tab;
     if (folds_ && ed_) folds_->sync(ed_->buf, ed_->revision());  // (what is hidden, as the text is now)
     const u64 lines = ed_ ? ed_->buf.line_count() : 0;
     if (only_width) {

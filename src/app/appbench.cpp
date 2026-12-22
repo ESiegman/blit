@@ -56,6 +56,7 @@
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
+#include "appslowbuild.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1877,6 +1878,8 @@ void App::run_script(const char* script) {
             cpp_depth().vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
             cpp_depth().build_times_open(arg);
+        } else if (verb == "slowbuildwait") {  // "Find what makes the build slow" has timed all it will (two minutes at most)
+            settle_until([&] { return !slow_builds().busy(); }, 120'000);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
             profiling().prof_insns();
         } else if (verb == "profstop") {

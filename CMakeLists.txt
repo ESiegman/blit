@@ -413,6 +413,15 @@ if(BLIT_DEV)
     add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
+    # Each file's compile time at each commit, and what has grown (tests/compiletimes_test.cpp).
+    add_executable(blit_compiletimes_test tests/compiletimes_test.cpp)
+    target_link_libraries(blit_compiletimes_test PRIVATE blit_core)
+    add_test(NAME compiletimes COMMAND blit_compiletimes_test)
+    # Why a build is slow: Ninja's log and graph, Clang's traces, headers
+    # timed, precompiled headers and unity builds weighed (tests/slowbuild_test.cpp).
+    add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
+    target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
+    add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
     # Commands: how often each is run and the order that gives, the old
     # recent-commands file moved in (tests/commandcounts_test.cpp); the answers
     # kept for questions, and those that never are (tests/askhistory_test.cpp).
@@ -929,6 +938,8 @@ if(BLIT_DEV)
     blit_drive_test(arch)
     blit_drive_test(locate)
     blit_drive_test(runs)
+    # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.
+    blit_drive_test(slowbuild)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.

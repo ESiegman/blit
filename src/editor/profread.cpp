@@ -17,6 +17,7 @@
 
 #include "fsio.hpp"
 #include "json.hpp"
+#include "ninjalog.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
 #include "build.hpp"
@@ -808,29 +809,33 @@ bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, 
     // (Clang's: times in microseconds from beginningOfTime, which is since the epoch.)
     const double base = root["beginningOfTime"].is_number() ? root["beginningOfTime"].number() : 0;
     std::vector<Span> spans;
-    std::map<std::pair<i64, std::string>, std::vector<double>> open;  // B events waiting for their E
+    // B events waiting for their E. (Clang since 19 writes a file's parse as
+    // an async pair, b and e, its name on the first alone.)
+    std::map<std::pair<i64, std::string>, std::vector<std::pair<double, std::string>>> open;
     for (const json::Value e : events) {
         const std::string_view ph = e["ph"].str();
-        if (ph != "X" && ph != "B" && ph != "E") continue;
+        const bool begins = ph == "B" || ph == "b", ends = ph == "E" || ph == "e";
+        if (ph != "X" && !begins && !ends) continue;
         std::string label(e["name"].str());
         if (label.starts_with("Total ")) continue;  // (Clang's sums of each kind, beside the spans)
         const std::string_view detail = e["args"]["detail"].str();
         const i64 tid = e["tid"].integer();
         const double ts = e["ts"].number() * 1000;
-        if (ph == "B") {
-            open[{tid, label}].push_back(ts);
-            continue;
-        }
-        double dur = e["dur"].number() * 1000;
-        if (ph == "E") {
+        if (ends) {
             auto it = open.find({tid, label});
             if (it == open.end() || it->second.empty()) continue;
-            dur = ts - it->second.back();
+            const double dur = ts - it->second.back().first;
+            spans.push_back({ts - dur, dur, std::move(it->second.back().second), tid, {}, 0});
             it->second.pop_back();
-            spans.push_back({ts - dur, dur, label, tid, {}, 0});
             continue;
         }
+        const std::string kind = label;
         if (!detail.empty()) label += ": " + (detail.starts_with('/') ? std::filesystem::path(detail).lexically_normal().string() : std::string(detail));  // ("/usr/bin/../lib/...": as short as it goes)
+        if (begins) {
+            open[{tid, kind}].emplace_back(ts, std::move(label));
+            continue;
+        }
+        const double dur = e["dur"].number() * 1000;
         spans.push_back({ts, dur, std::move(label), tid, {}, 0});
     }
     if (spans.empty()) return *why = "no spans in it", false;
@@ -912,36 +917,14 @@ bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why) {
 }
 
 bool parse_ninja_log(std::string_view text, Profile* out, std::string* why) {
-    // "# ninja log v5", then a line for each output: start and end (ms from
-    // the build's start), its mtime, the output, its command's hash, as
-    // each step ends. A build run again appends: only the last run's lines
-    // are kept (where the ends go back), and each output's last line.
     struct Edge {
         u64 start = 0, end = 0;
         std::string target;
     };
-    std::vector<Edge> edges;
-    u64 last_end = 0;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        const std::string_view l = text.substr(at, nl - at);
-        at = nl + 1;
-        if (l.empty() || l.front() == '#') continue;
-        std::vector<std::string_view> f;
-        for (size_t s = 0;;) {
-            const size_t tab = l.find('\t', s);
-            f.push_back(l.substr(s, tab == std::string_view::npos ? std::string_view::npos : tab - s));
-            if (tab == std::string_view::npos) break;
-            s = tab + 1;
-        }
-        if (f.size() < 4) continue;
-        Edge e{std::strtoull(std::string(f[0]).c_str(), nullptr, 10), std::strtoull(std::string(f[1]).c_str(), nullptr, 10), std::string(f[3])};
-        if (e.end < last_end) edges.clear();  // (a new run: lines come as steps end, so their ends only grow within one)
-        last_end = e.end;
-        std::erase_if(edges, [&](const Edge& x) { return x.target == e.target; });
-        edges.push_back(std::move(e));
-    }
+    std::vector<Edge> edges;  // (the last build's, a line for each output)
+    for (NinjaStep& e : ninja_log_read(text))
+        if (e.last)
+            for (std::string& o : e.outs) edges.push_back({e.start, e.end, std::move(o)});
     if (edges.empty()) return *why = "no steps in it", false;
     // Each step on the lowest lane free when it started (as many lanes as
     // ran at once), weighing how long it took; its kind (by the output's
@@ -959,9 +942,7 @@ bool parse_ninja_log(std::string_view text, Profile* out, std::string* why) {
         if (lane == lane_free.size()) lane_free.push_back(0);
         lane_free[lane] = e.end;
         const std::string_view t = e.target;
-        const size_t dot = t.find_last_of('.'), slash = t.find_last_of('/');
-        const std::string_view ext = dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash) ? std::string_view{} : t.substr(dot);
-        const std::string_view kind = ext == ".o" || ext == ".obj" ? "compile" : ext == ".a" || ext == ".lib" ? "archive" : ext.empty() || ext == ".so" || ext == ".dylib" || ext == ".exe" || ext == ".dll" ? "link" : "other";
+        const std::string_view kind = ninja_step_kind(t);
         frames.clear();
         Profile::Frame leaf, outer;
         leaf.name = t;
