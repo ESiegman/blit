@@ -2902,8 +2902,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "clang: %s\n", said().c_str());
         } else if (verb == "cppwait") {  // the jobs cpp_job ran (a C and C++ tool's, the Python console's asks) done and heard (25 s at most)
             if (!settle_until([&] { return !cpp_busy(); }, 25'000)) std::fprintf(stderr, "cppwait: still busy\n");
-        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (10 s at most)
-            if (!settle_until([&] { return message_said(arg); }, 10'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
+        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (60 s at most: a benchmark says it at its end)
+            if (!settle_until([&] { return message_said(arg); }, 60'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
         } else if (verb == "asked") {  // the last question there was nobody to ask (a box would have asked it)
             std::fprintf(stderr, "%s\n", asked_.empty() ? "nothing asked" : asked_.c_str());
             asked_.clear();
