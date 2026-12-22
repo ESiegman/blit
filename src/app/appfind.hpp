@@ -15,6 +15,7 @@
 #include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
+#include "refactoraccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
 #include "termaccess.hpp"
@@ -34,7 +35,7 @@ struct VimPattern;
 class FindFeature {
 public:
     FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms, FrameAccess& frame,
-                LayoutAccess& layout, InputAccess& input, SessionAccess& session);
+                LayoutAccess& layout, InputAccess& input, SessionAccess& session, RefactorAccess& refactors);
     FindFeature(const FindFeature&) = delete;
     FindFeature& operator=(const FindFeature&) = delete;
 
@@ -44,6 +45,7 @@ public:
     // shut; what the box has typed, to light in the file in front.
     void file_open(bool replace, const std::string& typed);
     void replace_in_files();
+    void replace_shown_first();
     void file_step(int by);
     const VimPattern* highlight();
 
@@ -81,7 +83,9 @@ public:
     void term_take(u64* from);
     void term_let_go();
     void files_ask();
+    bool files_ready(u64* hits);
     void files_replace();
+    void files_preview();  // every hit replaced, each shown first in a tab, to be ticked or not
     FindScope scope_of();
 
 private:
@@ -100,6 +104,7 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     SessionAccess& session_;
+    RefactorAccess& refactors_;
 };
 
 }  // namespace blit

@@ -66,6 +66,7 @@
 #include "grammars.hpp"
 #include "json.hpp"
 #include "look.hpp"
+#include "refactorplan.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -618,7 +619,9 @@ struct LspFeature::Assist {
     std::string source_kind;
     bool source_quiet = false, resolving_quiet = false;
     u8 actions_only = 0;          // (lsp_actions_only: 1 the refactorings, 2 an #include added)
-    bool rename_preview = false;  // (lsp_rename_preview: the edits as a results tab first)
+    bool rename_preview = false;  // (lsp_rename_preview: each edit shown first)
+    bool actions_preview = false;  // (lsp_actions_preview: the one chosen shown first, though it changes one file)
+    std::string action_title;     // (the last one chosen: what its command's edit is called, when the server does not say)
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
     u32 command_server = 0;     // the server it was run by
     std::function<void(const std::string& result, bool failed)> command_then;  // (one run by blit itself: its answer to that)
@@ -675,11 +678,11 @@ struct LspFeature::Assist {
 };
 
 LspFeature::LspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug,
-                       BoardAccess& board, HdlAccess& hdl_tools, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks,
+                       BoardAccess& board, HdlAccess& hdl_tools, LspAccess& code, RefactorAccess& refactors, PythonAccess& python, NotebookAccess& notebooks,
                        ScriptAccess& scripts, DocsAccess& pages, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                        SessionAccess& session)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), debug_(debug), board_(board), hdl_tools_(hdl_tools),
-      code_(code), python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), terms_(terms), frame_(frame), layout_(layout),
+      code_(code), refactors_(refactors), python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), terms_(terms), frame_(frame), layout_(layout),
       input_(input), session_(session), lsp_(&code.lsp_client()), assist_(std::make_unique<Assist>()) {}
 LspFeature::~LspFeature() = default;
 
@@ -1243,59 +1246,17 @@ void LspFeature::sync_lsp() {
             status_.notify(lsp_->rename_error().starts_with("Cannot rename") ? lsp_->rename_error() : "Cannot rename: " + lsp_->rename_error());
         } else if (e.empty()) {
             status_.notify("Nothing to rename");
-        } else if (std::exchange(a.rename_preview, false)) {
-            // Each edit as a hit of a results tab: dd drops one, "Replace in
-            // the hits left" makes those left.
-            std::vector<ResultHit> hits;
-            for (const LspFileEdit& f : e.files)
-                for (size_t k = 0; k < f.edits.size(); ++k) {
-                    const LspTextEdit& t = f.edits[k];
-                    ResultHit h;
-                    h.path = f.path;
-                    h.line = t.l0;
-                    h.col = t.c0;
-                    h.len = t.l1 == t.l0 && t.c1 > t.c0 ? t.c1 - t.c0 : 0;
-                    h.label = "\xE2\x86\x92 " + t.text;
-                    h.tag = static_cast<u32>(k);
-                    hits.push_back(std::move(h));
-                }
-            code_.results_show_edit("Rename to " + a.rename_to, std::move(hits), std::make_shared<LspWorkspaceEdit>(e));
         } else {
-            // What it changes, file by file: Enter makes the change.
-            size_t edits = 0;
-            for (const LspFileEdit& f : e.files) edits += f.edits.size();
-            std::vector<std::string> items;
-            const bool partial = lsp_->partial();  // (said in the box, and once it is done)
-            items.push_back("Rename to " + a.rename_to + ": " + std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(e.files.size()) +
-                            (e.files.size() == 1 ? " file" : " files") + ops_said(e.ops) + (partial ? " (open files only)" : ""));
-            const std::string* root = workspace_.open_folder();
-            for (const LspFileEdit& f : e.files)
-                items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
-            // (Each open file it changes, as its text is now: the change is
-            // about that text, and is not made to one typed in since.)
-            std::vector<std::pair<u64, u64>> revs;
-            for (const LspFileEdit& f : e.files)
-                if (const Doc* d = lsp_edit_doc(f.path)) revs.emplace_back(d->id, d->ed.revision());
-            auto edit = std::make_shared<LspWorkspaceEdit>(e);
-            status_.choose("Rename", std::move(items), [this, edit, revs, partial](int) {
-                std::vector<u64> clean, dirty;  // (the open files it changes: saved with it, unless they had changes of their own)
-                for (const auto& [id, rev] : revs) {
-                    const Doc* d = docs_.find_doc(id);
-                    if (!d || d->ed.revision() != rev) return status_.notify("Cannot rename: the text changed meanwhile");
-                    (d->ed.modified() ? dirty : clean).push_back(id);
-                }
-                std::string said;
-                lsp_apply(*edit, &said);
-                if (partial) said.insert(std::min(said.find(';'), said.size()), " (open files only)");  // (after how much changed)
-                auto unchanged = [&](u64 id) {  // (one it could not change: read only, or still loading)
-                    const Doc* d = docs_.find_doc(id);
-                    return !d || std::ranges::count(revs, std::pair<u64, u64>{id, d->ed.revision()}) > 0;
-                };
-                std::erase_if(clean, unchanged);
-                std::erase_if(dirty, unchanged);
-                said += session_.save_changed(clean, dirty);
-                status_.notify("Renamed: " + said);
-            });
+            // What it changes, file by file: Enter makes the change, or (asked
+            // for so) each edit shown first, to be ticked or not.
+            RefactorAsk ask;
+            ask.title = "Rename to " + a.rename_to;
+            ask.what = "the rename";
+            ask.done = "Renamed";
+            if (lsp_->partial()) ask.note = " (open files only)";  // (said in the box, and once it is done)
+            ask.edit = std::make_shared<LspWorkspaceEdit>(e);
+            if (std::exchange(a.rename_preview, false)) refactors_.refactor_show(std::move(ask));
+            else refactors_.refactor_offer("Rename", "Rename to " + a.rename_to, std::move(ask));
         }
     }
 
@@ -1354,13 +1315,8 @@ void LspFeature::sync_lsp() {
                 if (!quiet) status_.notify(acts[0].title + ": " + acts[0].disabled);
             } else if (!acts.empty()) {
                 std::string said;
-                if (!acts[0].edit.empty()) lsp_apply(acts[0].edit, &said);
-                if (quiet) {
-                } else if (!acts[0].command.empty()) {
-                    if (!client_command(acts[0].command, acts[0].server)) lsp_->execute(acts[0]);
-                } else {
-                    status_.notify(acts[0].title);
-                }
+                if (!quiet) action_make(acts[0]);
+                else if (!acts[0].edit.empty()) lsp_apply(acts[0].edit, &said);
             }
         } else if (!a.source_kind.empty()) {  // (one kind, made at once: Organize imports, Fix all, or before a save)
             const std::string kind = std::exchange(a.source_kind, {});
@@ -1459,13 +1415,7 @@ void LspFeature::sync_lsp() {
                     lsp_->resolve_action(act);
                     return;
                 }
-                std::string said;
-                if (!act.edit.empty()) lsp_apply(act.edit, &said);
-                if (!act.command.empty()) {  // (what it changes, the server asks for, under its own name)
-                    if (!client_command(act.command, act.server)) lsp_->execute(act);
-                } else {
-                    status_.notify(act.title);
-                }
+                action_make(act);
             };
             if (some.empty()) {
             } else if (only == 2 && list->size() == 1) {
@@ -1504,6 +1454,11 @@ void LspFeature::sync_lsp() {
         LspWorkspaceEdit e;
         std::string label, said;
         while (lsp_->take_apply(&e, &label)) {
+            if (edit_shown_first(e)) {  // (looked over first: the server hears once it is made, or put aside)
+                const u64 held = lsp_->hold_apply();
+                edit_show(label.empty() ? std::exchange(a.action_title, {}) : label, e, [this, held](bool made) { lsp_->answer_held(held, made); });
+                continue;
+            }
             lsp_->answer_apply(lsp_apply(e, &said));
             if (!label.empty()) status_.notify(label);
         }
@@ -1513,6 +1468,47 @@ void LspFeature::sync_lsp() {
 
 // ---------------------------------------------------------------- changes to files
 
+// Whether an edit a server gives for an action is shown before it is made:
+// one to more than one file, or any, when the actions were asked for so.
+bool LspFeature::edit_shown_first(const LspWorkspaceEdit& e) const {
+    std::set<std::string> files;
+    for (const LspFileEdit& f : e.files) files.insert(f.path);
+    for (const LspFileOp& op : e.ops) files.insert(op.path);
+    return files.size() > 1 || (assist_->actions_preview && !files.empty());
+}
+
+void LspFeature::edit_show(const std::string& title, const LspWorkspaceEdit& e, std::function<void(bool)> then) {
+    assist_->actions_preview = false;
+    RefactorAsk ask;
+    ask.title = title.empty() ? std::string("The language server's edit") : title;
+    ask.what = title.empty() ? std::string("the language server's edit") : "\"" + title + "\"";
+    ask.done = ask.title;
+    ask.edit = std::make_shared<LspWorkspaceEdit>(e);
+    ask.save = e.files.size() > 1 || !e.ops.empty();  // (one file's is left to be saved, as when it is not shown first)
+    ask.then = std::move(then);
+    refactors_.refactor_show(std::move(ask));
+}
+
+// An action's edit made (one to several files, once looked over), then its
+// command, if it has one (what that changes, the server asks for, under
+// its own name).
+void LspFeature::action_make(LspAction act) {
+    assist_->action_title = act.title;
+    auto after = [this, act] {
+        if (act.command.empty()) return;
+        if (!client_command(act.command, act.server)) lsp_->execute(act);
+    };
+    if (act.edit.empty()) {
+        if (act.command.empty()) status_.notify(act.title);
+        return after();
+    }
+    if (edit_shown_first(act.edit)) return edit_show(act.title, act.edit, [after](bool made) { if (made) after(); });
+    std::string said;
+    lsp_apply(act.edit, &said);
+    if (act.command.empty()) status_.notify(act.title);
+    after();
+}
+
 // A workspace edit (a rename, a fix, a refactoring): a file open in a tab
 // is changed there, as one step that undo takes back; any other is read,
 // changed and written, here or on another machine; files are made, renamed
@@ -1521,11 +1517,12 @@ void LspFeature::sync_lsp() {
 // "Undo the last change to files" takes back: each file is read, changed
 // and looked at first, and if one cannot be (read-only, not readable,
 // still loading, a name taken), none is changed; one whose write then fails
-// has those done before it put back. *said: how much changed, in words.
-bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
+// has those done before it put back. *said: how much changed, in words, and
+// (saved after, as `how` asks) which open files were not saved.
+bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how) {
     size_t edits = 0, files = 0;
     std::vector<std::string> failed;
-    FileTx tx{"the language server's edit", 0, {}};
+    FileTx tx{how.what, 0, {}};
     std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
     std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
     std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
@@ -1603,15 +1600,9 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
             failed.push_back(name(f.path) + " (cannot be read)");
             continue;
         }
-        std::vector<Change> c;
-        for (const LspTextEdit& t : f.edits) {
-            const u64 a0 = Lsp::offset_in(text, t.l0, t.c0, e.utf16), a1 = Lsp::offset_in(text, t.l1, t.c1, e.utf16);
-            if (a1 >= a0) c.push_back({a0, a1, t.text});
-        }
+        const std::vector<PlanEdit> c = plan_edits(text, f.edits, e.utf16);
         if (c.empty()) continue;
-        sort_changes(c);
-        std::string out = text;
-        for (const Change& x : c) out.replace(x.start, x.end - x.start, x.text);
+        std::string out = plan_made(text, c);
         // (A file made or changed by a step before: that step's text becomes this one.)
         auto same = std::ranges::find_if(tx.steps, [&](const FileStep& s) { return s.path == f.path && (s.kind == FileStep::kMake || s.kind == FileStep::kText); });
         if (same != tx.steps.end()) same->after = out;
@@ -1627,6 +1618,7 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         return false;
     }
     FilesUndo undo{std::move(tx), {}, {}};
+    std::vector<u64> clean, dirty;  // (the open files changed: saved after, if asked, unless they had changes of their own)
     for (const auto& [d, f] : tabs) {
         if (!docs_.find_doc(d->id)) continue;
         std::vector<Change> c;
@@ -1637,6 +1629,8 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         if (c.empty()) continue;
         sort_changes(c);
         Editor& ed = d->ed;
+        const bool save = how.save && !ed.modified();
+        if (how.save) (save ? clean : dirty).push_back(d->id);
         FilesUndo::Open o = files_open_before(*d);
         u64 cur = ed.cursor();
         ed.begin_group();
@@ -1647,19 +1641,26 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
         }
         ed.end_group();
         ed.move_to(std::min(cur, ed.buf.size()), false);
-        files_open_after(o, *d);
+        files_open_after(o, *d, save);
         undo.open.push_back(std::move(o));
         edits += c.size();
         ++files;
     }
+    const std::string unsaved = how.save ? session_.save_changed(clean, dirty) : std::string();
+    for (FilesUndo::Open& o : undo.open)
+        if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all)
     // (One open file changed and nothing else: its own undo is enough.)
-    if (!undo.tx.empty() || undo.open.size() > 1) session_.files_undo_keep(std::move(undo));
+    if (how.keep || !undo.tx.empty() || undo.open.size() > 1) {
+        if (how.moved_from.empty()) session_.files_undo_keep(std::move(undo));
+        else session_.files_undo_join(std::move(undo), how.moved_from, how.moved_to);
+    }
     frame_.splits_relaid();
     if (workspace_.config().modal) docs_.vim_attach();
     input_.find_stale();
     status_.redraw();
     *said = (files || e.ops.empty() ? std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files") + ops_said(e.ops) : ops_said(e.ops).substr(2));  // ("1 file made", a workspace edit of files alone)
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
+    *said += unsaved;
     return true;
 }
 
@@ -2404,6 +2405,12 @@ void LspFeature::lsp_actions_only(u8 what) {
     if (assist_->actions_pending) assist_->actions_only = what;
 }
 
+// The code actions here, the one chosen shown before it is made.
+void LspFeature::lsp_actions_preview() {
+    lsp_actions();
+    assist_->actions_preview = assist_->actions_pending;
+}
+
 void LspFeature::lsp_rename_preview() {
     lsp_rename();
     Assist& a = *assist_;
@@ -2529,6 +2536,7 @@ void LspFeature::lsp_format_on_save() {
 
 void LspFeature::lsp_actions() {
     Assist& a = *assist_;
+    a.actions_preview = false;
     if (code_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
         if (server_text(*docs_.front_doc()))
@@ -4624,12 +4632,17 @@ static bool references_unindexed(const std::string& server) {
 // renamed), and all are asked again when the file is saved.
 void LspFeature::lens_marks(FrameDesc& fd) {
     Assist& a = *assist_;
-    if (frame_.focus_view() >= fd.view_count || !lsp_->ready() || lsp_doc_ != docs_.front_doc()) return;
+    // (Nothing to ask here, as a tab with no server is in front: not still
+    // due, which would draw frame after frame, but once its file is back.)
+    auto later = [&] {
+        if (std::exchange(a.lens_due_ns, 0)) a.lens_rev = ~0ull;
+    };
+    if (frame_.focus_view() >= fd.view_count || !lsp_->ready() || lsp_doc_ != docs_.front_doc()) return later();
     Doc& d = *docs_.front_doc();
     // (Counts: none while clangd knows the open files only, which would count those alone.)
     const bool counts = workspace_.config().lsp_ref_counts && lsp_->can_references() && !lsp_->partial() && (workspace_.config().lsp_ref_counts_set || !references_unindexed(lsp_->server_name()));
     const bool lenses = workspace_.config().lsp_code_lenses && lsp_->can_lens(d.id);
-    if (!counts && !lenses) return;
+    if (!counts && !lenses) return later();
     const u64 now = now_ns();
     constexpr size_t kInFlight = 3;  // (references asked at once: the server's workers are left for the file being typed in)
     if (a.lens_doc != d.id) {  // (another file: the counts it had are gone)

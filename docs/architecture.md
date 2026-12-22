@@ -124,9 +124,9 @@ Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
   - core: `BufferAccess`, `PanelHost`, `TaskRunner`, `Status`,
     `Workspace`, `BuildAccess`
   - one per domain: `GitAccess`, `ForgeAccess`, `DebugAccess`,
-    `BoardAccess`, `HdlAccess`, `LspAccess`, `PythonAccess`,
-    `NotebookAccess`, `MatlabAccess`, `ScriptAccess`, `DocsAccess`,
-    `TestAccess`, `PerfAccess`, `TermAccess`
+    `BoardAccess`, `HdlAccess`, `LspAccess`, `RefactorAccess`,
+    `PythonAccess`, `NotebookAccess`, `MatlabAccess`, `ScriptAccess`,
+    `DocsAccess`, `TestAccess`, `PerfAccess`, `TermAccess`
   - lent by App's core: `FrameAccess`, `LayoutAccess`, `InputAccess`,
     `SessionAccess`, `ViewAccess`
 
@@ -228,6 +228,7 @@ Quick lookup for the most common targets:
 | Commands run, looked back on (counts and the search's order, the answers questions had, repeat the last one, why something opened) | src/core/commanduse.*, askhistory.*, openwhy.* (the models, the rows in `state.db`), src/app/appcmduse.cpp (App's side: its first comment says who tells it what) |
 | Wrong names and chords in init.lua and plugins, blit's own command list checked | src/core/commandcheck.*; src/app/appcommands.cpp (`keys_conflict_text`, `command_needs_check`) |
 | Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
+| A change to many files looked over before it is made; `#include`s and imports after a file is moved | src/editor/refactorplan.* (an edit as changes with checkboxes, what is ticked, the diff laid out), headermove.* (each language's includes, a table; the edits a move needs), src/app/apprefactor.cpp (the tab, the move's worker); `RefactorAccess` lends `refactor_show`, `refactor_offer` and `files_moved` |
 | One time cursor across tabs (the time bus) | src/editor/timebus.* (clocks mapped and fitted, counters unwrapped, the shared cursor; its first comment says how a new source joins), src/app/apptimebus.cpp (each frame's sync of the wave, trace and log tabs, the commands); `ViewAccess::time_bus` lends it |
 | System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
@@ -246,6 +247,8 @@ Write it off the main thread (App's `state_run`).
 **A change to many files.** Build a `FileTx` (src/core/filetx.hpp), do it
 with `files_do` (all or none), change the open tabs, and keep it with
 `files_undo_keep` so that "Undo the last change to files" takes it back.
+To have it looked over first, describe it as an `LspWorkspaceEdit` and give
+it to `RefactorAccess::refactor_show`, which does the rest.
 
 **A command.** Add a line to the `BLIT_COMMANDS(Area, N)` block of its
 area: in App's file for that area, or in src/app/appcommands_AREA.cpp for a

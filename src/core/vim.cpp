@@ -1307,25 +1307,27 @@ u64 Vim::replace_all(Editor& ed, const Pattern& p, std::string_view with, bool r
     return found.size();
 }
 
-std::string Vim::replace_text(std::string_view text, const Pattern& p, std::string_view with, bool rules, u64* count) {
-    std::string out;
-    u64 from = 0, n = 0;
+void Vim::replace_each(std::string_view text, const Pattern& p, std::string_view with, bool rules, const std::function<void(u64, u64, std::string&&)>& each) {
     auto part = [&](u64 a, u64 b) { return std::string(text.substr(a, b > a ? b - a : 0)); };
     const size_t first_nl = text.find('\n');
     const std::string_view nl = first_nl != std::string_view::npos && first_nl > 0 && text[first_nl - 1] == '\r' ? "\r\n" : "\n";  // (by its first line, as Editor reads a file's)
     each_whole(text, p, 0, regex_top(text), false, [&](const RegexMatch& m) {
-        out.append(text.substr(from, m.start - from));
-        if (p.keep_case) {
-            std::string one;
-            replacement(m, with, rules, part, &one, nl);
-            match_case(text.substr(m.start, m.end - m.start), &one);
-            out += one;
-        } else {
-            replacement(m, with, rules, part, &out, nl);
-        }
-        from = m.end;
-        ++n;
+        std::string one;
+        replacement(m, with, rules, part, &one, nl);
+        if (p.keep_case) match_case(text.substr(m.start, m.end - m.start), &one);
+        each(m.start, m.end, std::move(one));
         return true;
+    });
+}
+
+std::string Vim::replace_text(std::string_view text, const Pattern& p, std::string_view with, bool rules, u64* count) {
+    std::string out;
+    u64 from = 0, n = 0;
+    replace_each(text, p, with, rules, [&](u64 start, u64 end, std::string&& now) {
+        out.append(text.substr(from, start - from));
+        out += now;
+        from = end;
+        ++n;
     });
     out.append(text.substr(std::min<u64>(from, text.size())));
     if (count) *count = n;

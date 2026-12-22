@@ -389,6 +389,15 @@ if(BLIT_DEV)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
+    # A change to many files looked over before it is made: its edits by
+    # line, what is ticked as an edit, and the diff with its checkboxes.
+    add_executable(blit_refactorplan_test tests/refactorplan_test.cpp src/editor/refactorplan.cpp)
+    target_link_libraries(blit_refactorplan_test PRIVATE blit_lsp)
+    add_test(NAME refactorplan COMMAND blit_refactorplan_test)
+    # The #includes (C and C++, Verilog, assembly) that name a file moved.
+    add_executable(blit_headermove_test tests/headermove_test.cpp src/editor/headermove.cpp)
+    target_link_libraries(blit_headermove_test PRIVATE blit_agentcore blit_core)
+    add_test(NAME headermove COMMAND blit_headermove_test)
     # The Recent Runs feed: its tables in a project's state.db, the commit
     # read from git's files, the "what changed" digest, an FPGA build's
     # numbers (tests/runfeed_test.cpp).
@@ -823,6 +832,8 @@ if(BLIT_DEV)
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
     blit_drive_test(dired)
+    # A change to many files looked over before it is made, and the #includes that follow a file moved.
+    blit_drive_test(refactor)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

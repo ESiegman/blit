@@ -405,6 +405,11 @@ std::vector<Leaf> leader_tree() {
     cmd("cu", "fix all in file", "Fix all in file");
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
+    cmd("cV", "code action, each edit shown", "Code actions, showing each edit first\xE2\x80\xA6");
+    group("cN", "changes shown first");
+    cmd("cNm", "make those ticked", "Preview: make the changes ticked");
+    cmd("cNt", "tick / untick", "Preview: tick the change, or untick it");
+    cmd("cNa", "tick all / none", "Preview: tick every change, or none");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
     cmd("cw", "completions", "Show completions");
     cmd("cW", "parameters", "Show the function's parameters");
@@ -887,6 +892,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sg", "grep", "Search in files");
     cmd("sb", "in buffer", "Find in this file");
     cmd("sr", "replace in files", "Replace in files");
+    cmd("sY", "replace in files, shown first", "Replace in files, showing each change first");
     cmd("sR", "replace in buffer", "Replace in this file");
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");

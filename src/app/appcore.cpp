@@ -21,6 +21,7 @@
 #include "flash.hpp"
 #include "apptable.hpp"
 #include "appdired.hpp"
+#include "apprefactor.hpp"
 #include "apphistory.hpp"
 #include "appdocs.hpp"
 #include "appdiag.hpp"
@@ -695,7 +696,7 @@ struct App::Lent final : AppCore {
         *out = app.lsp_->diagnostics();
         return true;
     }
-    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said) override { return app.lsp().lsp_apply(e, std::move(said)); }
+    bool lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how) override { return app.lsp().lsp_apply(e, said, how); }
     i64 problem_picked() override { return app.problem_picked(); }
     void float_box(std::string title, std::vector<std::string> lines, bool at_cursor) override {
         if (!at_cursor) return app.modal().float_box(std::move(title), std::move(lines));
@@ -1842,10 +1843,11 @@ struct App::Lent final : AppCore {
     void find_in_files(const std::string& word) override { app.find_open(App::kFindText, word); }
     bool files_do(FileTx& tx, std::vector<std::string>* failed) override { return app.files_do(tx, failed); }
     void files_undo_keep(FilesUndo undo) override { app.files_keep(std::move(undo)); }
+    void files_undo_join(FilesUndo undo, const std::string& from, const std::string& to) override { app.files_join(std::move(undo), from, to); }
+    void refactor_show(RefactorAsk ask, size_t file) override { app.refactors().show(std::move(ask), file); }
+    void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) override { app.refactors().offer(prompt, head, std::move(ask)); }
+    void files_moved(std::vector<std::pair<std::string, std::string>> moves) override { app.refactors().files_moved(std::move(moves)); }
     std::string files_said(const std::vector<std::string>& names) override { return App::files_said(names); }
-    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) override {
-        app.results_show_edit(title, std::move(hits), std::move(edit));
-    }
     void right_outline_take(std::vector<LspSymbol> symbols, bool server) override { app.right_outline_take(std::move(symbols), server); }
     void lab_inspected() override { app.lab_inspected(); }
     void peek_show(LspLocation loc) override { app.peek_show(std::move(loc)); }
@@ -2150,7 +2152,8 @@ struct App::Features {
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
-    DiredFeature dired{core, core, core, core, core, core, core, core, core, core};
+    DiredFeature dired{core, core, core, core, core, core, core, core, core};
+    RefactorFeature refactors{core, core, core, core, core, core, core, core, core, core};
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
@@ -2164,12 +2167,12 @@ struct App::Features {
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
-    LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
-    FindFeature finder{core, core, core, core, core, core, core, core, core, core};
+    FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
     VimFeature modal_keys{core, core, core, core, core, core, core, core};
     explicit Features(App& a) : core(a) {}
@@ -2338,6 +2341,7 @@ App::RemoteGone::~RemoteGone() {
     if (app->features_) app->features_->remote.gone();
 }
 DiredFeature& App::dired() { return features().dired; }
+RefactorFeature& App::refactors() { return features().refactors; }
 DebugFeature& App::debug() { return features().debugging; }
 const DebugFeature& App::debug() const { return const_cast<App*>(this)->features().debugging; }
 Debugger& App::dbg() const { return const_cast<App*>(this)->features().debugging.dbg(); }
@@ -2405,6 +2409,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote") return features_->remote.busy();
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "dired") return features_->dired.busy();
+    if (which == "refactor") return features_->refactors.busy();
     if (which == "man page") return features_->docs_tab.busy();
     if (which == "devdocs") return features_->dev_docs.busy();
     if (which == "dialogs") return features_->desktop.dialogs_busy();

@@ -32,6 +32,7 @@
 #include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appdired.hpp"
+#include "apprefactor.hpp"
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
@@ -1606,7 +1607,7 @@ bool App::remote_quit_jobs() {
     return true;
 }
 
-bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired"); }
+bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired") || feature_busy("refactor"); }
 
 void App::copy_thread(std::function<void(std::stop_token)> work) {
     std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
@@ -3335,6 +3336,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
+        if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
@@ -3698,6 +3700,7 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
         column_drag_ = true;
         return;
     }
+    if (pane_->doc->refactor && b.x * density_ >= pane_->text_x && refactors().click(off)) return;  // (a checkbox of a preview's)
     if (!(mods & SDL_KMOD_SHIFT)) pane_->doc->ed.clear_carets();
     if (b.x * density_ < pane_->text_x) {  // on a line's number: the whole line
         pane_->doc->ed.select_line(off);

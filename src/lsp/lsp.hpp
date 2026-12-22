@@ -712,6 +712,10 @@ public:
     // with answer_apply() once it is done (or not).
     bool take_apply(LspWorkspaceEdit* edit, std::string* label);
     void answer_apply(bool applied);
+    // One taken whose answer waits for the user (a preview of it): its
+    // number, to answer it with later (nothing, when its server has gone).
+    u64 hold_apply();
+    void answer_held(u64 held, bool applied);
     const std::vector<InlayHint>* hints(u64 key) const;
     u64 hints_generation(u64 key) const;
     u64 hints_given(u64 key) const;  // (changes as new ones come, not as an edit moves them: they move as it says)
