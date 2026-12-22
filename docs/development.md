@@ -7,7 +7,7 @@ On this page:
 - [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud)
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
-- [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
+- [Testing](#testing): [Tests run as an account of their own](#tests-run-as-an-account-of-their-own) · [Building and testing on any Linux](#building-and-testing-on-any-linux)
 - [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Own runners](#own-runners) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
 
 ## blit's own state
@@ -188,6 +188,10 @@ src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, 
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/raster.*         the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
+src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
+src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
+src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
+src/app/appnotes.cpp        "Find in notes…", the notes folder's index started when first asked for
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/app/appimage.cpp        pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
@@ -512,6 +516,11 @@ Tests and benchmarks are development tools and exist only in a Debug build.
 A Release build has neither them nor the `--bench`, `--shot` and `--script`
 options.
 
+On the owner's machines the tests run as an account of their own, with one
+command (`tests/isolated.py`, [below](#tests-run-as-an-account-of-their-own)).
+What it runs there, and what you run in a container or on a machine set
+aside for it:
+
 ```bash
 cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Debug -DBLIT_OPTIMIZE_DEBUG=ON -DBLIT_LTO=OFF
 cmake --build build-debug
@@ -553,6 +562,7 @@ python3 tests/drive/run.py lsp build-debug/blit  # language servers against the 
 python3 tests/drive/run.py build build-debug/blit  # the Build tab (each kind of folder, init.lua's systems, running), a fake build's problems (F8, Cmd+click) and new projects (a stand-in vcpkg)
 python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 python3 tests/drive/run.py markdown build-debug/blit  # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code
+python3 tests/drive/run.py notes build-debug/blit  # "Find in notes…": rows as they are typed, one opened at its line, a note saved here or written by another program found
 python3 tests/drive/run.py notebook build-debug/blit  # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
 python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
 python3 tests/drive/run.py images build-debug/blit  # pictures and PDFs (tests/images): the tabs, their pixels, zoom, pages, too large, broken, changed, over ssh, in the preview
@@ -636,6 +646,45 @@ optimization, as every CI job does: an unoptimized build is slow enough
 for the suites' timed checks to fail. Without the grammars (no network,
 or GitHub down), the cases that need a language's syntax tree skip and
 say "no c grammar"; the rest run.
+
+### Tests run as an account of their own
+
+blit's tests start shells, write settings, install commands and end
+processes: a mistake in one, run as you, is made to your files. So they do
+not run in a person's account. `tests/isolated.py` copies this folder's
+sources to the machine's runner account ([Own runners](#own-runners)), which
+can open nothing of yours, and builds and tests them there:
+
+```bash
+tests/isolated.py                          # build, and the tests this branch's change reaches (tests/affected.py)
+tests/isolated.py affected --list          # with affected.py's arguments
+tests/isolated.py ctest -R find            # build everything, then ctest with these arguments
+tests/isolated.py all                      # every test
+tests/isolated.py run build-debug/blit --offscreen 1400x440 --shot out.bmp README.md
+tests/isolated.py get out.bmp              # a file from there to here
+tests/isolated.py check                    # tries to reach your files as that account: each try must fail
+tests/isolated.py --on eren@archlinux all  # any of these on another machine, over ssh, this folder's sources
+```
+
+Only changed files are copied and each folder (worktree) has a copy and a
+build of its own there, so builds are incremental and several can run at
+once, beside a CI job too. Ctrl+C ends everything the command started.
+`check` also runs quietly before each command, which stops if the account
+can reach anything of yours. The debugger suites (build and debug) are left
+out on a Mac, where they run on GitHub's.
+
+Each test has a home of its own as well (`tests/testhome.py`, which
+CMakeLists.txt puts before every test's command): a new folder that is its
+`$HOME`, `$TMPDIR` and `$XDG_RUNTIME_DIR`, removed with it. A test that
+leaves a file anywhere else (the account's home, the sources, /tmp) fails,
+and names it. A C++ test names its scratch files with `scratch_name`
+(`tests/scratch.hpp`), and a new driven test needs nothing: `self.home` is
+its own.
+
+Run in anyone else's account, a test says so and exits: `testhome.py`, and
+`tests/guard.c` in each test program started without it, allow the runner's
+account, a container and GitHub's machines. `BLIT_TEST_AS_ME=1` runs them in
+yours all the same, for a machine with nothing to lose.
 
 ### Building and testing on any Linux
 
@@ -765,31 +814,52 @@ nothing else changed, edit the Dockerfile; a comment is enough.
 ### Own runners
 
 The owner's Mac and Arch box run the tests workflow's jobs when they are
-online and idle, as self-hosted runners (labels `blit-mac` and
-`blit-arch`): the workflow's first job asks GitHub which are (the
-`RUNNERS_TOKEN` secret, a fine-grained token that can only read the
-repository's administration) and sends the macOS jobs to the Mac, built once
-and tested in one part, and the Linux ones to the Arch box. Only for a push
-to main, a run by hand, or a pull request from the repository's own
-branches, never a fork's; otherwise, or when a machine is busy, asleep or
-cannot be asked, GitHub's machines run them as before. Each runner is its
-own user with its own home (`_blitci`, a launchd daemon on macOS; `blitci`,
-a systemd service that cannot see `/home`, its containers rootless Podman,
-on Arch), so its jobs cannot touch anyone's files, and it runs at nice 5.
-Its ccache and grammars stay in that home between runs. On the Mac its
-tools are Homebrew's, installed by hand: the jobs install nothing there. The
-suites that run programs under lldb (build and debug) still go to one of
-GitHub's Macs, which builds for them alongside: macOS lets one program debug
-another only with a password or a user at the screen, and a daemon has
-neither.
+online and idle, as self-hosted runners (labels `mac` and `arch`): the
+workflow's first job asks GitHub which are (the `RUNNERS_TOKEN` secret, a
+fine-grained token that can only read the repository's administration) and
+sends the macOS jobs to the Mac, built once and tested in one part, and the
+Linux ones to the Arch box. Only for a push to main, a run by hand, or a
+pull request from the repository's own branches, never a fork's; otherwise,
+or when a machine is busy, asleep or cannot be asked, GitHub's machines run
+them as before.
+
+`.github/ci/runner.sh` sets a machine up, and is not only for blit: one
+account (`_gitrunner` on macOS, `gitrunner` on Linux) runs the jobs of every
+repository added to it, and the tests started by hand
+([above](#tests-run-as-an-account-of-their-own)). It is a background
+account, with no password, no login shell and no place on the login screen,
+in no group of anyone's, and no other account is changed. GitHub shares a
+runner between repositories only within an organization, so each has a
+registration, a service and a home of its own there; ccache and grammars
+stay in that home between runs. Jobs run at nice 5, and tests started by
+hand at nice 10, in another home, so that the two can run at once. Those
+come through a socket that only the owner can open (`runner/serve.py`), not
+through sudo. On Linux the services cannot see `/home` or `/mnt`, and
+containers are rootless Podman. On the Mac the tools are Homebrew's,
+installed by hand: the jobs install nothing there.
+
+A fork's pull request can change the workflow it runs, so the machine looks
+at each job itself before it starts (`runner/job-started.sh`, which root
+owns): it runs a push, a run by hand, a schedule, or a pull request from the
+repository's own branches, and ends anything else. `add` refuses a public
+repository unless told `--public`. Repositories added to one machine share
+the account, so add only ones you trust alike.
+
+The suites that run programs under lldb (build and debug) still go to one of
+GitHub's Macs, which builds for them alongside (`build-debugger`,
+`test-debugger`; the other tests do not wait for it): macOS lets one program
+debug another only with a password or a user at the screen, and the account
+has neither.
 
 ```bash
-sudo .github/ci/runner.sh install      # register this machine and start it (gh signed in as the owner)
-sudo .github/ci/runner.sh uninstall    # stop it, unregister it, remove its user
-sudo .github/ci/runner.sh pause        # stop it for now (resume to start it again)
+sudo .github/ci/runner.sh add OWNER/REPO     # run its jobs here (gh signed in as its owner); makes the account the first time
+sudo .github/ci/runner.sh remove OWNER/REPO
+sudo .github/ci/runner.sh setup              # the account and the tests' service only, or bring them up to date
+sudo .github/ci/runner.sh pause              # take no jobs for now (resume to start again)
+sudo .github/ci/runner.sh uninstall          # every registration, the account and its files
 .github/ci/runner.sh status
-gh variable set BLIT_RUNNERS_OFF -b all # or mac, or arch: off by hand, from anywhere
-gh variable delete BLIT_RUNNERS_OFF     # on again
+gh variable set RUNNERS_OFF -b all           # or mac, or arch: off by hand, from anywhere
+gh variable delete RUNNERS_OFF               # on again
 ```
 
 ### Signing a release

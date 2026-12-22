@@ -30,6 +30,7 @@
 #include <thread>
 #include <vector>
 
+#include "scratch.hpp"
 #include "addrsrc.hpp"
 #include "archive.hpp"
 #include "buffer.hpp"
@@ -1074,7 +1075,8 @@ void history_test() {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
-    char tmpl[] = "/tmp/blit-history-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-history-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* made = mkdtemp(tmpl);
     check(made != nullptr, "history: a folder to try it in");
     if (!made) return;
@@ -5603,9 +5605,7 @@ void remote_test() {
               !remote_prompt_keepable("(me@login) Duo two-factor login for me\n\nPasscode or option (1-2): ") && !remote_prompt_keepable("Password + OTP: ") &&
               !remote_prompt_keepable("Enter TOKEN: ") && !remote_prompt_keepable("Are you sure you want to continue connecting (yes/no)? "),
           "the answers to ssh's questions that may be kept");
-    const char* tmp = std::getenv("TMPDIR");
-    char base[] = "/tmp/blit-remote-XXXXXX";
-    std::string top = tmp && *tmp ? std::string(tmp) + "/blit-remote-XXXXXX" : base;
+    std::string top = scratch_name("blit-remote-XXXXXX");
     if (!mkdtemp(top.data())) return fail("remote: a scratch folder", 0, 0);
     char real[PATH_MAX];
     if (realpath(top.c_str(), real)) top = real;
@@ -5926,7 +5926,8 @@ void find_test() {
           "sets, single characters and escapes");
 
     // A folder to read.
-    char tmpl[] = "/tmp/blit-find-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-find-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     const char* made = mkdtemp(tmpl);
     check(made != nullptr, "a scratch folder");
     const std::string root = made;
@@ -8407,7 +8408,8 @@ void git_test(int seeds) {
             check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
             // Taken out into a folder where one of its folders is already a
             // link (to somewhere else): nothing written through it.
-            char into_t[] = "/tmp/blit-unpack-XXXXXX", away_t[] = "/tmp/blit-away-XXXXXX";
+            std::string into_name = scratch_name("blit-unpack-XXXXXX"), away_name = scratch_name("blit-away-XXXXXX");
+            char *const into_t = into_name.data(), *const away_t = away_name.data();
             if (mkdtemp(into_t) && mkdtemp(away_t)) {
                 const std::string into = into_t, away = away_t;
                 check(::symlink(away.c_str(), (into + "/in").c_str()) == 0, "archives: a link in the folder taken out to");

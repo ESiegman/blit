@@ -22,6 +22,8 @@ import sys
 import tempfile
 import time
 
+import testhome
+
 
 def setup_env(top):
     env = dict(os.environ)
@@ -155,6 +157,7 @@ def windows(blit, top, env, what):
 
 
 def main():
+    testhome.ensure(sys.argv)
     blit = os.path.abspath(sys.argv[1])
     top = tempfile.mkdtemp(prefix="blit-xwindows-")
     failed = []

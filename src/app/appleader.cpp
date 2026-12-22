@@ -198,6 +198,8 @@ std::vector<Leaf> leader_tree() {
     cmd("E/", "select pattern matches\xE2\x80\xA6", "Select each match of a pattern\xE2\x80\xA6");
     cmd("ES", "split selection\xE2\x80\xA6", "Split the selection by a pattern\xE2\x80\xA6");
     cmd("E=", "line carets up", "Line the carets up");
+    cmd("E:", "align lines on\xE2\x80\xA6", "Align the lines on\xE2\x80\xA6");
+    cmd("E;", "align on every\xE2\x80\xA6", "Align the lines on every match of\xE2\x80\xA6");
     cmd("ET", "transform text\xE2\x80\xA6", "Transform the text\xE2\x80\xA6");
     cmd("E~", "name's case", "Change the name's case (snake, camel, Pascal, kebab, upper)");
     cmd("E1", "leave one caret", "Leave one caret");
@@ -205,6 +207,24 @@ std::vector<Leaf> leader_tree() {
     cmd("E]", "unfold block", "Unfold the block at the cursor");
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
+
+    group("E#", "numbers");
+    cmd("E#f", "fill carets with sequence\xE2\x80\xA6", "Fill the carets with a sequence\xE2\x80\xA6");
+    cmd("E#+", "add to each\xE2\x80\xA6", "Add to the numbers selected\xE2\x80\xA6");
+    cmd("E#*", "multiply each\xE2\x80\xA6", "Multiply the numbers selected\xE2\x80\xA6");
+    cmd("E#s", "sum", "Sum the numbers selected");
+
+    group("E|", "table / matrix");
+    cmd("E|h", "column left", "Move the table's column left");
+    cmd("E|l", "column right", "Move the table's column right");
+    cmd("E|k", "row up", "Move the table's row up");
+    cmd("E|j", "row down", "Move the table's row down");
+    cmd("E|H", "new column left", "Insert a table column on the left");
+    cmd("E|L", "new column right", "Insert a table column on the right");
+    cmd("E|K", "new row above", "Insert a table row above");
+    cmd("E|J", "new row below", "Insert a table row below");
+    cmd("E|c", "delete column", "Delete the table's column");
+    cmd("E|r", "delete row", "Delete the table's row");
 
     group("E>", "pipe selection to");
     cmd("E>>", "pick\xE2\x80\xA6", "Pipe the selection to\xE2\x80\xA6");
@@ -862,7 +882,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sg", "grep", "Search in files");
     cmd("sb", "in buffer", "Find in this file");
     cmd("sr", "replace in files", "Replace in files");
-    cmd("sI", "replace in files, shown first", "Replace in files, showing each change first");
+    cmd("sY", "replace in files, shown first", "Replace in files, showing each change first");
     cmd("sR", "replace in buffer", "Replace in this file");
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");
@@ -880,6 +900,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
     cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
     cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
+    cmd("sI", "in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
     cmd("sm", "man page\xE2\x80\xA6", "Open a man page\xE2\x80\xA6");
     cmd("sp", "chip pack\xE2\x80\xA6", "Find the pack for this chip\xE2\x80\xA6");
     cmd("st", "hits as a buffer", "Open Search in files' hits as a tab");
@@ -1720,7 +1741,6 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         const int y = y0 + card_h - frame_.pt(12) - foot_h;
         ui.rect(x0 + pad, y - frame_.pt(5), card_w - 2 * pad, std::max(1, frame_.pt(1)), c.line);
         const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
-        ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
         std::vector<std::pair<std::string, std::string>> keys =
             u.open ? std::vector<std::pair<std::string, std::string>>{{lead + " :", "every command"}, {"Esc", "close"}, {"\xE2\x8C\xAB", "back"}}
@@ -1736,6 +1756,8 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
             ui.text_mid(x + kw / 2, y + (foot_h - frame_.pt(18)) / 2, frame_.pt(18), k, 10.5f, c.text, true);
             x -= frame_.pt(16);
         }
+        // (A narrow card has room for its keys alone: they say as much.)
+        if (x0 + pad + ui.text_w(say, 11.5f) <= x) ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted);
     }
     ui.unclip();
 }

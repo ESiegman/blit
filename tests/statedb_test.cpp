@@ -12,8 +12,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "scratch.hpp"
 #include "statedb.hpp"
 
 using namespace blit;
@@ -134,6 +136,16 @@ static void test_transactions() {
     });
     check("its bytes, the zero too", got == std::string("a\0b", 3));
 
+    // One statement run for many rows, each bound in turn.
+    check("many rows, one statement", db->exec_each("INSERT INTO b VALUES (?, ?)", {{StateValue("r1"), StateValue("x")}, {StateValue("r2"), StateValue()}, {StateValue("r3"), StateValue("z")}}));
+    check("each with its own values", str(*db, "SELECT group_concat(k || '=' || coalesce(v, 'none'), ',') FROM (SELECT k, v FROM b WHERE k LIKE 'r_' ORDER BY k)"), "r1=x,r2=none,r3=z");
+    check("no rows: nothing to do", db->exec_each("INSERT INTO b VALUES (?, ?)", {}));
+    why.clear();
+    check("one that fails, in a transaction: none of them", !db->transaction([&] { return db->exec_each("INSERT INTO b VALUES (?, ?)", {{StateValue("r4"), StateValue("x")}, {StateValue("r1"), StateValue("again")}}, &why); }));
+    check("and why", !why.empty());
+    check("(the fourth is not there)", num(*db, "SELECT count(*) FROM b WHERE k LIKE 'r_'"), 3);
+    check("taken out again", db->exec("DELETE FROM b WHERE k LIKE 'r_'"));
+
     // (A second connection reads what was there while the first writes.)
     std::unique_ptr<StateDb> other = StateDb::open(dir + "/tx.db", schema(3), &why);
     if (!other) return check("a second connection", false);
@@ -228,14 +240,42 @@ static void test_damaged() {
     }
 }
 
+// A new one opened by several at once (threads of this blit, or another
+// blit): it is made once, and all have it.
+static void test_opened_at_once() {
+    StateSchema s;
+    s.migrations.push_back({1, "CREATE TABLE a(x); INSERT INTO a VALUES (1)", {}});
+    s.migrations.push_back({2, "CREATE TABLE b(x)", {}});
+    std::string wrong;
+    for (int round = 0; round < 40; ++round) {
+        const std::string path = dir + "/once" + std::to_string(round) + ".db";
+        std::string whys[6];
+        {
+            std::vector<std::jthread> all;
+            for (std::string& why : whys)
+                all.emplace_back([&] {
+                    std::string w;
+                    const std::unique_ptr<StateDb> db = StateDb::open(path, s, &w);
+                    if (!db) why = w.empty() ? "failed" : w;
+                    else if (const i64 n = num(*db, "SELECT count(*) FROM a"); n != 1) why = "rows: " + std::to_string(n);
+                });
+        }
+        for (const std::string& w : whys)
+            if (wrong.empty()) wrong = w;
+    }
+    check("opened by six at once: made once, all have it", wrong, "");
+}
+
 int main() {
-    char tmpl[] = "/tmp/blit-statedb-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-statedb-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     if (!mkdtemp(tmpl)) return std::perror("mkdtemp"), 1;
     dir = tmpl;
     test_open_and_migrate();
     test_transactions();
     test_caps();
     test_damaged();
+    test_opened_at_once();
     if (!failed) {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

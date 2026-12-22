@@ -23,7 +23,9 @@ import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import drive  # noqa: E402
+import testhome  # noqa: E402
 
 # What the tests start fetches nothing: a debugger told of a debuginfod
 # server (Arch's login profile sets DEBUGINFOD_URLS) downloads the C
@@ -40,6 +42,7 @@ def main(argv):
     if len(argv) < 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    testhome.ensure(argv)
     suite, binary = argv[1], os.path.abspath(argv[2])
     printing = "--print" in argv
     only = argv[argv.index("-k") + 1] if "-k" in argv else None

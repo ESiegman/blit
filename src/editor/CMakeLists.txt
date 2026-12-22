@@ -3,6 +3,7 @@
 # painters, the tabs' views): compiled into the editor. Added to the target
 # src/app makes; both folders are its include directories.
 target_sources(blit PRIVATE
+  aligntext.cpp
   archmodel.cpp
   arraycmp.cpp
   asm.cpp
@@ -102,6 +103,9 @@ target_sources(blit PRIVATE
   livewatch.cpp
   loginpath.cpp
   logread.cpp
+  matrixedit.cpp
+  mdtable.cpp
+  numbercol.cpp
   refslot.cpp
   splittree.cpp
   layouthistory.cpp
@@ -136,6 +140,9 @@ target_sources(blit PRIVATE
   netlist.cpp
   ninjaprogress.cpp
   notebook.cpp
+  notemd.cpp
+  notesdb.cpp
+  notesindex.cpp
   notify.cpp
   omniprobe.cpp
   packs.cpp

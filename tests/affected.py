@@ -39,7 +39,7 @@ import sys
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVE = os.path.join(SRC, "tests", "drive")
 # (what every driven suite runs on: drive.py's Test and Blit, run.py, the stand-in chip)
-DRIVE_COMMON = {os.path.join(DRIVE, n) for n in ("drive.py", "run.py", "fakechip.py")}
+DRIVE_COMMON = {os.path.join(DRIVE, n) for n in ("drive.py", "run.py", "fakechip.py")} | {os.path.join(SRC, "tests", "testhome.py")}
 # (suites whose name is not the name of the files that make what they test)
 ALIASES = {"vim": "modal", "vimfeature": "modal", "snippet": "modal", "chrome": "splits", "tabs": "splits"}
 
@@ -69,7 +69,10 @@ def ctest_tests(build):
     tests = []
     for t in data["tests"]:
         props = {p["name"]: p["value"] for p in t.get("properties", [])}
-        tests.append((t["name"], t.get("command", []), "drive" in props.get("LABELS", [])))
+        cmd = t.get("command", [])
+        if len(cmd) > 2 and cmd[1] == os.path.join(SRC, "tests", "testhome.py"):  # (what every test runs through)
+            cmd = cmd[2:]
+        tests.append((t["name"], cmd, "drive" in props.get("LABELS", [])))
     return tests
 
 
@@ -140,14 +143,19 @@ def main(argv):
     all_drive = "--all-drive" in args
     base = args[args.index("--base") + 1] if "--base" in args else None
     jobs = args[args.index("-j") + 1] if "-j" in args else str(max(1, (os.cpu_count() or 2) // 2))
-    flags_with_value = {"--base", "-j"}
+    flags_with_value = {"--base", "-j", "--changed"}
     positional = [a for i, a in enumerate(args) if not a.startswith("-") and (i == 0 or args[i - 1] not in flags_with_value)]
     build = os.path.abspath(positional[0] if positional else os.path.join(SRC, "build-debug"))
     if not os.path.exists(os.path.join(build, "build.ninja")):
         print("affected: %s is not a Ninja build folder (cmake -S . -B %s -G Ninja ...)" % (build, build), file=sys.stderr)
         return 2
 
-    base, changed = changed_files(base)
+    if "--changed" in args:  # (tests/isolated.py's copy of the sources has no git: what differs, by the one it copied)
+        with open(args[args.index("--changed") + 1]) as f:
+            base, *files = f.read().split("\n")
+        changed = {os.path.join(SRC, f) for f in files if f}
+    else:
+        base, changed = changed_files(base)
     if not changed:
         print("affected: nothing changed since %s" % base[:12])
         return 0
