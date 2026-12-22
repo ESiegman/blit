@@ -1017,6 +1017,41 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         return 0;
     }
 
+    // blit.postfix(name, body, {lang = "cpp" or {"c", "cpp"}, desc = "...", takes = "value", "statement" or "whole"})
+    static int postfix(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.postfix: a name is wanted (the word typed after the dot)");
+        if (!is_str(L, 2)) return fail("blit.postfix: its body is wanted, as a string ($EXPR is the expression before the dot)");
+        ScriptUi::OwnPostfix p;
+        p.what.name = std::string(str_at(L, 1));
+        for (const char c : p.what.name)
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') return fail("blit.postfix: a name is letters, digits and _");
+        p.what.body = std::string(str_at(L, 2));
+        p.what.desc = field_str(L, 3, "desc");
+        const std::string takes = field_str(L, 3, "takes");
+        if (takes == "statement") p.what.takes = PostfixTemplate::kStatement;
+        else if (takes == "whole") p.what.takes = PostfixTemplate::kWhole;
+        else if (!takes.empty() && takes != "value") return fail("blit.postfix: takes is \"value\", \"statement\" or \"whole\"");
+        p.owner = owner(L);
+        if (field(L, 3, "lang") == LUA_TSTRING) {
+            p.what.langs = " " + std::string(str_at(L, -1)) + " ";
+        } else if (lua_istable(L, -1)) {
+            for (lua_Integer i = 1; lua_rawgeti(L, -1, i) == LUA_TSTRING; ++i) {
+                p.what.langs += " " + std::string(str_at(L, -1)) + " ";
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        App::ScriptUi& u = ui(L);
+        for (ScriptUi::OwnPostfix& have : u.postfixes)
+            if (have.what.name == p.what.name && have.what.langs == p.what.langs) {
+                have = std::move(p);
+                return 0;
+            }
+        u.postfixes.push_back(std::move(p));
+        return 0;
+    }
+
     static int delcommand(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.delcommand: a name is wanted");
         App::ScriptUi& s = ui(L);
@@ -1934,7 +1969,7 @@ const luaL_Reg kTop[] = {
     {"notify", api<Api::notify>},       {"cmd", api<Api::cmd>}, {"run", api<Api::run_command>},              {"normal", api<Api::normal>},
     {"feed", api<Api::feed>},           {"mode", api<Api::mode>},            {"count", api<Api::count>},
     {"map", api<Api::map_keys>},        {"unmap", api<Api::unmap_keys>},     {"maps", api<Api::maps>},
-    {"snippet", api<Api::snippet>},     {"command", api<Api::command>},     {"delcommand", api<Api::delcommand>}, {"on", api<Api::on_events>},
+    {"snippet", api<Api::snippet>},     {"postfix", api<Api::postfix>},     {"command", api<Api::command>},     {"delcommand", api<Api::delcommand>}, {"on", api<Api::on_events>},
     {"off", api<Api::off>},             {"group", api<Api::group>},          {"emit", api<Api::emit>},
     {"defer", api<Api::defer>},         {"every", api<Api::every>},          {"schedule", api<Api::schedule>},
     {"stop", api<Api::stop>},           {"system", api<Api::system>},        {"kill", api<Api::kill>},

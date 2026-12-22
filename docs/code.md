@@ -5,7 +5,7 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 On this page:
 
 - [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
-- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Snippets](#snippets) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -162,6 +162,9 @@ made); on a Mac, every folder under it.
   stops. In code it comes from the third letter of a word typed; in plain
   text and Markdown only on Ctrl+Space, since Return there ends a line.
   `blit.opt.editor.word_completion = false` leaves it out.
+- **Postfix templates**: `expr.if`, `expr.for`, `expr.ret` and the like,
+  offered in the same list after a dot and put round the expression before
+  it ([Postfix templates](#postfix-templates)).
 - **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
   documentation, above the line or below it. Its kind is quiet and its
   name bold in the colour the editor gives that kind of name; the
@@ -1151,6 +1154,46 @@ and its lines after the first start as far in as the line it goes into.
 "Insert a snippet…" lists those for the file in front; one chosen over a
 selection has it as `TM_SELECTED_TEXT`. A trigger inside a longer word
 does nothing.
+
+### Postfix templates
+
+Type the expression first, then what to do with it: `items.first().if`
+becomes `if (items.first()) { }` with the cursor in its block. The templates
+are in the completion list after a dot, with what each makes shown beside
+the list. With a language server they come after its members, and one the
+server has itself (rust-analyzer's) is listed once; with none they are
+offered from the first letter typed. Tab takes one, and so does Return once
+its name is typed whole or it is gone to in the list. One undo takes it back.
+
+| Languages | Templates |
+|---|---|
+| C and C++ | `if`, `ifn` (if not), `fori` (by index), `while`, `switch`, `ret`, `assert`, `not`, `deref`, `ref`, `par` (in brackets) |
+| C++ besides | `for` (over a range), `var`, `throw`, `print`, `move`, `cast` |
+| Rust | `if`, `ifn`, `match`, `for`, `while`, `ret`, `let`, `letm`, `not`, `deref`, `ref`, `refm`, `some`, `ok`, `err`, `box`, `dbg`, `par` |
+| TypeScript and JavaScript | `if`, `ifn`, `for`, `fori`, `while`, `switch`, `ret`, `const`, `let`, `throw`, `log`, `not`, `await`, `par`, and TypeScript's `cast` |
+| Python | `if`, `ifn`, `for`, `fori` (with `enumerate`), `while`, `with`, `match`, `ret`, `var`, `raise`, `assert`, `print`, `not`, `len`, `await`, `par` |
+
+One that makes a statement takes the whole expression (`a.size() == n.if`
+is `if (a.size() == n)`) and is offered only where the expression is the
+statement so far, not after `x =` or inside a call; Rust's `if` and `match`
+go anywhere, as values do. The others take what the dot is on: `ok && a.b().not`
+is `ok && !a.b()`. Brackets round the whole expression are left out where it
+stands without them. No grammar is needed, and the line need not compile.
+
+Your own, for these languages or any other, are made in `init.lua`, each a
+snippet with the expression in it; one with the name of one of blit's takes
+its place:
+
+```lua
+blit.postfix("ret", "co_return $EXPR;", {lang = "cpp", takes = "statement"})
+blit.postfix("twice", "2 * $OPERAND", {lang = {"c", "lua"}, desc = "doubled"})
+```
+
+`$EXPR` is the expression, `$OPERAND` the same as part of a larger one: in
+brackets where it has an operator (`2 * (a + b)`). `takes` is `"value"` (what
+the dot is on; the default), `"statement"` or `"whole"` (the whole
+expression, anywhere). `blit.opt.editor.postfix_completion = false` turns
+them all off.
 
 ### Documentation comments
 

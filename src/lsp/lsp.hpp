@@ -114,6 +114,10 @@ struct CompletionItem {
     // The item as the server sent it, to ask it for the rest
     // (completionItem/resolve) when it says little; empty once asked.
     std::string resolve;
+    // A postfix template (postfix.hpp), and the other names a server has for
+    // it, between spaces: what is not listed again.
+    bool postfix = false;
+    std::string also;
 };
 
 // One line of text for a popup.

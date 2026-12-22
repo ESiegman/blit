@@ -127,6 +127,11 @@ public:
     // one); a compiler definition file's (the name at a byte, ~0: at the
     // cursor; false: the file in front is none).
     virtual void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) = 0;
+    // The postfix templates (postfix.hpp) that go with the expression before
+    // the dot that ends at byte `at` of the file in front, none if there is
+    // no dot there. `members`: how many of them, last in the list, have the
+    // name of a member the file has.
+    virtual void postfix_items(u64 at, std::vector<CompletionItem>* out, size_t* members) = 0;
     virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
     virtual void cdb_check(const std::string& path) = 0;
     virtual bool bindings_definition(const LspLocation* server) = 0;
