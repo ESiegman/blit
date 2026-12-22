@@ -125,6 +125,9 @@ DOMAINS = {
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
+    # Compilers' IRs: what every one's view is made of, an adapter for each
+    # (irllvm, irgimple), and the names in them gone to.
+    "ir": "ir irllvm irgimple appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
@@ -170,15 +173,15 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
-    "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
+    "data": "", "ir": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",
 }
 FEATURE_USES = {
-    "data": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
+    "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",

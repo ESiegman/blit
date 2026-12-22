@@ -94,6 +94,9 @@ target_sources(blit PRIVATE
   instance.cpp
   instancefront.cpp
   irqshare.cpp
+  ir.cpp
+  irgimple.cpp
+  irllvm.cpp
   isa.cpp
   kernel.cpp
   kerneltable.cpp

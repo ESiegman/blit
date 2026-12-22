@@ -60,6 +60,8 @@ const std::vector<Recipe>& recipes() {
         {"ninja", {{"pacman", "ninja"}, {"apt", "ninja-build"}, {"dnf", "ninja-build"}, {"zypper", "ninja"}, {"apk", "ninja-build ninja-is-really-ninja"}, {"brew", "ninja"}, {"port", "ninja"}}},
         {"make", {{"pacman", "make"}, {"apt", "make"}, {"dnf", "make"}, {"zypper", "make"}, {"apk", "make"}}},
         {"cc", {{"pacman", "gcc"}, {"apt", "build-essential"}, {"dnf", "gcc"}, {"zypper", "gcc"}, {"apk", "build-base"}}},
+        {"gcc", {{"pacman", "gcc"}, {"apt", "g++"}, {"dnf", "gcc-c++"}, {"zypper", "gcc-c++"}, {"apk", "g++"}, {"brew", "gcc"}}},
+        {"clang", {{"pacman", "clang"}, {"apt", "clang"}, {"dnf", "clang"}, {"zypper", "clang"}, {"apk", "clang"}, {"brew", "llvm"}}},
         {"git", {{"pacman", "git"}, {"apt", "git"}, {"dnf", "git"}, {"zypper", "git"}, {"apk", "git"}, {"brew", "git"}, {"port", "git"}}},
         {"curl", {{"pacman", "curl"}, {"apt", "curl"}, {"dnf", "curl"}, {"zypper", "curl"}, {"apk", "curl"}, {"brew", "curl"}, {"port", "curl"}}},
         {"pkg-config", {{"pacman", "pkgconf"}, {"apt", "pkg-config"}, {"dnf", "pkgconf-pkg-config"}, {"zypper", "pkgconf-pkg-config"}, {"apk", "pkgconf"}, {"brew", "pkgconf"}, {"port", "pkgconf"}}},

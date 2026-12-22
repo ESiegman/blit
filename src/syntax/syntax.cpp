@@ -597,6 +597,12 @@ struct Syntax::Engine {
     u32 paint_lo = 0, paint_hi = 0;
     bool paint_valid = false;
 
+    // A language read by a function instead (TextReader): what it is, and
+    // what it gave for the text the last job was of. No tree then.
+    const TextReader* reader = nullptr;
+    SyntaxStructure read_shape;
+    std::shared_ptr<const void> read_facts;
+
     std::vector<Cap> caps;
     std::string text, text2;
 
@@ -1761,6 +1767,23 @@ void SyntaxStructure::edit(const TextEdit& e) {
 
 // ---------------------------------------------------------------- languages
 
+namespace {
+
+std::vector<TextReader>& reader_list() {
+    static std::vector<TextReader> list;  // (made by the first initializer that adds one)
+    return list;
+}
+
+}  // namespace
+
+void text_reader_add(TextReader r) { reader_list().push_back(std::move(r)); }
+const std::vector<TextReader>& text_readers() { return reader_list(); }
+const TextReader* text_reader(std::string_view lang) {
+    for (const TextReader& r : reader_list())
+        if (r.lang == lang) return &r;
+    return nullptr;
+}
+
 std::string Syntax::language_for(std::string_view path, std::string_view first_line, std::span<const GrammarSource> own) {
     const size_t slash = path.find_last_of("/\\");
     const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
@@ -1811,6 +1834,8 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
     for (const auto& e : by_ext)
         if (ext == e.ext) return e.lang;
+    for (const TextReader& r : text_readers())
+        if (r.is_file && r.is_file(name)) return r.lang;
 
     static const struct {
         const char* name;
@@ -1861,7 +1886,7 @@ bool Syntax::name_fits(std::string_view name, std::string_view pattern) {
 }
 
 bool Syntax::installed(const std::string& lang, const SyntaxOptions& opt) {
-    return !lang.empty() && !find_parser(parser_of(lang, opt), opt).empty();
+    return !lang.empty() && (text_reader(lang) || !find_parser(parser_of(lang, opt), opt).empty());
 }
 
 // A code block's language, by its name, an alias, or a file ending.
@@ -1888,6 +1913,15 @@ std::string Syntax::language_named(std::string_view name, std::span<const Gramma
 bool Syntax::highlight_text(const std::string& lang, std::string_view text, const SyntaxOptions& opt, std::vector<u8>* styles,
                             std::vector<std::string>* names) {
     if (text.empty() || text.size() > (4u << 20) || !installed(lang, opt)) return false;
+    if (const TextReader* r = text_reader(lang)) {
+        const TextRead got = r->read(text);
+        names->assign(1, std::string());
+        names->insert(names->end(), r->styles.begin(), r->styles.end());
+        styles->assign(text.size(), 0);
+        for (size_t i = 0; i < got.off.size(); ++i)
+            std::fill(styles->begin() + got.off[i], i + 1 < got.off.size() ? styles->begin() + got.off[i + 1] : styles->end(), got.style[i]);
+        return true;
+    }
     Engine e;
     std::string err;
     e.bundle = get_bundle(parser_of(lang, opt), opt, &err);
@@ -1939,6 +1973,7 @@ bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOpti
     engine_ = new Engine;
     engine_->opt = &opt_;
     engine_->lang = lang_;
+    engine_->reader = text_reader(lang_);
     thread_ = DeepThread(kSyntaxStack, [this] { run(); });
     return true;
 }
@@ -1964,6 +1999,8 @@ void Syntax::detach() {
     asked_first_ = asked_last_ = 0;
     hl_.clear();
     names_.clear();
+    facts_.reset();
+    facts_version_ = 0;
     job_ = Job{};
     result_ = Result{};
     stats_ = SyntaxStats{};
@@ -2068,6 +2105,8 @@ bool Syntax::poll() {
                          shape_.scopes.size() != r.shape.scopes.size();
     hl_ = std::move(r.hl);
     shape_ = std::move(r.shape);
+    facts_ = std::move(r.facts);
+    facts_version_ = r.version;
     return changed;
 }
 
@@ -2104,6 +2143,7 @@ bool Syntax::ask(const Buffer& buf, Ask& q, int wait_ms) {
         q.blocks = std::move(ask_.blocks);
         q.all = std::move(ask_.all);
         q.exits = std::move(ask_.exits);
+        q.facts = std::move(ask_.facts);
     }
     ask_ = Ask{};
     return ok;
@@ -2143,6 +2183,16 @@ bool Syntax::ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms)
     if (!ask(buf, q, wait_ms)) return false;
     *out = std::move(q.exits);
     return true;
+}
+
+std::shared_ptr<const void> Syntax::facts(const Buffer& buf, int wait_ms) {
+    if (!active_ || !text_reader(lang_)) return nullptr;
+    if (facts_ && facts_version_ == version_) return facts_;
+    if (wait_ms <= 0) return nullptr;
+    Ask q;
+    q.kind = Ask::kFacts;
+    if (!ask(buf, q, wait_ms)) return nullptr;
+    return std::move(q.facts);
 }
 
 namespace {
@@ -2199,6 +2249,12 @@ bool sv_statement(std::string_view t) {
 void Syntax::answer(Ask& q) {
     Engine& e = *engine_;
     q.ok = false;
+    if (e.reader) {
+        if (!e.read_facts || tree_version_ != q.version) return;
+        if (q.kind == Ask::kAll) q.all = e.read_shape, q.ok = true;
+        else if (q.kind == Ask::kFacts) q.facts = e.read_facts, q.ok = true;
+        return;
+    }
     if (!e.tree || tree_version_ != q.version) return;
     const u32 size = e.snap.size;
     if (q.kind == Ask::kAll) {
@@ -2314,6 +2370,7 @@ void Syntax::run() {
                 ask_.blocks = std::move(q.blocks);
                 ask_.all = std::move(q.all);
                 ask_.exits = std::move(q.exits);
+                ask_.facts = std::move(q.facts);
                 ask_.ok = q.ok;
                 ask_.answered = true;
             }
@@ -2336,8 +2393,47 @@ void Syntax::publish(Result&& r) {
     if (notify_) notify_();
 }
 
+// A TextReader's language: the text read whole, each time it changes (its
+// colours are the whole text's, so a scroll asks for nothing more).
+void Syntax::work_reader(Job& job) {
+    Engine& e = *engine_;
+    if (!job.reparse) return;
+    const u64 t0 = now_ns();
+    e.snap = std::move(job.snap);
+    e.snap.index();
+    e.text.clear();
+    e.snap.copy(0, e.snap.size, &e.text);
+    TextRead got = e.reader->read(e.text);
+    if (cancel_.load(std::memory_order_relaxed)) return;
+    Result out;
+    out.version = job.version;
+    out.hl.base = 0;
+    out.hl.end = e.snap.size;
+    out.hl.off = std::move(got.off);
+    out.hl.style = std::move(got.style);
+    out.hl.seal();
+    out.shape = got.shape;
+    out.facts = got.facts;
+    e.read_shape = std::move(got.shape);
+    e.read_facts = std::move(got.facts);
+    tree_version_ = job.version;
+    if (!e.names_sent) {
+        out.names.emplace_back();
+        out.names.insert(out.names.end(), e.reader->styles.begin(), e.reader->styles.end());
+        out.has_names = true;
+        e.names_sent = true;
+    }
+    {
+        std::lock_guard lk(mu_);
+        stats_.parse_ms = static_cast<double>(now_ns() - t0) * 1e-6;
+        stats_.marks = out.hl.size();
+    }
+    publish(std::move(out));
+}
+
 void Syntax::work(Job& job) {
     Engine& e = *engine_;
+    if (e.reader) return work_reader(job);
     if (e.failed) return;  // nothing will work; the editor turns highlighting off
     auto fail = [&](const std::string& why) {
         e.failed = true;

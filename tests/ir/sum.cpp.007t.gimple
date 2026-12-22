@@ -1,0 +1,78 @@
+__attribute__((noinline))
+int norm (const struct Point & p)
+{
+  int D.3006;
+
+  [sum.cpp:9:5] # DEBUG BEGIN_STMT
+  [sum.cpp:9:5] calls.0_1 = calls;
+  [sum.cpp:9:5] _2 = calls.0_1 + 1;
+  [sum.cpp:9:5] calls = _2;
+  [sum.cpp:10:5] # DEBUG BEGIN_STMT
+  [sum.cpp:10:14] _3 = [sum.cpp:10:14] p->x;
+  [sum.cpp:10:20] _4 = [sum.cpp:10:20] p->x;
+  [sum.cpp:10:16] _5 = _3 * _4;
+  [sum.cpp:10:26] _6 = [sum.cpp:10:26] p->y;
+  [sum.cpp:10:32] _7 = [sum.cpp:10:32] p->y;
+  [sum.cpp:10:28] _8 = _6 * _7;
+  [sum.cpp:10:32] D.3006 = _5 + _8;
+  [sum.cpp:10:32] return D.3006;
+}
+
+
+int total (const struct Point * p, int n)
+[sum.cpp:19:1] {
+  int D.3001;
+  int D.3011;
+  int s;
+
+  [sum.cpp:13:5] # DEBUG BEGIN_STMT
+  [sum.cpp:13:9] s = 0;
+  [sum.cpp:14:5] # DEBUG BEGIN_STMT
+  [sum.cpp:16:5] {
+    int i;
+
+    [sum.cpp:14:14] i = 0;
+    [sum.cpp:14:5] goto <D.3005>;
+    <D.3004>:
+    [sum.cpp:15:9] # DEBUG BEGIN_STMT
+    [sum.cpp:15:15] _1 = (long unsigned int) i;
+    [sum.cpp:15:16] _2 = _1 * 8;
+    [sum.cpp:15:16] _3 = p + _2;
+    [sum.cpp:15:18] _4 = [sum.cpp:15:18] _3->x;
+    [sum.cpp:15:9] if (_4 > 0) goto <D.3008>; else goto <D.3009>;
+    <D.3008>:
+    [sum.cpp:15:25] # DEBUG BEGIN_STMT
+    [sum.cpp:15:42] _5 = (long unsigned int) i;
+    [sum.cpp:15:43] _6 = _5 * 8;
+    [sum.cpp:15:43] _7 = p + _6;
+    [sum.cpp:15:34] _8 = norm (_7);
+    [sum.cpp:15:34] D.3001 = clip (_8);
+    [sum.cpp:15:27] s = s + D.3001;
+    goto <D.3010>;
+    <D.3009>:
+    <D.3010>:
+    [sum.cpp:14:5] # DEBUG BEGIN_STMT
+    [sum.cpp:14:5] i = i + 1;
+    <D.3005>:
+    [sum.cpp:14:23] # DEBUG BEGIN_STMT
+    [sum.cpp:14:23] if (i < n) goto <D.3004>; else goto <D.3002>;
+    <D.3002>:
+  }
+  [sum.cpp:17:5] # DEBUG BEGIN_STMT
+  [sum.cpp:17:11] printf ([sum.cpp:17:12] "sum; %d {\n", s);
+  [sum.cpp:18:5] # DEBUG BEGIN_STMT
+  [sum.cpp:18:12] D.3011 = s;
+  [sum.cpp:18:12] return D.3011;
+}
+
+
+int clip (int v)
+{
+  int D.3013;
+
+  [clip.hpp:1:26] # DEBUG BEGIN_STMT
+  [clip.hpp:1:49] D.3013 = MIN_EXPR <v, 255>;
+  [clip.hpp:1:49] return D.3013;
+}
+
+

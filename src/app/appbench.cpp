@@ -47,11 +47,13 @@
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appexits.hpp"
+#include "appir.hpp"
 #include "appsigsync.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
 #include "appgpu.hpp"
 #include "appasm.hpp"
+#include "ir.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
@@ -2036,6 +2038,16 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", assembly().asm_dump(arg).c_str());
+        } else if (verb == "irdump") {  // once a compiler's IR is made: the name at the cursor (in the IR in front), "NAME: defined LINE, used LINE LINE..., N lit"; irdump:open:FORM, the front file's opened beside it (or the tab in front made that form)
+            if (arg.starts_with("open:")) {
+                bool known = false;
+                for (const IrChoice& c : ir_choices())
+                    if (c.name() == arg.substr(5)) known = true, assembly().ir_open(c);
+                if (!known) std::fprintf(stderr, "irdump: no form %s\n", arg.substr(5).c_str());
+            }
+            for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump() == "asking" && now_ns() < until;) loop_once(5);
+            frame();
+            if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", ir().dump().c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
