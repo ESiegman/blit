@@ -181,7 +181,9 @@ def test_the_real_llvm_tblgen(t):
 
 def test_what_is_missing(t):
     setup(t)
-    t.check("no llvm-tblgen: named", "llvm-tblgen" in said(t, to(t, RV, "def ADDI", 5) + EXPAND, RV, tblgen=False), True)
+    # (Homebrew's LLVM is found off the PATH too: with it there, it is not missing.)
+    if not any(os.path.exists(d + "/llvm-tblgen") for d in ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin", "/usr/lib/llvm/bin")):
+        t.check("no llvm-tblgen: named", "llvm-tblgen is not installed" in said(t, to(t, RV, "def ADDI", 5) + EXPAND, RV, tblgen=False), True)
     t.check("the rest carries on without it", where(t, to(t, RV, "def ADDI", 5) + GO + ";key:Return", RV, tblgen=False), "RISCVGenInstrInfo.inc | Ln 12, Col 5")
     t.write("w/plain.c", "int x;\n")
     t.check("another kind of file", said(t, GO, "plain.c"), "Not a compiler definition file, nor code generated from one: TableGen (.td), GCC machine description (.md)")

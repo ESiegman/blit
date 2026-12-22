@@ -12,6 +12,8 @@
 #include <iterator>
 #include <string>
 
+#include <unistd.h>
+
 #include "compdefsask.hpp"
 #include "strutil.hpp"
 
