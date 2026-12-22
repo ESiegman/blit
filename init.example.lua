@@ -386,6 +386,7 @@
 ---------------------------------------------------------------- tests
 -- blit.opt.test.jobs = 0               -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
 -- blit.opt.test.max_runs = 100         -- the most runs "Run the test until it fails" makes
+-- blit.opt.test.builds = {}            -- builds of a compiler kept away from its sources, for its test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
 
 ---------------------------------------------------------------- serial ports

@@ -17,6 +17,7 @@ takes a first project from install to a breakpoint.
 - [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
 - [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.
 - [Rust](rust.md): Cargo's tasks and tests, rust-analyzer, Rust's types in the debugger.
+- [Compilers' test suites](compiler-tests.md): lit with FileCheck and DejaGnu, a failed check beside the output it did not match.
 - [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs.

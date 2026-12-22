@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "apptestchecks.hpp"
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "buildscan.hpp"
@@ -33,13 +32,14 @@
 
 namespace blit {
 
+class TestChecks;
+
 class TestsFeature {
 public:
     TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
-                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
-          python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views), checks_(docs, panels, tasks, status, layout) {}
+                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout);
+    ~TestsFeature();
     void create();
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
@@ -120,7 +120,7 @@ private:
     TermAccess& terms_;
     FrameAccess& frame_;
     ViewAccess& views_;
-    TestChecks checks_;  // (compilers' test suites': what each failed one's checks said)
+    std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

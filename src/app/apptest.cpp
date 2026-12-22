@@ -9,7 +9,9 @@
 // HDL tests too: an .sby file's tasks (formal runs, formal.hpp), whose
 // failed properties are problems and whose counterexample opens in a wave
 // tab; and those of the runners run as shell commands (tests.hpp: VUnit's,
-// SVUnit's, init.lua's), whose waves are the dumps their run wrote.
+// SVUnit's, init.lua's), whose waves are the dumps their run wrote. And a
+// compiler's suites (lit with FileCheck, DejaGnu: a TestAdapter with a
+// SuiteKind), whose failed checks apptestchecks.cpp shows.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -37,6 +39,7 @@
 #include <unordered_set>
 
 #include "apptest.hpp"
+#include "apptestchecks.hpp"
 #include "build.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -476,6 +479,15 @@ i64 change_time(const std::string& path) {
 #endif
 }
 }  // namespace
+
+TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                           DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
+                           FrameAccess& frame, ViewAccess& views, LayoutAccess& layout)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
+      python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views),
+      checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)) {}
+
+TestsFeature::~TestsFeature() = default;
 
 void TestsFeature::create() {
     testui_ = std::make_shared<TestUi>();
@@ -1640,7 +1652,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     known = true;
                     if (suite) {
                         told.insert(ti);
-                        checks_.forget(t);
+                        checks_->forget(t);
                         t.fail_path.clear(), t.fail_line = 0;
                         if (o.result == TestCase::kFailed) checked.push_back(ti);
                     }
@@ -1667,7 +1679,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                 t.result = TestCase::kSkipped;
                 t.message = "not run in this build";
                 t.failure_output.clear();
-                checks_.forget(t);
+                checks_->forget(t);
             }
         }
     }
@@ -1956,9 +1968,9 @@ void TestsFeature::failure_show(size_t i, bool next) {
     const TestCase& t = u.tests[i];
     if (t.result != TestCase::kFailed) return status_.notify(t.name + " has not failed");
     if (t.adapter && t.adapter->suite) {  // (a file of checks: the one that failed at its line, what was there beside it)
-        if (!checks_.of(t).empty()) return checks_.show(t, next);
+        if (!checks_->of(t).empty()) return checks_->show(t, next);
         if (!t.failure_output.empty() && std::exchange(u.reading_checks, t.id) != t.id)
-            return checks_.read({t}, [this, id = t.id, next] {
+            return checks_->read({t}, [this, id = t.id, next] {
                 TestUi& v = *testui_;
                 const auto at = std::ranges::find(v.tests, id, &TestCase::id);
                 if (at != v.tests.end() && at->result == TestCase::kFailed) failure_show(static_cast<size_t>(at - v.tests.begin()), next);  // (none read: as it is, below)
@@ -2022,7 +2034,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
     if (failed.empty()) return;
     std::vector<TestCase> read;
     for (size_t k = 0; k < std::min(failed.size(), kChecksShown); ++k) read.push_back(u.tests[failed[k]]);
-    checks_.read(read, [this, read, alone, all = read.size() == failed.size(), run = u.runs, term = u.term] {
+    checks_->read(read, [this, read, alone, all = read.size() == failed.size(), run = u.runs, term = u.term] {
         TestUi& v = *testui_;
         if (v.runs != run) return;
         std::vector<BuildProblem> problems;
@@ -2030,7 +2042,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
         for (TestCase& t : v.tests)
             if (t.adapter && t.adapter->suite) at.emplace(t.dir + "\n" + t.id, &t);
         for (const TestCase& t : read) {
-            const std::vector<CheckFailure>& of = checks_.of(t);
+            const std::vector<CheckFailure>& of = checks_->of(t);
             const auto now = at.find(t.dir + "\n" + t.id);
             if (of.empty() || now == at.end()) continue;
             now->second->fail_path = of[0].path;
@@ -2056,7 +2068,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
 // Tests tab, else the first that failed.
 void TestsFeature::failure_chosen() {
     TestUi& u = *testui_;
-    if (checks_.page() && docs_.front_id() == checks_.page()) return checks_.show_next();
+    if (checks_->page() && docs_.front_id() == checks_->page()) return checks_->show_next();
     for (const size_t i : at_cursor())
         if (u.tests[i].result == TestCase::kFailed) return failure_show(i);
     if (u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && u.tests[static_cast<size_t>(u.rows[u.sel].test)].result == TestCase::kFailed)
@@ -2069,8 +2081,8 @@ void TestsFeature::failure_chosen() {
 // For the tests: the failure tab's lines, " | " between them.
 std::string TestsFeature::failure_dump() {
     TestUi& u = *testui_;
-    tasks_.settle_until([&] { return checks_.idle(); }, 30'000);
-    Doc* d = checks_.page() ? docs_.find_doc(checks_.page()) : nullptr;  // (a failed check's, else a failed test's)
+    tasks_.settle_until([&] { return checks_->idle(); }, 30'000);
+    Doc* d = checks_->page() ? docs_.find_doc(checks_->page()) : nullptr;  // (a failed check's, else a failed test's)
     if (!d) d = u.failure_doc ? docs_.find_doc(u.failure_doc) : nullptr;
     if (!d) return "no failure shown";
     std::string text = d->ed.buf.text(0, d->ed.buf.size()), out;
@@ -2299,7 +2311,7 @@ const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
             const std::vector<std::pair<u32, std::string>> top = u.tests[tests[0]].adapter->defs(d.ed.buf.text(0, d.ed.buf.size()));
             std::set<u32> lines{top.empty() ? 0 : top[0].first};
             for (const size_t i : tests)
-                for (const CheckFailure& c : checks_.of(u.tests[i]))
+                for (const CheckFailure& c : checks_->of(u.tests[i]))
                     if (c.line && c.path == its) lines.insert(c.line - 1);
             for (const u32 l : lines)
                 for (const size_t i : tests) x.at.emplace_back(l, static_cast<int>(i));
@@ -3105,7 +3117,7 @@ std::string TestsFeature::dump(const std::string& how) {
                     build_.build_wait();
                     ended(u.term);
                 }
-                return !(u.looking || u.running || u.preparing || u.reading || !checks_.idle() || build_.build_first_busy());
+                return !(u.looking || u.running || u.preparing || u.reading || !checks_->idle() || build_.build_first_busy());
             },
             60'000);
     }
