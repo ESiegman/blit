@@ -44,9 +44,9 @@ viewaccess""".split()
 APP = """app appbench appbigfile appbuild appchrome appclip appcmduse appcommands appcommands_code appcommands_debug
 appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
-appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek
+appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
 appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
-apppipe apptargets appterm.cpp apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
+apppipe apptargets appterm.cpp apptermdock apptimebus appundo appvim.cpp appwave appwindows appworkbench appwrap appzoom
 appdesktop.cpp main""".split()
 
 # Files in src/editor that are App's own: they include app.hpp or a

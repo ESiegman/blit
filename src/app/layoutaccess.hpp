@@ -74,7 +74,9 @@ public:
     // The split a tab is in (null: it is not open).
     virtual Pane* tab_split(u64 id) = 0;
 
-    // A split made to the right of one (null: no room for it).
+    // A split made to the right of one (null: no room for it); while a
+    // preview in place of its file is being made (preview_here), that one.
+    virtual bool preview_here() = 0;
     virtual Pane* split_beside(Pane* split) = 0;
 
     // What opens next opened in this split (new_doc, show_doc), as if it had the

@@ -48,12 +48,14 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
 | Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in Normal mode) |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
+| Mark the row in the find box, to take several ([Taking several](code.md#taking-several)) | Tab; Option+M; Cmd+click | Tab; Alt+M; Ctrl+click |
 | Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
 | Replace in this file / in files (in Find or Search in files, the field Replace with) | Cmd+Option+F / Cmd+Shift+H | Ctrl+Alt+F / Ctrl+Shift+H |
 | The next / previous hit of Search in files (or of the references found, after them) | F4 / Shift+F4 | F4 / Shift+F4 |
 | The next / previous problem: the open runs' of the Build tab, across runs and files (else the language servers', across files) | F8 / Shift+F8 | F8 / Shift+F8 |
 | Go to the definition; peek at it; find references; rename | F12; Option+Shift+F12; Shift+F12; F2 | F12; Alt+Shift+F12; Shift+F12; F2 |
+| A file's preview beside it / in place of it ([Markdown preview](files.md#markdown-preview)) | Cmd+Shift+V / Cmd+Option+V | Ctrl+Alt+V / Ctrl+Alt+Shift+V |
 | Soft wrap on or off, for the file in front | Option+Z | Alt+Z |
 | Go to the implementation / the type definition; the header or source | Cmd+F12 / Cmd+Shift+F12; Option+F12 | Ctrl+F12 / Ctrl+Shift+F12; Alt+F12 |
 | The file's outline / a symbol in the project | Cmd+Option+O / Cmd+Option+P | Ctrl+Alt+O / Ctrl+Alt+P |
@@ -68,6 +70,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
 | The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
+| The drawer: the terminal, Problems or Recent runs over the text, the splits staying as they are ([The drawer](editing.md#the-drawer)) | Ctrl+Option+\` | Ctrl+Alt+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
 | The Build tab; run its chosen task (the Run button); stop it | Cmd+Shift+U; Cmd+Shift+B; Cmd+. | Ctrl+Shift+U; Ctrl+Shift+B; Ctrl+. |
@@ -217,6 +220,8 @@ On a Mac, all of these are in the menu bar's Help menu too.
   runs the last command again and gives its questions the same answers.
   Moving about, the clipboard, saving and what only opens a box to look for
   something are passed over: the command before those is the one it runs.
+  Several rows marked in a list are taken again by what they say, wherever
+  they are now; if one of them is gone, the list comes up with none marked.
 - **Repeat the last command, asking again** (Cmd+Shift+',
   Ctrl+Shift+'; `\ sZ`) shows its questions again with the answers filled in.
 - A command that erases, flashes, deletes or asked you to confirm asks again
@@ -231,8 +236,8 @@ On a Mac, all of these are in the menu bar's Help menu too.
   command, the ones you run from the search although they have a key (with
   the key), and the ones you never run with a key.
 - **Why did this open?** (`\ sw`) says what opened the tab in front, the side
-  panel, the tool window on the right and the panel along the bottom, and
-  when: a command and its key, a plugin, a build that failed, the debugger,
+  panel, the tool window on the right, the panel along the bottom and the
+  drawer, and when: a command and its key, a plugin, a build that failed, the debugger,
   the session brought back. Where a setting stops it, it names the setting.
 
 The counts and the answers are in blit's `state.db` on this machine and go

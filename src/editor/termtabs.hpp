@@ -155,6 +155,10 @@ public:
     static u64 memory_bytes(TermView& v);  // its screen and the lines it keeps above it, about (the performance HUD)
     static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
     static bool follow(const TermView& v);   // a follow-file tab's
+    // Whether Esc is nothing to what is in it: its program has ended, a
+    // file followed, or its shell waits at an empty prompt (its marks say
+    // so) with nothing selected and no copy mode for Esc to end.
+    static bool esc_spare(TermView& v);
     // (A follow-file tab's) the file.
     static const std::string& follow_path(const TermView& v);
     // Whether it runs something besides its shell, and what, in words (a

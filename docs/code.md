@@ -1013,6 +1013,43 @@ each word typed as a word of their name come first, then as the start of
 one, then with its letters at the starts of words; those that only have
 the letters scattered, last.
 
+### Filters and symbols
+
+Some words filter what is listed instead of being looked for, in every list
+blit has, together with other words (and `:120`):
+
+| Typed | Lists |
+| --- | --- |
+| `ext:cpp`, `ext:cpp,hpp` | only files with that extension, or one of them |
+| `!word` | what does not have `word` in it (`!test/` a folder, `!*.md` a glob) |
+| `!ext:md` | what is not such a file |
+| `@name` | the symbols of the file in front (Go to file, Search everywhere) |
+| `#name` | the project's symbols, from the language server (the same two) |
+
+The box's footer says what is filtered. In other lists `@` and `#` are
+letters like any other. With `@` or `#` first, the list becomes that of the
+symbols and what follows narrows it; the sign taken away, it is files again.
+With nothing to list, it says why (no language server, no headings).
+
+In Search in files `!ready` and `a != b` are code, so only `ext:`, `!ext:`
+and a `!` before a folder or a glob (`!test/`, `!*.md`) filter there: they
+say which files, as In files does (Which files, below). With a pattern, or
+with Replace open, everything typed is text. A backslash makes a filter an ordinary word
+anywhere: `\ext:cpp`, `\!word`, `\@name`.
+
+### Taking several
+
+**Tab** marks the row chosen and goes on to the next, in Go to file, in
+Search in files (where Tab goes to another field, as with Replace open,
+Option+M does it) and in blit's lists that take several (the background
+jobs to stop, the workspaces to delete, the messages to unmute).
+**Option+M** (Alt+M on Linux) marks in all of them, and so does a click with
+Cmd (Ctrl) held. Marking a marked row unmarks it. The marks stay as you
+type something else, the footer counts them, and they go when the box is
+shut. Enter then opens every file marked and Cmd+Enter opens them in the
+split to the right; hits opened as a tab, and F4, take only those marked.
+What deletes or stops something asks once, naming all it would take.
+
 ### Pinned files
 
 **Option+0** (Alt+0 on Linux) pins the file in front,

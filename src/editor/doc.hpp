@@ -57,6 +57,7 @@ struct Doc {
     Folds made;     // the folds one made (zf, Vim's manual ones): kept while open too, for zc to close again
     u64 id = 0;     // stays the same however the tabs are reordered
     double scroll_x = 0, scroll_y = 0;  // the view, kept while another tab is in front
+    u64 over = 0;  // a preview shown in place of its file: that file's id (apppreview.cpp)
     // Shown in more than one split, the editor holds one split's cursor at a
     // time: this one's (a pane's id; 0: none in particular), the others'
     // being kept in their Pane::places.

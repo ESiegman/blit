@@ -179,6 +179,9 @@ public:
     virtual void find_filter_by(std::function<std::string(const std::string&)> fn) = 0;
     virtual bool find_typed(const char* text) = 0;
     virtual std::string find_typed_text() = 0;
+    // (The symbols "@" or "#" asked for in Go to file: App::find_sigil, find_none.)
+    virtual char find_sigil() = 0;
+    virtual bool find_none(const std::string& why) = 0;
     virtual bool find_everywhere_open() = 0;
     virtual void find_everywhere_rebuild() = 0;
     virtual void find_stale() = 0;

@@ -128,6 +128,39 @@ def test_repeat_is_careful(t):
     t.check("the list to delete from is shown, not answered", got.startswith("pick"), True)
 
 
+def test_repeat_several_rows(t):
+    # Several rows of a list, marked: repeated, the same rows (by what they
+    # say, wherever they are now); if one is gone,
+    # the list again with none marked; never other rows.
+    setup(t, "function say(...) for _, m in ipairs({...}) do blit.notify(m) end end\n")
+    muted = "lua:io.stderr:write('muted: ' .. table.concat(blit.opt.notify.muted, ',') .. '\\n')"
+    unmute = "lua:blit.run('Unmute messages\u2026') blit.feed('%s<CR>');frame;frame;"  # (a script's: not the command repeated)
+
+    def ran(script):  # (what is muted stays so in overrides.conf: each run afresh)
+        if os.path.exists(t.path("overrides.conf")):
+            os.remove(t.path("overrides.conf"))
+        return [x for x in lines(t, script) if x.startswith(("muted: ", "pick", "closed")) or "marked" in x or x == ""]
+
+    three = "lua:say('kind apple', 'kind berry', 'kind cherry');frame;"
+    # (The newest is first: cherry, berry, apple. The first two are marked.)
+    for how, mark in ("Tab", "key:Tab;key:Tab"), ("the marking key", "key:alt+M;key:alt+M"):
+        setup(t, "function say(...) for _, m in ipairs({...}) do blit.notify(m) end end\n")
+        two = three + "command:Mute messages like;text:kind;frame;" + mark + ";key:Return;frame;"
+        again = two + muted + ";" + unmute % "<Tab><Tab>" + muted + ";lua:say('kind damson', 'kind elder');frame;"
+        got = ran(again + "key:cmd+';frame;" + muted + ";finddump")
+        t.check("%s: the same two, though others come before them now" % how, (sorted(got[0][7:].split(",")), got[1], sorted(got[2][7:].split(",")), got[3]), (["kind berry", "kind cherry"], "muted: ", ["kind berry", "kind cherry"], "closed"))
+        got = ran(again + "key:cmd+shift+';frame;finddump;findfoot;" + muted)
+        t.check("%s: asking again: the list, the two marked, nothing done" % how, (got[-3].startswith("pick"), "2 marked" in got[-2], got[-1]), (True, True, "muted: "))
+        got = ran(again + "key:cmd+shift+';frame;key:Return;frame;" + muted)
+        t.check("%s: and Enter takes them" % how, sorted(got[-1][7:].split(",")), ["kind berry", "kind cherry"])
+        got = ran(two + unmute % "" + muted + ";key:cmd+';frame;finddump;findfoot;" + muted)
+        t.check("%s: one of them gone: the list, none marked, nothing done" % how, (len(got[0].split(",")), got[-3].startswith("pick"), "marked" in got[-2], got[-1] == got[0]), (1, True, False, True))
+    # And where it deletes, nothing is marked for anyone.
+    keep = "command:Save perspective as;text:%s;key:Return;frame;"
+    got = lines(t, "".join(keep % n for n in ("one", "two", "three", "four")) + "command:Delete perspective;frame;key:Tab;key:Tab;key:Return;frame;key:cmd+';frame;finddump;findfoot")
+    t.check("a list to delete from: shown, none marked, the two others still there", (got[-2].startswith("pick [] 2 "), "marked" in got[-1]), (True, False))
+
+
 def test_why(t):
     setup(t)
     key = "Cmd+B" if t.mac else "Ctrl+B"
@@ -169,6 +202,8 @@ def test_why_right_and_bottom(t):
     t.check("from the search", bottom + 'you ran the command "Show or hide the terminal" from the command search.' in got, True)
     got = " ".join(lines(t, "lua:blit.run('Show or hide the terminal');frame;openwhy"))
     t.check("by a script", bottom + "Lua you ran opened it" in got, True)
+    got = " ".join(lines(t, "command:Problems in the drawer;frame;openwhy"))
+    t.check("the drawer", 'The drawer opened just now: you ran the command "Problems in the drawer" from the command search.' in got, True)
 
 
 def test_why_by_itself(t):

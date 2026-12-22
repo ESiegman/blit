@@ -79,13 +79,13 @@ struct App::CmdUse {
     bool begun = false;
     std::string event_word;
     struct Seen {
-        bool panel = false, right = false, dock = false;
+        bool panel = false, right = false, dock = false, drawer = false;
         u32 panel_tab = 0;
         int right_tool = 0;
         std::string panel_script, right_script;
         u64 next_doc = 0;
     } seen;
-    OpenCause panel, right, dock;
+    OpenCause panel, right, dock, drawer;
     std::unordered_map<u64, OpenCause> docs;
 };
 
@@ -216,7 +216,7 @@ void App::command_answered(CommandAnswer a) {
     if (prompt.empty()) return;
     a.prompt = ask_key(prompt);
     if (b.keep == AskKeep::kNever || ask_secret(a.text)) a.withheld = true;
-    if (a.withheld) a.text.clear();
+    if (a.withheld) a.text.clear(), a.rows.clear();
     const bool line = a.mode == kFindInput && !a.withheld;
     if (line && cfg_.history_answers) {
         command_uses_read();
@@ -354,14 +354,15 @@ void App::open_see(const OpenCause* given) {
     now.panel = panel_is_open();
     now.right = right_tool() != 0 || lab_inspector_on();
     now.dock = dock_pane() != nullptr;
+    now.drawer = drawer_pane() != nullptr;
     now.panel_tab = panel_tab();
     now.right_tool = lab_inspector_on() ? kInspector : right_tool();
     now.next_doc = next_doc_id_;
     CmdUse::Seen& was = u.seen;
     const bool panel = now.panel && (!was.panel || now.panel_tab != was.panel_tab || panel_script_id_ != was.panel_script);
     const bool right = now.right && (!was.right || now.right_tool != was.right_tool || right_script_id_ != was.right_script);
-    const bool dock = now.dock && !was.dock, docs = now.next_doc != was.next_doc;
-    if (panel || right || dock || docs) {
+    const bool dock = now.dock && !was.dock, drawer = now.drawer && !was.drawer, docs = now.next_doc != was.next_doc;
+    if (panel || right || dock || drawer || docs) {
         OpenCause c;
         if (!std::exchange(u.begun, true)) {  // (the first look: the window as it came up)
             c.by = OpenBy::kStart;
@@ -394,6 +395,7 @@ void App::open_see(const OpenCause* given) {
         if (panel) u.panel = c;
         if (right) u.right = c;
         if (dock) u.dock = c;
+        if (drawer) u.drawer = c;
         if (u.docs.size() > 4000) std::erase_if(u.docs, [this](const auto& d) { return !find_doc(d.first); });
         for (u64 id = std::max(was.next_doc, now.next_doc > 1000 ? now.next_doc - 1000 : 0); id < now.next_doc; ++id) u.docs[id] = c;
     }
@@ -453,6 +455,7 @@ std::string App::open_why_text() {
         add(in_right, open_why("The " + name + " tool window on the right", u.right, now));
     }
     if (dock_pane()) add(false, open_why("The panel along the bottom", u.dock, now));
+    if (const Pane* p = drawer_pane()) add(p == pane_, open_why("The drawer", u.drawer, now));
     std::string out;
     for (size_t i = 0; i < lines.size(); ++i) out += (i == 1 ? "\nAlso on show:\n\n" : "") + lines[i] + "\n";
     return out.empty() ? "Nothing is open.\n" : out;

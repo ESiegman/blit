@@ -41,7 +41,8 @@ struct CommandAnswer {
     std::string prompt;      // ask_key's
     std::string text;        // what was typed, the row chosen, the path
     bool typed = false;      // a list's: what was typed, not a row
-    bool withheld = false;   // not kept (a secret, rows marked, a list that changes as one types): asked again
+    bool withheld = false;   // not kept (a secret, a list that changes as one types): asked again
+    std::vector<std::string> rows{};  // a list's rows marked, when several were
 };
 
 inline constexpr size_t kAskKept = 2000;        // answers in all

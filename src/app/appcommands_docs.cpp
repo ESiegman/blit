@@ -1,5 +1,5 @@
-// The commands of the documentation (man pages, docsets, a PDF, the
-// preview beside a file) and of the data shown as such (a table, a tree,
+// The commands of the documentation (man pages, docsets, a PDF; a
+// file's preview: apppreview.cpp) and of the data shown as such (a table, a tree,
 // a log, a picture).
 // (Each area's block: appcommands.hpp, BLIT_COMMANDS.)
 #include <SDL3/SDL.h>
@@ -36,21 +36,6 @@ BLIT_COMMANDS(Docs, 1500) {
     });
     cmds.own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
-    });
-    // (Where Ctrl+Shift+V pastes, as in a terminal: Ctrl+Alt+V.)
-    cmds.own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] {
-        // Cmd+Shift+V: an SVG's picture, a notebook's view (shown or closed),
-        // or a Markdown preview (of a Markdown file, or a new one of no
-        // language yet). Anything else is refused on the bottom line: a
-        // report or a log drawn as Markdown is mangled.
-        const Doc& d = *pane_->doc;
-        if ((d.image && ImageTabs::source(*d.image)) || (!d.image && !d.md && ImageTabs::is_svg_path(d.ed.path))) images().svg_preview();
-        else if (d.nb || MarkdownFeature::notebook(d)) markdown().nb_view_toggle();
-        else if (fpga_reports().here()) fpga_reports().tables();  // (an FPGA tool's report: its tables)
-        else if (d.has_own_text() && !d.jtree && !d.nb && (d.ed.path.ends_with(".json") || d.ed.path.ends_with(".geojson") || file_language() == "json")) json_trees().tree_open();  // (JSON: as a tree)
-        else if (d.has_own_text() && docset_pages().is_markup_path(d.ed.path)) docset_pages().markup_open();  // (reStructuredText, Org, AsciiDoc…: through their programs)
-        else if (d.md || (d.has_own_text() && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) markdown().open();
-        else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, another markup, a notebook or an SVG");
     });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });

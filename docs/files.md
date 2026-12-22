@@ -24,6 +24,15 @@ not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
 
+**Cmd+Option+V** (Ctrl+Alt+Shift+V on Linux), Preview in place of the file,
+shows the preview over the file, in the file's own split, and makes none. The
+same keys or Esc go back, and the preview is closed: the file has its
+cursor, its undo and its unsaved text as they were. A Markdown preview
+begins at the lines the file showed; read on in it, and the file comes back
+at the lines you got to. It is there for all that has a preview beside its
+file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.bd`),
+JSON as a tree, the other markups and the tables of an FPGA tool's report.
+
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
 
 It draws headings (each level its own, below), **bold**, *italic*, `code`,

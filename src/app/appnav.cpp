@@ -1139,10 +1139,11 @@ void App::other_file_open() {
     const std::string root = top ? *top : default_workdir();
     std::vector<std::string> items;
     for (size_t i = 0; i < files.size(); ++i) items.push_back(shown_path(files[i], root) + "  \xC2\xB7 " + why[i]);
-    find_choose_item("Files that go with " + leaf_of(full), std::move(items), [this, files](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= files.size()) return;
+    find_choose_items("Files that go with " + leaf_of(full), std::move(items), [this, files](const std::vector<int>& some) {
         lsp().remember_place();
-        open_path(files[static_cast<size_t>(i)].c_str());
+        for (const int i : some)
+            if (static_cast<size_t>(i) < files.size()) open_path(files[static_cast<size_t>(i)].c_str());
+        if (some.size() > 1 && static_cast<size_t>(some[0]) < files.size()) open_path(files[static_cast<size_t>(some[0])].c_str());  // (the first in front)
     });
 }
 

@@ -864,6 +864,7 @@ int App::run_bench() {
 //   text:STRING            typed text
 //   key:[shift+][cmd+][word+]NAME   a key press, NAME as SDL names it (Left, Return, A, ...); cmd is the editor's key
 //                          (Cmd on a Mac, Ctrl elsewhere), word the one that moves by words; ctrl, alt and gui are those keys
+//   drawerdump, viewtop    the drawer (what it has, whose the keyboard is); the first line on show and the cursor's
 //   keyof:COMMAND          the key that does a command now (as the command search names it): its first that Vim would not take
 //   wheel:N                N mouse wheel notches (negative scrolls down)
 //   click:X,Y[,COUNT][,alt]  left click at window coordinates (,alt: with Option held); drag:X,Y[,alt]; release
@@ -2071,6 +2072,11 @@ void App::run_script(const char* script) {
                 loop_once(2);
             }
             std::fprintf(stderr, "%s\n", lsp().hier_dump().c_str());
+        } else if (verb == "viewtop") {  // the first line the split in front shows (from 1), and the cursor's
+            std::fprintf(stderr, "top %llu, cursor %llu\n", static_cast<unsigned long long>(line_of_row(static_cast<u64>(std::max(0.0, pane_->target_y) / text_ch())) + 1),
+                         static_cast<unsigned long long>(pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()) + 1));
+        } else if (verb == "drawerdump") {  // the drawer: its tool, its tab, whether it has the keyboard and is inside the splits
+            std::fprintf(stderr, "%s\n", drawer_dump().c_str());
         } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
             for (const u64 until = now_ns() + 10'000'000'000ull; peek_pending_ && now_ns() < until;) {
                 lsp().sync_lsp();
@@ -2924,6 +2930,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", find_edge_dump().c_str());
         } else if (verb == "findscroll") {  // the box's list as it is turned: "top T sel S of N", rows counted from 0 (no settling: what is on show now)
             std::fprintf(stderr, "%s\n", find_scroll().c_str());
+        } else if (verb == "findfoot") {  // the box drawn: what its footer says on the left (the rows marked, the filters, where it looks)
+            find_settle();
+            frame();
+            std::fprintf(stderr, "%s\n", find_foot().c_str());
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());

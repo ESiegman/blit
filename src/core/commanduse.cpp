@@ -146,7 +146,7 @@ bool command_careful(std::string_view text) {
     if (text.ends_with('?')) return true;
     static constexpr std::string_view kWords[] = {"erase",  "flash", "burn",  "program", "write", "reset", "delete",  "discard", "remove", "drop",
                                                   "force",  "kill",  "clean", "clear",   "wipe",  "undo",  "rewrite", "replace", "revert", "rebase",
-                                                  "amend",  "push",  "send",  "lock",    "unlock", "overwrite", "uninstall", "merge", "trash", "close"};
+                                                  "amend",  "push",  "send",  "lock",    "unlock", "overwrite", "uninstall", "merge", "trash", "close", "stop"};
     std::string word;
     for (size_t i = 0; i <= text.size(); ++i) {
         const unsigned char c = i < text.size() ? static_cast<unsigned char>(text[i]) : ' ';

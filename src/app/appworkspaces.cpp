@@ -237,11 +237,16 @@ void App::workspace_choose() {
 void App::workspace_delete_choose() {
     const std::vector<std::string> names = workspace_names();
     if (names.empty()) return notify("No workspaces saved");
-    find_choose_item("Delete the workspace", names, [this, names](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        const std::string& name = names[static_cast<size_t>(i)];
-        if (!confirm("Delete the workspace \"" + name + "\", its settings and its perspectives? Its folders are not touched.", "Delete", "Cancel", false)) return;
-        if (workspace_delete(name)) notify("Deleted the workspace \"" + name + "\"");
+    find_choose_items("Delete the workspace", names, [this, names](const std::vector<int>& some) {
+        std::vector<std::string> chosen, gone;
+        for (const int i : some)
+            if (static_cast<size_t>(i) < names.size()) chosen.push_back("\"" + names[static_cast<size_t>(i)] + "\"");
+        if (chosen.empty()) return;
+        const bool one = chosen.size() == 1;
+        if (!confirm("Delete the " + std::string(one ? "workspace " : "workspaces ") + files_said(chosen) + (one ? ", its settings and its perspectives? Its" : ", their settings and their perspectives? Their") + " folders are not touched.", "Delete", "Cancel", false)) return;
+        for (const int i : some)
+            if (static_cast<size_t>(i) < names.size() && workspace_delete(names[static_cast<size_t>(i)])) gone.push_back("\"" + names[static_cast<size_t>(i)] + "\"");
+        if (!gone.empty()) notify("Deleted the " + std::string(gone.size() == 1 ? "workspace " : "workspaces ") + files_said(gone));
     });
 }
 
@@ -269,11 +274,15 @@ void App::workspace_unset_choose() {
     std::vector<std::string> keys;
     for (const WorkspaceFile::Setting& s : w.settings) keys.push_back(s.key + " = " + lua_literal(s.value));
     if (keys.empty()) return notify("The workspace " + workspace_shown() + " sets nothing of its own");
-    find_choose_item("Remove the workspace's setting", keys, [this, w](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= w.settings.size()) return;
-        const std::string key = w.settings[static_cast<size_t>(i)].key;
-        if (const std::string wrong = workspace_set(key, nullptr); !wrong.empty()) return notify(wrong, kError);
-        notify(key + " is no longer set by the workspace " + workspace_shown());
+    find_choose_items("Remove the workspace's setting", keys, [this, w](const std::vector<int>& some) {
+        std::vector<std::string> gone;
+        for (const int i : some) {
+            if (static_cast<size_t>(i) >= w.settings.size()) continue;
+            const std::string key = w.settings[static_cast<size_t>(i)].key;
+            if (const std::string wrong = workspace_set(key, nullptr); !wrong.empty()) return notify(wrong, kError);
+            gone.push_back(key);
+        }
+        if (!gone.empty()) notify(files_said(gone) + (gone.size() == 1 ? " is" : " are") + " no longer set by the workspace " + workspace_shown());
     });
 }
 
@@ -333,8 +342,11 @@ void App::perspective_choose() {
 void App::perspective_delete_choose() {
     const std::vector<std::string> names = perspective_names();
     if (names.empty()) return notify("No perspectives kept in this workspace");
-    find_choose_item("Delete the perspective", names, [this, names](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < names.size() && perspective_delete(names[static_cast<size_t>(i)])) notify("Deleted the perspective \"" + names[static_cast<size_t>(i)] + "\"");
+    find_choose_items("Delete the perspective", names, [this, names](const std::vector<int>& some) {
+        std::vector<std::string> gone;
+        for (const int i : some)
+            if (static_cast<size_t>(i) < names.size() && perspective_delete(names[static_cast<size_t>(i)])) gone.push_back("\"" + names[static_cast<size_t>(i)] + "\"");
+        if (!gone.empty()) notify("Deleted the " + std::string(gone.size() == 1 ? "perspective " : "perspectives ") + files_said(gone));
     });
 }
 

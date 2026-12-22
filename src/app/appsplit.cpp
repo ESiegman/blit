@@ -277,7 +277,7 @@ void App::split_only() {
 // close, each with unsaved changes asked about as Cmd+W asks.
 void App::split_close() {
     Pane* const p = pane_;
-    if (p->floating) return peek_close();
+    if (p->floating) return p == drawer_pane() ? drawer_close() : peek_close();
     if (p == dock_pane()) return dock_hide();
     if (p->win && tree_of(p) && tree_of(p)->pane == p) {  // another window's only split: the window closes, its tabs to the first
         windows_closing_.push_back(p->win);
@@ -368,6 +368,7 @@ void App::remove_pane(Pane* p) {
     SplitNode* parent = nullptr;
     SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
     Pane* heir = leaf && parent ? first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get()) : nullptr;
+    if (p->floating) heir = host_of(p);  // (a box's: the split it was over)
     detach(tree_of(p).get(), p);
     const bool focused = p == pane_;
     std::erase_if(panes_, [p](const std::unique_ptr<Pane>& x) { return x.get() == p; });
