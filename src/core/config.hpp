@@ -88,6 +88,11 @@ struct GrammarSource {
     // them that it cannot do without (Markdown's inline text: emphasis,
     // code spans, links). They are no language a file is in.
     std::vector<std::string> with{};
+    // More highlight queries, after its own, that a language which inherits
+    // from this one does not get (JavaScript's for JSX, which TypeScript's
+    // grammar has no such nodes for): a file of the grammar's repository, or
+    // "owner/name@commit:file" on GitHub (built-in grammars only).
+    std::vector<std::string> more{};
     bool operator==(const GrammarSource&) const = default;
 };
 
@@ -153,6 +158,12 @@ struct LspServer {
     // (Blit's own: what to say where it cannot start as it is installed,
     // words its log then has and what to do about it.)
     std::vector<std::string> cannot_start = {};
+    // (Blit's own, not a setting: the npm package its program must come from
+    // and the least major version of it, where an older one has the program
+    // but no server in it: TypeScript's tsc, a server from 7 on. An older
+    // one is passed over, as if it were not installed.)
+    std::string package = {};
+    int package_major = 0;
     bool operator==(const LspServer&) const = default;
 };
 
@@ -348,6 +359,7 @@ struct Config {
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
     bool lsp_ref_counts_set = false; // (set in the settings: then asked of servers that search the whole project for each, as pyright, too)
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
+    bool lsp_signatures = true;      // a C or C++ declaration and its definition that no longer match, marked in both
     // The kinds of code action made before a file is written, in order
     // ("source.organizeImports", "source.fixAll"): none unless set.
     std::vector<std::string> lsp_actions_on_save;
@@ -361,7 +373,7 @@ struct Config {
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
-    std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp): each setting's added (a relative one the open folder's)
+    std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp) and its test suites in the Tests tab (lit's, DejaGnu's): each setting's added (a relative one the open folder's)
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)

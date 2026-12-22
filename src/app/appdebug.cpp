@@ -30,6 +30,7 @@
 #include "fsio.hpp"
 #include "highlight.hpp"
 #include "hungstacks.hpp"
+#include "langdebug.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "svd.hpp"
@@ -300,14 +301,14 @@ void DebugFeature::start() {
             if (status_.confirm(asked, "Trust and debug", "Not now", false)) session_.trust_folder(root);
             break;
         }
-    // F5 in a Python file with breakpoints that the run configuration does
+    // F5 in a Python or JavaScript file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.
     Doc* const front = docs_.front_doc();
-    if (const BuildTask* c = build_.run_config(); c && !dbg().debug_running() && front && front->ed.path.ends_with(".py") && !break_lines(*front).empty()) {
+    if (const BuildTask* c = build_.run_config(); c && !dbg().debug_running() && front && (front->ed.path.ends_with(".py") || script_debugger_for(front->ed.path)) && !break_lines(*front).empty()) {
         const std::string path = full_path(front->ed.path);
-        const bool python = c->program.starts_with("-m ") || c->program.ends_with(".py");
-        if (python && c->program != path) {
+        const bool script = c->program.starts_with("-m ") || c->program.ends_with(".py") || script_debugger_for(c->program);
+        if (script && c->program != path) {
             const std::string name = path.substr(path.find_last_of('/') + 1);
             status_.choose("Debug", {"This file, " + name, "The run configuration " + c->name}, [this, path](int i) {
                 if (i == 0) {

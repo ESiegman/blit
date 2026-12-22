@@ -62,6 +62,7 @@
 #include "projenv.hpp"
 #include "engine.hpp"
 #include "install.hpp"
+#include "jsproject.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
@@ -78,7 +79,7 @@
 namespace blit {
 
 // (app.hpp's: statusbar's and luaapi.cpp's.)
-std::string language_name(const std::string& id, std::span<const GrammarSource> own = {});
+std::string language_name(const std::string& id, std::span<const GrammarSource> own);
 std::string lua_meta_text();
 
 constexpr u64 kNoteAfterTyping = 1'500'000'000;  // (the cursor line's note back once typing has paused this long)
@@ -281,7 +282,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     const LspServer *missing = nullptr, *broke = nullptr;
     for (const LspServer& s : servers) {
         if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), lang) == s.languages.end()) continue;
-        if (Lsp::find_program(s.command[0]).empty()) {
+        if (Lsp::server_program(s).empty()) {
             if (!missing) missing = &s;
         } else if (std::find(failed.begin(), failed.end(), s.name) != failed.end()) {
             if (!broke) broke = &s;
@@ -794,7 +795,7 @@ void LspFeature::lsp_reconcile() {
             bool installed = false;
             for (const LspServer& s : mine)
                 if (s.enabled && !s.command.empty() && std::ranges::find(s.languages, lang) != s.languages.end())
-                    names.push_back(program_of(s)), installed = installed || !Lsp::find_program(s.command[0]).empty();
+                    names.push_back(program_of(s)), installed = installed || !Lsp::server_program(s).empty();
             if (names.empty() || installed) continue;
             a.said_missing.insert(lang);
             // (Said once for a project, not each time it is opened: the
@@ -837,6 +838,14 @@ void LspFeature::start_lsp() {
             const ProjectEnv e = project_env(dir);
             if (!e.ready) return false;
             *vars = e.vars;
+            // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
+            if (is_remote(dir)) return true;
+            const std::string bins = js_bin_path(dir);
+            if (bins.empty()) return true;
+            std::string path;
+            if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
+            std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
+            vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
             return true;
         });
         lsp_->set_folder_source([this](const std::string& dir) {  // (the session folder holding it: a MATLAB server's root where nothing else marks one)
@@ -1343,7 +1352,7 @@ void LspFeature::sync_lsp() {
                     status_.notify(pick->title);
                 }
             }
-        } else if (lsp_->front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty())) {
+        } else if (lsp_->front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty() && code_.signature_actions().empty())) {
             a.actions_only = 0;
             status_.notify("No actions here");
         } else {
@@ -1373,6 +1382,15 @@ void LspFeature::sync_lsp() {
                     x.kind = "quickfix";
                     x.command = R"({"command":"blit.addLibrary","arguments":[)";
                     json::quote(x.command, include_wanted("#include <" + h + ">"));
+                    x.command += "]}";
+                    own.push_back(std::move(x));
+                }
+                for (auto& [title, what] : code_.signature_actions()) {  // (the declaration or definition that goes with the one here)
+                    LspAction x;
+                    x.title = std::move(title);
+                    x.kind = "refactor";
+                    x.command = R"({"command":"blit.signature","arguments":[)";
+                    json::quote(x.command, what);
                     x.command += "]}";
                     own.push_back(std::move(x));
                 }
@@ -1675,6 +1693,7 @@ Doc* LspFeature::lsp_edit_doc(const std::string& path) {
 
 void LspFeature::lsp_references() {
     Assist& a = *assist_;
+    if (code_.ir_uses(docs_.front_doc()->ed.cursor())) return;  // (a name in a compiler's IR: appir.cpp)
     if (!lsp_->ready() || !lsp_->can_references()) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_none(*docs_.front_doc()));
@@ -1903,13 +1922,14 @@ std::string other_half_there(const std::string& path, const std::string& project
 // The file of the same name with the other kind of extension: beside it;
 // then in the include and source folders of the folders above it; then
 // anywhere in the project (the nearest to it), a few thousand entries at most.
-// (Not another machine's: other_half_open looks for that there.)
-std::string LspFeature::other_half(const std::string& path) const {
-    if (path.empty() || is_remote(path)) return {};
+// (Another machine's is looked for there, on a worker's thread: other_half
+// leaves it out, and other_half_open asks on an errand.)
+std::string other_half_of(const std::string& path, const std::string& root) {
+    if (path.empty()) return {};
+    if (is_remote(path)) return other_half_there(path, root);
     const std::string full = full_path(path);
-    const std::string* root = workspace_.open_folder();
     Halves h;
-    if (!halves_of(full, root ? *root : std::string(), &h)) return {};
+    if (!halves_of(full, root, &h)) return {};
     auto is_file = [](const std::string& p) {
         struct stat st;
         return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
@@ -1917,11 +1937,11 @@ std::string LspFeature::other_half(const std::string& path) const {
     for (const std::string& p : h.near)
         if (is_file(p)) return p;
     // Anywhere in the project: the one whose folder shares most of the path.
-    if (!root) return {};
+    if (root.empty()) return {};
     std::string best;
     size_t best_common = 0, seen = 0;
     std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(*root, std::filesystem::directory_options::skip_permission_denied, ec);
+    for (auto it = std::filesystem::recursive_directory_iterator(root, std::filesystem::directory_options::skip_permission_denied, ec);
          it != std::filesystem::recursive_directory_iterator() && seen < 20000; it.increment(ec), ++seen) {
         if (ec) break;
         const std::string name = it->path().filename().string();
@@ -1935,6 +1955,11 @@ std::string LspFeature::other_half(const std::string& path) const {
         nearer(it->path().string(), full, &best, &best_common);
     }
     return best;
+}
+
+std::string LspFeature::other_half(const std::string& path) const {
+    const std::string* root = workspace_.open_folder();
+    return is_remote(path) ? std::string() : other_half_of(path, root ? *root : std::string());
 }
 
 // The other half opened, where there is one (and the place left
@@ -2534,11 +2559,24 @@ void LspFeature::lsp_format_on_save() {
     code_.format_changed_set(false);
 }
 
+// What can be done about the signature at the cursor, as a list of its own.
+bool LspFeature::signature_actions_offer() {
+    std::vector<std::pair<std::string, std::string>> some = code_.signature_actions();
+    if (some.empty()) return false;
+    std::vector<std::string> titles, whats;
+    for (auto& [title, what] : some) titles.push_back(std::move(title)), whats.push_back(std::move(what));
+    status_.choose("Actions", std::move(titles), [this, whats](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < whats.size()) code_.signature_run(whats[static_cast<size_t>(i)]);
+    });
+    return true;
+}
+
 void LspFeature::lsp_actions() {
     Assist& a = *assist_;
     a.actions_preview = false;
     if (code_.spelling_fix()) return;  // (on a word underlined as wrong: its spelling, appspell.cpp)
     if (!lsp_->ready() || !lsp_->can_act()) {
+        if (signature_actions_offer()) return;  // (blit's own, with no server)
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " offers no actions" : why_none(*docs_.front_doc()));
         return;
@@ -3287,6 +3325,7 @@ void LspFeature::lsp_mouse(float x, float y) {
 
 void LspFeature::goto_definition() {
     Assist& a = *assist_;
+    if (code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return;  // (a name in a compiler's IR: appir.cpp)
     if (board_.ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
     if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
@@ -3513,6 +3552,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     // References, rename, formatting and code actions (each says why, when
     // nobody can answer). (The text Option+Shift+F types is not typed.)
     if (k.key == SDLK_F12 && shift && !ctrl && !alt && !cmd) return lsp_references(), true;
+    if (k.key == SDLK_F12 && !shift && !ctrl && !alt && !cmd && code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return true;
     if (k.key == SDLK_F2 && !shift && !ctrl && !alt && !cmd) return lsp_rename(), true;
     if (k.key == SDLK_F && alt && shift && !ctrl && !cmd) {
         lsp_format();
@@ -3612,6 +3652,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
         return true;
     }
     lsp_close(kPopAll);
+    if (cmd && code_.ir_definition(frame_.offset_at_point(x, y), true)) return true;
     if (cmd && (lsp_->can_link() || lsp_->can_define())) {
         lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
@@ -4880,6 +4921,10 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
     const json::Value args = v["arguments"];
     if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
         board_.fw_lib_add(std::string(args.at(0).str()));
+        return true;
+    }
+    if (name == "blit.signature") {  // (a declaration and its definition made to match: appsigsync.cpp)
+        code_.signature_run(args.at(0).str());
         return true;
     }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)

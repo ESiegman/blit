@@ -414,6 +414,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cC", "calls out", "Show the calls from this function");
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
+    cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
@@ -427,6 +428,11 @@ std::vector<Leaf> leader_tree() {
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cV", "code action, each edit shown", "Code actions, showing each edit first\xE2\x80\xA6");
+    group("cH", "header and source sync");
+    cmd("cHm", "match the other side\xE2\x80\xA6", "Match the other side's signature to this one\xE2\x80\xA6");
+    cmd("cHt", "match this side\xE2\x80\xA6", "Match this signature to the other side's\xE2\x80\xA6");
+    cmd("cHc", "create what is missing\xE2\x80\xA6", "Create the missing declaration or definition\xE2\x80\xA6");
+    cmd("cHl", "list what does not match\xE2\x80\xA6", "List the signatures that do not match\xE2\x80\xA6");
     group("cN", "changes shown first");
     cmd("cNm", "make those ticked", "Preview: make the changes ticked");
     cmd("cNt", "tick / untick", "Preview: tick the change, or untick it");
@@ -493,6 +499,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CB", "take struct off", "Take the struct off the bytes");
     cmd("Cq", "assembly options\xE2\x80\xA6", "Change the compiler's options for the assembly\xE2\x80\xA6");
     cmd("Cz", "mangled / demangled", "Show the assembly's names mangled or demangled");
+    cmd("CZ", "IR's debug info", "Show the IR's debug information (on or off)");
     cmd("CS", "analyzer, project", "Run the static analyzer on the project");
     cmd("CC", "sizes vs earlier build\xE2\x80\xA6", "Compare the sizes with an earlier build\xE2\x80\xA6");
     cmd("CV", "vcpkg state", "Show vcpkg's state");

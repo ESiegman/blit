@@ -25,7 +25,9 @@ import drive  # noqa: E402
 REAL_HOME = os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME", "")
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 # (Ports of this run's own: two runs at once do not meet.)
-BASE = 30000 + os.getpid() % 15000 * 2
+# (Under the ports a system gives out itself, from 32768 on Linux and 49152 on
+# macOS: one of those may be some connection's already.)
+BASE = 10000 + os.getpid() % 4900 * 2
 CLEAR = "cmd+k" if sys.platform == "darwin" else "ctrl+shift+k"
 TERM = "key:ctrl+`;text:`"  # (the terminals' split, its tab in front)
 

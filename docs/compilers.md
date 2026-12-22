@@ -89,7 +89,8 @@ one kept elsewhere, in init.lua (or a project's `.blit/init.lua`):
 blit.opt.compiler.builds = { "~/build/llvm", "../gcc-riscv" }
 ```
 
-A relative folder is the open folder's.
+A relative folder is the open folder's. The Tests tab lists the
+[test suites](compiler-tests.md#which-suites) of these builds too.
 
 ## What is missing
 

@@ -56,6 +56,69 @@ has the `#include`s that named it fixed
 ([A file renamed or moved](code.md#a-file-renamed-or-moved)). The include
 folders are those of `compile_commands.json`.
 
+### Header and source in step
+
+When a function's declaration and its definition no longer match, both are
+marked, whichever file you changed: the name is underlined, and after the
+line it says where the other one is and what differs
+(`≠ widget.hpp:12: parameters and const`). The marks come a moment after you
+stop typing. They are blit's own, read from the text, so they need no
+compiler, no language server and no `compile_commands.json`, and work for C
+as for C++. They compare:
+
+- the parameters' types (not their names, and not what C++ allows to differ,
+  such as `const int` and `int`, or `int a[]` and `int* a`);
+- the return type, `const`, `volatile`, `&` and `&&`, `noexcept`, `requires`
+  and `constexpr`;
+- the template's parameters, whatever each side calls them;
+- a default argument on the definition, which belongs on the declaration.
+
+With the cursor on either one:
+
+| | |
+|---|---|
+| **Match the other side's signature to this one…** | `\cHm` |
+| **Match this signature to the other side's…** | `\cHt` |
+| **Create the missing declaration or definition…** | `\cHc` |
+| **List the signatures that do not match…**, of the file in front | `\cHl` |
+
+Option+Enter offers the first three as well, where they apply.
+
+Each shows its change first, in the
+[preview of changes](code.md#changes-looked-over-first): nothing is changed
+until you make it there, and one undo takes it back. What a side has of its
+own is left as it is: `virtual`, `static`, `override`, attributes, comments,
+and the way the parameters are laid out.
+
+- **Default arguments** stay on the declaration. One typed in the definition
+  moves there. If a new parameter would need a default, because one before it
+  has one, the bottom line says so.
+- **A parameter renamed** is renamed on the other side too, in the body of a
+  definition as well, unless the body already uses the new name (the
+  bottom line says so). A name that differs is not marked, but matching
+  carries it. A declaration that leaves a name out still does.
+- **Types** are qualified where the other side needs it:
+  `Iter Widget::begin()` in a header becomes `Widget::Iter Widget::begin()` in
+  the source, and a `string` found through `using namespace std;` goes to the
+  header as `std::string`.
+
+A missing definition is written with an empty body after the one of the
+function declared before it, with its class and namespace, and braces where
+that file puts them. A template's, or a `constexpr` function's, goes in the
+header. If a header has no source, one that includes it is made beside it
+(in `src` beside an `include` folder). A missing declaration goes into its
+class, or its header, after its neighbour's.
+
+The other side is looked for in the file's header or source (as Option+F12
+finds it), in the project's files that it includes and, for a header, those
+that include it, by way of others too, so a function defined once for each
+platform is matched in all of them. In a project with more than 4,000 C and
+C++ files, those that include a header are not looked through; on another
+machine, only the header or source is read. An overload that could go
+with more than one other, and a function made by a macro, are not marked.
+`blit.opt.lsp.signature_marks = false` turns the marks off; the commands
+still work.
+
 "Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
 call at the cursor expanded a step at a time (each step one round of
 replacement, from the definitions the preprocessor has at that line with
@@ -223,6 +286,41 @@ options for the assembly…" adds options of your own after the file's
 preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
+
+### The compiler's IR
+
+"Show the compiler's IR beside the file…" (`\` c I) lists the
+intermediate representations blit reads, and opens the one chosen in the
+same kind of tab, linked to the file line by line and made again each time
+it is saved:
+
+- **LLVM IR**, as Clang's passes leave it, or before them ("LLVM IR,
+  before its passes");
+- **GIMPLE**, as GCC first writes it, or after its passes ("GIMPLE,
+  optimized").
+
+It is made with the file's own command, by the file's own compiler where
+that one writes it. Where it does not (LLVM IR of a file GCC builds), it is
+made by one on the file's machine that does, found by what each says of
+itself (`clang++`, `g++`, or one with a version, `g++-16`), for the same
+target, given the options that say what the code is (`-I`, `-D`, `-std`,
+`-O`, `-m`) and not the first one's own. The tab's heading says whose
+command it was and which compiler. With none there, the tab names what is
+missing. "Change the compiler's options for the assembly…" works here too.
+The command again, from the tab, puts another form in it.
+
+The places the compiler wrote for the debugger are read for the link and
+left out of the text, with the rest of the debug information; "Show the
+IR's debug information (on or off)" (`\` C Z) shows all of it.
+
+In the tab, and in an IR's own file (`.ll`, `.gimple`, or a dump by GCC's
+name for it, `sum.cpp.007t.gimple`), F12, `gd` or a click with Cmd (Ctrl
+off a Mac) on a name goes to where it is defined: a value, a block, a
+parameter, a function, a type, an attribute group or a metadata node, each
+in its own function where two have one name. Shift+F12 or `grr` lists its
+uses, and F4 goes through them. While the cursor is on a name, its
+definition and uses are lit. Functions and blocks fold, and the outline,
+the breadcrumbs and sticky scroll have the functions.
 
 ### Throughput
 

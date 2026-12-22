@@ -20,6 +20,7 @@
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
+#include "jsproject.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
 #include "appflash.hpp"
@@ -82,6 +83,8 @@
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appir.hpp"
+#include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
@@ -328,7 +331,11 @@ int App::run(const Options& opt) {
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
         const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
-        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lsp_language(lang), &program) : nullptr;
+        // (A JavaScript project's own programs before the PATH's, as the editor looks for them: applsp.cpp.)
+        const std::string& file = pane_->doc->ed.path;
+        std::string path = file.empty() || is_remote(file) ? std::string() : js_bin_path(file.substr(0, file.rfind('/') == std::string::npos ? 0 : file.rfind('/')));
+        if (const char* rest = std::getenv("PATH"); !path.empty() && rest) path += std::string(":") + rest;
+        const LspServer* server = cfg_.lsp && !file.empty() ? Lsp::pick(servers, lsp_language(lang), &program, path) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"
                                         : pane_->doc->ed.path.empty()   ? "no file"
@@ -1618,7 +1625,7 @@ bool App::remote_quit_jobs() {
     return true;
 }
 
-bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired") || feature_busy("refactor"); }
+bool App::remote_busy() const { return feature_busy("remote") || !host_runs_.empty() || feature_busy("dired") || feature_busy("refactor") || feature_busy("signatures"); }
 
 void App::copy_thread(std::function<void(std::stop_token)> work) {
     std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
@@ -2331,6 +2338,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     exits().marks(fd);  // (and the exits of its function, asked for)
+    ir().marks(fd);     // (and in a compiler's IR, the name's definition and uses)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);
@@ -2344,6 +2352,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
+    signatures().marks(fd);   // the declarations and definitions that no longer match
     prs().marks(fd, *font_);       // a pull request's comments, after their lines
     if (first) {
         history().tick();     // (typed in for a while: a version of it kept)
@@ -3802,7 +3811,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3842,6 +3851,7 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)
         if (exits().wait_ms() == 0) dirty_ = true;   // (typing paused: the function's exits found again)
         if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
         if (perf_wait_ms() == 0) dirty_ = true;  // (the performance HUD: its figures drawn again, twice a second)

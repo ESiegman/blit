@@ -32,6 +32,7 @@ class Editor;
 class Syntax;
 struct BoardDebug;
 struct BoardStreams;
+struct ScriptDebugger;
 struct GridSpec;
 struct TextBox;
 namespace json {
@@ -355,6 +356,7 @@ public:
     void debug_py_attach_listed(const std::string& ps);  // (the processes listed, on a worker)
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
+    void debug_script_child(const ScriptDebugger& by, const std::string& args);
     void debug_native_too();
     // Python and native together: the Python program under debugpy and the
     // native debugger attached to its process, one call stack of the two

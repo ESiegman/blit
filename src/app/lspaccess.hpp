@@ -131,6 +131,11 @@ public:
     virtual void cdb_check(const std::string& path) = 0;
     virtual bool bindings_definition(const LspLocation* server) = 0;
     virtual bool compiler_definition(u64 at) = 0;
+    // In a compiler's IR (appir.cpp): the name at a byte of the file in
+    // front gone to where it is defined, or its uses listed (false: it is no
+    // IR; clicked, there is no name there either).
+    virtual bool ir_definition(u64 off, bool clicked) = 0;
+    virtual bool ir_uses(u64 off) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their
     // blit.lsp.request answers.
@@ -145,6 +150,12 @@ public:
     virtual std::vector<std::string> number_hover(u64 off) = 0;
     virtual bool spelling_fix() = 0;
     virtual void clangd_overrides(LspServer* s, const std::string& folder) = 0;  // (folder: a session folder's project, "" the build's)
+
+    // What can be done about the C or C++ signature at the cursor whose
+    // declaration or definition does not match, or is missing (each its
+    // title, and what signature_run is given to do it).
+    virtual std::vector<std::pair<std::string, std::string>> signature_actions() = 0;
+    virtual void signature_run(std::string_view what) = 0;
 
     // The language servers' popups shut (LspFeature::kPop*), whether a
     // completion list is open, a key and text typed there told to them.

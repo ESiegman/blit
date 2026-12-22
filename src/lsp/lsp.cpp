@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -72,6 +74,19 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // Ruff beside whichever of those is there: its problems, its
         // formatting and its fixes (alone, everything it does).
         {"ruff", {"ruff", "server"}, {"python"}, {"pyproject.toml", "ruff.toml", ".ruff.toml", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}, {}},
+        // JavaScript and TypeScript: TypeScript 7's own server where that is
+        // the version there (tsc before it has none, and is passed over),
+        // else vtsls, which is VS Code's and brings a TypeScript of its own,
+        // else typescript-language-server, which needs a TypeScript before 7.
+        {.name = "typescript", .command = {"tsc", "--lsp", "--stdio"}, .languages = {"typescript", "tsx", "javascript"},
+         .roots = {"tsconfig.json", "jsconfig.json", "package.json", ".git"}, .init_options = "", .settings = "", .language_ids = {{"tsx", "typescriptreact"}},
+         .roles = {}, .start_commands = {}, .package = "typescript", .package_major = 7},
+        {.name = "vtsls", .command = {"vtsls", "--stdio"}, .languages = {"typescript", "tsx", "javascript"},
+         .roots = {"tsconfig.json", "jsconfig.json", "package.json", ".git"}, .init_options = "", .settings = "", .language_ids = {{"tsx", "typescriptreact"}},
+         .roles = {}, .start_commands = {}},
+        {.name = "typescript-language-server", .command = {"typescript-language-server", "--stdio"}, .languages = {"typescript", "tsx", "javascript"},
+         .roots = {"tsconfig.json", "jsconfig.json", "package.json", ".git"}, .init_options = "", .settings = "", .language_ids = {{"tsx", "typescriptreact"}},
+         .roles = {}, .start_commands = {}},
         // For those projects' other files (init.lua too).
         {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
         {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
@@ -1489,6 +1504,13 @@ struct Lsp::Conn::Worker {
             const std::string found = c.rconn->which(s.command[0], &answered);
             all_answered = all_answered && answered;
             if (found.empty()) continue;
+            if (!s.package.empty()) {  // (its version, as it says it: "Version 7.1.2")
+                std::string said;
+                int status = 0;
+                if (!run_there({found, "--version"}, &said, &status) || status != 0) continue;
+                const size_t digit = said.find_first_of("0123456789");
+                if (digit == std::string::npos || std::atoi(said.c_str() + digit) < s.package_major) continue;
+            }
             c.server = s;
             c.program = found;
             break;
@@ -4041,6 +4063,40 @@ std::string Lsp::find_program(const std::string& name, const std::string& path_i
 #endif
 }
 
+namespace {
+// The major version of the npm package a program is from: its package.json
+// beside the folder of the file the program's link leads to, or, for a shell
+// script put in node_modules/.bin instead of a link, in the package's folder
+// next to it. 0: not known.
+int npm_major(const std::string& program, const std::string& package) {
+#if defined(_WIN32)
+    (void)program, (void)package;
+    return 0;
+#else
+    std::vector<std::string> files;
+    char real[PATH_MAX];
+    auto folder = [](const std::string& p) { return p.substr(0, p.rfind('/')); };
+    if (realpath(program.c_str(), real)) files.push_back(folder(folder(real)) + "/package.json");
+    files.push_back(folder(program) + "/../" + package + "/package.json");
+    for (const std::string& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        json::Doc d;
+        if (text.empty() || !d.parse(text) || d.root()["name"].str() != package) continue;
+        return std::atoi(std::string(d.root()["version"].str()).c_str());
+    }
+    return 0;
+#endif
+}
+}  // namespace
+
+std::string Lsp::server_program(const LspServer& server, const std::string& path) {
+    if (server.command.empty()) return {};
+    std::string found = find_program(server.command[0], path);
+    if (!found.empty() && !server.package.empty() && npm_major(found, server.package) < server.package_major) found.clear();
+    return found;
+}
+
 bool lsp_full_server(const LspServer& s) { return s.roles.empty() || std::ranges::find(s.roles, std::string_view("all")) != s.roles.end(); }
 
 bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role) {
@@ -4054,7 +4110,7 @@ const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_vi
         for (const LspServer& s : servers) {
             if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end()) continue;
             if (full && !lsp_full_server(s)) continue;
-            std::string found = find_program(s.command[0], path);
+            std::string found = server_program(s, path);
             if (found.empty()) continue;
             if (program) *program = std::move(found);
             return &s;
@@ -4071,7 +4127,7 @@ std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vec
             std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end())
             continue;
         if (std::ranges::any_of(out, [&](const auto& o) { return o.first->name == s.name; })) continue;
-        std::string found = find_program(s.command[0], path);
+        std::string found = server_program(s, path);
         if (!found.empty()) out.push_back({&s, std::move(found)});
     }
     return out;

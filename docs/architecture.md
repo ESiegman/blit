@@ -213,6 +213,7 @@ Quick lookup for the most common targets:
 | Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
+| Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
@@ -220,6 +221,7 @@ Quick lookup for the most common targets:
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in); src/app/appnotes.cpp (the commands). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
+| Compilers' IRs (LLVM IR, GIMPLE) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp and irgimple.cpp; made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
@@ -230,6 +232,7 @@ Quick lookup for the most common targets:
 | Wrong names and chords in init.lua and plugins, blit's own command list checked | src/core/commandcheck.*; src/app/appcommands.cpp (`keys_conflict_text`, `command_needs_check`) |
 | Changes to many files at once, undo and redo | src/core/filetx.* (the steps, done all or none, undone, redone), src/app/appfiletx.cpp (kept in `state.db`; the commands) |
 | A change to many files looked over before it is made; `#include`s and imports after a file is moved | src/editor/refactorplan.* (an edit as changes with checkboxes, what is ticked, the diff laid out), headermove.* (each language's includes, a table; the edits a move needs), src/app/apprefactor.cpp (the tab, the move's worker); `RefactorAccess` lends `refactor_show`, `refactor_offer` and `files_moved` |
+| A C or C++ declaration and its definition kept matching: signatures read, paired, carried from one side to the other, the missing one written | src/editor/signatures.* (reading and pairing's types), signatureedit.cpp (pairs, what differs, the edits), src/app/appsigsync.cpp (the files read on a thread, the marks, the commands, Option+Enter's entries through `LspAccess::signature_actions`) |
 | One time cursor across tabs (the time bus) | src/editor/timebus.* (clocks mapped and fitted, counters unwrapped, the shared cursor; its first comment says how a new source joins), src/app/apptimebus.cpp (each frame's sync of the wave, trace and log tabs, the commands); `ViewAccess::time_bus` lends it |
 | System calls on a timeline (strace, fs_usage, bpftrace) | src/editor/systrace.* (strace's and fs_usage's output read into a trace, bpftrace's JSON lines as numbers, the command lines), src/app/appsystrace.cpp (runs in a terminal, the trace opened at the end, bpftrace's file read as it grows into a plot) |
 | Test driver (`--drive`) | src/app/appdrive.cpp; script verbs (`--script`): src/app/appbench.cpp |
@@ -297,6 +300,15 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 (`.github/ci/suites.py` checks every suite is registered). See
 [tests/drive/README.md](../tests/drive/README.md) for `t.blit`, scripts,
 `layoutdump` and the fakes.
+
+**A compiler's IR.** Write `src/editor/irNAME.cpp` ending in a
+`BLIT_IR(NAME, order, {...})`: how a file of it is known, its text read
+(colours, folds, functions, and each name with where it is defined, told
+to an `IrReader`), a compiler's output with each line's source line, and
+which compilers make it and how. It is the only file that names that IR or
+its compiler: the tab, its commands, colours, folds, outline, definitions
+and uses work from what it says. Give `tests/ir_test.cpp` a real dump of
+`tests/ir/sum.cpp`.
 
 **Something that writes to hardware** (flashes, resets or programs a board,
 sends to a port, a bus or an instrument). Start its entry point with

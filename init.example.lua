@@ -106,8 +106,9 @@
 -- blit.opt.syntax.bold = true            -- the same for bold
 -- blit.opt.syntax.bracket_colors = true  -- brackets coloured by how deep they are
 
--- blit knows where to get the grammars of C, C++ (HIP files too), Python
--- and Rust, CMake, Make, JSON, TOML, YAML, Markdown, shell scripts and Lua;
+-- blit knows where to get the grammars of C, C++ (HIP files too), Python,
+-- Rust, JavaScript and TypeScript,
+-- CMake, Make, JSON, TOML, YAML, Markdown, shell scripts and Lua;
 -- SystemVerilog, Verilog, VHDL and Tcl; GLSL, HLSL, WGSL, Slang and Metal;
 -- CUDA; assembly, PIO, linker scripts, devicetree and Kconfig; MATLAB;
 -- LaTeX, BibTeX and Typst. Any other language is
@@ -136,6 +137,7 @@
 -- problems are underlined, completions appear while typing, and resting the
 -- mouse on a name describes it. blit knows how to start the servers for the
 -- languages it has built in (clangd, pyright, basedpyright, pylsp,
+-- TypeScript's own, vtsls,
 -- neocmakelsp, taplo, lua-language-server, verible, glsl_analyzer,
 -- slangd, ...) and looks for them on PATH.
 -- `blit --info FILE` says which one it would use.
@@ -149,6 +151,7 @@
 -- blit.opt.lsp.semantic_colors = true       -- the server's colours over tree-sitter's
 -- blit.opt.lsp.highlight_uses = true        -- mark the other uses of the name under the cursor
 -- blit.opt.lsp.reference_counts = true      -- how many references each definition on show has, after its line
+-- blit.opt.lsp.signature_marks = true       -- a C or C++ declaration and its definition that no longer match, marked in both
 -- blit.opt.lsp.code_lenses = true         -- the servers' code lenses (references, Run test, ...) after their lines
 -- blit.opt.lsp.code_actions_on_save = {}   -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }
 
@@ -160,7 +163,7 @@
 -- `init_options` and `settings` are JSON, as the server's documentation
 -- gives them. `language_id` is the name the server is told a file's
 -- language by, where it wants another than blit's: one for every
--- language, or a table by language ({ tsx = "typescriptreact" }).
+-- language, or a table by language ({ cuh = "cuda-cpp" }).
 -- blit.opt.lsp.servers.clangd = { command = { "clangd", "--background-index", "--clang-tidy" }, init_options = '{"fallbackFlags": ["-std=c++23"]}' }
 -- blit.opt.lsp.servers["rust-analyzer"] = { settings = '{"rust-analyzer": {"check": {"command": "clippy"}}}' }
 -- blit.opt.lsp.servers.pylsp = { enabled = false }   -- never start this one
@@ -313,7 +316,7 @@
 -- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
--- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code: { "~/build/llvm" }
+-- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 

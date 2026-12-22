@@ -18,6 +18,8 @@
 #include "debugaccess.hpp"
 #include "frameaccess.hpp"
 #include "hdlaccess.hpp"
+#include "layoutaccess.hpp"
+#include "jstests.hpp"
 #include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
@@ -30,15 +32,16 @@
 
 namespace blit {
 
+class TestChecks;
+
 class TestsFeature {
 public:
     TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
-                 FrameAccess& frame, ViewAccess& views)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
-          python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views) {}
+                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout);
+    ~TestsFeature();
     void create();
-    void find();
+    void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
     void run(const std::vector<size_t>& which, bool coverage = false);
     void run_touched();  // the tests the change touches (testpick.hpp)
@@ -89,8 +92,10 @@ private:
     void debug(size_t i);
     void debug_cocotb(size_t i);
     void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
+    void debug_suite(size_t i);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
     void take_run(std::vector<std::string> texts);
+    void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
     void each(std::vector<size_t> which, std::function<void()> done);  // (done: with what each ran, until it returns)
     void each_next();
     void take_hypothesis(const std::string& jsonl);
@@ -99,7 +104,8 @@ private:
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
-    void failure_show(size_t i);
+    void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
+    void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -114,6 +120,7 @@ private:
     TermAccess& terms_;
     FrameAccess& frame_;
     ViewAccess& views_;
+    std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

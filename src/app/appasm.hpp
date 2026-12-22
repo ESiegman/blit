@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "asm.hpp"
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "docsaccess.hpp"
@@ -36,6 +37,11 @@ public:
     void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
     void compilers_remove();  // the column in front (or one chosen) taken out
     void asm_open(bool preprocessed = false);
+    // "Show the compiler's IR beside the file": one of the IRs there are
+    // adapters for (ir.hpp), chosen; and its debug information shown or not.
+    void ir_open();
+    void ir_open(const struct IrChoice& what);
+    void ir_debug_info();
     void asm_options();
     void asm_mangled();
     Doc* asm_tab_of(Doc* d);
@@ -82,6 +88,11 @@ private:
     Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     void asm_ask(Doc& d);
     void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    void asm_said(Doc& d, const std::string& why);  // (in place of its text)
+    void asm_compile(Doc& d, std::vector<std::string> argv, std::string dir);
+    void ir_look(Doc& d, std::vector<std::string> argv, std::string dir);
+    void tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form);
+    std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv);
     void isa_fill(Doc& d);
     void isa_resources_seen(const std::vector<struct KernelResources>& res);
     void isa_binary_ask(Doc& d);

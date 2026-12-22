@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -296,6 +296,10 @@ if(BLIT_DEV)
   add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
+  # Compilers' IRs read, shown beside their source and made (tests/ir_test.cpp).
+  add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp)
+  target_link_libraries(blit_ir_test PRIVATE blit_syntax)
+  add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
   add_executable(blit_openmp_test tests/openmp_test.cpp)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
@@ -406,6 +410,11 @@ if(BLIT_DEV)
     add_executable(blit_headermove_test tests/headermove_test.cpp src/editor/headermove.cpp)
     target_link_libraries(blit_headermove_test PRIVATE blit_agentcore blit_core)
     add_test(NAME headermove COMMAND blit_headermove_test)
+    # C and C++ signatures: read, a declaration paired with its definition,
+    # what differs carried from one to the other, the missing one written.
+    add_executable(blit_signatures_test tests/signatures_test.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
+    target_link_libraries(blit_signatures_test PRIVATE blit_lsp)
+    add_test(NAME signatures COMMAND blit_signatures_test)
     # The Recent Runs feed: its tables in a project's state.db, the commit
     # read from git's files, the "what changed" digest, an FPGA build's
     # numbers (tests/runfeed_test.cpp).
@@ -628,6 +637,10 @@ if(BLIT_DEV)
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)
   add_test(NAME debugtext COMMAND blit_debugtext_test)
+  # JavaScript and TypeScript projects: Vitest's and Jest's tests and reports, their packages, Node's debugger (tests/jstests_test.cpp).
+  add_executable(blit_jstests_test tests/jstests_test.cpp src/editor/jstests.cpp src/editor/jsproject.cpp src/editor/langdebug.cpp src/editor/tests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_jstests_test PRIVATE blit_core)
+  add_test(NAME jstests COMMAND blit_jstests_test)
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -718,9 +731,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
   add_test(NAME rapl COMMAND blit_rapl_test)
   # Rust: Cargo.toml, cargo test's and cargo-nextest's lists, runs and reports, rustc's errors, the debuggers' scripts for its types (tests/cargo_test.cpp).
-  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
+  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
   target_link_libraries(blit_cargo_test PRIVATE blit_core)
   add_test(NAME cargo COMMAND blit_cargo_test)
+  # Compilers' test suites: lit with FileCheck, DejaGnu with GCC's directives, as the real tools printed them (tests/suites_test.cpp, tests/suites).
+  add_executable(blit_suites_test tests/suites_test.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp)
+  target_link_libraries(blit_suites_test PRIVATE blit_core)
+  add_test(NAME suites COMMAND blit_suites_test ${CMAKE_SOURCE_DIR}/tests/suites)
   # Mutation testing: mutmut's results, mutation-testing-elements reports (tests/mutation_test.cpp).
   add_executable(blit_mutation_test tests/mutation_test.cpp src/editor/mutation.cpp)
   target_link_libraries(blit_mutation_test PRIVATE blit_core blit_lsp)
@@ -832,6 +849,12 @@ if(BLIT_DEV)
     blit_drive_test(lsp PARTS 2)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
+    # A compiler's IR beside its source: LLVM IR and GIMPLE through one tab (appasm.cpp, appir.cpp).
+    blit_drive_test(ir)
+    # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
+    blit_drive_test(js)
+    # Compilers' test suites in the Tests tab: lit's and DejaGnu's, listed, run, and each failed check shown at its line, by stand-ins that say what the real ones said.
+    blit_drive_test(compsuites)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
@@ -842,6 +865,7 @@ if(BLIT_DEV)
     blit_drive_test(dired)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
+    blit_drive_test(sigsync)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

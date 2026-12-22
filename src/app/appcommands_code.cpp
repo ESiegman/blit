@@ -8,6 +8,7 @@
 
 #include "app.hpp"
 #include "appexits.hpp"
+#include "appsigsync.hpp"
 #include "appcommands.hpp"
 #include "lsp.hpp"
 #include "apparch.hpp"
@@ -55,6 +56,10 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Go to the next write of this name", {}, [this] { lsp().use_go(true, 1); });
     cmds.own("Go to the previous write of this name", {}, [this] { lsp().use_go(true, -1); });
     cmds.own("Light the function's exits (on or off)", {}, [this] { exits().toggle(); }).state = [this] { return exits().on() ? 1 : 0; };
+    cmds.own("Match the other side's signature to this one\xE2\x80\xA6", {}, [this] { signatures().carry(); });
+    cmds.own("Match this signature to the other side's\xE2\x80\xA6", {}, [this] { signatures().take(); });
+    cmds.own("Create the missing declaration or definition\xE2\x80\xA6", {}, [this] { signatures().create(); });
+    cmds.own("List the signatures that do not match\xE2\x80\xA6", {}, [this] { signatures().list(); });
     cmds.own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     cmds.own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
     cmds.own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });
@@ -109,6 +114,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the problem's line in the build output", {}, [this] { clang_tools().build_output_show(); });
     cmds.own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
     cmds.own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
+    cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
+    cmds.own("Show the IR's debug information (on or off)", {}, [this] { assembly().ir_debug_info(); });
     cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
     cmds.own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
     cmds.own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca().analyze(); });

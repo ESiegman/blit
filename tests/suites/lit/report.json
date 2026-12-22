@@ -1,0 +1,52 @@
+{
+ "__version__": [
+  22,
+  1,
+  8
+ ],
+ "elapsed": 0.3158097267150879,
+ "tests": [
+  {
+   "code": "FAIL",
+   "elapsed": 0.11111855506896973,
+   "name": "Tiny :: CodeGen/MSP430/add.ll",
+   "output": "Exit Code: 1\n\nCommand Output (stderr):\n--\nllc -mtriple=msp430 < @SRC@/test/CodeGen/MSP430/add.ll | FileCheck @SRC@/test/CodeGen/MSP430/add.ll # RUN: at line 1\n+ llc -mtriple=msp430\n+ FileCheck @SRC@/test/CodeGen/MSP430/add.ll\n@SRC@/test/CodeGen/MSP430/add.ll:5:10: error: CHECK: expected string not found in input\n; CHECK: add #1, r12\n         ^\n<stdin>:6:5: note: scanning from here\ninc: ; @inc\n    ^\n<stdin>:9:2: note: possible intended match here\n inc r12\n ^\n\nInput file: <stdin>\nCheck file: @SRC@/test/CodeGen/MSP430/add.ll\n\n-dump-input=help explains the following input dump.\n\nInput was:\n<<<<<<\n           1:  .file \"<stdin>\" \n           2:  .text \n           3:  .globl inc ; -- Begin function inc \n           4:  .p2align 1 \n           5:  .type inc,@function \n           6: inc: ; @inc \ncheck:5'0         X~~~~~~~ error: no match found\n           7:  .cfi_startproc \ncheck:5'0     ~~~~~~~~~~~~~~~~\n           8: ; %bb.0: \ncheck:5'0     ~~~~~~~~~\n           9:  inc r12 \ncheck:5'0     ~~~~~~~~~\ncheck:5'1      ?        possible intended match\n          10:  ret \ncheck:5'0     ~~~~~\n          11: .Lfunc_end0: \ncheck:5'0     ~~~~~~~~~~~~~\n          12:  .size inc, .Lfunc_end0-inc \ncheck:5'0     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n          13:  .cfi_endproc \ncheck:5'0     ~~~~~~~~~~~~~~\n          14:  ; -- End function \ncheck:5'0     ~~~~~~~~~~~~~~~~~~~\n          15:  .section \".note.GNU-stack\",\"\",@progbits \ncheck:5'0     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n>>>>>>\n\n--\n"
+  },
+  {
+   "code": "FAIL",
+   "elapsed": 0.1285414695739746,
+   "name": "Tiny :: CodeGen/RISCV/add.ll",
+   "output": "Exit Code: 1\n\nCommand Output (stderr):\n--\nllc -mtriple=riscv32 < @SRC@/test/CodeGen/RISCV/add.ll | FileCheck @SRC@/test/CodeGen/RISCV/add.ll --check-prefix=RV32 # RUN: at line 1\n+ llc -mtriple=riscv32\n+ FileCheck @SRC@/test/CodeGen/RISCV/add.ll --check-prefix=RV32\nllc -mtriple=riscv64 < @SRC@/test/CodeGen/RISCV/add.ll | FileCheck @SRC@/test/CodeGen/RISCV/add.ll --check-prefix=RV64 # RUN: at line 2\n+ llc -mtriple=riscv64\n+ FileCheck @SRC@/test/CodeGen/RISCV/add.ll --check-prefix=RV64\n@SRC@/test/CodeGen/RISCV/add.ll:10:9: error: RV64: expected string not found in input\n; RV64: addi a0, a0, 3\n        ^\n<stdin>:8:6: note: scanning from here\nadd3: # @add3\n     ^\n<stdin>:11:2: note: possible intended match here\n addiw a0, a0, 3\n ^\n\nInput file: <stdin>\nCheck file: @SRC@/test/CodeGen/RISCV/add.ll\n\n-dump-input=help explains the following input dump.\n\nInput was:\n<<<<<<\n            1:  .attribute 4, 16 \n            2:  .attribute 5, \"rv64i2p1\" \n            3:  .file \"<stdin>\" \n            4:  .text \n            5:  .globl add3 # -- Begin function add3 \n            6:  .p2align 2 \n            7:  .type add3,@function \n            8: add3: # @add3 \ncheck:10'0          X~~~~~~~~ error: no match found\n            9:  .cfi_startproc \ncheck:10'0     ~~~~~~~~~~~~~~~~\n           10: # %bb.0: \ncheck:10'0     ~~~~~~~~~\n           11:  addiw a0, a0, 3 \ncheck:10'0     ~~~~~~~~~~~~~~~~~\ncheck:10'1      ?                possible intended match\n           12:  ret \ncheck:10'0     ~~~~~\n           13: .Lfunc_end0: \ncheck:10'0     ~~~~~~~~~~~~~\n           14:  .size add3, .Lfunc_end0-add3 \ncheck:10'0     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n           15:  .cfi_endproc \ncheck:10'0     ~~~~~~~~~~~~~~\n           16:  # -- End function \ncheck:10'0     ~~~~~~~~~~~~~~~~~~~\n           17:  .section \".note.GNU-stack\",\"\",@progbits \ncheck:10'0     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n>>>>>>\n\n--\n"
+  },
+  {
+   "code": "FAIL",
+   "elapsed": 0.03351640701293945,
+   "name": "Tiny :: Opt/crash.test",
+   "output": "Exit Code: 1\n\nCommand Output (stderr):\n--\ntrue # RUN: at line 1\n+ true\nopt -nonsense @SRC@/test/Opt/crash.test # RUN: at line 2\n+ opt -nonsense @SRC@/test/Opt/crash.test\nopt: Unknown command line argument '-nonsense'.  Try: 'opt --help'\nopt: Did you mean '--passes'?\n\n--\n"
+  },
+  {
+   "code": "FAIL",
+   "elapsed": 0.017737388610839844,
+   "name": "Tiny :: Opt/fold.ll",
+   "output": "Exit Code: 1\n\nCommand Output (stderr):\n--\nopt -S -passes=instcombine < @SRC@/test/Opt/fold.ll | FileCheck @SRC@/test/Opt/fold.ll # RUN: at line 1\n+ opt -S -passes=instcombine\n+ FileCheck @SRC@/test/Opt/fold.ll\n@SRC@/test/Opt/fold.ll:5:15: error: CHECK-NEXT: expected string not found in input\n; CHECK-NEXT: [[X:%.*]] = shl i32 %a, 2\n              ^\n<stdin>:4:15: note: scanning from here\ndefine i32 @f(i32 %a) {\n              ^\n<stdin>:5:2: note: possible intended match here\n %r = shl i32 %a, 3\n ^\n\nInput file: <stdin>\nCheck file: @SRC@/test/Opt/fold.ll\n\n-dump-input=help explains the following input dump.\n\nInput was:\n<<<<<<\n          1: ; ModuleID = '<stdin>' \n          2: source_filename = \"<stdin>\" \n          3:  \n          4: define i32 @f(i32 %a) { \nnext:5'0                   X~~~~~~~~~ error: no match found\n          5:  %r = shl i32 %a, 3 \nnext:5'0     ~~~~~~~~~~~~~~~~~~~~\nnext:5'1      ?                   possible intended match\n          6:  ret i32 %r \nnext:5'0     ~~~~~~~~~~~~\n          7: } \nnext:5'0     ~~\n>>>>>>\n\n--\n"
+  },
+  {
+   "code": "PASS",
+   "elapsed": 0.018289804458618164,
+   "name": "Tiny :: Opt/ok.ll",
+   "output": "Exit Code: 0\n\nCommand Output (stderr):\n--\nopt -S -passes=instcombine < @SRC@/test/Opt/ok.ll | FileCheck @SRC@/test/Opt/ok.ll # RUN: at line 1\n+ opt -S -passes=instcombine\n+ FileCheck @SRC@/test/Opt/ok.ll\n\n--\n"
+  },
+  {
+   "code": "UNSUPPORTED",
+   "elapsed": 0.00043392181396484375,
+   "name": "Tiny :: Opt/un.ll",
+   "output": "Test requires the following unavailable features: hexagon"
+  },
+  {
+   "code": "XFAIL",
+   "elapsed": 0.0021932125091552734,
+   "name": "Tiny :: Opt/xf.ll",
+   "output": "Exit Code: 1\n\nCommand Output (stderr):\n--\nfalse # RUN: at line 1\n+ false\n\n--\n"
+  }
+ ]
+}

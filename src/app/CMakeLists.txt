@@ -63,6 +63,7 @@ add_executable(blit
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp
+  appsigsync.cpp
   appdocs.cpp
   appdocsets.cpp
   appedit.cpp
@@ -107,6 +108,7 @@ add_executable(blit
   appinstance.cpp
   appioc.cpp
   appirqshare.cpp
+  appir.cpp
   appisa.cpp
   appissues.cpp
   appjson.cpp
@@ -212,6 +214,7 @@ add_executable(blit
   appfindfile.cpp
   appvimfeature.cpp
   apptest.cpp
+  apptestchecks.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp

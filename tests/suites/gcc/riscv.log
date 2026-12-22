@@ -1,0 +1,370 @@
+Test run by runner
+Target is riscv64-unknown-linux-gnu
+Host   is x86_64-pc-linux-gnu
+
+		=== gcc tests ===
+
+Schedule of variations:
+    unix
+
+Running target unix
+Using /usr/share/dejagnu/baseboards/unix.exp as board description file for target.
+Using /usr/share/dejagnu/config/unix.exp as generic interface file for target.
+Using @SRC@/testsuite/config/default.exp as tool-and-target-specific interface file.
+WARNING: Assuming target board is the local machine (which is probably wrong).
+You may need to set your DEJAGNU environment variable.
+Running @SRC@/testsuite/gcc.c-torture/execute/execute.exp ...
+Executing on host: riscv64-linux-gnu-gcc-16  -print-file-name=libgcc_s.so   (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 -print-file-name=libgcc_s.so
+/usr/lib/gcc-cross/riscv64-linux-gnu/16/libgcc_s.so
+Executing on host: riscv64-linux-gnu-gcc-16  -print-multi-directory   (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 -print-multi-directory
+.
+Executing on host: riscv64-linux-gnu-gcc-16  -print-multi-lib   (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 -print-multi-lib
+.;
+set paths
+LD_LIBRARY_PATH=:/usr/lib/gcc-cross/riscv64-linux-gnu/16
+LD_RUN_PATH=:/usr/lib/gcc-cross/riscv64-linux-gnu/16
+SHLIB_PATH=:/usr/lib/gcc-cross/riscv64-linux-gnu/16
+LD_LIBRARY_PATH_32=:/usr/lib/gcc-cross/riscv64-linux-gnu/16
+LD_LIBRARY_PATH_64=:/usr/lib/gcc-cross/riscv64-linux-gnu/16
+DYLD_LIBRARY_PATH=
+Executing on host: riscv64-linux-gnu-gcc-16     -fdiagnostics-plain-output  -flto -Wno-complain-wrong-lang -c -o lto23751.o lto23751.c    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 -fdiagnostics-plain-output -flto -Wno-complain-wrong-lang -c -o lto23751.o lto23751.c
+Executing on host: riscv64-linux-gnu-gcc-16  offload_gcn23751.c    -fdiagnostics-plain-output  -foffload=amdgcn-amdhsa -Wno-complain-wrong-lang -S -o offload_gcn23751.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 offload_gcn23751.c -fdiagnostics-plain-output -foffload=amdgcn-amdhsa -Wno-complain-wrong-lang -S -o offload_gcn23751.s
+riscv64-linux-gnu-gcc-16: error: GCC is not configured to support 'amdgcn-amdhsa' as '-foffload=' argument
+riscv64-linux-gnu-gcc-16: note: valid '-foffload=' arguments are: default disable
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  linker_plugin23751.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23751.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 linker_plugin23751.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23751.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O0  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O0 -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  exceptions_enabled23751.cc    -fdiagnostics-plain-output  -Wno-complain-wrong-lang -S -o exceptions_enabled23751.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 exceptions_enabled23751.cc -fdiagnostics-plain-output -Wno-complain-wrong-lang -S -o exceptions_enabled23751.s
+riscv64-linux-gnu-gcc-16: fatal error: cannot execute 'cc1plus': posix_spawnp: No such file or directory
+compilation terminated.
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O0  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O0  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O1  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O1 -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O1  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O1  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O2  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O2  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O3 -g  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O3 -g -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O3 -g  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O3 -g  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -Os  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -Os -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -Os  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -Os  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2 -flto -flto-partition=none  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -flto -flto-partition=none -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O2 -flto -flto-partition=none  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O2 -flto -flto-partition=none  compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2 -flto  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -flto -w -lm -o ./plain.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.c-torture/execute/plain.c   -O2 -flto  (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.c-torture/execute/plain.c   -O2 -flto  compilation failed to produce executable
+testcase @SRC@/testsuite/gcc.c-torture/execute/execute.exp completed in 1 seconds
+Running @SRC@/testsuite/gcc.dg/dg.exp ...
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.dg/ok.c    -fdiagnostics-plain-output    -ansi -pedantic-errors -S -o ok.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.dg/ok.c -fdiagnostics-plain-output -ansi -pedantic-errors -S -o ok.s
+PASS: gcc.dg/ok.c (test for excess errors)
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.dg/run1.c    -fdiagnostics-plain-output   -O2  -lm  -o ./run1.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.dg/run1.c -fdiagnostics-plain-output -O2 -lm -o ./run1.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.dg/run1.c (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.dg/run1.c compilation failed to produce executable
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.dg/run2.c    -fdiagnostics-plain-output    -ansi -pedantic-errors  -lm  -o ./run2.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.dg/run2.c -fdiagnostics-plain-output -ansi -pedantic-errors -lm -o ./run2.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+FAIL: gcc.dg/run2.c (test for excess errors)
+Excess errors:
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+
+UNRESOLVED: gcc.dg/run2.c compilation failed to produce executable
+UNSUPPORTED: gcc.dg/unsup.c
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.dg/warn1.c    -fdiagnostics-plain-output   -Wall -Wextra -S -o warn1.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.dg/warn1.c -fdiagnostics-plain-output -Wall -Wextra -S -o warn1.s
+@SRC@/testsuite/gcc.dg/warn1.c: In function 'f':
+@SRC@/testsuite/gcc.dg/warn1.c:6:14: error: 'b' undeclared (first use in this function)
+@SRC@/testsuite/gcc.dg/warn1.c:6:14: note: each undeclared identifier is reported only once for each function it appears in
+@SRC@/testsuite/gcc.dg/warn1.c:4:19: warning: unused parameter 'unused' [-Wunused-parameter]
+@SRC@/testsuite/gcc.dg/warn1.c: In function 'h':
+@SRC@/testsuite/gcc.dg/warn1.c:18:12: warning: suggest parentheses around comparison in operand of '&' [-Wparentheses]
+compiler exited with status 1
+FAIL: gcc.dg/warn1.c  (test for warnings, line 4)
+PASS: gcc.dg/warn1.c undeclared b (test for errors, line 6)
+FAIL: gcc.dg/warn1.c  at line 13 (test for warnings, line 12)
+PASS: gcc.dg/warn1.c  at line 17 (test for warnings, line 18)
+FAIL: gcc.dg/warn1.c (test for excess errors)
+Excess errors:
+@SRC@/testsuite/gcc.dg/warn1.c:4:19: warning: unused parameter 'unused' [-Wunused-parameter]
+
+testcase @SRC@/testsuite/gcc.dg/dg.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.dg/tree-ssa/tree-ssa.exp ...
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.dg/tree-ssa/fold1.c    -fdiagnostics-plain-output   -O2 -fdump-tree-optimized -S -o fold1.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.dg/tree-ssa/fold1.c -fdiagnostics-plain-output -O2 -fdump-tree-optimized -S -o fold1.s
+PASS: gcc.dg/tree-ssa/fold1.c (test for excess errors)
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump optimized "return a_1\\(D\\) \\+ 1;"
+gcc.dg/tree-ssa/fold1.c: pattern found 1 times
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump-times optimized "return" 2
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump-not optimized "a_[0-9]+\\(D\\)"
+testcase @SRC@/testsuite/gcc.dg/tree-ssa/tree-ssa.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.target/i386/i386.exp ...
+testcase @SRC@/testsuite/gcc.target/i386/i386.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.target/riscv/riscv.exp ...
+Executing on host: riscv64-linux-gnu-gcc-16  linker_plugin23751.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23751.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 linker_plugin23751.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23751.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O0 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O0 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O0  (test for excess errors)
+gcc.target/riscv/add3.c   -O0  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O0   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O0   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O0   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O1 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O1 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O1  (test for excess errors)
+gcc.target/riscv/add3.c   -O1  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O1   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O1   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O1   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O2 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O2 -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O2  (test for excess errors)
+gcc.target/riscv/add3.c   -O2  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O2   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O2   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O2   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O3 -g -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O3 -g -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O3 -g  (test for excess errors)
+gcc.target/riscv/add3.c   -O3 -g  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O3 -g   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O3 -g   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O3 -g   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -Os -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -Os -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -Os  (test for excess errors)
+gcc.target/riscv/add3.c   -Os  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -Os   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -Os   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -Os   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O2 -flto -flto-partition=none -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O2 -flto -flto-partition=none -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O2 -flto -flto-partition=none  (test for excess errors)
+gcc.target/riscv/add3.c   -O2 -flto -flto-partition=none  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O2 -flto -flto-partition=none   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O2 -flto -flto-partition=none   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O2 -flto -flto-partition=none   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/add3.c    -fdiagnostics-plain-output  -O2 -flto -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/add3.c -fdiagnostics-plain-output -O2 -flto -march=rv64gc -mabi=lp64d -O2 -ffat-lto-objects -fno-ident -S -o add3.s
+PASS: gcc.target/riscv/add3.c   -O2 -flto  (test for excess errors)
+gcc.target/riscv/add3.c   -O2 -flto  : \\taddi\\ta0,a0,3 found 0 times
+FAIL: gcc.target/riscv/add3.c   -O2 -flto   scan-assembler-times \\taddi\\ta0,a0,3 1
+FAIL: gcc.target/riscv/add3.c   -O2 -flto   scan-assembler-not \taddiw\t
+PASS: gcc.target/riscv/add3.c   -O2 -flto   scan-assembler \\mret\\M
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O0  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O0 -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O0  (test for excess errors)
+PASS: gcc.target/riscv/body.c   -O0   check-function-bodies twice
+no initial matching lines
+mismatch in remaining regexp:
+\tslli	a0,a0,3
+\tret
+
+compared against output:
+	slli	a0,a0,2
+	ret
+
+FAIL: gcc.target/riscv/body.c   -O0   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O1  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O1 -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O1  (test for excess errors)
+PASS: gcc.target/riscv/body.c   -O1   check-function-bodies twice
+no initial matching lines
+mismatch in remaining regexp:
+\tslli	a0,a0,3
+\tret
+
+compared against output:
+	slli	a0,a0,2
+	ret
+
+FAIL: gcc.target/riscv/body.c   -O1   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O2  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O2 -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O2  (test for excess errors)
+PASS: gcc.target/riscv/body.c   -O2   check-function-bodies twice
+no initial matching lines
+mismatch in remaining regexp:
+\tslli	a0,a0,3
+\tret
+
+compared against output:
+	slli	a0,a0,2
+	ret
+
+FAIL: gcc.target/riscv/body.c   -O2   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O3 -g  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O3 -g -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O3 -g  (test for excess errors)
+PASS: gcc.target/riscv/body.c   -O3 -g   check-function-bodies twice
+no initial matching lines
+mismatch in remaining regexp:
+\tslli	a0,a0,3
+\tret
+
+compared against output:
+	slli	a0,a0,2
+	ret
+
+FAIL: gcc.target/riscv/body.c   -O3 -g   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -Os  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -Os -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -Os  (test for excess errors)
+PASS: gcc.target/riscv/body.c   -Os   check-function-bodies twice
+no initial matching lines
+mismatch in remaining regexp:
+\tslli	a0,a0,3
+\tret
+
+compared against output:
+	slli	a0,a0,2
+	ret
+
+FAIL: gcc.target/riscv/body.c   -Os   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O2 -flto -flto-partition=none  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O2 -flto -flto-partition=none -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O2 -flto -flto-partition=none  (test for excess errors)
+gcc.target/riscv/body.c   -O2 -flto -flto-partition=none  : output file does not exist
+UNRESOLVED: gcc.target/riscv/body.c   -O2 -flto -flto-partition=none   check-function-bodies twice
+UNRESOLVED: gcc.target/riscv/body.c   -O2 -flto -flto-partition=none   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  @SRC@/testsuite/gcc.target/riscv/body.c    -fdiagnostics-plain-output    -O2 -flto  -march=rv64gc -mabi=lp64d -O2 -S -o body.s    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 @SRC@/testsuite/gcc.target/riscv/body.c -fdiagnostics-plain-output -O2 -flto -march=rv64gc -mabi=lp64d -O2 -S -o body.s
+PASS: gcc.target/riscv/body.c   -O2 -flto  (test for excess errors)
+gcc.target/riscv/body.c   -O2 -flto  : output file does not exist
+UNRESOLVED: gcc.target/riscv/body.c   -O2 -flto   check-function-bodies twice
+UNRESOLVED: gcc.target/riscv/body.c   -O2 -flto   check-function-bodies four
+Executing on host: riscv64-linux-gnu-gcc-16  linker_plugin23751.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23751.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 linker_plugin23751.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23751.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  linker_plugin23751.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23751.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 linker_plugin23751.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23751.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+Executing on host: riscv64-linux-gnu-gcc-16  linker_plugin23751.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23751.exe    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 linker_plugin23751.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23751.exe
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find Scrt1.o: No such file or directory
+/usr/bin/riscv64-linux-gnu-ld.bfd: cannot find -lm: No such file or directory
+collect2: error: ld returned 1 exit status
+compiler exited with status 1
+testcase @SRC@/testsuite/gcc.target/riscv/riscv.exp completed in 1 seconds
+
+		=== gcc Summary ===
+
+# of expected passes		30
+# of unexpected failures	34
+# of unresolved testcases	13
+# of unsupported tests		1
+Executing on host: riscv64-linux-gnu-gcc-16 -v    (timeout = 300)
+spawn -ignore SIGHUP riscv64-linux-gnu-gcc-16 -v
+Using built-in specs.
+COLLECT_GCC=riscv64-linux-gnu-gcc-16
+COLLECT_LTO_WRAPPER=/usr/libexec/gcc-cross/riscv64-linux-gnu/16/lto-wrapper
+Target: riscv64-linux-gnu
+Configured with: ../src/configure -v --with-pkgversion='Ubuntu 16.2.0-3ubuntu1' --with-bugurl=file:///usr/share/doc/gcc-16/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2,cobol,algol68 --prefix=/usr --with-gcc-major-version-only --program-suffix=-16 --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --with-sysroot=/ --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-libquadmath --disable-libquadmath-support --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --without-target-system-zlib --with-target-libxml2-include=/build/gcc-16-cross-g2MEYl/gcc-16-cross-14ubuntu1/debian/tmp.riscv64/usr/include/libxml2 --with-target-libxml2-lib=/build/gcc-16-cross-g2MEYl/gcc-16-cross-14ubuntu1/debian/tmp.riscv64/usr/lib --enable-multiarch --disable-werror --disable-multilib --with-abi=lp64d --with-arch=rv64i_m_a_f_d_c_b_v_zicsr_zicntr_zihpm_ziccif_ziccrse_ziccamoa_zicclsm_zic64b_za64rs_zihintpause_zba_zbb_zbs_zicbom_zicbop_zicboz_zfhmin_zkt_zvfhmin_zvbb_zvkt_zihintntl_zicond_zimop_zcmop_zcb_zfa_zawrs_supm_zifencei --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=riscv64-linux-gnu --program-prefix=riscv64-linux-gnu- --includedir=/usr/riscv64-linux-gnu/include --with-build-config=bootstrap-lto-lean --enable-link-serialization=4
+Thread model: posix
+Supported LTO compression algorithms: zlib zstd
+gcc version 16.2.0 (Ubuntu 16.2.0-3ubuntu1) 
+/usr/bin/riscv64-linux-gnu-gcc-16  version 16.2.0 (Ubuntu 16.2.0-3ubuntu1) 
+
+runtest completed at Tue Dec 22 12:03:35 2026

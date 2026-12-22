@@ -95,7 +95,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -122,9 +122,12 @@ DOMAINS = {
         applfs appmcuboot appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
         appprov""",
-    "debug": """valgrind debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
+    "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
+    # Compilers' IRs: what every one's view is made of, an adapter for each
+    # (irllvm, irgimple), and the names in them gone to.
+    "ir": "ir irllvm irgimple appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
@@ -134,7 +137,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests cargotests testpick mutation apptest appmutation",
+    "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation apptest apptestchecks appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
@@ -157,7 +160,7 @@ DOMAINS = {
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
-    "lsp": "refactorplan headermove apprefactor applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
@@ -173,15 +176,15 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
-    "compilers": "", "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
+    "data": "", "ir": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
+    "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",
 }
 FEATURE_USES = {
-    "data": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
+    "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",

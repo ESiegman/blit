@@ -351,6 +351,9 @@ public:
     // match on PATH (or `path`: a project's) and the usual install folders.
     // Empty if nowhere.
     static std::string find_program(const std::string& name, const std::string& path = {});
+    // Where a server's program is, as find_program finds it; "" too for one
+    // whose npm package is older than the server needs (LspServer::package).
+    static std::string server_program(const LspServer& server, const std::string& path = {});
     // The installed servers with roles for the language, other than the
     // file's own (named `own`), each with its program's full path: a file
     // is open on each of them too.

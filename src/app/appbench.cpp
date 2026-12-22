@@ -47,10 +47,13 @@
 #include "appinstance.hpp"
 #include "appdiag.hpp"
 #include "appexits.hpp"
+#include "appir.hpp"
+#include "appsigsync.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
 #include "appgpu.hpp"
 #include "appasm.hpp"
+#include "ir.hpp"
 #include "apptable.hpp"
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
@@ -918,6 +921,7 @@ int App::run_bench() {
 //                          run it, its version); then blit's copies of debugpy, or why one could not be had
 //   runconfdump            print the run configuration chosen, and what Debug and Profile would run with it
 //   seldump                print what is selected in the file in front, in [ ], its lines joined by " / " (or none)
+//   syncdump               print the C and C++ signatures of the file in front that do not match their other side (line, name, where the other is, what differs)
 //   exitsdump              print the exits lit of the function at the cursor (its lines; each line:column-column, from 1)
 //   shapedump              print the brackets on show in the file in front (line:column=depth, "-" not the tree's)
 //                          and the pair marked at the cursor
@@ -1431,6 +1435,8 @@ void App::run_script(const char* script) {
             auto at = [&](u64 o) { const u64 l = ed.buf.line_of(o); return std::to_string(l + 1) + ":" + std::to_string(o - ed.buf.line_start(l) + 1); };
             for (const SyntaxWords& w : pane_->doc->syntax.structure().words) out += (out.empty() ? "" : " ") + at(w.open) + "-" + at(w.close);
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
+        } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
+            std::fprintf(stderr, "%s\n", signatures().dump().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
@@ -2032,6 +2038,16 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", assembly().asm_dump(arg).c_str());
+        } else if (verb == "irdump") {  // once a compiler's IR is made: the name at the cursor (in the IR in front), "NAME: defined LINE, used LINE LINE..., N lit"; irdump:open:FORM, the front file's opened beside it (or the tab in front made that form)
+            if (arg.starts_with("open:")) {
+                bool known = false;
+                for (const IrChoice& c : ir_choices())
+                    if (c.name() == arg.substr(5)) known = true, assembly().ir_open(c);
+                if (!known) std::fprintf(stderr, "irdump: no form %s\n", arg.substr(5).c_str());
+            }
+            for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump() == "asking" && now_ns() < until;) loop_once(5);
+            frame();
+            if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", ir().dump().c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());

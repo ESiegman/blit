@@ -11,11 +11,15 @@
 // A HIP file's is its GPU kernels' ISA, made by a device-only compile for
 // one architecture (isa.hpp; the ISA tab's own parts are in appisa.cpp), on
 // this machine or the file's own.
+// "Show the compiler's IR beside the file": the same tab, of any IR there
+// is an adapter for (ir.hpp), by the file's own compiler where it makes that
+// one, else by one on its machine that does, given the file's own options.
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "addrsrc.hpp"
 #include "appasm.hpp"
@@ -26,6 +30,7 @@
 #include "asmtab.hpp"
 #include "doc.hpp"
 #include "gpukit.hpp"
+#include "ir.hpp"
 #include "isa.hpp"
 #include "mainqueue.hpp"
 #include "missing.hpp"
@@ -103,15 +108,18 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     *dir = parent_of(named);
     if (from) from->clear();  // (no build's: the plain compiler's)
     if (ext == "hip") {  // (ROCm's compiler driver: its own include paths and libraries)
+        if (kind == AsmKind::kIr) return *argv = {"hipcc", "-x", "hip", "-O2", named}, true;
         if (kind == AsmKind::kPreprocessed) *argv = {"hipcc", "-x", "hip", "-E", "-o", "-", named};
         else *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
         argv->insert(argv->end() - 1, extra.begin(), extra.end());
         return true;
     }
     if (!c && !cpp && ext != "m") return false;
-    if (kind == AsmKind::kPreprocessed) *argv = {c || ext == "m" ? "cc" : "c++", "-E", "-o", "-", named};
+    if (kind == AsmKind::kIr) *argv = {c || ext == "m" ? "cc" : "c++", "-O2", named};
+    else if (kind == AsmKind::kPreprocessed) *argv = {c || ext == "m" ? "cc" : "c++", "-E", "-o", "-", named};
     else *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
     if (cpp) argv->insert(argv->begin() + 1, "-std=c++20");
+    if (kind == AsmKind::kIr) return true;  // (what is asked for besides: put last by ir_make_command)
     argv->insert(argv->end() - 1, extra.begin(), extra.end());
     return true;
 }
@@ -149,6 +157,11 @@ bool column_command(const AsmTab& t, const std::string& root, std::vector<std::s
     if (!clang) argv->emplace_back("-fno-dwarf2-cfi-asm");
     argv->push_back(t.path);
     return true;
+}
+
+// What is said while a tab waits for its compiler, and taken down once it is done.
+std::string compiling(const AsmTab& t) {
+    return "Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.ir ? " to " + t.ir->name : t.kind == AsmKind::kAssembly ? " for its assembly" : "") + "\xE2\x80\xA6";
 }
 
 // The compile_commands.json clangd would find for a file (as command_for
@@ -202,8 +215,7 @@ std::string compile_database_path(const std::string& file, const std::string& ro
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
 void AsmFeature::asm_open(bool preprocessed) {
-    const AsmKind kind = preprocessed ? AsmKind::kPreprocessed : AsmKind::kAssembly;
-    Doc& src = *docs_.front_doc();
+    const Doc& src = *docs_.front_doc();
     if (src.asmv) {
         if (Pane* p = layout_.tab_split(src.asmv->source)) {
             input_.keys_back(p);
@@ -211,13 +223,19 @@ void AsmFeature::asm_open(bool preprocessed) {
         }
         return;
     }
-    if (src.ed.path.empty() && !src.read_only) return status_.notify("The assembly is made from the file on disk: save it first");
+    tab_beside(preprocessed ? AsmKind::kPreprocessed : AsmKind::kAssembly, nullptr, 0);
+}
+
+// Such a tab of the front file (a kind, or an IR's form) shown, and made.
+void AsmFeature::tab_beside(AsmKind kind, const IrAdapter* ir, size_t form) {
+    Doc& src = *docs_.front_doc();
+    if (src.ed.path.empty() && !src.read_only) return status_.notify((ir ? ir->name : std::string("The assembly")) + " is made from the file on disk: save it first");
     if (src.ed.path.empty() || src.read_only) return status_.notify("Not a file the compiler can be run on");
     const std::string path = full_path(src.ed.path);
     Pane* had_in = nullptr;
     Doc* had = nullptr;
     layout_.each_tab_split([&](Pane* p, Doc& x, bool) {
-        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->cc.empty()) had_in = p, had = &x;
+        if (!had && x.asmv && x.asmv->source == src.id && x.asmv->kind == kind && x.asmv->ir == ir && x.asmv->form == form && x.asmv->cc.empty()) had_in = p, had = &x;
     });
     if (had) {
         Pane* const editing = input_.keys_split();
@@ -233,16 +251,66 @@ void AsmFeature::asm_open(bool preprocessed) {
     if (!into) into = editing;
     layout_.split_lend(into);
     Doc* d = docs_.new_doc();
-    d->title = (preprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
+    d->title = (ir ? ir->forms[form] + ": " : kind == AsmKind::kPreprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
     d->asmv->path = path;
     d->asmv->kind = kind;
-    if (preprocessed) d->lang = src.lang.empty() ? docs_.doc_language(src) : src.lang;  // (coloured as its file is)
+    d->asmv->ir = ir;
+    d->asmv->form = form;
+    if (ir) d->lang = ir->lang;
+    if (kind == AsmKind::kPreprocessed) d->lang = src.lang.empty() ? docs_.doc_language(src) : src.lang;  // (coloured as its file is)
     docs_.show_doc(d->id);
     input_.keys_back(editing);
     asm_ask(*d);
+}
+
+// "Show the compiler's IR beside the file…": which, of those there are
+// adapters for. With an IR's tab in front, what it shows instead.
+void AsmFeature::ir_open() {
+    const Doc& front = *docs_.front_doc();
+    const AsmTab* const now = front.asmv && front.asmv->ir ? front.asmv.get() : nullptr;
+    const std::vector<IrChoice> choices = ir_choices();
+    std::vector<std::string> items;
+    size_t at = 0;
+    for (const IrChoice& c : choices) {
+        if (now && now->ir == c.ir && now->form == c.form) at = items.size();
+        items.push_back(c.name());
+    }
+    status_.find_preview_item("The compiler's IR", std::move(items), at, nullptr, [this, choices](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < choices.size()) ir_open(choices[static_cast<size_t>(i)]);
+    }, nullptr);
+}
+
+void AsmFeature::ir_open(const IrChoice& what) {
+    Doc& front = *docs_.front_doc();
+    if (!front.asmv) return tab_beside(AsmKind::kIr, what.ir, what.form);
+    AsmTab& t = *front.asmv;
+    if (!t.ir) return status_.notify("A compiler's IR is made from a source file: go to it first");
+    if (t.ir == what.ir && t.form == what.form) return;
+    // (Another tab of the file's has it already: that one.)
+    u64 other = 0;
+    layout_.each_tab([&](const Doc& x, bool) {
+        if (x.asmv && x.asmv->source == t.source && x.asmv->ir == what.ir && x.asmv->form == what.form) other = x.id;
+    });
+    if (other) return layout_.tab_to_front(other);
+    t.ir = what.ir;
+    t.form = what.form;
+    front.title = what.name() + ": " + t.path.substr(t.path.find_last_of('/') + 1);
+    asm_ask(front);
+}
+
+// The debug information's own lines in the IR beside the file (or in front), or not.
+void AsmFeature::ir_debug_info() {
+    Doc* const front = docs_.front_doc();
+    Doc* tab = front && front->asmv && front->asmv->ir ? front : nullptr;
+    for (Doc* d : docs_.open_docs())
+        if (!tab && front && d->asmv && d->asmv->ir && d->asmv->source == front->id) tab = d;
+    if (!tab) return status_.notify("No compiler's IR beside this file: Show the compiler's IR beside the file first");
+    tab->asmv->debug_info = !tab->asmv->debug_info;
+    status_.notify(tab->asmv->debug_info ? "The IR with its debug information" : "The IR without its debug information");
+    asm_ask(*tab);
 }
 
 // An assembly tab's text asked for (again), from its file as it is saved.
@@ -259,15 +327,13 @@ void AsmFeature::asm_ask(Doc& d) {
     }
     t.asking = true;
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
-        status_.notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
+        status_.notify(compiling(t));
     const u64 id = d.id;
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
         const Doc* src = docs_.find_doc(t.source);
         if (!src || !fs_write(t.path, src->ed.buf.text(0, src->ed.buf.size()), &err)) {
-            t.asking = false;
-            panels_.view_fill(d.id, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."), {0}, {4}, 0, 0);
-            return;
+            return asm_said(d, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."));
         }
         std::vector<std::string> argv;
         std::string dir;
@@ -295,33 +361,29 @@ void AsmFeature::asm_ask(Doc& d) {
     }
 }
 
+// Said in a tab in place of its text, which there is none of; and the file
+// compiled again, if it was saved meanwhile.
+void AsmFeature::asm_said(Doc& d, const std::string& why) {
+    AsmTab& t = *d.asmv;
+    t.asking = false;
+    status_.unnotify(compiling(t));
+    t.line.clear();
+    panels_.view_fill(d.id, why, {0}, {4}, 0, 0);
+    asm_seen_ = {};
+    if (std::exchange(t.again, false)) asm_ask(d);
+}
+
 // The tab's command found (or not): run on the file's machine. A HIP file's
 // made into the GPU's alone, for one architecture, with its kernels'
 // resources said (isa.hpp).
 void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
     AsmTab& t = *d.asmv;
-    if (!found) {
-        t.asking = false;
-        panels_.view_fill(d.id, "No compiler command for this file.", {0}, {4}, 0, 0);
-        return;
-    }
+    if (!found) return asm_said(d, "No compiler command for this file.");
+    if (t.ir) return ir_look(d, std::move(argv), std::move(dir));
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
-    // (The tab's heading says whose command it is: the build folder whose
-    // compile_commands.json had the file (an ASan build's assembly is full
-    // of its checks), or the plain compiler's, with its -O.)
     {
-        const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
-        std::string whose = t.from;
-        if (!whose.empty()) {
-            const std::string root = workspace_.build_root();
-            if (!root.empty() && whose.starts_with(root + "/")) whose = whose.substr(root.size() + 1);
-            else whose = whose.substr(whose.find_last_of('/') + 1);
-        } else if (!argv.empty()) {
-            whose = argv[0].substr(argv[0].find_last_of('/') + 1);
-            for (const std::string& a : argv)
-                if (a.starts_with("-O")) whose += " " + a;
-        }
+        const std::string file = t.path.substr(t.path.find_last_of('/') + 1), whose = whose_command(t, argv);
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
         if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + ")");
         if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options)
@@ -337,7 +399,68 @@ void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std:
         d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";
         status_.redraw();
     }
-    t.argv = argv;
+    asm_compile(d, std::move(argv), std::move(dir));
+}
+
+// Whose command a tab was made with, for its heading: the build folder whose
+// compile_commands.json had the file (an ASan build's assembly is full of
+// its checks), or the plain compiler's, with its -O.
+std::string AsmFeature::whose_command(const AsmTab& t, const std::vector<std::string>& argv) {
+    std::string whose = t.from;
+    if (!whose.empty()) {
+        const std::string root = workspace_.build_root();
+        if (!root.empty() && whose.starts_with(root + "/")) return whose.substr(root.size() + 1);
+        return whose.substr(whose.find_last_of('/') + 1);
+    }
+    if (argv.empty()) return whose;
+    whose = argv[0].substr(argv[0].find_last_of('/') + 1);
+    for (const std::string& a : argv)
+        if (a.starts_with("-O")) whose += " " + a;
+    return whose;
+}
+
+// An IR's: which compiler of the file's machine makes it, asked there, then
+// the file compiled by that one. (A HIP file's is its GPU code's, for the
+// architecture its ISA is shown for.)
+void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir) {
+    AsmTab& t = *d.asmv;
+    std::string host, there;
+    const bool far = split_remote(t.path, &host, &there);
+    argv = without_launcher(std::move(argv));
+    const bool hip = hip_command(argv, far ? there : t.path);
+    if (hip) {
+        const std::string& set = workspace_.config().gpu_arch;
+        hip_device_command(&argv, !t.arch.empty() ? t.arch : !set.empty() ? set : gpu_project_arch(), &t.archs, &t.arch);
+    }
+    std::vector<std::string> look = ir_look_command(*t.ir, argv);
+    if (hip) look = with_rocm_path(std::move(look));
+    const u64 id = d.id;
+    tasks_.host_run(host, std::move(look), dir, [this, id, host, hip, argv = std::move(argv), dir](int code, const std::string& out, const std::string& err) {
+        Doc* const tab = docs_.find_doc(id);
+        if (!tab || !tab->asmv || !tab->asmv->ir) return;
+        AsmTab& a = *tab->asmv;
+        if (code < 0) return asm_said(*tab, err.empty() ? "The compiler could not be run." : err);
+        const IrChoice what{a.ir, a.form};
+        std::vector<std::string> make = ir_make_command(what, argv, out, a.extra);
+        if (make.empty()) {
+            const std::string target = compile_target(argv);
+            // (The offer to install it is of one for the file's machine itself.)
+            return asm_said(*tab, (target.empty() ? not_installed(a.ir->maker, host) : not_installed_quiet(a.ir->maker, host) + " for " + target) + ".\n" + a.ir->name + " is what " + a.ir->maker +
+                                      " makes of a file: with one there, saving the file (or asking for its " + a.ir->name + " again) shows it here.");
+        }
+        const std::string by = make[0].substr(make[0].find_last_of('/') + 1), whose = whose_command(a, argv);
+        tab->title = what.name() + ": " + a.path.substr(a.path.find_last_of('/') + 1) + " (" + (a.from.empty() ? whose_command(a, make) : whose + ", " + by) + ")";
+        status_.redraw();
+        asm_compile(*tab, hip ? with_rocm_path(std::move(make)) : std::move(make), dir);
+    });
+}
+
+// The tab's command run on its file's machine, and what it wrote read, on a
+// thread of its own (asm_take has it then).
+void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string dir) {
+    std::string host, there;
+    split_remote(d.asmv->path, &host, &there);
+    d.asmv->argv = argv;
     const u64 id = d.id;
     tasks_.host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
         Doc* const tab = docs_.find_doc(id);
@@ -349,24 +472,19 @@ void AsmFeature::asm_run(Doc& d, bool found, std::vector<std::string> argv, std:
             if (code == 127 && a.gpu) why = not_installed("hipcc", host) + " (nor in /opt/rocm/bin)\n" + why;
             if (a.gpu && a.arch == "native" && (why.find("native") != std::string::npos || why.find("cannot determine") != std::string::npos))
                 why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)\n" + why;
-            a.asking = false;
-            a.line.clear();
-            panels_.view_fill(tab->id, why, {0}, {4}, 0, 0);
-            asm_seen_ = {};
-            if (a.again) {
-                a.again = false;
-                asm_ask(*tab);
-            }
-            return;
+            return asm_said(*tab, why);
         }
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
         std::string host2, there2;
         const bool far2 = split_remote(a.path, &host2, &there2);
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir] {
+        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info] {
             AsmMade m;
             m.id = id;
-            m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
+            if (ir) {
+                IrShown shown = ir->show(out, path, debug);
+                m.v.text = std::move(shown.text), m.v.line = std::move(shown.line);
+            } else m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
             if (gpu) {
                 // Each kernel's resources: the remarks (with their places), then the metadata's counts.
                 m.res = read_resource_remarks(err);
@@ -400,7 +518,8 @@ void AsmFeature::asm_take() {
         if (!tab || !tab->asmv) continue;
         AsmTab& a = *tab->asmv;
         a.asking = false;
-        const bool plain = a.kind == AsmKind::kPreprocessed && !v.text.empty();
+        status_.unnotify(compiling(a));
+        const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
         if (a.gpu) {
             a.res = std::move(m.res);
@@ -413,7 +532,7 @@ void AsmFeature::asm_take() {
             panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
             if (plain) {  // (coloured as its language, not by marks of its own)
                 tab->marks.reset();
-                code_.set_language(*tab, tab->lang);
+                code_.set_language(*tab, a.ir ? a.ir->lang : tab->lang);
             }
         }
         asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
@@ -470,10 +589,13 @@ void AsmFeature::asm_marks(FrameDesc& fd) {
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
         if (const Doc* d = docs_.find_doc(fd.views[vi].grid.doc); d && std::ranges::find(tabs, d) != tabs.end() && vi != focus_view) both = true;
     if (both || front.asmv) asm_seen_ = seen;
+    // (In an IR in front with its cursor on a name, that name's definition and uses are what is lit: appir.cpp.)
+    const auto ir = front.asmv && front.asmv->ir ? std::static_pointer_cast<const IrText>(front.syntax.facts(front.ed.buf)) : nullptr;
+    const bool on_name = ir && ir->name_at(front.ed.cursor());
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = docs_.find_doc(g.doc);
-        if (!d || !line) continue;
+        if (!d || !line || (on_name && vi == focus_view)) continue;
         std::vector<GridDeco>& out = asm_decos_[vi];
         out.assign(g.decos.begin(), g.decos.end());
         u64 first = ~0ull;
@@ -524,10 +646,13 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
         });
         return out.empty() ? "no columns" : out;
     }
-    for (Doc* d : docs_.open_docs()) {
+    std::vector<Doc*> tabs = docs_.open_docs();
+    for (const Doc* d : tabs)
+        if (d->asmv && d->asmv->asking) return "asking";
+    if (Doc* near = asm_tab_of(docs_.front_doc())) tabs.insert(tabs.begin(), near);  // (the one in front or beside it, before any other)
+    for (Doc* d : tabs) {
         if (!d->asmv) continue;
         const AsmTab& t = *d->asmv;
-        if (t.asking) return "asking";
         if (arg.starts_with("grep:")) {
             const std::string text = d->ed.buf.text(0, d->ed.buf.size());
             const size_t at = text.find(arg.substr(5));
@@ -552,7 +677,7 @@ std::string AsmFeature::asm_dump(const std::string& arg) {
 // made again with them.
 void AsmFeature::asm_options() {
     Doc* tab = asm_tab_of(docs_.front_doc());
-    if (!tab) return status_.notify("No assembly beside this file: Show the assembly beside the file first");
+    if (!tab) return status_.notify("No assembly or IR beside this file: Show the assembly beside the file first");
     std::string now;
     for (const std::string& w : tab->asmv->extra) now += (now.empty() ? "" : " ") + w;
     status_.ask("The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
@@ -580,17 +705,16 @@ void AsmFeature::asm_mangled() {
     asm_ask(*tab);
 }
 
-// The assembly (or preprocessed) tab of a document: itself, or the one beside it.
+// The assembly tab of a document: itself, or the one beside it (else its
+// file preprocessed or its compiler's IR, else a comparison's column).
 Doc* AsmFeature::asm_tab_of(Doc* d) {
     if (!d) return nullptr;
     if (d->asmv) return d;
-    Doc* column = nullptr;  // (a comparison's, where the file has no assembly tab of its own)
+    auto fit = [](const AsmTab& t) { return !t.cc.empty() ? 1 : t.kind != AsmKind::kAssembly ? 2 : 3; };
+    Doc* best = nullptr;
     for (Doc* x : docs_.open_docs())
-        if (x->asmv && x->asmv->source == d->id) {
-            if (x->asmv->cc.empty()) return x;
-            if (!column) column = x;
-        }
-    return column;
+        if (x->asmv && x->asmv->source == d->id && (!best || fit(*x->asmv) > fit(*best->asmv))) best = x;
+    return best;
 }
 
 // Clang's static analyzer (or GCC's, the database's compiler being GCC)

@@ -9,7 +9,9 @@
 // HDL tests too: an .sby file's tasks (formal runs, formal.hpp), whose
 // failed properties are problems and whose counterexample opens in a wave
 // tab; and those of the runners run as shell commands (tests.hpp: VUnit's,
-// SVUnit's, init.lua's), whose waves are the dumps their run wrote.
+// SVUnit's, init.lua's), whose waves are the dumps their run wrote. And a
+// compiler's suites (lit with FileCheck, DejaGnu: a TestAdapter with a
+// SuiteKind), whose failed checks apptestchecks.cpp shows.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fnmatch.h>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,8 +36,10 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "apptest.hpp"
+#include "apptestchecks.hpp"
 #include "build.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -48,6 +53,8 @@
 #include "git.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "jsproject.hpp"
+#include "jstests.hpp"
 #include "cmakeproj.hpp"
 #include "formal.hpp"
 #include "testpick.hpp"
@@ -58,6 +65,7 @@
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tests.hpp"
+#include "trust.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
 #include "wavetabs.hpp"
@@ -99,6 +107,7 @@ void match_defs(const std::vector<TestCase>& tests, const std::string& full, boo
                 if (t.adapter->defined(t, full, name)) at->emplace_back(line, static_cast<int>(i));
                 continue;
             }
+            if (t.runner == TestCase::kSuite) continue;
             if (py ? t.runner == TestCase::kPytest && unparametrised(t.id) == t.group + "::" + name && full.ends_with("/" + t.group)
                    : t.runner != TestCase::kPytest && (t.id == name || t.id.ends_with("." + name) || t.id.ends_with("/" + name))) {
                 at->emplace_back(line, static_cast<int>(i));
@@ -106,6 +115,23 @@ void match_defs(const std::vector<TestCase>& tests, const std::string& full, boo
             }
         }
         if (at->size() == before) at->emplace_back(line, -1);
+    }
+}
+
+// The same for a JavaScript or TypeScript test file, and for a describe the
+// tests in it.
+void match_js_defs(const std::vector<TestCase>& tests, const std::string& full, const std::vector<JsTestDef>& defs, std::vector<std::pair<u32, int>>* at) {
+    std::vector<size_t> here;
+    for (size_t i = 0; i < tests.size(); ++i)
+        if (tests[i].runner == TestCase::kSuite && full == tests[i].dir + "/" + tests[i].file) here.push_back(i);
+    for (const JsTestDef& d : defs) {
+        const size_t before = at->size();
+        for (const size_t i : here) {
+            const std::vector<std::string>& n = tests[i].names;
+            const bool is = d.suite ? n.size() > d.match.size() && std::equal(d.match.begin(), d.match.end(), n.begin()) : n == d.match || js_names_fit(d.match, n);
+            if (is) at->emplace_back(d.line, static_cast<int>(i));
+        }
+        if (at->size() == before) at->emplace_back(d.line, -1);
     }
 }
 
@@ -186,13 +212,107 @@ bool is_wave_file(std::string_view name) { return name.ends_with(".vcd") || name
 // A runner's report: "hdl", the folder it ran in and its name (what test_take matches its tests by).
 std::string hdl_of(const std::string& dir, const std::string& runner) { return "hdl\n" + dir + "\n" + runner; }
 
+// A language's own runner's: the folder it ran in and its name.
+std::string suite_of(const std::string& dir, const std::string& runner) { return "suite\n" + dir + "\n" + runner; }
+
+// The JavaScript and TypeScript tests in a project: each folder of it that
+// uses a runner of jstests.hpp's (a package.json that names one, or one's
+// configuration), its test files as the runner lists them, each file's tests
+// as its text has them. A file two folders' runners list is the deeper
+// folder's; one that two runners of a folder list, the one's it imports.
+// Where the runner is not installed, or the folder is not trusted (a runner
+// runs its configuration to list anything), the files its kind of name says.
+// *missing: what is not installed, said above the tests.
+std::vector<TestCase> find_js_cases(const std::string& root, const std::string& exports, std::string* missing) {
+    std::vector<TestCase> out;
+    std::string said;
+    fs_run(root, "find . -maxdepth 3 \\( -name node_modules -o -name '.?*' -o -name 'build*' -o -name dist -o -name _deps \\) -prune -o -type f \\( -name package.json -o -name '*.config.*' \\) -print 2>/dev/null; true",
+           &said, 15000);
+    std::map<std::string, std::vector<std::string>> folders;  // (each folder with either, from root; the files)
+    for (size_t at = 0; at < said.size();) {
+        const size_t nl = std::min(said.find('\n', at), said.size());
+        const std::string f = said.substr(at, nl - at);
+        at = nl + 1;
+        if (!f.starts_with("./")) continue;
+        const size_t slash = f.rfind('/');
+        folders[slash < 2 ? std::string() : f.substr(2, slash - 2)].push_back(f.substr(slash + 1));
+    }
+    struct Found {
+        const JsRunner* runner;
+        std::string dir, real, file;  // (the folder, as the system resolves it, and the file from there)
+    };
+    std::map<std::string, std::vector<Found>> files;  // (by their whole path as the system resolves it: the deepest folder's)
+    const bool held = folder_held_back(root);
+    std::string absent;
+    for (const auto& [rel, have] : folders) {
+        const std::string dir = rel.empty() ? root : root + "/" + rel;
+        std::string manifest;
+        fs_read(dir + "/package.json", &manifest, 1u << 20);
+        for (const JsRunner& r : js_runners()) {
+            if (!js_runner_used(r, manifest, have)) continue;
+            const std::string cd = exports + "cd " + sh_word(on_host(dir)) + " && pwd -P && ";
+            const std::string walk = "find . \\( -name node_modules -o -name '.?*' -o -name dist \\) -prune -o -type f \\( -name '*.test.*' -o -name '*.spec.*' -o -path '*/__tests__/*' \\) -print 2>/dev/null; true";
+            std::string text;
+            if (held) fs_run(root, cd + walk, &text, 30000);
+            else fs_run(root, cd + js_path_sh() + "if command -v " + r.package + " >/dev/null 2>&1; then " + r.list + " 2>/dev/null || " + walk + "; else echo blit-no-runner; " + walk + "; fi", &text, 60000);
+            const std::string real = text.substr(0, text.find('\n'));
+            text.erase(0, std::min(real.size() + 1, text.size()));
+            if (text.starts_with("blit-no-runner\n")) {
+                text.erase(0, 15);
+                absent += (absent.empty() ? "" : "; ") + std::string(r.name) + " is not installed in " + (rel.empty() ? root.substr(root.rfind('/') + 1) : rel) + ": " +
+                          (is_remote(dir) ? std::string("npm install") : js_install_command(dir)) + " there installs it";
+            }
+            std::vector<std::string> list;
+            if (!parse_js_list(text, &list))
+                for (size_t at = 0; at < text.size();) {
+                    const size_t nl = std::min(text.find('\n', at), text.size());
+                    if (const std::string f = text.substr(at, nl - at); f.starts_with("./") && js_test_file(real + f.substr(1))) list.push_back(real + f.substr(1));
+                    at = nl + 1;
+                }
+            for (const std::string& f : list) {
+                if (!f.starts_with(real + "/")) continue;
+                std::vector<Found>& of = files[f];
+                if (!of.empty() && of.front().real.size() < real.size()) of.clear();
+                if (of.empty() || of.front().real.size() == real.size()) of.push_back({&r, dir, real, f.substr(real.size() + 1)});
+            }
+        }
+    }
+    for (const auto& [whole, of] : files) {
+        std::string text;
+        if (!fs_read(of.front().dir + "/" + of.front().file, &text, 1u << 20)) continue;
+        const Found* f = &of.back();  // (Jest's globals need no import)
+        for (const Found& x : of)
+            if (text.find("\"" + std::string(x.runner->imports) + "\"") != std::string::npos || text.find("'" + std::string(x.runner->imports) + "'") != std::string::npos) f = &x;
+        const std::string shown = f->dir == root ? f->file : f->dir.substr(root.size() + 1) + "/" + f->file;
+        std::set<std::string> ids;
+        for (const JsTestDef& d : find_js_tests(text)) {
+            if (d.suite) continue;
+            TestCase t;
+            t.runner = TestCase::kSuite;
+            t.framework = f->runner->name;
+            t.dir = f->dir;
+            t.cwd = f->real;
+            t.file = f->file;
+            t.group = shown;
+            t.id = shown + "::" + js_shown(d.names);
+            t.name = d.names.back();
+            t.names = d.match;
+            if (ids.insert(t.id).second) out.push_back(std::move(t));
+        }
+    }
+    *missing = std::move(absent);
+    return out;
+}
+
 // Whether a report (by what it is of: a CTest build folder, "" pytest's, hdl_of a runner's, "framework:" and a test program's) is a test's.
 bool report_is(const TestCase& t, const std::string& of) {
     switch (t.runner) {
         case TestCase::kCTest: return t.dir == of;
         case TestCase::kPytest: return of.empty();
-        case TestCase::kHdl: return of == hdl_of(t.dir, t.cwd);
+        case TestCase::kHdl:  // (hdl_of's, no string made: asked for each of a compiler's tens of thousands of tests)
+            return of.size() == 5 + t.dir.size() + t.cwd.size() && of.starts_with("hdl\n") && of.compare(4, t.dir.size(), t.dir) == 0 && of[4 + t.dir.size()] == '\n' && of.ends_with(t.cwd);
         case TestCase::kFramework: return !t.command.empty() && of == "framework:" + t.command[0];
+        case TestCase::kSuite: return of == suite_of(t.dir, t.framework);
         default: return false;
     }
 }
@@ -238,6 +358,8 @@ struct TestsFeature::TestUi {
         std::string id, workdir;
     };
     std::vector<FormalRun> formal;
+    u64 suite_problems = 0;  // (and its group for where Vitest's and Jest's tests failed)
+    u64 check_problems = 0;   // (and for compilers' test suites' failed checks)
     u64 formal_problems = 0;  // (the Problems tab's group for their failed properties)
     i64 started = 0;  // (when the run started, for the dumps it wrote)
     bool running = false;
@@ -261,6 +383,9 @@ struct TestsFeature::TestUi {
     // the tests whose name has `filter` (/), only those that failed
     // (Shift+F) or have not run (Shift+N). Esc shows them all again.
     std::set<std::string> shut;
+    bool shut_many = false;  // (a compiler's suites' were, once, as there are so many)
+    std::string reading_checks;  // (the test whose checks are being read, to be shown)
+    std::string sought;      // (a test file that was not listed, looked for once more)
     std::string filter;
     bool only_failed = false, only_unrun = false;
     bool stopping = false;  // (s pressed once: again kills it)
@@ -293,6 +418,7 @@ struct TestsFeature::TestUi {
     // report's outcomes, each coverage report's files), for test_take_run.
     struct Parsed {
         std::vector<std::vector<TestOutcome>> junit;
+        std::vector<std::vector<JsOutcome>> suites;  // (beside junit: a report of a language's own runner)
         std::vector<std::vector<std::pair<std::string, FileCoverage>>> coverage;
     };
     std::shared_ptr<Parsed> parsed;
@@ -354,6 +480,15 @@ i64 change_time(const std::string& path) {
 }
 }  // namespace
 
+TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                           DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
+                           FrameAccess& frame, ViewAccess& views, LayoutAccess& layout)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
+      python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views),
+      checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)) {}
+
+TestsFeature::~TestsFeature() = default;
+
 void TestsFeature::create() {
     testui_ = std::make_shared<TestUi>();
     testui_->twister_seen = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -373,7 +508,7 @@ void TestsFeature::after_build(u64 doc, int status) {
     if (cmd.starts_with("cargo ") && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter; })) return find();
     if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
     if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
-    find();
+    find(true);
 }
 
 bool TestsFeature::tests_stale() {
@@ -396,9 +531,22 @@ bool TestsFeature::tests_unready() {
     return true;
 }
 
+namespace {
+constexpr size_t kChecksShown = 500;  // (failed tests of a compiler's whose checks are problems)
+constexpr size_t kManyTests = 500;  // (in a compiler's suites: their headings are shut at first)
+
+// compiler.builds' folders: "~/" the home folder's.
+std::vector<std::string> suite_folders(std::vector<std::string> named) {
+    const char* home = std::getenv("HOME");
+    for (std::string& f : named)
+        if (home && f.starts_with("~/")) f = home + f.substr(1);
+    return named;
+}
+}  // namespace
+
 // The folder's tests found again, on a thread: CTest's in every build
 // folder that has been configured, pytest's where there is Python to test.
-void TestsFeature::find() {
+void TestsFeature::find(bool built) {
     TestUi& u = *testui_;
     const std::string root = workspace_.build_root();
     if (root.empty() || u.looking) return;
@@ -414,7 +562,11 @@ void TestsFeature::find() {
         if (!t.config && t.system != "CMake" && t.system != "Python" && (n.ends_with(" test") || n.ends_with(" tests") || n.ends_with(" check")))
             task_tests.emplace_back(t.name, t.system + "\t" + t.name);  // (task_key's form)
     }
-    u.worker = std::jthread([&u, root, py = python_.python_waiter(), runners = tests_.test_runners(), task_tests](std::stop_token stop) {
+    std::vector<TestCase> kept;  // (the compilers' suites' tests, as they are)
+    if (built && u.root == root)
+        for (const TestCase& t : u.tests)
+            if (t.adapter && t.adapter->suite) kept.push_back(t);
+    u.worker = std::jthread([&u, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().compiler_builds), task_tests](std::stop_token stop) {
         TestUi::Found f;
         f.root = root;
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
@@ -557,6 +709,7 @@ void TestsFeature::find() {
                 }
             }
             for (const TestRunner& r : runners) {
+                if (r.adapter && r.adapter->suite) continue;  // (below)
                 if (r.adapter && d != root && std::ranges::any_of(whole, [&](const TestAdapter* a) { return a->extension == std::string_view(r.adapter->extension); })) continue;
                 if (!r.unless.empty() && fs_kind(d + "/" + r.unless) == 1) continue;
                 if (r.adapter) {
@@ -626,6 +779,78 @@ void TestsFeature::find() {
                 }
             }
         }
+        // Compilers' test suites (checkfail.hpp), by the project's builds: the
+        // CMake configuration in use, where there is one, else each of them.
+        for (const TestRunner& r : runners) {
+            if (!r.adapter || !r.adapter->suite || stop.stop_requested()) continue;
+            if (std::ranges::any_of(kept, [&](const TestCase& t) { return t.cwd == r.name; })) {
+                for (const TestCase& t : kept)
+                    if (t.cwd == r.name) f.tests.push_back(t);
+                continue;
+            }
+            std::string out;
+            std::vector<std::string> builds;
+            const std::string active = remote ? std::string() : cmake_active_build(root);
+            if (!active.empty()) builds.push_back(active);
+            for (const std::string& b : more_builds) builds.push_back(remote && !b.starts_with("~/") ? b.starts_with('/') ? b : on_host(root) + "/" + b : b);
+            fs_run(root, "cd " + sh_word(on_host(root)) + " && " + suite_builds_sh(builds, r.adapter->suite->find), &out, 120'000, stop);
+            std::vector<std::pair<std::string, std::string>> in;  // (folder, its build's name)
+            std::error_code ec;
+            for (const std::string_view l : str_split(out, '\n')) {
+                if (!l.starts_with('/')) continue;
+                const size_t tab = l.find('\t');
+                std::string d(l.substr(0, tab));
+                if (!active.empty() && fs_kind(d + "/CMakeCache.txt") == 1 && !std::filesystem::equivalent(d, active, ec) &&
+                    std::ranges::none_of(more_builds, [&](const std::string& b) { return std::filesystem::equivalent(b.starts_with('/') ? b : root + "/" + b, d, ec); }))
+                    continue;  // (another configuration's)
+                in.emplace_back(remote ? remote_path(host, d) : d, tab == std::string_view::npos ? std::string() : std::string(l.substr(tab + 1)));
+            }
+            std::string real;  // (the folder as the system resolves it, as the listings name its files)
+            if (!in.empty()) fs_run(root, "cd " + sh_word(on_host(root)) + " && pwd -P", &real, 10'000, stop);
+            real = std::string(str_trim(real));
+            if (!in.empty() && !remote && folder_held_back(root)) {  // (listing them runs the project's own programs)
+                const std::string wait = r.name + "'s tests are listed once this folder is trusted";
+                f.missing += (f.missing.empty() ? "" : "; ") + wait;
+                runner_said += (runner_said.empty() ? "" : "; ") + wait;
+                continue;
+            }
+            std::set<std::string> groups;  // (of the builds before)
+            for (const auto& [d, build] : in) {
+                out.clear();
+                fs_run(d, exports + "cd " + sh_word(on_host(d)) + " && { " + r.list + "\n} 2>&1", &out, 1'800'000, stop);
+                if (stop.stop_requested()) return;
+                if (out.starts_with("blit-no-")) {
+                    const std::string missing = not_installed(out.substr(8, out.find('\n') - 8), host);
+                    f.missing += (f.missing.empty() ? "" : "; ") + missing + ", so " + r.name + "'s tests are not listed";
+                    runner_said += (runner_said.empty() ? "" : "; ") + missing;
+                    break;
+                }
+                std::vector<TestCase> listed = r.adapter->list(out);
+                if (listed.empty()) {
+                    const std::string line = runner_said_line(out);
+                    runner_said += (runner_said.empty() ? "" : "; ") + r.name + (line.empty() ? " listed no tests" : ": " + line);
+                    if (!f.tests.empty()) f.missing += (f.missing.empty() ? "" : "; ") + (r.name + (line.empty() ? " listed no tests" : ": " + line));
+                }
+                std::set<std::string> own;
+                for (TestCase& t : listed) {
+                    own.insert(t.group);
+                    if (groups.contains(t.group)) t.group += " (" + build + ")";  // (the same suite in another build)
+                    t.runner = TestCase::kHdl;
+                    t.adapter = r.adapter;
+                    t.dir = d;
+                    t.cwd = r.name;
+                    if (real.starts_with('/') && t.source.starts_with(real + "/")) t.source = on_host(root) + t.source.substr(real.size());
+                    if (remote && t.source.starts_with('/')) t.source = remote_path(host, t.source);
+                    f.tests.push_back(std::move(t));
+                }
+                groups.merge(own);
+            }
+        }
+        std::string js_missing;
+        {
+            std::vector<TestCase> js = find_js_cases(root, exports, &js_missing);
+            f.tests.insert(f.tests.end(), std::make_move_iterator(js.begin()), std::make_move_iterator(js.end()));
+        }
         for (const auto& [name, key] : task_tests) {
             TestCase t;
             t.runner = TestCase::kOutput;
@@ -637,6 +862,7 @@ void TestsFeature::find() {
         if (!runner_said.empty()) said = runner_said + (said.empty() ? "" : "; " + said);
         if (no_ctest) said = not_installed("ctest", host) + (said.empty() ? "" : "; " + said);
         if (no_ctest) f.missing = not_installed("ctest", host) + ", so CTest's tests are not listed";
+        if (!js_missing.empty()) f.missing += (f.missing.empty() ? "" : "; ") + js_missing, said += (said.empty() ? "" : "; ") + js_missing;
         // (Formal runs listed without sby to run them: said above them, before a run fails them all.)
         if (std::ranges::any_of(f.tests, [](const TestCase& t) { return t.runner == TestCase::kFormal; })) {
             std::string out;
@@ -650,7 +876,7 @@ void TestsFeature::find() {
         if (f.tests.empty())
             f.note = dirs.empty() && !python && said.empty() && hdl ? "No tests found: SymbiYosys's .sby files, VUnit's run.py, cocotb's Makefile and SVUnit's *_unit_test.sv are looked for in the folder and the folders in it, "
                                                                       "a build's test task in the Build tab, and init.lua's blit.tests.add adds another runner"
-                     : dirs.empty() && !python && said.empty() ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab"
+                     : dirs.empty() && !python && said.empty() ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, Vitest's and Jest's beside a package.json that names them, and a build's test task (make test) in the Build tab"
                      : said.empty()          ? "No tests found"
                                              : "No tests found: " + said;
         {
@@ -680,15 +906,30 @@ void TestsFeature::sync() {
     }
     u.looked = true;
     // How the tests that are still there went last time stays.
-    for (TestCase& t : f->tests)
-        for (const TestCase& old : u.tests)
-            if (old.runner == t.runner && old.id == t.id) {
-                t.result = old.result;
-                t.waves = old.waves;
-                t.message = old.message;
-                t.seconds = old.seconds;
-                break;
-            }
+    {
+        auto key = [](const TestCase& t) { return std::to_string(t.runner) + (t.adapter && t.adapter->suite ? t.dir : std::string()) + "\n" + t.id; };  // (a suite's in two builds: each its own)
+        std::unordered_map<std::string, TestCase*> were;
+        for (TestCase& old : u.tests) were.emplace(key(old), &old);
+        size_t suites = 0;
+        for (TestCase& t : f->tests) {
+            suites += t.adapter && t.adapter->suite;
+            const auto at = were.find(key(t));
+            if (at == were.end()) continue;
+            const TestCase& old = *at->second;
+            t.result = old.result;
+            t.waves = old.waves;
+            t.message = old.message;
+            t.seconds = old.seconds;
+            t.fail_path = old.fail_path;
+            t.fail_line = old.fail_line;
+            t.failure_output = old.failure_output;
+            t.failure_text = old.failure_text;
+        }
+        // (A compiler's thousands of tests: their folders alone at first.)
+        if (suites > kManyTests && !std::exchange(u.shut_many, true))
+            for (const TestCase& t : f->tests)
+                if (t.adapter && t.adapter->suite) u.shut.insert(t.group);
+    }
     // A task's output's tests stay, unless a runner here has them now (its own takes how it went, if it has not run).
     for (TestCase& old : u.tests) {
         if (old.runner != TestCase::kOutput) continue;
@@ -1012,8 +1253,54 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
             helper("rm -f " + here(cobertura));
         }
         const std::string runner = r->adapter ? r->adapter->run(cases, chosen.empty(), on_host(out)) : test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
+        if (r->adapter && r->adapter->suite) {  // (the environment set, not given to a shell in an argument: the command can be too long for one)
+            parts.push_back("(cd " + here(d) + " && { " + (env.empty() ? std::string() : "export" + env.substr(3) + "; ") + runner + "\n})");
+            continue;
+        }
         parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") +
                         (env.empty() && debug.empty() ? runner : env + debug + "sh -c " + sh_word(runner)) + ")");
+    }
+    // Vitest's and Jest's: each folder's in one command, or two: the files
+    // all of whose tests are chosen, and those with some, by their names.
+    std::vector<std::pair<std::string, std::string>> suites;  // (folder, runner)
+    for (const size_t i : pick)
+        if (const TestCase& t = u.tests[i]; t.runner == TestCase::kSuite && std::ranges::find(suites, std::pair{t.dir, t.framework}) == suites.end()) suites.emplace_back(t.dir, t.framework);
+    const std::set<size_t> picked(pick.begin(), pick.end());
+    for (const auto& [d, name] : suites) {
+        const JsRunner* r = js_runner(name);
+        if (!r) continue;
+        std::map<std::string, std::vector<std::vector<std::string>>> some;  // (each file with a test chosen: those chosen)
+        std::set<std::string> partly;
+        for (size_t i = 0; i < u.tests.size(); ++i) {
+            const TestCase& t = u.tests[i];
+            if (t.runner != TestCase::kSuite || t.dir != d || t.framework != name) continue;
+            if (picked.contains(i)) some[t.file].push_back(t.names);
+            else partly.insert(t.file);
+        }
+        std::vector<std::string> whole, part;
+        std::vector<std::vector<std::string>> names;
+        for (const auto& [file, chosen] : some) {
+            (partly.contains(file) ? part : whole).push_back(file);
+            if (partly.contains(file)) names.insert(names.end(), chosen.begin(), chosen.end());
+        }
+        auto add = [&](const std::vector<std::string>& files, const std::string& pattern) {
+            const std::string out = report(suite_of(d, name));
+            const std::string cov = coverage ? out + ".cov" : std::string();
+            std::string line = "(cd " + here(d) + " && " + js_path_sh() + "command -v " + r->package + " >/dev/null 2>&1 || { echo \"" + name + " is not installed here: " +
+                               (is_remote(d) ? std::string("npm install") : js_install_command(d)) + " installs what package.json names\"; exit 127; }; " + env + r->package;
+            for (const std::string& a : r->run(files, pattern, on_host(out), cov.empty() ? cov : on_host(cov))) line += " " + sh_word(a);
+            parts.push_back(line + ")");
+            if (!coverage) return;
+            const std::string lcov = report();
+            u.reports.pop_back();
+            u.cov_reports.push_back({lcov, d, false, 'l'});
+            helper("{ mv " + here(cov) + "/lcov.info " + here(lcov) + " 2>/dev/null; rm -rf " + here(cov) + "; }");
+        };
+        // (All of them: no file named, so that a new one is run too.)
+        const bool every = partly.empty() && part.empty() && all;
+        if (every) add({}, {});
+        else if (!whole.empty()) add(whole, {});
+        if (!part.empty()) add(part, js_names_pattern(names));
     }
     // Formal runs: each .sby file's tasks chosen, in one sby run in its folder.
     std::vector<std::pair<std::string, std::string>> sby;  // (folder, file)
@@ -1061,6 +1348,14 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
             if (u.tests[i].runner == TestCase::kOutput) return run_task(u.tests[i].dir);
         return;
     }
+    // (Longer than one argument can be, thousands of a compiler's tests
+    // chosen: from a file of its own.)
+    if (cmd.size() > 100'000) {
+        const std::string script = tmp + "/blit-run-" + std::to_string(::getpid()) + ".sh";
+        std::string err;
+        if (!fs_write(script, cmd + "\n", &err)) return status_.notify("Cannot write " + script + ": " + err, 1);
+        cmd = "sh " + here(script);
+    }
     // (Once the folder's build, where it has one, has gone well; not for
     // an HDL runner's tests or formal runs alone, which build what they
     // need themselves, where the folder's make is often a simulation.)
@@ -1072,7 +1367,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
         ++gen_;
         status_.redraw();
     };
-    if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal; })) return go();
+    if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal || u.tests[i].runner == TestCase::kSuite; })) return go();  // (Vitest and Jest compile what they run)
     // (Nor pytest's in an HDL design's folder: cocotb's runner under pytest
     // builds its simulation itself, and the folder's make is the FPGA's
     // bitstream, which a test then waited minutes for and failed before.)
@@ -1110,6 +1405,10 @@ void TestsFeature::run_touched() {
             const bool fresh = f.starts_with('?');
             if (fresh) f.erase(0, 1);
             if (f.empty() || std::ranges::find(changed, f) != changed.end()) continue;
+            if (std::ranges::any_of(testui_->tests, [&](const TestCase& t) { return t.adapter && t.adapter->suite && t.source == root + "/" + f; })) {  // (a test itself, a compiler's)
+                changed.push_back(std::move(f));
+                continue;
+            }
             if (fresh && !test_adapter_for(f) && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
             changed.push_back(std::move(f));
         }
@@ -1120,6 +1419,8 @@ void TestsFeature::run_touched() {
         // (An adapter's: those of the package a changed file is in, the innermost.)
         for (const std::string& f : changed) {
             const std::string full = root + "/" + f;
+            for (size_t i = 0; i < u.tests.size(); ++i)
+                if (u.tests[i].adapter && u.tests[i].adapter->suite && u.tests[i].source == full) which.push_back(i);
             size_t deepest = 0;
             for (const TestCase& t : u.tests)
                 if (t.adapter && !t.home.empty() && full.starts_with(t.home + "/")) deepest = std::max(deepest, t.home.size());
@@ -1129,9 +1430,9 @@ void TestsFeature::run_touched() {
         for (const ArchFile& f : files) {
             if (!std::ranges::binary_search(touched, f.path)) continue;
             const bool py = python_path(f.path);
-            if (!py && !cpp_path(f.path)) continue;
             std::vector<std::pair<u32, int>> at;
-            match_defs(u.tests, root + "/" + f.path, py, find_test_defs(f.text, py), &at);
+            if (js_file(f.path)) match_js_defs(u.tests, root + "/" + f.path, find_js_tests(f.text), &at);
+            else if (py || cpp_path(f.path)) match_defs(u.tests, root + "/" + f.path, py, find_test_defs(f.text, py), &at);
             for (const auto& [line, i] : at)
                 if (i >= 0 && std::ranges::find(which, static_cast<size_t>(i)) == which.end()) which.push_back(static_cast<size_t>(i));
         }
@@ -1165,7 +1466,7 @@ void TestsFeature::ended(u64 doc) {
         bool remove = true;  // (blit's own, written for the run: taken away once read)
     };
     std::vector<Read> paths;  // (the reports', then the coverage reports', then the formal runs' status and log, with how large each may be)
-    for (const auto& [r, of] : u.reports) paths.push_back({r, 64u << 20, std::ranges::find(u.keep, r) == u.keep.end()});
+    for (const auto& [r, of] : u.reports) paths.push_back({r, 512u << 20, std::ranges::find(u.keep, r) == u.keep.end()});
     for (const TestUi::CovReport& r : u.cov_reports) paths.push_back({r.path, 256u << 20});
     for (const TestUi::CovReport& r : u.cov_reports)  // (beside gcov's: which gcov it was, if LLVM's, which cannot be read)
         if (r.kind == 'j') paths.push_back({r.path + ".llvm", 4096});
@@ -1180,14 +1481,20 @@ void TestsFeature::ended(u64 doc) {
     std::vector<std::pair<char, std::string>> covs;  // (each coverage report's kind, and its folder as the machine has it)
     for (const TestUi::CovReport& r : u.cov_reports) covs.emplace_back(r.kind, on_host(r.dir));
     const size_t nreports = u.reports.size();
+    std::vector<bool> own;  // (which of them are a language's own runner's, in its own form)
     std::vector<const TestAdapter*> readers;  // (each report's: an adapter's, else JUnit's)
     for (const auto& [r, of] : u.reports) {
+        own.push_back(of.starts_with("suite\n"));
         const auto t = std::ranges::find_if(u.tests, [&](const TestCase& c) { return c.adapter && report_is(c, of); });
         readers.push_back(t == u.tests.end() ? nullptr : t->adapter);
     }
-    auto parse = [covs, nreports, readers](const std::vector<std::string>& texts) {
+    auto parse = [covs, nreports, own, readers](const std::vector<std::string>& texts) {
         auto parsed = std::make_shared<TestUi::Parsed>();
-        for (size_t i = 0; i < nreports && i < texts.size(); ++i) parsed->junit.push_back(readers[i] ? readers[i]->report(texts[i]) : parse_junit(texts[i]));
+        for (size_t i = 0; i < nreports && i < texts.size(); ++i) {
+            parsed->suites.emplace_back();
+            if (own[i]) parse_js_report(texts[i], &parsed->suites.back());
+            parsed->junit.push_back(own[i] ? std::vector<TestOutcome>{} : readers[i] ? readers[i]->report(texts[i]) : parse_junit(texts[i]));
+        }
         for (size_t i = 0; i < covs.size() && nreports + i < texts.size(); ++i) {
             const std::string& text = texts[nreports + i];
             const auto& [kind, dir] = covs[i];
@@ -1281,19 +1588,54 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         std::ranges::sort(*out);
         out->erase(std::unique(out->begin(), out->end()), out->end());
     };
+    std::vector<BuildProblem> js_problems;
+    std::string no_report;  // (a runner that wrote none: it stopped before its tests)
+    bool any_suites = false;
     std::vector<size_t> found;
+    std::vector<size_t> checked;  // (tests that are files of checks, failed)
+    bool any_checks = false;      // (a report was such a suite's)
+    bool others = u.reports.empty() || !u.formal.empty() || !u.cov_reports.empty();  // (the run had more than those)
     bool unlisted = false;  // (a test written since they were listed, an adapter's: listed again after)
     for (size_t ri = 0; ri < u.reports.size(); ++ri) {
         const std::string& of = u.reports[ri].second;
         const std::string& xml = texts[k++];
+        if (of.starts_with("suite\n")) {
+            any_suites = true;
+            if (xml.empty()) no_report = of.substr(of.rfind('\n') + 1);
+            std::vector<JsOutcome> outcomes;
+            if (parsed && ri < parsed->suites.size()) outcomes = std::move(parsed->suites[ri]);
+            else parse_js_report(xml, &outcomes);
+            take_suites(of, outcomes, &js_problems, &passed, &failed);
+            continue;
+        }
+        const auto listed_one = std::ranges::find_if(u.tests, [&](const TestCase& t) { return t.adapter && report_is(t, of); });
+        const SuiteKind* const suite = listed_one == u.tests.end() ? nullptr : listed_one->adapter->suite;
+        others = others || !suite;
+        any_checks = any_checks || suite;
+        if (suite && xml.empty()) no_report = listed_one->cwd;
+        std::unordered_set<size_t> told;  // (a suite's: those the report has)
         for (const TestOutcome& o : parsed && ri < parsed->junit.size() ? parsed->junit[ri] : parse_junit(xml)) {
             bool known = false;
             candidates(o, &found);
             if (std::ranges::any_of(found, [&](size_t ti) { return u.tests[ti].adapter && report_is(u.tests[ti], of); })) {
                 std::erase_if(found, [&](size_t ti) { return !report_is(u.tests[ti], of); });
-                const int one = adapter_test(u.tests, found, o.name, o.classname, u.last_run);
+                const int one = adapter_test(u.tests, found, o.name, o.classname, suite ? std::vector<std::string>{} : u.last_run);
                 found.clear();
                 if (one >= 0) found.push_back(static_cast<size_t>(one));
+            }
+            // (A suite's that is not listed, a whole script of its that failed: one more, beside its own.)
+            if (suite && found.empty() && o.result == TestCase::kFailed) {
+                std::vector<TestCase> its;
+                for (const TestCase& t : u.tests)
+                    if (t.adapter && report_is(t, of)) its.push_back(t);
+                TestCase add;
+                if (suite->unlisted(its, o.classname, &add)) {
+                    add.result = TestCase::kNotRun, add.message.clear(), add.failure_output.clear();
+                    if (remote && add.source.starts_with('/')) add.source = remote_path(host, add.source);
+                    found.push_back(u.tests.size());
+                    by_name.emplace(add.name, u.tests.size());
+                    u.tests.push_back(std::move(add));
+                }
             }
             for (const size_t ti : found)
                 if (TestCase& t = u.tests[ti]; report_is(t, of) && (t.adapter || outcome_is(o, t))) {  // (two build folders have tests of the same name)
@@ -1308,8 +1650,15 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     passed += o.result == TestCase::kPassed;
                     failed += o.result == TestCase::kFailed;
                     known = true;
+                    if (suite) {
+                        told.insert(ti);
+                        checks_->forget(t);
+                        t.fail_path.clear(), t.fail_line = 0;
+                        if (o.result == TestCase::kFailed) checked.push_back(ti);
+                    }
                     break;
                 }
+            if (suite) continue;
             unlisted = unlisted || (!known && ri < u.reports.size() && std::ranges::any_of(u.tests, [&](const TestCase& t) { return t.adapter && report_is(t, of); }));
             if (known || !of.empty() || !o.classname.empty() || o.result != TestCase::kFailed) continue;
             if (!uncollected.empty()) {
@@ -1320,10 +1669,29 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
             std::ranges::replace(file, '.', '/');
             uncollected = "pytest could not collect " + file + ".py" + (o.message.empty() ? std::string() : ": " + o.message);
         }
+        // (A suite's asked for and not said a word of: its script runs none
+        // of them in this build, another target's.)
+        if (suite && !xml.empty() && !u.stopping) {
+            const std::unordered_set<std::string> asked(u.last_run.begin(), u.last_run.end());
+            for (size_t i = 0; i < u.tests.size(); ++i) {
+                TestCase& t = u.tests[i];
+                if (!t.adapter || told.contains(i) || !report_is(t, of) || (!asked.empty() && !asked.contains(t.id))) continue;
+                t.result = TestCase::kSkipped;
+                t.message = "not run in this build";
+                t.failure_output.clear();
+                checks_->forget(t);
+            }
+        }
     }
     u.reports.clear();
     u.keep.clear();
     if (unlisted) find();
+    if (any_checks) suites_took(checked, !others);
+    if (any_suites) {
+        build_.forget_problems(u.suite_problems);
+        if (!js_problems.empty()) panels_.problems(&u.suite_problems, "Tests", std::move(js_problems));
+    }
+    if (!no_report.empty() && !u.stopping) uncollected = no_report + " stopped before its tests ran: its output says why";
     if (more) uncollected += " (and " + std::to_string(more) + " more)";
     // Formal runs: how each task went, its failed properties problems, its counterexample kept for its waves.
     if (!u.formal.empty()) {
@@ -1415,6 +1783,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         status_.notify(!uncollected.empty()                    ? uncollected
                : u.coverage.empty() && !llvm.empty() ? "No coverage could be read: the gcov here is LLVM's (" + llvm + "), which cannot write the JSON blit reads; GCC's gcov can"
                : u.coverage.empty() && cobertura ? std::string("No coverage was recorded (matlab.unittest's CodeCoveragePlugin wrote none: the tests' code in the folder, or the one above tests/?)")
+               : u.coverage.empty() && any_suites ? std::string("No coverage was recorded (Vitest needs @vitest/coverage-v8, of its own version: npm install -D @vitest/coverage-v8)")
                : u.coverage.empty() ? std::string(python ? "No coverage was recorded (coverage.py installed for " + python_.python_named(u.python, u.root) + "?)"
                                                  : "No coverage was recorded (built with --coverage, or Clang's -fprofile-instr-generate -fcoverage-mapping?)")
                                     : "Coverage: " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) + "% of the lines in " + std::to_string(u.cov_files.size()) + " files");
@@ -1447,6 +1816,90 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     else if (passed + failed) status_.notify(failed ? std::to_string(failed) + " failed, " + std::to_string(passed) + " passed" : "All " + std::to_string(passed) + " passed");
     ++gen_;
     status_.redraw();
+}
+
+// A report of Vitest's or Jest's taken in: each outcome to its test; one of
+// a table of cases (test.each) that is one test here is failed if any case
+// failed; one whose name is known only as it runs is added to the list.
+// Where each failed, a problem.
+void TestsFeature::take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed) {
+    TestUi& u = *testui_;
+    std::string host, there;
+    const bool remote = split_remote(u.root, &host, &there);
+    std::unordered_map<std::string, std::vector<size_t>> by_file;  // (as the report names it)
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (report_is(u.tests[i], of)) by_file[u.tests[i].cwd + "/" + u.tests[i].file].push_back(i);
+    std::set<size_t> seen;
+    auto take = [&](size_t i, const JsOutcome& o) {
+        TestCase& t = u.tests[i];
+        const bool first = seen.insert(i).second;
+        // (Of a table's cases: a failed one says how the test went, then a passed one.)
+        auto rank = [](TestCase::Result r) { return r == TestCase::kFailed ? 2 : r == TestCase::kPassed ? 1 : 0; };
+        t.seconds = (first ? 0 : t.seconds) + o.seconds;
+        if (!first && rank(o.result) <= rank(t.result)) return;
+        if (o.result == TestCase::kFailed) u.failed_at[t.id] = u.saves;
+        else if (const auto f = u.failed_at.find(t.id); o.result == TestCase::kPassed && f != u.failed_at.end() && f->second == u.saves) t.flaky = true;
+        t.result = o.result;
+        t.message = o.message;
+        t.failure_text = t.failure_output = o.text;
+        t.fail_path.clear();
+        if (o.result == TestCase::kFailed) {
+            std::string path = o.fail_path;
+            if (path.starts_with(t.cwd + "/")) path = t.dir + path.substr(t.cwd.size());
+            else if (remote) path = remote_path(host, path);
+            t.fail_path = path;
+            t.fail_line = o.fail_line;
+        }
+    };
+    const std::set<std::string> asked(u.last_run.begin(), u.last_run.end());
+    for (const JsOutcome& o : outcomes) {
+        const auto at = by_file.find(o.file);
+        if (o.names.empty()) {  // (the file itself: every test of it that was asked for)
+            if (at != by_file.end())
+                for (const size_t i : at->second)
+                    if (asked.empty() || asked.contains(u.tests[i].id)) take(i, o);
+        } else {
+            size_t is = ~size_t{0};
+            if (at != by_file.end())
+                for (const size_t i : at->second)
+                    if (js_names_fit(u.tests[i].names, o.names) && (is == ~size_t{0} || u.tests[i].names == o.names)) is = i;
+            if (o.result == TestCase::kSkipped && !asked.empty() && (is == ~size_t{0} || !asked.contains(u.tests[is].id))) continue;  // (one the names left out)
+            if (is == ~size_t{0}) {
+                if (at == by_file.end()) continue;
+                const TestCase like = u.tests[at->second.front()];
+                TestCase t;
+                t.runner = like.runner, t.framework = like.framework, t.dir = like.dir, t.cwd = like.cwd, t.file = like.file, t.group = like.group;
+                t.names = o.names;
+                t.name = o.names.back();
+                t.id = t.group + "::" + js_shown(o.names);
+                // (After its file's others: the tab lists a file's tests in a row.)
+                const size_t to = at->second.back() + 1;
+                u.tests.insert(u.tests.begin() + static_cast<std::ptrdiff_t>(to), std::move(t));
+                for (auto& [f, list] : by_file)
+                    for (size_t& i : list) i += i >= to;
+                std::set<size_t> moved;
+                for (const size_t i : seen) moved.insert(i + (i >= to));
+                seen = std::move(moved);
+                at->second.push_back(to);
+                is = to;
+                ++gen_;
+            }
+            take(is, o);
+        }
+        *passed += o.result == TestCase::kPassed;
+        *failed += o.result == TestCase::kFailed;
+        if (o.result != TestCase::kFailed || o.fail_line == 0) continue;
+        BuildProblem b;
+        b.path = o.fail_path;
+        if (at != by_file.end())
+            if (const TestCase& t = u.tests[at->second.front()]; b.path.starts_with(t.cwd + "/")) b.path = t.dir + b.path.substr(t.cwd.size());
+        if (remote && !is_remote(b.path)) b.path = remote_path(host, b.path);
+        b.line = o.fail_line;
+        b.col = o.fail_col;
+        b.message = (o.names.empty() ? std::string("The test file failed") : js_shown(o.names) + " failed") + (o.message.empty() ? "" : ": " + o.message);
+        b.code = of.substr(of.rfind('\n') + 1);
+        problems->push_back(std::move(b));
+    }
 }
 
 // "Run the test until it fails": the test at the cursor (or the one
@@ -1509,11 +1962,22 @@ void TestsFeature::until_fails_recorded() {
 // (each a line where both are short: where they differ lit; else a line
 // diff, a long list or dict a line an item), above the failure's whole
 // text, in a tab of its own.
-void TestsFeature::failure_show(size_t i) {
+void TestsFeature::failure_show(size_t i, bool next) {
     TestUi& u = *testui_;
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
     if (t.result != TestCase::kFailed) return status_.notify(t.name + " has not failed");
+    if (t.adapter && t.adapter->suite) {  // (a file of checks: the one that failed at its line, what was there beside it)
+        if (!checks_->of(t).empty()) return checks_->show(t, next);
+        if (!t.failure_output.empty() && std::exchange(u.reading_checks, t.id) != t.id)
+            return checks_->read({t}, [this, id = t.id, next] {
+                TestUi& v = *testui_;
+                const auto at = std::ranges::find(v.tests, id, &TestCase::id);
+                if (at != v.tests.end() && at->result == TestCase::kFailed) failure_show(static_cast<size_t>(at - v.tests.begin()), next);  // (none read: as it is, below)
+                v.reading_checks.clear();
+            });
+        if (u.running && t.failure_output.empty()) return status_.notify("What " + t.name + " failed on is read once the run has ended (its output has it meanwhile)");
+    }
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -1560,10 +2024,51 @@ void TestsFeature::failure_show(size_t i) {
     status_.redraw();
 }
 
+// A compiler's suite's tests that failed: each one's checks read, and a
+// problem made of each (of the first kChecksShown tests: a broken compiler
+// fails thousands). FileCheck's own errors, which the run's output gave,
+// go, being the same.
+void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
+    TestUi& u = *testui_;
+    build_.forget_problems(u.check_problems);
+    if (failed.empty()) return;
+    std::vector<TestCase> read;
+    for (size_t k = 0; k < std::min(failed.size(), kChecksShown); ++k) read.push_back(u.tests[failed[k]]);
+    checks_->read(read, [this, read, alone, all = read.size() == failed.size(), run = u.runs, term = u.term] {
+        TestUi& v = *testui_;
+        if (v.runs != run) return;
+        std::vector<BuildProblem> problems;
+        std::unordered_map<std::string, TestCase*> at;
+        for (TestCase& t : v.tests)
+            if (t.adapter && t.adapter->suite) at.emplace(t.dir + "\n" + t.id, &t);
+        for (const TestCase& t : read) {
+            const std::vector<CheckFailure>& of = checks_->of(t);
+            const auto now = at.find(t.dir + "\n" + t.id);
+            if (of.empty() || now == at.end()) continue;
+            now->second->fail_path = of[0].path;
+            now->second->fail_line = of[0].line;
+            now->second->message = check_line(of[0]) + (of.size() > 1 ? " (+" + std::to_string(of.size() - 1) + " more)" : "");
+            for (const CheckFailure& c : of) {
+                BuildProblem p;
+                p.path = c.path;
+                p.line = std::max(1u, c.line);
+                p.message = check_line(c);
+                p.code = t.cwd;
+                problems.push_back(std::move(p));
+            }
+        }
+        if (alone && !problems.empty()) build_.forget_problems(term);
+        if (!problems.empty()) panels_.problems(&v.check_problems, all ? std::string("Checks that failed") : "Checks that failed in the first " + std::to_string(kChecksShown) + " tests", std::move(problems));
+        ++gen_;
+        status_.redraw();
+    });
+}
+
 // The command's: the failed test at the cursor, else the one chosen in the
 // Tests tab, else the first that failed.
 void TestsFeature::failure_chosen() {
     TestUi& u = *testui_;
+    if (checks_->page() && docs_.front_id() == checks_->page()) return checks_->show_next();
     for (const size_t i : at_cursor())
         if (u.tests[i].result == TestCase::kFailed) return failure_show(i);
     if (u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && u.tests[static_cast<size_t>(u.rows[u.sel].test)].result == TestCase::kFailed)
@@ -1576,7 +2081,9 @@ void TestsFeature::failure_chosen() {
 // For the tests: the failure tab's lines, " | " between them.
 std::string TestsFeature::failure_dump() {
     TestUi& u = *testui_;
-    Doc* d = u.failure_doc ? docs_.find_doc(u.failure_doc) : nullptr;
+    tasks_.settle_until([&] { return checks_->idle(); }, 30'000);
+    Doc* d = checks_->page() ? docs_.find_doc(checks_->page()) : nullptr;  // (a failed check's, else a failed test's)
+    if (!d) d = u.failure_doc ? docs_.find_doc(u.failure_doc) : nullptr;
     if (!d) return "no failure shown";
     std::string text = d->ed.buf.text(0, d->ed.buf.size()), out;
     for (size_t at = 0; at < text.size();) {
@@ -1586,6 +2093,11 @@ std::string TestsFeature::failure_dump() {
     }
     return out;
 }
+
+namespace {
+// The name an output's test is listed by: a file's (a compiler's suite's, named by its path), its own.
+std::string_view listed_name(const BuildScan::TestResult& r) { return r.program.ends_with(r.name) ? path_base(r.name) : std::string_view(r.name); }
+}  // namespace
 
 // A task's output's results (buildtests.cpp: GoogleTest's, Catch2's,
 // doctest's, Unity's, CTest's), as they come: each marks the folder's CTest
@@ -1599,7 +2111,7 @@ void TestsFeature::output(const std::string& task, const std::string& key, const
     for (const BuildScan::TestResult& r : results) {
         const std::string group = task + " (" + r.framework + ")";
         bool marked = false;
-        if (const int i = r.program.empty() ? -1 : adapter_test(u.tests, all, r.name, r.program, {}); i >= 0) {
+        if (const int i = r.program.empty() ? -1 : adapter_test(u.tests, all, listed_name(r), r.program, {}); i >= 0) {
             mark_live(&u.tests[static_cast<size_t>(i)], r);
             continue;
         }
@@ -1658,7 +2170,7 @@ void TestsFeature::live(u64 doc, const std::vector<BuildScan::TestResult>& resul
         if (u.tests[i].adapter) adapted.push_back(i);
     for (const BuildScan::TestResult& r : results) {
         if (!r.program.empty()) {
-            if (const int i = adapter_test(u.tests, adapted, r.name, r.program, u.last_run); i >= 0) mark_live(&u.tests[static_cast<size_t>(i)], r), any = true;
+            if (const int i = adapter_test(u.tests, adapted, listed_name(r), r.program, u.last_run); i >= 0) mark_live(&u.tests[static_cast<size_t>(i)], r), any = true;
             continue;
         }
         if (r.framework != "pytest") continue;
@@ -1691,6 +2203,23 @@ void TestsFeature::saved(const std::string& path) {
         !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
         if (!u.running) find();
         return;
+    }
+    // (A JavaScript test file whose tests are no longer those listed: found
+    // again; "Test on each save" then runs the last run's.)
+    if (js_file(path) && !u.running && !u.looking && u.looked && !u.root.empty() && path.starts_with(u.root + "/")) {
+        std::vector<std::vector<std::string>> were, are;
+        std::string text;
+        for (const TestCase& t : u.tests)
+            if (t.runner == TestCase::kSuite && path == t.dir + "/" + t.file) were.push_back(t.names);
+        if ((!were.empty() || js_test_file(path)) && fs_read(path, &text, 1u << 20)) {
+            for (JsTestDef& d : find_js_tests(text))
+                if (!d.suite) are.push_back(std::move(d.match));
+            for (const std::vector<std::string>& a : are)
+                if (std::ranges::find(were, a) == were.end()) {
+                    find();
+                    break;
+                }
+        }
     }
     if (!u.on_save || u.running || u.root.empty() || !path.starts_with(u.root + "/")) return;
     std::vector<size_t> which, failed;
@@ -1771,15 +2300,42 @@ const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
     x.gen = gen_;
     x.at.clear();
     const std::string& path = d.ed.path;
-    const bool py = python_path(path);
+    // (A compiler's test: the whole file is one, marked where it says how it
+    // is run, and at each check that failed.)
+    if (!path.empty() && d.ed.buf.size() < (8u << 20)) {
+        const std::string its = full_path(path);
+        std::vector<size_t> tests;  // (one in each build that has it)
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (u.tests[i].adapter && u.tests[i].adapter->suite && u.tests[i].source == its) tests.push_back(i);
+        if (!tests.empty()) {
+            const std::vector<std::pair<u32, std::string>> top = u.tests[tests[0]].adapter->defs(d.ed.buf.text(0, d.ed.buf.size()));
+            std::set<u32> lines{top.empty() ? 0 : top[0].first};
+            for (const size_t i : tests)
+                for (const CheckFailure& c : checks_->of(u.tests[i]))
+                    if (c.line && c.path == its) lines.insert(c.line - 1);
+            for (const u32 l : lines)
+                for (const size_t i : tests) x.at.emplace_back(l, static_cast<int>(i));
+            return x.at;
+        }
+    }
+    const bool py = python_path(path), js = js_file(path);
     // (Test files are small: a larger file is not looked through, nor any
     // once the project is known to have no tests.)
     // (A project with none found, found for the folder worked in: a file's
     // own folder's, before the project's was chosen, is looked at again.)
     const TestAdapter* const adapter = test_adapter_for(path);
-    if ((!py && !adapter && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty() && u.root == workspace_.build_root())) return x.at;
+    if ((!py && !js && !adapter && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty() && u.root == workspace_.build_root())) return x.at;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string full = full_path(path);
+    if (js) {
+        // (A script with tests' calls in it is a test file where a runner lists it, or by its name.)
+        const bool listed = std::ranges::any_of(u.tests, [&](const TestCase& t) { return t.runner == TestCase::kSuite && full == t.dir + "/" + t.file; });
+        if (!listed && !js_test_file(full)) return x.at;
+        const std::vector<JsTestDef> found = find_js_tests(text);
+        if (!found.empty() && tests_stale()) find();
+        match_js_defs(u.tests, full, found, &x.at);
+        return x.at;
+    }
     const std::vector<std::pair<u32, std::string>> defs = adapter ? adapter->defs(text) : find_test_defs(text, py);
     if (!defs.empty() && tests_stale()) find();  // (a file with tests in it: the project's are looked for)
     match_defs(u.tests, full, py, defs, &x.at);
@@ -1840,6 +2396,9 @@ std::vector<size_t> TestsFeature::at_cursor() {
         if (l != at) out.clear(), at = l;
         if (i >= 0) out.push_back(static_cast<size_t>(i));
     }
+    if (out.empty())  // (above where a compiler's test says how it is run: it is the whole file)
+        for (const auto& [l, i] : defs(d))
+            if (l == defs(d)[0].first && i >= 0 && testui_->tests[static_cast<size_t>(i)].adapter && testui_->tests[static_cast<size_t>(i)].adapter->suite) out.push_back(static_cast<size_t>(i));
     return out;
 }
 
@@ -1895,7 +2454,21 @@ void TestsFeature::run_here() {
         return status_.notify("Looking for the tests\xE2\x80\xA6");
     }
     const std::vector<size_t> which = at_cursor();
-    if (which.empty()) return status_.notify("No test here");
+    if (which.empty()) {
+        // (A compiler's test written since they were listed: looked for once more.)
+        const std::string path = docs_.front_path().empty() ? std::string() : full_path(docs_.front_path());
+        if (!path.empty() && u.sought != path && std::ranges::any_of(u.tests, [](const TestCase& t) { return t.adapter && t.adapter->suite; })) {
+            const std::string text = docs_.front_text();
+            if (std::ranges::any_of(builtin_test_runners(), [&](const TestRunner& r) { return r.adapter && r.adapter->suite && r.adapter->suite->mark(text) >= 0; })) {
+                u.sought = path;
+                u.pending_here = true;
+                find();
+                return status_.notify("Looking for the tests\xE2\x80\xA6");
+            }
+        }
+        return status_.notify("No test here");
+    }
+    u.sought.clear();
     run(which);
 }
 
@@ -1906,7 +2479,8 @@ void TestsFeature::debug(size_t i) {
     if (t.runner == TestCase::kPytest) return debug_.debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
     if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return debug_cocotb(i);
     if (t.adapter) return debug_adapted(i);
-    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's and a test program's own tests can be debugged");
+    if (t.runner == TestCase::kSuite) return debug_suite(i);
+    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Vitest's, Jest's and a test program's own tests can be debugged");
     // (The program after a launcher CTest puts before it, valgrind's, env's:
     // that is what is debugged, in the test's own environment, after the
     // run configuration's, as ctest runs it.)
@@ -1940,6 +2514,7 @@ void TestsFeature::debug(size_t i) {
 void TestsFeature::debug_adapted(size_t i) {
     const TestCase t = testui_->tests[i];
     const std::string build = t.adapter->build(t);
+    if (build.empty() && t.adapter->suite) return status_.notify(t.name + " is a file of checks, with no program of its own to debug");
     if (build.empty()) return status_.notify(t.name + " has no program of its own to debug (a documentation test): Run runs it");
     std::string host, there;
     split_remote(t.dir, &host, &there);
@@ -1954,6 +2529,28 @@ void TestsFeature::debug_adapted(size_t i) {
         for (size_t k = 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
         debug_.debug_once_in(host.empty() ? program : remote_path(host, program), args, t.home, env);
     });
+}
+
+// One of Vitest's or Jest's debugged: the runner's own program under Node's
+// debugger, with that one test. (Vitest runs it in a process of its own,
+// which the debugger follows.)
+void TestsFeature::debug_suite(size_t i) {
+    const TestCase& t = testui_->tests[i];
+    const JsRunner* r = js_runner(t.framework);
+    if (!r) return;
+    std::string program;
+    std::string host, there;
+    const bool remote = split_remote(t.dir, &host, &there);
+    for (std::string d = remote ? there : t.dir; program.empty() && !d.empty(); d.resize(d.rfind('/') == std::string::npos ? 0 : d.rfind('/'))) {
+        const std::string p = d + "/node_modules/" + r->package + "/" + r->main;
+        if (const std::string whole = remote ? remote_path(host, p) : p; fs_kind(whole) == 1) program = whole;
+    }
+    if (program.empty()) return status_.notify(t.framework + " is not installed in " + t.dir.substr(t.dir.rfind('/') + 1) + ": " + (remote ? std::string("npm install") : js_install_command(t.dir)) + " there installs it", 1);
+    std::string args;
+    for (const std::string& a : r->debug(t.file, js_names_pattern({t.names}))) args += (args.empty() ? "" : " ") + sh_word(a);
+    std::vector<std::string> env;
+    if (const BuildTask* c = build_.run_config()) env = c->env;
+    debug_.debug_once_in(program, args, t.dir, env);
 }
 
 // A cocotb test debugged: run as it is (make, in the output terminal), its
@@ -2130,17 +2727,29 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     const u32 cols = box.cols, rows = box.rows;
     if (tests_stale()) find();
     u.rows.clear();
+    bool closed = false;
+    std::vector<size_t> heads;  // (the headings the rows are under now, outermost first)
     std::vector<std::string> open;  // (pytest's: the classes, and the parametrised test, the rows are under now)
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
         if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner) {
-            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal ? " (sby)" : t.runner == TestCase::kFramework ? " (" + t.framework + ")" : ""), 0});
+            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFormal ? " (sby)" : t.runner == TestCase::kFramework || t.runner == TestCase::kSuite ? " (" + t.framework + ")" : ""), 0});
             open.clear();
+            heads.assign(1, u.rows.size() - 1);
+            closed = t.adapter && t.adapter->suite && u.shut.contains(u.rows.back().group);
+            if (closed) u.rows.back().from = i;
+        }
+        if (closed) {  // (a compiler's folder that is shut: no row for each of its thousands)
+            ++u.rows.back().count;
+            u.rows.back().to = i + 1;
+            continue;
         }
         // pytest's levels: path::Class::Inner::test[case], each class a
         // heading, and a test with cases (more than one in a row) too.
         std::vector<std::string> levels;
-        if (t.runner == TestCase::kPytest) {
+        if (t.runner == TestCase::kSuite) {  // (its suites, outermost first)
+            for (size_t k = 0; k + 1 < t.names.size(); ++k) levels.push_back(js_shown({t.names[k]}));
+        } else if (t.runner == TestCase::kPytest) {
             std::string_view id = t.id;
             if (const size_t first = id.find("::"); first != std::string_view::npos) id.remove_prefix(first + 2);
             for (size_t at; (at = id.find("::")) != std::string_view::npos && (id.find('[') == std::string_view::npos || at < id.find('['));) {
@@ -2158,16 +2767,13 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
         size_t same = 0;
         while (same < open.size() && same < levels.size() && open[same] == levels[same]) ++same;
         open.resize(same);
+        heads.resize(same + 1);
         for (size_t k = same; k < levels.size(); ++k) {
+            heads.push_back(u.rows.size());
             u.rows.push_back({-1, levels[k], 0, -1, static_cast<u32>(k + 1)});
             open.push_back(levels[k]);
         }
-        u32 below = static_cast<u32>(levels.size() + 1);
-        for (size_t h = u.rows.size(); h-- > 0 && below > 0;)  // (counted in each heading it is under)
-            if (u.rows[h].test < 0 && u.rows[h].file < 0 && u.rows[h].level < below) {
-                ++u.rows[h].count;
-                below = u.rows[h].level;
-            }
+        for (const size_t h : heads) ++u.rows[h].count;  // (counted in each heading it is under)
         u.rows.push_back({static_cast<int>(i), {}, 0, -1, static_cast<u32>(levels.size() + 1)});
     }
     const TestFilter shown{u.filter, u.only_failed, u.only_unrun};
@@ -2182,6 +2788,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             while (!in.empty() && in.back().first >= row.level) in.pop_back();
             row.key = (in.empty() ? std::string() : in.back().second + "\x1F") + row.group;
             in.emplace_back(row.level, row.key);
+            if (row.to) continue;  // (one shut, above)
             row.from = SIZE_MAX, row.to = 0;
             for (size_t k = r + 1; k < u.rows.size() && u.rows[k].level > row.level; ++k)
                 if (u.rows[k].test >= 0) row.from = std::min(row.from, static_cast<size_t>(u.rows[k].test)), row.to = std::max(row.to, static_cast<size_t>(u.rows[k].test) + 1);
@@ -2261,8 +2868,9 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
             put(box, font, y, 5, fit_text(path.substr(u.root.size() + 1), cols > 5 ? cols - 5 : 1, true), ink::kText);
         } else if (row.test < 0) {
             const u32 x = row.level ? std::min(cols / 2, 2 * (row.level - 1)) : 0;  // (a class, a test's cases: a level in)
-            const std::string named = (u.shut.contains(row.key) ? "\xE2\x96\xB8 " : "") + row.group;  // (shut: a small triangle)
-            const u32 c = put(box, font, y, x, fit_text(named, cols > x + 4 ? cols - x - 4 : 1, true), row.level ? ink::kStrong : ink::kHeading);
+            const std::string shut = u.shut.contains(row.key) ? "\xE2\x96\xB8 " : "";  // (a small triangle, kept where the name is cut)
+            const u32 room = cols > x + 4 ? cols - x - 4 : 1;
+            const u32 c = put(box, font, y, x, shut + fit_text(row.group, shut.empty() ? room : std::max(3u, room) - 2, true), row.level ? ink::kStrong : ink::kHeading);
             put(box, font, y, c + 1, std::to_string(row.count), ink::kMuted);
         } else {
             // How it went (in words where there is room, not only colour), and its name.
@@ -2408,7 +3016,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
                 const TestCase& t = u.tests[i];
                 MatlabDiff md;
                 if (t.result == TestCase::kFailed && matlab_test_diff(t.failure_text.empty() ? t.message : t.failure_text, &md)) matlab_.matlab_test_diff_show(t.name, t.failure_text.empty() ? t.message : t.failure_text);
-                else failure_show(i);
+                else failure_show(i, true);
             }
             break;
         case SDLK_U: until_fails(); break;
@@ -2509,7 +3117,7 @@ std::string TestsFeature::dump(const std::string& how) {
                     build_.build_wait();
                     ended(u.term);
                 }
-                return !(u.looking || u.running || u.preparing || u.reading || build_.build_first_busy());
+                return !(u.looking || u.running || u.preparing || u.reading || !checks_->idle() || build_.build_first_busy());
             },
             60'000);
     }
@@ -2533,7 +3141,7 @@ std::string TestsFeature::dump(const std::string& how) {
 // ------------------------------------------------- each test alone, with coverage
 
 namespace {
-bool covers(const TestCase& t) { return t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || t.runner == TestCase::kPytest; }
+bool covers(const TestCase& t) { return t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || t.runner == TestCase::kPytest || t.runner == TestCase::kSuite; }
 std::string two(double v) {
     char b[16];
     std::snprintf(b, sizeof b, "%.2f", v);
