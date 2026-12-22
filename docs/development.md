@@ -675,7 +675,7 @@ Only changed files are copied and each folder (worktree) has a copy and a
 build of its own there, so builds are incremental and several can run at
 once, beside a CI job too. Ctrl+C ends everything the command started.
 `check` also runs quietly before each command, which stops if the account
-can reach anything of yours. The debugger suites (build and debug) are left
+can reach anything of yours. The debugger suites (build, debug and rust) are left
 out on a Mac, where they run on GitHub's.
 
 Each test has a home of its own as well (`tests/testhome.py`, which
@@ -850,7 +850,7 @@ repository's own branches, and ends anything else. `add` refuses a public
 repository unless told `--public`. Repositories added to one machine share
 the account, so add only ones you trust alike.
 
-The suites that run programs under lldb (build and debug) still go to one of
+The suites that run programs under lldb (build, debug and rust) still go to one of
 GitHub's Macs, which builds for them alongside (`build-debugger`,
 `test-debugger`; the other tests do not wait for it): macOS lets one program
 debug another only with a password or a user at the screen, and the account
