@@ -111,6 +111,7 @@ class BitFieldsFeature;
 class NumberFeature;
 class ColumnsFeature;
 struct TextChange;
+class TransformFeature;
 class PacksFeature;
 class CaptureFeature;
 class ValidUsageFeature;
@@ -1949,6 +1950,7 @@ private:
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
     ColumnsFeature& column_tools();
+    TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();
     ValidUsageFeature& valid_usage();

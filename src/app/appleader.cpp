@@ -200,6 +200,8 @@ std::vector<Leaf> leader_tree() {
     cmd("E=", "line carets up", "Line the carets up");
     cmd("E:", "align lines on\xE2\x80\xA6", "Align the lines on\xE2\x80\xA6");
     cmd("E;", "align on every\xE2\x80\xA6", "Align the lines on every match of\xE2\x80\xA6");
+    cmd("ET", "transform text\xE2\x80\xA6", "Transform the text\xE2\x80\xA6");
+    cmd("E~", "name's case", "Change the name's case (snake, camel, Pascal, kebab, upper)");
     cmd("E1", "leave one caret", "Leave one caret");
     cmd("E[", "fold block", "Fold the block at the cursor");
     cmd("E]", "unfold block", "Unfold the block at the cursor");

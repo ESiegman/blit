@@ -746,3 +746,75 @@ def test_pipe_selection(t):
     out = not_told(t.once("frame;command:Pipe the selection to\u2026;frame;finddump", t.path("l.txt"), size="1000x600"))
     t.check("the list of where it goes (the whole file, with nothing selected)", out[-1] if out else "",
             "pick [] 8 : >The terminal (run there) A plot of its numbers The struct decoder (its hex bytes as a C struct)\u2026 A Python scratch tab A MATLAB scratch tab Compare it with the clipboard")
+
+
+CASE = "command:Change the name's case (snake, camel, Pascal, kebab, upper)"
+PICK = "command:Transform the text\u2026"
+
+
+def transform(name):
+    """The transform of that name chosen in the list (typed, then Enter)."""
+    return "%s;text:%s;key:Return" % (PICK, name)
+
+
+def test_names_case(t):
+    # The name at the cursor taken on through the cases and back as it was,
+    # one undo step each; every name in a selection, and one at each caret, to
+    # the same case; and with Vim.
+    setup(t)
+    n = t.path("n.txt")
+    vim = t.path("vim.lua")
+
+    def case(times, before, after="", init=None):
+        t.write("n.txt", "int HTTPServer = foo_bar;\nfoo_bar\n")
+        return carets(t, ";".join(x for x in [before] + [CASE] * times + [after] if x), n, init)
+
+    t.check("snake to camel", case(1, "key:Down"), "int HTTPServer = foo_bar; / fooBar /  @ *2:1")
+    t.check("twice more: kebab, still the whole name", case(3, "key:Down"), "int HTTPServer = foo_bar; / foo-bar /  @ *2:1")
+    t.check("then upper", case(4, "key:Down"), "int HTTPServer = foo_bar; / FOO_BAR /  @ *2:1")
+    t.check("round to as it was written", case(5, "key:word+Right;key:word+Right"), "int HTTPServer = foo_bar; / foo_bar /  @ *1:15")
+    t.check("one undo step each", case(2, "key:Down", "key:cmd+z"), "int HTTPServer = foo_bar; / fooBar /  @ *2:1")
+    t.check("a selection's names, all to the same", case(1, "key:shift+End"), "int http-server = foo-bar; / foo_bar /  @ *1:27-1:1")
+    t.check("at two carets", case(2, BELOW), "Int HTTPServer = foo_bar; / FooBar /  @ *1:1 2:1")
+    t.check("Vim: the word under the cursor, twice", case(2, "text:j", "", vim), "int HTTPServer = foo_bar; / FooBar /  @ *2:1")
+    t.check("Vim: Visual mode's", case(1, "text:jviw", "", vim), "int HTTPServer = foo_bar; / fooBar /  @ *2:1")
+    out = t.once("frame;key:Down;key:Down;%s;messagewait:No name at the cursor" % CASE, n, size="1000x600", env={"BLIT_INIT": t.path("init.lua")})
+    t.check("no name there: said", [l for l in out if l.startswith("messagewait:")], [])
+
+
+def test_transforms(t):
+    # "Transform the text": the list, its diff beside the file, Esc leaving all
+    # as it was; lines, names, letters and text transformed, of a selection, of
+    # the file, of several selections and at several carets; with Vim too.
+    setup(t)
+    vim = t.path("vim.lua")
+    f = t.path("x.txt")
+
+    def got(script, text="b 2\na 1\nb 2\n", init=None):
+        t.write("x.txt", text)
+        return carets(t, script, f, init)
+
+    t.write("x.txt", "b 2\na 1\nb 2\n")
+    out = not_told(t.once("frame;%s;frame;finddump;lsptext;key:Escape;frame;lsptext" % PICK, f, size="1000x600", env={"BLIT_INIT": t.path("init.lua")}))
+    t.check("the list", out[0].startswith("pick [] 34 : >Sort lines: A to Z Sort lines: backwards, Z to A"), True)
+    t.check("the diff of the one chosen, under the list", out[1].replace(" / " * 16, "", 1), "@@ -1 +1 @@ / -b 2 /  a 1 /  b 2 /  b 2 / @@ -2 +1 @@ /  a 1 / +b 2 /  b 2")
+    t.check("Esc: the file as it was", out[2], "b 2 / a 1 / b 2 / ")
+    t.check("the whole file sorted", got(transform("sort lines a to z")), "a 1 / b 2 / b 2 /  @ *1:1")
+    t.check("one undo step", got(transform("sort lines a to z") + ";key:cmd+z"), "b 2 / a 1 / b 2 /  @ *1:1")
+    t.check("unique", got(transform("unique")), "b 2 / a 1 /  @ *1:1")
+    t.check("the lines selected only, still selected", got("key:shift+Down;key:shift+Down;" + transform("reverse the order")), "a 1 / b 2 / b 2 /  @ *3:1-1:1")
+    t.check("the list opens at the one last chosen", got("%s;%s;key:Return" % (transform("Name: UPPER"), PICK), "foo_bar\n"), "FOO_BAR /  @ *1:1")
+    t.check("the selection encoded", got("key:shift+End;" + transform("encode as base64")), "YiAy / a 1 / b 2 /  @ *1:5-1:1")
+    t.check("the caret's line, less its indentation", got(transform("escape for html"), "  a < b\n"), "  a &lt; b /  @ *1:1")
+    t.check("what is not in the encoding is left, and said", got("key:shift+End;" + transform("decode base64"), "b!\n"), "b! /  @ *1:3-1:1")
+    every = "key:shift+Right;" + EVERY + ";"
+    t.check("each selection by itself", got(every + transform("letters: all capitals")), "B 2 / a 1 / B 2 /  @ *1:2-1:1 3:2-3:1")
+    pick3 = "key:shift+End;command:Select each match of a pattern\u2026;text:[a-z]\\+;key:Return;"
+    t.check("selections in a line sorted among themselves", got(pick3 + transform("sort lines a to z"), "f(cc, a, bb)\n"), "a(bb, cc, f) /  @ 1:2-1:1 1:5-1:3 1:9-1:7 *1:12-1:11")
+    two = "%s;%s;" % (BELOW, BELOW)
+    t.check("several carets: their lines among themselves", got(two + transform("sort lines backwards"), "a\nc\nb\nz\n"), "c / b / a / z /  @ *1:1 2:1 3:1")
+    t.check("and a line dropped at a caret", got(two + transform("unique")), "b 2 / a 1 /  @ *1:1 2:1 3:1")
+    t.check("a word at each caret", got(two + transform("letters: all capitals"), "ab c\nde f\ngh i\n"), "AB c / DE f / GH i /  @ *1:1 2:1 3:1")
+    t.check("Vim: Visual Line mode's lines", got("text:Vj;" + transform("sort lines a to z"), init=vim), "a 1 / b 2 / b 2 /  @ *1:1")
+    t.check("Vim: Esc in the list leaves what was selected", got("text:Vj;%s;key:Escape;text:d" % PICK, init=vim), "b 2 /  @ *1:1")
+    t.check("Vim: Visual Block mode's columns", got("key:ctrl+v;text:jj;" + transform("letters: all capitals"), init=vim), "B 2 / A 1 / B 2 /  @ *1:1 2:1 3:1")

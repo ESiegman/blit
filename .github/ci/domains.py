@@ -155,10 +155,10 @@ DOMAINS = {
     "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
-    # what blit says of itself, the editorconfig.
+    # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
         appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
-        toolchains appdoctor appcolumns""",
+        toolchains appdoctor appcolumns texttransform apptransform""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic
