@@ -292,6 +292,59 @@ def test_completion_without_a_server(t):
     t.check("editor.word_completion off: none", comp("key:%s;text:pla;frame;compdump" % TEXT_END, init="nowords"), "no completions")
 
 
+def test_postfix_templates(t):
+    # expr.if, expr.ret and the like (src/editor/postfix.cpp; each template
+    # is in tests/postfix_test.cpp): in the list with the server's, or with
+    # the file's words where none completes; put round the expression, and
+    # taken back, in one step; the server's own of the same name listed once.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("post.lua", one("fakec", fake, "--postfix"))
+    none = BASE + "blit.opt.lsp.enabled = false\n"
+    t.write("none.lua", none)
+    t.write("off.lua", none + "blit.opt.editor.postfix_completion = false\n")
+    t.write("nonevim.lua", none.replace("modal = false", "modal = true"))
+    t.write("mine.lua", none + 'blit.postfix("twice", "2 * $OPERAND", {lang = {"cpp", "lua"}, desc = "doubled"})\nblit.postfix("ret", "co_return $EXPR;", {lang = "cpp", takes = "statement"})\n')
+    P = fresh(t)
+
+    def after(typed, script, init="none", name="p.cpp", start="", show="lsptext"):
+        fresh(t)
+        f = t.write("proj/" + name, start)
+        settle = "buildsettle;lspsettle;" if init == "post" else ""
+        typed = "text:%s;" % typed if typed else ""
+        out = t.once("workdir:%s;%sframe;key:%s;%sframe;%s;%s" % (P, settle, TEXT_END, typed, script, show), f, size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
+        return [l for l in out if not l.startswith("blit: ")][-1] if out else ""
+
+    rows = after("a.b(1)", "text:.;lspwait;frame", "post", show="compdump").split(" || ")[0].split(" | ")
+    t.check("with a server: its own first, then blit's", rows[-4:],
+            ["ref  &expr", "move  std::move(expr)", "cast  static_cast<T>(expr)", "par  (expr)"])
+    names = [r.split("  ")[0] for r in rows]
+    t.check("a template the server has: listed once, its own", [r for r in rows if r.startswith("if ") or r == "if"], ["if  server's if"])
+    t.check("a method of a template's name: both", [r for r in rows if r.split("  ")[0] == "not"], ["not  bool not()", "not  !expr"])
+    t.check("the server's other names are one's own names", ("return" in names, "ret" in names), (True, True))
+    t.check("one taken, with a server", after("a.b(1).whi", "lspwait;frame;key:Tab;text:x", "post"), "while (a.b(1)) { /     x / }")
+    t.check("no server: from the first letter after the dot", after("a.b(1).i", "", show="compdump").split(" || ")[0], "if  if (expr) {} | ifn  if (!expr) {} | while  while (expr) {} | switch  switch (expr) {} | print  std::println(\"{}\", expr); | fori  for (size_t i = 0; i < expr; ++i) {}")
+    t.check("what it makes, beside the list", after("a.b(1).ret", "", show="compdump"), "ret  return expr; || return a.b(1);")
+    t.check("a call chain, by Return once its name is typed", after("a.b(1).if", "key:Return;text:go()"), "if (a.b(1)) { /     go() / }")
+    t.check("brackets", after("(a == b).ifn", "key:Return;text:go()"), "if (!(a == b)) { /     go() / }")
+    t.check("one undo takes it back", after("a.b(1).if", "key:Return;key:cmd+z"), "a.b(1).if")
+    t.check("a stop filled in, then the next", after("a.b(1).for", "key:Return;text:item;key:Tab;text:go(item)"), "for (const auto& item : a.b(1)) { /     go(item) / }")
+    t.check("with Vim: u takes back the line's insert", after("", "text:A.if;frame;key:Return;text:x;key:Escape;text:u", "nonevim", start="a.b(1)"), "a.b(1)")
+    t.check("Return in the middle of a name: a new line", after("x = p.n", "key:Return"), "x = p.n / ")
+    t.check("Tab takes it", after("x = p.n", "key:Tab"), "x = !p")
+    t.check("a ; after it is not doubled", after("", "key:Left;text:.ret;frame;key:Return", start="a.b(1);"), "return a.b(1);")
+    t.check("indented, over lines", after(".ret", "key:Return", start="    a\n        .b()\n        "), "    return a /         .b();")
+    t.check("Python", after("(a or b).if", "key:Return;text:go()", name="p.py"), "if a or b: /     go()")
+    t.check("TypeScript", after("a.b(1).log", "key:Return", name="p.ts"), "console.log(a.b(1));")
+    t.check("Rust", after("a.b(1)?.match", "key:Return", name="p.rs"), "match a.b(1)? { /     _ => , / }")
+    t.check("a member the file has first, by its name", after("q.", "text:len;frame", name="p.py", start="p.len = 1\n", show="compdump").split(" || ")[0], "len | len  len(expr)")
+    t.check("off by its setting", after("a.b(1).re", "", "off", show="compdump"), "no completions")
+    t.check("in a comment: none", after("// a.re", "", show="compdump"), "no completions")
+    t.check("one's own, from init.lua", after("(a + b).tw", "key:Tab", "mine"), "2 * (a + b)")
+    t.check("one's own for a language blit has none for", after("f(1).tw", "key:Tab", "mine", name="p.lua"), "2 * f(1)")
+    t.check("one's own in place of blit's", after("a.ret", "key:Return", "mine"), "co_return a;")
+
+
 def test_the_status_bar(t):
     # The status bar: the server of the tab in front, and its problems.
     setup(t)

@@ -27,6 +27,7 @@
 
 #include "applsp.hpp"
 #include "keymods.hpp"
+#include "postfix.hpp"
 #include "config.hpp"
 #include "filewatch.hpp"
 #include "fuzzy.hpp"
@@ -489,6 +490,11 @@ struct LspFeature::Assist {
     std::vector<std::pair<std::string, std::vector<CompletionItem>>> script_by;
     std::vector<CompletionItem> script_items;
     u64 script_anchor = ~0ull, script_serial = 0;
+    // The postfix templates (postfix.hpp) for the expression before the word
+    // at postfix_anchor; the last postfix_members have a member's name.
+    std::vector<CompletionItem> postfix_items;
+    size_t postfix_members = 0;
+    u64 postfix_anchor = ~0ull, postfix_serial = 0;
     std::vector<CompletionItem> merged;
     u64 merged_base = ~0ull, merged_kernel = ~0ull, merged_serial = 1ull << 61;
     u32 sel = 0, top = 0;
@@ -2751,8 +2757,9 @@ const std::vector<CompletionItem>& LspFeature::comp_items() const {
     Assist& a = *assist_;
     const std::vector<CompletionItem>& base = a.own ? a.own_items : lsp_->completions();
     const bool kernel = !a.kernel_items.empty() && a.kernel_anchor == a.comp_anchor, plugins = !a.script_items.empty() && a.script_anchor == a.comp_anchor;
-    if (!kernel && !plugins) return base;
-    const u64 base_serial = a.own ? a.own_serial : lsp_->completions_serial(), extra_serial = (kernel ? a.kernel_serial : 0) * 1000003 + (plugins ? a.script_serial + 1 : 0);
+    const bool postfix = !a.postfix_items.empty() && a.postfix_anchor == a.comp_anchor;
+    if (!kernel && !plugins && !postfix) return base;
+    const u64 base_serial = a.own ? a.own_serial : lsp_->completions_serial(), extra_serial = ((kernel ? a.kernel_serial : 0) * 1000003 + (plugins ? a.script_serial + 1 : 0)) * 1000003 + (postfix ? a.postfix_serial + 1 : 0);
     if (a.merged_base != base_serial || a.merged_kernel != extra_serial) {
         // (A server's own first, then the plugins', then the kernel's; where
         // there is no server, the kernel's and the plugins' before the files' words.)
@@ -2761,11 +2768,20 @@ const std::vector<CompletionItem>& LspFeature::comp_items() const {
         const std::vector<CompletionItem>& plug = plugins ? a.script_items : none;
         const std::vector<CompletionItem>* order[3] = {&base, &plug, &kern};
         if (a.own) order[0] = &kern, order[1] = &plug, order[2] = &base;
+        // (The postfix templates: after a server's, but those it has itself;
+        // before the files' words, but those that may be a member.)
+        const std::span<const CompletionItem> post = postfix ? std::span<const CompletionItem>(a.postfix_items) : std::span<const CompletionItem>();
+        const size_t first = a.own ? post.size() - std::min(post.size(), a.postfix_members) : 0;
         a.merged.clear();
         std::unordered_set<std::string> seen;
-        for (const std::vector<CompletionItem>* list : order)
+        for (const std::vector<CompletionItem>* list : order) {
+            if (list == &base && a.own)
+                for (const CompletionItem& it : post.first(first)) seen.insert(it.label), a.merged.push_back(it);
             for (const CompletionItem& it : *list)
-                if (seen.insert(it.label).second) a.merged.push_back(it);
+                if (seen.insert(it.label).second || (list == &base && !a.own)) a.merged.push_back(it);  // (a server's all kept, in its places: resolve_completion goes by them)
+        }
+        for (const CompletionItem& it : post.subspan(first))
+            if (a.own || std::ranges::none_of(base, [&](const CompletionItem& x) { return postfix_same(it.label, it.also, x.label, x.kind); })) a.merged.push_back(it);
         a.merged_base = base_serial, a.merged_kernel = extra_serial;
         ++a.merged_serial;
     }
@@ -2773,7 +2789,9 @@ const std::vector<CompletionItem>& LspFeature::comp_items() const {
 }
 u64 LspFeature::comp_items_serial() const {
     const Assist& a = *assist_;
-    if ((a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) && (a.script_items.empty() || a.script_anchor != a.comp_anchor)) return a.own ? a.own_serial : lsp_->completions_serial();
+    if ((a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) && (a.script_items.empty() || a.script_anchor != a.comp_anchor) &&
+        (a.postfix_items.empty() || a.postfix_anchor != a.comp_anchor))
+        return a.own ? a.own_serial : lsp_->completions_serial();
     comp_items();
     return a.merged_serial;
 }
@@ -2917,6 +2935,7 @@ bool LspFeature::note_completion(bool ask) {
     a.script_by.clear();
     a.script_items.clear();
     a.script_anchor = ~0ull;
+    a.postfix_items.clear();
     a.own_items = std::move(items);
     ++a.own_serial;
     a.own = a.note_names = true;
@@ -2935,15 +2954,25 @@ bool LspFeature::note_completion(bool ask) {
     return true;
 }
 
+// The postfix templates that go with what is before the word at `start`.
+void LspFeature::postfix_ask(u64 start) {
+    Assist& a = *assist_;
+    code_.postfix_items(start, &a.postfix_items, &a.postfix_members);
+    a.postfix_anchor = start;
+    ++a.postfix_serial;
+}
+
 void LspFeature::request_completion(char trigger, bool again) {
     Assist& a = *assist_;
     if (!again && note_completion(true)) return;
     a.note_names = false;
-    a.kernel_items.clear();
-    a.kernel_anchor = ~0ull;
-    a.script_by.clear();
-    a.script_items.clear();
-    a.script_anchor = ~0ull;
+    if (!again) {  // (asked again, the list on show stays, and what is in it)
+        a.kernel_items.clear();
+        a.kernel_anchor = ~0ull;
+        a.script_by.clear();
+        a.script_items.clear();
+        a.script_anchor = ~0ull;
+    }
     if (own_completion()) {  // (no server completes this file: its words and snippets)
         const u64 cur = docs_.front_doc()->ed.cursor();
         u64 start = cur;
@@ -2954,6 +2983,7 @@ void LspFeature::request_completion(char trigger, bool again) {
         a.comp_pending = false;
         a.own = true;
         own_completions(start, cur);
+        postfix_ask(start);
         if (!filter_completions()) lsp_close(kPopCompletion);
         notebooks_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
         code_.script_complete_ask(start);  // (and the plugins')
@@ -2976,6 +3006,7 @@ void LspFeature::request_completion(char trigger, bool again) {
         a.comp_open = false;
     }
     a.comp_pending = true;
+    if (!again) postfix_ask(start);
     lsp_->complete(cur, again ? a.comp_trigger : trigger, again);
     notebooks_.notebook_complete_ask(start);  // (a notebook's: its kernel's too)
     code_.script_complete_ask(start);  // (and the plugins')
@@ -3012,6 +3043,10 @@ bool LspFeature::filter_completions() {
     // where it gave one (it ranks by scope, type and use: the member before
     // libc's name of the same length), its preselected item first, else the
     // closer match.
+    // After a dot (where the postfix templates are), what a kernel or a
+    // plugin knows the value has comes before them and the files' words.
+    const bool dotted = !a.postfix_items.empty() && a.postfix_anchor == a.comp_anchor;
+    const auto guess = [dotted](const CompletionItem& it) { return dotted && (it.postfix || it.kind == 1); };
     if (!prefix.empty())
         std::sort(a.shown.begin(), a.shown.end(), [&](const Assist::Shown& x, const Assist::Shown& y) {
             const int cx = lsp_match_class(x.score), cy = lsp_match_class(y.score);
@@ -3019,6 +3054,7 @@ bool LspFeature::filter_completions() {
             const CompletionItem &ix = items[x.item], &iy = items[y.item];
             if (ix.preselect != iy.preselect) return ix.preselect;
             if (ix.sorted != iy.sorted) return ix.sorted;  // (a server's ranked items before the words of the open files)
+            if (guess(ix) != guess(iy)) return guess(iy);
             if (!ix.sorted && x.score != y.score) return x.score > y.score;
             return x.item < y.item;
         });
@@ -3485,7 +3521,15 @@ void LspFeature::lsp_typed(std::string_view text) {
             u64 start = cur;
             char b;
             while (start > 0 && cur - start < 4 && docs_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
-            if (cur - start >= 3 && !std::isdigit(static_cast<unsigned char>(docs_.front_doc()->ed.buf.text(start, 1)[0]))) request_completion(0);
+            if (std::isdigit(static_cast<unsigned char>(docs_.front_doc()->ed.buf.text(start, 1)[0]))) {
+                // (a number)
+            } else if (cur - start >= 3) {
+                request_completion(0);
+            } else if (start > 0 && docs_.front_doc()->ed.buf.read(start - 1, &b, 1) == 1 && b == '.') {  // (a postfix template's name: from its first letter)
+                postfix_ask(start);
+                const std::string typed = docs_.front_doc()->ed.buf.text(start, cur - start);
+                if (std::ranges::any_of(a.postfix_items, [&](const CompletionItem& it) { return it.label.starts_with(typed); })) request_completion(0);
+            }
         }
         if (!lsp_->ready()) return;
     }
@@ -3583,6 +3627,12 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
                     lsp_close(kPopCompletion);
                     return false;
                 }
+                // (A postfix template whose name is not all typed: `a = p.n`
+                // and Return is a line's end, not "!p".)
+                if (const CompletionItem& it = comp_items()[a.shown[std::min<size_t>(a.sel, a.shown.size() - 1)].item]; it.postfix && !a.moved && !a.asked && it.label != a.comp_prefix) {
+                    lsp_close(kPopCompletion);
+                    return false;
+                }
                 // (The file's own words, offered as one types: Return ends
                 // the line unless one was gone to in the list; Tab takes it.
                 // A snippet is taken, and so is what a notebook's kernel
@@ -3637,6 +3687,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     // Ctrl+Space, or Option+Escape as macOS has it: complete here.
     if ((ctrl && k.key == SDLK_SPACE && !shift) || (alt && k.key == SDLK_ESCAPE)) {
         request_completion(0);
+        a.asked = true;
         return true;
     }
     // (Ctrl-S in Insert mode is Neovim's key for it, where Ctrl-S is not "save".)

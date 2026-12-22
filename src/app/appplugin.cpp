@@ -172,6 +172,7 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         return true;
     });
     std::erase_if(s.snippets, [&](const ScriptUi::OwnSnippet& x) { return x.owner == owner; });
+    std::erase_if(s.postfixes, [&](const ScriptUi::OwnPostfix& x) { return x.owner == owner; });
     std::erase_if(s.handlers, [&](ScriptUi::Handler& h) {
         if (h.owner != owner) return false;
         gone(h.fn);

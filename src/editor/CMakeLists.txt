@@ -200,6 +200,7 @@ target_sources(blit PRIVATE
   plantumlplan.cpp
   plantumlsequence.cpp
   plotfiles.cpp
+  postfix.cpp
   probes.cpp
   profnames.cpp
   profread.cpp
