@@ -40,9 +40,9 @@ private:
     struct Box {
         std::string typed;
         u64 asked = 0;  // (the last question's number: an answer to another is dropped)
+        u64 told = 0;   // (the last answered)
         std::vector<NoteHit> hits;
         std::vector<std::string> rows;
-        bool answered = false;
     };
     void ask(const std::shared_ptr<Box>& box);
     void changed();

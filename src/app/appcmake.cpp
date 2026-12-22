@@ -361,7 +361,7 @@ void CmakeFeature::choose() {
     // (The list open at once, saying what it waits for, as cmake answers in
     // a second or so: what is typed meanwhile is the list's.)
     auto choices = std::make_shared<std::vector<Choice>>();
-    status_.find_live_rows("CMake configuration", [](const std::string&) {}, [this, root, choices](int i) {
+    status_.find_live_items("CMake configuration", [](const std::string&) {}, [this, root, choices](int i) {
         if (i < 0 || static_cast<size_t>(i) > choices->size()) return;
         if (static_cast<size_t>(i) == choices->size()) return new_config(root);  // (the last: a new one)
         const Choice& c = (*choices)[static_cast<size_t>(i)];

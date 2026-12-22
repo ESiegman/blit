@@ -67,9 +67,11 @@ public:
     // what went wrong, not a question).
     virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;
 
-    // A list to choose from whose rows change as the user types: `typed` told
-    // each new text, find_set_items() bringing its rows; whether the box at the
-    // top is open.
+    // A list to choose from whose rows come from elsewhere (find_set_items()),
+    // `typed` told each new text: _items, those with what is typed in them,
+    // the best first; _rows, all as they come, in their order (what is typed
+    // was the question).
+    virtual void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
     virtual void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) = 0;
     virtual void find_set_items(std::vector<std::string> items) = 0;
     virtual bool find_open() = 0;

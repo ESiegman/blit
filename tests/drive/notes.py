@@ -58,12 +58,12 @@ def test_kept_current(t):
     t.check("saved: found", said(out)[-2:], ["Inbox:1", "3 notes"])
     out = t.once("notesdump:start;noteswait;notesdump:find:zebra")
     t.check("kept from one run to the next", said(out)[-1:], ["Inbox:1"])
-    with t.blit() as b:
-        b("command:Find in notes…;noteswait;text:quagga;noteswait;frame")
-        with open(os.path.join(d, "New.md"), "w") as f:
-            f.write("One\nA quagga.\n")
-        came = drive.wait_for(lambda: any("New:2   A quagga." in l for l in b("noteswait;frame;finddump")))
-        t.check("the row of a note just written", came, True)
+    b = t.blit()
+    b("command:Find in notes…;noteswait;text:quagga;noteswait;frame")
+    with open(os.path.join(d, "New.md"), "w") as f:
+        f.write("One\nA quagga.\n")
+    came = drive.wait_for(lambda: any("New:2   A quagga." in l for l in b("noteswait;frame;finddump")))
+    t.check("the row of a note just written", came, True)
 
 
 def test_no_folder(t):

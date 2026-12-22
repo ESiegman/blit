@@ -93,8 +93,9 @@ void NotesFeature::ask(const std::shared_ptr<Box>& box) {
             for (const NoteHit& h : hits) rows.push_back(shown(h.path) + (h.text.empty() ? "" : ":" + std::to_string(h.line + 1) + "   " + h.text));
             b->hits = std::move(hits);
             // (The same as they were, a note having changed elsewhere: the row chosen stays so.)
-            if (b->answered && rows == b->rows) return;
-            b->answered = true;
+            const bool first = b->told == 0;
+            b->told = asked;
+            if (!first && rows == b->rows) return;
             b->rows = rows;
             status_.find_set_items(std::move(rows));
         });
@@ -109,7 +110,10 @@ void NotesFeature::changed() {
     ask(box);
 }
 
-bool NotesFeature::busy() const { return index_ && (index_->busy() || index_->asking()); }
+bool NotesFeature::busy() const {
+    const std::shared_ptr<Box> box = box_.lock();
+    return index_ && (index_->busy() || index_->asking() || (box && box->told != box->asked));
+}
 
 // (The tests.) "status": what the index holds or is doing; "start": it is
 // started; "find:TYPED": what is found, each as NOTE:LINE.
