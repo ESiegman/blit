@@ -644,7 +644,6 @@ struct App::Lent final : AppCore {
     bool hdl_wait_far(std::function<void()> then) override { return app.hdl().hdl_wait_far(std::move(then)); }
     void hdl_wave_add(const std::string& module, const std::string& name) override { app.hdl().hdl_wave_add(module, name); }
     void schematic_open(bool fsm, std::string cone) override { app.hdl().schematic_open(fsm, std::move(cone)); }
-    void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_items(prompt, typed, std::move(chose)); }
     void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) override { app.find_live_rows(prompt, typed, std::move(chose)); }
     void find_set_items(std::vector<std::string> items) override { app.find_set_items(std::move(items)); }
     bool find_open() override { return app.find_open_; }
