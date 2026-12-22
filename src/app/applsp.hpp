@@ -37,6 +37,7 @@
 #include "scriptaccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
+#include "symbolfilter.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
 #include "workspace.hpp"
@@ -210,14 +211,29 @@ public:
 
     void peek_open();
 
-    // Call and type hierarchies.
+    // Call and type hierarchies: an Lsp::HierKind, or a type's parents and
+    // its children in one tree.
+    static constexpr u8 kTypesBothWays = 4;
     void hier_show(u8 kind);
     void hier_take();
+    void hier_take_both(size_t at, std::vector<LspHierItem> items);
     void hier_open(size_t i);
     bool hier_side(int index, bool right);
     void hier_go(int index);
     std::vector<std::string> hier_texts();
     std::string hier_dump();
+
+    // The next (by 1) or the previous (-1) read or write of the name at the
+    // cursor, in its file.
+    void use_go(bool write, int by);
+
+    // The outline's filter (symbolfilter.hpp), the same for every file: the
+    // box's, the docked Outline's and the minimap's; its list to choose
+    // from, row `at` chosen. A document's symbols' visibility.
+    const SymbolFilter& outline_filter() const { return filter_; }
+    void outline_filter_set(const SymbolFilter& f);
+    void outline_filter_choose(size_t at = 0);
+    std::vector<u8> visibility_of(const Doc& d, const std::vector<LspSymbol>& syms) const;
 
     void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
     void lsp_rename_preview();       // a rename whose edits are shown first, each to be ticked or not
@@ -253,6 +269,10 @@ public:
     struct FilesUi;
 
 private:
+    void uses_ask(u64 at);
+    void uses_take();
+    void use_step_to();
+
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -279,6 +299,7 @@ private:
     std::shared_ptr<FilesUi> files_;
     std::vector<GridNote> lens_view_notes_;
     u32 popups_drawn_ = 0;
+    SymbolFilter filter_;
 };
 
 }  // namespace blit

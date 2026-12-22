@@ -123,6 +123,7 @@ class FwImageFeature;
 class VariantFeature;
 class ScratchFeature;
 class DocCommentFeature;
+class ExitsFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class DevDocsFeature;
@@ -1960,6 +1961,7 @@ private:
     VariantFeature& variants();
     ScratchFeature& scratch();
     DocCommentFeature& doc_comments();
+    ExitsFeature& exits();
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
     DevDocsFeature& dev_docs();
@@ -2460,6 +2462,11 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void right_toggle(int tool);
     void right_close();
     void right_outline_ask();
+    bool outline_wanted() const;  // (appright.cpp) the file in front's symbols are: the Outline is on show, or its filter is on and the minimap shows it
+    void outline_keep(Doc& d, std::vector<LspSymbol> symbols);  // a document's symbols, kept for the minimap
+    void outline_others();        // the other splits' files' symbols, for theirs, from the syntax tree
+    const std::vector<std::pair<u64, u64>>* outline_lit(Doc& d);  // the lines the outline's filter keeps (null: it is off, or they are not known)
+    u64 outline_due_ns_ = 0;      // (a tree that had no answer yet: asked again then)
     void right_outline_take(std::vector<LspSymbol> symbols, bool server);
     void right_tick();
     int right_cursor_symbol() const;   // (appright.cpp) the outline's symbol the cursor is in, -1 none
@@ -2470,6 +2477,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_hover(int px, int py);
     void right_go(int i);
     void right_fold(int i, int how);
+    void right_filter();
     void right_fold_named(std::string_view name);
     void right_act(int kind, int arg, int clicks);
     bool right_mouse_down(int px, int py, int clicks);

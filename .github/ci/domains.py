@@ -151,7 +151,7 @@ DOMAINS = {
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
-    "lsp": "refactorplan headermove apprefactor applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
+    "lsp": "refactorplan headermove apprefactor applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.

@@ -57,6 +57,9 @@
 // --no-navigation  no hover, definitions, references, other places, uses,
 //               outline, project symbols or hierarchies (as Ruff); with
 //               --signed, its hover ends "(NAME)"
+// --no-types    no type hierarchy (as pyright)
+// --use-kinds   the uses of a name with what each does, read or written (as
+//               pyright)
 // --opened FILE add a line to FILE for each document opened: the language
 //               it was said to be in (languageId), and its file's name
 // --section NAME  a setting it asks for (workspace/configuration) once
@@ -117,7 +120,8 @@
 //   declaration  the first place in a header (a file ending .h or .hpp, open
 //                or in the project's folder) the word appears, else the
 //                first place in the document, as a list of one
-//   highlight    every place the word appears in the document
+//   highlight    every place the word appears in the document (of no kind
+//                said, but with --use-kinds)
 //   symbols      a line starting "struct NAME" or "class NAME", with the
 //                functions inside it as its children; a line "TYPE NAME(...) {"
 //                is a function (the outline nested, the project's flat, those
@@ -182,6 +186,7 @@ bool many = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
+bool no_types = false, use_kinds = false;
 std::string commands_log;
 long hints_answered = 0;
 long handled = 0;
@@ -725,6 +730,12 @@ void places(Value id, Value params, std::string_view method) {
     reply(id, r);
 }
 
+// --use-kinds: written where an "=" comes after it (3), else read (2).
+const char* use_kind_of(size_t end) {
+    while (end < text.size() && text[end] == ' ') ++end;
+    return end + 1 < text.size() && text[end] == '=' && text[end + 1] != '=' ? "3" : "2";
+}
+
 void highlight(Value id, Value params) {
     const std::string w = word_at(offset_of(params["position"]));
     std::string r = "[";
@@ -746,8 +757,12 @@ void highlight(Value id, Value params) {
     for (const size_t a : places_of(text, w)) {
         if (!first) r += ',';
         first = false;
+        if (use_kinds && a >= 6 && text.compare(a - 6, 6, "print(") == 0) {  // (what takes the value is marked with it, as gopls marks a result's type)
+            const std::string taker = position(a - 6), taken = position(a - 1);
+            r += "{\"range\":{\"start\":" + taker + ",\"end\":" + taken + "},\"kind\":2},";
+        }
         const std::string from = position(a), to = position(a + w.size());  // (in this order: position goes forward; an expression's operands come in any order, GCC's last first)
-        r += "{\"range\":{\"start\":" + from + ",\"end\":" + to + "},\"kind\":1}";
+        r += "{\"range\":{\"start\":" + from + ",\"end\":" + to + "},\"kind\":" + (use_kinds ? use_kind_of(a + w.size()) : "1") + "}";
     }
     r += "]";
     reply(id, r);
@@ -805,6 +820,25 @@ std::vector<FakeSymbol> symbols_of(const std::string& t) {
     return out;
 }
 
+// Where a symbol ends: its line, or, where that opens a block, the line with
+// the brace that closes it as far in as the symbol starts (Python's: the
+// last line further in).
+size_t end_of(const FakeSymbol& s) {
+    auto line_end = [&](size_t at) { return std::min(text.find('\n', at), text.size()); };
+    const size_t ls = s.at ? text.rfind('\n', s.at - 1) + 1 : 0;
+    auto indent = [&](size_t at) { return std::min(text.find_first_not_of(" \t", at), text.size()) - at; };
+    const size_t in = indent(ls), first = line_end(ls);
+    if (first == 0 || (text[first - 1] != '{' && text[first - 1] != ':')) return first;
+    const bool braces = text[first - 1] == '{';
+    size_t end = first;
+    for (size_t at = first + 1; at < text.size(); at = line_end(at) + 1) {
+        if (braces && indent(at) == in && text[at + in] == '}') return line_end(at);
+        if (!braces && line_end(at) > at && indent(at) <= in) break;
+        end = line_end(at);
+    }
+    return end;
+}
+
 void outline(Value id) {
     std::string r = "[";
     auto add = [&](auto&& self, const FakeSymbol& s, bool first) -> void {
@@ -812,7 +846,7 @@ void outline(Value id) {
         r += "{\"name\":";
         json::quote(r, s.name);
         r += ",\"detail\":\"" + std::string(s.kind == 12 || s.kind == 6 ? "()" : "") + "\",\"kind\":" + std::to_string(s.kind) + ",\"range\":";
-        range_json(r, s.at, s.at + s.name.size());
+        range_json(r, s.at, end_of(s));
         r += ",\"selectionRange\":";
         range_json(r, s.at, s.at + s.name.size());
         r += ",\"children\":[";
@@ -1551,7 +1585,9 @@ std::vector<std::tuple<std::string, size_t, std::string>> types_of(const std::st
                 size_t e = p;
                 while (e < line.size() && word_char(line[e])) ++e;
                 std::string base;
-                if (const size_t colon = line.find(':', e); colon != std::string::npos) {
+                if (e < line.size() && line[e] == '(') {  // (Python's: "class B(A):")
+                    base = line.substr(e + 1, line.find_first_of(",)", e) - e - 1);
+                } else if (const size_t colon = line.find(':', e); colon != std::string::npos) {
                     size_t b = colon + 1;
                     while (b < line.size() && line[b] == ' ') ++b;
                     if (line.compare(b, 7, "public ") == 0) b += 7;
@@ -1625,6 +1661,8 @@ int main(int argc, char** argv) {
         else if (a == "--no-format") no_format = true;
         else if (a == "--commands" && i + 1 < argc) commands_log = argv[++i];
         else if (a == "--no-navigation") no_navigation = true;
+        else if (a == "--no-types") no_types = true;
+        else if (a == "--use-kinds") use_kinds = true;
         else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
         else if (a == "--watch" && i + 1 < argc) watch_log = argv[++i];
@@ -1689,6 +1727,8 @@ int main(int argc, char** argv) {
                     const std::string on = std::string("\"") + what + "Provider\":true";
                     if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), std::string("\"") + what + "Provider\":false");
                 }
+            if (no_types)
+                if (const std::string on = "\"typeHierarchyProvider\":true"; caps.find(on) != std::string::npos) caps.replace(caps.find(on), on.size(), "\"typeHierarchyProvider\":false");
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);

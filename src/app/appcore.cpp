@@ -96,6 +96,7 @@
 #include "apppyimports.hpp"
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
+#include "appexits.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
@@ -2080,6 +2081,7 @@ struct App::Features {
     VariantFeature variants{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
+    ExitsFeature exits{core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
@@ -2234,6 +2236,7 @@ FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
 ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
+ExitsFeature& App::exits() { return features().exits; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }
