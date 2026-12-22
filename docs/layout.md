@@ -68,6 +68,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp)
 - `casemap.hpp`: Upper and lower case past ASCII
+- `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
@@ -116,6 +117,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
 - `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
 - `streamplot.cpp, streamplot.hpp`: The numbers in a device's lines, plotted (M18)
+- `structedit.cpp, structedit.hpp`: Edits by the structure of the code
 - `term.cpp, term.hpp`: A terminal: the screen a program running under a pseudo-terminal draws on, as an xterm draws it.
 - `textchange.hpp`: Changes to a text as plain data
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.

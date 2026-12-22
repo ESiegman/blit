@@ -318,6 +318,8 @@ void VimFeature::language() {
         if (vim().comment_left.empty() && parser != lang) comment_marks(parser, &vim().comment_left, &vim().comment_right);
         vim().indent_rules = indent_rules(lang);
         if (!vim().indent_rules) vim().indent_rules = indent_rules(parser);
+        vim().code = &code_style(lang);
+        if (!*vim().code->langs) vim().code = &code_style(parser);
     }
 }
 

@@ -72,6 +72,15 @@ void App::vim_create() {
         if (!pane_ || !pane_->doc || !pane_->doc->syntax.active()) return;
         for (const SyntaxScope& s : pane_->doc->syntax.structure().scopes) out->push_back({s.start, s.end, s.name_at, s.kind});
     };
+    vim_->statements = [this](u64 at, std::vector<CodeStatements>* out) {
+        std::vector<SyntaxStatements> blocks;
+        if (!pane_ || !pane_->doc || !pane_->doc->syntax.active() || !pane_->doc->syntax.ask_statements(pane_->doc->ed.buf, at, &blocks)) return false;
+        for (const SyntaxStatements& b : blocks) {
+            CodeStatements& c = out->emplace_back();
+            for (const SyntaxStatements::Item& i : b.items) c.items.push_back({i.start, i.end, i.fixed});
+        }
+        return true;
+    };
     vim_->nodes_around = [this](u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out) {
         return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.ask_around(pane_->doc->ed.buf, lo, hi, out);
     };

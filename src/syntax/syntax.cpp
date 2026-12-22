@@ -2095,6 +2095,7 @@ bool Syntax::ask(const Buffer& buf, Ask& q, int wait_ms) {
     const bool ok = came && ask_.ok;
     if (came) {
         q.ranges = std::move(ask_.ranges);
+        q.blocks = std::move(ask_.blocks);
         q.all = std::move(ask_.all);
         q.exits = std::move(ask_.exits);
     }
@@ -2109,6 +2110,15 @@ bool Syntax::ask_around(const Buffer& buf, u64 lo, u64 hi, std::vector<std::pair
     q.hi = hi;
     if (!ask(buf, q, wait_ms)) return false;
     *out = std::move(q.ranges);
+    return true;
+}
+
+bool Syntax::ask_statements(const Buffer& buf, u64 at, std::vector<SyntaxStatements>* out, int wait_ms) {
+    Ask q;
+    q.kind = Ask::kStatements;
+    q.lo = q.hi = at;
+    if (!ask(buf, q, wait_ms)) return false;
+    *out = std::move(q.blocks);
     return true;
 }
 
@@ -2129,6 +2139,55 @@ bool Syntax::ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms)
     return true;
 }
 
+namespace {
+
+// The nodes whose children are statements, by the names the grammars give
+// them, between spaces.
+constexpr std::string_view kStatementNodes =
+    " translation_unit source_file program module chunk block compound_statement statement_block declaration_list field_declaration_list class_body "
+    "switch_body switch_block case_statement preproc_if preproc_ifdef preproc_else preproc_elif preproc_elifdef "
+    "class_definition methods properties events enumeration "  // (MATLAB's class and its sections)
+    "block_mapping block_sequence "                             // (YAML's)
+    // SystemVerilog's:
+    "module_declaration interface_declaration program_declaration package_declaration checker_declaration class_declaration "
+    "class_constructor_declaration function_body_declaration task_body_declaration seq_block par_block generate_block generate_region "
+    "case_generate_construct data_type constraint_block constraint_set covergroup_declaration bins_or_empty clocking_declaration specify_block ";
+// And the children among them that say what the block is, by their field or their type.
+constexpr std::string_view kNotStatementFields = " name condition alternative value label superclass superclasses ";
+constexpr std::string_view kNotStatements = " attributes superclasses type_identifier identifier ";
+
+bool among(std::string_view word, std::string_view list) {
+    if (word.empty()) return false;
+    for (size_t at = list.find(word); at != std::string_view::npos; at = list.find(word, at + 1))
+        if (at > 0 && list[at - 1] == ' ' && list[at + word.size()] == ' ') return true;
+    return false;
+}
+
+// Whether what ends in `t` is a whole statement of SystemVerilog's, whose
+// nodes have their names, types and ports beside their statements: it ends
+// in ; or }, or in a word that closes a block, with its label or without.
+bool sv_statement(std::string_view t) {
+    auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    auto word = [&] {
+        while (!t.empty() && space(t.back())) t.remove_suffix(1);
+        size_t a = t.size();
+        while (a > 0 && (std::isalnum(static_cast<unsigned char>(t[a - 1])) || t[a - 1] == '_')) --a;
+        const std::string_view w = t.substr(a);
+        t.remove_suffix(w.size());
+        while (!t.empty() && space(t.back())) t.remove_suffix(1);
+        return w;
+    };
+    const std::string_view last = word();
+    auto closes = [](std::string_view w) { return w.starts_with("end") || w.starts_with("join"); };
+    if (last.empty()) return t.ends_with(';') || t.ends_with('}');
+    if (closes(last)) return true;
+    if (!t.ends_with(':')) return false;
+    t.remove_suffix(1);
+    return closes(word());
+}
+
+}  // namespace
+
 // On the worker: a question, of the tree as it is (which is of the text it
 // was asked about: the edits before it were sent first).
 void Syntax::answer(Ask& q) {
@@ -2138,6 +2197,46 @@ void Syntax::answer(Ask& q) {
     const u32 size = e.snap.size;
     if (q.kind == Ask::kAll) {
         e.shape(0, size, &q.all, false);
+        q.ok = true;
+        return;
+    }
+    if (q.kind == Ask::kStatements) {
+        // From the root down to the byte, each node on the way whose children are statements.
+        const u32 at = static_cast<u32>(std::min<u64>(q.lo, size));
+        const bool verilog = e.bundle && e.bundle->verilog;
+        TSTreeCursor c = ts_tree_cursor_new(ts_tree_root_node(e.tree));
+        std::string tail;
+        for (;;) {
+            const TSNode n = ts_tree_cursor_current_node(&c);
+            if (among(ts_node_type(n), kStatementNodes) && ts_tree_cursor_goto_first_child(&c)) {
+                SyntaxStatements b;
+                u64 super = ~0ull;  // (SystemVerilog's super.new(...), which its grammar leaves in pieces: first, and to stay so)
+                do {
+                    const TSNode k = ts_tree_cursor_current_node(&c);
+                    const u32 s = ts_node_start_byte(k), to = ts_node_end_byte(k);
+                    const std::string_view type = ts_node_type(k);
+                    if (verilog && type == "super") super = s;
+                    if (verilog && type == ";" && super != ~0ull) b.items.push_back({std::exchange(super, ~0ull), to, true});
+                    if (!ts_node_is_named(k) || to <= s || type.find("comment") != std::string_view::npos) continue;
+                    const char* field = ts_tree_cursor_current_field_name(&c);
+                    if ((field && among(field, kNotStatementFields)) || among(type, kNotStatements)) continue;
+                    bool fixed = type == "access_specifier" || type == "ERROR" || type.find("directive") != std::string_view::npos;
+                    if (!fixed && ts_node_is_extra(k)) continue;
+                    if (verilog && !fixed) {
+                        tail.clear();
+                        e.snap.copy(to - s > 200 ? to - 200 : s, std::min<u32>(to - s, 200), &tail);
+                        if (type.ends_with("_header") || (type != "bins_or_options" && !sv_statement(tail))) continue;
+                    }
+                    b.items.push_back({s, to, fixed});
+                } while (ts_tree_cursor_goto_next_sibling(&c));
+                ts_tree_cursor_goto_parent(&c);
+                if (!b.items.empty()) q.blocks.push_back(std::move(b));
+            }
+            if (ts_tree_cursor_goto_first_child_for_byte(&c, at) < 0) break;
+            if (ts_node_start_byte(ts_tree_cursor_current_node(&c)) > at) break;  // (between two)
+        }
+        ts_tree_cursor_delete(&c);
+        std::ranges::reverse(q.blocks);
         q.ok = true;
         return;
     }
@@ -2206,6 +2305,7 @@ void Syntax::run() {
             if (job.valid) ++stats_.jobs;
             else if (ask_.kind == q.kind && ask_.version == q.version && !ask_.answered) {
                 ask_.ranges = std::move(q.ranges);
+                ask_.blocks = std::move(q.blocks);
                 ask_.all = std::move(q.all);
                 ask_.exits = std::move(q.exits);
                 ask_.ok = q.ok;

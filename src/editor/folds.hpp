@@ -37,6 +37,9 @@ public:
     bool open_header(const Buffer& b, u64 line);
     // Opens every fold that hides this line; true if there was one.
     bool open_around(const Buffer& b, u64 line);
+    // Whether these very lines are folded; and them on show again (true if they were).
+    bool has(const Buffer& b, u64 header, u64 last) const;
+    bool take(const Buffer& b, u64 header, u64 last);
     void clear();
     void on_edit(const TextEdit& e) override;
 

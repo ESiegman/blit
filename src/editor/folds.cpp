@@ -16,6 +16,16 @@ bool Folds::add(const Buffer& b, u64 header, u64 last) {
     return true;
 }
 
+bool Folds::has(const Buffer& b, u64 header, u64 last) const {
+    return std::ranges::any_of(folds_, [&](const Fold& f) { return b.line_of(std::min(f.head, b.size())) == header && b.line_of(std::min(f.end, b.size())) == last; });
+}
+
+bool Folds::take(const Buffer& b, u64 header, u64 last) {
+    if (!std::erase_if(folds_, [&](const Fold& f) { return b.line_of(std::min(f.head, b.size())) == header && b.line_of(std::min(f.end, b.size())) == last; })) return false;
+    ++gen_;
+    return true;
+}
+
 bool Folds::open_header(const Buffer& b, u64 line) {
     const size_t before = folds_.size();
     std::erase_if(folds_, [&](const Fold& f) { return b.line_of(f.head) == line; });
