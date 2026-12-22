@@ -11,6 +11,7 @@
 // which these agree with on what is code and what is math.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -93,6 +94,9 @@ struct Note {
     std::vector<NoteMath> math;
     std::vector<NoteCallout> callouts;
     std::vector<NoteCell> cells;
+    // What is text and nothing else, but for the cells: `code` in a line,
+    // indented code, comments, <pre> and the like: [from, to), in no order.
+    std::vector<std::pair<u32, u32>> verbatim;
 };
 
 // A note's text read. Each list is in the order of the text. Never fails:

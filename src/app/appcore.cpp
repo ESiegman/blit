@@ -100,6 +100,7 @@
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appscratch.hpp"
@@ -145,6 +146,7 @@
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
+#include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
@@ -434,7 +436,8 @@ struct App::Lent final : AppCore {
         app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
-    void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
+    u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
+    void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
     bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
@@ -1873,6 +1876,11 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at); }
+    bool note_peek(u64 at) override { return app.note_links().peek(at); }
+    bool note_uses(u64 at) override { return app.note_links().uses(at); }
+    bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2057,7 +2065,8 @@ struct App::Features {
     ProjFeature proj_boxes{core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
-    NotesFeature notes{core, core, core, core};
+    NotesFeature notes{core, core, core, core, core};
+    NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2104,6 +2113,7 @@ struct App::Features {
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
+    IrGraphFeature ir_graphs{core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
@@ -2182,7 +2192,7 @@ struct App::Features {
     RttFeature rtt{core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
-    DiagramViewFeature diagram_tabs{core, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2221,6 +2231,7 @@ ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NotesFeature& App::notes() { return features().notes; }
+NoteLinksFeature& App::note_links() { return features().note_links; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
@@ -2267,6 +2278,7 @@ ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
+IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 PassesFeature& App::passes() { return features().passes; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }

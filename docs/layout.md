@@ -299,6 +299,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs and syntax trees, for the adapters of what each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp, irmlir.cpp and...
 - `irgcctree.cpp`: GCC's syntax tree (ir.hpp's adapter)
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
+- `irgraph.cpp, irgraph.hpp`: A compiler's IR drawn (appirgraph.cpp shows it, in a diagram tab)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
 - `irmlir.cpp`: MLIR (ir.hpp's adapter)
 - `irpasses.cpp, irpasses.hpp`: A compiler's passes, one after another
@@ -360,9 +361,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
+- `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `notesdb.cpp, notesdb.hpp`: Every note of the notes folder in one SQLite index (over statedb.hpp and notemd.hpp)
 - `notesindex.cpp, notesindex.hpp`: The notes' index (notesdb.hpp) kept as the files are, off the main thread
+- `notetasks.cpp, notetasks.hpp`: The Tasks tab's rows
+- `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
@@ -608,6 +612,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
 - `appir.cpp, appir.hpp`: The names in a compiler's IR (appir.cpp), whichever it is (ir.hpp)
+- `appirgraph.cpp, appirgraph.hpp`: A compiler's IR drawn (appirgraph.cpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
@@ -636,7 +641,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmutation.cpp, appmutation.hpp`: "Run mutation testing (mutmut, mull)" and "Show a mutation report" (appmutation.cpp, over mutation.hpp)
 - `appnav.cpp`: Getting about the project
 - `appnotebook.cpp, appnotebook.hpp`: Jupyter notebooks: an .ipynb opened as the script of its cells, saved back as the notebook, its outputs shown
+- `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
+- `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)

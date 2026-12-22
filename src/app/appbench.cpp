@@ -48,6 +48,7 @@
 #include "appdiag.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "apphistory.hpp"
@@ -80,6 +81,7 @@
 #include "apptcl.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
+#include "appnotelinks.hpp"
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -2286,8 +2288,8 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
-        } else if (verb == "diagramwait") {  // every diagram tab painted as it is now (they are painted on a thread; 20 s at most)
-            if (!settle_until([&] { return !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
+        } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's graph asked for drawn (they are painted on a thread; 20 s at most)
+            if (!settle_until([&] { return !ir_graphs().busy() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
         } else if (verb == "diagramtab") {  // the diagram tab in front: its diagram, its nodes placed (the chosen one >), its picture
             std::fputs(diagram_tabs().dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)
@@ -2316,9 +2318,9 @@ void App::run_script(const char* script) {
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
-        } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED
-            std::fprintf(stderr, "notes %s\n", notes().dump(arg).c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+        } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags: the rows of those tabs
+            std::fprintf(stderr, "notes %s\n", arg == "links" ? note_links().dump(NoteLinksFeature::kLinks).c_str() : arg == "tags" ? note_links().dump(NoteLinksFeature::kTags).c_str() : notes().dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
@@ -2907,8 +2909,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "clang: %s\n", said().c_str());
         } else if (verb == "cppwait") {  // the jobs cpp_job ran (a C and C++ tool's, the Python console's asks) done and heard (25 s at most)
             if (!settle_until([&] { return !cpp_busy(); }, 25'000)) std::fprintf(stderr, "cppwait: still busy\n");
-        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (10 s at most)
-            if (!settle_until([&] { return message_said(arg); }, 10'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
+        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (60 s at most: a benchmark says it at its end)
+            if (!settle_until([&] { return message_said(arg); }, 60'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
         } else if (verb == "asked") {  // the last question there was nobody to ask (a box would have asked it)
             std::fprintf(stderr, "%s\n", asked_.empty() ? "nothing asked" : asked_.c_str());
             asked_.clear();
@@ -3056,8 +3058,10 @@ void App::run_script(const char* script) {
         if (script_) script_tick();  // (what a real loop does after each batch of input)
         use_note();                     // (and the file in front counted as used)
         clamp_scroll();
-        pane_->scroll_x = pane_->target_x;
-        pane_->scroll_y = pane_->target_y;
+        for (const std::unique_ptr<Pane>& p : panes_) {  // (each split where it is going: one beside the split in front scrolls too)
+            p->scroll_x = p->target_x;
+            p->scroll_y = p->target_y;
+        }
         animating_ = false;
     }
 }

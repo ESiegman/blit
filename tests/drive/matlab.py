@@ -315,7 +315,7 @@ def test_command_window(t):
     setup(t)
     P = project(t)
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:x = 1:5;matlabanswered;matlabcmd:plot(x, x);matlabanswered;"
-                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);filewait:%s|line pause(20);key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
+                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);filewait:%s|pausing;key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
                   "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % (P, t.path("lines.log")), P + "/main.m",
                   env={"FAKE_MATLAB_LINES": t.path("lines.log")})
     t.check("what each line printed; the figure; the line typed recalled by its start", got[-3:], [

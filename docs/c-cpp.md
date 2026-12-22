@@ -371,6 +371,40 @@ what that IR became. Options given with "Change the compiler's options for
 the assembly…" go to both. An IR or an assembly already open for the file is
 kept, and given a split of its own if it shared one.
 
+### Control flow, dominators and calls
+
+Three commands draw the IR in a [diagram tab](files.md#diagram-tabs):
+
+| Command | Keys | What it draws |
+|---|---|---|
+| Show the function's control-flow graph | `\` c Z f | the blocks of the function the cursor is in, and the ways between them |
+| Show the function's dominator tree | `\` c Z d | the same blocks as a tree: every path to a block goes through each of those above it |
+| Show the file's call graph | `\` c Z c | which of the file's functions call which, and what they call from elsewhere |
+
+They work from the source, from an IR's tab and from an IR's own file, and
+for every IR blit reads. From the source, the IR already open beside it is
+the one drawn; with none open, the one the file's own compiler makes is
+opened first (LLVM IR for Clang, optimized GIMPLE for GCC). Outside any
+function, a list asks which, and so does a source line that is in several
+(a template's instances, a function's clones).
+
+A block's box has its name and the first of the source's lines it is of.
+A way out of a branch or a switch says when it is taken, and a thick line
+goes back to where a loop starts. The block the cursor is in is chosen when
+the graph opens. The block chosen has its lines lit in the IR and in the
+source, in whichever splits show them, and scrolled to. `Enter` goes to
+its lines in the IR, `s` to its lines in the source. In the call graph the
+boxes are functions, a dashed one a function whose code is not in the file.
+The graph is drawn again when the IR is.
+
+A function of more than 30 blocks is drawn in groups, so that its boxes stay
+large enough to read: each group is a part of the dominator tree with a
+diagram of its own, and the first diagram has a box for each. `Enter` goes
+into a group and `Backspace` back out. A dashed box in a group stands
+for a neighbouring group, and `Enter` goes to that one. A graph asked for
+from a block opens on that block's own group. A call graph of many functions
+is split up in the same way.
+
 ### Stepping through the compiler's passes
 
 "Step through the compiler's passes…" (`\` c > s) compiles the file with

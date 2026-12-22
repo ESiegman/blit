@@ -123,6 +123,7 @@ public:
         aliases_end(row_ + 1);
         resolve();
         tell();
+        tell_functions();
     }
 
 private:
@@ -143,6 +144,7 @@ private:
         u32 inside = kNo;      // a symbol's definition: the scope of its operation, if it has a region
         bool def = false;      // resolved:
         u32 in = kNo;          // whose the name is (kNo: nothing defines it)
+        bool said = false;     // in a comment
         u32 found = kNo;       // its definition's mark
     };
     // Names are known in a scope and those in it: a region's, or an
@@ -218,6 +220,7 @@ private:
                 if (name.size() > 1 && name.starts_with('"')) name = name.substr(1, name.size() - 2);
                 // (2: a module, 12: a function, 13: a variable.)
                 if (!name.empty()) out_.symbol(name, op.function ? 12 : has_region ? 2 : 13, op.at, op.end, m.at);
+                if (!name.empty() && op.function && has_region) functions_.push_back({name, op.at, op.end, m.at, op.scope});
             }
         }
         op = Op{};
@@ -433,7 +436,7 @@ private:
         // ("// 2 preds: ^bb0, ^bb2": the blocks that come before one.)
         if (const size_t preds = l.find(" pred"); preds != std::string_view::npos && l.find(": ^", preds) != std::string_view::npos && std::ranges::all_of(l.substr(2, preds - 2), [](char c) { return digit(c) || c == ' '; }))
             for (size_t at = t_.find('^', i_); at < end; at = t_.find('^', at + 1))
-                if (const size_t to = sigil_end(t_, at); to > at + 1) mark(at, to - at, std::string(t_.substr(at, to - at)), Sort::kUse);
+                if (const size_t to = sigil_end(t_, at); to > at + 1) marks_[mark(at, to - at, std::string(t_.substr(at, to - at)), Sort::kUse)].said = true;
         last_row_ = row_;
         i_ = end;
     }
@@ -599,6 +602,35 @@ private:
             if (d != kNo) k.found = d, k.in = marks_[d].scope;
         }
     }
+    // Each function's blocks, those of its own region: the ways between them
+    // are the blocks its operations name, whichever operations they are; and
+    // a call is a symbol followed by its arguments' bracket.
+    void tell_functions() {
+        std::ranges::stable_sort(functions_, {}, &Function::at);
+        size_t m = 0;
+        size_t past = 0;
+        for (const Function& f : functions_) {
+            if (f.at < past) continue;  // (in another's code)
+            past = f.end;
+            out_.function(f.name, f.at, f.name_at);
+            u32 body = f.scope + 1;
+            while (body < scopes_.size() && !(scopes_[body].parent == f.scope && scopes_[body].region)) ++body;
+            while (m < marks_.size() && marks_[m].at < f.name_at + 1) ++m;
+            const size_t first = body < scopes_.size() ? scopes_[body].first : kNone;
+            bool begun = false;
+            for (; m < marks_.size() && marks_[m].at < f.end; ++m) {
+                const Mark& k = marks_[m];
+                if (first == kNone || k.at < first || k.said) continue;
+                const bool block = k.key[0] == '^' && k.in == body;
+                if (!std::exchange(begun, true) && !(block && k.def && k.at == first)) out_.block("^bb0", "bb0", first);
+                if (block && k.def) out_.block(k.key, std::string_view(k.key).substr(1), k.at);
+                else if (block) out_.way(k.key);
+                else if (k.key[0] == '@' && k.at + k.len < t_.size() && t_[k.at + k.len] == '(') out_.call(std::string_view(k.key).substr(1), k.at);
+            }
+            if (!begun && first != kNone) out_.block("^bb0", "bb0", first);
+            out_.function_end(f.end);
+        }
+    }
     // Told to the IrReader, scope by scope: each name in the one it is of.
     void tell() {
         std::vector<std::vector<u32>> of(scopes_.size());
@@ -631,6 +663,12 @@ private:
     std::vector<Frame> frames_;
     std::vector<Scope> scopes_;
     std::vector<Mark> marks_;
+    struct Function {
+        std::string_view name;
+        size_t at, end, name_at;
+        u32 scope;               // its operation's
+    };
+    std::vector<Function> functions_;
 };
 
 void mlir_read(std::string_view text, IrReader& out) { MlirReader(text, out).read(); }

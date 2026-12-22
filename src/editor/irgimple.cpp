@@ -6,7 +6,11 @@
 // defined there, and a block or a label in angle brackets.
 #include <algorithm>
 #include <charconv>
+#include <optional>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "ir.hpp"
 #include "ircompilers.hpp"
@@ -155,6 +159,9 @@ bool heading(std::string_view l, size_t* name, size_t* name_to, size_t* params) 
     return false;
 }
 
+// What follows a label where it stands ("<L0>:", "<bb 3> [local count: 7]:", "<bb 3> :").
+bool labels(std::string_view rest) { return rest.starts_with(":") || ((rest.starts_with(" [") || rest.starts_with(" :")) && trim(rest).ends_with(':')); }
+
 // A declaration's name ("  const char * t;", "  int d[4];", "  static int n = 3;"): where it is in the line (false: it is none).
 bool declared(std::string_view l, size_t* at, size_t* len) {
     size_t from = l.find_first_not_of(' ');
@@ -184,6 +191,200 @@ bool declared(std::string_view l, size_t* at, size_t* len) {
     *at = start, *len = t.size() - start;
     return true;
 }
+
+// How a function's blocks go on to each other. After its control flow is
+// made they are written as such (<bb 4>), a branch's two ways on lines of
+// their own; before that ("GIMPLE") a block is what is between labels and
+// jumps, in try and catch blocks that nest.
+class Flow {
+public:
+    explicit Flow(IrReader& out) : out_(out) {}
+
+    // A statement (or a label, a brace), without the places before it, on the line that starts at `at`.
+    void statement(std::string_view text, size_t at, std::string_view t) {
+        if (t.empty() || t.starts_with("# ") || t.starts_with("//")) return;
+        if (t == "try") return void(tries_.push_back({braces_}));
+        if (t == "{") {
+            if (!tries_.empty() && !tries_.back().open && tries_.back().braces == braces_) {
+                Try& of = tries_.back();
+                of.open = true;
+                if (!of.handler && falls()) of.first = now_;
+            }
+            return void(++braces_);
+        }
+        if (t == "}") return close();
+        if (t == "finally" || t.starts_with("catch") || t.starts_with("<<<eh_filter") || t.starts_with("eh_filter")) return handler(t, at);
+        if (const size_t n = label_length(t, 0); n && labels(t.substr(n))) {
+            const std::string_view key = t.substr(0, n);
+            if (key.starts_with("<bb ")) {
+                begin(key, key.substr(1, n - 2), at, falls() && comes_from(text, at, last_));
+                last_ = key.substr(4, n - 5);
+                laid_ = true;
+            } else {
+                label(key, key.substr(1, n - 2), at);
+            }
+            return;
+        }
+        if (const size_t n = name_end(t, 0); n && t.substr(n) == ":" && alpha(t[0])) return label("<" + std::string(t.substr(0, n)) + ">", t.substr(0, n), at);
+        // A statement: in the block there is, or, after a jump, one no label names.
+        if (!laid_ && (!some_ || ended_)) begin({}, some_ ? std::string_view("after ") : "entry", at, false);
+        fresh_ = false;
+        if (t == "else") {
+            when_ = "false";
+        } else if (t.starts_with("goto ")) {
+            go(t, 0, std::exchange(when_, {}));
+            ended_ = true;
+        } else if (t.starts_with("if (")) {
+            when_ = "true";
+            const size_t yes = t.find(") goto "), no = t.rfind("; else goto ");
+            if (yes == std::string_view::npos || no == std::string_view::npos || no < yes) return;
+            go(t, yes + 2, "true"), go(t, no + 7, "false");
+            when_ = {};
+            ended_ = true;
+        } else if (t.starts_with("switch (")) {
+            for (size_t p = t.find(": <"); p != std::string_view::npos; p = t.find(": <", p + 1)) {
+                const size_t n = label_length(t, p + 2);
+                std::string_view when = t.substr(0, p);
+                const size_t value = when.rfind("case ");
+                when = value == std::string_view::npos ? "default" : when.substr(value + 5);
+                if (n) out_.way(t.substr(p + 2, n), when);
+            }
+            ended_ = true;
+        } else if (t.starts_with("return") || t.starts_with("resx ") || never_returns(t)) {
+            ended_ = true;
+            if (Try* in = inside()) (t.starts_with("return") ? in->returns : in->throws).push_back(now_);
+        }
+    }
+
+private:
+    static constexpr u32 none() { return ~u32{0}; }
+    struct Try {
+        size_t braces;      // those open around it
+        u32 first = none();  // the block it starts in, once there is one
+        bool open = false;
+        bool handler = false, skipped = false;  // what is open is its handler; which is gone past where nothing is thrown
+        bool fell = false;                      // (a finally's:) what it is tried for ends by going on into it
+        std::vector<u32> past{};                // the blocks that go past it
+        std::vector<u32> throws{}, returns{};   // those that throw, and return, in what is tried
+    };
+    // The try a statement is in the tried part of.
+    Try* inside() {
+        for (size_t k = tries_.size(); k-- > 0;)
+            if (tries_[k].open && !tries_[k].handler) return &tries_[k];
+        return nullptr;
+    }
+
+    bool falls() const { return some_ && !ended_; }
+    void begin(std::string_view key, std::string_view name, size_t at, bool from_above) {
+        // (A block with nothing in it yet but its name is this one too.)
+        if (some_ && fresh_ && !laid_ && !key.starts_with("<bb ")) {
+            if (!key.empty()) out_.also(key);
+            return;
+        }
+        std::string called = name == "after " ? "after " + name_ : std::string(name);
+        if (key.empty())
+            if (const u32 times = ++named_[called]; times > 1) called += " " + std::to_string(times);
+        now_ = out_.block(key, called, at, from_above);
+        if (name != "after ") name_ = std::string(name);
+        for (const u32 b : std::exchange(join_, {})) out_.link(b, now_);
+        for (Try& t : tries_)
+            if (t.open && !t.handler && t.first == none()) t.first = now_;
+        some_ = fresh_ = true;
+        ended_ = false;
+    }
+    void label(std::string_view key, std::string_view name, size_t at) {
+        if (laid_) out_.also(key);
+        else begin(key, name, at, falls());
+    }
+    void go(std::string_view t, size_t at, std::string_view when) {
+        at += 5;
+        const std::string_view to = t.substr(at);
+        if (const size_t n = to.empty() ? 0 : label_length(to, 0)) out_.way(to.substr(0, n), when);
+        else out_.way("<" + std::string(to.substr(0, to.find(';'))) + ">", when);
+    }
+    // The end of a try's own code, or of what handles what it throws.
+    void close() {
+        braces_ -= braces_ > 0;
+        if (tries_.empty() || !tries_.back().open || tries_.back().braces != braces_) return;
+        Try& t = tries_.back();
+        if (!t.handler) return void(t.open = false);
+        // (After a catch goes on what threw nothing, too.)
+        if (t.skipped && some_) {
+            if (falls()) t.past.push_back(now_);
+            if (!t.past.empty()) join_ = std::move(t.past), ended_ = true;
+        } else if (!t.skipped && !t.fell) {
+            ended_ = true;  // (what is returned or thrown goes on its way)
+        }
+        tries_.pop_back();
+        // (What follows is a block of its own.)
+        fresh_ = false;
+    }
+    void handler(std::string_view t, size_t at) {
+        if (laid_) return;
+        if (tries_.empty()) return;
+        Try& of = tries_.back();
+        if (of.open && of.handler && of.braces + 1 == braces_ && !fresh_) {  // (another of a catch's several)
+            if (falls()) of.past.push_back(now_);
+            of.past.insert(of.past.end(), join_.begin(), join_.end());
+            join_.clear();
+            begin({}, "catch", at, false);
+            for (const u32 b : of.throws) out_.link(b, now_, "throws");
+            return;
+        }
+        if (of.open || of.braces != braces_) return;
+        of.handler = true;
+        const bool always = t == "finally";
+        of.skipped = !always;
+        if (!always && falls()) of.past.push_back(now_);
+        const u32 before = now_, first = of.first;
+        of.fell = always && falls();
+        fresh_ = false;
+        begin({}, always ? "finally" : "catch", at, of.fell);
+        if (first != none() && !std::ranges::contains(of.throws, first)) of.throws.insert(of.throws.begin(), first);
+        std::erase_if(of.throws, [&](u32 b) { return of.fell && b == before; });
+        for (const u32 b : of.throws) out_.link(b, now_, "throws");
+        // What is thrown goes on from a finally to the try around it, and what
+        // is returned from a catch's try too; a block that tries both is the
+        // inner one's.
+        Try* around = nullptr;
+        for (size_t k = tries_.size() - 1; k-- > 0 && !around;)
+            if (tries_[k].open && !tries_[k].handler) around = &tries_[k];
+        if (always)
+            for (const u32 b : of.returns) out_.link(b, now_, "returns");
+        if (!around) return;
+        if (always) around->throws.push_back(now_);
+        if (always && !of.returns.empty()) around->returns.push_back(now_);
+        if (!always) around->returns.insert(around->returns.end(), of.returns.begin(), of.returns.end());
+        for (size_t k = tries_.size() - 1; k-- > 0;)
+            if (tries_[k].first == first) tries_[k].first = now_;
+    }
+    // GCC writes no way on for a block whose call does not come back, as for
+    // one that goes on into the next. Where the next one's PHIs name the
+    // blocks it is come to from, they say which.
+    static bool comes_from(std::string_view text, size_t at, std::string_view block) {
+        const size_t l = text.find('\n', at);
+        if (l == std::string_view::npos) return true;
+        const std::string_view first = trim(text.substr(l + 1, text.find('\n', l + 1) - l - 1));
+        return !first.starts_with("# ") || !first.contains(" = PHI <") || first.contains("(" + std::string(block) + ")");
+    }
+    static bool never_returns(std::string_view t) {
+        static const std::unordered_set<std::string_view> names{"__builtin_unreachable", "__builtin_trap", "__builtin_abort", "__builtin_exit", "__builtin__exit", "abort", "exit", "_exit", "std::terminate", "terminate", "__cxa_throw", "__cxa_rethrow", "__cxa_throw_bad_array_new_length", "__cxa_bad_cast", "__assert_fail", "__assert_rtn", "__stack_chk_fail"};
+        const std::string_view name = t.substr(0, t.find(" ("));
+        return names.contains(name) || name.starts_with("std::__throw_");
+    }
+
+    IrReader& out_;
+    bool laid_ = false;   // its blocks are written as such
+    bool some_ = false, ended_ = false;  // there is a block; what comes next is not gone on to
+    bool fresh_ = false;  // the block has only its labels
+    u32 now_ = 0;         // the block's number
+    size_t braces_ = 0;
+    std::string name_;    // the last label's
+    std::unordered_map<std::string, u32> named_;  // how many blocks have each of the names given here
+    std::string_view last_, when_;
+    std::vector<Try> tries_;
+    std::vector<u32> join_;  // the blocks that go on to the next one, besides the one above it
+};
 
 struct Line {
     size_t at = 0;
@@ -238,7 +439,7 @@ void read_words(const Line& ln, IrReader& out, u32 out_of) {
         } else if (const size_t n = label_length(l, i)) {
             i += n;
             const std::string_view rest = l.substr(i);
-            const bool def = from == statement && (rest.starts_with(":") || (rest.starts_with(" [") && trim(rest).ends_with(':')));
+            const bool def = from == statement && labels(rest);
             out.ink(ln.at + from, ln.at + i, IrInk::kLabel);
             if (def) out.define(l.substr(from, n), ln.at + from, n, out_of);
             else out.use(l.substr(from, n), ln.at + from, n, out_of);
@@ -283,6 +484,8 @@ void read_words(const Line& ln, IrReader& out, u32 out_of) {
                 continue;
             }
             if (called && !w.contains('$')) {
+                if (versioned(w) != std::string_view::npos && made_by_compiler(w)) out.call({}, ln.at + from);
+                else out.call(w, ln.at + from);
                 out.ink(ln.at + from, ln.at + end, IrInk::kFunction);
                 out.use(w, ln.at + from, w.size());
                 continue;
@@ -300,6 +503,7 @@ void read_words(const Line& ln, IrReader& out, u32 out_of) {
             if (rest.starts_with("(D)") && base != std::string_view::npos && base) {  // (the value it had on the way in: the variable's own)
                 out.use(w.substr(0, base), ln.at + from, w.size());
                 i += 3;
+                if (l.substr(i).starts_with(" (")) out.call({}, ln.at + from);
                 continue;
             }
             const bool assigned = from == statement && !debug && rest.starts_with(" =");
@@ -359,6 +563,7 @@ void gimple_read(std::string_view text, IrReader& out) {
     std::vector<Brace> braces;
     size_t row = 0, last_written = 0, before = 0;  // (the last rows with something in them)
     size_t head_at = 0, head_row = ~size_t{0}, name_at = 0;
+    std::optional<Flow> flow(std::in_place, out);
     std::string_view name;
     for (size_t at = 0; at < text.size(); ++row) {
         const size_t nl = std::min(text.find('\n', at), text.size());
@@ -381,6 +586,8 @@ void gimple_read(std::string_view text, IrReader& out) {
             out.ink(at + n, at + n_to, IrInk::kFunction);
             out.define(name, at + n, name.size());
             out.open();
+            out.function(name, head_at, name_at);
+            flow.emplace(out);
             read_params(at, l, params, out);
         } else if (t == "{" && (!braces.empty() || head_row != ~size_t{0})) {
             for (size_t i = 0; size_t k = place_length(l, std::min(l.find_first_not_of(' ', i), l.size()));) {
@@ -394,14 +601,18 @@ void gimple_read(std::string_view text, IrReader& out) {
             const bool headed = braces.empty() || above.ends_with("try") || above.ends_with("finally") || above.ends_with("catch") || above.ends_with("else") || above.ends_with(')');
             if (!braces.empty()) out.open();
             braces.push_back({headed && last_written ? before : row});
+            if (braces.size() > 1) flow->statement(text, at, t);
         } else if (t == "}" && !braces.empty()) {
             const Brace b = braces.back();
             braces.pop_back();
             if (b.block != ~size_t{0}) out.fold(b.block, was_written);
             if (row > b.header + 1) out.fold(b.header, row - 1);
             out.close();
-            if (braces.empty()) {
+            if (!braces.empty()) {
+                flow->statement(text, at, t);
+            } else {
                 out.symbol(name, 12, head_at, nl, name_at);
+                out.function_end(at);
                 head_row = ~size_t{0};
             }
         } else if (!braces.empty()) {
@@ -412,6 +623,7 @@ void gimple_read(std::string_view text, IrReader& out) {
             Line ln{at, l};
             size_t d = 0, d_len = 0;
             if (declared(l, &d, &d_len)) ln.declares = d;
+            else flow->statement(text, at, t);
             read_words(ln, out, static_cast<u32>(braces.size() - 1));
         } else if (!t.empty()) {  // (what a pass said, a function's attributes)
             out.ink(at, nl, t.starts_with("__attribute__") || t.starts_with("[[") ? IrInk::kAttribute : IrInk::kComment);

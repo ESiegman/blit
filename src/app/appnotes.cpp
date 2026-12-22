@@ -4,6 +4,7 @@
 #include "appnotes.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
 #include "notesindex.hpp"
+#include "notetemplate.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -35,8 +37,8 @@ size_t letters(const std::string& s) {
 
 }  // namespace
 
-NotesFeature::NotesFeature(BufferAccess& docs, Status& status, Workspace& workspace, TaskRunner& tasks)
-    : docs_(docs), status_(status), workspace_(workspace), tasks_(tasks) {}
+NotesFeature::NotesFeature(BufferAccess& docs, Status& status, Workspace& workspace, TaskRunner& tasks, PanelHost& panels)
+    : docs_(docs), status_(status), workspace_(workspace), tasks_(tasks), panels_(panels) {}
 NotesFeature::~NotesFeature() = default;
 
 std::string NotesFeature::folder() const {
@@ -143,20 +145,20 @@ void NotesFeature::ask(const std::shared_ptr<Box>& box) {
 
 bool NotesFeature::other_windows() const { return workspace_.windowed() || std::getenv("BLIT_INSTANCE_SOCKET"); }
 
-void NotesFeature::open(const std::string& path, u64 line) {
+void NotesFeature::open(const std::string& path, u64 line, u64 col) {
     if (!workspace_.notes_window().empty()) {
-        if (!path.empty()) docs_.open_place(path, line, 0);
+        if (!path.empty()) docs_.open_place(path, line, col);
         return;
     }
     std::string why;
     const std::string at = made_folder(&why);
     if (at.empty()) return status_.notify(why, 1);
     InstanceAsk ask;
-    if (!path.empty()) ask.files.push_back({path, line, 0});
+    if (!path.empty()) ask.files.push_back({path, line, col});
     // (Off the main thread: a Mac may take a moment to bring it forward.)
     tasks_.job([this, ask, at, asks = other_windows(), starts = workspace_.windowed()](std::stop_token) -> std::function<void()> {
         if (asks && instance_hand_over(ask, instance_front, instance_socket(at)) >= 0) return [] {};
-        const std::string file = ask.files.empty() ? std::string() : ask.files[0].path + (ask.files[0].line ? ":" + std::to_string(ask.files[0].line) : "");
+        const std::string file = ask.files.empty() ? std::string() : ask.files[0].path + (ask.files[0].line ? ":" + std::to_string(ask.files[0].line) + (ask.files[0].col ? ":" + std::to_string(ask.files[0].col) : "") : "");
         if (!starts) return [at, file] { std::fprintf(stderr, "blit: opens the Notes window: %s%s\n", at.c_str(), file.empty() ? "" : (" " + file).c_str()); };  // (a test run's: said, not started)
         std::vector<std::string> argv{program_path(), "--notes", at};
         if (!file.empty()) argv.push_back(file);
@@ -173,28 +175,74 @@ std::string NotesFeature::write(const std::string& path, const std::string& text
     return {};
 }
 
-void NotesFeature::open_new(const std::string& file) {
-    std::string why;
-    const std::string at = made_folder(&why);
-    if (at.empty()) return status_.notify(why, 1);
-    const std::string path = at + "/" + file;
-    const bool is_new = fs_kind(path) == 0;
-    if (is_new)
-        if (why = write(path, note_new_text(file)); !why.empty()) return status_.notify(why, 2);
-    open(path, is_new ? 3 : 0);  // (under its heading)
+std::string NotesFeature::made_note(const std::string& file, std::string* why, NoteStart* start, const std::string& from) {
+    const std::string at = made_folder(why);
+    if (at.empty()) return {};
+    std::string path = at + "/" + file;
+    if (fs_kind(path) != 0) return path;
+    const std::string day = note_day_of(file), model = note_template_file(!from.empty() ? from : day.empty() ? "note" : "daily"), in = at + "/" + model;
+    std::string text = note_new_text("{{title}}");
+    if (fs_kind(in) == 1)
+        if (std::string err; !fs_read_whole(in, &text, &err, 8u << 20, {})) return *why = model + " could not be read: " + err, std::string();
+    const NoteStart begun = note_from_template(text, note_title(file), day.empty() ? note_today() : day, note_time());
+    if (*why = write(path, begun.text); !why->empty()) return {};
+    if (start) *start = begun;
+    return path;
 }
 
-void NotesFeature::make() {
-    status_.ask("New note", {}, [this](const std::string& typed) {
+void NotesFeature::open_new(const std::string& file, const std::string& from) {
+    std::string why;
+    NoteStart start;
+    const std::string path = made_note(file, &why, &start, from);
+    if (path.empty()) return status_.notify(why, 1);
+    if (start.text.empty()) open(path);  // (there already)
+    else open(path, start.line + 1, start.col + 1);
+}
+
+std::string NotesFeature::inside(const std::string& path) const {
+    const std::string at = folder();
+    if (at.empty() || !at.starts_with('/')) return {};
+    if (real_of_ != at) {
+        char real[PATH_MAX];
+        real_ = ::realpath(at.c_str(), real) ? std::string(real) : std::string();
+        real_of_ = real_.empty() ? std::string() : at;  // (not there yet: looked at again)
+    }
+    for (const std::string* top : {&at, &std::as_const(real_)})
+        if (!top->empty() && path.size() > top->size() + 1 && path.starts_with(*top + "/")) return path.substr(top->size() + 1);
+    return {};
+}
+
+void NotesFeature::make(const std::string& from) {
+    status_.ask(from.empty() ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) {
         std::string why;
         const std::string file = note_new_file(typed, &why);
         if (!why.empty()) return status_.notify(why, 1);
-        if (!file.empty()) open_new(file);
+        if (!file.empty()) open_new(file, from);
     });
     status_.find_ask_footer("Its name, or folder/name");
 }
 
+void NotesFeature::make_from() {
+    std::vector<std::string> names;
+    for (const FsEntry& e : fs_list(folder() + "/" + parent_of(note_template_file("note"))))
+        if (!e.dir && !e.name.starts_with('.') && note_file(e.name)) names.emplace_back(note_title(e.name));
+    if (names.empty()) return status_.notify("There are no templates yet: a note in the notes' folder templates is one");
+    status_.choose("New note from which template?", names, [this, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size()) make(names[static_cast<size_t>(i)]);
+    });
+}
+
 void NotesFeature::today() { open_new(note_day_file(note_today())); }
+
+void NotesFeature::day_step(bool after) {
+    const std::string today = note_today(), front = note_day_of(docs_.front_file()), from = front.empty() ? today : front;
+    std::vector<std::string> have;
+    for (const FsEntry& e : fs_list(folder() + "/" + parent_of(note_day_file(today))))
+        if (std::string day = note_day_of("daily/" + e.name); !e.dir && !day.empty()) have.push_back(std::move(day));
+    const std::string day = note_day_step(have, from, today, after);
+    if (day.empty()) return status_.notify("There is no daily note before " + from);
+    open_new(note_day_file(day));
+}
 
 void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) {
     waiting_ = ++waits_;
@@ -246,6 +294,7 @@ void NotesFeature::tasks() {
     if (!index()) return;
     ask_read([this](NotesDb* db) -> std::function<void()> {
         std::vector<NoteTaskIn> open = db ? db->tasks(true) : std::vector<NoteTaskIn>();
+        std::erase_if(open, [](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
         return [this, open = std::move(open)] {
             if (open.empty()) return status_.notify("There are no open tasks in the notes: a line \"- [ ] what to do\" is one");
             std::vector<std::string> rows, in;
@@ -293,6 +342,12 @@ void NotesFeature::capture() {
     });
 }
 
+Doc* NotesFeature::open_changed(const std::string& path) const {
+    for (Doc* d : docs_.open_docs())
+        if (d->ed.modified() && d->title.empty() && full_path(d->ed.path) == full_path(path)) return d;
+    return nullptr;
+}
+
 std::string NotesFeature::captured(const std::string& line) {
     std::string why;
     const std::string at = made_folder(&why);
@@ -300,8 +355,7 @@ std::string NotesFeature::captured(const std::string& line) {
     const std::string path = at + "/" + kNotesInbox;
     // (Open here with changes: put after them, to be saved with them. As it
     // is on disk, the file is written, and read again here as any other is.)
-    for (Doc* d : docs_.open_docs()) {
-        if (!d->ed.modified() || !d->title.empty() || full_path(d->ed.path) != full_path(path)) continue;
+    if (Doc* d = open_changed(path)) {
         const u64 size = d->ed.buf.size();
         d->ed.apply_remote(size, 0, note_line_after(size ? d->ed.buf.text(size - 1, 1) : std::string(), line));
         status_.redraw();
@@ -314,6 +368,8 @@ std::string NotesFeature::captured(const std::string& line) {
 
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
+    if (tab_.on) tasks_read();
+    if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();
     if (!box || !index_) return;
     status_.find_ask_footer(index_->status());
@@ -322,14 +378,16 @@ void NotesFeature::changed() {
 
 bool NotesFeature::busy() const {
     const std::shared_ptr<Box> box = box_.lock();
-    return index_ && (waiting_ || index_->busy() || index_->asking() || (box && box->told != box->asked));
+    return index_ && (waiting_ || tab_.told != tab_.asked || index_->busy() || index_->asking() || (box && box->told != box->asked));
 }
 
 // (The tests.) "status": what the index holds or is doing; "start": it is
-// started; "find:TYPED": what is found, each as NOTE:LINE.
+// started; "find:TYPED": what is found, each as NOTE:LINE; "tasks": the
+// Tasks tab's rows.
 std::string NotesFeature::dump(const std::string& what) {
     if (what == "start") return index() ? "started" : "none";
     if (!index_) return "no index";
+    if (what == "tasks") return tasks_dump();
     if (what.starts_with("find:")) {
         std::string err;
         const std::unique_ptr<NotesDb> db = NotesDb::open(index_->folder(), notes_db_path(cache_dir(), index_->folder()), &err);

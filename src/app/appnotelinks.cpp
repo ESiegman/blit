@@ -1,0 +1,727 @@
+// Links between notes in the app (appnotelinks.hpp): what is asked of the
+// index on its worker, and what comes of it opened, listed or written.
+#include "appnotelinks.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstdlib>
+
+#include "appnotes.hpp"
+#include "doc.hpp"
+#include "fsio.hpp"
+#include "keymods.hpp"
+#include "look.hpp"
+#include "lsp.hpp"
+#include "mainqueue.hpp"
+#include "notefiles.hpp"
+#include "notelinks.hpp"
+#include "notesdb.hpp"
+#include "notesindex.hpp"
+#include "notetemplate.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr size_t kMostOffered = 100;   // names, in the list a [[ opens
+constexpr size_t kMostMentions = 200;  // (a note called "Notes" is mentioned everywhere)
+constexpr u64 kLargest = 64u << 20;
+
+std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
+
+// A link to a file that is no note: with an extension (".cpp"; not the
+// ".2" of "Release 1.2", nor the "Smith" of "Dr. Smith").
+bool names_file(std::string_view target) {
+    const std::string_view name = path_base(target);
+    const size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 || note_file(name)) return false;
+    const std::string_view ext = name.substr(dot + 1);
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    return !ext.empty() && ext.size() <= 5 && letter(ext[0]) && std::ranges::all_of(ext, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+}
+
+// A file of the notes folder by its name alone, wherever it is in it ("" none).
+std::string file_named(const std::string& folder, std::string_view name) {
+    std::vector<std::string> todo{folder};
+    for (size_t k = 0; k < todo.size() && k < 20'000; ++k)
+        for (const FsEntry& e : fs_list(todo[k])) {
+            if (e.name.starts_with('.')) continue;
+            if (e.dir) todo.push_back(todo[k] + "/" + e.name);
+            else if (e.name == name) return todo[k] + "/" + e.name;
+        }
+    return {};
+}
+
+LspFileEdit file_edit(const std::string& path, std::string_view text, const std::vector<NoteLinkEdit>& edits) {
+    LspFileEdit f;
+    f.path = path;
+    u32 line = 0;
+    size_t start = 0;
+    const auto place = [&](u32 at, u32* l, u32* c) {
+        for (size_t nl = text.find('\n', start); nl != std::string_view::npos && nl < at; nl = text.find('\n', start)) start = nl + 1, ++line;
+        *l = line;
+        *c = static_cast<u32>(at - start);
+    };
+    for (const NoteLinkEdit& e : edits) {
+        LspTextEdit t;
+        place(e.from, &t.l0, &t.c0);
+        place(e.to, &t.l1, &t.c1);
+        t.text = e.text;
+        f.edits.push_back(std::move(t));
+    }
+    return f;
+}
+
+size_t tag_count(const std::vector<NoteTagAt>& uses) {
+    std::set<std::string> names;
+    for (const NoteTagAt& u : uses) names.insert(str_lower(u.name));
+    return names.size();
+}
+
+// A line found, what was found in it brighter than the rest, and in view:
+// where it is far along, the line starts nearer to it.
+void put_line(TextBox& box, Font& font, u32 y, u32 x, u32 room, const NoteHit& h) {
+    const auto inside = [](char c) { return (static_cast<u8>(c) & 0xC0) == 0x80; };  // (a character's second byte on)
+    const auto width = [&](std::string_view s) { return static_cast<u32>(std::ranges::count_if(s, [&](char c) { return !inside(c); })); };
+    std::string_view text = h.text;
+    size_t from = 0, to = 0;
+    if (!h.marks.empty()) to = std::min<size_t>(h.marks[0].second, text.size()), from = std::min<size_t>(h.marks[0].first, to);
+    std::string_view found = text.substr(from, to - from);
+    const u32 before = std::max(room / 4, std::min(room / 2, room > width(found) + 2 ? room - width(found) - 2 : 0));
+    size_t cut = 0;
+    if (const u32 all = width(text.substr(0, from)); all > before) {
+        for (u32 over = all - before; over; --over)
+            do ++cut;
+            while (cut < from && inside(text[cut]));
+        if (const size_t space = text.substr(cut, from - cut).find(' '); space != std::string_view::npos) cut += space + 1;  // (from a whole word on)
+    }
+    const std::string head = (cut ? "\xE2\x80\xA6" : "") + std::string(text.substr(cut, from - cut));
+    put(box, font, y, x, fit_text(head + std::string(text.substr(from)), room), ink::kMuted);
+    while (!found.empty() && width(head) + width(found) + (found.data() + found.size() < text.data() + text.size()) > room) found.remove_suffix(1);
+    while (!found.empty() && static_cast<size_t>(found.data() - text.data()) + found.size() < text.size() && inside(found.data()[found.size()])) found.remove_suffix(1);
+    if (!found.empty()) put(box, font, y, x + width(head), found, ink::kText);
+}
+
+}  // namespace
+
+// One of the two tabs: what it shows, its rows, and where one is in them.
+struct NoteLinksFeature::View {
+    // (Links)
+    std::string note;  // the note it is of, from the notes folder
+    u64 doc = 0, revision = ~0ull;
+    std::vector<NoteHeading> outline;
+    std::vector<NoteHit> backlinks, mentions;
+    bool more = false;
+    std::shared_ptr<const NoteNames> names;
+    std::set<u8> shut;
+    // (Tags)
+    std::vector<NoteTagAt> tags;
+    std::set<std::string> open;
+
+    std::vector<NoteRow> rows;
+    u32 sel = 0, top = 0, body = 0;
+    bool to_sel = false;  // (the row chosen to be in view)
+    bool asked = false, again = false, known = false;  // (a question under way; one more after it; answered once)
+    u64 gen = 1;
+};
+
+NoteLinksFeature::NoteLinksFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, LspAccess& code, SessionAccess& session,
+                                   RefactorAccess& refactors, InputAccess& input, LayoutAccess& layout, PanelHost& panels, FrameAccess& frame)
+    : notes_(notes), docs_(docs), status_(status), tasks_(tasks), code_(code), session_(session), refactors_(refactors), input_(input), layout_(layout), panels_(panels), frame_(frame) {
+    for (std::unique_ptr<View>& v : views_) v = std::make_unique<View>();
+    notes_.on_changed = [this] { index_changed(); };
+}
+NoteLinksFeature::~NoteLinksFeature() { notes_.on_changed = {}; }
+
+std::string NoteLinksFeature::note_of(const std::string& path) const { return note_file(path) ? notes_.inside(path) : std::string(); }
+
+template <class T>
+void NoteLinksFeature::look_up(T work) {
+    ++under_way_;
+    notes_.index()->look_up([this, work = std::move(work), main = tasks_.main_queue().handle()](NotesDb* db) {
+        main.post([this, then = work(db)]() mutable {
+            if (under_way_) --under_way_;
+            then();
+        });
+    });
+}
+
+void NoteLinksFeature::index_changed() {
+    if (names_) ask_names();
+    for (const Tab t : {kLinks, kTags})
+        if (views_[t]->known) refresh(t);
+}
+
+// ---------------------------------------------------------------- typed
+
+void NoteLinksFeature::ask_names() {
+    if (names_asked_) return void(names_wanted_ = true);
+    if (!notes_.index()) return;
+    names_asked_ = true;
+    look_up([folder = notes_.index()->folder(), this](NotesDb* db) {
+        auto names = std::make_shared<const NoteNames>(db ? db->notes() : std::vector<NoteInfo>(), folder);
+        return [this, names] {
+            const bool first = !names_;
+            names_ = names;
+            names_asked_ = false;
+            if (std::exchange(names_wanted_, false)) ask_names();
+            if (first) code_.lsp_typed("[");  // (a [[ typed meanwhile: its list now)
+        };
+    });
+}
+
+bool NoteLinksFeature::complete(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) {
+    out->clear();
+    Doc* d = docs_.front_doc();
+    if (!d || d->read_only || d->loading || !note_file(d->ed.path)) return false;
+    const u64 cur = d->ed.cursor(), line = d->ed.buf.line_of(cur), start = d->ed.buf.line_start(line);
+    if (cur - start > 10'000) return false;
+    const std::string text = d->ed.buf.text(start, std::min<u64>(d->ed.line_end(line) - start, 20'000));
+    NoteTyping at;
+    if (!note_typing(text, cur - start, &at)) return false;
+    const std::string in = note_of(docs_.front_path());
+    if (begin) {
+        if (in.empty()) return false;
+        // (In a cell of code, two brackets are the language's.)
+        const Note note = note_read(d->ed.buf.text(0, d->ed.buf.size()));
+        if (std::ranges::any_of(note.cells, [&](const NoteCell& c) { return line >= c.line && line < c.end; }) || line < note.front.lines) return false;
+    }
+    if (!names_) {
+        ask_names();
+        return false;
+    }
+    *from = start + at.from;
+    *tail = static_cast<u32>(at.tail);
+    const std::vector<NoteNames::Name>& all = names_->names();
+    for (const u32 i : note_complete(*names_, std::string_view(text).substr(at.from, cur - start - at.from), kMostOffered)) {
+        const NoteNames::Name& n = all[i];
+        const std::string name = names_->link_name(n.note);
+        const bool said = !name.empty() && (!n.alias || n.text.find_first_of("[]|\n") == std::string::npos);
+        CompletionItem it;
+        it.label = it.filter = n.text;
+        const std::string& path = names_->notes()[n.note].path;
+        const std::string dir(path_dir(path));
+        it.detail = n.alias ? shown(path) : dir;
+        it.kind = n.alias ? 18 : 17;  // (the protocol's Reference, File)
+        // (One no [[link]] can say, "C# basics": Markdown's link, for the [[ too.)
+        it.insert = said ? name + (n.alias ? (text.starts_with('|') ? "\\|" : "|") + n.text : std::string()) + "]]" : names_->link_to(n.note, in, n.alias ? n.text : std::string(), text.starts_with('|'));
+        it.replace_from = said ? *from : *from - 2;
+        it.replace_tail = *tail;
+        out->push_back(std::move(it));
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- followed
+
+bool NoteLinksFeature::follow(u64 at) {
+    const Doc* d = docs_.front_doc();
+    const std::string in = d ? note_of(docs_.front_path()) : std::string();
+    if (in.empty()) return false;
+    const Note note = note_read(d->ed.buf.text(0, d->ed.buf.size()));
+    const NoteLink* l = note_link_at(note, at);
+    if (!l) return false;
+    go(*l, in, false);
+    return true;
+}
+
+bool NoteLinksFeature::peek(u64 at) {
+    const Doc* d = docs_.front_doc();
+    const std::string in = d ? note_of(docs_.front_path()) : std::string();
+    if (in.empty()) return false;
+    const Note note = note_read(d->ed.buf.text(0, d->ed.buf.size()));
+    if (const NoteLink* l = note_link_at(note, at)) go(*l, in, true);
+    else status_.notify("There is no link under the cursor");
+    return true;
+}
+
+void NoteLinksFeature::follow_here() {
+    const Doc* d = docs_.front_doc();
+    if (!d || !follow(d->ed.cursor())) status_.notify(note_of(docs_.front_path()).empty() ? "Links are followed in a note of the notes folder: open one first" : "There is no link under the cursor");
+}
+
+void NoteLinksFeature::peek_here() {
+    const Doc* d = docs_.front_doc();
+    if (!d || !peek(d->ed.cursor())) status_.notify("A linked note is peeked at from a note of the notes folder: open one first");
+}
+
+// Where a link goes, once every note there is has been read; the note made,
+// if there is none (peek: said).
+void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek) {
+    if (link.outside()) return peek ? status_.notify(link.target + " is no note: following the link opens it") : layout_.open_link(link.target, false);
+    if (link.target.empty()) return go_file(notes_.folder() + "/" + in, link, peek);
+    NotesIndex* ix = notes_.index();
+    if (!ix) return;
+    ++under_way_;
+    ix->read([this, link, in, peek, folder = ix->folder(), main = tasks_.main_queue().handle()] {
+        main.post([this, link, in, peek, folder] {
+            if (under_way_) --under_way_;
+            if (!notes_.index()) return;
+            look_up([this, link, in, peek, folder](NotesDb* db) -> std::function<void()> {
+                const NoteNames names(db ? db->notes() : std::vector<NoteInfo>(), folder);
+                if (const i32 i = names.find(link, in); i >= 0) return [this, link, peek, path = folder + "/" + names.notes()[static_cast<u32>(i)].path] { go_file(path, link, peek); };
+                // A file that is no note, or one not read yet: beside the
+                // note, from the top, or (a [[link]]) anywhere by its name.
+                std::vector<std::string> at;
+                const std::string beside = note_target_path(link.target, in, folder);
+                if (!beside.empty()) at.push_back(folder + "/" + beside);
+                if (link.target[0] == '/') at.push_back(link.target);
+                else at.push_back(folder + "/" + link.target);
+                for (const std::string& p : at)
+                    if (fs_kind(p) == 1) return [this, link, peek, p] { go_file(p, link, peek); };
+                const bool file = names_file(link.target) || link.target[0] == '/';
+                if (file && link.wiki)
+                    if (const std::string p = file_named(folder, path_base(link.target)); !p.empty()) return [this, link, peek, p] { go_file(p, link, peek); };
+                return [this, link, peek, file, beside] {
+                    if (file) return status_.notify("No file " + link.target, 1);
+                    std::string why;
+                    const std::string name = note_new_file(link.wiki ? link.target : beside, &why);
+                    if (name.empty()) return status_.notify(why.empty() ? "The link names no note" : why, 1);
+                    if (peek) return status_.notify("There is no note \"" + shown(name) + "\" yet: following the link makes it");
+                    NoteStart start;
+                    const std::string path = notes_.made_note(name, &why, &start);
+                    if (path.empty()) return status_.notify(why, 2);
+                    input_.remember_place();
+                    docs_.open_at(path, start.line, start.col);
+                    status_.notify("Made the note " + shown(name));
+                };
+            });
+        });
+    });
+}
+
+void NoteLinksFeature::go_file(const std::string& path, const NoteLink& link, bool peek) {
+    u64 line = 0;
+    bool lost = false;
+    if (!link.heading.empty()) {
+        if (!note_file(path)) {  // ("main.cpp#L12")
+            if (link.heading[0] == 'L') line = std::strtoull(link.heading.c_str() + 1, nullptr, 10);
+            if (line) --line;
+        } else {
+            std::string text, err;
+            const Doc* d = session_.edit_doc(path);
+            if (d && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size());
+            else (void)fs_read_whole(path, &text, &err, kLargest, {});
+            const i64 at = note_heading_line(note_read(text), link.heading);
+            lost = at < 0;
+            line = static_cast<u64>(std::max<i64>(at, 0));
+        }
+    }
+    if (peek) {
+        LspLocation at;
+        at.path = path;
+        at.line = static_cast<u32>(line);
+        code_.peek_show(at);
+    } else {
+        input_.remember_place();
+        docs_.open_at(path, line, 0);
+    }
+    if (lost) status_.notify(std::string(note_title(path)) + " has no heading \"" + link.heading + "\"", 1);
+}
+
+bool NoteLinksFeature::uses(u64 at) {
+    const Doc* d = docs_.front_doc();
+    const std::string in = d ? note_of(docs_.front_path()) : std::string();
+    if (in.empty()) return false;
+    if (!notes_.index()) return true;
+    const Note note = note_read(d->ed.buf.text(0, d->ed.buf.size()));
+    const NoteLink* l = note_link_at(note, at);
+    NoteLink self;  // (no name: this note)
+    look_up([this, in, link = l && !l->outside() ? *l : self, folder = notes_.index()->folder()](NotesDb* db) -> std::function<void()> {
+        const NoteNames names(db ? db->notes() : std::vector<NoteInfo>(), folder);
+        const i32 i = names.find(link, in);
+        if (i < 0) return [this, link] { status_.notify(link.target.empty() ? std::string("This note is not in the notes' index yet") : "There is no note \"" + link.target + "\" yet", 1); };
+        const std::string path = names.notes()[static_cast<u32>(i)].path;
+        std::vector<NoteHit> hits = db->links_to(path, names);
+        return [this, path, folder, hits = std::move(hits)] {
+            if (hits.empty()) return status_.notify("No other note links to " + shown(path));
+            std::vector<ResultHit> rows;
+            for (const NoteHit& h : hits) {
+                ResultHit r;
+                r.path = folder + "/" + h.path;
+                r.line = h.line;
+                r.col = h.col;
+                r.len = h.marks.empty() ? 0 : h.marks[0].second - h.marks[0].first;
+                r.text = h.text;
+                rows.push_back(std::move(r));
+            }
+            panels_.quickfix("Links to " + shown(path) + ": " + std::to_string(rows.size()), std::move(rows));
+        };
+    });
+    return true;
+}
+
+// ---------------------------------------------------------------- renamed
+
+void NoteLinksFeature::rename() {
+    const std::string in = note_of(docs_.front_path());
+    if (in.empty()) return status_.notify("Open a note of the notes folder first: the one in front is renamed", 1);
+    const std::string was = notes_.folder() + "/" + in;
+    if (fs_kind(was) != 1) return status_.notify("Save the note first: it is not on disk yet", 1);
+    status_.ask("Rename or move " + shown(in), shown(in), [this, in, was](const std::string& typed) {
+        std::string why;
+        const std::string to = note_new_file(typed, &why);
+        if (!why.empty()) return status_.notify(why, 1);
+        if (to.empty() || to == in) return;
+        const std::string path = notes_.folder() + "/" + to;
+        FileTx tx{"the rename of a note", 0, {}};
+        std::vector<std::string> made;  // (the folders it needs, the outermost last)
+        for (std::string dir(path_dir(path)); fs_kind(dir) == 0; dir = path_dir(dir)) made.push_back(dir);
+        for (auto it = made.rbegin(); it != made.rend(); ++it) tx.steps.push_back({FileStep::kMakeDir, *it, {}, {}, {}});
+        tx.steps.push_back({FileStep::kMove, was, path, {}, {}});
+        std::vector<std::string> failed;
+        if (!session_.files_do(tx, &failed)) return status_.notify("Not renamed: " + session_.files_said(failed), 2);
+        session_.files_renamed({{was, path}});
+        session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+        panels_.panel_refresh();
+        refactors_.files_moved({{was, path}});
+    });
+    status_.find_ask_footer("Its name, or folder/name: every link to it follows");
+}
+
+void NoteLinksFeature::moved(const std::vector<std::pair<std::string, std::string>>& moves) {
+    NoteMoves mine;
+    for (const auto& [from, to] : moves) {
+        if (is_remote(from) || is_remote(to)) continue;
+        const std::string a = notes_.inside(from), b = notes_.inside(to);
+        if (!a.empty() && !b.empty() && a != b) mine.emplace_back(a, b);
+    }
+    if (mine.empty()) return;
+    NotesIndex* ix = notes_.index();
+    if (!ix) return;
+    ix->look();  // (as the files are now, not as the system gets to say so)
+    ++under_way_;
+    ix->read([this, mine, first = moves.front(), folder = ix->folder(), main = tasks_.main_queue().handle()] {
+        main.post([this, mine, first, folder] {
+            if (under_way_) --under_way_;
+            if (!notes_.index()) return;
+            look_up([this, mine, first, folder](NotesDb* db) -> std::function<void()> {
+                if (!db) return [this] { status_.notify("The links to what was moved were not changed: the notes' index cannot be read", 2); };
+                const auto how = std::make_shared<const NoteMoved>(note_moved(db->notes(), mine, folder));
+                std::set<std::string> found;
+                std::string was, now;
+                db->each_link([&](const std::string& path, const NoteLink& l) {
+                    if (path != was) was = path, now = note_moved_to(how->moves, note_moved_back(how->moves, path));
+                    if (!found.contains(now) && note_link_moved(l, now, *how)) found.insert(now);
+                });
+                return [this, how, first, notes = std::vector<std::string>(found.begin(), found.end())] { moved_apply(how, notes, first); };
+            });
+        });
+    });
+}
+
+// The notes with a link to change (from the notes folder), and those open
+// with text of their own not saved: each read as it is now, all changed as
+// one with the move.
+void NoteLinksFeature::moved_apply(const std::shared_ptr<const NoteMoved>& how, std::vector<std::string> notes, std::pair<std::string, std::string> first) {
+    const std::string folder = how->after.folder();
+    for (const Doc* d : docs_.open_docs())
+        if (d->ed.modified() && d->title.empty())
+            if (const std::string n = note_of(full_path(d->ed.path)); !n.empty() && std::ranges::find(notes, n) == notes.end()) notes.push_back(n);
+    LspWorkspaceEdit e;
+    e.utf16 = false;
+    size_t unread = 0;
+    for (const std::string& n : notes) {
+        const std::string path = folder + "/" + n;
+        std::string text, err;
+        const Doc* d = session_.edit_doc(path);
+        if (d && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size());
+        else if (!fs_read_whole(path, &text, &err, kLargest, {})) {
+            ++unread;
+            continue;
+        }
+        const std::vector<NoteLinkEdit> edits = note_move_edits(text, note_read(text), n, *how, [&](const std::string& p) { return fs_kind(folder + "/" + p) != 0; });
+        if (!edits.empty()) e.files.push_back(file_edit(path, text, edits));
+    }
+    if (unread) status_.notify(std::to_string(unread) + (unread == 1 ? " note" : " notes") + " could not be read: links in them may name what was moved", 1);
+    if (e.empty()) return;
+    size_t links = 0;
+    for (const LspFileEdit& f : e.files) links += f.edits.size();
+    EditHow with;
+    with.what = "the links to what was moved";
+    with.save = with.keep = true;
+    with.moved_from = first.first, with.moved_to = first.second;
+    std::string said;
+    if (!code_.lsp_apply(e, &said, with)) return status_.notify("The links to what was moved: " + said, 2);
+    for (const LspFileEdit& f : e.files) notes_.saved(f.path);
+    status_.notify(std::to_string(links) + (links == 1 ? " link in " : " links in ") + std::to_string(e.files.size()) + (e.files.size() == 1 ? " note follows" : " notes follow") + " the move");
+}
+
+// ---------------------------------------------------------------- the side panel's tabs
+
+void NoteLinksFeature::links_show() {
+    if (notes_.own_window()) {
+        for (u32 t = 0; t < 64; ++t)
+            if (layout_.panel_tab_name(t) == "Links") return layout_.panel_show_tab(t), panels_.panel_focus(true);
+        return;
+    }
+    if (!uses(~0ull)) status_.notify("Open a note of the notes folder first: the links to it are listed", 1);
+}
+
+void NoteLinksFeature::tags_show() {
+    if (notes_.own_window()) {
+        for (u32 t = 0; t < 64; ++t)
+            if (layout_.panel_tab_name(t) == "Tags") return layout_.panel_show_tab(t), panels_.panel_focus(true);
+        return;
+    }
+    if (!notes_.index()) return;
+    look_up([this](NotesDb* db) {
+        return [this, tags = db ? db->tags() : std::vector<NoteTagUse>()] {
+            if (tags.empty()) return status_.notify("There are no tags in the notes: #name in a note is one");
+            std::vector<std::string> rows, many;
+            for (const NoteTagUse& t : tags) rows.push_back("#" + t.name), many.push_back(std::to_string(t.notes));
+            status_.choose("The notes' tags", std::move(rows), [this, tags](int i) {
+                if (i < 0 || static_cast<size_t>(i) >= tags.size()) return;
+                // (Once this box has shut: the next opens in its place.)
+                tasks_.main_queue().post([this, typed = "tag:" + tags[static_cast<size_t>(i)].name + " "] {
+                    notes_.find();
+                    if (status_.find_open()) (void)input_.find_typed(typed.c_str());
+                });
+            });
+            status_.find_notes(std::move(many));
+        };
+    });
+}
+
+void NoteLinksFeature::refresh(Tab t) {
+    View& v = *views_[t];
+    if (v.asked) return void(v.again = true);
+    if (fs_kind(notes_.folder()) != 2 || !notes_.index()) return;
+    v.asked = true;
+    const auto took = [this, t] {
+        View& w = *views_[t];
+        w.asked = false;
+        w.known = true;
+        rows_make(t);
+        if (std::exchange(w.again, false)) refresh(t);
+    };
+    if (t == kTags) {
+        look_up([this, took](NotesDb* db) {
+            return [this, took, tags = db ? db->tags_at() : std::vector<NoteTagAt>()]() mutable {
+                views_[kTags]->tags = std::move(tags);
+                took();
+            };
+        });
+        return;
+    }
+    look_up([this, took, note = v.note, folder = notes_.index()->folder()](NotesDb* db) {
+        const auto names = std::make_shared<const NoteNames>(db ? db->notes() : std::vector<NoteInfo>(), folder);
+        std::vector<NoteHit> links, mentions;
+        bool more = false;
+        if (db && !note.empty()) links = db->links_to(note, *names), mentions = db->mentions(note, *names, kMostMentions, &more);
+        return [this, took, note, names, links = std::move(links), mentions = std::move(mentions), more]() mutable {
+            View& w = *views_[kLinks];
+            if (w.note == note) w.backlinks = std::move(links), w.mentions = std::move(mentions), w.more = more, w.names = names;
+            took();
+        };
+    });
+}
+
+void NoteLinksFeature::rows_make(Tab t) {
+    View& v = *views_[t];
+    if (t == kTags) v.rows = note_tag_rows(v.tags, v.open);
+    else if (v.note.empty()) v.rows.clear();
+    else v.rows = note_link_rows(v.outline, v.backlinks, v.mentions, v.more, v.shut);
+    if (v.sel >= v.rows.size()) v.sel = v.rows.empty() ? 0 : static_cast<u32>(v.rows.size() - 1);
+    ++v.gen;
+    status_.redraw();
+}
+
+// (Asked before each frame the tab is on show: what it is of, seen to be so.)
+u64 NoteLinksFeature::gen(Tab t) {
+    View& v = *views_[t];
+    if (t == kTags) {
+        if (!v.known && !v.asked) refresh(t);
+        return v.gen;
+    }
+    const Doc* d = docs_.front_doc();
+    if (!d) return v.gen;
+    if (d->id != v.doc || (d->ed.revision() != v.revision && !d->loading)) {
+        const std::string note = note_of(docs_.front_path());
+        // (A tab that is no note, a terminal say: the last note stays.)
+        if (!note.empty() || v.note.empty()) {
+            v.outline = note.empty() ? std::vector<NoteHeading>() : note_read(d->ed.buf.text(0, d->ed.buf.size())).headings;
+            if (note != v.note) {
+                v.note = note;
+                v.backlinks.clear(), v.mentions.clear();
+                v.sel = v.top = 0;
+                v.known = false;
+                refresh(t);
+            }
+            rows_make(t);
+        }
+        v.doc = d->id;
+        v.revision = d->ed.revision();
+    }
+    return v.gen;
+}
+
+void NoteLinksFeature::panel_draw(Tab t, TextBox& box, bool focused) {
+    View& v = *views_[t];
+    Font& font = frame_.font();
+    const u32 cols = box.cols, rows = box.rows;
+    const std::string title = t == kTags ? std::to_string(tag_count(v.tags)) + " in the notes" : v.note.empty() ? std::string("Links") : std::string(note_title(v.note));
+    put(box, font, 1, 0, fit_text(title, cols), ink::kHeading);
+    v.body = rows > 3 ? rows - 3 : 0;
+    if (v.rows.empty()) {
+        const char* why = !v.known && v.asked ? "Reading\xE2\x80\xA6" : t == kTags ? "No tags yet: #name in a note is one, #name/part one in it." : "Open a note: its outline, the notes that link to it and those that only mention it are listed here.";
+        u32 y = 2;
+        for (const std::string& line : wrap_words(why, cols))
+            if (y + 1 < rows) put(box, font, y++, 0, line, ink::kMuted);
+        return;
+    }
+    const u32 n = static_cast<u32>(v.rows.size());
+    if (std::exchange(v.to_sel, false) && v.body) v.top = std::clamp(v.top, v.sel + 1 > v.body ? v.sel + 1 - v.body : 0, v.sel);
+    v.top = std::min(v.top, n > v.body ? n - v.body : 0);
+    for (u32 r = 0; r < v.body && v.top + r < n; ++r) {
+        const NoteRow& row = v.rows[v.top + r];
+        const u32 y = 2 + r, x = std::min(2 * row.depth, cols / 2);
+        const bool folds = row.kind == NoteRow::kSection || row.kind == NoteRow::kTag;
+        if (folds) put(box, font, y, x, row.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);
+        const u32 at = x + 2, nw = static_cast<u32>(row.note.size());
+        const u32 room = cols > at + nw + 1 ? cols - at - (nw ? nw + 1 : 0) : 1;
+        const Ink in = row.kind == NoteRow::kSection ? ink::kHeading : ink::kText;
+        if (row.kind == NoteRow::kLine) put_line(box, font, y, at, room, (row.section == kNoteBacklinks ? v.backlinks : v.mentions)[row.index]);
+        else put(box, font, y, at, fit_text(row.text, room, row.kind == NoteRow::kNote), in);
+        if (nw && cols > at + nw) put(box, font, y, cols - nw, row.note, ink::kMuted);
+        if (v.top + r != v.sel) continue;
+        if (focused) box.select_row(y);
+        else
+            for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
+    }
+    static constexpr Hint kLinkKeys[] = {{"Enter", "open"}, {"l", "link the mention"}}, kKeys[] = {{"Enter", "open"}};
+    const bool mention = t == kLinks && v.sel < n && v.rows[v.sel].kind == NoteRow::kLine && v.rows[v.sel].section == kNoteMentions;
+    const std::vector<Hint> hints = fit_hints(mention ? std::span<const Hint>(kLinkKeys) : std::span<const Hint>(kKeys), cols, font);
+    if (rows > 3) put_hints(box, font, rows - 1, 0, hints);
+}
+
+void NoteLinksFeature::fold_row(Tab t, int open) {
+    View& v = *views_[t];
+    if (v.sel >= v.rows.size()) return;
+    const NoteRow row = v.rows[v.sel];
+    if ((row.kind != NoteRow::kSection && row.kind != NoteRow::kTag) || (!row.open && open == 0)) {  // (Left: to what it is in)
+        if (open != 0) return;
+        for (u32 i = v.sel; i-- > 0;)
+            if (v.rows[i].kind == NoteRow::kSection || (v.rows[i].kind == NoteRow::kTag && v.rows[i].depth < row.depth)) return void(v.sel = i);
+        return;
+    }
+    const bool on = open < 0 ? !row.open : open > 0;
+    if (row.kind == NoteRow::kSection) {
+        if (on) v.shut.erase(row.section);
+        else v.shut.insert(row.section);
+    } else {
+        const std::string key = note_tag_key(v.tags, row);
+        if (on) v.open.insert(key);
+        else v.open.erase(key);
+    }
+    rows_make(t);
+}
+
+void NoteLinksFeature::open_row(Tab t) {
+    View& v = *views_[t];
+    if (v.sel >= v.rows.size()) return;
+    const NoteRow row = v.rows[v.sel];
+    if (row.kind == NoteRow::kSection || row.kind == NoteRow::kTag) return fold_row(t, -1);
+    const std::string folder = notes_.folder() + "/";
+    std::string path;
+    u64 line = 0, col = 0;
+    if (row.kind == NoteRow::kHeading) {
+        path = folder + v.note, line = v.outline[row.index].line;
+    } else if (t == kTags) {
+        const NoteTagAt& at = v.tags[row.index];
+        path = folder + at.path, line = at.line, col = at.col;
+    } else {
+        const NoteHit& h = (row.section == kNoteBacklinks ? v.backlinks : v.mentions)[row.index];
+        path = folder + h.path, line = h.line, col = h.col;
+    }
+    panels_.panel_focus(false);
+    input_.remember_place();
+    docs_.open_at(path, line, col);
+}
+
+// The mention chosen made a link, showing the text that is there.
+void NoteLinksFeature::link_mention() {
+    View& v = *views_[kLinks];
+    if (v.sel >= v.rows.size() || v.rows[v.sel].kind != NoteRow::kLine || v.rows[v.sel].section != kNoteMentions || !v.names) return;
+    const NoteHit h = v.mentions[v.rows[v.sel].index];
+    const i32 me = v.names->at(v.note);
+    if (me < 0 || h.marks.empty()) return;
+    const std::string written = h.text.substr(h.marks[0].first, h.marks[0].second - h.marks[0].first), path = notes_.folder() + "/" + h.path;
+    std::string text, err;
+    const Doc* d = session_.edit_doc(path);
+    if (d && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size());
+    else if (!fs_read_whole(path, &text, &err, kLargest, {})) return status_.notify(shown(h.path) + " could not be read: " + err, 2);
+    size_t start = 0;
+    for (u32 l = 0; l < h.line && start != std::string::npos; ++l) start = text.find('\n', start) == std::string::npos ? std::string::npos : text.find('\n', start) + 1;
+    if (start == std::string::npos || text.compare(std::min(start + h.col, text.size()), written.size(), written) != 0) return status_.notify(shown(h.path) + " has changed since: it is not said there now", 1);
+    const u32 from = static_cast<u32>(start) + h.col;
+    const bool table = str_trim_left(std::string_view(text).substr(start)).starts_with('|');
+    LspWorkspaceEdit e;
+    e.utf16 = false;
+    e.files.push_back(file_edit(path, text, {{from, from + static_cast<u32>(written.size()), v.names->link_to(static_cast<u32>(me), h.path, written, table)}}));
+    EditHow how;
+    how.what = "the link to a note";
+    how.save = how.keep = true;
+    std::string said;
+    if (!code_.lsp_apply(e, &said, how)) return status_.notify("Not linked: " + said, 2);
+    notes_.saved(path);
+    status_.notify("Linked in " + shown(h.path));
+}
+
+bool NoteLinksFeature::panel_key(Tab t, const SDL_KeyboardEvent& k) {
+    if (k.mod & (kPrimaryMod | SDL_KMOD_ALT | SDL_KMOD_CTRL)) return false;
+    View& v = *views_[t];
+    const u32 n = static_cast<u32>(v.rows.size()), page = std::max(1u, v.body);
+    switch (k.key) {
+        case SDLK_UP: v.sel = n ? (v.sel + n - 1) % n : 0; break;
+        case SDLK_DOWN: v.sel = n ? (v.sel + 1) % n : 0; break;
+        case SDLK_PAGEUP: v.sel = v.sel > page ? v.sel - page : 0; break;
+        case SDLK_PAGEDOWN: v.sel = n ? std::min(n - 1, v.sel + page) : 0; break;
+        case SDLK_HOME: v.sel = 0; break;
+        case SDLK_END: v.sel = n ? n - 1 : 0; break;
+        case SDLK_RIGHT: fold_row(t, 1); break;
+        case SDLK_LEFT: fold_row(t, 0); break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: open_row(t); break;
+        case SDLK_L:
+            if (t != kLinks) return false;
+            link_mention();
+            break;
+        default: return false;
+    }
+    v.to_sel = true;
+    ++v.gen;
+    status_.redraw();
+    return true;
+}
+
+void NoteLinksFeature::panel_click(Tab t, int row, const SDL_MouseButtonEvent& b) {
+    View& v = *views_[t];
+    if (b.button != SDL_BUTTON_LEFT || row < 2 || static_cast<u32>(row) - 2 >= v.body) return;
+    const u32 i = v.top + static_cast<u32>(row) - 2;
+    if (i >= v.rows.size()) return;
+    v.sel = i;
+    const bool folds = v.rows[i].kind == NoteRow::kSection || v.rows[i].kind == NoteRow::kTag;
+    if (folds || b.clicks >= 2) open_row(t);  // (a line, twice: it opens)
+    ++v.gen;
+    status_.redraw();
+}
+
+void NoteLinksFeature::panel_wheel(Tab t, float dy) {
+    View& v = *views_[t];
+    const i64 most = static_cast<i64>(v.rows.size()) - v.body, by = static_cast<i64>(dy > 0 ? dy + 0.5f : dy - 0.5f);
+    v.top = static_cast<u32>(std::clamp<i64>(static_cast<i64>(v.top) - by, 0, std::max<i64>(most, 0)));
+    ++v.gen;
+    status_.redraw();
+}
+
+std::string NoteLinksFeature::dump(Tab t) {
+    std::string out;
+    for (const NoteRow& r : views_[t]->rows) out += (out.empty() ? "" : " | ") + std::string(2 * r.depth, ' ') + r.text + (r.note.empty() ? "" : " " + r.note);
+    return out.empty() ? "none" : out;
+}
+
+}  // namespace blit

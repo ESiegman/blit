@@ -167,10 +167,12 @@ def test_arrows_on_the_welcome_page(t):
     t.check("and Up back the way it came", c("key:Down;key:Down;key:Up;key:Up"), "p")
     t.check("along the small buttons", c("key:Down;key:Right;key:Right;key:Right;key:Right"), "q")
     t.check("Up and Down keep to the column they began in", c("key:Down;key:Right;key:Right;key:Right;key:Down;key:Up"), "c")
-    # (Where the keys are spelled out, "Ctrl+Shift+F" and not "⇧⌘F", the
-    # small buttons reach under Notes: Down goes to the last.)
-    t.check("Down from Notes, the last: what is under it", c("key:Right;key:Right;key:Right;key:Right;key:Down"), "template:HIP" if t.mac else "q")
-    t.check("and Up from there, back", c("key:Right;key:Right;key:Right;key:Right;key:Down;key:Up"), "N")
+    # (How far the small buttons reach is the machine's font's width, and
+    # its keys', "Ctrl+Shift+F" or "⇧⌘F": under Notes, and Down goes to the
+    # last; or not, and it goes to the template there, whose Up is the last
+    # button where that is over it.)
+    under = [c("key:Right;key:Right;key:Right;key:Right;key:Down"), c("key:Right;key:Right;key:Right;key:Right;key:Down;key:Up")]
+    t.check("Down from Notes, the last, to what is under it, and Up from there", under in (["q", "N"], ["template:HIP", "N"], ["template:HIP", "q"]) or under, True)
     t.check("Right from Recent Projects: the template beside it", c("key:Down;key:Down;key:Right"), "template:C++")
     t.check("and Left, back", c("key:Down;key:Down;key:Right;key:Left"), "1")
     t.check("around the templates' grid", [c("key:Down;key:Down;key:Right;key:Right"), c("key:Down;key:Down;key:Right;key:Down")], ["template:HIP", "template:C"])

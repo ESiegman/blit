@@ -127,8 +127,9 @@ DOMAINS = {
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
-    # irgcctree), and the names in them gone to.
-    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree appir
+    # irgcctree), the names in them gone to, their functions drawn, and the IR
+    # after each of a compiler's passes.
+    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
@@ -147,7 +148,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notefiles notemd notesdb notesindex appnotes",
+    "notes": "notefiles notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable

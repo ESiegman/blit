@@ -85,6 +85,7 @@ public:
     void request_completion(char trigger, bool again = false);
     bool filter_completions();
     void accept_completion();
+    bool note_completion(bool ask);  // the names for a [[link]] being typed in a note, listed (false: none is)
     bool completion_is_typed();
     void show_hover(u64 off, bool at_cursor);
     int lsp_wait_ms() const;

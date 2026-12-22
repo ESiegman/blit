@@ -42,6 +42,9 @@ public:
     // The index asked on a worker, `ask` given it there (null: it cannot be
     // opened). A question under way or waiting is dropped for a newer one.
     void ask(std::function<void(NotesDb*)> ask);
+    // The same, but each asked in its turn and none dropped: what must be
+    // answered though something else is asked (a rename's links).
+    void look_up(std::function<void(NotesDb*)> ask);
     // `then` called on a worker once what is being read now has been (at
     // once, if nothing is): for a question whose answer should have it all.
     void read(std::function<void()> then);
@@ -50,6 +53,7 @@ public:
 private:
     enum What : u8 { kWhole, kDirs, kFile };
     void post(What what, std::string path = {});
+    void answer(std::unique_ptr<NotesDb>& db, const std::function<void(NotesDb*)>& ask, const CancelToken& token);
     void run(What what, const std::string& path, const CancelToken& token);
     NotesDb* opened(std::unique_ptr<NotesDb>& db, bool* fresh, std::string* why) const;
     void say(std::string doing, std::string wrong);
@@ -63,7 +67,8 @@ private:
     std::unique_ptr<DirWatch> watch_;    // (lane_'s)
     std::unique_ptr<NotesDb> writer_;    // (lane_'s)
     std::unique_ptr<NotesDb> reader_;    // (asks_'s)
-    JobLane lane_{"notes"}, asks_{"notes asked"};
+    std::unique_ptr<NotesDb> looker_;    // (looks_'s)
+    JobLane lane_{"notes"}, asks_{"notes asked"}, looks_{"notes looked up"};
 };
 
 }  // namespace blit

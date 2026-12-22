@@ -1,29 +1,38 @@
 #pragma once
 // Notes (appnotes.cpp, over notesindex.hpp): the folder notes.folder
 // names, indexed from the first time it is asked for and kept current from
-// then on; "Find in notes…", a new note, today's, a link, the open tasks, a
-// line captured in Inbox.md, and the Notes window they are opened in (`blit
+// then on; "Find in notes…", a new note, a day's, a link, the tasks (the
+// Tasks tab: appnotetasks.cpp), a line captured in Inbox.md, and the Notes window they are opened in (`blit
 // --notes`, a blit of its own: App::notes_begin): a feature of its own,
 // through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "notetasks.hpp"
+#include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
 
+struct SDL_KeyboardEvent;
+struct SDL_MouseButtonEvent;
+
 namespace blit {
 
+class Font;
 class NotesDb;
 class NotesIndex;
-struct NoteHit;
+struct NoteStart;
+struct Ink;
+struct TextBox;
 
 class NotesFeature {
 public:
-    NotesFeature(BufferAccess& docs, Status& status, Workspace& workspace, TaskRunner& tasks);
+    NotesFeature(BufferAccess& docs, Status& status, Workspace& workspace, TaskRunner& tasks, PanelHost& panels);
     ~NotesFeature();
     NotesFeature(const NotesFeature&) = delete;
     NotesFeature& operator=(const NotesFeature&) = delete;
@@ -39,9 +48,11 @@ public:
     // "Open the notes": the Notes window brought to the front, or started;
     // `path` (a note's; "" none) opened in it. In the Notes window itself,
     // opened here.
-    void open(const std::string& path = {}, u64 line = 0);
-    void make();     // "New note…": its name asked, the note made and opened in the Notes window
-    void today();    // "Open today's note", made if it is not there
+    void open(const std::string& path = {}, u64 line = 0, u64 col = 0);
+    void make(const std::string& from = {});  // "New note…": its name asked, the note made (of the template `from`, if there is one) and opened in the Notes window
+    void make_from();  // "New note from a template…": the template chosen first
+    void today();      // "Open today's note", made if it is not there
+    void day_step(bool after);  // "Open the daily note after" (or before) the one in front, else today's
     void link();     // "Insert a link to a note…", chosen from their names, at the cursor or over what is selected
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
@@ -55,6 +66,28 @@ public:
     // The same, made if it is not there (the folder it is in must be): ""
     // and *why if it cannot be.
     std::string made_folder(std::string* why) const;
+
+    // The side panel's Tasks tab (the Notes window's; appnotetasks.cpp): the
+    // notes' tasks by when they are due, ticked there in their notes.
+    void tasks_shown();  // (made the tab shown: what was ticked before is gone from it)
+    void tasks_frame();  // (before each frame, while it is shown: read again if a note, or the day, is another now)
+    u64 tasks_gen() const;
+    // (name_at: a task put at a row and a column, cut to so many columns, in the panel's own typeface.)
+    void tasks_draw(TextBox& box, Font& font, bool focused, const std::function<void(u32, u32, const std::string&, u32, Ink)>& name_at);
+    bool tasks_key(const SDL_KeyboardEvent& k);
+    void tasks_click(int row, int col, const SDL_MouseButtonEvent& b);
+    // A file's path from the notes folder ("": it is not in it).
+    std::string inside(const std::string& path) const;
+    // Whether this is the Notes window.
+    bool own_window() const { return !workspace_.notes_window().empty(); }
+    // The note `file` (from the notes folder) made, if it is not there: its
+    // whole path ("" and *why: it could not be). It starts from the template
+    // `from` ("": daily for a day's note, else note), or with its name as its
+    // heading where there is no such template; *start: what it was given, if
+    // it was made now.
+    std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // Told, on the main thread, when the index says something else.
+    std::function<void()> on_changed;
 
     bool busy() const;  // (the tests: something is being read, or asked)
     std::string dump(const std::string& what);
@@ -74,16 +107,41 @@ private:
     void ask_read(std::function<std::function<void()>(NotesDb*)> ask);
     void changed();
     const char* wrong_folder(const std::string& at) const;  // why it cannot be a notes folder (null: it can)
-    void open_new(const std::string& file);                 // a note of the folder's: made if it is not there, and opened
+    void open_new(const std::string& file, const std::string& from = {});  // made_note, and opened
+    Doc* open_changed(const std::string& path) const;       // the tab that has a file with changes not saved (null: none)
     std::string write(const std::string& path, const std::string& text);  // "" or why not
     bool other_windows() const;  // whether this run may talk to the Notes window (not a test's, but at its own socket)
+
+    // The Tasks tab: its tasks as last read (those open, and those ticked
+    // there since it was shown), and what is being read.
+    struct TaskTab {
+        std::vector<NoteTaskIn> tasks;
+        std::vector<NoteTaskLine> lines;
+        std::set<std::string> ticked;  // (task_key's: they stay, ticked, until the tab is shown again)
+        bool on = false, all = false;  // (it has been shown; those done are listed too)
+        u64 asked = 0, told = 0, gen = 1;
+        u64 changes = 0;               // (the notes open with changes not saved, as they were when asked)
+        std::string day;               // (today, when asked)
+        std::string chosen;            // (the task chosen: task_key's)
+        size_t sel = 0, top = 0;       // (rows of lines)
+        u32 body = 0, first = 2;       // (the panel's rows they take, from which)
+    };
+    void tasks_read();
+    void tasks_lines();
+    void tasks_choose(i64 to, int way);
+    void tasks_tick(size_t row);
+    void tasks_open(size_t row);
+    std::string tasks_dump() const;
 
     BufferAccess& docs_;
     Status& status_;
     Workspace& workspace_;
     TaskRunner& tasks_;
+    PanelHost& panels_;
+    TaskTab tab_;
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
+    mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
     u64 asked_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };

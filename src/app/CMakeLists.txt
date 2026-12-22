@@ -110,6 +110,7 @@ add_executable(blit
   appioc.cpp
   appirqshare.cpp
   appir.cpp
+  appirgraph.cpp
   appisa.cpp
   appissues.cpp
   appjson.cpp
@@ -140,7 +141,9 @@ add_executable(blit
   appmutation.cpp
   appnav.cpp
   appnotebook.cpp
+  appnotelinks.cpp
   appnotes.cpp
+  appnotetasks.cpp
   appnumber.cpp
   apptransform.cpp
   appomniprobe.cpp

@@ -109,6 +109,7 @@ target_sources(blit PRIVATE
   ircompilers.cpp
   irgimple.cpp
   irllvm.cpp
+  irgraph.cpp
   irmlir.cpp
   irpasses.cpp
   irpassesgcc.cpp
@@ -168,9 +169,12 @@ target_sources(blit PRIVATE
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
+  notelinks.cpp
   notemd.cpp
   notesdb.cpp
   notesindex.cpp
+  notetasks.cpp
+  notetemplate.cpp
   notify.cpp
   omniprobe.cpp
   packs.cpp

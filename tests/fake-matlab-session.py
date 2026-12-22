@@ -23,7 +23,7 @@ fprintf, error, warning, pause (Ctrl+C stops it), and figures: plot,
 figure, title, step, bode, pzmap, freqz, pspectrum each draw on one, which
 blit_session exports as a PNG of the Plots tab's size, with its axes
 (NAME.axes) so that blit can pan and zoom it. Every line it reads is
-written down in $FAKE_MATLAB_LINES, if set, after "line ".
+written down in $FAKE_MATLAB_LINES, if set, after "line "; a pause begun, as "pausing".
 """
 
 import json
@@ -838,6 +838,7 @@ class Matlab:
                 self.stopped()
             return None
         if name == "pause":
+            log("pausing")
             end = time.time() + (n(0) if a else 0)
             while time.time() < end:
                 time.sleep(0.02)
