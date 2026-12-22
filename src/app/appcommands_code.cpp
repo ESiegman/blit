@@ -14,6 +14,7 @@
 #include "appasm.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
+#include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
@@ -72,6 +73,9 @@ BLIT_COMMANDS(Code, 700) {
 BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
     cmds.own("Go to the imported module", {}, [this] { cxx_modules().go(); });
+    cmds.own("Go between a compiler definition and its generated code", {}, [this] { compiler_defs().go(); });
+    cmds.own("Show what the compiler definition expands to", {}, [this] { compiler_defs().expand(); });
+    cmds.own("Go to a compiler definition\xE2\x80\xA6", {}, [this] { compiler_defs().find(); });
     cmds.own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake().choose(); });
     cmds.own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     cmds.own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });

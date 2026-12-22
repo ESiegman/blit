@@ -761,6 +761,8 @@ blit recognises by itself:
 | LaTeX | `latex` | `.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` |
 | BibTeX | `bibtex` | `.bib` |
 | Typst | `typst` | `.typ` |
+| TableGen | `tablegen` | `.td` |
+| GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
 Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,

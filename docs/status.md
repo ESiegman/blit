@@ -121,6 +121,7 @@ may differ from it in a way the stand-in does not show.
 | Workflows and vulnerable packages | actionlint 1.7, pip-audit 2.9 against PyPI, act 0.2 | Dec 2026 | Problems found and shown; a workflow run locally with blit's arguments |
 | Verilator profiling, FuseSoC | Verilator 5.032 (gprof, `verilator_profcfunc`, `verilator_gantt`), FuseSoC 2.4.7 | Dec 2026 | The profile read; FuseSoC's file lists matched and the configuration built and run |
 | C++20 modules, PGO, SPICE | clang 21 with CMake 4.2, GCC's PGO, ngspice 45.2 | Dec 2026 | The modules built, PGO's whole path, a netlist run |
+| Compiler definition files | LLVM 22.1.8's RISC-V and MSP430 (`llvm-tblgen` 22), GCC 16.2's riscv and msp430 | Dec 2026 | `ADDI`, `VADD_V`, `ADD16rr`, `add<mode>3` and others followed from their definition to the generated code and back, and expanded |
 | KiCad schematics | kicad-cli 9.0.8, KiCad 9's symbol libraries | Dec 2026 | The nets blit reads match kicad-cli's |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |

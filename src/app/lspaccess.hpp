@@ -116,11 +116,13 @@ public:
     // One's snippets for a language as completions; tree-sitter's
     // captures of a snippet of code; a C or C++ file's compile command
     // looked for; Python bindings' definitions (a server's, if it found
-    // one).
+    // one); a compiler definition file's (the name at a byte, ~0: at the
+    // cursor; false: the file in front is none).
     virtual void snippet_items(const std::string& lang, std::vector<CompletionItem>* out) = 0;
     virtual std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) = 0;
     virtual void cdb_check(const std::string& path) = 0;
     virtual bool bindings_definition(const LspLocation* server) = 0;
+    virtual bool compiler_definition(u64 at) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their
     // blit.lsp.request answers.

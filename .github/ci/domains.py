@@ -150,6 +150,9 @@ DOMAINS = {
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",
+    # The files a compiler is generated from (TableGen, GCC's .md): their
+    # definitions, the code made of them, and what an entry expands to.
+    "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
@@ -171,7 +174,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
-    "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
+    "compilers": "", "gpu": "data build", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "git": "", "tests": "git", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
@@ -182,7 +185,7 @@ FEATURE_USES = {
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
-    "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
+    "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }
 INC = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)

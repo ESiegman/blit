@@ -3283,6 +3283,7 @@ void LspFeature::goto_definition() {
     if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
         if (code_.bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (code_.compiler_definition(~0ull)) return;    // (TableGen, a GCC machine description: appcompdefs.cpp)
         if (server_text(*docs_.front_doc())) status_.notify(why_none(*docs_.front_doc()));
         return;
     }
@@ -3522,6 +3523,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     }
     if (!lsp_->ready()) {
         if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.compiler_definition(~0ull)) return true;  // (TableGen, a GCC machine description: appcompdefs.cpp)
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
@@ -3606,7 +3608,7 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
         lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
     }
-    return false;
+    return cmd && !lsp_->ready() && code_.compiler_definition(frame_.offset_at_point(x, y));
 }
 
 // ---------------------------------------------------------------- links

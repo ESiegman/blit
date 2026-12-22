@@ -95,6 +95,7 @@ const std::vector<Recipe>& recipes() {
         {"coz", {{"apt", "coz-profiler"}}},
         {"afl-fuzz", {{"pacman", "afl++"}, {"apt", "afl++"}, {"dnf", "american-fuzzy-lop"}, {"brew", "afl++"}}},
         {"llvm-mca", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm"}, {"zypper", "llvm"}, {"apk", "llvm"}, {"brew", "llvm"}}},
+        {"llvm-tblgen", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm-devel"}, {"zypper", "llvm-devel"}, {"brew", "llvm"}}},
         {"qemu-system-arm", {{"pacman", "qemu-system-arm"}, {"apt", "qemu-system-arm"}, {"dnf", "qemu-system-arm"}, {"zypper", "qemu-arm"}, {"apk", "qemu-system-arm"}, {"brew", "qemu"}, {"port", "qemu"}}},
         {"pandoc", {{"pacman", "pandoc-cli"}, {"apt", "pandoc"}, {"dnf", "pandoc"}, {"apk", "pandoc-cli"}, {"brew", "pandoc"}, {"port", "pandoc"}}},
         {"asciidoctor", {{"pacman", "asciidoctor"}, {"apt", "asciidoctor"}, {"dnf", "rubygem-asciidoctor"}, {"brew", "asciidoctor"}}},

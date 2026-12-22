@@ -1,5 +1,6 @@
 #include "grammars.hpp"
 #include "netlog.hpp"
+#include "owngrammars.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -97,6 +98,13 @@ const std::vector<GrammarSource>& builtin_grammars() {
          .display = "Devicetree"},                                                                                                     // v0.15.0
         {.name = "kconfig", .repo = "tree-sitter-grammars/tree-sitter-kconfig", .rev = "9934ff456d867d0d0f98ef365a0de410ff4e6705",
          .display = "Kconfig"},                                                                                                        // v1.3.0
+        // What compilers are generated from: LLVM's TableGen (its grammar has
+        // no release: the commit Neovim pins, with Neovim's queries), and
+        // GCC's machine descriptions, whose grammar is blit's own
+        // (owngrammars.hpp: nothing to fetch).
+        {.name = "tablegen", .repo = "tree-sitter-grammars/tree-sitter-tablegen", .rev = "b1170880c61355aaf38fc06f4af7d3c55abdabc4", .comment = "//",
+         .display = "TableGen", .queries = "nvim-treesitter/nvim-treesitter@52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b:runtime/queries/tablegen"},
+        {.name = "gccmd", .comment = ";;", .display = "GCC machine description"},
         // MATLAB (.m, told from Objective-C's by its first line). Its own
         // queries are in folders for each editor, with Neovim's old capture
         // names: nvim-treesitter's, which pins this same commit.
@@ -502,6 +510,7 @@ GrammarState grammar_state_in(const std::string& dir, const GrammarSource& g) {
 // (Installed where grammars are installed into, or carried by the release
 // at the revision the list asks for.)
 GrammarState grammar_state(const GrammarSource& g) {
+    if (g.repo.empty() && own_grammar(g.name)) return GrammarState::kInstalled;
     const GrammarState own = grammar_state_in(grammar_install_dir(), g);
     if (own == GrammarState::kInstalled) return own;
     const GrammarState carried = grammar_state_in(bundled_grammar_dir(), g);
@@ -511,6 +520,7 @@ GrammarState grammar_state(const GrammarSource& g) {
 bool install_grammar(const std::vector<GrammarSource>& list, const std::string& name, std::string* err,
                      const std::function<void(const std::string&)>& say) {
     std::string local;
+    if (const GrammarSource* g = find_grammar(list, grammar_parser(list, name)); g && g->repo.empty() && own_grammar(g->name)) return true;
     return install_with_parents(list, grammar_parser(list, name), err ? err : &local, say, 0);
 }
 
@@ -545,6 +555,10 @@ void print_grammars(const std::vector<GrammarSource>& list) {
     for (const GrammarSource& g : list) {
         if (!g.parser.empty()) {
             std::printf("  %-13s %-10s the %s grammar\n", g.name.c_str(), "", grammar_parser(list, g.name).c_str());
+            continue;
+        }
+        if (g.repo.empty() && own_grammar(g.name)) {
+            std::printf("  %-13s %-10s part of blit\n", g.name.c_str(), "installed");
             continue;
         }
         const GrammarState st = grammar_state(g);
