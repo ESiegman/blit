@@ -328,6 +328,10 @@ if(BLIT_DEV)
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
+  # New notes from templates, the daily notes' days, the Tasks tab's rows, a task ticked in its note (tests/notetasks_test.cpp).
+  add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notetasks_test PRIVATE blit_core)
+  add_test(NAME notetasks COMMAND blit_notetasks_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
   add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)

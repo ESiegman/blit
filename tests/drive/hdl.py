@@ -11,6 +11,7 @@ import glob
 import os
 import re
 import shutil
+import subprocess
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -862,6 +863,12 @@ def test_pins_from_vivado(t):
 
     if not shutil.which("vivado") and not glob.glob("/tools/Xilinx/*/Vivado/bin/vivado") and not glob.glob("/opt/Xilinx/*/Vivado/bin/vivado"):
         t.skip("Vivado is not installed here")
+    # (Its license is in its owner's home: another account's Vivado stops at once.)
+    vivado = shutil.which("vivado") or sorted(glob.glob("/tools/Xilinx/*/Vivado/bin/vivado") + glob.glob("/opt/Xilinx/*/Vivado/bin/vivado"))[-1]
+    t.write("license.tcl", "exit\n")
+    said = subprocess.run([vivado, "-mode", "batch", "-nojournal", "-nolog", "-source", t.path("license.tcl")], cwd=t.dir, env=dict(os.environ, **t.env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+    if "valid license was not found" in said:
+        t.skip("Vivado has no license here")
     t.init(INIT + "blit.opt.editor.modal = true\n")
     t.write("pins/top.sv", PINS_TOP)
     t.write("pins/files.f", "top.sv\n")

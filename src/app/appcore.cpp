@@ -2062,7 +2062,7 @@ struct App::Features {
     ProjFeature proj_boxes{core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
-    NotesFeature notes{core, core, core, core};
+    NotesFeature notes{core, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
