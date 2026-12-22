@@ -214,6 +214,12 @@ bool trace_compile_read(std::string_view text, const std::string& dir, TraceComp
 
 namespace {
 
+// In a table's cell, as code (a | would end the cell).
+std::string cell(std::string s) {
+    for (size_t at = s.find('|'); at != std::string::npos; at = s.find('|', at + 2)) s.insert(at, 1, '\\');
+    return "`" + s + "`";
+}
+
 constexpr PchWay kPchWays[] = {
     {"GCC", ".gch", "-include", false},
     {"Clang", ".pch", "-include-pch", true},
@@ -228,6 +234,24 @@ const PchWay* pch_way(std::string_view program, std::string_view version) {
         version.find("Free Software Foundation") != std::string_view::npos)
         return &kPchWays[0];
     return nullptr;
+}
+
+std::string compiler_said(std::string_view output) {
+    for (size_t at = 0; at < output.size();) {
+        const size_t end = std::min(output.find('\n', at), output.size());
+        std::string_view line = output.substr(at, end - at);
+        at = end + 1;
+        size_t from = std::string_view::npos;
+        for (const std::string_view mark : {"warning: ", "error: "})
+            if (const size_t m = line.find(mark); m != std::string_view::npos) from = std::min(from, m + mark.size());
+        if (from == std::string_view::npos || line.find(kPchNotUsed) != std::string_view::npos) continue;
+        line = line.substr(from);
+        while (line.ends_with(' ') || line.ends_with('\r')) line.remove_suffix(1);
+        if (const size_t option = line.rfind(" [-W"); option != std::string_view::npos && line.ends_with(']')) line = line.substr(0, option);
+        const size_t slash = line.substr(0, line.find(' ')).rfind('/');
+        return std::string(slash == std::string_view::npos ? line : line.substr(slash + 1));
+    }
+    return {};
 }
 
 std::vector<std::string> probe_words(const std::vector<std::string>& words, const std::string& source) {
@@ -521,7 +545,7 @@ void slow_build_time(SlowBuild* b, SlowTimer& t) {
             }
             p.read = read(like, spelled);
             if (p.read < 0) p.no = "its headers do not compile together";
-            else if (!t.precompiled(like, spelled, &p.make, &p.load)) p.no = "the compiler did not make one that it could use";
+            else if (std::string why; !t.precompiled(like, spelled, &p.make, &p.load, &why)) p.no = "the compiler did not make one that it could use" + (why.empty() ? "" : " (" + cell(why) + ")");
             else {
                 p.load = std::max(0.0, p.load - start_of(like));
                 p.saved = -p.make - n * p.load;
@@ -604,12 +628,6 @@ std::string shown(const SlowBuild& b, const std::string& path) { return within(p
 std::string source_shown(const SlowBuild& b, const std::string& out) {
     const auto u = std::ranges::find_if(b.units, [&](const SlowUnit& x) { return x.out == out; });
     return u == b.units.end() ? out : shown(b, u->source);
-}
-
-// In a table's cell, as code (a | would end the cell).
-std::string cell(std::string s) {
-    for (size_t at = s.find('|'); at != std::string::npos; at = s.find('|', at + 2)) s.insert(at, 1, '\\');
-    return "`" + s + "`";
 }
 
 std::string header_name(const SlowBuild& b, const HeaderCost& h) { return h.outside && h.spelled.starts_with('<') ? h.spelled : shown(b, h.path); }

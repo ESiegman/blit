@@ -175,7 +175,8 @@ made in blit's cache of the headers most of the target's files read, and
 timed as it is made and as it is loaded. For a unity build, eight of the
 target's files at a time, the headers of its first eight files are timed
 apart and together. The page shows the lines that turn it on with CMake or
-Meson, and says when a target has it already or would save too little.
+Meson, and says when a target has it already or would save too little, or
+that the compiler refused the precompiled header it made, and why.
 
 It needs `ninja` (CMake's own, or the one on the PATH). Nothing is written
 in the build folder.

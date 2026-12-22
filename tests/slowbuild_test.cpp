@@ -167,6 +167,7 @@ static void test_compilers() {
 // for <vector>, 0.5 for <regex> (0.1 of it <vector>'s again), 0.01 for quick.hpp.
 struct Made : SlowTimer {
     std::vector<std::string> said;
+    std::string refuses;  // (why it uses no precompiled header, if so)
     double read(const SlowUnit&, const std::vector<std::string>& includes) override {
         bool slow = false, vector = false, regex = false, quick = false;
         for (const std::string& i : includes) {
@@ -178,7 +179,8 @@ struct Made : SlowTimer {
         }
         return 0.1 + slow * 1.0 + vector * 0.2 + regex * (vector ? 0.4 : 0.5) + quick * 0.01;
     }
-    bool precompiled(const SlowUnit& u, const std::vector<std::string>& includes, double* make, double* load) override {
+    bool precompiled(const SlowUnit& u, const std::vector<std::string>& includes, double* make, double* load, std::string* why) override {
+        if (!refuses.empty()) return *why = refuses, false;
         *make = read(u, includes) + 0.3;
         *load = 0.15;
         return *make > 0;
@@ -297,6 +299,22 @@ static void test_precompiled() {
           "/p/a.cpp uses: /p/quick.hpp\n/p/b/CMakeFiles/app.dir/cmake_pch.hxx.cxx makes uses: /p/b/CMakeFiles/app.dir/cmake_pch.hxx /p/slow.hpp\n");
 }
 
+static void test_refused() {
+    // (GCC 16's own words, and Clang 21's, asked with a precompiled header made with other flags.)
+    check("GCC's reason", compiler_said("cc1plus: warning: /c/x1/pch.h.gch: not used because 'N' is defined [-Winvalid-pch]\n/c/x1/pch.h:1:2: error: #error the precompiled header was not used\n"),
+          "pch.h.gch: not used because 'N' is defined");
+    check("Clang's", compiler_said("error: C++20 was disabled in precompiled file '/c/pch.h.pch' but is currently enabled\n1 error generated.\n"), "C++20 was disabled in precompiled file '/c/pch.h.pch' but is currently enabled");
+    check("none given", compiler_said("/c/x1/pch.h:1:2: error: #error the precompiled header was not used\n"), "");
+    SlowBuild b;
+    fill(&b, "g++-16");
+    Made m;
+    m.refuses = "pch.h.gch: not used because 'N' is defined";
+    slow_build_time(&b, m);
+    const std::string md = slow_build_markdown(b, 0);
+    has("said on the page", md, "**app** (3 files): not timed, the compiler did not make one that it could use (`pch.h.gch: not used because 'N' is defined`).");
+    has("the rest carries on", md, "a unity build of `app`");
+}
+
 static void test_already() {
     SlowBuild b;
     fill(&b, "g++");
@@ -325,6 +343,7 @@ int main() {
     test_timed();
     test_traced();
     test_precompiled();
+    test_refused();
     test_already();
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("slowbuild: ok\n");

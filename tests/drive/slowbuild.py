@@ -8,6 +8,7 @@ that include it take longer.
 import os
 import re
 import subprocess
+import sys
 import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
@@ -87,7 +88,7 @@ def names_the_header(t, compiler, flags, how):
     project(t, compiler, flags)
     first = commit(t, "one")
     built(t)
-    t.write("p/src/slow.hpp", SLOW.replace("ROUNDS", "20000"))
+    t.write("p/src/slow.hpp", SLOW.replace("ROUNDS", "60000"))
     second = commit(t, "two")
     time.sleep(1.1)  # (a second later: the commits' builds told apart by when they ended)
     out = built(t, FIND)
@@ -100,7 +101,9 @@ def names_the_header(t, compiler, flags, how):
     grown = md.split("## Slower than before")[-1].split("## ")[0]
     t.check("the files that take longer, and since which commit", sorted(re.findall(r"\| `([^`]*)` +\| [^|]* \| [^|]* \| `([0-9a-f]+)`", grown)), [("src/%s.cpp" % f, second[:10]) for f in ("a", "b", "main")])
     t.check("not since the first", first[:10] in grown, False)
-    t.check("a precompiled header of it advised, or timed and not worth it", "## Precompiled headers" in md and "not timed" not in md, True)
+    # (GCC on a Mac may refuse the one it made: the page says why, in its words.)
+    refused = sys.platform == "darwin" and "the compiler did not make one that it could use (`" in md
+    t.check("a precompiled header of it advised, or timed and not worth it", "## Precompiled headers" in md and ("not timed" not in md or refused), True)
     t.check("nothing left in blit's cache", os.listdir(t.path("cache", "slowbuild")), [])
 
 
