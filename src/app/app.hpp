@@ -271,7 +271,16 @@ struct Options {
     bool lua_test = false;
     std::string lua_script;
     std::vector<std::string> lua_args;
+    // blit --notes [DIR]: the Notes window (App::notes_begin), for DIR ("":
+    // notes.folder); `more` are the notes to open in it. alone: not handed
+    // to one already open, nor taking what a later one hands over.
+    bool notes = false, alone = false;
+    std::string notes_dir;
 };
+
+// The Notes window's own list of what was opened lately, its sessions beside
+// it: in notes/, beside the code windows' (`recent`: theirs) (appstart.cpp).
+std::string recent_of_notes(const std::string& recent);
 
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
@@ -1457,6 +1466,7 @@ private:
         OpenScope(const OpenScope&) = delete;
         OpenScope& operator=(const OpenScope&) = delete;
     };
+    bool panel_tab_here(u32 tab) const;  // apppanel.cpp: whether a tab of the side panel is one this window has (the Notes window: not those of builds and boards)
     std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
@@ -2776,6 +2786,9 @@ private:
 
     Options opt_;
     SDL_Window* win_ = nullptr;
+    std::string notes_dir_;  // the Notes window's folder ("": a code window)
+    bool handed_over_ = false;  // (notes_begin: the Notes window already open has it, and this blit goes)
+    bool notes_begin(std::string* err);  // appstart.cpp: `blit --notes`: its folder, and the one window it has
     std::unique_ptr<Renderer> gpu_;  // (held by pointer, as Lsp, Git, Vim and GrammarInstaller are: app.hpp need not include their headers)
     struct ViewsGone {  // (the features' tabs' views let go here: after gpu_ too)
         App* app;

@@ -3130,7 +3130,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 need = width_of(line) * (f.replacing ? 2 : 1) + (f.replacing ? 3 : 0);  // (before → after)
             } else if (listed) {
                 const Find::Entry& e = f.entries[i];
-                const u32 kw = f.mode == kFindCommand ? width_of(f.item_syms[e.index]) : 0;
+                const u32 kw = f.mode == kFindCommand ? width_of(f.item_syms[e.index]) : f.mode == kFindPick && e.index < f.item_notes.size() ? width_of(f.item_notes[e.index]) : 0;
                 need = swatched + width_of(e.name) + (kw ? 3 + kw : 0);
             } else {
                 const Find::Entry& e = f.entries[i];

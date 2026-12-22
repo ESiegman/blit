@@ -48,6 +48,7 @@
 #include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appleader.hpp"
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "appdebug.hpp"
@@ -1359,6 +1360,22 @@ u32 App::lab_have(bool ready) const {
 // file's): what it needs, by command_needs (said where its area adds it,
 // BLIT_COMMANDS: never words in its title).
 bool App::lab_allows(std::string_view title) const {
+    // (The Notes window has no building, debugging, profiling nor boards:
+    // the command menu's groups of those, and the Inspector that shows them.)
+    if (opt_.notes) {
+        static const std::set<std::string, std::less<>> not_here = [] {
+            std::set<std::string, std::less<>> out;
+            const std::vector<LeaderFeature::CommandLeaf> tree = LeaderFeature::command_tree();
+            auto theirs = [](const LeaderFeature::CommandLeaf& l) { return std::string_view("rdhpWTC").contains(l.keys.front()); };
+            for (const LeaderFeature::CommandLeaf& l : tree)
+                if (!l.group && theirs(l)) out.insert(l.command);
+            for (const LeaderFeature::CommandLeaf& l : tree)  // (one in another group too: a notebook's cell run)
+                if (!l.group && !theirs(l)) out.erase(l.command);
+            out.insert("Show or hide the Inspector");
+            return out;
+        }();
+        if (not_here.contains(title)) return false;
+    }
     // (A family beyond the daily work: init.lua's commands.<family> "off"
     // hides it, "on" offers it whatever the project has.)
     if (const char* family = command_family_of(title)) {

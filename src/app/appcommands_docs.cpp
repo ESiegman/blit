@@ -31,6 +31,12 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
+    cmds.own("Open the notes", {}, [this] { notes().open(); });
+    cmds.own("New note\xE2\x80\xA6", {}, [this] { notes().make(); });
+    cmds.own("Open today's note", {}, [this] { notes().today(); });
+    cmds.own("Insert a link to a note\xE2\x80\xA6", {}, [this] { notes().link(); }).needs |= kNeedText;
+    cmds.own("Show the open tasks in notes\xE2\x80\xA6", {}, [this] { notes().tasks(); });
+    cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { dev_docs().choose(); });
     cmds.own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_pages().search(); });
     cmds.own("Open a man page\xE2\x80\xA6", {}, [this] {

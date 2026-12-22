@@ -297,6 +297,7 @@ follow them; the keys still go to Vim as they always did.
 | `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
 | `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path` | a file or folder on another machine, in a container or in a Kubernetes pod ([Another machine, a container](remote.md)) |
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
+| `--notes [DIR]` | the Notes window, for the notes folder or another ([Notes](notes.md#the-notes-window)) |
 | `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)); two ELF files are compared in the terminal ([below](#two-elf-files)) |
 | `--config FILE`, `--clean` | another init.lua / none at all, nor plugins or project scripts (to get out of one that breaks blit) |
 | `--font NAME`, `--size PT`, `--line N` | the font and its size, and a line to open at |

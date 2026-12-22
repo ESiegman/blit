@@ -142,7 +142,7 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "notemd notesdb notesindex appnotes",
+    "notes": "notefiles notemd notesdb notesindex appnotes",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable

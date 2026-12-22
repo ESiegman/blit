@@ -79,9 +79,9 @@ constexpr std::string_view kFirstLine = "blit session 1";
 // or nothing if this run keeps none (see the top of the file, and recent_file()
 // in appstart.cpp, whose rule this is).
 std::string recent_path(const Options& opt) {
-    if (const char* p = std::getenv("BLIT_RECENT_FILE"); p && *p) return p;
+    if (const char* p = std::getenv("BLIT_RECENT_FILE"); p && *p) return opt.notes ? recent_of_notes(p) : p;
     if (opt.bench || opt.script || opt.shot || opt.off_w > 0) return {};
-    return grammar_dir() + "/recent";
+    return opt.notes ? recent_of_notes(grammar_dir() + "/recent") : grammar_dir() + "/recent";
 }
 
 // A file's path with the folders to it as the system names them (/private/tmp

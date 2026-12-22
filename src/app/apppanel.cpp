@@ -632,6 +632,7 @@ void App::panel_show_named(std::string_view name) {
     Side& s = *side_;
     const int t = panel_tab_numbered(name);
     if (t < 0) return;
+    if (!panel_tab_here(static_cast<u32>(t))) return notify("The Notes window has no " + std::string(name) + " tab: a code window has it", 1);
     s.tab = static_cast<u32>(t);
     panel_focus(true);
     s.was_shown();
@@ -649,10 +650,19 @@ void App::panel_reveal_path(const std::string& path) {
     panel_reveal();
 }
 
+// (The Notes window: Files, Problems and Git, not the tabs of building,
+// debugging and boards.)
+bool App::panel_tab_here(u32 tab) const {
+    if (!opt_.notes || tab >= side_->plugin_tab()) return true;
+    const std::string& name = side_->tabs[tab].name;
+    return name == "Files" || name == "Problems" || name == "Git";
+}
+
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
     std::vector<std::pair<u32, std::string>> out;
-    for (u32 t = 0; t < side_->plugin_tab(); ++t) out.emplace_back(t, std::string());
+    for (u32 t = 0; t < side_->plugin_tab(); ++t)
+        if (panel_tab_here(t)) out.emplace_back(t, std::string());
     for (u32 i = 0, n = plugins().script_panel_count(false); i < n; ++i) out.emplace_back(side_->plugin_tab(), plugins().script_panel_id(false, i));
     return out;
 }
@@ -714,7 +724,7 @@ void App::panel_extras_set(const std::vector<std::string>& paths) {
 // The panel open at a tab (a click on the tool strip): the keyboard stays where it is.
 void App::panel_show_tab(u32 tab) {
     Side& s = *side_;
-    if (tab >= s.plugin_tab()) return;
+    if (tab >= s.plugin_tab() || !panel_tab_here(tab)) return;
     if (!s.open) panel_toggle();
     s.tab = tab;
     panel_script_id_.clear();
@@ -866,7 +876,7 @@ void App::panel_session(bool* open, std::string* tab, int* cols) const {
 
 void App::panel_session_set(bool open, const std::string& tab, int cols) {
     Side& s = *side_;
-    if (const int t = panel_tab_numbered(tab); t >= 0) s.tab = static_cast<u32>(t);
+    if (const int t = panel_tab_numbered(tab); t >= 0 && panel_tab_here(static_cast<u32>(t))) s.tab = static_cast<u32>(t);
     if (tab.starts_with("plugin:")) s.tab = s.plugin_tab(), panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
     s.focus = false;
@@ -2049,7 +2059,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         u32 shown_tab = s.tab;
         for (u32 t = 0; t < n_tabs; ++t)
             if (all[t].first == s.tab && (s.tab != s.plugin_tab() || all[t].second == panel_script_id_)) shown_tab = t;
-        auto tab_name = [&](u32 t) { return t < s.plugin_tab() ? s.tabs[t].name : plugins().script_panel_title(all[t].second); };
+        // (Its place in the bar, and which of blit's own it is: the Notes window leaves some out.)
+        auto own_tab = [&](u32 t) -> const PanelTab* { return all[t].first < s.plugin_tab() ? &s.tabs[all[t].first] : nullptr; };
+        auto tab_name = [&](u32 t) { return own_tab(t) ? std::string(own_tab(t)->name) : plugins().script_panel_title(all[t].second); };
         // A plugin's tab shrunk: its icon if it is a character or two, else its first letter.
         auto tab_mark = [&](u32 t) {
             const std::string icon = plugins().script_panel_icon(all[t].second);
@@ -2067,9 +2079,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.tab_w.assign(n_tabs, 0);
         for (u32 t = 0, x = 0; t < n_tabs; ++t) {
             if (!compact) labels[t] = tab_name(t);
-            else if (t >= s.plugin_tab()) labels[t] = t != shown_tab ? tab_mark(t) : tab_mark(t) + " " + tab_name(t);
-            else if (t != shown_tab) labels[t] = icons ? utf8_of(s.tabs[t].icon) : std::string(s.tabs[t].mark);
-            else labels[t] = icons ? utf8_of(s.tabs[t].icon) + " " + s.tabs[t].name : s.tabs[t].name;
+            else if (!own_tab(t)) labels[t] = t != shown_tab ? tab_mark(t) : tab_mark(t) + " " + tab_name(t);
+            else if (t != shown_tab) labels[t] = icons ? utf8_of(own_tab(t)->icon) : std::string(own_tab(t)->mark);
+            else labels[t] = icons ? utf8_of(own_tab(t)->icon) + " " + own_tab(t)->name : std::string(own_tab(t)->name);
             s.tab_x[t] = static_cast<int>(x);
             s.tab_w[t] = static_cast<int>(width_of(labels[t]));
             x += static_cast<u32>(s.tab_w[t]) + 2;
@@ -2089,9 +2101,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             const Ink in = t == shown_tab ? ink::kAccentStrong : ink::kMuted;
             std::string_view label = labels[t];
             int col = at;
-            if (compact && icons && t < s.plugin_tab()) {  // (the icon one cell wide, as the file tree's are)
-                if (col >= 0) box.cells[static_cast<size_t>(col)] = (font.glyph(s.tabs[t].icon) & (Font::kWide - 1)) | (in.ink << kCellInkShift);
-                label.remove_prefix(utf8_of(s.tabs[t].icon).size());
+            if (compact && icons && own_tab(t)) {  // (the icon one cell wide, as the file tree's are)
+                if (col >= 0) box.cells[static_cast<size_t>(col)] = (font.glyph(own_tab(t)->icon) & (Font::kWide - 1)) | (in.ink << kCellInkShift);
+                label.remove_prefix(utf8_of(own_tab(t)->icon).size());
                 ++col;
             }
             // (Cut at the left edge by whole characters.)

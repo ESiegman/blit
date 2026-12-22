@@ -1,5 +1,5 @@
 // The notes' index (src/editor/notesdb.hpp, notesindex.hpp), over a folder
-// of notes of its own under /tmp: read whole, then only what changed; notes
+// of notes of its own: read whole, then only what changed; notes
 // moved and deleted, folders made and gone, one that cannot be read; found
 // by words, "phrases", tag: and path:, with their lines; the tags, tasks,
 // links and names it holds; kept current by watching the folder and by what
@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
 
@@ -284,9 +285,8 @@ static void test_lost() {
 }
 
 int main() {
-    char tmp[] = "/tmp/blit-notesdb-XXXXXX";
-    if (!::mkdtemp(tmp)) return 1;
-    top = tmp;
+    top = scratch_name("blit-notesdb-XXXXXX");
+    if (!::mkdtemp(top.data())) return 1;
     dir = top + "/My Notes";
     db_path = notes_db_path(top + "/cache", dir);
     check("where it is kept", db_path.substr(0, db_path.size() - 22), top + "/cache/notes/My_Notes-");

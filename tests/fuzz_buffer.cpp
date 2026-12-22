@@ -8982,7 +8982,7 @@ void instance_test() {
     check(!second.start([](InstanceAsk) {}), "instance: a second blit of the program leaves the socket to the first");
     InstanceAsk ask;
     ask.files = {{"/tmp/a b:c.txt", 12, 3}, {"ssh://host/x", 0, 0}};
-    check(instance_hand_over(ask, [] { instance_taken = true; }) == 0 && instance_taken, "instance: handed over");
+    check(instance_hand_over(ask, [](int) { instance_taken = true; }) == 0 && instance_taken, "instance: handed over");
     check(arrived(1), "instance: the ask arrives");
     {
         std::lock_guard lock(mu);
@@ -8997,7 +8997,7 @@ void instance_test() {
     w.files = {{"/tmp/c", 0, 0}};
     std::atomic<int> rc{-2};
     instance_taken = false;
-    std::jthread asker([&] { rc = instance_hand_over(w, [] { instance_taken = true; }); });
+    std::jthread asker([&] { rc = instance_hand_over(w, [](int) { instance_taken = true; }); });
     check(arrived(3), "instance: a waiting ask arrives");
     for (int i = 0; i < 400 && !instance_taken; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (deliberate: a while in which it must not have given up)

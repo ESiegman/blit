@@ -20,6 +20,12 @@ int blit_mac_reduce_motion(void);
 // is inside an app bundle; false otherwise.
 int blit_mac_front_bundle(const char* program);
 
+// That running blit, by its process (two can be up: the Notes window is one
+// of its own), brought to the front; from the one in front, which lets it
+// (macOS 14's yieldActivation), or from a terminal. False if it did not
+// come forward: the bundle's way is left then. Not the main thread's.
+int blit_mac_front_process(int pid);
+
 // A notification from blit.app through the system's notification centre
 // (asked leave to, the first time; waits for the answer, so not on the
 // main thread). False when blit is no app bundle, or the system would not

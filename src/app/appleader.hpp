@@ -39,6 +39,10 @@ public:
         bool group = false;
     };
     static std::vector<CommandLeaf> command_tree();
+    // The menu is the Notes window's from now on: a key each at its top for
+    // a new note, a link, today's note, finding and the tasks (said once,
+    // before it is first asked for).
+    static void for_notes();
 
     // Whether the menu is open; opened (or shut) whatever the mode (its
     // chord, the toolbar's button, the menu bar); text typed (the menu's
