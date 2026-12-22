@@ -9,6 +9,10 @@
 
 namespace blit {
 
+namespace {
+constexpr int kBusyMs = 3000;  // how long another connection's writes are waited for
+}
+
 std::string state_broken_name(const std::string& path, i64 when) {
     const std::time_t t = static_cast<std::time_t>(when);
     std::tm tm{};
@@ -57,13 +61,20 @@ bool StateDb::start(std::string* why, std::string* note) {
             if (db_) sqlite3_close_v2(db_), db_ = nullptr;
             return false;
         }
-        sqlite3_busy_timeout(db_, 3000);
+        sqlite3_busy_timeout(db_, kBusyMs);
         sqlite3_extended_result_codes(db_, 1);
         int bad = SQLITE_OK;
         auto pragma = [&](const char* sql) {
             if (bad != SQLITE_OK) return;
             char* msg = nullptr;
-            const int r = sqlite3_exec(db_, sql, nullptr, nullptr, &msg);
+            int r = sqlite3_exec(db_, sql, nullptr, nullptr, &msg);
+            // (Two making a new file WAL at once: one is refused straight
+            // away, whatever the wait set above, so it asks again.)
+            for (int waited = 0; (r & 0xff) == SQLITE_BUSY && waited < kBusyMs; waited += 5) {
+                sqlite3_free(msg), msg = nullptr;
+                sqlite3_sleep(5);
+                r = sqlite3_exec(db_, sql, nullptr, nullptr, &msg);
+            }
             if (r != SQLITE_OK) {
                 bad = r;
                 *why = std::string(sql) + ": " + (msg ? msg : sqlite3_errstr(r));
@@ -126,6 +137,7 @@ bool StateDb::migrate(std::string* why) {
         std::string err;
         const bool ok = transaction(
             [&] {
+                if (version() >= m.version) return true;  // (another connection opened it too, and did this one while this waited)
                 char* msg = nullptr;
                 if (sqlite3_exec(db_, m.sql.c_str(), nullptr, nullptr, &msg) != SQLITE_OK) {
                     err = msg ? msg : "failed";

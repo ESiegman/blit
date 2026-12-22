@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "statedb.hpp"
@@ -238,6 +239,32 @@ static void test_damaged() {
     }
 }
 
+// A new one opened by several at once (threads of this blit, or another
+// blit): it is made once, and all have it.
+static void test_opened_at_once() {
+    StateSchema s;
+    s.migrations.push_back({1, "CREATE TABLE a(x); INSERT INTO a VALUES (1)", {}});
+    s.migrations.push_back({2, "CREATE TABLE b(x)", {}});
+    std::string wrong;
+    for (int round = 0; round < 40; ++round) {
+        const std::string path = dir + "/once" + std::to_string(round) + ".db";
+        std::string whys[6];
+        {
+            std::vector<std::jthread> all;
+            for (std::string& why : whys)
+                all.emplace_back([&] {
+                    std::string w;
+                    const std::unique_ptr<StateDb> db = StateDb::open(path, s, &w);
+                    if (!db) why = w.empty() ? "failed" : w;
+                    else if (const i64 n = num(*db, "SELECT count(*) FROM a"); n != 1) why = "rows: " + std::to_string(n);
+                });
+        }
+        for (const std::string& w : whys)
+            if (wrong.empty()) wrong = w;
+    }
+    check("opened by six at once: made once, all have it", wrong, "");
+}
+
 int main() {
     char tmpl[] = "/tmp/blit-statedb-XXXXXX";
     if (!mkdtemp(tmpl)) return std::perror("mkdtemp"), 1;
@@ -246,6 +273,7 @@ int main() {
     test_transactions();
     test_caps();
     test_damaged();
+    test_opened_at_once();
     if (!failed) {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

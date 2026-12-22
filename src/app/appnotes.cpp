@@ -2,6 +2,7 @@
 // it is first asked for, and "Find in notes…".
 #include "appnotes.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -17,9 +18,14 @@ namespace blit {
 namespace {
 
 constexpr size_t kMostFound = 200;  // notes, for one question
+constexpr size_t kLongName = 40;    // a longer one does not move the others' lines over
 
 // A note as a row has it: its path from the notes folder, without .md.
 std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
+
+size_t letters(const std::string& s) {
+    return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+}
 
 }  // namespace
 
@@ -90,7 +96,12 @@ void NotesFeature::ask(const std::shared_ptr<Box>& box) {
             const std::shared_ptr<Box> b = weak.lock();  // (the box may be shut by now)
             if (!b || b->asked != asked) return;
             std::vector<std::string> rows;
-            for (const NoteHit& h : hits) rows.push_back(shown(h.path) + (h.text.empty() ? "" : ":" + std::to_string(h.line + 1) + "   " + h.text));
+            for (const NoteHit& h : hits) rows.push_back(shown(h.path) + (h.text.empty() ? "" : ":" + std::to_string(h.line + 1)));
+            size_t wide = 0;  // (the lines under each other, past all the names but very long ones)
+            for (const std::string& r : rows)
+                if (const size_t n = letters(r); n <= kLongName) wide = std::max(wide, n);
+            for (size_t k = 0; k < rows.size(); ++k)
+                if (const size_t n = letters(rows[k]); !hits[k].text.empty()) rows[k] += std::string((n < wide ? wide - n : 0) + 3, ' ') + hits[k].text;
             b->hits = std::move(hits);
             // (The same as they were, a note having changed elsewhere: the row chosen stays so.)
             const bool first = b->told == 0;

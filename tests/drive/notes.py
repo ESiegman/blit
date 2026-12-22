@@ -46,6 +46,8 @@ def test_find(t):
     out = t.once(find + "text:tag:math ;noteswait;frame;finddump")
     t.check("a tag, and those in it", any("math/Groups:1   A group is a set. #math/algebra" in l for l in out), True)
     t.check("(only those)", any("Compilers:" in l or "Inbox:" in l for l in out), False)
+    out = t.once(find + "text:parser;noteswait;frame;finddump")
+    t.check("the lines under each other", any("Inbox:1       - [ ]" in l and "Compilers:6   A parser" in l for l in out), True)
     out = t.once(find + "text:path:inbox parser;noteswait;frame;finddump")
     t.check("a path and a word", any("Inbox:1   - [ ] Return the parser book" in l for l in out) and not any("Compilers:" in l for l in out), True)
 
