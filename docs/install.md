@@ -102,9 +102,9 @@ Needs SDL3 and FreeType. On macOS: `brew install sdl3 freetype gcc`, and
 Apple's Command Line Tools (`xcode-select --install`), whose clang builds
 the Metal side. Lua 5.5, tree-sitter, HarfBuzz (ligatures), Hunspell
 (spelling on Linux, with an en_US dictionary), Vulkan's headers, SQLite,
-lexbor, libfst and OpenEXR are in `third_party`, at pinned versions (each
-folder's `VERSION` says which, where from and its checksum), and are
-compiled in.
+lexbor, libfst, OpenEXR and MicroTeX (math, with its font) are in
+`third_party`, at pinned versions (each folder's `VERSION` says which,
+where from and its checksum), and are compiled in.
 
 **On Linux** the same commands build it with the system's GCC 16
 (`-DCMAKE_CXX_COMPILER=g++`). It needs the Vulkan loader and a

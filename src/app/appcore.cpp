@@ -1815,6 +1815,7 @@ struct App::Lent final : AppCore {
     double front_target_y() override { return app.pane_->target_y; }
     void front_target_y_set(double y) override { app.pane_->target_y = y; }
     u32 focus_view() override { return app.focus_view_; }
+    int window_w() override { return app.px_w_; }
     int window_h() override { return app.px_h_; }
     int text_cw() override { return app.text_cw(); }
     int text_ch() override { return app.text_ch(); }
@@ -1885,6 +1886,8 @@ struct App::Lent final : AppCore {
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
+    u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }

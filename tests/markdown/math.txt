@@ -9,17 +9,15 @@ and with brackets x²⁺¹ ≠ y₂.
 Money is not math: it costs $5 and $6, or $ 7
 and 8 $. Code never is: $x_1$.
 
-               ∑₁^∞ 1/k² = π²/6
+math: ∑₁^∞ 1/k² = π²/6 9x3
 
-∫₀¹ x² dx = 1/3   and   lim_(x → 0) (sin x)/x
-                     = 1
+math: ∫₀¹ x² dx = 1/3   and   lim_(x → 0) (sin x)/x = 1 27x2
 
-                 ∇ · E = ρ/ε₀
-       ∇ × B = μ₀ J + μ₀ ε₀ (∂ E)/(∂ t)
+math: ∇ · E = ρ/ε₀ ∇ × B = μ₀ J + μ₀ ε₀ (∂ E)/(∂ t) 18x5
 
 A root of any degree: ∛8 = 2, ⁵√x, and x ↦ x̂,
 v⃗, 45°, \unknown{a}{b}.
 
 ▎ In a quote, x² too:
 ▎
-▎                   E = mc²
+▎ math: E = mc² 7x1
