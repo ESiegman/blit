@@ -80,12 +80,17 @@ constexpr std::string_view kCmdShiftF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift
 constexpr std::string_view kCmdShiftH = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+H" : "Ctrl+Shift+H";
 constexpr std::string_view kCmdOptionF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Option+F" : "Ctrl+Alt+F";
 constexpr std::string_view kOptionK = kPrimaryMod == SDL_KMOD_GUI ? "Option+K" : "Alt+K";
-// (Tab has one meaning in the box: on to the next, the other field, the
-// next kind, the name completed. What turns one search into another has a
+// (Tab goes on to the next in the box: the next row, this one marked; the
+// other field, the next kind, the name completed. What turns one search into another has a
 // chord: the one that opens that search.)
-constexpr Hint kHintsNames[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftF, "search in files"}};
+constexpr std::string_view kOptionM = kPrimaryMod == SDL_KMOD_GUI ? "Option+M" : "Alt+M";
+constexpr Hint kHintsNames[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftF, "search in files"}, {"Tab", "mark"}};
 constexpr Hint kHintsLine[] = {{"Enter", "go to the line"}};
-constexpr Hint kHintsText[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftH, "replace"}};
+constexpr Hint kHintsText[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftH, "replace"}, {"Tab", "mark"}};
+constexpr Hint kHintsMarked[] = {{"Enter", "open those marked"}, {kCmdEnter, "beside"}, {kOptionM, "mark or unmark"}};
+constexpr Hint kHintsPickMark[] = {{"Enter", "choose"}, {"Tab", "mark"}, {"Esc", "cancel"}};
+constexpr Hint kHintsPickMarked[] = {{"Enter", "take those marked"}, {"Tab", "mark or unmark"}, {"Esc", "cancel"}};
+constexpr Hint kHintsBack[] = {{"Backspace", "back to files"}};
 constexpr Hint kHintsTextReplace[] = {{kCmdEnter, "replace all"}, {"Enter", "open"}, {"Tab", "other field"}};
 constexpr Hint kHintsFile[] = {{"Enter", "next"}, {"Shift+Enter", "previous"}, {kCmdOptionF, "replace"}};
 constexpr Hint kHintsFileReplace[] = {{"Enter", "replace"}, {kCmdEnter, "all"}, {"Tab", "other field"}};
@@ -317,6 +322,23 @@ void split_place(std::string_view t, std::string* name, u64* line, u64* col) {
         *out = v;
         return true;
     };
+    // (Filters after it are set aside: "render:120 ext:cpp".)
+    size_t end = t.size();
+    for (;;) {
+        while (end > 0 && t[end - 1] == ' ') --end;
+        const size_t gap = t.substr(0, end).rfind(' '), from = gap == std::string_view::npos ? 0 : gap + 1;
+        const std::string_view w = t.substr(from, end - from);
+        if (w.empty()) return name->assign(t), void();
+        const std::vector<FuzzyTerm> terms = fuzzy_terms(w);
+        const bool number_after = !terms.empty() && terms[0].kind == FuzzyTerm::kNot && w.find(':') != std::string_view::npos;
+        if ((terms.empty() || terms[0].filter()) && !number_after) {
+            end = from;
+            continue;
+        }
+        break;
+    }
+    const std::string_view after = t.substr(end);
+    t = t.substr(0, end);
     while (!t.empty() && t.back() == ':') t.remove_suffix(1);  // (the number is on its way)
     if (const size_t a = t.rfind(':'); a != std::string_view::npos && number(t.substr(a + 1), line)) {
         t = t.substr(0, a);
@@ -325,7 +347,7 @@ void split_place(std::string_view t, std::string* name, u64* line, u64* col) {
             t = t.substr(0, b);
         }
     }
-    name->assign(t);
+    name->assign(t).append(after);
 }
 
 // Why the machine a folder is on cannot be asked now, as Go to file says it
@@ -494,7 +516,37 @@ struct App::Find : FindBox {
     static bool open_in(App& a, Pane* dest, const std::string& path, bool drop_blank);
     static void tried(App& a);
     static void say(App& a, const std::string& text);
+    static void symbols(App& a);
+    static bool mark_of(App& a, size_t i, Mark* out);
+    static bool is_marked(App& a, size_t i);
+    static void open_marked(App& a);
 };
+
+std::shared_ptr<const FindResults> FindBox::marked_hits() const {
+    if (marks.empty() || !shown || !shown->index) return nullptr;
+    auto ix = std::make_shared<FileIndex>();
+    ix->root = shown->index->root;
+    auto r = std::make_shared<FindResults>();
+    r->text = true;
+    std::vector<const Mark*> in;  // (as a search has them: by file, then by line)
+    for (const Mark& m : marks) in.push_back(&m);
+    std::ranges::sort(in, [](const Mark* x, const Mark* y) { return x->rel != y->rel ? x->rel < y->rel : x->hit.line < y->hit.line; });
+    const std::string* rel = nullptr;
+    for (const Mark* m : in) {
+        if (!rel || *rel != m->rel) {
+            ix->offs.push_back(static_cast<u32>(ix->names.size()));
+            ix->names += m->rel;
+        }
+        rel = &m->rel;
+        r->hits.push_back(m->hit);
+        r->hits.back().file = static_cast<u32>(ix->offs.size() - 1);
+    }
+    r->matched = r->hits.size();
+    r->files_hit = ix->offs.size();
+    ix->offs.push_back(static_cast<u32>(ix->names.size()));
+    r->index = std::move(ix);
+    return r;
+}
 
 Vim::Pattern FindBox::pattern_of(const FindBox& f) {
     Vim::Pattern p = Vim::make_pattern(f.typed, f.regex, f.exact, f.word);
@@ -616,7 +668,8 @@ void App::Find::preview_ask(App& a) {
     Find& f = *a.find_;
     std::string path;
     i64 line = -1;
-    if (f.sections()) {
+    if (f.sigil) {
+    } else if (f.sections()) {
         if (f.sel < f.near.size() && f.near[f.sel].heading.empty() && f.near[f.sel].kind == Near::kFile) path = f.near[f.sel].full;
     } else if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.shown->index && f.sel < f.shown->hits.size()) {
         const FindHit& hit = f.shown->hits[f.sel];
@@ -906,7 +959,8 @@ void App::find_open(int mode, const std::string& typed) {
     f.chose = nullptr;  // (see find_choose)
     f.chose_item = nullptr;
     f.chose_marked = nullptr;
-    f.marked.clear();
+    f.sigil = 0;
+    f.back_to = -1;
     f.typed_changed = nullptr;
     f.as_given = false;
     f.waiting.clear();
@@ -931,6 +985,7 @@ void App::find_open(int mode, const std::string& typed) {
     }
     lsp().lsp_close(LspFeature::kPopAll);
     if (find_open_) f.keep_hits(), qf_from_search();  // (for F4 to go through, and ]q)
+    f.marks.clear();
     finding().term_let_go();  // (a terminal's search turned to something else)
     const std::string* root = panel_root();
     const std::string workdir = root ? *root : default_workdir();
@@ -1027,6 +1082,7 @@ void App::find_resume() {
         } else {
             if (!l.notes.empty()) find_notes(l.notes);
             if (!l.heads.empty()) find_headings(l.heads);
+            if (l.chose_marked) find_on_mark(l.chose_marked);
         }
     } else {
         if (l.mode == kFindCommand || l.mode == kFindAll) {  // (the commands' rows, as the command search makes them)
@@ -1238,7 +1294,7 @@ void App::Find::build_all(App& a) {
                 if (!f.root.empty() && full.starts_with(f.root + "/")) continue;
                 const size_t slash = full.rfind('/');
                 const std::string name = slash == std::string::npos ? full : full.substr(slash + 1);
-                if (fuzzy_path_score(terms, name) < 0 || !outside_seen.insert(full).second) continue;
+                if (std::ranges::any_of(terms, [&](const FuzzyTerm& t) { return fuzzy_path_score({&t, 1}, t.filter() ? full : name) < 0; }) || !outside_seen.insert(full).second) continue;
                 Near e;
                 e.full = full;
                 e.name = name;
@@ -1246,8 +1302,9 @@ void App::Find::build_all(App& a) {
                 f.near.push_back(std::move(e));
             }
         close(from);
-        auto matches = [&](std::string_view s) {
-            return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, s) >= 0; });
+        // (A symbol's name has the words; its filters are of its place too.)
+        auto matches = [&](const std::pair<std::string, std::string>& s) {
+            return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, t.filter() ? s.first + "  " + s.second : s.first) >= 0; });
         };
         from = section("Symbols");
         const std::vector<std::pair<std::string, std::string>> symbols = a.lsp().lsp_symbol_rows();
@@ -1256,7 +1313,7 @@ void App::Find::build_all(App& a) {
         std::vector<u32> order;
         std::vector<int> outside(symbols.size());
         for (u32 i = 0; i < symbols.size(); ++i) {
-            if (!matches(symbols[i].first)) continue;  // (the server's answer to what was typed before, until this one's comes)
+            if (!matches(symbols[i])) continue;  // (the server's answer to what was typed before, until this one's comes)
             const std::string& said = symbols[i].second;
             const size_t dot = said.rfind("\xC2\xB7 ");
             const std::string_view where = dot == std::string::npos ? std::string_view(said) : std::string_view(said).substr(dot + 3);
@@ -1338,11 +1395,23 @@ void App::find_any_name() {
 void App::find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
+    // (The symbols "@" or "#" asked for: with what is typed after it, and a way back.)
+    const bool asked = find_open_ && f.sigil;
+    const int from = f.mode;
+    const std::string start = asked ? f.typed.substr(1) : typed;
     f.items = std::move(items);
     f.prompt = prompt;
     f.typed_changed = {};
-    find_open(kFindPick, typed);
+    find_open(kFindPick, start);
     f.chose_item = std::move(chose);
+    if (asked) f.all = false, f.back_to = from;
+}
+
+void App::find_choose_items(const std::string& prompt, std::vector<std::string> items, std::function<void(std::vector<int>)> chose) {
+    find_choose_item(prompt, std::move(items), [chose](int i) {
+        if (i >= 0) chose({i});
+    });
+    find_on_mark(std::move(chose));
 }
 
 void App::find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) {
@@ -1465,8 +1534,133 @@ void App::find_on_side(std::function<bool(int, bool)> fn) {
 void App::find_on_mark(std::function<void(std::vector<int>)> marked) {
     if (!find_open_ || find_->mode != kFindPick) return;
     find_->chose_marked = std::move(marked);
-    find_->marked.clear();
-    if (find_->question.empty()) find_ask_footer("Tab marks a row (or unmarks it), Enter takes the marked");
+    find_->marks.clear();
+    find_->touch();
+}
+
+char App::find_sigil() const { return find_open_ ? find_->sigil : '\0'; }
+
+bool App::find_none(const std::string& why) {
+    if (!find_sigil()) return false;
+    find_->sigil_note = why;
+    find_->touch();
+    dirty_ = true;
+    return true;
+}
+
+// "@" or "#" typed first: the symbols are asked for, once, and their list
+// takes this one's place when they are here (find_choose_item).
+void App::Find::symbols(App& a) {
+    Find& f = *a.find_;
+    f.near.clear();
+    f.entries.clear();
+    f.settings_found.clear();
+    f.filters.clear();
+    f.query.clear();
+    f.go_line = f.go_col = 0;
+    if (f.sigil == f.typed[0]) return;
+    f.sigil = f.typed[0];
+    f.sigil_note = f.sigil == '@' ? "Asking for this file's symbols\xE2\x80\xA6" : "Asking for the project's symbols\xE2\x80\xA6";
+    if (f.sigil == '@') a.lsp().lsp_outline();
+    else a.lsp().lsp_find_symbols();
+}
+
+// ---------------------------------------------------------------- rows marked
+
+// What the row at `i` is, to mark it; false for one there is no taking
+// several of (a heading, a command, a folder).
+bool App::Find::mark_of(App& a, size_t i, Mark* out) {
+    Find& f = *a.find_;
+    if (i >= f.count() || f.heading(i)) return false;
+    if (f.sections()) {
+        if (f.near[i].kind != Near::kFile) return false;
+        out->path = f.near[i].full;
+    } else if (f.mode == kFindNames || f.mode == kFindText) {
+        const FindHit& hit = f.shown->hits[i];
+        out->rel = std::string(f.shown->index->path(hit.file));
+        out->path = index_path(*f.shown->index, out->rel);
+        if (f.mode == kFindText) {
+            out->hit = hit;
+            out->key = out->path + ":" + std::to_string(hit.line);
+            return true;
+        }
+    } else if (f.mode == kFindOpen && !f.chose) {
+        if (f.entries[i].kind != Entry::kPlain || f.entries[i].dir) return false;
+        out->path = f.dir + f.entries[i].name;
+    } else if (f.mode == kFindPick && f.chose_marked) {
+        out->item = static_cast<int>(f.entries[i].index);
+        out->key = std::to_string(out->item);
+        return true;
+    } else {
+        return false;
+    }
+    out->key = out->path;
+    return true;
+}
+
+bool App::Find::is_marked(App& a, size_t i) {
+    const Find& f = *a.find_;
+    Mark m;
+    return !f.marks.empty() && mark_of(a, i, &m) && f.mark_at(m.key) < f.marks.size();
+}
+
+// The row chosen marked, or no longer; with `next`, the one after it chosen.
+void App::find_mark(bool next) {
+    Find& f = *find_;
+    if (!find_open_ || f.sigil) return;
+    find_current(400);  // (the rows of what is typed now)
+    FindBox::Mark m;
+    if (!Find::mark_of(*this, f.sel, &m)) return;
+    if (const size_t at = f.mark_at(m.key); at < f.marks.size()) f.marks.erase(f.marks.begin() + static_cast<std::ptrdiff_t>(at));
+    else f.marks.push_back(std::move(m));
+    f.asking = false;
+    if (next && f.sel + 1 < f.count()) find_move(1);
+    f.touch();
+    dirty_ = true;
+}
+
+// Every file marked, opened: in the order they were marked, each at the
+// first of its lines marked, and the first of them in front.
+void App::Find::open_marked(App& a) {
+    Find& f = *a.find_;
+    const std::vector<Mark> marks = f.marks;
+    const bool beside = std::exchange(f.beside, false), text = f.mode == kFindText;
+    Pane* into = nullptr;
+    for (const std::unique_ptr<Pane>& p : a.panes_)
+        if (f.into_pane && p->id == f.into_pane) into = p.get();
+    if (text) {  // (F4 and ]q go on from the first)
+        f.keep_hits();
+        f.last_text = f.typed;
+        f.last_at = 0;
+        a.qf_from_search();
+        if (f.last.get() == a.qf_.from) a.qf_.at = 0;
+    }
+    f.marks.clear();
+    const std::shared_ptr<const FindResults> kept = f.last;
+    const i64 kept_at = f.last_at;
+    a.find_close(true);
+    if (text) {  // (the marked hits, not all those the box had on show)
+        f.last = kept;
+        f.last_at = kept_at;
+        a.qf_from_search();
+    }
+    a.lsp().remember_place();  // (Ctrl-O comes back from it)
+    std::vector<std::string> opened;
+    bool first = true;
+    for (const Mark& m : marks) {
+        if (std::ranges::find(opened, m.path) != opened.end()) continue;
+        const bool ok = beside && first ? open_beside(a, m.path) : beside ? open_in(a, a.pane_, m.path, false) : into && first ? open_in(a, into, m.path, true) : a.open_path(m.path.c_str());
+        if (!ok) continue;
+        first = false;
+        opened.push_back(m.path);
+        if (!text) continue;
+        const FindHit* at = &m.hit;
+        for (const Mark& o : marks)
+            if (o.path == m.path && o.hit.line < at->line) at = &o.hit;
+        go(a, at->line, at->col);
+    }
+    if (opened.size() > 1) (void)open_in(a, a.pane_, opened.front(), false);
+    a.dirty_ = true;
 }
 
 // A list of blit's own given other rows while it is open, the choice on
@@ -1489,11 +1683,13 @@ void App::find_preview_item(const std::string& prompt, std::vector<std::string> 
                             std::function<void(int)> chose, std::function<void()> cancelled) {
     find_choose_item(prompt, std::move(items), std::move(chose));
     Find& f = *find_;
-    for (size_t i = 0; i < f.entries.size(); ++i)
+    const bool begun = f.back_to >= 0 && !f.typed.empty();  // (opened with a name typed: the best match, not where the cursor is)
+    for (size_t i = 0; i < f.entries.size() && !begun; ++i)
         if (f.entries[i].index == at) f.sel = static_cast<u32>(i);
     f.moved = std::move(moved);
     f.cancelled = std::move(cancelled);
     f.moved_at = static_cast<int>(at);
+    if (begun) Find::tried(*this);
     f.touch();
 }
 
@@ -1555,11 +1751,14 @@ void App::find_close(bool chosen) {
         if (f.mode == kFindPick) {
             l.prompt = f.prompt, l.items = f.items, l.notes = f.item_notes, l.heads = f.item_heads;
             l.chose_item = f.chose_item, l.typed_changed = f.typed_changed, l.as_given = f.as_given;
+            l.chose_marked = f.chose_marked;
         }
     }
     find_open_ = false;
     if (f.secret) wipe(f.typed), f.secret = false;  // (a token not given: not left in the box either)
     f.keep_hits();  // (for F4 to go through)
+    f.marks.clear();
+    f.sigil = 0;
     qf_from_search();  // (and the quickfix list's: ]q, :cnext)
     if (f.mode == kFindFile && !f.pattern.empty() && !f.pattern.bad()) {  // what Cmd+G (and with modes n) goes on with
         f.last_file = f.pattern;
@@ -1591,8 +1790,19 @@ void App::find_query() {
     f.hover = -1;
     f.touch();
     dirty_ = true;
+    if ((f.mode == kFindNames || f.mode == kFindAll) && (f.typed.starts_with('@') || f.typed.starts_with('#'))) return Find::symbols(*this);
+    f.sigil = 0;
+    auto filters_of = [&](std::string_view typed) {
+        f.filters = fuzzy_terms(typed);
+        const bool none = f.filters.empty();
+        std::erase_if(f.filters, [](const FuzzyTerm& t) { return !t.filter(); });
+        return !none;  // (whether anything is asked: not by "!" alone)
+    };
+    f.filters.clear();
     if (f.mode == kFindNames) {
         split_place(f.typed, &f.query, &f.go_line, &f.go_col);
+        if (!filters_of(f.query)) f.query.clear();
+        if (f.query.empty() && !f.typed.empty() && f.near.empty()) Find::list_near(*this);
         while (f.heading(f.sel)) ++f.sel;  // (a heading is not chosen; one is never last)
         f.serial = f.engine->find_names(f.query);
         return;
@@ -1600,6 +1810,7 @@ void App::find_query() {
     if (f.mode == kFindAll) {  // files from the worker, symbols from the server, and here the commands and settings that have every word typed
         const size_t s0 = f.typed.find_first_not_of(' '), s1 = f.typed.find_last_not_of(' ');
         f.query = s0 == std::string::npos ? std::string() : f.typed.substr(s0, s1 + 1 - s0);
+        if (!filters_of(f.query)) f.query.clear();
         f.moved_all = false;
         f.entries.clear();
         f.settings_found.clear();
@@ -1626,7 +1837,7 @@ void App::find_query() {
         }
         if (f.query != f.typed_asked) {
             f.typed_asked = f.query;
-            lsp().lsp_everywhere_ask(f.query);
+            lsp().lsp_everywhere_ask(fuzzy_words(f.query));
         }
         Find::build_all(*this);
         return;
@@ -1636,7 +1847,13 @@ void App::find_query() {
         // Words, as a rule; a pattern with regular expressions on; and with
         // "Replace with" there, what is typed as it stands, as replacing needs.
         f.pattern = f.regex || f.replacing ? FindBox::pattern_of(f) : Vim::Pattern{};
-        f.serial = f.engine->find_text(f.typed, TextQuery{f.regex, f.replacing && !f.regex, f.exact, f.word}, finding().scope_of());
+        // (Filters are taken out of words only: a pattern, and what is to be
+        // replaced, are as typed.)
+        TextAsked asked{f.typed, {}};
+        if (!f.regex && !f.replacing) asked = text_asked(f.typed);
+        f.words = std::move(asked.text);
+        f.filters = std::move(asked.filters);
+        f.serial = f.engine->find_text(f.words, TextQuery{f.regex, f.replacing && !f.regex, f.exact, f.word}, finding().scope_of());
         return;
     }
     if (f.mode == kFindFile) return finding().file_query();
@@ -1675,12 +1892,14 @@ void App::find_query() {
             return;
         }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
+        (void)filters_of(f.typed);
         // How closely a term is in a command's name: a word of it (0), the
         // start of one (1), each letter at a word's start or after the one
         // before (2), or only scattered (3). The closest come first, so
         // "git" finds Git's commands before GitHub's, and "theme" the theme
         // chooser before "Show the memory".
         auto tier_of = [](const FuzzyTerm& t, std::string_view name) {
+            if (t.filter()) return 0;
             int best = 3;
             for (size_t i = 0; i < name.size();) {
                 const auto word_char = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; };
@@ -1759,7 +1978,9 @@ void App::find_query() {
             f.typed_changed(f.typed);
             f.entries.clear();  // (rows given at once, find_set_items's, are listed below as any are)
         }
-        const std::vector<FuzzyTerm> terms = fuzzy_terms(f.filter_by ? f.filter_by(f.typed) : f.typed);
+        const std::string by = f.filter_by ? f.filter_by(f.typed) : f.typed;
+        const std::vector<FuzzyTerm> terms = fuzzy_terms(by);
+        (void)filters_of(by);
         for (u32 i = 0; i < f.items.size(); ++i) {
             if (!terms.empty() && i < f.item_heads.size() && f.item_heads[i]) continue;  // (headings go once something is typed)
             int score = 0;
@@ -1849,7 +2070,7 @@ void App::find_query() {
             if ((e.dir || !folders_only) && e.name[0] != '.') f.entries.push_back(e);  // (names with a dot in front show once a dot is typed)
         return;
     }
-    const std::vector<FuzzyTerm> terms = fuzzy_terms(f.leaf);
+    const std::vector<FuzzyTerm> terms = plain_terms(f.leaf);  // (a name, whatever it starts with)
     std::vector<Find::Entry> some;
     bool exact = false;
     for (const Find::Entry& e : f.listing) {
@@ -1897,6 +2118,7 @@ void App::find_sync() {
     // choose their first row, and the list turned by the wheel would turn back.)
     if (r == f.shown) return;
     f.shown = std::move(r);
+    if (f.sigil) return;
     if (f.mode == kFindAll) return Find::build_all(*this);
     const size_t n = f.count();
     if (f.sel >= n) f.sel = n ? static_cast<u32>(n - 1) : 0;
@@ -1911,7 +2133,7 @@ void App::find_sync() {
 // folder's machine lost: then the rows on show are what it acts on.)
 bool App::find_current(int wait_ms) {
     Find& f = *find_;
-    if ((f.mode != kFindNames && f.mode != kFindText) || f.nearby() || f.line_only()) return true;  // (the rows are not the worker's)
+    if ((f.mode != kFindNames && f.mode != kFindText) || f.sigil || f.nearby() || f.line_only()) return true;  // (the rows are not the worker's)
     if (!f.engine) return false;
     auto current = [&] { return f.shown && f.shown->serial == f.serial && f.shown->index && f.shown->index->root == f.root; };
     if (!current() && host_down(f.root).empty()) {  // (not for a machine there is no connection to: its worker may wait on it for long)
@@ -1955,6 +2177,8 @@ void App::save_named(const std::string& path, u64 doc) {
 // name typed.
 void App::find_accept() {
     Find& f = *find_;
+    if (f.sigil) return;  // (the symbols are on their way)
+    if (!f.marks.empty() && f.mode != kFindPick && !f.asking) return Find::open_marked(*this);
     if (f.mode == kFindAll) {
         // (Enter just after typing: the files for what was typed, waited for
         // a moment; not for a machine there is no connection to, which may
@@ -2033,10 +2257,11 @@ void App::find_accept() {
         if (f.heading(f.sel)) return;
         const int index = f.mode == kFindPick ? static_cast<int>(f.entries[f.sel].index) : -1;
         const std::string typed = f.typed;
-        if (f.chose_marked && !f.marked.empty()) {  // (the rows marked with Tab, not the one chosen)
-            auto chose = std::move(f.chose_marked);
-            std::vector<int> marked(f.marked.begin(), f.marked.end());
-            f.chose_item = nullptr;
+        if (f.chose_marked && !f.marks.empty()) {  // (the rows marked, not the one chosen; in the list's order)
+            auto chose = f.chose_marked;
+            std::vector<int> marked;
+            for (const Find::Mark& m : f.marks) marked.push_back(m.item);
+            std::ranges::sort(marked);
             find_close(true);
             chose(std::move(marked));
             return;
@@ -2170,7 +2395,7 @@ void App::find_tab() {
     if (f.mode == kFindText || f.mode == kFindFile) {
         // (Round the fields there are: what is typed, Replace with, In files.)
         const bool with = f.replacing, globs = f.globs_shown();
-        if (!with && !globs) return;
+        if (!with && !globs) return f.mode == kFindText ? find_mark(true) : void();
         if (f.in_with) f.in_with = false, f.in_globs = globs;
         else if (f.in_globs) f.in_globs = false;
         else if (with) f.in_with = true;
@@ -2193,17 +2418,7 @@ void App::find_tab() {
         dirty_ = true;
         return;
     }
-    if (f.mode == kFindPick && f.chose_marked) {  // (a list whose rows Tab marks: this one marked, or not, and the next chosen)
-        if (f.sel >= f.entries.size() || f.heading(f.sel)) return;
-        const u32 i = f.entries[f.sel].index;
-        if (!f.marked.erase(i)) f.marked.insert(i);
-        f.item_notes.resize(f.items.size());
-        f.item_notes[i] = f.marked.contains(i) ? "\xE2\x9C\x93 marked" : "";
-        if (f.sel + 1 < f.entries.size()) ++f.sel;
-        f.touch();
-        dirty_ = true;
-        return;
-    }
+    if (f.mode == kFindNames || (f.mode == kFindPick && f.chose_marked)) return find_mark(true);  // (this row marked, or not, and the next chosen)
     if (f.mode == kFindInput && f.on_tab) {  // (a line of blit's own that Tab completes)
         const auto fn = f.on_tab;
         fn(f.typed);
@@ -2296,6 +2511,11 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         else if (k.key == SDLK_S) finding().scope_next();
         else finding().toggle(kToggleVendor);
         f.drop_option = true;
+        return true;
+    }
+    if (alt && !cmd && !ctrl && k.key == SDLK_M) {  // the row marked, as Tab does where it is free to
+        find_mark(true);
+        f.drop_option = true;  // (Option+M types "µ")
         return true;
     }
     if (f.mode == kFindCommand && alt && !cmd && !ctrl && k.key == SDLK_K) {  // Option+K: the next keys pressed are looked up (again: back to typing)
@@ -2396,6 +2616,10 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
             }
             break;
         case SDLK_BACKSPACE:
+            if (f.back_to >= 0 && f.typed.empty()) {  // (symbols that "@" or "#" listed: that taken back too)
+                find_open(f.back_to);
+                break;
+            }
             if (field.empty()) break;
             if (lit) {  // selected: it all goes
                 field.clear();
@@ -2527,7 +2751,10 @@ bool App::find_mouse_down(const SDL_MouseButtonEvent& b) {
     const int row = find_row_at(px, py);
     if (row >= 0 && b.button == SDL_BUTTON_LEFT && !f.heading(static_cast<size_t>(row))) {
         f.sel = static_cast<u32>(row);
-        find_accept();
+        f.moved_all = true;
+        if (SDL_GetModState() & kPrimaryMod) find_mark(false);  // (Cmd and a click: marked, and the box stays)
+        else if (Find::Mark m; !f.marks.empty() && !Find::is_marked(*this, f.sel) && Find::mark_of(*this, f.sel, &m)) find_mark(false), find_accept();  // (a click takes the row it is on too)
+        else find_accept();
     }
     return true;
 }
@@ -2674,7 +2901,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         size_t longest = 0;  // (a search for text: its longest word; a phrase or a pattern, all of it)
         if (text && (f.regex || f.replacing)) longest = f.pattern.bad() ? 0 : f.regex ? std::max<size_t>(f.typed.size(), f.typed.empty() ? 0 : 2) : f.typed.size();
         else if (text)
-            for (const FuzzyTerm& t : fuzzy_terms(f.typed)) longest = std::max(longest, t.text.size());
+            for (const FuzzyTerm& t : plain_terms(f.words)) longest = std::max(longest, t.text.size());
         std::string count;
         bool going = reading;  // (there may be more: an ellipsis after the count)
         if (names && f.shown && f.shown->index && !f.line_only()) {
@@ -2715,13 +2942,16 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         std::string where;
         std::span<const Hint> hints;
         switch (f.mode) {
-            case kFindNames: hints = f.line_only() ? std::span<const Hint>(kHintsLine) : std::span<const Hint>(kHintsNames); break;
+            case kFindNames: hints = f.sigil ? std::span<const Hint>(kHintsBack) : f.line_only() ? std::span<const Hint>(kHintsLine) : std::span<const Hint>(kHintsNames); break;
             case kFindText: hints = f.asking ? std::span<const Hint>(kHintsSure) : f.replacing ? std::span<const Hint>(kHintsTextReplace) : std::span<const Hint>(kHintsText); break;
             case kFindFile: hints = f.replacing ? std::span<const Hint>(kHintsFileReplace) : std::span<const Hint>(kHintsFile); break;
             case kFindOpen: hints = kHintsOpen; break;
             case kFindSave: hints = kHintsSave; break;
             case kFindFolder: hints = kHintsFolder; break;
-            case kFindPick: hints = f.on_side ? std::span<const Hint>(kHintsTree) : std::span<const Hint>(kHintsPick); break;
+            case kFindPick:
+                hints = f.on_side ? std::span<const Hint>(kHintsTree) : f.chose_marked ? std::span<const Hint>(kHintsPickMark) : std::span<const Hint>(kHintsPick);
+                if (f.back_to >= 0 && f.typed.empty()) hints = kHintsBack;
+                break;
             case kFindInput: hints = kHintsInput; break;
             case kFindAll: hints = kHintsAll; break;
             case kFindAsk:
@@ -2736,6 +2966,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 break;
             default: break;
         }
+        if (!f.marks.empty() && !f.asking) hints = f.mode == kFindPick ? std::span<const Hint>(kHintsPickMarked) : std::span<const Hint>(kHintsMarked);
         // (A hint that names a command's key: the key it has now, as
         // init.lua's blit.keys may have changed it, and that works here.)
         std::vector<Hint> live(hints.begin(), hints.end());
@@ -2770,13 +3001,21 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             where = in.empty() ? std::string("in this file") : "in " + in.substr(in.rfind('/') + 1);
         }
 
+        // Before it, how many rows are marked and what the filters typed let in.
+        std::string narrowed = f.marks.empty() || f.asking ? std::string() : std::to_string(f.marks.size()) + " marked";
+        if (const std::string said = f.asking ? std::string() : filters_said(f.filters); !said.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + said;
+        if (!narrowed.empty()) where = narrowed + (where.empty() ? "" : "  \xC2\xB7 " + where);
+        f.foot = where;
+
         // A list with nothing in it says why, or what to do.
         std::string empty;
         bool empty_plain = false;  // (it says what Enter does)
         if (n == 0 && f.list_rows > 0) {
             const std::string_view asked = names ? std::string_view(f.query) : path ? std::string_view(f.leaf) : std::string_view(f.typed);
             const std::string quoted = "'" + fit_text(asked, 40) + "'";
-            if (f.line_only()) {
+            if (f.sigil) {
+                empty = f.sigil_note;
+            } else if (f.line_only()) {
                 const std::string& in = pane_->doc->ed.path;
                 const std::string file = in.empty() ? std::string("this file") : in.substr(in.rfind('/') + 1);
                 empty = f.go_line ? "Go to line " + std::to_string(f.go_line) + (f.go_col ? ", column " + std::to_string(f.go_col) : std::string()) + " of " + file
@@ -2810,7 +3049,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         }
 
         // The rows on show, measured first: the box is as wide as they need.
-        const std::vector<FuzzyTerm> terms = fuzzy_terms(path ? f.leaf : names ? f.query : f.typed);
+        const std::vector<FuzzyTerm> terms = path || text ? plain_terms(path ? f.leaf : f.words) : fuzzy_terms(names ? f.query : f.typed);
         const std::string here = path ? tilde(f.dir.size() > 1 ? f.dir.substr(0, f.dir.size() - 1) : f.dir) : std::string();
         const std::string_view note = f.mode == kFindSave ? "save under this name" : f.mode == kFindFolder ? "a new folder" : "a new file";
         // Lines found: the file and line number of each, fainter, in a
@@ -3117,6 +3356,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                     if (e.dir) put(box, font, row, col, "/", ink::kMuted);
                 }
             }
+            // (Marked: a tick at its right end, over what is there.)
+            if (lc > 12 && Find::is_marked(*this, i)) {
+                for (u32 k = lc - 3; k < lc; ++k) box.cells[static_cast<size_t>(row) * cols + k] = 0;
+                put(box, font, row, lc - 1, font.can_draw(0x2713) ? "\xE2\x9C\x93" : "*", ink::kAccentStrong);
+            }
             if (i == f.sel) {
                 for (u32 k = 0; k < lc; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellSelected;
                 for (u32 k = 0; k < lc; ++k) {  // (its muted text in the ink that reads there)
@@ -3182,7 +3426,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         const std::vector<Hint> shown = fit_hints(hints, cols, font);
         const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
-        if (!where.empty() && left >= 8) put(box, font, foot, 0, fit_text(where, left, (names || text) && where_ink.ink == ink::kMuted.ink), where_ink);
+        if (!where.empty() && left >= 8) put(box, font, foot, 0, fit_text(where, left, (names || text) && narrowed.empty() && where_ink.ink == ink::kMuted.ink), where_ink);
         put_hints(box, font, foot, cols - hw, shown);
     }
 
@@ -3238,6 +3482,7 @@ void App::find_a11y(std::string* heading, std::string* typed, std::string* chose
         if (f.mode == kFindCommand && f.entries[f.sel].index < f.item_keys.size() && !f.item_keys[f.entries[f.sel].index].empty())
             *chosen += ", " + f.item_keys[f.entries[f.sel].index];
     }
+    if (Find::is_marked(const_cast<App&>(*this), f.sel)) *chosen += ", marked";
 }
 
 // (Tests.) The preview as last drawn: beside or under the rows (and their
@@ -3293,8 +3538,13 @@ std::string App::find_scroll() const {
     return "top " + std::to_string(f.top) + " sel " + std::to_string(f.sel) + " of " + std::to_string(f.count());
 }
 
+std::string App::find_foot() {
+    return find_open_ ? find_->foot : "closed";
+}
+
 std::string App::find_dump() {
     Find& f = *find_;
+    auto tick = [&](size_t i) { return std::string(Find::is_marked(*this, i) ? "\xE2\x9C\x93" : ""); };
     static const char* const kMode[] = {"names", "text", "open", "save", "folder", "pick", "input", "ask", "commands", "file", "everywhere"};
     if (!find_open_) return "closed";
     // Find in the file, and the replace fields: what is typed in each, the toggles, how many, which.
@@ -3324,6 +3574,7 @@ std::string App::find_dump() {
     if (f.mode == kFindAsk) {
         return "ask " + f.ask_host + " \"" + f.prompt + "\" [" + typed + "]" + (f.ask_keep ? f.ask_keeping ? " keep" : " (Tab: keep)" : "");
     }
+    if (f.sigil) return std::string(kMode[f.mode]) + " [" + typed + "] (" + f.sigil_note + ")";
     if (f.everywhere()) {  // Search everywhere: each kind's heading, then its rows
         const auto rows = std::ranges::count_if(f.near, [](const Find::Near& e) { return e.heading.empty(); });
         std::string out = "everywhere [" + f.typed + "] " + std::to_string(rows) + " :";
@@ -3333,7 +3584,7 @@ std::string App::find_dump() {
                 out += e.kind == Find::Near::kNote ? " (" + e.heading + ")" : " " + e.heading + ":";
                 continue;
             }
-            out += i == f.sel ? " >" : " ";
+            out += (i == f.sel ? " >" : " ") + tick(i);
             if (e.kind == Find::Near::kFile) out += e.folder.empty() ? e.name : e.folder + "/" + e.name;
             else if (e.kind == Find::Near::kSetting) out += e.name + "=" + e.folder;
             else if (e.kind == Find::Near::kSymbol) out += e.name + " (" + e.folder + ")";
@@ -3347,7 +3598,7 @@ std::string App::find_dump() {
         for (size_t i = 0; i < f.near.size() && i < 6; ++i) {
             const Find::Near& e = f.near[i];
             if (!e.heading.empty()) out += " " + e.heading + ":";
-            else out += (i == f.sel ? " >" : " ") + (e.folder.empty() ? e.name : e.folder + "/" + e.name);
+            else out += (i == f.sel ? " >" : " ") + tick(i) + (e.folder.empty() ? e.name : e.folder + "/" + e.name);
         }
         return out;
     }
@@ -3355,7 +3606,7 @@ std::string App::find_dump() {
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown) out += " of " + std::to_string(f.shown->matched);
     out += " :";
     for (size_t i = 0; i < f.count() && i < 6; ++i) {
-        out += i == f.sel ? " >" : " ";
+        out += (i == f.sel ? " >" : " ") + tick(i);
         if (f.mode == kFindNames) out += std::string(f.shown->index->path(f.shown->hits[i].file));
         else if (f.mode == kFindText) {
             const FindHit& h = f.shown->hits[i];
@@ -3533,6 +3784,10 @@ BLIT_COMMANDS(Finding, 300) {
     cmds.push({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { finding().toggle(kToggleRegex); }});
     cmds.push({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { finding().toggle(kToggleCase); }});
     cmds.push({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { finding().toggle(kToggleWord); }});
+    cmds.push({"Find: mark the row (or unmark it), to take several", {key(SDLK_M, kA)}, false, [this] {
+        if (find_open_) find_mark(true);
+        else notify("Tab marks a row in Go to file, Search in files and other lists, and Enter then takes all those marked");
+    }});
     // (These keys only in the box: Option and the letter types a character elsewhere.)
     cmds.own("Replace: keep each match's case (on or off)", {}, [this] { finding().toggle(kToggleKeepCase); });
     cmds.renamed("Replace: keep each match's case, or not", "Replace: keep each match's case (on or off)");

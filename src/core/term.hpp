@@ -193,6 +193,10 @@ public:
     // Whether its shell has marked anything yet: a shell with blit's
     // integration (or its own) has.
     bool marked() const { return marked_; }
+    // Whether its shell waits at an empty prompt, as its marks say: the
+    // last command has its prompt's end marked and nothing after it, the
+    // cursor is there, and nothing is typed. (False where it marks nothing.)
+    bool at_empty_prompt() const;
     // A link's address (OSC 8), by the number a cell has (0: none, "").
     const std::string& link(u16 n) const;
     // What a program put on the clipboard (OSC 52), taken once: whether

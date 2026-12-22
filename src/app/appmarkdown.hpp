@@ -72,6 +72,8 @@ public:
     bool nb_command_mode();
     void nb_view_toggle();
     void nb_view_close(u64 source);
+    void start_at(Doc& view, u64 line);              // a preview in place of its file: that line at its top
+    bool read_to(const Doc& view, u64* line) const;  // and the one there now, if it has been scrolled
     u32 nb_view_room(const Doc& src);
 
     // For the tests: the preview in front's rows as text (1: with each

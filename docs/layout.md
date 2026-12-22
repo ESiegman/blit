@@ -462,7 +462,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands.cpp, appcommands.hpp`: The command list (every command and its keys) and how each area adds its own commands to it
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
 - `appcommands_debug.cpp`: The debugger's commands
-- `appcommands_docs.cpp`: The commands of the documentation (man pages, docsets, a PDF, the preview beside a file) and of the data shown as such (a table, a tree, a log, a picture).
+- `appcommands_docs.cpp`: The commands of the documentation (man pages, docsets, a PDF; a file's preview: apppreview.cpp) and of the data shown as such (a table, a tree, a log, a pict...
 - `appcommands_embedded.cpp`: The boards' commands
 - `appcommands_git.cpp`: Git's commands, and its forges' (pull requests, issues, CI)
 - `appcommands_gpu.cpp`: The GPU's commands: its code (ISA, hipify), its architectures and ROCm, its dumps, frame capture and parameter sweeps.
@@ -495,6 +495,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdocs.cpp, appdocs.hpp`: The Docs tab (appdocs.cpp)
 - `appdocsets.cpp, appdocsets.hpp`: Dash docsets and Zeal's, searched and opened in the Docs tab
 - `appdoctor.cpp, appdoctor.hpp`: "Show the toolchains and PATH" (appdoctor.cpp)
+- `appdrawer.cpp`: The drawer: a tool (the terminal, Problems, Runs, any of the side panel's tabs that a split's tab can show) called up in a box over the text, and sent away a...
 - `appdrive.cpp`: The tests' driver (Debug builds only)
 - `appedit.cpp`: Editing comforts: lines moved up and down and copied, brackets and quotes closed as they are typed, and more carets than one.
 - `appeditorconfig.cpp, appeditorconfig.hpp`: What .editorconfig files say of a file, read and kept to as it is saved (appeditorconfig.cpp)
@@ -582,6 +583,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
+- `apppreview.cpp`: A file's preview: beside it, in a split to its right, or in place of it, over the file in its own split and gone again with the same key or Esc.
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp, appprofile.hpp`: "Record a profile", the Profile tab, profiles opened and compared, and traces (appprofile.cpp, apptrace.cpp)
 - `appprofiles.cpp`: Theme and font profiles
@@ -637,6 +639,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
 - `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and "Send the lines to the Tcl console" (apptcl.cpp)
 - `appterm.cpp, appterm.hpp`: The terminals (appterms.cpp; termtabs.hpp has what they show and are asked)
+- `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)

@@ -524,6 +524,9 @@ ctest --test-dir build-debug  # random edits and undo against a model, settings,
 ./build-debug/blit --offscreen 1400x440 --shot out.bmp \
     --script 'key:End;text:hello;key:shift+Home' file.txt
 python3 tests/drive/run.py splits build-debug/blit  # tabs and splits, by scripted mouse and keys (also run by ctest)
+python3 tests/drive/run.py picking build-debug/blit  # the find box's filters and several rows marked
+python3 tests/drive/run.py drawer build-debug/blit  # a tool over the text, and what closes it
+python3 tests/drive/run.py preview build-debug/blit  # a file's preview in place of it, and back
 python3 tests/drive/run.py git build-debug/blit  # git end to end, in scratch repositories with a "server" beside them
 python3 tests/drive/run.py modal build-debug/blit  # modal editing through the real key and text events
 python3 tests/drive/run.py look build-debug/blit  # the looks and the motion: frames compared pixel for pixel

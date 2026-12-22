@@ -2730,7 +2730,7 @@ BLIT_PANEL(Problems, 200) {
                     panel_focus(false);
                 }
                 return true;
-            default: return !cmd;
+            default: return !cmd && k.key != SDLK_ESCAPE;  // (Esc in the drawer closes it: appdrawer.cpp)
         }
         s.problem_show = true;
         s.touch();

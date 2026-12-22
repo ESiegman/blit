@@ -60,7 +60,7 @@ void ImagesFeature::svg_preview() {
         return;
     }
     u64 shown = 0;
-    layout_.each_tab([&](Doc& d, bool) {
+    if (!layout_.preview_here()) layout_.each_tab([&](Doc& d, bool) {
         if (!shown && d.image && ImageTabs::source(*d.image) == src.id) shown = d.id;
     });
     if (shown) {

@@ -1253,6 +1253,13 @@ u64 TermTabs::memory_bytes(TermView& v) {
 }
 bool TermTabs::lasting(const TermView& v) { return v.conn && v.conn->lasting(); }
 bool TermTabs::follow(const TermView& v) { return v.follow; }
+bool TermTabs::esc_spare(TermView& v) {
+    const std::lock_guard lock(v.mu);
+    if (v.vi.on || v.selected) return false;
+    if (v.ended || v.follow) return true;
+    std::string what;
+    return !v.keep && !busy_with(v, &what) && v.term.at_empty_prompt();
+}
 const std::string& TermTabs::follow_path(const TermView& v) { return v.follow_path; }
 
 // Bytes to a terminal's program (a serial tab's device: a file sent to it),

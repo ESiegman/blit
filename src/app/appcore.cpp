@@ -427,7 +427,10 @@ struct App::Lent final : AppCore {
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
-    Doc* view_open(u64* id, const char* title) override { return app.view_tab(*id, title); }
+    Doc* view_open(u64* id, const char* title) override {
+        u64 fresh = 0;  // (in place of its file: a view of its own, though there is one elsewhere)
+        return app.view_tab(app.preview_here() ? fresh : *id, title);
+    }
     bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
         Doc* d = id ? app.find_doc(id) : nullptr;
         if (!d) return false;
@@ -1021,7 +1024,8 @@ struct App::Lent final : AppCore {
         app.toast_room();
         app.dirty_ = true;
     }
-    Pane* split_beside(Pane* split) override { return app.split_pane(split, kEdgeRight); }
+    bool preview_here() override { return app.preview_here(); }
+    Pane* split_beside(Pane* split) override { return app.preview_here() ? split : app.split_pane(split, kEdgeRight); }
     void split_lend(Pane* split) override { app.pane_ = split; }
     void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -1823,6 +1827,8 @@ struct App::Lent final : AppCore {
     void find_filter_by(std::function<std::string(const std::string&)> fn) override { app.find_filter_by(std::move(fn)); }
     bool find_typed(const char* text) override { return app.find_typed(text); }
     std::string find_typed_text() override { return app.find_typed(); }
+    char find_sigil() override { return app.find_sigil(); }
+    bool find_none(const std::string& why) override { return app.find_none(why); }
     bool find_everywhere_open() override { return app.find_everywhere_open(); }
     void find_everywhere_rebuild() override { app.find_everywhere_rebuild(); }
     void find_stale() override { app.find_stale(); }

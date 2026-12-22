@@ -245,6 +245,7 @@ void FindScope::parse(std::string_view typed, std::vector<std::string>* include,
 
 bool FindScope::lets_in(std::string_view rel) const {
     if (!folder.empty() && !rel.starts_with(folder)) return false;
+    if (!filters.empty() && fuzzy_path_score(filters, rel) < 0) return false;
     for (const std::string& g : exclude)
         if (matches(g, rel)) return false;
     if (include.empty()) return true;
@@ -261,6 +262,7 @@ std::string FindScope::key() const {
     k += only ? "\x01only" + std::to_string(reinterpret_cast<uintptr_t>(only.get())) : std::string("\x01");
     k += texts ? "\x01texts" + std::to_string(reinterpret_cast<uintptr_t>(texts.get())) : std::string("\x01");
     if (skip_generated) k += "\x01gen";
+    for (const FuzzyTerm& t : filters) k += "\x01" + std::to_string(t.kind) + t.text;
     return k;
 }
 
@@ -576,10 +578,10 @@ bool Finder::grep(std::string_view text, std::span<const FuzzyTerm> terms, u32 f
 }
 
 
-const Finder::Base* Finder::Bases::under(std::string_view typed, const std::shared_ptr<const FileIndex>& ix, u64 now, u64 max_age_ns) const {
+const Finder::Base* Finder::Bases::under(std::string_view typed, const std::shared_ptr<const FileIndex>& ix, u64 now, u64 max_age_ns, const std::vector<FuzzyTerm>* names) const {
     for (size_t i = kept.size(); i-- > 0;) {
         const Base& b = kept[i];
-        if (b.index == ix && typed.starts_with(b.typed) && now - b.when_ns < max_age_ns) return &b;
+        if (b.index == ix && typed.starts_with(b.typed) && now - b.when_ns < max_age_ns && (!names || fuzzy_narrows(fuzzy_terms(b.typed), *names))) return &b;
     }
     return nullptr;
 }
@@ -625,7 +627,7 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
         if (outside_ix_) ix = outside_ix_;
     }
     r->index = ix;
-    const Base* b = terms.empty() ? nullptr : names_bases_.under(typed, ix, 0, ~0ull);
+    const Base* b = terms.empty() ? nullptr : names_bases_.under(typed, ix, 0, ~0ull, &terms);
     // The files to put first among equals, found in this list once (again
     // when they or the list change).
     if (ix && !terms.empty()) {
@@ -666,7 +668,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     std::vector<FuzzyTerm> terms;
     size_t longest = 0;
     if (words) {
-        terms = fuzzy_terms(typed);
+        terms = plain_terms(typed);
         for (FuzzyTerm& t : terms) {
             t.exact_case = t.exact_case || how.exact;
             t.word = how.word;

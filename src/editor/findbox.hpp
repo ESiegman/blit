@@ -7,7 +7,6 @@
 // itself is App's.
 #include <functional>
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +16,7 @@
 
 #include "buffer.hpp"
 #include "finder.hpp"
+#include "fuzzy.hpp"
 #include "grid.hpp"
 #include "regex.hpp"
 #include "termtabs.hpp"
@@ -101,8 +101,40 @@ struct FindBox {
     // goes here instead of being opened (a path) or to a script (a line).
     std::function<void(const std::string&)> chose;
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
-    std::function<void(std::vector<int>)> chose_marked;  // (one whose rows Tab marks: find_on_mark)
-    std::set<u32> marked;                                 // (and the items marked)
+    std::function<void(std::vector<int>)> chose_marked;  // (one several of whose rows can be taken: find_on_mark)
+    // The rows marked (Tab, or Option+M where Tab means something else, or
+    // Cmd and a click), in the order they were: Enter takes them all. Kept
+    // by what they are rather than by their place, so that they stay marked
+    // as what is typed changes; gone when the box shuts.
+    struct Mark {
+        std::string key;   // what tells it from the others
+        std::string path;  // (a file, whole; a list of blit's own: empty)
+        std::string rel;   // (Search in files: from the folder searched)
+        FindHit hit;       // (and its line)
+        int item = -1;     // (a list of blit's own: which of its items)
+    };
+    std::vector<Mark> marks;
+    size_t mark_at(std::string_view key) const {  // (marks.size(): not marked)
+        size_t i = 0;
+        while (i < marks.size() && marks[i].key != key) ++i;
+        return i;
+    }
+    // Search in files' marked lines as a search's answer (null: none marked):
+    // what F4, the quickfix list and a results tab then have.
+    std::shared_ptr<const FindResults> marked_hits() const;
+
+    // What is typed, read (fuzzy.hpp): the filters in it, which the footer
+    // says; and for Search in files, the text to look for without them.
+    std::vector<FuzzyTerm> filters;
+    std::string words;
+    // "@" or "#" typed first in Go to file or Search everywhere: the symbols
+    // of the file in front, or the project's, have been asked for (the sign;
+    // 0: not), and what the list says until they come, or why none do. Their
+    // list, when it opens, has what was typed after the sign, and Backspace
+    // with nothing left there goes back to the finder it came from.
+    char sigil = 0;
+    std::string sigil_note;
+    int back_to = -1;
     // The last finder shut ("Reopen the last finder"): its kind, what was
     // typed and the row it was on; a list of blit's own with its rows and
     // what choosing one does (one whose rows come as it is typed asks again).
@@ -114,6 +146,7 @@ struct FindBox {
         std::vector<bool> heads;
         std::function<void(int)> chose_item;
         std::function<void(const std::string&)> typed_changed;
+        std::function<void(std::vector<int>)> chose_marked;
         bool as_given = false;
     };
     Last resume;
@@ -244,9 +277,10 @@ struct FindBox {
     std::string last_text;
     std::shared_ptr<const FindResults> last;
     i64 last_at = -1;
-    void keep_hits() {  // (the hits on show, as the box shuts or turns to something else: from the first, unless one was chosen)
-        if (mode != kFindText || !shown || !shown->text || shown->hits.empty() || shown == last) return;
-        last = shown;
+    void keep_hits() {  // (the hits on show, as the box shuts or turns to something else: from the first, unless one was chosen; those marked alone, if any are)
+        std::shared_ptr<const FindResults> some = mode == kFindText ? marked_hits() : nullptr;
+        if (!some && (mode != kFindText || !shown || !shown->text || shown->hits.empty() || shown == last)) return;
+        last = some ? some : shown;
         last_at = -1;
         last_pattern = pattern;  // (and what replaces them: a results tab's replace)
         last_with = with;
@@ -280,6 +314,7 @@ struct FindBox {
     TextBox box;
     SDL_Rect rect{};
     u32 list_rows = 0;
+    std::string foot;  // (what the footer says, whole)
     u64 state = 1, drawn = 0;
     u32 drawn_font = ~0u, drawn_cap = 0, drawn_rows = 0;
     u32 seen_cols = 0;  // the widest it has needed since it opened: it grows to fit, and does not shrink back and forth as rows come and go
@@ -294,7 +329,7 @@ struct FindBox {
     void touch() { ++state; }
 
     size_t count() const {
-        if (mode == kFindFile) return 0;
+        if (mode == kFindFile || sigil) return 0;
         if (sections()) return near.size();
         if (line_only()) return 0;
         if (mode == kFindNames || mode == kFindText) return shown ? shown->hits.size() : 0;

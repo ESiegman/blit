@@ -1639,6 +1639,15 @@ std::string Term::paste_safe(std::string_view text) {
     return out;
 }
 
+bool Term::at_empty_prompt() const {
+    if (alt_ || commands_.empty()) return false;
+    const TermCommand& c = commands_.back();
+    if (c.input == ~0ull || c.output != ~0ull || c.ended) return false;
+    if (c.input != lines_gone() + history() + cursor_row() || c.input_col != cursor_col()) return false;
+    const u32 cp = at(cursor_row(), cursor_col()).cp;
+    return cp == 0 || cp == ' ';
+}
+
 std::string Term::row_text(u32 row) const { return line_text(screen()[row].data(), cols_); }
 
 }  // namespace blit

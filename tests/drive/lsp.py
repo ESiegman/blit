@@ -421,7 +421,17 @@ def test_outline_and_symbols(t):
         "pick [fn:t] 3 : >total  · function  · src/app.cpp:6 top  · function  · calls.cpp:13 format_record  · function  · fmt.cpp:1",
     )
     t.check("the footer says so", "narrow by kind" in got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app), True)
-    t.check("Search everywhere has them too", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;finddump", app), "everywhere [draw] 1 : Symbols: >draw (method in Widget  · src/app.cpp:3)")
+    t.check("Search everywhere has them too", " : Symbols: >draw (method in Widget  · src/app.cpp:3)" in got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;finddump", app), True)
+    # From Go to file: @ the file's, # the project's, what was typed kept; without the sigil, files again.
+    at = got(t, "key:cmd+P;frame;text:@dr;frame;lspwait;frame;finddump", app)
+    t.check("Go to file, @: the file's symbols (%s)" % at, "draw()" in at and "total" not in at.split(" : ", 1)[-1], True)
+    t.check("Enter goes there", got(t, "key:cmd+P;frame;text:@dr;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
+    of = got(t, "key:cmd+P;frame;text:#tot;frame;lspwait;frame;finddump", app)
+    t.check("#: the project's (%s)" % of, "total" in of and "src/app.cpp:6" in of, True)
+    back = got(t, "key:cmd+P;frame;text:@;frame;lspwait;frame;key:Backspace;text:app;findwait;frame;finddump", app)
+    t.check("the sigil taken away: files (%s)" % back, back.startswith("names [app]"), True)
+    ev = got(t, "key:cmd+K;frame;text:@dr;frame;lspwait;frame;finddump", app)
+    t.check("from Search everywhere too (%s)" % ev, "draw()" in ev, True)
     t.check("and goes to one", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
 
 

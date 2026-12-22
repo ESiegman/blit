@@ -92,12 +92,15 @@ void App::tokens_keep_pick() {
 }
 
 void App::tokens_forget_pick() {
-    find_choose_item("Forget which token", token_names(), [this](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= token_kinds().size()) return;
-        const TokenKind& t = token_kinds()[static_cast<size_t>(i)];
-        std::string why;
-        if (!token_forget(t, &why)) notify("Not forgotten: " + why, 1);
-        else notify(std::string(t.env) + " is no longer kept in the keychain");
+    find_choose_items("Forget which token", token_names(), [this](const std::vector<int>& some) {
+        std::vector<std::string> gone;
+        for (const int i : some) {
+            if (static_cast<size_t>(i) >= token_kinds().size()) continue;
+            const TokenKind& t = token_kinds()[static_cast<size_t>(i)];
+            if (std::string why; !token_forget(t, &why)) notify("Not forgotten: " + why, 1);
+            else gone.push_back(t.env);
+        }
+        if (!gone.empty()) notify(files_said(gone) + (gone.size() == 1 ? " is" : " are") + " no longer kept in the keychain");
     });
 }
 

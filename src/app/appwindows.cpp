@@ -343,7 +343,8 @@ void App::window_close(u32 id) {
             for (const std::unique_ptr<Pane>& p : panes_)
                 if (p->win == id && p->floating) peek = p.get();
             if (!peek) break;
-            remove_pane(peek);
+            if (peek == drawer_pane()) drawer_close();  // (its terminals go on, hidden)
+            else remove_pane(peek);
         }
         Pane* home = nullptr;
         for (const std::unique_ptr<Pane>& p : panes_)
@@ -400,6 +401,13 @@ void App::windows_tick() {
     later.swap(windows_later_);
     for (const WindowAsk& ask : later) {
         if (!ask.tool.empty()) tool_docked(ask.tool);
+        else if (ask.terminal) {  // (the drawer's terminal, on show in another window: the keyboard to it)
+            if (Pane* const dock = dock_pane()) {
+                focus_pane(dock);
+                SDL_Window* const w = dock->win ? window_of(dock->win) ? window_of(dock->win)->sdl : nullptr : win_;
+                if (w) SDL_RaiseWindow(w);
+            }
+        }
         else if (ask.home) window_tab_home();
         else window_tear(ask.pane, ask.doc, ask.group, ask.placed, ask.x, ask.y);
     }

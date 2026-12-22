@@ -150,6 +150,7 @@ public:
     void outline_show(std::vector<LspSymbol> list, u64 pick);
     static std::vector<LspSymbol> tree_symbols(const Doc& d, const SyntaxStructure& s);
     void lsp_find_symbols();
+    void say_none(const std::string& why);
     void lsp_go_symbol(size_t i);  // (one of the project's symbols last found)
     // Search everywhere's symbols: the server asked for those with `typed`
     // in them, and what it last found, as a name and what it is and where.

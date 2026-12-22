@@ -237,6 +237,10 @@ if(BLIT_DEV)
   add_executable(blit_jobqueue_test tests/jobqueue_test.cpp)
   target_link_libraries(blit_jobqueue_test PRIVATE blit_core)
   add_test(NAME jobqueue COMMAND blit_jobqueue_test)
+  # What is typed in a list, read: words, "ext:cpp", "!word" (fuzzy.cpp).
+  add_executable(blit_pickfilter_test tests/pickfilter_test.cpp)
+  target_link_libraries(blit_pickfilter_test PRIVATE blit_agentcore)
+  add_test(NAME pickfilter COMMAND blit_pickfilter_test)
   add_executable(blit_itm_test tests/itm_test.cpp)
   target_link_libraries(blit_itm_test PRIVATE blit_core)
   add_test(NAME itm COMMAND blit_itm_test)
@@ -712,6 +716,9 @@ if(BLIT_DEV)
     blit_drive_test(windows)
     # Side panel tabs as tabs, torn off and docked; the reference slot (appreference.cpp).
     blit_drive_test(reference)
+    blit_drive_test(drawer)
+    blit_drive_test(preview)
+    blit_drive_test(picking)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
     add_test(NAME xwindows COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
