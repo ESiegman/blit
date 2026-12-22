@@ -8,6 +8,7 @@
 
 #include "app.hpp"
 #include "appexits.hpp"
+#include "appsigsync.hpp"
 #include "appcommands.hpp"
 #include "lsp.hpp"
 #include "apparch.hpp"
@@ -54,6 +55,10 @@ BLIT_COMMANDS(Code, 700) {
     cmds.own("Go to the next write of this name", {}, [this] { lsp().use_go(true, 1); });
     cmds.own("Go to the previous write of this name", {}, [this] { lsp().use_go(true, -1); });
     cmds.own("Light the function's exits (on or off)", {}, [this] { exits().toggle(); }).state = [this] { return exits().on() ? 1 : 0; };
+    cmds.own("Match the other side's signature to this one\xE2\x80\xA6", {}, [this] { signatures().carry(); });
+    cmds.own("Match this signature to the other side's\xE2\x80\xA6", {}, [this] { signatures().take(); });
+    cmds.own("Create the missing declaration or definition\xE2\x80\xA6", {}, [this] { signatures().create(); });
+    cmds.own("List the signatures that do not match\xE2\x80\xA6", {}, [this] { signatures().list(); });
     cmds.own("Install a missing program\xE2\x80\xA6", {}, [this] { installs().list(); });
     cmds.own("Organize imports", {}, [this] { lsp().lsp_source_action("source.organizeImports"); });
     cmds.own("Fix all in file", {}, [this] { lsp().lsp_source_action("source.fixAll"); });

@@ -207,6 +207,7 @@ public:
     bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // the references, or the hierarchy on show
 
     std::vector<std::string> lsp_imports_missing();  // ( imports on the cursor's line not resolved, blit's fix offered for them)
+    bool signature_actions_offer();  // (the signature at the cursor: its other side matched, or written; false: nothing to offer)
     std::vector<std::string> lsp_headers_missing();  // (headers on the cursor's line not found, in a firmware project: a library offered for each)
 
     void peek_open();

@@ -62,6 +62,7 @@ add_executable(blit
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp
+  appsigsync.cpp
   appdocs.cpp
   appdocsets.cpp
   appedit.cpp

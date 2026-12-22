@@ -446,6 +446,8 @@ It opens with:
 - "Rename the symbol, showing each edit…" (`\cv`), or Enter on a file of
   F2's list;
 - a code action, or a server's command, that changes more than one file;
+- a C or C++ signature matched to its other side, or the missing one written
+  ([Header and source in step](c-cpp.md#header-and-source-in-step));
 - Option+Enter (Alt+Enter on Linux) in Search in files with Replace with
   open, or "Replace in files, showing each change first" (`\sY`);
 - Enter on a file of the list offered after a move
@@ -562,6 +564,7 @@ blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
 blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
 blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
 blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
+blit.opt.lsp.signature_marks = false -- no marks where a C or C++ declaration and definition differ (on)
 blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }  -- made before a save (none)
 ```
 

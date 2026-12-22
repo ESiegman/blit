@@ -97,6 +97,7 @@
 #include "appeditorconfig.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
+#include "appsigsync.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
@@ -1997,6 +1998,8 @@ struct App::Lent final : AppCore {
     std::string indent_unit() override { return app.indent_unit(); }
     void lsp_pop(u32 which) override { app.lsp().lsp_close(which); }
     bool lsp_completing() override { return app.lsp().lsp_completing(); }
+    std::vector<std::pair<std::string, std::string>> signature_actions() override { return app.signatures().actions(); }
+    void signature_run(std::string_view what) override { app.signatures().run(what); }
     void lsp_after_key(u32 key) override { app.lsp().lsp_after_key(static_cast<SDL_Keycode>(key)); }
     void lsp_typed(const std::string& typed) override { app.lsp().lsp_typed(typed); }
     int visible_rows() override { return app.visible_rows(); }
@@ -2089,6 +2092,7 @@ struct App::Features {
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
+    SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
@@ -2246,6 +2250,7 @@ VariantFeature& App::variants() { return features().variants; }
 ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
+SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
 DevDocsFeature& App::dev_docs() { return features().dev_docs; }
@@ -2411,6 +2416,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "remote listing") return features_->remote.listing_busy();
     if (which == "dired") return features_->dired.busy();
     if (which == "refactor") return features_->refactors.busy();
+    if (which == "signatures") return features_->signatures.busy();
     if (which == "man page") return features_->docs_tab.busy();
     if (which == "devdocs") return features_->dev_docs.busy();
     if (which == "dialogs") return features_->desktop.dialogs_busy();
