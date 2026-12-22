@@ -10,9 +10,11 @@
 // main thread.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
+#include "textchange.hpp"
 
 namespace blit {
 
@@ -74,6 +76,15 @@ public:
     // `most` bytes of it; *first_line: the line it starts on (from 0).
     virtual std::string front_chosen(u64 most, u64* first_line, bool* selected) = 0;
     virtual void front_edit(u64 at, u64 to, const std::string& with) = 0;
+    // What is chosen in it, in the order of the text: what each caret has
+    // selected, a line's part each of Vim's Visual Block; an empty one
+    // where a caret has nothing selected. ({}: no file.)
+    virtual std::vector<std::pair<u64, u64>> front_chosen() = 0;
+    // Several changes made to it as one undo step (in the order of the
+    // text, none overlapping), what was selected let go of and a caret put
+    // at each of `carets` (places in the text once changed; the view at the
+    // first). False: it cannot be changed, and the user was told.
+    virtual bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) = 0;
     // Whether a file is open in a tab; an open file's text, its language
     // and its definitions as its syntax tree has them (false: not open, or
     // no grammar for it).

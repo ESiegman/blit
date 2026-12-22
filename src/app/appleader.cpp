@@ -198,11 +198,31 @@ std::vector<Leaf> leader_tree() {
     cmd("E/", "select pattern matches\xE2\x80\xA6", "Select each match of a pattern\xE2\x80\xA6");
     cmd("ES", "split selection\xE2\x80\xA6", "Split the selection by a pattern\xE2\x80\xA6");
     cmd("E=", "line carets up", "Line the carets up");
+    cmd("E:", "align lines on\xE2\x80\xA6", "Align the lines on\xE2\x80\xA6");
+    cmd("E;", "align on every\xE2\x80\xA6", "Align the lines on every match of\xE2\x80\xA6");
     cmd("E1", "leave one caret", "Leave one caret");
     cmd("E[", "fold block", "Fold the block at the cursor");
     cmd("E]", "unfold block", "Unfold the block at the cursor");
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
+
+    group("E#", "numbers");
+    cmd("E#f", "fill carets with sequence\xE2\x80\xA6", "Fill the carets with a sequence\xE2\x80\xA6");
+    cmd("E#+", "add to each\xE2\x80\xA6", "Add to the numbers selected\xE2\x80\xA6");
+    cmd("E#*", "multiply each\xE2\x80\xA6", "Multiply the numbers selected\xE2\x80\xA6");
+    cmd("E#s", "sum", "Sum the numbers selected");
+
+    group("E|", "table / matrix");
+    cmd("E|h", "column left", "Move the table's column left");
+    cmd("E|l", "column right", "Move the table's column right");
+    cmd("E|k", "row up", "Move the table's row up");
+    cmd("E|j", "row down", "Move the table's row down");
+    cmd("E|H", "new column left", "Insert a table column on the left");
+    cmd("E|L", "new column right", "Insert a table column on the right");
+    cmd("E|K", "new row above", "Insert a table row above");
+    cmd("E|J", "new row below", "Insert a table row below");
+    cmd("E|c", "delete column", "Delete the table's column");
+    cmd("E|r", "delete row", "Delete the table's row");
 
     group("E>", "pipe selection to");
     cmd("E>>", "pick\xE2\x80\xA6", "Pipe the selection to\xE2\x80\xA6");

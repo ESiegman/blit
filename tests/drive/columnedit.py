@@ -1,0 +1,140 @@
+"""Text in columns: lines aligned, the carets filled with a sequence, a
+column of numbers added to, multiplied and summed, and Markdown tables and
+matrices edited by rows and columns, with what they leave read back by
+Python and a C++ compiler.
+"""
+
+import ast
+import shutil
+import subprocess
+
+BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
+BELOW = "command:Add a caret on the line below"
+SEQ = "command:Fill the carets with a sequence\u2026"
+ADD = "command:Add to the numbers selected\u2026"
+MUL = "command:Multiply the numbers selected\u2026"
+ALIGN = "command:Align the lines on\u2026"
+EVERY = "command:Align the lines on every match of\u2026"
+ALL = "command:Select all"
+
+
+def setup(t):
+    t.init(BASE + "\nblit.opt.editor.modal = false\n")
+    t.write("vim.lua", BASE + "\nblit.opt.editor.modal = true\n")
+
+
+def answer(text):
+    """The box's question answered: what is in it taken out first."""
+    return "key:cmd+a;text:%s;key:Return" % text
+
+
+def run(t, name, text, script, vim=False):
+    """The text after the script (" / " between lines) and every caret."""
+    t.write(name, text)
+    env = {"BLIT_INIT": t.path("vim.lua")} if vim else None
+    out = t.once("frame;%s;frame;lsptext;caretdump" % script, t.path(name), size="1000x600", env=env)
+    said = [l[6:] for l in out if l.startswith("blit: ")]
+    rest = [l for l in out if not l.startswith("blit: ")][-2:]
+    return " @ ".join(rest) + "".join(" ! " + s for s in said)
+
+
+def test_align(t):
+    setup(t)
+    code = "a = 1;\nlong += 2;\n\nz = 3;\n"
+    t.check("on a sign, the lines around the cursor", run(t, "a.txt", code, ALIGN + ";" + answer("=")), "a     = 1; / long += 2; /  / z = 3; /  @ *1:1")
+    t.check("the lines selected", run(t, "a.txt", code, ALL + ";" + ALIGN + ";" + answer("=")), "a     = 1; / long += 2; /  / z     = 3; /  @ *1:1")
+    t.check("one undo step", run(t, "a.txt", code, ALL + ";" + ALIGN + ";" + answer("=") + ";key:cmd+z").split(" @ ")[0], "a = 1; / long += 2; /  / z = 3; / ")
+    t.check("on a pattern", run(t, "b.txt", "x as y\nlong like z", ALIGN + ";" + answer(r"as\|like")), "x      as y / long like z @ *1:1")
+    t.check("on every match", run(t, "b.txt", "a | bb | c\naa | b | c", EVERY + ";" + answer("|")), "a  | bb | c / aa | b  | c @ *1:1")
+    t.check("none there", run(t, "b.txt", "a\nb", ALIGN + ";" + answer("=")), "a / b @ *1:1 ! No = in the lines to align")
+    t.check("Vim: Visual mode's lines", run(t, "a.txt", "a = 1\nbcd = 2\nlonger = 3", "text:Vj;" + ALIGN + ";" + answer("="), vim=True), "a   = 1 / bcd = 2 / longer = 3 @ *1:1")
+
+
+def test_sequence(t):
+    setup(t)
+    t.check("a number at each caret, hexadecimal", run(t, "s.txt", "a\nb\nc", "%s;%s;%s;%s" % (BELOW, BELOW, SEQ, answer("0x0C 4"))), "0x0Ca / 0x10b / 0x14c @ *1:5 2:5 3:5")
+    t.check("decimal, base and width", run(t, "s.txt", "a\nb", "%s;%s;%s" % (BELOW, SEQ, answer("9 1 dec 3"))), "009a / 010b @ *1:4 2:4")
+    t.check("one undo for all", run(t, "s.txt", "a\nb", "%s;%s;%s;key:cmd+z" % (BELOW, SEQ, answer("1"))).split(" @ ")[0], "a / b")
+    t.check("lines selected: before each one's first word", run(t, "s.txt", "  a\n\nb\n", "%s;%s;%s" % (ALL, SEQ, answer("1"))).split(" @ ")[0], "  1a /  / 2b / ")
+    t.check("one caret: told what to do", run(t, "s.txt", "a\nb", SEQ), "a / b @ *1:1 ! Put a caret on each line to fill, or select the lines")
+    t.check("not a number", run(t, "s.txt", "a\nb", "%s;%s;%s" % (BELOW, SEQ, answer("x"))), "a / b @ *1:1 2:1 ! Sequence: \"x\" is not a number")
+    t.check("Vim: a block's lines, what is in it replaced", run(t, "s.txt", "r = 00;\nr = 00;\nr = 00;", "key:Right;key:Right;key:Right;key:Right;key:ctrl+v;text:jjl;%s;%s" % (SEQ, answer("8 1 hex 2")), vim=True).split(" @ ")[0], "r = 08; / r = 09; / r = 0a;")
+
+
+def test_numbers(t):
+    setup(t)
+    t.check("added to, each in its base", run(t, "n.c", "int a[] = {0x0F, 16, 8};", "%s;%s;%s" % (ALL, ADD, answer("0x10"))), "int a[] = {0x1F, 32, 24}; @ *1:12")
+    t.check("multiplied", run(t, "n.txt", "0x10 10 1.5", "%s;%s;%s" % (ALL, MUL, answer("2"))), "0x20 20 3.0 @ *1:1")
+    t.check("nothing selected: the matrix's column", run(t, "n.py", "a = [[1, 2],\n     [3, 4]]", "%s;%s;%s" % ("key:Down;key:End;key:Left;key:Left", ADD, answer("10"))).split(" @ ")[0], "a = [[1, 12], /      [3, 14]]")
+    t.check("a result that does not fit: nothing changed", run(t, "n.txt", "8'hFF 8'h01", "%s;%s;%s" % (ALL, ADD, answer("1"))).split(" @ ")[0], "8'hFF 8'h01")
+    t.check("Vim: a block's column alone", run(t, "n.txt", "1 1\n2 2\n3 3", "text:w;key:ctrl+v;text:jj;%s;%s" % (ADD, answer("5")), vim=True).split(" @ ")[0], "1 6 / 2 7 / 3 8")
+    t.check("no numbers", run(t, "n.txt", "abc", ALL + ";" + ADD).split(" ! ")[-1], "No numbers in what is selected")
+    t.write("sum.txt", "0x0F\n0x01\n")
+    out = t.once("frame;%s;command:Sum the numbers selected;frame;finddump;key:Down;key:Return;key:cmd+Down;key:cmd+v;frame;lsptext" % ALL, t.path("sum.txt"), size="1000x600")
+    t.check("summed, hexadecimal first", [l for l in out if l.startswith(("blit: Sum", "pick"))], ["blit: Sum of 2 numbers: 0x10", "pick [] 3 : >0x10 16 0b10000"])
+
+
+def test_markdown_table(t):
+    setup(t)
+    table = "| a   | b   |\n| --- | --: |\n| 1   |   2 |\n| 3   |   4 |\n"
+    t.check("a column right", run(t, "t.md", table, "command:Move the table's column right").split(" @ ")[0], "|   b | a   | / | --: | --- | / |   2 | 1   | / |   4 | 3   | / ")
+    t.check("a row down, one undo", run(t, "t.md", table, "key:Down;key:Down;command:Move the table's row down;command:Undo").split(" @ ")[0], "| a   | b   | / | --- | --: | / | 1   |   2 | / | 3   |   4 | / ")
+    t.check("a row below, typed in", run(t, "t.md", table, "key:Down;key:Down;command:Insert a table row below;text:x").split(" @ ")[0], "| a   |   b | / | --- | --: | / | 1   |   2 | / | x    |     | / | 3   |   4 | / ")
+    t.check("the header stays", run(t, "t.md", table, "command:Delete the table's row").split(" ! ")[-1], "The header stays the table's first row")
+    t.check("by the command menu's keys", run(t, "t.md", table, "leader:E|l").split(" @ ")[0], "|   b | a   | / | --: | --- | / |   2 | 1   | / |   4 | 3   | / ")
+    t.check("none there", run(t, "t.txt", "text", "command:Delete the table's row"), "text @ *1:1 ! No table or matrix at the cursor")
+
+
+EDITS = [
+    "Move the table's column right", "Insert a table column on the left", "Insert a table column on the right", "Move the table's row down",
+    "Insert a table row above", "Insert a table row below", "Delete the table's column", "Delete the table's row",
+]
+# What each leaves of [[1, 2, 3], [4, 5, 6]] with the cursor at the 1.
+WANT = [
+    [[2, 1, 3], [5, 4, 6]], [[0, 1, 2, 3], [0, 4, 5, 6]], [[1, 0, 2, 3], [4, 0, 5, 6]], [[4, 5, 6], [1, 2, 3]],
+    [[0, 0, 0], [1, 2, 3], [4, 5, 6]], [[1, 2, 3], [0, 0, 0], [4, 5, 6]], [[2, 3], [5, 6]], [[4, 5, 6]],
+]
+
+
+def each_edit(t, name, text, keys):
+    """The file as each edit leaves it."""
+    out = []
+    for i, e in enumerate(EDITS):
+        path = t.write("%d%s" % (i, name), text)
+        t.once("frame;%s;command:%s;frame;command:Save;settle" % (keys, e), path, size="1000x600")
+        with open(path) as f:
+            out.append(f.read())
+    return out
+
+
+def test_matrix_python(t):
+    setup(t)
+    text = "m = [\n    [1, 2, 3],  # one\n    [4, 5, 6]   # two\n]\n"
+    got = [ast.literal_eval(s.split("=", 1)[1].strip()) for s in each_edit(t, "m.py", text, "key:Down;key:Home;key:Right")]
+    t.check("Python reads back what each edit meant", got, WANT)
+
+
+def test_matrix_cpp(t):
+    setup(t)
+    cxx = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+    if not cxx:
+        t.skip("no C++ compiler")
+    text = "constexpr int m[2][3] = {\n    {1, 2, 3},  // one\n    {4, 5, 6},  // two\n};\n"
+    # Each file with checks of its own size and values after it, compiled at once.
+    source = ""
+    for i, (s, want) in enumerate(zip(each_edit(t, "m.cpp", text, "key:Down;key:Home;key:Right"), WANT)):
+        source += "namespace n%d {\n%s" % (i, s)
+        source += "static_assert(sizeof m / sizeof m[0] == %d && sizeof m[0] / sizeof m[0][0] == %d);\n" % (len(want), len(want[0]))
+        source += "".join("static_assert(m[%d][%d] == %d);\n" % (r, c, v) for r, row in enumerate(want) for c, v in enumerate(row)) + "}\n"
+    t.write("all.cpp", source)
+    done = subprocess.run([cxx, "-std=c++17", "-fsyntax-only", t.path("all.cpp")], capture_output=True, text=True)
+    t.check("a C++ compiler takes each, sizes and values as meant", (done.returncode, done.stderr), (0, ""))
+
+
+def test_matrix_matlab(t):
+    setup(t)
+    m = "A = [1 2; 3 4]; % ["
+    keys = "key:Right;key:Right;key:Right;key:Right;key:Right"
+    t.check("MATLAB: a column in", run(t, "f.m", m, keys + ";command:Insert a table column on the right"), "A = [1 0 2; 3 0 4]; % [ @ *1:8")
+    t.check("MATLAB: a row in", run(t, "f.m", m, keys + ";command:Insert a table row below"), "A = [1 2; 0 0; 3 4]; % [ @ *1:11")
+    t.check("a size with a name: said", run(t, "f.c", "int m[2][N] = {{1, 2}, {3, 4}};", "key:End;key:Left;key:Left;key:Left;key:Left;command:Insert a table column on the right").split(" ! ")[-1], "The number of columns is declared as N: change it there too")

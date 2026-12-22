@@ -108,6 +108,7 @@
 #include "appcapture.hpp"
 #include "apppacks.hpp"
 #include "appnumber.hpp"
+#include "appcolumns.hpp"
 #include "appbitfields.hpp"
 #include "appfwlibs.hpp"
 #include "apparchive.hpp"
@@ -363,6 +364,8 @@ struct App::Lent final : AppCore {
     void front_edit(u64 at, u64 to, const std::string& with) override {
         if (app.pane_ && app.pane_->doc) app.pane_->doc->ed.replace(at, to, with);
     }
+    std::vector<std::pair<u64, u64>> front_chosen() override { return app.pane_ && app.pane_->doc ? app.carets_chosen() : std::vector<std::pair<u64, u64>>(); }
+    bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) override { return app.pane_ && app.pane_->doc && app.text_changes(changes, carets); }
     bool is_open(const std::string& path) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& o : p->docs)
@@ -2063,6 +2066,7 @@ struct App::Features {
     FwLibsFeature fw_libs{core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
+    ColumnsFeature column_tools{core, core, core};
     PacksFeature packs{core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
@@ -2215,6 +2219,7 @@ ArchiveFeature& App::archives() { return features().archives; }
 FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
+ColumnsFeature& App::column_tools() { return features().column_tools; }
 PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
 ValidUsageFeature& App::valid_usage() { return features().valid_usage; }

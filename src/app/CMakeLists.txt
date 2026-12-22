@@ -26,6 +26,7 @@ add_executable(blit
   appclip.cpp
   appcmake.cpp
   appcmduse.cpp
+  appcolumns.cpp
   appcommands.cpp
   appcommands_code.cpp
   appcommands_debug.cpp

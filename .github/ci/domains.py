@@ -88,7 +88,8 @@ DOMAINS = {
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """sql xmltree chart diagram diagramtab flowchart sequence gantt pie mindmap classdiagram markdown
-        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe""",
+        htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
+        aligntext numbercol mdtable matrixedit tableedit""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -157,7 +158,7 @@ DOMAINS = {
     # what blit says of itself, the editorconfig.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
         appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
-        toolchains appdoctor""",
+        toolchains appdoctor appcolumns""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic

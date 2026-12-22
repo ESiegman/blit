@@ -5,7 +5,7 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 On this page:
 
 - [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
-- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -898,6 +898,74 @@ line, a search, `u` and Ctrl+R (after which one caret is left), macros.
 Neovim's own keys for carets work too (see [Multiple cursors](editing.md#multiple-cursors)).
 
 ![the next matches added to the carets, all changed at once](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/carets.gif)
+
+### Columns: aligning, sequences, sums
+
+"Align the lines on…" (`\E:`) puts blanks before a sign until it is in one
+column on every line that has it: on the lines selected or with a caret, or
+with nothing selected those around the cursor up to a blank line. One
+character is taken as it is, with the operator it is part of (`=` lines up
+`=`, `+=` and `==` by their ends); anything longer is a pattern, as `/`
+takes it. A comma or a colon with no blank before it stays against its
+word, and what follows is lined up. Lines without the sign are left alone.
+"Align the lines on every match of…" (`\E;`) does each one in the line, not
+only the first.
+
+"Fill the carets with a sequence…" (`\E#f`) puts a number at each caret,
+in place of what it has selected: at every line of a Visual Block, or
+before the first word of each line when lines are selected. It asks for a
+start, then if you like a step, a base and a width:
+
+| Typed | Put in |
+|---|---|
+| `1` | 1, 2, 3 |
+| `0x10 4` | 0x10, 0x14, 0x18 |
+| `0 5 hex 4` | 0000, 0005, 000a (`HEX`: in capitals) |
+| `0 1 0b 3` | 0b000, 0b001, 0b010 |
+| `001` | 001, 002, 003 |
+| `8'h00 8` | 8'h00, 8'h08, 8'h10 |
+| `1.5 -0.25` | 1.50, 1.25, 1.00 |
+
+The base is 2 to 36, or `hex`, `dec`, `oct`, `bin`; written `0x`, `0b` or
+`0o` it is put before each number.
+
+"Add to the numbers selected…" (`\E#+`) and "Multiply the numbers
+selected…" (`\E#*`) change every number in what is selected (a Visual Block
+or a column of carets, for one column of several). With nothing selected
+they take the column of the table or matrix the cursor is in, or the number
+at each caret. The amount is worked out as the calculator does (`-1`,
+`0x10`, `1 << 4`, `0.5`). Each number stays as it was written: hexadecimal,
+binary and Verilog literals in their base, with their zeros in front,
+capitals, digit separators and suffixes. If one result cannot be written so
+(past 64 bits, or past the size of `8'hFF`), nothing is changed and blit
+says why. "Sum the numbers selected" (`\E#s`) says their sum and lists it in
+decimal, hexadecimal and binary; Enter copies the one chosen.
+
+### Tables and matrices
+
+With the cursor in a Markdown table, or in a matrix written in code, these
+work on its row or column:
+
+| | |
+|---|---|
+| Move the column left / right | `\E\|h` / `\E\|l` |
+| Move the row up / down | `\E\|k` / `\E\|j` |
+| Insert a column on the left / right | `\E\|H` / `\E\|L` |
+| Insert a row above / below | `\E\|K` / `\E\|J` |
+| Delete the column / the row | `\E\|c` / `\E\|r` |
+
+A Markdown table (in a comment too) stays lined up if it was, by its
+columns' alignment, and its header stays the first row. A matrix is
+MATLAB's `[1 2; 3 4]` or a cell array, a list of lists in Python (NumPy's
+`np.array([[1, 2], [3, 4]])`), JavaScript, TypeScript and JSON, braces in C,
+C++, Java and Lua, or Rust's arrays. New cells are `0`, or an empty string
+among strings. The way it is laid out is kept, and a comment after a row
+goes with the row. Sizes in the declaration follow: `int m[2][3]`,
+`std::array<std::array<int, 3>, 2>`, `Eigen::Matrix<double, 2, 3>`,
+`[[i32; 3]; 2]`; for one that is a name, blit says to change it. Rows of
+different lengths have no columns to edit, and one plane of a deeper array
+in Python or Rust keeps its size (its rows and columns only move); blit
+says so.
 
 ### Snippets
 

@@ -7,6 +7,7 @@
 #include "appcommands.hpp"
 #include "appbitfields.hpp"
 #include "appdoccomment.hpp"
+#include "appcolumns.hpp"
 #include "appnumber.hpp"
 #include "appsnippet.hpp"
 #include "applsp.hpp"
@@ -720,6 +721,63 @@ void App::carets_paste(const std::string& text) {
     ed.each_caret([&] { ed.insert(spread ? lines[k++] : text); });
 }
 
+std::vector<std::pair<u64, u64>> App::carets_chosen() {
+    if (cfg_.modal) vim_attach();
+    const Editor& ed = pane_->doc->ed;
+    std::vector<std::pair<u64, u64>> out;
+    u64 l0 = 0, l1 = 0;
+    u32 c0 = 0, c1 = 0;
+    if (cfg_.modal && vim_->block(ed, &l0, &l1, &c0, &c1)) {
+        for (u64 l = l0; l <= l1; ++l)  // (a line that ends before the block has no part in it)
+            if (const u64 at = ed.off_at(l, c0); ed.col_between(ed.buf.line_start(l), at) >= c0) out.emplace_back(at, ed.off_at(l, c1));
+        return out;
+    }
+    u64 plo = 0, phi = 0;
+    const bool vim = cfg_.modal && vim_selection(&plo, &phi);
+    size_t primary = 0;
+    const std::vector<Editor::Caret> all = ed.all_carets(&primary);
+    const u64 size = ed.buf.size();
+    for (size_t i = 0; i < all.size(); ++i) {
+        u64 lo = std::min(all[i].cursor, all[i].anchor), hi = std::max(all[i].cursor, all[i].anchor);
+        if (vim && i == primary) lo = plo, hi = phi;
+        else if (vim && hi < size) hi = ed.next_char(hi);  // (Visual mode's last character is in it)
+        else if (cfg_.modal && !vim) lo = hi = all[i].cursor;
+        out.emplace_back(lo, hi);
+    }
+    return out;
+}
+
+bool App::text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) {
+    Doc& d = *pane_->doc;
+    if (d.read_only || vendor_refuse(d)) return false;
+    Editor& ed = d.ed;
+    if (cfg_.modal && vim_->visual()) {
+        vim_->keys(ed, "<Esc>");
+        vim_after(Vim::kHandled);
+    }
+    ed.clear_carets();
+    ed.begin_group();
+    for (size_t i = changes.size(); i-- > 0;) ed.replace(changes[i].at, changes[i].to, changes[i].with);
+    ed.end_group();
+    std::vector<Editor::Caret> at;
+    for (u64 off : carets) {
+        // (Vim's Normal mode is on a character, never past the line's last.)
+        if (const u64 line = ed.buf.line_of(off); cfg_.modal && vim_->mode() == Vim::kNormal && off == ed.line_end(line) && off > ed.buf.line_start(line)) off = ed.prev_char(off);
+        at.push_back({off, off, ~0u});
+    }
+    if (!at.empty()) {
+        ed.set_caret(at[0]);
+        ed.add_carets(std::span(at).subspan(1));
+    }
+    if (cfg_.modal) {
+        vim_attach();
+        vim_after(Vim::kHandled);
+    }
+    scroll_to_cursor();
+    dirty_ = true;
+    return true;
+}
+
 // Every caret, for the tests: line:column (from 1) of each, its selection's
 // other end after a dash when it has one; the primary starred.
 std::string App::caret_dump() const {
@@ -760,6 +818,25 @@ BLIT_COMMANDS(Editing, 400) {
     // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
     cmds.own("Add a caret on the line above", {kMac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
     cmds.own("Add a caret on the line below", {kMac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
+    // Text in columns (appcolumns.cpp).
+    cmds.own("Align the lines on\xE2\x80\xA6", {}, [this] { column_tools().align(false); }).needs |= kNeedText;
+    cmds.own("Align the lines on every match of\xE2\x80\xA6", {}, [this] { column_tools().align(true); }).needs |= kNeedText;
+    cmds.own("Fill the carets with a sequence\xE2\x80\xA6", {}, [this] { column_tools().sequence(); }).needs |= kNeedText;
+    cmds.own("Add to the numbers selected\xE2\x80\xA6", {}, [this] { column_tools().arithmetic(false); }).needs |= kNeedText;
+    cmds.own("Multiply the numbers selected\xE2\x80\xA6", {}, [this] { column_tools().arithmetic(true); }).needs |= kNeedText;
+    cmds.own("Sum the numbers selected", {}, [this] { column_tools().sum(); }).needs |= kNeedText;
+    // The Markdown table or the matrix literal at the cursor.
+    auto table = [&](const char* title, TableEdit edit) { cmds.own(title, {}, [this, edit] { column_tools().table(edit); }).needs |= kNeedText; };
+    table("Move the table's column left", {TableOp::kMove, true, false});
+    table("Move the table's column right", {TableOp::kMove, true, true});
+    table("Move the table's row up", {TableOp::kMove, false, false});
+    table("Move the table's row down", {TableOp::kMove, false, true});
+    table("Insert a table column on the left", {TableOp::kInsert, true, false});
+    table("Insert a table column on the right", {TableOp::kInsert, true, true});
+    table("Insert a table row above", {TableOp::kInsert, false, false});
+    table("Insert a table row below", {TableOp::kInsert, false, true});
+    table("Delete the table's column", {TableOp::kDelete, true, false});
+    table("Delete the table's row", {TableOp::kDelete, false, false});
     cmds.own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippets().pick(); });
     cmds.own("Document the function (Doxygen, docstring or help block)", {}, [this] { doc_comments().insert(); });
     cmds.own("Leave one caret", {}, [this] {
