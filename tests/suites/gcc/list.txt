@@ -1,0 +1,31 @@
+blit-root @SRC@/testsuite
+blit-suite gcc check-gcc
+blit-exp gcc.c-torture/execute/execute.exp
+blit-exp gcc.dg/dg.exp
+blit-exp gcc.dg/tree-ssa/tree-ssa.exp
+blit-exp gcc.target/i386/i386.exp
+blit-exp gcc.target/riscv/riscv.exp
+blit-run gcc.c-torture/execute/execute.exp
+blit-run gcc.dg/dg.exp
+blit-run gcc.dg/tree-ssa/tree-ssa.exp
+blit-run gcc.target/i386/i386.exp
+blit-run gcc.target/riscv/riscv.exp
+blit-any gcc.c-torture/execute/plain.c
+blit-any gcc.dg/ok.c
+blit-any gcc.dg/run2.c
+blit-any gcc.dg/run1.c
+blit-any gcc.dg/unsup.c
+blit-any gcc.dg/warn1.c
+blit-any gcc.dg/tree-ssa/fold1.c
+blit-any gcc.target/i386/lea.c
+blit-any gcc.target/riscv/body.c
+blit-any gcc.target/riscv/add3.c
+gcc.dg/ok.c
+gcc.dg/run2.c
+gcc.dg/run1.c
+gcc.dg/unsup.c
+gcc.dg/warn1.c
+gcc.dg/tree-ssa/fold1.c
+gcc.target/i386/lea.c
+gcc.target/riscv/body.c
+gcc.target/riscv/add3.c

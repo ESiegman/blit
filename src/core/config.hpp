@@ -371,6 +371,7 @@ struct Config {
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
     int test_jobs = 0;                // CTest's tests run at once (ctest -j): 0, as many as the machine has cores; 1, one at a time (tests that share state)
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
+    std::vector<std::string> test_builds;  // more build folders whose test suites (lit's, DejaGnu's) the Tests tab lists: each setting's added (a relative one the working folder's)
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)

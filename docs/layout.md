@@ -64,6 +64,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildread.cpp, buildread.hpp`: Problems from a file a tool wrote ("Read the problems from this file", appbuild.cpp)
 - `buildrust.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildscan.cpp, buildscan.hpp`: What a build says is wrong, read from its output as it comes
+- `buildsuites.cpp`: Compilers' test suites in an output, a line at a time (BuildScan's, beside buildtests.cpp's frameworks)
 - `buildtests.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -207,6 +208,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
+- `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
@@ -223,6 +225,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
+- `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
@@ -301,6 +304,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
+- `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
 - `livewatch.cpp, livewatch.hpp`: Live watch (milestone 18, the embedded design's E14)
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
@@ -686,6 +690,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
+- `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `apptimebus.cpp`: The time bus in the app (timebus.hpp)
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)

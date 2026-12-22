@@ -2044,7 +2044,7 @@ struct App::Features {
     KicadFeature kicad{core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
-    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core};

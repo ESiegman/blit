@@ -213,6 +213,7 @@ add_executable(blit
   appfindfile.cpp
   appvimfeature.cpp
   apptest.cpp
+  apptestchecks.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp
