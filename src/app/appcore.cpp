@@ -108,6 +108,7 @@
 #include "appcapture.hpp"
 #include "apppacks.hpp"
 #include "appnumber.hpp"
+#include "apptransform.hpp"
 #include "appbitfields.hpp"
 #include "appfwlibs.hpp"
 #include "apparchive.hpp"
@@ -2063,6 +2064,7 @@ struct App::Features {
     FwLibsFeature fw_libs{core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
+    TransformFeature transforms{core, core, core, core, core, core, core};
     PacksFeature packs{core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
@@ -2215,6 +2217,7 @@ ArchiveFeature& App::archives() { return features().archives; }
 FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
+TransformFeature& App::transforms() { return features().transforms; }
 PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
 ValidUsageFeature& App::valid_usage() { return features().valid_usage; }

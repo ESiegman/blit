@@ -81,10 +81,6 @@ public:
     // design last read it, else from the disk here (false: none).
     virtual bool hdl_text(const std::string& file, std::string* text) = 0;
 
-    // A muted word at the right of each row of the list just opened by
-    // choose().
-    virtual void find_notes(std::vector<std::string> notes) = 0;
-
     // Timing paths (a report's) shown in the Timing tab, `source` said as
     // where they are from.
     virtual void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) = 0;
