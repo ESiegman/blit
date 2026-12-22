@@ -205,6 +205,9 @@ def environment(top):
     for var, name in (("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")):
         if os.path.isdir(os.path.join(home, name)):
             env.setdefault(var, os.path.join(home, name))
+    # (A Mac program asks the system for its folders, not $HOME: KiCad's made
+    # ~/Documents/KiCad in the account's own home. CoreFoundation takes this.)
+    env["CFFIXED_USER_HOME"] = env["HOME"]
     furnish(env["HOME"])
     return env
 

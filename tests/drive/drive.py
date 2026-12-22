@@ -267,6 +267,7 @@ class Test:
         self.env.update(
             {
                 "HOME": self.home,
+                "CFFIXED_USER_HOME": self.home,  # (testhome.py)
                 "BLIT_COMMAND_DIR": self.commands,  # (Put the blit command on the PATH: never the machine's /usr/local/bin, where it may write there)
                 "BLIT_INIT": self.path("init.lua"),
                 "BLIT_RECENT_FILE": self.path("recent"),
