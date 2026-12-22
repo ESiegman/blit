@@ -429,7 +429,8 @@ void gimple_read(std::string_view text, IrReader& out) {
 IrShown gimple_show(std::string_view text, std::string_view source, bool debug) {
     IrShown v;
     bool blank = true, goes_on = false;
-    u32 line = 0;
+    u32 line = 0, in = 0;  // (the place's line in the file compiled, and in the file it names)
+    std::string_view named;
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size());
         std::string_view l = text.substr(at, nl - at);
@@ -444,7 +445,7 @@ IrShown gimple_show(std::string_view text, std::string_view source, bool debug) 
         const std::string_view t = trim(l.substr(i));
         // (An if's two ways out are on lines of their own, with no place: they are of its line.)
         const bool way = goes_on && (t == "else" || t.starts_with("goto "));
-        if (!way) line = placed && same_source(file, source) ? of : 0;
+        if (!way) line = placed && same_source(file, source) ? of : 0, in = placed ? of : 0, named = file;
         goes_on = way || t.starts_with("if (");
         if (!debug) {
             if (t.starts_with("# DEBUG ") || (indent == 0 && (t.starts_with("Removing basic block ") || t.starts_with("Merging blocks ")))) continue;
@@ -472,10 +473,12 @@ IrShown gimple_show(std::string_view text, std::string_view source, bool debug) 
         }
         v.text += '\n';
         v.line.push_back(line);
+        if (in) v.places.add(v.places.file(named), in);  // (no word of the call it was inlined at)
+        v.places.line_done();
     }
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }
@@ -498,6 +501,7 @@ BLIT_IR(gimple, 200, {
     .lang = "gimple",
     .name = "GIMPLE",
     .forms = {"GIMPLE", "GIMPLE, optimized"},
+    .last_form = 1,
     .maker = "gcc",
     .is_file = gimple_file,
     .read = gimple_read,

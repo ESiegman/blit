@@ -4,6 +4,7 @@
 #include <SDL3/SDL_events.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,9 +43,14 @@ public:
     void ir_open(bool trees = false);  // (or a compiler's syntax tree: "Show the compiler's syntax tree beside the file")
     void ir_open(const struct IrChoice& what);
     void ir_debug_info();
+    void panes_open();  // "Show the source, its IR and its assembly side by side"
     void asm_options();
     void asm_mangled();
     Doc* asm_tab_of(Doc* d);
+    // The command a file is compiled with (its own from a compile database,
+    // else the plain compiler's), given on the main thread: whether there is
+    // one, its words, the folder it is run in, and the build it is from ("": none).
+    void compile_command(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then);
     void analyze(bool whole);
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);
@@ -90,6 +96,7 @@ private:
     void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
     void asm_said(Doc& d, const std::string& why);  // (in place of its text)
     void asm_compile(Doc& d, std::vector<std::string> argv, std::string dir);
+    void ir_known(u64 ir, bool another);
     void ir_look(Doc& d, std::vector<std::string> argv, std::string dir);
     void tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form);
     std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv);

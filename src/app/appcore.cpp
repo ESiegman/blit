@@ -100,6 +100,7 @@
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
@@ -1039,6 +1040,7 @@ struct App::Lent final : AppCore {
         app.dirty_ = true;
     }
     bool preview_here() override { return app.preview_here(); }
+    void split_share(Pane* split, float first) override { app.split_share(split, first); }
     Pane* split_beside(Pane* split) override { return app.preview_here() ? split : app.split_pane(split, kEdgeRight); }
     void split_lend(Pane* split) override { app.pane_ = split; }
     void each_tab_split(const std::function<void(Pane* split, Doc& d, bool in_front)>& each) override {
@@ -2102,6 +2104,7 @@ struct App::Features {
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
+    PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
@@ -2264,6 +2267,7 @@ ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
+PassesFeature& App::passes() { return features().passes; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }

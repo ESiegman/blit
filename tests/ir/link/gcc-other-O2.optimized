@@ -1,0 +1,54 @@
+
+;; Function dot (_Z3dotPKiPVi, funcdef_no=2, decl_uid=4624, cgraph_uid=3, symbol_order=2)
+
+int dot (const int * a, volatile int * out)
+{
+  int s;
+  int _21;
+  int _22;
+  int _32;
+  int _33;
+  int _43;
+  int _44;
+  int _54;
+  int _55;
+
+  <bb 2> [local count: 214748368]:
+  [dot.cpp:11:25 discrim 32768] _21 = [dot.cpp:11:25] *a_9(D);
+  [dot.cpp:4:16 discrim 32768] _22 = _21 ^ 5;
+  [dot.cpp:11:14 discrim 32769] [dot.cpp:11:9] *out_12(D) ={v} _22;
+  [dot.cpp:11:25 discrim 65536] _32 = [dot.cpp:11:25] MEM[(const int *)a_9(D) + 4B];
+  [dot.cpp:4:16 discrim 65536] _33 = _32 ^ 5;
+  [dot.cpp:11:18 discrim 65537] s_34 = _22 + _33;
+  [dot.cpp:11:14 discrim 65537] [dot.cpp:11:9] *out_12(D) ={v} s_34;
+  [dot.cpp:11:25 discrim 98304] _43 = [dot.cpp:11:25] MEM[(const int *)a_9(D) + 8B];
+  [dot.cpp:4:16 discrim 98304] _44 = _43 ^ 5;
+  [dot.cpp:11:18 discrim 98305] s_45 = s_34 + _44;
+  [dot.cpp:11:14 discrim 98305] [dot.cpp:11:9] *out_12(D) ={v} s_45;
+  [dot.cpp:11:25 discrim 131072] _54 = [dot.cpp:11:25] MEM[(const int *)a_9(D) + 12B];
+  [dot.cpp:4:16 discrim 131072] _55 = _54 ^ 5;
+  [dot.cpp:11:18 discrim 131073] s_56 = s_45 + _55;
+  [dot.cpp:11:14 discrim 131073] [dot.cpp:11:9] *out_12(D) ={v} s_56;
+  [dot.cpp:12:12 discrim 1] return s_56;
+
+}
+
+
+
+;; Function both (_Z4bothii, funcdef_no=3, decl_uid=4635, cgraph_uid=4, symbol_order=3)
+
+int both (int a, int b)
+{
+  int _3;
+  int _5;
+  int _6;
+
+  <bb 2> [local count: 1073741824]:
+  [dot.cpp:4:16] _3 = a_2(D) ^ 5;
+  [../clip.hpp:1:49] _5 = MIN_EXPR <b_4(D), 255>;
+  [dot.cpp:16:28 discrim 2] _6 = _3 - _5;
+  [dot.cpp:16:28 discrim 3] return _6;
+
+}
+
+

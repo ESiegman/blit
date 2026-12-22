@@ -304,6 +304,10 @@ if(BLIT_DEV)
   add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
   add_test(NAME irpasses COMMAND blit_irpasses_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/passes)
+  # The source's places in compilers' assembly and IR, for two compilers and three targets (tests/lineplaces_test.cpp).
+  add_executable(blit_lineplaces_test tests/lineplaces_test.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
+  target_link_libraries(blit_lineplaces_test PRIVATE blit_syntax)
+  add_test(NAME lineplaces COMMAND blit_lineplaces_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/link)
   # Compilers' syntax trees read and linked to their source (tests/syntaxtree_test.cpp).
   add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
   target_link_libraries(blit_syntaxtree_test PRIVATE blit_syntax)
@@ -872,6 +876,8 @@ if(BLIT_DEV)
     blit_drive_test(cxx)
     # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
+    # The source, its IR and its assembly side by side, every copy of a line lit: Clang and GCC, two targets each (appasm.cpp).
+    blit_drive_test(irlink)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
     blit_drive_test(js)
     # Compilers' test suites in the Tests tab: lit's and DejaGnu's, listed, run, and each failed check shown at its line, by stand-ins that say what the real ones said.

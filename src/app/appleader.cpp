@@ -415,6 +415,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
+    cmd("c3", "source, IR, assembly", "Show the source, its IR and its assembly side by side");
     cmd("cY", "syntax tree\xE2\x80\xA6", "Show the compiler's syntax tree beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
@@ -455,6 +456,14 @@ std::vector<Leaf> leader_tree() {
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
+    group("c>", "compiler's passes");
+    cmd("c>s", "step through them\xE2\x80\xA6", "Step through the compiler's passes\xE2\x80\xA6");
+    cmd("c>n", "next that changed it", "Go to the next pass that changed something");
+    cmd("c>p", "previous that changed it", "Go to the previous pass that changed something");
+    cmd("c>c", "compare with\xE2\x80\xA6", "Compare the IR with another pass's\xE2\x80\xA6");
+    cmd("c>/", "find a line's pass\xE2\x80\xA6", "Find the pass that added or removed a line\xE2\x80\xA6");
+    cmd("c>f", "function\xE2\x80\xA6", "Choose the function whose passes are shown\xE2\x80\xA6");
+    cmd("c>r", "removed lines", "Show the lines a pass removed (on or off)");
     group("cQ", "compiler definitions");
     cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
     cmd("cQe", "what it expands to", "Show what the compiler definition expands to");

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "lineplaces.hpp"
 #include "syntax.hpp"
 
 namespace blit {
@@ -94,6 +95,9 @@ private:
 struct IrShown {
     std::string text;
     std::vector<u32> line;
+    // Every place each line is of, headers' and the calls it was inlined at
+    // too, where the adapter tells them (else `line` is all there is).
+    LinePlaces places;
     // A syntax tree's: the piece of the source each line's node is of. More
     // exact than the line, and what the tab is linked by where there are any.
     std::vector<struct IrSpan> span;
@@ -114,14 +118,6 @@ struct IrSpan {
 std::vector<u32> ir_nodes_at(const std::vector<IrSpan>& spans, IrPlace at);
 // Those of the smallest node that has all of a piece of the source in it.
 std::vector<u32> ir_nodes_around(const std::vector<IrSpan>& spans, const IrSpan& piece);
-// Whether a path a compiler names is the file compiled: the same, or (a
-// relative one) its end.
-inline bool same_source(std::string_view named, std::string_view source) {
-    if (named.empty()) return false;
-    if (named == source) return true;
-    if (named.starts_with("./")) named.remove_prefix(2);
-    return source.ends_with(named) && (source.size() == named.size() || source[source.size() - named.size() - 1] == '/');
-}
 
 // ---------------------------------------------------------------- the command that makes it
 
@@ -142,12 +138,20 @@ std::string compile_target(const std::vector<std::string>& command);
 // compiler's own options.
 std::vector<std::string> portable_options(const std::vector<std::string>& command);
 // The command without what goes before its compiler (ccache and its like).
-std::vector<std::string> without_launcher(std::vector<std::string> command);
+inline std::vector<std::string> without_launcher(std::vector<std::string> command) {
+    auto launcher = [](std::string_view program) {
+        program.remove_prefix(program.find_last_of('/') + 1);
+        return program == "ccache" || program == "sccache" || program == "distcc" || program == "icecc";
+    };
+    while (command.size() > 1 && launcher(command[0])) command.erase(command.begin());
+    return command;
+}
 
 struct IrAdapter {
     std::string lang;                // its language's id ("llvm-ir")
     std::string name;                // its name ("LLVM IR")
     std::vector<std::string> forms;  // what of it a compiler can be asked for, each as the list to choose from has it
+    size_t last_form = 0;            // the one nearest the assembly, shown between it and the source
     std::string maker;               // the program that makes it, as one says it is not installed
     bool (*is_file)(std::string_view name);
     void (*read)(std::string_view text, IrReader& out);
@@ -183,6 +187,14 @@ std::vector<IrChoice> ir_choices(bool trees);  // every one of the IRs, or of th
 // own first), its answer read, and the command that makes the IR with the
 // first that can. Empty: none can.
 std::vector<std::string> ir_look_command(const IrAdapter& ir, const std::vector<std::string>& command);
+std::vector<std::string> ir_look_command(const std::vector<std::string>& command);  // (for any of the IRs)
+// The compiler that makes it, with the file's options (all of them, the
+// file's own; another, those it takes), not asked for anything yet: what
+// ir_make_command asks for the IR, and what makes the assembly beside it.
+std::vector<std::string> ir_compiler(const IrAdapter& ir, const std::vector<std::string>& command, std::string_view looked);
+// The IR to show between a file and its assembly: the one its own compiler
+// makes, in the form nearest the assembly; else one some compiler there makes.
+IrChoice ir_between(const std::vector<std::string>& command, std::string_view looked);
 std::vector<std::string> ir_make_command(const IrChoice& what, const std::vector<std::string>& command, std::string_view looked, const std::vector<std::string>& extra);
 
 struct IrAdded {

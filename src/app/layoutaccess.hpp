@@ -78,6 +78,8 @@ public:
     // preview in place of its file is being made (preview_here), that one.
     virtual bool preview_here() = 0;
     virtual Pane* split_beside(Pane* split) = 0;
+    // The split made beside this one, and this one: the first's share of their room.
+    virtual void split_share(Pane* split, float first) = 0;
 
     // What opens next opened in this split (new_doc, show_doc), as if it had the
     // keyboard, without focusing it: lent, and given back (split_lend again with

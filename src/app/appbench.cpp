@@ -48,6 +48,7 @@
 #include "appdiag.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
@@ -2035,7 +2036,7 @@ void App::run_script(const char* script) {
         } else if (verb == "hexoverlay") {  // the struct drawn over the hex view in front: each row's fields (ink@columns, * on a tint), and the note after it
             frame();
             std::fprintf(stderr, "%s\n", hex_overlay_dump().c_str());
-        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns; asmdump:lit, what a syntax tree's link lights
+        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns; asmdump:panes, the place chosen and each tab's lines of it; asmdump:lit, what a syntax tree's link lights
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
                 loop_once(5);
             }
@@ -2052,6 +2053,11 @@ void App::run_script(const char* script) {
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump() == "asking" && now_ns() < until;) loop_once(5);
             frame();
             if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", ir().dump().c_str());
+        } else if (verb == "passdump") {  // once the passes are recorded: the function, whose passes, how many, and those that changed something (the one shown in > <); passdump:all, every one; passdump:ir, the lines the one shown added and removed; passdump:open:NAME, those of the recorder whose name starts so asked for
+            if (arg.starts_with("open:")) passes().open([this](const std::string& path, auto then) { assembly().compile_command(path, std::move(then)); }, arg.substr(5));
+            for (const u64 until = now_ns() + 60'000'000'000ull; passes().busy() && now_ns() < until;) loop_once(5);
+            frame();
+            if (!arg.starts_with("open:")) std::fprintf(stderr, "%s\n", passes().dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", notebooks().dump().c_str());
