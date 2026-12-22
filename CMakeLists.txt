@@ -399,6 +399,10 @@ if(BLIT_DEV)
   add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/editor/usbdesc.cpp)
   target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
   add_test(NAME usbdesc COMMAND blit_usbdesc_test)
+  # The USB devices "Choose the probe" lists (tests/probes_test.cpp).
+  add_executable(blit_probes_test tests/probes_test.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_probes_test PRIVATE blit_core)
+  add_test(NAME proberows COMMAND blit_probes_test)
   # Filesystem images (tests/fsimage_test.cpp).
   add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)

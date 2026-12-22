@@ -4,6 +4,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -173,6 +174,8 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
     std::vector<ProbeRow> named, others;
     for (const UsbDevice& d : devices) {
         if (d.cls == 9) continue;  // (a hub)
+        // (As shown: some name themselves with a space at the start, " SanDisk 3.2Gen1".)
+        const std::string product(str_trim(d.product)), maker(str_trim(d.manufacturer));
         ProbeRow r;
         r.host = host;
         r.usb = hex4(d.vid) + ":" + hex4(d.pid);
@@ -181,7 +184,7 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
         if (k) {
             r.role = k->role;
             r.kind = k->kind;
-            r.name = *k->name ? k->name : !d.product.empty() ? d.product : "CMSIS-DAP probe";
+            r.name = *k->name ? k->name : !product.empty() ? product : "CMSIS-DAP probe";
             if (r.kind == "stlink") r.serial = stlink_serial(d.serial);
             // (The RP2040's boot ROM's serial number is its version, the
             // chip's git reference and the ROM's, the same on every RP2040:
@@ -192,21 +195,21 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
             if (const UsbPort* console = pick_port(d, k->console, gdb)) r.port = console->path;
             if (gdb) r.gdb = gdb->path;
             // (A bridge's own name for itself says which chip it is.)
-            if (r.role == kSerial && !d.product.empty()) r.name += " (" + d.product + ")";
+            if (r.role == kSerial && !product.empty()) r.name += " (" + product + ")";
             named.push_back(std::move(r));
             continue;
         }
         if (!d.ports.empty()) {
             r.role = kSerial;
             r.kind = "serial";
-            r.name = !d.product.empty() ? d.product : !d.manufacturer.empty() ? d.manufacturer : "USB serial port";
+            r.name = !product.empty() ? product : !maker.empty() ? maker : "USB serial port";
             r.port = d.ports.front().path;
             named.push_back(std::move(r));
             continue;
         }
         r.role = kOther;
         r.kind = "usb";
-        r.name = !d.product.empty() ? d.product : !d.manufacturer.empty() ? d.manufacturer : "USB device";
+        r.name = !product.empty() ? product : !maker.empty() ? maker : "USB device";
         others.push_back(std::move(r));
     }
     std::vector<ProbeRow>& rows = named.empty() ? others : named;
