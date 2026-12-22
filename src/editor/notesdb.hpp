@@ -20,7 +20,9 @@
 
 namespace blit {
 
+class NoteNames;
 class StateDb;
+struct NoteTagAt;
 
 // What is typed to find notes, taken apart: words (each anywhere in the
 // note, the last as the start of one, as it is being typed; "in quotes": as
@@ -105,6 +107,16 @@ public:
     std::vector<NoteTagUse> tags();                  // by name
     std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line
     std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
+
+    // For notelinks.hpp. Every link of every note, told with the note's path
+    // (what it names, not its heading nor its place); each place a tag is written, by tag, then note.
+    void each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each);
+    std::vector<NoteTagAt> tags_at();
+    // The lines of other notes with a link to this one, by note; and those
+    // that say its name, or another it goes by, with no link there (`most`
+    // at most, *more: there are others). A line once, its first marked.
+    std::vector<NoteHit> links_to(const std::string& path, const NoteNames& names);
+    std::vector<NoteHit> mentions(const std::string& path, const NoteNames& names, size_t most, bool* more);
 
 private:
     struct File {

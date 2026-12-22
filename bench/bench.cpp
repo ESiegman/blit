@@ -26,6 +26,8 @@
 #include "grid.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
+#include "notelinks.hpp"
+#include "notesdb.hpp"
 #include "notesindex.hpp"
 #include "scan.hpp"
 #include "syntax.hpp"
@@ -953,7 +955,7 @@ int tree(const char* dir, int argc, char** words) {
 // folder, with what notes have in them, in DIR/notes, made once and used
 // again; the index made from nothing, looked through with nothing changed,
 // a note written by another program and by blit until a search finds what
-// is new in it, and searches.
+// is new in it, searches, and links between notes.
 int notes(const char* top, int n) {
     namespace fs = std::filesystem;
     const std::string dir = std::string(top) + "/notes", db = std::string(top) + "/notes-index/notes.db";
@@ -1051,6 +1053,42 @@ int notes(const char* top, int n) {
         emit(dir.c_str(), ("notes_find_ms " + name).c_str(), "ms", best);
         emit(dir.c_str(), ("notes_find_lines " + name).c_str(), "count", static_cast<double>(lines));
     }
+    // Links between them: the names read, one completed, what links to a
+    // note and what only names it, and what a rename finds to change.
+    std::mutex mu;
+    std::condition_variable cv;
+    bool done = false;
+    ix.look_up([&](NotesDb* notes_db) {
+        if (notes_db) {
+            const auto timed = [&](const char* what, auto&& work) {
+                double best = 1e30;
+                for (int k = 0; k < 3; ++k) {
+                    const u64 at = now_ns();
+                    work();
+                    best = std::min(best, ms_since(at));
+                }
+                emit(dir.c_str(), what, "ms", best);
+            };
+            const std::vector<NoteInfo> infos = notes_db->notes();
+            NoteNames names;
+            size_t sum = 0;
+            bool more = false;
+            timed("notes_names_ms", [&] { names = NoteNames(infos, dir); });
+            for (const char* typed : {"", "n", "note 7", "nt99", "zzz"}) timed(("notes_complete_ms " + std::string(*typed ? typed : "(nothing)")).c_str(), [&] { sum += note_complete(names, typed, 100).size(); });
+            timed("notes_backlinks_ms", [&] { sum += notes_db->links_to("topic 0/note 7.md", names).size(); });
+            timed("notes_mentions_ms", [&] { sum += notes_db->mentions("topic 0/note 7.md", names, 200, &more).size(); });
+            timed("notes_rename_finds_ms", [&] {
+                const NoteMoved how = note_moved(infos, {{"topic 0/note 7.md", "topic 1/renamed.md"}}, dir);
+                notes_db->each_link([&](const std::string& in, const NoteLink& l) { sum += note_link_moved(l, in, how); });
+            });
+            emit(dir.c_str(), "notes_links_found", "count", static_cast<double>(sum));
+        }
+        std::lock_guard lock(mu);
+        done = true;
+        cv.notify_all();
+    });
+    std::unique_lock lock(mu);
+    cv.wait(lock, [&] { return done; });
     return 0;
 }
 

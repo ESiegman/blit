@@ -574,6 +574,11 @@ std::vector<Leaf> leader_tree() {
     cmd("Nd", "today's note", "Open today's note");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
+    cmd("Ng", "follow the link", "Follow the link to a note");
+    cmd("Np", "peek at the linked note", "Peek at the linked note");
+    cmd("Nb", "links to this note", "Show the links to this note");
+    cmd("Nt", "the notes' tags", "Show the notes' tags");
+    cmd("Nr", "rename or move this note\xE2\x80\xA6", "Rename or move this note\xE2\x80\xA6");
 
     group("n", "notebook / cells");
     cmd("nn", "run cell", "Run the cell (# %%)");

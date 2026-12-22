@@ -155,6 +155,7 @@ target_sources(blit PRIVATE
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
+  notelinks.cpp
   notemd.cpp
   notesdb.cpp
   notesindex.cpp

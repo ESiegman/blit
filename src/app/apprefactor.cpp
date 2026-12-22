@@ -474,6 +474,7 @@ void RefactorFeature::offer(const std::string& prompt, const std::string& head, 
 void RefactorFeature::files_moved(std::vector<std::pair<std::string, std::string>> moves) {
     std::erase_if(moves, [](const auto& m) { return m.first == m.second; });
     if (moves.empty()) return;
+    code_.notes_moved(moves);  // (notes: the links to them follow at once, appnotelinks.cpp)
     std::string root;
     if (const std::string* open = workspace_.open_folder(); open && in_folder(moves.front().second, *open)) root = *open;
     // (Python's project: its interpreter's, else found by its files.)

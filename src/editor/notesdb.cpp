@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "fsio.hpp"
+#include "notelinks.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
 #include "vfs.hpp"
@@ -560,6 +561,92 @@ std::vector<NoteLink> NotesDb::links(const std::string& path) {
         out.push_back(std::move(l));
         return true;
     });
+    return out;
+}
+
+void NotesDb::each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each) {
+    db_->query("SELECT n.path, l.target, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note ORDER BY l.note", {}, [&](const StateRow& r) {
+        NoteLink l;
+        l.target = r[1].text();
+        l.wiki = r[2].integer() != 0;
+        l.embed = r[3].integer() != 0;
+        each(r[0].text(), l);
+        return true;
+    });
+}
+
+std::vector<NoteTagAt> NotesDb::tags_at() {
+    std::vector<NoteTagAt> out;
+    db_->query("SELECT t.name, n.path, t.line, t.col FROM tags t JOIN notes n ON n.id = t.note ORDER BY t.key, n.path, t.n", {}, [&](const StateRow& r) {
+        out.push_back({r[0].text(), r[1].text(), static_cast<u32>(r[2].integer()), static_cast<u32>(r[3].integer())});
+        return true;
+    });
+    return out;
+}
+
+namespace {
+
+// What is at [from, to) of a note's text, on its line, as a hit.
+NoteHit hit_at(const std::string& path, std::string_view text, u32 line, u32 from, u32 to) {
+    const size_t nl = from ? text.rfind('\n', from - 1) : std::string_view::npos, start = nl == std::string_view::npos ? 0 : nl + 1;
+    const std::string_view l = text.substr(start, text.find('\n', start) - start);
+    NoteHit h;
+    h.path = path;
+    h.line = line;
+    const u32 a = static_cast<u32>(from - start);
+    show_line(l, {{a, static_cast<u32>(std::min<size_t>(to - start, l.size()))}}, &h);
+    return h;
+}
+
+}  // namespace
+
+std::vector<NoteHit> NotesDb::links_to(const std::string& path, const NoteNames& names) {
+    std::vector<NoteHit> out;
+    const i32 me = names.at(path);
+    if (me < 0) return out;
+    // (The notes with a link that may be to it: one that has its name, or
+    // another of its names, in it, or a %20 that may hide one.)
+    std::string where = "instr(l.target, '%')";
+    std::vector<StateValue> args{path};
+    const auto one = [&](const std::string& name) {
+        where += " OR instr(lower(l.target), ?)";
+        args.emplace_back(str_lower(name));
+    };
+    one(std::string(note_title(path)));
+    for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) one(a);
+    db_->query("SELECT n.path, w.body FROM notes n JOIN words w ON w.rowid = n.id WHERE n.path <> ? AND n.id IN (SELECT l.note FROM links l WHERE " + where + ") ORDER BY n.path", args,
+               [&](const StateRow& r) {
+                   for (const NoteLink& l : note_read(r[1].text()).links)
+                       if (names.find(l, r[0].text()) == me && (out.empty() || out.back().line != l.line || out.back().path != r[0].text())) out.push_back(hit_at(r[0].text(), r[1].text(), l.line, l.from, l.to));
+                   return true;
+               });
+    return out;
+}
+
+std::vector<NoteHit> NotesDb::mentions(const std::string& path, const NoteNames& names, size_t most, bool* more) {
+    std::vector<NoteHit> out;
+    *more = false;
+    const i32 me = names.at(path);
+    if (me < 0) return out;
+    std::vector<std::string> said{std::string(note_title(path))};
+    for (const std::string& a : names.notes()[static_cast<u32>(me)].aliases) said.push_back(a);
+    std::string words;
+    for (const std::string& s : said) {
+        if (std::ranges::none_of(s, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 0x80); })) continue;
+        std::string quoted;
+        for (const char c : s) quoted += c == '"' ? "\"\"" : std::string(1, c);
+        words += (words.empty() ? "\"" : " OR \"") + quoted + "\"";
+    }
+    if (words.empty()) return out;
+    db_->query("SELECT n.path, w.body FROM words w CROSS JOIN notes n ON n.id = w.rowid WHERE words MATCH ? AND n.path <> ? ORDER BY w.rowid", {"body : (" + words + ")", path}, [&](const StateRow& r) {
+        for (const NoteMention& m : note_mentions(r[1].text(), said)) {
+            if (!out.empty() && out.back().line == m.line && out.back().path == r[0].text()) continue;  // (a line once, however often it says it)
+            if (out.size() >= most) return *more = true, false;
+            out.push_back(hit_at(r[0].text(), r[1].text(), m.line, m.from, m.to));
+        }
+        return true;
+    });
+    std::ranges::stable_sort(out, {}, &NoteHit::path);
     return out;
 }
 
