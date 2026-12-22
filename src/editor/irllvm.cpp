@@ -55,6 +55,22 @@ IrInk word_ink(std::string_view w) {
     return IrInk::kAttribute;
 }
 
+// A name as people read it: without the quotes of one that has odd characters.
+std::string_view plain_name(std::string_view name) { return name.size() > 1 && name.front() == '"' && name.back() == '"' ? name.substr(1, name.size() - 2) : name; }
+
+// When the way to a block a line names ("label %7", the % at `at`, the name's
+// end at `end`) is taken: by a branch's condition, a switch's value, or what
+// an invoke says of it.
+std::string_view way_when(std::string_view l, size_t at, size_t end) {
+    const std::string_view before = trim(l.substr(0, at - 6)), t = trim(l);
+    if (before.ends_with("unwind")) return "unwind";
+    if (t.starts_with("switch ")) return "default";
+    if (t.starts_with("br i1 ")) return l.substr(end).starts_with(", label ") ? "true" : "false";
+    // ("    i32 3, label %case": a row of a switch's.)
+    if (const size_t type = before.find(' '); before.ends_with(',') && before.starts_with('i') && type != std::string_view::npos && std::ranges::all_of(before.substr(1, type - 1), digit)) return before.substr(type + 1, before.size() - type - 2);
+    return {};
+}
+
 struct Line {
     size_t at = 0;            // where it starts in the text
     std::string_view s;
@@ -117,8 +133,13 @@ void read_words(const Line& ln, IrReader& out, bool first_is_keyword, u32* unnam
             }
             const bool type = c == '%' && !def && (!ln.in_function || name.starts_with("%struct.") || name.starts_with("%class.") || name.starts_with("%union.") || name.starts_with("%\"struct.") || name.starts_with("%\"class.") || name.starts_with("%\"union."));
             const bool called = c == '@' && (end < l.size() && l[end] == '(');
+            const bool way = ln.in_function && c == '%' && l.substr(0, from).ends_with("label ");
+            if (way) out.way(name, way_when(l, from, end));
+            // (The compiler's own intrinsics are instructions in all but how they are written.)
+            if (ln.in_function && called && !name.starts_with("@llvm.")) out.call(plain_name(name.substr(1)), ln.at + from);
+            else if (ln.in_function && c == '%' && !type && end < l.size() && l[end] == '(') out.call({}, ln.at + from);
             out.ink(ln.at + from, ln.at + end, c == '!' || c == '#' || c == '$' || c == '^' ? IrInk::kAttribute : type || (c == '%' && !ln.in_function && !ln.params) ? IrInk::kType : called ? IrInk::kFunction : c == '@' ? IrInk::kGlobal
-                                               : l.substr(0, from).ends_with("label ") ? IrInk::kLabel : IrInk::kValue);
+                                               : way ? IrInk::kLabel : IrInk::kValue);
             if (def && c == '@' && ln.params) out.define(name, ln.at + from, name.size(), 1);
             else if (def) out.define(name, ln.at + from, name.size());
             else out.use(name, ln.at + from, name.size());
@@ -191,9 +212,9 @@ void llvm_read(std::string_view text, IrReader& out) {
             if (n != std::string_view::npos) {
                 const size_t end = sigil_end(l, n);
                 ln.params = end;
-                name = std::string(l.substr(n + 1, end - n - 1));
-                if (name.size() > 1 && name.front() == '"') name = name.substr(1, name.size() - 2);
+                name = std::string(plain_name(l.substr(n + 1, end - n - 1)));
                 name_at = at + n;
+                out.function(name, at, name_at);
                 head_row = row, head_at = at;
                 unnamed = 0;
                 out.open();
@@ -207,12 +228,14 @@ void llvm_read(std::string_view text, IrReader& out) {
             out.close();
             if (row > head_row + 1) out.fold(head_row, row - 1);
             out.symbol(name, 12, head_at, at + 1, name_at);
+            out.function_end(at);
             in = false;
         } else if (in) {
             const size_t label = label_length(l);
             if (first && !label && !trim(l).empty()) {
                 // The first block, with no label: named by the number after the parameters'.
                 out.define_unwritten("%" + std::to_string(unnamed), at);
+                out.block("%" + std::to_string(unnamed), std::to_string(unnamed), at);
                 first = false;
             }
             if (label) {
@@ -221,6 +244,7 @@ void llvm_read(std::string_view text, IrReader& out) {
                 block = row;
                 out.ink(at, at + label + 1, IrInk::kLabel);
                 out.define("%" + std::string(l.substr(0, label)), at, label);
+                out.block("%" + std::string(l.substr(0, label)), plain_name(l.substr(0, label)), at);
                 ln.at += label + 1;
                 ln.s.remove_prefix(label + 1);
                 read_words(ln, out, false, &unnamed);
@@ -241,9 +265,7 @@ void llvm_read(std::string_view text, IrReader& out) {
             } else {
                 const size_t eq = l.empty() ? 0 : sigil_end(l, 0);
                 if (!l.empty() && (l[0] == '@' || l[0] == '%') && l.substr(std::min(eq, l.size())).starts_with(" = ")) {
-                    std::string n(l.substr(1, eq - 1));
-                    if (n.size() > 1 && n.front() == '"') n = n.substr(1, n.size() - 2);
-                    out.symbol(n, l[0] == '@' ? 13 : 23, at, at + l.size(), at);
+                    out.symbol(plain_name(l.substr(1, eq - 1)), l[0] == '@' ? 13 : 23, at, at + l.size(), at);
                 }
                 read_words(ln, out, true, &unnamed);
             }

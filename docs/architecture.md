@@ -225,6 +225,7 @@ Quick lookup for the most common targets:
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
 | Compilers' IRs (LLVM IR, MLIR, GIMPLE, GCC's RTL) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp, irmlir.cpp, irgimple.cpp and irrtl.cpp (which compilers make them: ircompilers.*); made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
 | Source, IR and assembly linked, line by line | src/editor/lineplaces.hpp (every place a line of a compiler's output is of, filled in by read_asm and the IRs' adapters), `AsmFeature::asm_marks` (what is lit) and `panes_open` (the three side by side, the assembly by the IR's compiler) in src/app/appasm.cpp |
+| An IR's control flow, dominator tree and calls, drawn | what each adapter says of its functions (`IrText::functions` in src/editor/ir.hpp); src/editor/irgraph.* (dominators, large graphs split into groups, the diagram tab's page); src/app/appirgraph.cpp (the commands, drawn again as the IR changes); src/app/appdiagramview.cpp (`marks`: the chosen box's lines lit in the other splits) |
 | Compilers' syntax trees (Clang's, GCC's) in a tab | src/editor/syntaxtree.* (the parts adapters share: the source in tokens, the tab's text), an adapter each in irclangast.cpp and irgcctree.cpp; shown and linked both ways by `AsmFeature::asm_marks` (src/app/appasm.cpp) |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
@@ -308,11 +309,13 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 **A compiler's IR.** Write `src/editor/irNAME.cpp` ending in a
 `BLIT_IR(NAME, order, {...})`: how a file of it is known, its text read
 (colours, folds, functions, and each name with where it is defined, told
-to an `IrReader`), a compiler's output with each line's source line and its places, and
+to an `IrReader`; each function's blocks, the ways between them and its
+calls, told with `function`, `block`, `way`, `call` and `function_end`, are what its
+graphs are drawn from), a compiler's output with each line's source line and its places, and
 which compilers make it and how. It is the only file that names that IR or
-its compiler: the tab, its commands, colours, folds, outline, definitions
-and uses work from what it says. Give `tests/ir_test.cpp` a real dump of
-`tests/ir/sum.cpp`. A compiler's syntax tree is an adapter too, with `tree`
+its compiler: the tab, its commands, colours, folds, outline, definitions,
+uses and graphs work from what it says. Give `tests/ir_test.cpp` a real dump of
+`tests/ir/sum.cpp`, and `tests/irgraph_test.cpp` one of `tests/ir/flow.cpp`. A compiler's syntax tree is an adapter too, with `tree`
 in place of `show`: it reads the compiler's dump into `SyntaxNode`s
 (src/editor/syntaxtree.hpp), each with its piece of the source, and is
 tested in `tests/syntaxtree_test.cpp`.

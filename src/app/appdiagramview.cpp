@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "blockdesign.hpp"
@@ -35,6 +36,7 @@ struct DiagramView {
     size_t part = 0;           // the diagram shown
     std::vector<size_t> back;  // those gone into from (Backspace)
     int chosen = -1;           // a node of the page, or -1
+    bool centre = false;       // (chosen as it opened: brought into view once it is drawn)
     u64 follows = 0;           // the file's tab it is the picture of (0: none)
     u64 follows_rev = ~0ull;   // (its text as last drawn)
     u64 gen = 0;               // each painting's number
@@ -67,6 +69,10 @@ struct DiagramViewFeature::Ui {
     std::vector<Done> done;
     std::vector<Job> jobs;
     int busy = 0;  // paintings not yet taken in
+    std::vector<GridDeco> decos[kMaxViews];
+    u64 lit_tab = 0;    // the diagram tab whose node's lines were lit last,
+    std::string lit;    // the node, by its diagram and its lines,
+    std::string shown;  // and (for the tests) each split's lines lit
 };
 
 DiagramViewFeature::~DiagramViewFeature() {
@@ -135,18 +141,36 @@ u64 look_of(const TabLooks& lk) {
 
 }  // namespace
 
-void DiagramViewFeature::open(DiagramPage page) {
+namespace {
+
+// The chosen node brought into view, where it is out of sight.
+void to_view(Doc& d, const DiagramView& v) {
+    for (const DiagramPlaced& p : v.placed)
+        if (p.node == v.chosen && v.w > 0 && v.h > 0) return ImageTabs::reveal(*d.image, (p.x + p.w / 2) * v.scale / v.w, (p.y + p.h / 2) * v.scale / v.h);
+}
+
+// The page a view opens on: the diagram of the node it has chosen, else its first.
+void take_page(DiagramView& v, DiagramPage page) {
+    v.page = std::move(page);
+    v.back.clear();
+    v.chosen = v.page.chosen >= 0 && static_cast<size_t>(v.page.chosen) < v.page.nodes.size() ? v.page.chosen : -1;
+    v.part = v.chosen >= 0 ? v.page.nodes[static_cast<size_t>(v.chosen)].diagram : 0;
+    v.centre = v.chosen >= 0;
+}
+
+}  // namespace
+
+u64 DiagramViewFeature::open(DiagramPage page) {
     for (Doc* dp : docs_.open_docs())
         if (dp->diagram && !dp->diagram->follows && dp->title == page.title) {  // (shown again: the same tab, its page from now)
-            DiagramView& v = *dp->diagram;
-            v.page = std::move(page);
-            v.part = 0, v.back.clear(), v.chosen = -1;
-            docs_.show_doc(dp->id);
+            const u64 id = dp->id;
+            take_page(*dp->diagram, std::move(page));
+            docs_.show_doc(id);
             paint(*dp);
-            return;
+            return id;
         }
     auto v = std::make_shared<DiagramView>();
-    v->page = std::move(page);
+    take_page(*v, std::move(page));
     Doc* d = docs_.new_doc();
     d->title = v->page.title;
     d->read_only = true;
@@ -155,8 +179,27 @@ void DiagramViewFeature::open(DiagramPage page) {
     static const u8 kClear[4] = {0, 0, 0, 0};
     panels_.picture_made(v->picture, kClear, 1, 1);
     d->image = panels_.picture_view(v->picture);
-    docs_.show_doc(d->id);
+    const u64 id = d->id;
+    docs_.show_doc(id);
     paint(*d);
+    return id;
+}
+
+void DiagramViewFeature::again(u64 tab, DiagramPage page) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->diagram) return;
+    DiagramView& v = *d->diagram;
+    const std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
+    v.page = std::move(page);
+    v.chosen = -1;
+    const size_t n = v.page.diagrams.size();
+    if (v.part >= n) v.part = 0, v.back.clear();
+    std::erase_if(v.back, [&](size_t p) { return p >= n; });
+    for (size_t k = 0; k < v.page.nodes.size() && !id.empty(); ++k)
+        if (v.page.nodes[k].diagram == v.part && v.page.nodes[k].id == id) v.chosen = static_cast<int>(k);
+    d->title = v.page.title;
+    paint(*d);
+    status_.redraw();
 }
 
 void DiagramViewFeature::beside() {
@@ -280,6 +323,7 @@ void DiagramViewFeature::done() {
         // shrunk past reading)
         ImageTabs::drawn(*d->image, v.scale, 0.7);
         footer(*d);
+        if (std::exchange(v.centre, false)) to_view(*d, v);
         views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
     }
     status_.redraw();
@@ -336,8 +380,9 @@ void DiagramViewFeature::footer(Doc& d) {
     std::vector<std::pair<std::string, std::string>> hints;
     if (!v.placed.empty()) hints.push_back({"j k", "choose"});
     if (n && n->into >= 0) hints.push_back({"Enter", "into"});
-    if (n && !n->file.empty()) hints.push_back({n->into >= 0 ? "s" : "Enter", "its source"});
-    if (!v.back.empty()) hints.push_back({"Backspace", "back"});
+    if (n && n->into < 0 && !n->lines.empty()) hints.push_back({"Enter", "its lines"});
+    if (n && !n->file.empty()) hints.push_back({n->into >= 0 || !n->lines.empty() ? "s" : "Enter", "its source"});
+    if (!v.back.empty() || (v.part < v.page.diagrams.size() && v.page.diagrams[v.part].up >= 0)) hints.push_back({"Backspace", "back"});
     if (v.page.diagrams.size() > 1) hints.push_back({"] [", "diagrams"});
     if (!v.page.details.empty()) hints.push_back({"t", "tables"});
     hints.push_back({"+ - 0", "zoom"});
@@ -350,16 +395,75 @@ void DiagramViewFeature::choose(Doc& d, int node, bool show) {
     v.chosen = node;
     paint(d);
     footer(d);
-    if (!show || node < 0 || !d.image) return;
-    // (a node out of sight: the picture centred on it)
-    for (const DiagramPlaced& p : v.placed)
-        if (p.node == node) {
-            float wx = 0, wy = 0;
-            const double ix = (p.x + p.w / 2) * v.scale, iy = (p.y + p.h / 2) * v.scale;
-            if (ImageTabs::window_at(*d.image, ix, iy, &wx, &wy) && ImageTabs::hit(*d.image, static_cast<int>(wx), static_cast<int>(wy))) break;
-            if (v.w > 0 && v.h > 0) ImageTabs::center(*d.image, ix / v.w, iy / v.h, 0);
-            break;
+    if (show && node >= 0 && d.image) to_view(d, v);
+}
+
+// To the first of a node's lines, in their tab (false: it has none in an open one).
+bool DiagramViewFeature::to_lines(const DiagramNode& n) {
+    for (const DiagramPlace& l : n.lines) {
+        const Doc* const d = docs_.find_doc(l.tab);
+        if (!d || !l.from || l.from > d->ed.buf.line_count()) continue;
+        input_.jump_record();
+        layout_.tab_focus(l.tab);
+        Doc* const now = docs_.front_doc();
+        if (!now || now->id != l.tab) continue;
+        now->ed.move_to(now->ed.buf.line_start(l.from - 1), false);
+        layout_.cursor_shown_jump();
+        return true;
+    }
+    return false;
+}
+
+// Another of the page's diagrams shown (a node of it chosen, or none: -1).
+void DiagramViewFeature::to_part(Doc& d, size_t part, int chosen) {
+    DiagramView& v = *d.diagram;
+    v.part = part, v.chosen = chosen;
+    v.centre = chosen >= 0;
+    paint(d);
+    footer(d);
+}
+
+// The chosen node's lines lit in each split that shows one of their tabs,
+// the first of them brought into view there as another node is chosen.
+void DiagramViewFeature::marks(FrameDesc& fd) {
+    const Doc* const front = docs_.front_doc();
+    if (!ui_) return;
+    Ui& u = *ui_;
+    u.shown.clear();
+    if (!front || !front->diagram) return;
+    const DiagramView& v = *front->diagram;
+    if (v.chosen < 0 || static_cast<size_t>(v.chosen) >= v.page.nodes.size()) return void(u.lit_tab = 0);
+    const std::vector<DiagramPlace>& lines = v.page.nodes[static_cast<size_t>(v.chosen)].lines;
+    std::string key = std::to_string(v.part) + "/" + std::to_string(v.chosen);
+    for (const DiagramPlace& l : lines) key += " " + std::to_string(l.tab) + ":" + std::to_string(l.from) + "-" + std::to_string(l.to);
+    const bool moved = u.lit_tab != front->id || u.lit != key;
+    u.lit_tab = front->id, u.lit = std::move(key);
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        GridSpec& g = fd.views[vi].grid;
+        const Doc* const d = docs_.find_doc(g.doc);
+        if (!d || d == front) continue;
+        std::vector<GridDeco>& out = u.decos[vi];
+        out.assign(g.decos.begin(), g.decos.end());
+        const u64 count = d->ed.buf.line_count();
+        u64 first = ~0ull;
+        for (const DiagramPlace& l : lines) {
+            if (l.tab != d->id || !l.from || l.from > count) continue;
+            first = std::min<u64>(first, l.from - 1);
+            u.shown += (u.shown.empty() ? "" : ", ") + std::to_string(l.from) + "-" + std::to_string(l.to) + " of " + (d->title.empty() ? leaf(d->ed.path) : d->title);
+            for (u64 k = std::max<u64>(l.from - 1, g.top_line); k < std::min<u64>({l.to, g.bottom(), count}); ++k) {
+                const u64 start = d->ed.buf.line_start(k);
+                const std::string text = d->ed.buf.text(start, std::min<u64>(d->ed.line_end(k) - start, 4096));
+                const size_t from = text.find_first_not_of(" \t");
+                if (from != std::string::npos) out.push_back({k, d->ed.col_between(start, start + from), d->ed.col_between(start, d->ed.line_end(k)), kDecoMatch});
+            }
         }
+        if (first == ~0ull) continue;
+        g.decos = out;
+        fd.views[vi].match_radius = panels_.tab_looks().look.sel;
+        if (!moved || (first >= g.top_line && first < g.bottom())) continue;
+        perf_.line_shown_beside(d->id, first);
+        status_.redraw();
+    }
 }
 
 // Enter in a diagram's tables (t): the place its line names.
@@ -386,11 +490,7 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
     if (!d || !d->diagram || !d->image || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     DiagramView& v = *d->diagram;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
-    auto part = [&](size_t to) {
-        v.part = to, v.chosen = -1;
-        paint(*d);
-        footer(*d);
-    };
+    auto part = [&](size_t to) { to_part(*d, to, -1); };
     switch (k.key) {
         case SDLK_J:
         case SDLK_K:
@@ -411,6 +511,8 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
             if (n.into >= 0 && static_cast<size_t>(n.into) < v.page.diagrams.size()) {
                 v.back.push_back(v.part);
                 part(static_cast<size_t>(n.into));
+            } else if (to_lines(n)) {
+                return true;
             } else if (!n.file.empty()) {
                 if (!docs_.open_place(n.file, n.line, 0)) status_.notify("Could not open " + n.file, 1);
             } else {
@@ -419,11 +521,16 @@ bool DiagramViewFeature::key(const SDL_KeyboardEvent& k) {
             return true;
         }
         case SDLK_BACKSPACE:
-            if (v.back.empty()) return false;
             {
-                const size_t to = v.back.back();
-                v.back.pop_back();
-                part(to);
+                const int up = v.part < v.page.diagrams.size() ? v.page.diagrams[v.part].up : -1;
+                if (v.back.empty() && up < 0) return false;
+                const size_t from = v.part, to = v.back.empty() ? static_cast<size_t>(up) : v.back.back();
+                if (!v.back.empty()) v.back.pop_back();
+                // (Chosen there: the node that is this diagram.)
+                int node = -1;
+                for (size_t i = 0; i < v.page.nodes.size() && node < 0; ++i)
+                    if (v.page.nodes[i].diagram == to && v.page.nodes[i].into == static_cast<int>(from)) node = static_cast<int>(i);
+                to_part(*d, to, node);
             }
             return true;
         case SDLK_RIGHTBRACKET:
@@ -491,6 +598,7 @@ std::string DiagramViewFeature::dump() {
             out += "| " + src.substr(at, nl - at) + "\n";
             at = nl + 1;
         }
+    if (ui_ && !ui_->shown.empty()) out += "lit " + ui_->shown + "\n";
     out += v.layout;
     if (d->image) out += ImageTabs::path(*d->image).substr(0, ImageTabs::path(*d->image).find(':')) + (v.painting ? " painting" : " painted") + "\n";
     return out;

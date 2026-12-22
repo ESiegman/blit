@@ -300,7 +300,8 @@ line that says so.
 The diagrams blit makes of what it reads (a trace as a sequence diagram,
 a block design, a Graphviz file, an import graph, a Simulink model, a
 module's block diagram, the architecture checked, the debugger's graph
-of a value) each open in a tab of their own, laid out and drawn by blit
+of a value, a compiler's IR as a
+[control-flow graph](c-cpp.md#control-flow-dominators-and-calls)) each open in a tab of their own, laid out and drawn by blit
 itself as the Mermaid diagrams below are, with no Markdown page between:
 a heading (and a legend, where its colours mean something), then the diagram (its
 words in the UI's face, its boxes a neutral grey that the chosen one's
