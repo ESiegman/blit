@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly beside the file, and MISRA C checks.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, and MISRA C checks.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -275,9 +275,18 @@ compiler's errors instead.
 The two are linked: with the cursor in the file, the instructions of its
 line are marked in the assembly, and the first of them is brought into
 view; with the cursor in the assembly, its line of the file is marked and
-brought into view. (Instructions of an inlined function from a header are
-of the header's lines, so none of the file's.) The command again, from
-the assembly, goes back to the file.
+brought into view. The command again, from the assembly, goes back to the
+file.
+
+A line can be in the assembly many times over: each copy of a function
+that was inlined, and each turn of a loop that was unrolled, is marked.
+With a header's tab in front, the code its functions became in the assembly
+beside it is marked in the same way. Where the compiler says which call a
+piece of code was inlined at, as Clang does, that call's line has it too,
+and the cursor on that code marks both lines. GCC does not say it, so
+there the code is only of the function's own line. An instruction made of
+two lines' code, such as a multiply-add, is of the one line the compiler
+gives it.
 
 C++'s names are demangled as the source writes them ("Show the
 assembly's names mangled or demangled" switches). "Change the compiler's
@@ -346,6 +355,55 @@ allocation a register is followed by the number it had before
 (`[orig:106 <retval> ] [106]`), so that `ax` holding one value is not mixed
 with `ax` holding another. Every instruction folds to its first line, and
 every block.
+
+### Source, IR and assembly side by side
+
+"Show the source, its IR and its assembly side by side" (`\` c 3) opens
+both beside the file, in three splits of the same width. A line chosen in
+any of the three lights its lines in the other two, every copy of it, and
+brings the first of them into view.
+
+The IR is the one the file's own compiler makes, in the form nearest the
+assembly: LLVM IR for Clang, optimized GIMPLE for GCC. "Show the compiler's
+IR beside the file…" in the IR's tab puts another there. The assembly is
+always made by the compiler that made the IR, for the same target, so it is
+what that IR became. Options given with "Change the compiler's options for
+the assembly…" go to both. An IR or an assembly already open for the file is
+kept, and given a split of its own if it shared one.
+
+### Control flow, dominators and calls
+
+Three commands draw the IR in a [diagram tab](files.md#diagram-tabs):
+
+| Command | Keys | What it draws |
+|---|---|---|
+| Show the function's control-flow graph | `\` c Z f | the blocks of the function the cursor is in, and the ways between them |
+| Show the function's dominator tree | `\` c Z d | the same blocks as a tree: every path to a block goes through each of those above it |
+| Show the file's call graph | `\` c Z c | which of the file's functions call which, and what they call from elsewhere |
+
+They work from the source, from an IR's tab and from an IR's own file, and
+for every IR blit reads. From the source, the IR already open beside it is
+the one drawn; with none open, the one the file's own compiler makes is
+opened first (LLVM IR for Clang, optimized GIMPLE for GCC). Outside any
+function, a list asks which, and so does a source line that is in several
+(a template's instances, a function's clones).
+
+A block's box has its name and the first of the source's lines it is of.
+A way out of a branch or a switch says when it is taken, and a thick line
+goes back to where a loop starts. The block the cursor is in is chosen when
+the graph opens. The block chosen has its lines lit in the IR and in the
+source, in whichever splits show them, and scrolled to. `Enter` goes to
+its lines in the IR, `s` to its lines in the source. In the call graph the
+boxes are functions, a dashed one a function whose code is not in the file.
+The graph is drawn again when the IR is.
+
+A function of more than 30 blocks is drawn in groups, so that its boxes stay
+large enough to read: each group is a part of the dominator tree with a
+diagram of its own, and the first diagram has a box for each. `Enter` goes
+into a group and `Backspace` back out. A dashed box in a group stands
+for a neighbouring group, and `Enter` goes to that one. A graph asked for
+from a block opens on that block's own group. A call graph of many functions
+is split up in the same way.
 
 ### The compiler's syntax tree
 

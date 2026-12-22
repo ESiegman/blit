@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "lineplaces.hpp"
 
 namespace blit {
 
@@ -16,6 +17,7 @@ struct AsmView {
     std::vector<u32> line;      // for each of its lines: the source line (from 1; 0: none, or another file's)
     std::vector<u32> off;       // its colours: from each offset on, a style (3 a label, 4 a comment)
     std::vector<u8> style;
+    LinePlaces places;          // for each of its lines: every place it is of, headers' and the calls it was inlined at too (read_asm's)
 };
 // `source`: the file compiled, as a full path (its lines are the ones known).
 // (demangle: C++'s mangled names, _Z..., shown as the source has them.)
@@ -25,6 +27,11 @@ AsmView read_asm(std::string_view text, std::string_view source, bool demangle =
 // from (0: a header's, or none), runs of blank lines made one. (`off` and
 // `style` empty: the tab is coloured as the language.)
 AsmView read_preprocessed(std::string_view text, std::string_view source);
+// The options to compile a file again with when its assembly does not say
+// which line each instruction is of (a compiler whose assembler lacks what
+// it would say it with writes the table of lines itself, in the debug
+// information); empty: it does say, or nothing makes this compiler.
+std::vector<std::string> asm_lines_options(std::string_view text);
 // C++'s mangled names in text (_Z..., and Mach-O's __Z...) demangled.
 std::string demangle_names(std::string_view text);
 

@@ -111,6 +111,7 @@ add_executable(blit
   appioc.cpp
   appirqshare.cpp
   appir.cpp
+  appirgraph.cpp
   appisa.cpp
   appissues.cpp
   appjson.cpp

@@ -42,6 +42,11 @@ public:
     void ir_open(bool trees = false);  // (or a compiler's syntax tree: "Show the compiler's syntax tree beside the file")
     void ir_open(const struct IrChoice& what);
     void ir_debug_info();
+    // The tab with the IR of the file in front (or of the one it is made of;
+    // an IR's own file: itself), opened beside it if there is none, as the
+    // file's own compiler makes it (0: there can be none, said).
+    u64 ir_tab();
+    void panes_open();  // "Show the source, its IR and its assembly side by side"
     void asm_options();
     void asm_mangled();
     Doc* asm_tab_of(Doc* d);
@@ -90,8 +95,9 @@ private:
     void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
     void asm_said(Doc& d, const std::string& why);  // (in place of its text)
     void asm_compile(Doc& d, std::vector<std::string> argv, std::string dir);
+    void ir_known(u64 ir, bool another);
     void ir_look(Doc& d, std::vector<std::string> argv, std::string dir);
-    void tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form);
+    u64 tab_beside(AsmKind kind, const struct IrAdapter* ir, size_t form, bool pick = false);
     std::string whose_command(const struct AsmTab& t, const std::vector<std::string>& argv);
     void isa_fill(Doc& d);
     void isa_resources_seen(const std::vector<struct KernelResources>& res);

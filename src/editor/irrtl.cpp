@@ -137,11 +137,21 @@ public:
             const std::string_view l = t_.substr(i_, nl - i_);
             if (insn_at(t_, i_)) {
                 const size_t from = row_;
+                const std::string_view code = code_at(t_, i_ + 1);
                 if (starts_block()) {
                     block_end(written);
                     block_ = row_;
-                } else if (code_at(t_, i_ + 1) == "code_label") {
+                    // (It starts at its label, if it has one; what a barrier is after goes nowhere below.)
+                    out_.block({}, block_name(), label_at_ != ~size_t{0} ? label_at_ : i_, !barrier_);
+                    if (!label_.empty()) out_.also(label_);
+                    label_ = {}, label_at_ = ~size_t{0}, barrier_ = false;
+                } else if (code == "code_label") {
                     block_end(written);  // (the next block's, which its note follows)
+                    const Link k = link_at(t_, flags_end(t_, i_ + 1 + code.size()), code);
+                    label_ = k.count ? t_.substr(k.at[0], k.len[0]) : std::string_view();
+                    label_at_ = i_;
+                } else if (code == "barrier") {
+                    barrier_ = true;
                 }
                 insn();
                 out_.fold(from, row_);
@@ -163,6 +173,8 @@ public:
                 out_.ink(s, s + symbol.size(), IrInk::kFunction);
                 out_.ink(s + symbol.size(), nl, IrInk::kComment);
                 out_.define(symbol, s, symbol.size());
+                out_.function(symbol, i_, s);
+                label_ = {}, label_at_ = ~size_t{0}, barrier_ = false;
                 out_.open();
             } else {
                 out_.ink(i_, nl, IrInk::kComment);
@@ -195,6 +207,10 @@ private:
     bool starts_block() const {
         const std::string_view l = t_.substr(i_, t_.find('\n', i_) - i_);
         return l.starts_with("(note") && l.find(" [bb ") != std::string_view::npos;
+    }
+    std::string_view block_name() const {  // ("bb 4", from its note)
+        const size_t at = t_.find("[bb ", i_) + 1;
+        return t_.substr(at, digits_end(t_, at + 3) - at);
     }
     void block_end(size_t last) {
         if (block_ != ~size_t{0}) out_.fold(block_, last);
@@ -233,6 +249,7 @@ private:
         out_.close();
         out_.fold(head_row_, last);
         out_.symbol(name_, 12, head_, end, name_at_);
+        out_.function_end(end);
         in_ = false;
     }
 
@@ -342,11 +359,14 @@ private:
                 if (in.insn) {
                     link(code);
                 } else if (code == "reg") {
+                    if (open.size() > 2 && open[open.size() - 2].code == "mem" && open[open.size() - 3].code == "call") out_.call({}, i_);
                     reg(in.way);
                 } else if (code == "symbol_ref") {
-                    symbol();
+                    symbol(std::ranges::contains(open, std::string_view("call"), &List::code));
                 } else if (code == "label_ref" || code == "insn_list") {
                     i_ = spaces_end(t_, i_);
+                    // (Where a jump goes, or a table of them; not what a note says of one.)
+                    if (code == "label_ref" && in.way != Way::kNote && (open.front().code == "jump_insn" || open.front().code == "jump_table_data")) out_.way(t_.substr(i_, digits_end(t_, i_) - i_));
                     if (const size_t end = digits_end(t_, i_); end > i_) name("insn", i_, end - i_, false, IrInk::kLabel), i_ = end;
                 }
             } else if (c == ')') {
@@ -389,7 +409,7 @@ private:
     }
 
     // ("printf"), after a symbol_ref: * before a name says it is the assembler's as it is.
-    void symbol() {
+    void symbol(bool called) {
         const size_t q = spaces_end(t_, i_);
         if (!t_.substr(q).starts_with("(\"")) return;
         const size_t end = quoted_end(t_, q + 1);
@@ -398,6 +418,7 @@ private:
         if (end < from + 2 || t_[end - 1] != '"') return;
         out_.ink(from, end - 1, IrInk::kFunction);
         out_.use(t_.substr(from, end - 1 - from), from, end - 1 - from);
+        if (called) out_.call(t_.substr(from, end - 1 - from), from);
         i_ = end;
         if (i_ < t_.size() && t_[i_] == ')') ++i_;
     }
@@ -408,6 +429,9 @@ private:
     bool in_ = false;            // in a function: its name, heading and the block being read
     std::string_view name_;
     size_t name_at_ = 0, head_ = 0, head_row_ = 0, block_ = ~size_t{0};
+    std::string_view label_;     // the label before the next block's note, its number; where it is
+    size_t label_at_ = ~size_t{0};
+    bool barrier_ = false;       // nothing goes on past what was read last
     std::vector<Reg> regs_;      // its registers, wherever they are written
 };
 
@@ -421,8 +445,9 @@ void rtl_read(std::string_view text, IrReader& out) { RtlReader(text, out).read(
 IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
     struct Insn {
         size_t from, to;  // its lines, to past the last
-        u32 line;
+        u32 line;                // of the file compiled (0: of none, or a header's)
         bool heading, dropped;
+        LinePlaces::Place place = {};
     };
     std::vector<Insn> all;
     struct Joined {
@@ -430,7 +455,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
     };
     std::unordered_map<std::string_view, Joined> gone;  // (this function's)
     IrShown v;
-    auto put = [&](std::string_view lines, u32 of) {
+    auto put = [&](std::string_view lines, u32 of, LinePlaces::Place place = {}) {
         if (lines.ends_with('\n')) lines.remove_suffix(1);
         for (size_t at = 0; at <= lines.size();) {
             const size_t nl = std::min(lines.find('\n', at), lines.size());
@@ -439,6 +464,8 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             v.text += l;
             v.text += '\n';
             v.line.push_back(of);
+            v.places.add(place.file, place.line);  // (no word of the call it was inlined at)
+            v.places.line_done();
             at = nl + 1;
         }
     };
@@ -457,7 +484,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             const std::string_view code = n.heading ? std::string_view() : code_at(s, 1);
             const Link k = code.empty() ? Link{} : link_at(s, flags_end(s, 1), code);
             if (gone.empty() || k.count < 3) {
-                put(s, n.line);
+                put(s, n.line, n.place);
                 continue;
             }
             std::string cut(s.substr(0, k.at[1]));
@@ -465,7 +492,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             cut += ' ';
             cut += joined(s.substr(k.at[2], k.len[2]), false);
             cut += s.substr(k.at[2] + k.len[2]);
-            put(cut, n.line);
+            put(cut, n.line, n.place);
         }
         all.clear();
         gone.clear();
@@ -490,6 +517,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
         // An instruction, to the line that closes it, and its place on the way.
         const size_t from = at;
         u32 line = 0;
+        LinePlaces::Place place;
         int depth = 0;
         size_t i = at;
         for (; i < text.size(); ++i) {
@@ -502,7 +530,10 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
                 std::string_view file;
                 u32 of = 0;
                 const size_t end = place_end(text, i, &file, &of);
-                if (end > i && depth == 1 && same_source(file, source)) line = of;
+                if (end > i && depth == 1) {
+                    place = {v.places.file(file), of};
+                    if (same_source(file, source)) line = of;
+                }
                 i = std::max(end, quoted_end(text, i)) - 1;
             } else if ((c == '[' && i + 1 < text.size() && text[i + 1] != '\n' && text[i + 1] != '(') || c == '<') {
                 i = bracket_end(text, i) - 1;  // (C++ names, and their brackets)
@@ -517,12 +548,12 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             const std::string_view s = text.substr(from, nl - from);
             if (const Link k = link_at(s, flags_end(s, 1), "debug_insn"); k.count >= 3) gone[s.substr(k.at[0], k.len[0])] = {s.substr(k.at[1], k.len[1]), s.substr(k.at[2], k.len[2])};
         }
-        all.push_back({from, std::min(at, text.size()), line, false, drop});
+        all.push_back({from, std::min(at, text.size()), line, false, drop, place});
     }
     flush();
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }
@@ -540,6 +571,7 @@ BLIT_IR(rtl, 300, {
     .lang = "gcc-rtl",
     .name = "GCC RTL",
     .forms = {"GCC RTL", "GCC RTL, final"},
+    .last_form = 1,
     .maker = "gcc",
     // sum.cpp.274r.expand, sum.cpp.370r.final (a dump's own name), or NAME.rtl.
     .is_file = [](std::string_view name) { return name.ends_with(".rtl") || gcc_dump_file(name, 'r'); },

@@ -1,0 +1,154 @@
+
+;; Function dot (_Z3dotPKiPVi, funcdef_no=2, decl_uid=2464, cgraph_uid=3, symbol_order=2)
+
+
+
+dot
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp]
+;;  eh block artificial uses 	 2 [sp] 64 [arg]
+;;  entry block defs 	 1 [ra] 2 [sp] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 10 [a0] 69 [frm]
+;;  regs ever live 	 10 [a0] 11 [a1] 14 [a4] 15 [a5]
+;;  ref usage 	r1={1d,1u} r2={1d,2u} r10={4d,9u} r11={1d,4u} r12={1d} r13={1d} r14={4d,4u} r15={6d,7u} r16={1d} r17={1d} r42={1d} r43={1d} r44={1d} r45={1d} r46={1d} r47={1d} r48={1d} r49={1d} r69={1d,1u} 
+;;    total ref usage 58{30d,28u,0e} in 17{17 regular + 0 call} insns.
+(note 1 0 5 NOTE_INSN_DELETED)
+(note 5 1 44 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(note 44 5 4 NOTE_INSN_PROLOGUE_END)
+(note 4 44 9 NOTE_INSN_FUNCTION_BEG)
+(note 9 4 7 NOTE_INSN_DELETED)
+(insn 7 9 10 (set (reg:DI 15 a5 [orig:148 *a_9(D) ] [148])
+        (sign_extend:DI (mem:SI (reg/f:DI 10 a0 [orig:166 a ] [166]) [1 *a_9(D)+0 S4 A32]))) "dot.cpp":4:16 discrim 32768 125 {*extendsidi2_internal}
+     (nil))
+(insn 10 7 11 (set (reg:DI 15 a5 [orig:135 _22 ] [135])
+        (xor:DI (reg:DI 15 a5 [orig:148 *a_9(D) ] [148])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 discrim 32768 108 {*xordi3}
+     (nil))
+(insn 11 10 12 (set (mem/v:SI (reg/f:DI 11 a1 [orig:167 out ] [167]) [1 *out_12(D)+0 S4 A32])
+        (reg:SI 15 a5 [orig:135 _22 ] [135])) "dot.cpp":11:14 discrim 32769 276 {*movsi_internal}
+     (nil))
+(insn 12 11 14 (set (reg:DI 14 a4 [orig:151 MEM[(const int *)a_9(D) + 4B] ] [151])
+        (sign_extend:DI (mem:SI (plus:DI (reg/f:DI 10 a0 [orig:166 a ] [166])
+                    (const_int 4 [0x4])) [1 MEM[(const int *)a_9(D) + 4B]+0 S4 A32]))) "dot.cpp":4:16 discrim 65536 125 {*extendsidi2_internal}
+     (nil))
+(insn 14 12 15 (set (reg:DI 14 a4 [152])
+        (xor:DI (reg:DI 14 a4 [orig:151 MEM[(const int *)a_9(D) + 4B] ] [151])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 discrim 65536 108 {*xordi3}
+     (nil))
+(insn 15 14 18 (set (reg:DI 14 a4 [154])
+        (sign_extend:DI (plus:SI (reg:SI 14 a4 [152])
+                (reg:SI 15 a5 [orig:135 _22 ] [135])))) "dot.cpp":11:18 discrim 65537 6 {addsi3_extended}
+     (expr_list:REG_DEAD (reg:SI 15 a5 [orig:135 _22 ] [135])
+        (nil)))
+(insn 18 15 19 (set (mem/v:SI (reg/f:DI 11 a1 [orig:167 out ] [167]) [1 *out_12(D)+0 S4 A32])
+        (reg:SI 14 a4 [154])) "dot.cpp":11:14 discrim 65537 276 {*movsi_internal}
+     (nil))
+(insn 19 18 21 (set (reg:DI 15 a5 [orig:156 MEM[(const int *)a_9(D) + 8B] ] [156])
+        (sign_extend:DI (mem:SI (plus:DI (reg/f:DI 10 a0 [orig:166 a ] [166])
+                    (const_int 8 [0x8])) [1 MEM[(const int *)a_9(D) + 8B]+0 S4 A32]))) "dot.cpp":4:16 discrim 98304 125 {*extendsidi2_internal}
+     (nil))
+(insn 21 19 22 (set (reg:DI 15 a5 [157])
+        (xor:DI (reg:DI 15 a5 [orig:156 MEM[(const int *)a_9(D) + 8B] ] [156])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 discrim 98304 108 {*xordi3}
+     (nil))
+(insn 22 21 25 (set (reg:DI 15 a5 [159])
+        (sign_extend:DI (plus:SI (reg:SI 15 a5 [157])
+                (reg:SI 14 a4 [154])))) "dot.cpp":11:18 discrim 98305 6 {addsi3_extended}
+     (expr_list:REG_DEAD (reg:SI 14 a4 [154])
+        (nil)))
+(insn 25 22 26 (set (mem/v:SI (reg/f:DI 11 a1 [orig:167 out ] [167]) [1 *out_12(D)+0 S4 A32])
+        (reg:SI 15 a5 [159])) "dot.cpp":11:14 discrim 98305 276 {*movsi_internal}
+     (nil))
+(insn 26 25 28 (set (reg:DI 10 a0 [orig:161 MEM[(const int *)a_9(D) + 12B] ] [161])
+        (sign_extend:DI (mem:SI (plus:DI (reg/f:DI 10 a0 [orig:166 a ] [166])
+                    (const_int 12 [0xc])) [1 MEM[(const int *)a_9(D) + 12B]+0 S4 A32]))) "dot.cpp":4:16 discrim 131072 125 {*extendsidi2_internal}
+     (nil))
+(insn 28 26 29 (set (reg:DI 10 a0 [162])
+        (xor:DI (reg:DI 10 a0 [orig:161 MEM[(const int *)a_9(D) + 12B] ] [161])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 discrim 131072 108 {*xordi3}
+     (nil))
+(insn 29 28 32 (set (reg:DI 10 a0 [164])
+        (sign_extend:DI (plus:SI (reg:SI 10 a0 [162])
+                (reg:SI 15 a5 [159])))) "dot.cpp":11:18 discrim 131073 6 {addsi3_extended}
+     (expr_list:REG_DEAD (reg:SI 15 a5 [159])
+        (nil)))
+(insn 32 29 38 (set (mem/v:SI (reg/f:DI 11 a1 [orig:167 out ] [167]) [1 *out_12(D)+0 S4 A32])
+        (reg:SI 10 a0 [164])) "dot.cpp":11:14 discrim 131073 276 {*movsi_internal}
+     (expr_list:REG_DEAD (reg/f:DI 11 a1 [orig:167 out ] [167])
+        (nil)))
+(insn 38 32 50 (use (reg/i:DI 10 a0)) "dot.cpp":13:1 -1
+     (nil))
+(note 50 38 46 NOTE_INSN_EPILOGUE_BEG)
+(jump_insn 46 50 47 (simple_return) "dot.cpp":13:1 462 {simple_return}
+     (nil)
+ -> simple_return)
+(barrier 47 46 42)
+(note 42 47 43 NOTE_INSN_DELETED)
+(note 43 42 0 NOTE_INSN_DELETED)
+
+;; Function both (_Z4bothii, funcdef_no=3, decl_uid=2475, cgraph_uid=4, symbol_order=3)
+
+
+
+both
+
+Dataflow summary:
+;;  fully invalidated by EH 	 0 [zero] 1 [ra] 3 [gp] 4 [tp] 5 [t0] 6 [t1] 7 [t2] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 28 [t3] 29 [t4] 30 [t5] 31 [t6] 32 [ft0] 33 [ft1] 34 [ft2] 35 [ft3] 36 [ft4] 37 [ft5] 38 [ft6] 39 [ft7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 60 [ft8] 61 [ft9] 62 [ft10] 63 [ft11] 66 [vl] 67 [vtype] 68 [vxrm] 69 [frm] 70 [vxsat] 71 [N/A] 72 [N/A] 73 [N/A] 74 [N/A] 75 [N/A] 76 [N/A] 77 [N/A] 78 [N/A] 79 [N/A] 80 [N/A] 81 [N/A] 82 [N/A] 83 [N/A] 84 [N/A] 85 [N/A] 86 [N/A] 87 [N/A] 88 [N/A] 89 [N/A] 90 [N/A] 91 [N/A] 92 [N/A] 93 [N/A] 94 [N/A] 95 [N/A] 96 [v0] 97 [v1] 98 [v2] 99 [v3] 100 [v4] 101 [v5] 102 [v6] 103 [v7] 104 [v8] 105 [v9] 106 [v10] 107 [v11] 108 [v12] 109 [v13] 110 [v14] 111 [v15] 112 [v16] 113 [v17] 114 [v18] 115 [v19] 116 [v20] 117 [v21] 118 [v22] 119 [v23] 120 [v24] 121 [v25] 122 [v26] 123 [v27] 124 [v28] 125 [v29] 126 [v30] 127 [v31]
+;;  hardware regs used 	 2 [sp] 69 [frm]
+;;  regular block artificial uses 	 2 [sp]
+;;  eh block artificial uses 	 2 [sp] 64 [arg]
+;;  entry block defs 	 1 [ra] 2 [sp] 10 [a0] 11 [a1] 12 [a2] 13 [a3] 14 [a4] 15 [a5] 16 [a6] 17 [a7] 42 [fa0] 43 [fa1] 44 [fa2] 45 [fa3] 46 [fa4] 47 [fa5] 48 [fa6] 49 [fa7] 69 [frm]
+;;  exit block uses 	 1 [ra] 2 [sp] 10 [a0] 69 [frm]
+;;  regs ever live 	 10 [a0] 11 [a1] 14 [a4] 15 [a5]
+;;  ref usage 	r1={1d,1u} r2={1d,4u} r10={3d,4u} r11={1d,2u} r12={1d} r13={1d} r14={2d,2u} r15={3d,1u} r16={1d} r17={1d} r42={1d} r43={1d} r44={1d} r45={1d} r46={1d} r47={1d} r48={1d} r49={1d} r69={1d,1u} 
+;;    total ref usage 39{24d,15u,0e} in 8{8 regular + 0 call} insns.
+(note 1 0 5 NOTE_INSN_DELETED)
+(note 5 1 38 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(note 38 5 2 NOTE_INSN_PROLOGUE_END)
+(note 2 38 4 NOTE_INSN_DELETED)
+(note 4 2 10 NOTE_INSN_FUNCTION_BEG)
+(insn 10 4 7 (set (reg:DI 14 a4 [143])
+        (const_int 255 [0xff])) "../clip.hpp":1:49 275 {*movdi_64bit}
+     (expr_list:REG_EQUIV (const_int 255 [0xff])
+        (nil)))
+(insn 7 10 8 (set (reg:DI 10 a0 [140])
+        (xor:DI (reg:DI 10 a0 [orig:146 a ] [146])
+            (const_int 5 [0x5]))) "dot.cpp":4:16 108 {*xordi3}
+     (nil))
+(insn 8 7 11 (set (reg:SI 15 a5 [orig:141 _5 ] [141])
+        (reg:SI 11 a1 [orig:147 b ] [147])) "../clip.hpp":1:49 276 {*movsi_internal}
+     (nil))
+(jump_insn 11 8 24 (set (pc)
+        (if_then_else (le (reg:DI 11 a1 [orig:147 b ] [147])
+                (reg:DI 14 a4 [143]))
+            (label_ref 13)
+            (pc))) "../clip.hpp":1:49 369 {*branchdi}
+     (expr_list:REG_DEAD (reg:DI 11 a1 [orig:147 b ] [147])
+        (int_list:REG_BR_PROB 536870913 (nil)))
+ -> 13)
+(note 24 11 12 [bb 3] NOTE_INSN_BASIC_BLOCK)
+(insn 12 24 13 (set (reg:SI 15 a5 [orig:141 _5 ] [141])
+        (reg:SI 14 a4 [143])) "../clip.hpp":1:49 276 {*movsi_internal}
+     (expr_list:REG_DEAD (reg:SI 14 a4 [143])
+        (expr_list:REG_EQUAL (const_int 255 [0xff])
+            (nil))))
+(code_label 13 12 25 4 (nil) [1 uses])
+(note 25 13 14 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(note 14 25 21 NOTE_INSN_DELETED)
+(insn 21 14 22 (set (reg/i:DI 10 a0)
+        (sign_extend:DI (minus:SI (reg:SI 10 a0 [140])
+                (reg:SI 15 a5 [orig:141 _5 ] [141])))) "dot.cpp":17:1 15 {subsi3_extended}
+     (expr_list:REG_DEAD (reg:SI 15 a5 [orig:141 _5 ] [141])
+        (nil)))
+(insn 22 21 42 (use (reg/i:DI 10 a0)) "dot.cpp":17:1 -1
+     (nil))
+(note 42 22 40 NOTE_INSN_EPILOGUE_BEG)
+(jump_insn 40 42 41 (simple_return) "dot.cpp":17:1 462 {simple_return}
+     (nil)
+ -> simple_return)
+(barrier 41 40 36)
+(note 36 41 37 NOTE_INSN_DELETED)
+(note 37 36 0 NOTE_INSN_DELETED)

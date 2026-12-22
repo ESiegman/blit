@@ -123,6 +123,7 @@ public:
         aliases_end(row_ + 1);
         resolve();
         tell();
+        tell_functions();
     }
 
 private:
@@ -143,6 +144,7 @@ private:
         u32 inside = kNo;      // a symbol's definition: the scope of its operation, if it has a region
         bool def = false;      // resolved:
         u32 in = kNo;          // whose the name is (kNo: nothing defines it)
+        bool said = false;     // in a comment
         u32 found = kNo;       // its definition's mark
     };
     // Names are known in a scope and those in it: a region's, or an
@@ -218,6 +220,7 @@ private:
                 if (name.size() > 1 && name.starts_with('"')) name = name.substr(1, name.size() - 2);
                 // (2: a module, 12: a function, 13: a variable.)
                 if (!name.empty()) out_.symbol(name, op.function ? 12 : has_region ? 2 : 13, op.at, op.end, m.at);
+                if (!name.empty() && op.function && has_region) functions_.push_back({name, op.at, op.end, m.at, op.scope});
             }
         }
         op = Op{};
@@ -433,7 +436,7 @@ private:
         // ("// 2 preds: ^bb0, ^bb2": the blocks that come before one.)
         if (const size_t preds = l.find(" pred"); preds != std::string_view::npos && l.find(": ^", preds) != std::string_view::npos && std::ranges::all_of(l.substr(2, preds - 2), [](char c) { return digit(c) || c == ' '; }))
             for (size_t at = t_.find('^', i_); at < end; at = t_.find('^', at + 1))
-                if (const size_t to = sigil_end(t_, at); to > at + 1) mark(at, to - at, std::string(t_.substr(at, to - at)), Sort::kUse);
+                if (const size_t to = sigil_end(t_, at); to > at + 1) marks_[mark(at, to - at, std::string(t_.substr(at, to - at)), Sort::kUse)].said = true;
         last_row_ = row_;
         i_ = end;
     }
@@ -599,6 +602,35 @@ private:
             if (d != kNo) k.found = d, k.in = marks_[d].scope;
         }
     }
+    // Each function's blocks, those of its own region: the ways between them
+    // are the blocks its operations name, whichever operations they are; and
+    // a call is a symbol followed by its arguments' bracket.
+    void tell_functions() {
+        std::ranges::stable_sort(functions_, {}, &Function::at);
+        size_t m = 0;
+        size_t past = 0;
+        for (const Function& f : functions_) {
+            if (f.at < past) continue;  // (in another's code)
+            past = f.end;
+            out_.function(f.name, f.at, f.name_at);
+            u32 body = f.scope + 1;
+            while (body < scopes_.size() && !(scopes_[body].parent == f.scope && scopes_[body].region)) ++body;
+            while (m < marks_.size() && marks_[m].at < f.name_at + 1) ++m;
+            const size_t first = body < scopes_.size() ? scopes_[body].first : kNone;
+            bool begun = false;
+            for (; m < marks_.size() && marks_[m].at < f.end; ++m) {
+                const Mark& k = marks_[m];
+                if (first == kNone || k.at < first || k.said) continue;
+                const bool block = k.key[0] == '^' && k.in == body;
+                if (!std::exchange(begun, true) && !(block && k.def && k.at == first)) out_.block("^bb0", "bb0", first);
+                if (block && k.def) out_.block(k.key, std::string_view(k.key).substr(1), k.at);
+                else if (block) out_.way(k.key);
+                else if (k.key[0] == '@' && k.at + k.len < t_.size() && t_[k.at + k.len] == '(') out_.call(std::string_view(k.key).substr(1), k.at);
+            }
+            if (!begun && first != kNone) out_.block("^bb0", "bb0", first);
+            out_.function_end(f.end);
+        }
+    }
     // Told to the IrReader, scope by scope: each name in the one it is of.
     void tell() {
         std::vector<std::vector<u32>> of(scopes_.size());
@@ -631,6 +663,12 @@ private:
     std::vector<Frame> frames_;
     std::vector<Scope> scopes_;
     std::vector<Mark> marks_;
+    struct Function {
+        std::string_view name;
+        size_t at, end, name_at;
+        u32 scope;               // its operation's
+    };
+    std::vector<Function> functions_;
 };
 
 void mlir_read(std::string_view text, IrReader& out) { MlirReader(text, out).read(); }
@@ -648,29 +686,31 @@ std::string_view alias_of(std::string_view l) {
 
 // The line of the source a place is of: the first in it that is the
 // source's own, so that a call's inlined from a header is the line it was
-// called at. `seen`: the aliases looked in already, which could name each
+// called at. Every place in it is told to `places`, the innermost first. `seen`: the aliases looked in already, which could name each
 // other, wrongly, round and round.
-u32 source_line(const Aliases& aliases, std::string_view place, std::string_view source, std::vector<std::string_view>& seen) {
+u32 source_line(const Aliases& aliases, std::string_view place, std::string_view source, std::vector<std::string_view>& seen, LinePlaces* places) {
+    u32 first = 0;
     for (size_t i = 0; i < place.size() && seen.size() < 64; ++i) {
         if (place[i] == '"') {
             const size_t end = quoted_end(place, i);
             const std::string_view file = end >= i + 2 ? place.substr(i + 1, end - i - 2) : std::string_view();
-            if (end + 1 < place.size() && place[end] == ':' && digit(place[end + 1]) && same_source(file, source)) {
+            if (end + 1 < place.size() && place[end] == ':' && digit(place[end + 1])) {
                 u32 line = 0;
                 std::from_chars(place.data() + end + 1, place.data() + place.size(), line);
-                if (line) return line;
+                places->add(places->file(file), line);
+                if (!first && same_source(file, source)) first = line;
             }
             i = end - 1;
         } else if (place[i] == '#') {
             const size_t end = sigil_end(place, i);
             if (const auto a = aliases.find(place.substr(i, end - i)); a != aliases.end() && a->second.starts_with("loc(") && !std::ranges::contains(seen, a->first)) {
                 seen.push_back(a->first);
-                if (const u32 line = source_line(aliases, a->second, source, seen)) return line;
+                if (const u32 line = source_line(aliases, a->second, source, seen, places); !first) first = line;
             }
             i = end - 1;
         }
     }
-    return 0;
+    return first;
 }
 
 IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
@@ -689,12 +729,16 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
     // An operation's place is at its end: for one with regions, after the
     // last one's brace, and it is of the line it starts on too.
     std::vector<u32> of(lines.size());
+    LinePlaces all;  // (each line's as it is read, `had` the line whose they are)
+    std::vector<size_t> had(lines.size());
     std::vector<size_t> open;
     std::vector<std::string> bare(lines.size());  // each without its places
     for (size_t k = 0; k < lines.size(); ++k) {
         const std::string_view l = lines[k];
         if (!alias_of(l).empty()) {
             bare[k] = l;
+            had[k] = k;
+            all.line_done();
             continue;
         }
         std::string_view last;
@@ -717,14 +761,17 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
         bare[k] += l.substr(kept);
         if (!last.empty()) {
             std::vector<std::string_view> seen;
-            of[k] = source_line(aliases, last, source, seen);
+            of[k] = source_line(aliases, last, source, seen, &all);
         }
+        had[k] = k;
+        all.line_done();
         const std::string_view b = trim(bare[k]);
         size_t start = kNone;
         if ((b.starts_with('}') || b.starts_with("})")) && !open.empty()) {
             start = open.back();
             open.pop_back();
             if (!of[start]) of[start] = of[k];
+            if (all.of(start).empty()) had[start] = k;
         }
         if (b.ends_with('{')) open.push_back(start == kNone ? k : start);
     }
@@ -759,10 +806,12 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
         v.text += l;
         v.text += '\n';
         v.line.push_back(of[k]);
+        for (const LinePlaces::Place& p : all.of(had[k])) v.places.add(v.places.file(all.files[p.file]), p.line);
+        v.places.line_done();
     }
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }

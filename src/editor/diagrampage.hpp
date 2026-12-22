@@ -16,6 +16,12 @@
 
 namespace blit {
 
+// Lines of an open tab (from 1, to the last of them).
+struct DiagramPlace {
+    u64 tab = 0;
+    u32 from = 0, to = 0;
+};
+
 struct DiagramNode {
     size_t diagram = 0;  // which of the page's diagrams it is in
     std::string id;      // its id in that diagram's Mermaid source
@@ -23,6 +29,7 @@ struct DiagramNode {
     std::string file;    // its source (Enter goes there), or none
     u32 line = 0;        // (1 the first)
     int into = -1;       // a diagram of the page Enter goes into (Backspace back out), or -1; s then goes to its source
+    std::vector<DiagramPlace> lines{};  // its lines in open tabs: lit and brought into view as it is chosen; Enter goes to the first, s to its source
 };
 
 struct DiagramPart {
@@ -30,6 +37,7 @@ struct DiagramPart {
     std::string source;  // Mermaid's; empty: not drawn, `why` said in its place
     std::string why;
     std::string about;   // (under its name: what is its own, such as its clocks' colours)
+    int up = -1;         // the diagram it is a part of (Backspace goes there, if it was not gone into from one)
 };
 
 struct DiagramPage {
@@ -50,6 +58,7 @@ struct DiagramPage {
     std::vector<Badge> badges;
     std::string said;
     std::vector<std::pair<std::string, std::string>> keys;
+    int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };
 

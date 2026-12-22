@@ -95,11 +95,43 @@ std::string_view comment_mark(std::string_view text) {
     return "#";
 }
 
+// Where a .loc's code was inlined, out of the comment after it:
+// "# clip.hpp:1:33 @[ sum.cpp:15:27 @[ main.cpp:3:5 ] ]", the innermost first.
+static std::vector<LinePlaces::Place> inlined_at(std::string_view note, LinePlaces* places) {
+    std::vector<LinePlaces::Place> out;
+    for (size_t at = 0; (at = note.find("@[ ", at)) != std::string_view::npos;) {
+        at += 3;
+        std::string_view p = trim(note.substr(at, std::min(note.find(" @[ ", at), note.find(" ]", at)) - at));
+        // (FILE:LINE:COLUMN)
+        const size_t col = p.rfind(':'), row = col == std::string_view::npos || col == 0 ? std::string_view::npos : p.rfind(':', col - 1);
+        if (row == std::string_view::npos || row == 0) continue;
+        if (const int n = number(p.substr(row + 1)); n > 0) out.push_back({places->file(p.substr(0, row)), static_cast<u32>(n)});
+    }
+    return out;
+}
+
+std::vector<std::string> asm_lines_options(std::string_view text) {
+    // How each such compiler signs its assembly (.ident), and what it takes to have .loc lines.
+    struct Signed {
+        std::string_view by;
+        std::vector<std::string> options;
+    };
+    static const Signed kSigned[] = {{"GCC: (", {"-gno-variable-location-views"}}};
+    if (text.find("\t.loc") != std::string_view::npos || text.find(".debug_line") == std::string_view::npos) return {};
+    const size_t at = text.rfind(".ident");
+    if (at == std::string_view::npos) return {};
+    const std::string_view ident = text.substr(at, std::min(text.find('\n', at), text.size()) - at);
+    for (const Signed& s : kSigned)
+        if (ident.find(s.by) != std::string_view::npos) return s.options;
+    return {};
+}
+
 AsmView read_asm(std::string_view text, std::string_view source, bool demangle) {
     AsmView v;
     const std::string_view mark_of = comment_mark(text);
     const char quote_or_mark[] = {'"', mark_of[0], 0};
     std::map<int, std::string> files;
+    std::vector<LinePlaces::Place> calls;  // (where the code there was inlined, the innermost first)
     int file = -1;
     u32 line = 0;
     bool code = true;  // (until a section says otherwise: the start is .text)
@@ -153,6 +185,7 @@ AsmView read_asm(std::string_view text, std::string_view source, bool demangle) 
                 file = number(rest);
                 const size_t sp = rest.find_first_of(" \t");
                 line = sp == std::string_view::npos ? 0 : static_cast<u32>(number(trim(rest.substr(sp))));
+                calls = inlined_at(note, &v.places);
             } else if (t.starts_with(".section") || t.starts_with(".text") || t.starts_with(".data") || t.starts_with(".bss") || t.starts_with(".cstring") ||
                        t.starts_with(".const")) {
                 code = code_section(t);
@@ -192,6 +225,11 @@ AsmView read_asm(std::string_view text, std::string_view source, bool demangle) 
         v.text += '\n';
         const auto f = files.find(file);
         v.line.push_back(!label && f != files.end() && same_source(f->second, source) ? line : 0);
+        if (!label && f != files.end()) {
+            v.places.add(v.places.file(f->second), line);
+            for (const LinePlaces::Place& c : calls) v.places.add(c.file, c.line);
+        }
+        v.places.line_done();
     }
     if (!v.text.empty()) v.text.pop_back();
     return v;
@@ -275,6 +313,7 @@ std::vector<std::string> compile_files(std::string_view compile_commands) {
 std::vector<std::string> compile_view_command(std::vector<std::string> words, AsmKind kind, const std::vector<std::string>& extra) {
     // Its object and its dependencies left out; what is asked for, to the standard output.
     std::vector<std::string> argv;
+    words = without_launcher(std::move(words));  // (which would take what is put after it for its own)
     for (size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
         if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {

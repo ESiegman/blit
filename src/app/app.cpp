@@ -85,6 +85,7 @@
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
 #include "appir.hpp"
+#include "appirgraph.hpp"
 #include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2275,6 +2276,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     time_bus_sync();  // (the tabs' time cursors: one moved by hand moves the linked others, apptimebus.cpp)
     // (Before the splits are laid out: what they show of a tab whose text these
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
+    ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
@@ -2343,6 +2345,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     exits().marks(fd);  // (and the exits of its function, asked for)
     ir().marks(fd);     // (and in a compiler's IR, the name's definition and uses)
+    diagram_tabs().marks(fd);  // (the lines of the node chosen in the diagram in front)
     fold_notes(fd);   // (how many lines each folded one has under it)
     ruler_notes(fd);  // (the marks along the scroll bar)
     git().note(fd);
