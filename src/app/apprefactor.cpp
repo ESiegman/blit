@@ -306,7 +306,8 @@ void RefactorFeature::show(RefactorAsk ask, size_t file) {
 void RefactorFeature::lay(Doc& d, i64 line) {
     RefactorTab& t = *d.refactor;
     const std::string make_keys = input_.chord_text(SDLK_RETURN, kPrimaryMod);
-    const std::string keys = "x: tick or untick   a: all or none   ] [: next, previous   Enter: go there   " + make_keys + ": make the changes";
+    // (Making them first, and all of it short: a narrow split shows the start of the line.)
+    const std::string keys = make_keys + ": make   x: tick   a: all   ] [: next, previous   Enter: go there";
     const std::string* root = workspace_.open_folder();
     RefactorText laid = refactor_lay(t.plan, keys, [root](const std::string& p) { return shown_name(p, root); });
     t.rows = std::move(laid.rows);
