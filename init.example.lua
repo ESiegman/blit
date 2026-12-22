@@ -316,6 +316,7 @@
 -- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
+-- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
 -- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
 -- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 

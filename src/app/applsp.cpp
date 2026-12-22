@@ -1693,6 +1693,7 @@ Doc* LspFeature::lsp_edit_doc(const std::string& path) {
 
 void LspFeature::lsp_references() {
     Assist& a = *assist_;
+    if (code_.ir_uses(docs_.front_doc()->ed.cursor())) return;  // (a name in a compiler's IR: appir.cpp)
     if (!lsp_->ready() || !lsp_->can_references()) {
         if (server_text(*docs_.front_doc()))
             status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find references" : why_none(*docs_.front_doc()));
@@ -3324,10 +3325,12 @@ void LspFeature::lsp_mouse(float x, float y) {
 
 void LspFeature::goto_definition() {
     Assist& a = *assist_;
+    if (code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return;  // (a name in a compiler's IR: appir.cpp)
     if (board_.ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
     if (!lsp_->ready() && hdl_tools_.xdc_goto_port(false)) return;  // (a port's name in an XDC file: its declaration in the RTL, apppins.cpp)
     if (!lsp_->ready()) {  // (Vim's gd, with nobody to ask)
         if (code_.bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (code_.compiler_definition(~0ull)) return;    // (TableGen, a GCC machine description: appcompdefs.cpp)
         if (server_text(*docs_.front_doc())) status_.notify(why_none(*docs_.front_doc()));
         return;
     }
@@ -3549,6 +3552,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     // References, rename, formatting and code actions (each says why, when
     // nobody can answer). (The text Option+Shift+F types is not typed.)
     if (k.key == SDLK_F12 && shift && !ctrl && !alt && !cmd) return lsp_references(), true;
+    if (k.key == SDLK_F12 && !shift && !ctrl && !alt && !cmd && code_.ir_definition(docs_.front_doc()->ed.cursor(), false)) return true;
     if (k.key == SDLK_F2 && !shift && !ctrl && !alt && !cmd) return lsp_rename(), true;
     if (k.key == SDLK_F && alt && shift && !ctrl && !cmd) {
         lsp_format();
@@ -3567,6 +3571,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
     }
     if (!lsp_->ready()) {
         if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
+        if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && code_.compiler_definition(~0ull)) return true;  // (TableGen, a GCC machine description: appcompdefs.cpp)
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
@@ -3647,11 +3652,12 @@ bool LspFeature::lsp_click(float x, float y, bool cmd) {
         return true;
     }
     lsp_close(kPopAll);
+    if (cmd && code_.ir_definition(frame_.offset_at_point(x, y), true)) return true;
     if (cmd && (lsp_->can_link() || lsp_->can_define())) {
         lsp_link(frame_.offset_at_point(x, y), {}, true);
         return true;
     }
-    return false;
+    return cmd && !lsp_->ready() && code_.compiler_definition(frame_.offset_at_point(x, y));
 }
 
 // ---------------------------------------------------------------- links

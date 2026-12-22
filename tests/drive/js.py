@@ -235,7 +235,7 @@ def test_errors_and_completion(t):
     f = t.write("vitest/src/bad.ts", "const a: number = ERROR;\n")
     os.makedirs(t.path("empty"), exist_ok=True)
     env = {"BLIT_INIT": init, "PATH": t.path("empty") + ":/usr/bin:/bin"}
-    show = "lspsettle;lspdump;problemsdump;key:cmd+End;text:be;key:ctrl+space;lspwait;frame;compdump"
+    show = "lspsettle;problemswait:found ERROR;lspdump;problemsdump;key:cmd+End;text:be;key:ctrl+space;lspwait;frame;compdump"
     t.write("vitest/node_modules/.bin/tsc", '#!/bin/sh\n[ "$*" = "--lsp --stdio" ] && exec "%s" --name tsc\n' % fake, 0o755)
     t.write("vitest/node_modules/.bin/vtsls", '#!/bin/sh\n[ "$*" = --stdio ] && exec "%s" --name vtsls\n' % fake, 0o755)
     for version, server in (("7.1.2", "typescript"), ("5.9.3", "vtsls")):

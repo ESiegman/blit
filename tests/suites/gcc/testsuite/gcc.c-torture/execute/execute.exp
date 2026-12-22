@@ -1,0 +1,3 @@
+# A stand-in for GCC's own: it runs each file here at each of the optimisations.
+load_lib c-torture.exp
+foreach src [lsort [glob -nocomplain $srcdir/$subdir/*.c]] { c-torture-execute $src }

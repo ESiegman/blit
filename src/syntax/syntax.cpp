@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "owngrammars.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -156,6 +157,7 @@ const TSLanguage* load_language(const std::string& lang, const SyntaxOptions& o,
     if (auto it = loaded.find(lang); it != loaded.end()) return it->second;
 
     const std::string path = find_parser(lang, o);
+    if (const OwnGrammar* own = path.empty() ? own_grammar(lang) : nullptr) return loaded[lang] = own->language();
     if (path.empty()) {
         *err = "no tree-sitter grammar installed for " + lang;
         return nullptr;
@@ -401,6 +403,7 @@ bool compile_set(const TSLanguage* language, std::string_view src, const std::ve
 struct Bundle {
     const TSLanguage* language = nullptr;
     bool verilog = false;  // (SystemVerilog's grammar: its structure from a table, structure_sv)
+    bool tablegen = false, gccmd = false;  // (compiler definition files: what defines what from a table)
     bool matlab = false;   // (MATLAB's: its definitions have no body field, its sections no brackets)
     std::vector<std::string> names{""};  // style names; index = style id
     std::mutex mu;
@@ -424,6 +427,8 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
     auto b = std::make_shared<Bundle>();
     b->language = load_language(lang, opt, err);
     b->verilog = lang == "systemverilog" || lang == "verilog" || parser_of(lang, opt) == "systemverilog";
+    b->tablegen = lang == "tablegen";
+    b->gccmd = lang == "gccmd";
     b->matlab = lang == "matlab" || parser_of(lang, opt) == "matlab";
     if (!b->language) return nullptr;
 
@@ -440,6 +445,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
             sources->push_back(std::move(src));
         }
     }
+    if (const OwnGrammar* own = sources->empty() ? own_grammar(lang) : nullptr) sources->emplace_back(own->highlights);
     if (sources->empty()) {
         *err = "no highlight query installed for " + lang;
         return nullptr;
@@ -596,6 +602,12 @@ struct Syntax::Engine {
     std::vector<u8> paint;
     u32 paint_lo = 0, paint_hi = 0;
     bool paint_valid = false;
+
+    // A language read by a function instead (TextReader): what it is, and
+    // what it gave for the text the last job was of. No tree then.
+    const TextReader* reader = nullptr;
+    SyntaxStructure read_shape;
+    std::shared_ptr<const void> read_facts;
 
     std::vector<Cap> caps;
     std::string text, text2;
@@ -958,6 +970,7 @@ struct Injections {
     QuerySet qs;  // (its predicates as a highlight query's)
     u32 content = ~0u, language = ~0u;
     std::vector<std::string> language_of;  // each pattern's #set! injection.language ("": none)
+    std::vector<std::pair<int, int>> offset;  // and its #offset! of the content, in columns: what is around it left out (TableGen's [{ and }])
 };
 
 static std::shared_ptr<const Injections> get_injections(const std::string& lang, const TSLanguage* language, const SyntaxOptions& opt) {
@@ -971,6 +984,7 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
     std::string src;
     for (const std::string& d : query_dirs(opt))
         if (read_file(d + "/" + lang + "/injections.scm", &src)) break;
+    if (const OwnGrammar* own = src.empty() ? own_grammar(lang) : nullptr) src = own->injections;
     u32 err_off = 0;
     if (!src.empty() && language) {
         inj = std::make_shared<Injections>();
@@ -988,6 +1002,7 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
                 else if (name == "injection.language" || name == "language") inj->language = i;
             }
             inj->language_of.resize(ts_query_pattern_count(q));
+            inj->offset.resize(ts_query_pattern_count(q));
             for (u32 pi = 0; pi < ts_query_pattern_count(q); ++pi) {
                 u32 n = 0;
                 const TSQueryPredicateStep* steps = ts_query_predicates_for_pattern(q, pi, &n);
@@ -1000,6 +1015,10 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
                     if (steps[at].type == TSQueryPredicateStepTypeString && str(at) == "set!" && steps[at + 1].type == TSQueryPredicateStepTypeString &&
                         steps[at + 2].type == TSQueryPredicateStepTypeString && str(at + 1) == "injection.language")
                         inj->language_of[pi] = str(at + 2);
+                for (u32 at = 0; at + 5 < n; ++at)  // (#offset! @content rows columns rows columns: of rows, only none)
+                    if (steps[at].type == TSQueryPredicateStepTypeString && str(at) == "offset!" && steps[at + 1].type == TSQueryPredicateStepTypeCapture &&
+                        str(at + 2) == "0" && str(at + 4) == "0")
+                        inj->offset[pi] = {std::atoi(str(at + 3).c_str()), std::atoi(str(at + 5).c_str())};
             }
             if (inj->content == ~0u) inj.reset();
         }
@@ -1060,6 +1079,10 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                 const TSQueryCapture& c = m.captures[k];
                 if (c.index == inj.content) cs = ts_node_start_byte(c.node), ce = ts_node_end_byte(c.node);
                 else if (c.index == inj.language && target.empty()) target = std::string(node_text(c.node, &buf, 64));
+            }
+            if (const auto [from, to] = inj.offset[m.pattern_index]; (from || to) && ce > cs) {
+                cs = static_cast<u32>(std::max<i64>(0, i64{cs} + from));
+                ce = static_cast<u32>(std::max<i64>(0, i64{ce} + to));
             }
             if (target.empty() || ce <= cs) continue;
             if (const size_t sp = target.find_first_of(" \t{"); sp != std::string::npos) target.resize(sp);
@@ -1289,10 +1312,29 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
         else if (type == "block") k.fold = 2;
         return k;
     }
+    if (bundle && (bundle->tablegen || bundle->gccmd)) {  // (LLVM's TableGen and GCC's machine descriptions)
+        struct Row {
+            const char* type;
+            u8 kind;
+        };
+        static constexpr Row kTd[] = {{"class", 5}, {"multiclass", 2}, {"def", 19}, {"defm", 19}, {"defset", 18}};
+        static constexpr Row kMd[] = {{"pattern_definition", 19}, {"attribute_definition", 7}, {"iterator_definition", 26},
+                                      {"operand_definition", 11}, {"constant_definition", 10}, {"pipeline_definition", 19}};
+        for (const Row& r : bundle->tablegen ? std::span<const Row>(kTd) : std::span<const Row>(kMd))
+            if (type == r.type) k.definition = r.kind, k.named = 5;
+        if (type.find("comment") != std::string_view::npos) k.fold = 1;
+        return k;
+    }
     k.definition = definition_kind(type);
     k.fold = type.find("comment") != std::string_view::npos ? 1 : (type == "block" || type.ends_with("_block")) ? 2 : type.starts_with("preproc_if") ? 3 : 0;
     if (type == "section") k.fold = 1;  // (Markdown's: a heading and what is under it, to the next of its level)
     return k;
+}
+
+// A compiler definition's name, or (one with none: a define_split) the word that says what it is.
+static TSNode definition_name(TSNode n) {
+    const TSNode name = ts_node_child_by_field_name(n, "name", 4);
+    return ts_node_is_null(name) ? ts_node_child_by_field_name(n, "kind", 4) : name;
 }
 
 // (SystemVerilog's) the node that names a definition, by how its table row
@@ -1509,9 +1551,10 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
         if (k.named) {  // (SystemVerilog's definitions: named from the table)
             std::string called;
             u64 name_at = ts_node_start_byte(n);
-            const TSNode name = sv_name(n, k.named);
+            const TSNode name = k.named == 5 ? definition_name(n) : sv_name(n, k.named);
             if (k.named == 4) called = k.word;
             else if (!ts_node_is_null(name)) called = node_text(name, &buf, 160), name_at = ts_node_start_byte(name);
+            if (k.named == 5 && called.size() > 1 && called.front() == '"' && called.back() == '"') called = called.substr(1, called.size() - 2), ++name_at;
             if (k.named == 2) {  // (an always block: its kind, and its label if it has one)
                 const std::string_view t = ts_node_type(n);
                 if (t == "always_construct") {
@@ -1761,6 +1804,23 @@ void SyntaxStructure::edit(const TextEdit& e) {
 
 // ---------------------------------------------------------------- languages
 
+namespace {
+
+std::vector<TextReader>& reader_list() {
+    static std::vector<TextReader> list;  // (made by the first initializer that adds one)
+    return list;
+}
+
+}  // namespace
+
+void text_reader_add(TextReader r) { reader_list().push_back(std::move(r)); }
+const std::vector<TextReader>& text_readers() { return reader_list(); }
+const TextReader* text_reader(std::string_view lang) {
+    for (const TextReader& r : reader_list())
+        if (r.lang == lang) return &r;
+    return nullptr;
+}
+
 std::string Syntax::language_for(std::string_view path, std::string_view first_line, std::span<const GrammarSource> own) {
     const size_t slash = path.find_last_of("/\\");
     const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
@@ -1802,15 +1862,23 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
         {"cu", "cuda"}, {"cuh", "cuda"},
         {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
+        {"td", "tablegen"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
         {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
         {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)
         {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
     };
+    // .md is Markdown's, and GCC's machine descriptions': those are in a GCC
+    // tree's gcc/config, and start with a comment (;;) or a definition.
+    if (ext == "md" && (first_line.starts_with(";;") || first_line.starts_with("(define_") || first_line.starts_with("(include \"") ||
+                        (name != "README.md" && (path.find("gcc/config/") == 0 || path.find("/gcc/config/") != std::string_view::npos))))
+        return "gccmd";
     // .m is MATLAB's and Objective-C's: told apart by the first line.
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
     for (const auto& e : by_ext)
         if (ext == e.ext) return e.lang;
+    for (const TextReader& r : text_readers())
+        if (r.is_file && r.is_file(name)) return r.lang;
 
     static const struct {
         const char* name;
@@ -1861,7 +1929,7 @@ bool Syntax::name_fits(std::string_view name, std::string_view pattern) {
 }
 
 bool Syntax::installed(const std::string& lang, const SyntaxOptions& opt) {
-    return !lang.empty() && !find_parser(parser_of(lang, opt), opt).empty();
+    return !lang.empty() && (text_reader(lang) || own_grammar(parser_of(lang, opt)) || !find_parser(parser_of(lang, opt), opt).empty());
 }
 
 // A code block's language, by its name, an alias, or a file ending.
@@ -1888,6 +1956,15 @@ std::string Syntax::language_named(std::string_view name, std::span<const Gramma
 bool Syntax::highlight_text(const std::string& lang, std::string_view text, const SyntaxOptions& opt, std::vector<u8>* styles,
                             std::vector<std::string>* names) {
     if (text.empty() || text.size() > (4u << 20) || !installed(lang, opt)) return false;
+    if (const TextReader* r = text_reader(lang)) {
+        const TextRead got = r->read(text);
+        names->assign(1, std::string());
+        names->insert(names->end(), r->styles.begin(), r->styles.end());
+        styles->assign(text.size(), 0);
+        for (size_t i = 0; i < got.off.size(); ++i)
+            std::fill(styles->begin() + got.off[i], i + 1 < got.off.size() ? styles->begin() + got.off[i + 1] : styles->end(), got.style[i]);
+        return true;
+    }
     Engine e;
     std::string err;
     e.bundle = get_bundle(parser_of(lang, opt), opt, &err);
@@ -1939,6 +2016,7 @@ bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOpti
     engine_ = new Engine;
     engine_->opt = &opt_;
     engine_->lang = lang_;
+    engine_->reader = text_reader(lang_);
     thread_ = DeepThread(kSyntaxStack, [this] { run(); });
     return true;
 }
@@ -1964,6 +2042,8 @@ void Syntax::detach() {
     asked_first_ = asked_last_ = 0;
     hl_.clear();
     names_.clear();
+    facts_.reset();
+    facts_version_ = 0;
     job_ = Job{};
     result_ = Result{};
     stats_ = SyntaxStats{};
@@ -2068,6 +2148,8 @@ bool Syntax::poll() {
                          shape_.scopes.size() != r.shape.scopes.size();
     hl_ = std::move(r.hl);
     shape_ = std::move(r.shape);
+    facts_ = std::move(r.facts);
+    facts_version_ = r.version;
     return changed;
 }
 
@@ -2104,6 +2186,7 @@ bool Syntax::ask(const Buffer& buf, Ask& q, int wait_ms) {
         q.blocks = std::move(ask_.blocks);
         q.all = std::move(ask_.all);
         q.exits = std::move(ask_.exits);
+        q.facts = std::move(ask_.facts);
     }
     ask_ = Ask{};
     return ok;
@@ -2143,6 +2226,16 @@ bool Syntax::ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms)
     if (!ask(buf, q, wait_ms)) return false;
     *out = std::move(q.exits);
     return true;
+}
+
+std::shared_ptr<const void> Syntax::facts(const Buffer& buf, int wait_ms) {
+    if (!active_ || !text_reader(lang_)) return nullptr;
+    if (facts_ && facts_version_ == version_) return facts_;
+    if (wait_ms <= 0) return nullptr;
+    Ask q;
+    q.kind = Ask::kFacts;
+    if (!ask(buf, q, wait_ms)) return nullptr;
+    return std::move(q.facts);
 }
 
 namespace {
@@ -2199,6 +2292,12 @@ bool sv_statement(std::string_view t) {
 void Syntax::answer(Ask& q) {
     Engine& e = *engine_;
     q.ok = false;
+    if (e.reader) {
+        if (!e.read_facts || tree_version_ != q.version) return;
+        if (q.kind == Ask::kAll) q.all = e.read_shape, q.ok = true;
+        else if (q.kind == Ask::kFacts) q.facts = e.read_facts, q.ok = true;
+        return;
+    }
     if (!e.tree || tree_version_ != q.version) return;
     const u32 size = e.snap.size;
     if (q.kind == Ask::kAll) {
@@ -2314,6 +2413,7 @@ void Syntax::run() {
                 ask_.blocks = std::move(q.blocks);
                 ask_.all = std::move(q.all);
                 ask_.exits = std::move(q.exits);
+                ask_.facts = std::move(q.facts);
                 ask_.ok = q.ok;
                 ask_.answered = true;
             }
@@ -2336,8 +2436,47 @@ void Syntax::publish(Result&& r) {
     if (notify_) notify_();
 }
 
+// A TextReader's language: the text read whole, each time it changes (its
+// colours are the whole text's, so a scroll asks for nothing more).
+void Syntax::work_reader(Job& job) {
+    Engine& e = *engine_;
+    if (!job.reparse) return;
+    const u64 t0 = now_ns();
+    e.snap = std::move(job.snap);
+    e.snap.index();
+    e.text.clear();
+    e.snap.copy(0, e.snap.size, &e.text);
+    TextRead got = e.reader->read(e.text);
+    if (cancel_.load(std::memory_order_relaxed)) return;
+    Result out;
+    out.version = job.version;
+    out.hl.base = 0;
+    out.hl.end = e.snap.size;
+    out.hl.off = std::move(got.off);
+    out.hl.style = std::move(got.style);
+    out.hl.seal();
+    out.shape = got.shape;
+    out.facts = got.facts;
+    e.read_shape = std::move(got.shape);
+    e.read_facts = std::move(got.facts);
+    tree_version_ = job.version;
+    if (!e.names_sent) {
+        out.names.emplace_back();
+        out.names.insert(out.names.end(), e.reader->styles.begin(), e.reader->styles.end());
+        out.has_names = true;
+        e.names_sent = true;
+    }
+    {
+        std::lock_guard lk(mu_);
+        stats_.parse_ms = static_cast<double>(now_ns() - t0) * 1e-6;
+        stats_.marks = out.hl.size();
+    }
+    publish(std::move(out));
+}
+
 void Syntax::work(Job& job) {
     Engine& e = *engine_;
+    if (e.reader) return work_reader(job);
     if (e.failed) return;  // nothing will work; the editor turns highlighting off
     auto fail = [&](const std::string& why) {
         e.failed = true;

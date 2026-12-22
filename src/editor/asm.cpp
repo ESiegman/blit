@@ -1,4 +1,5 @@
 #include "asm.hpp"
+#include "ir.hpp"
 
 #include <cxxabi.h>
 
@@ -34,15 +35,6 @@ std::string quoted_path(std::string_view s) {
     if (parts.empty()) return {};
     if (parts.size() >= 2 && !parts[1].empty() && parts[1][0] != '/') return parts[0] + "/" + parts[1];
     return parts.size() >= 2 && !parts[1].empty() ? parts[1] : parts[0];
-}
-
-// Whether a path the compiler names is the file compiled: the same, or (a
-// relative one) its end.
-bool same_file(std::string_view named, std::string_view source) {
-    if (named.empty()) return false;
-    if (named == source) return true;
-    if (named.starts_with("./")) named.remove_prefix(2);
-    return source.ends_with(named) && (source.size() == named.size() || source[source.size() - named.size() - 1] == '/');
 }
 
 // A section whose lines are code (and so shown): .text and its kinds, Mach-O's __TEXT.
@@ -199,7 +191,7 @@ AsmView read_asm(std::string_view text, std::string_view source, bool demangle) 
         }
         v.text += '\n';
         const auto f = files.find(file);
-        v.line.push_back(!label && f != files.end() && same_file(f->second, source) ? line : 0);
+        v.line.push_back(!label && f != files.end() && same_source(f->second, source) ? line : 0);
     }
     if (!v.text.empty()) v.text.pop_back();
     return v;
@@ -292,7 +284,7 @@ std::vector<std::string> compile_view_command(std::vector<std::string> words, As
         if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w == "-g0") continue;
         argv.push_back(w);
     }
-    if (argv.empty()) return argv;
+    if (argv.empty() || kind == AsmKind::kIr) return argv;  // (an IR's: its adapter says the rest)
     if (kind == AsmKind::kPreprocessed) argv.insert(argv.begin() + 1, {"-E", "-o", "-"});
     else argv.insert(argv.begin() + 1, {"-S", "-g", "-fno-asynchronous-unwind-tables", "-o", "-"});
     // (The options asked for last, so that they win: -O3 over the database's -O0.)
@@ -326,7 +318,7 @@ AsmView read_preprocessed(std::string_view text, std::string_view source) {
             if (!rest.empty() && rest[0] >= '0' && rest[0] <= '9') {
                 line = static_cast<u32>(number(rest));
                 const size_t q = rest.find('"'), q2 = q == std::string_view::npos ? q : rest.find('"', q + 1);
-                if (q2 != std::string_view::npos) ours = same_file(rest.substr(q + 1, q2 - q - 1), source);
+                if (q2 != std::string_view::npos) ours = same_source(rest.substr(q + 1, q2 - q - 1), source);
                 continue;
             }
         }

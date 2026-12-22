@@ -14,9 +14,11 @@ takes a first project from install to a breakpoint.
 - [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
 - [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
 - [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C.
+- [Compilers' definition files](compilers.md): LLVM's TableGen and GCC's machine descriptions, an instruction followed to its generated code and back.
 - [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
 - [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.
 - [Rust](rust.md): Cargo's tasks and tests, rust-analyzer, Rust's types in the debugger.
+- [Compilers' test suites](compiler-tests.md): lit with FileCheck and DejaGnu, a failed check beside the output it did not match.
 - [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs.

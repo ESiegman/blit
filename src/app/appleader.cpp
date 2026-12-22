@@ -414,6 +414,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cC", "calls out", "Show the calls from this function");
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
+    cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
@@ -453,6 +454,10 @@ std::vector<Leaf> leader_tree() {
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
+    group("cQ", "compiler definitions");
+    cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
+    cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
+    cmd("cQf", "find one\xE2\x80\xA6", "Go to a compiler definition\xE2\x80\xA6");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
@@ -494,6 +499,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CB", "take struct off", "Take the struct off the bytes");
     cmd("Cq", "assembly options\xE2\x80\xA6", "Change the compiler's options for the assembly\xE2\x80\xA6");
     cmd("Cz", "mangled / demangled", "Show the assembly's names mangled or demangled");
+    cmd("CZ", "IR's debug info", "Show the IR's debug information (on or off)");
     cmd("CS", "analyzer, project", "Run the static analyzer on the project");
     cmd("CC", "sizes vs earlier build\xE2\x80\xA6", "Compare the sizes with an earlier build\xE2\x80\xA6");
     cmd("CV", "vcpkg state", "Show vcpkg's state");

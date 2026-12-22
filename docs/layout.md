@@ -64,6 +64,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildread.cpp, buildread.hpp`: Problems from a file a tool wrote ("Read the problems from this file", appbuild.cpp)
 - `buildrust.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildscan.cpp, buildscan.hpp`: What a build says is wrong, read from its output as it comes
+- `buildsuites.cpp`: Compilers' test suites in an output, a line at a time (BuildScan's, beside buildtests.cpp's frameworks)
 - `buildtests.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
@@ -145,6 +146,7 @@ blit_view: what is drawn, as cells and pictures, without a window.
 blit_syntax: tree-sitter, colours, folds and the languages' own knowledge.
 
 - `grammars.cpp, grammars.hpp`: Getting tree-sitter grammars.
+- `owngrammars.cpp, owngrammars.hpp`: The grammars blit has in it
 - `syntax.cpp, syntax.hpp`: Syntax highlighting with tree-sitter, entirely off the main thread.
 
 ## src/lsp
@@ -209,8 +211,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
+- `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
+- `compdefs.cpp, compdefs.hpp`: Compiler definition files
+- `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
+- `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
+- `compdefsask.cpp, compdefsask.hpp`: What is asked of compiler definition files (compdefs.hpp) from a place in one, or in the code generated from it
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
 - `compute.cpp, compute.hpp`: The Compute tab: a rocprof-compute analysis database (`rocprof-compute analyze --output-format db`, its tables prefixed compute_) shown as rocprof-compute's...
 - `configsync.cpp, configsync.hpp`: Whether blit's own configuration is committed and pushed, where it is kept in a git repository (dotfiles)
@@ -225,6 +232,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
+- `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
@@ -284,6 +292,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `install.cpp, install.hpp`: Installing what a feature needs, on the machine it runs on.
 - `instance.cpp, instance.hpp`: One blit takes the files
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
+- `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
+- `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
+- `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
@@ -300,6 +311,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
+- `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
 - `livewatch.cpp, livewatch.hpp`: Live watch (milestone 18, the embedded design's E14)
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
@@ -511,6 +523,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_remote.cpp`: The commands of other machines
 - `appcommands_tests.cpp`: The tests' and the profiler's commands, and their side panel tabs.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
+- `appcompdefs.cpp, appcompdefs.hpp`: Compiler definition files (compdefsask.hpp)
 - `appconfigsync.cpp, appconfigsync.hpp`: Whether blit's configuration is committed and pushed, in the status bar (appconfigsync.cpp; git.config_status)
 - `appcontainer.cpp, appcontainer.hpp`: "Open in the dev container" and "Rebuild the dev container" (appcontainer.cpp)
 - `appcontainers.cpp, appcontainers.hpp`: "Show the containers" (appcontainers.cpp)
@@ -580,6 +593,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appinstall.cpp, appinstall.hpp`: Installing what a feature found missing, on the machine it was missing from (install.hpp)
 - `appinstance.cpp, appinstance.hpp`: One blit takes the files (appinstance.cpp, over instance.hpp)
 - `appioc.cpp, appioc.hpp`: A CubeMX project (.ioc) shown as its pins and clocks, its package drawn, and CubeMX's code generated (appioc.cpp)
+- `appir.cpp, appir.hpp`: The names in a compiler's IR (appir.cpp), whichever it is (ir.hpp)
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
@@ -687,6 +701,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
+- `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `apptimebus.cpp`: The time bus in the app (timebus.hpp)
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)

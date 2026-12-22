@@ -871,7 +871,8 @@ pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
 `python3 -m pytest`), Rust's ([cargo test or
 nextest](rust.md#tests)), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
-(each package's own runner, from its `node_modules`). A Build tab task that runs the tests (`make
+(each package's own runner, from its `node_modules`), and a compiler's
+[lit, FileCheck and DejaGnu suites](compiler-tests.md). A Build tab task that runs the tests (`make
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
 entry of its own, under "Build tab": running it runs the task, and it is

@@ -109,6 +109,7 @@ std::string language_name(const std::string& id, std::span<const GrammarSource> 
     for (const std::span<const GrammarSource> list : {own, std::span<const GrammarSource>(builtin_grammars())})
         for (const GrammarSource& g : list)
             if (g.name == id && !g.display.empty()) return g.display;
+    if (const TextReader* r = text_reader(id)) return r->name;
     static const struct {
         const char* id;
         const char* name;
@@ -935,6 +936,7 @@ void App::status_pick(int what) {
         const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
         for (const GrammarSource& g : list)  // (not one only installed along with another: Markdown's inline text)
             if (std::ranges::none_of(list, [&](const GrammarSource& o) { return std::ranges::find(o.with, g.name) != o.with.end(); })) ids.push_back(g.name);
+        for (const TextReader& r : text_readers()) ids.push_back(r.lang);  // (and those blit reads itself)
         std::sort(ids.begin(), ids.end(), [this](const std::string& a, const std::string& b) {
             return SDL_strcasecmp(language_name(a, cfg_.grammars).c_str(), language_name(b, cfg_.grammars).c_str()) < 0;
         });

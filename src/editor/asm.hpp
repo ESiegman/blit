@@ -28,8 +28,9 @@ AsmView read_preprocessed(std::string_view text, std::string_view source);
 // C++'s mangled names in text (_Z..., and Mach-O's __Z...) demangled.
 std::string demangle_names(std::string_view text);
 
-// What a file's tab beside it shows: its assembly, or its preprocessed text.
-enum class AsmKind : u8 { kAssembly, kPreprocessed };
+// What a file's tab beside it shows: its assembly, its preprocessed text, or
+// a compiler's IR of it (ir.hpp).
+enum class AsmKind : u8 { kAssembly, kPreprocessed, kIr };
 
 // A compile_commands.json's command for `file`: its words and the folder
 // to run them in. False: no entry for it.
@@ -45,7 +46,8 @@ std::vector<std::string> compile_files(std::string_view compile_commands);
 // A compile command's words turned into one that writes the file's
 // assembly with line information (or its preprocessed text, with its line
 // markers) to its standard output, with more options (`extra`, last, so
-// that they win) before the file.
+// that they win) before the file. (An IR's: only its outputs left out, for
+// its adapter to say the rest.)
 std::vector<std::string> compile_view_command(std::vector<std::string> words, AsmKind kind, const std::vector<std::string>& extra = {});
 // The two together: false, no entry for the file.
 bool asm_command(std::string_view compile_commands, std::string_view file, std::vector<std::string>* argv, std::string* dir, AsmKind kind = AsmKind::kAssembly,

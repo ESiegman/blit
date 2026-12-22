@@ -122,6 +122,7 @@ private:
     void test_end();
     bool rust_line(std::string_view text);        // buildrust.cpp: Rust's test programs, a panic's place
     void rust_panic_end();
+    bool suite_line(std::string_view text);       // buildsuites.cpp: compilers' test suites, lit's and DejaGnu's results
     void rust_result(std::string_view name, u8 result, std::string_view message, std::string_view path = {}, u32 line = 0, double seconds = 0);
     bool cmake_line(std::string_view text);
     bool python_line(std::string_view text);
@@ -215,6 +216,10 @@ private:
     BuildProblem mat_file_;
 
     // (Each kind's own state, below its name.)
+    // buildsuites.cpp: DejaGnu's tool ("\t\t=== gcc tests ==="), the file its
+    // last result was of and whether one of it failed; lit's count being read.
+    std::string dejagnu_tool_, dejagnu_file_;
+    bool dejagnu_failed_ = false, lit_counts_ = false;
     // buildrust.cpp:
     // The test program running, the test whose output the lines are, and a
     // panic being read: its place, its message so far.

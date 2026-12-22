@@ -86,6 +86,9 @@ struct TestAdapter {
     // whether a test is that definition's in that file (its cases too).
     std::vector<std::pair<u32, std::string>> (*defs)(std::string_view text);
     bool (*defined)(const TestCase& t, const std::string& path, std::string_view def);
+    // One whose tests are files with checks in them (checkfail.hpp), found by
+    // a project's builds rather than by `detect`; `extension` is "" then.
+    const struct SuiteKind* suite = nullptr;
 };
 // The adapter whose tests a source file has, by its name (null: none).
 const TestAdapter* test_adapter_for(std::string_view path);

@@ -1,0 +1,5 @@
+# A stand-in for GCC's own: it runs each file here.
+load_lib gcc-dg.exp
+dg-init
+dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.\[cS\]]] "" ""
+dg-finish

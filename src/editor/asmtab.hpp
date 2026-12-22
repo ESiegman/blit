@@ -9,6 +9,8 @@
 
 namespace blit {
 
+struct IrAdapter;  // (ir.hpp)
+
 struct AsmTab {
     u64 source = 0;          // the file's document (0: a program's ISA, of no one file)
     std::string path;        // its full path (another machine's: ssh://host/path)
@@ -20,6 +22,11 @@ struct AsmTab {
     std::string from;                // the build folder whose database gave its command (none: the plain compiler's)
     std::vector<std::string> argv;   // the command it was made with (llvm-mca's target and CPU are read from it)
     bool mangled = false;    // (names as the compiler wrote them)
+    // An IR's: which one, which of its forms, and whether its debug
+    // information's own lines are shown too.
+    const IrAdapter* ir = nullptr;
+    size_t form = 0;
+    bool debug_info = false;
     // A column of a comparison of compilers ("Compare compilers' assembly…",
     // appcxxtools.cpp): the compiler put in place of the file's own, and the
     // file it is of (`path` a copy of its text as it is, unsaved or not,

@@ -1,0 +1,525 @@
+// GIMPLE (ir.hpp's adapter): GCC's tree dumps, as -fdump-tree-gimple and
+// -fdump-tree-optimized write them. It reads as C does, and has no marks
+// that say what a name is, so that is told by where each stands: a
+// function's heading and its parameters, a declaration at the start of a
+// block, a name with a version (_7, sum_12), which is assigned once and so
+// defined there, and a block or a label in angle brackets.
+#include <algorithm>
+#include <charconv>
+#include <unordered_set>
+
+#include "ir.hpp"
+#include "strutil.hpp"
+
+namespace blit {
+
+namespace {
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+bool alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || static_cast<u8>(c) >= 0x80; }
+bool ident(char c) { return alpha(c) || digit(c) || c == '$'; }
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
+
+// The place a statement (or a part of one) is from, "[sum.cpp:7:5 discrim 1]":
+// its length, if one starts at `at` (0: none does), and its file and line.
+size_t place_length(std::string_view l, size_t at, std::string_view* file = nullptr, u32* line = nullptr) {
+    if (at >= l.size() || l[at] != '[') return 0;
+    const size_t end = l.find(']', at);
+    if (end == std::string_view::npos) return 0;
+    std::string_view in = l.substr(at + 1, end - at - 1);
+    if (const size_t d = in.find(" discrim "); d != std::string_view::npos) in = in.substr(0, d);
+    const size_t c2 = in.rfind(':');
+    if (c2 == std::string_view::npos || c2 == 0 || c2 + 1 == in.size() || !std::ranges::all_of(in.substr(c2 + 1), digit)) return 0;
+    const size_t c1 = in.rfind(':', c2 - 1);
+    if (c1 == std::string_view::npos || c1 + 1 == c2 || !std::ranges::all_of(in.substr(c1 + 1, c2 - c1 - 1), digit)) return 0;
+    if (file) *file = in.substr(0, c1);
+    if (line) std::from_chars(in.data() + c1 + 1, in.data() + c2, *line);
+    return end + 1 - at;
+}
+
+// The end of a bracket that opens at `at`, past what closes it (npos: nothing does).
+size_t bracket_end(std::string_view l, size_t at) {
+    const char open = l[at], shut = open == '<' ? '>' : open == '(' ? ')' : open == '[' ? ']' : '}';
+    int depth = 0;
+    for (size_t i = at; i < l.size(); ++i) {
+        if (l[i] == open) ++depth;
+        else if (l[i] == shut && !(open == '<' && i > 0 && l[i - 1] == '-') && --depth == 0) return i + 1;
+    }
+    return std::string_view::npos;
+}
+
+// The end of a name that starts at `at`: a variable's (n.3_5, D.3726,
+// v$start), or a C++ function's as GCC writes it whole
+// (std::vector<int>::push_back, run(int)::<lambda(int)>::operator()).
+size_t name_end(std::string_view l, size_t at) {
+    size_t i = at;
+    for (;;) {
+        const size_t from = i;
+        if (i < l.size() && l[i] == '~') ++i;
+        while (i < l.size() && (ident(l[i]) || ((l[i] == '.' || l[i] == '#') && i > from && i + 1 < l.size() && digit(l[i + 1])))) ++i;
+        if (l.substr(from, i - from) == "operator") {
+            const std::string_view rest = l.substr(i);
+            if (rest.starts_with("()")) i += 2;
+            else if (rest.starts_with("[]")) i += 2;
+            else if (rest.starts_with(" new") || rest.starts_with(" delete")) i += rest.starts_with(" new") ? 4 : 7, i += l.substr(i).starts_with(" []") ? 3 : 0;
+            else if (rest.starts_with(" ") && rest.find(" (") != std::string_view::npos && rest.size() > 1 && alpha(rest[1])) i += rest.find(" (", 1);  // (operator int)
+            else
+                while (i < l.size() && std::string_view("+-*/%^&|~!=<>,").contains(l[i])) ++i;
+            return i;
+        }
+        // (Its template's arguments, or the parameters of the function it is in: with no space before.)
+        for (;;) {
+            if (i >= l.size() || i == from || (l[i] != '<' && l[i] != '(')) break;
+            const size_t end = bracket_end(l, i);
+            if (end == std::string_view::npos || (l[i] == '(' && !l.substr(end).starts_with("::"))) break;
+            i = end;
+        }
+        if (!l.substr(i).starts_with("::")) return i;
+        const size_t next = i + 2;
+        if (next < l.size() && l[next] == '<') {  // (a lambda's, an unnamed one's)
+            const size_t end = bracket_end(l, next);
+            if (end == std::string_view::npos) return i;
+            i = end;
+            if (!l.substr(i).starts_with("::")) return i;
+            i += 2;
+            continue;
+        }
+        if (next >= l.size() || (!alpha(l[next]) && l[next] != '~')) return i;
+        i = next;
+    }
+}
+
+// A name with a version, assigned where it is defined: _7, sum_12, n.3_5 (its
+// base's length: 0, 3, 3). npos: it has none.
+size_t versioned(std::string_view name) {
+    const size_t u = name.rfind('_');
+    if (u == std::string_view::npos || u + 1 == name.size() || !std::ranges::all_of(name.substr(u + 1), digit)) return std::string_view::npos;
+    return u;
+}
+// One GCC made, whose declaration (int _7;) says only its type.
+bool made_by_compiler(std::string_view name) {
+    const size_t u = versioned(name);
+    return u != std::string_view::npos && (u == 0 || name.substr(0, u).contains('.'));
+}
+
+bool keyword(std::string_view w) {
+    static const std::unordered_set<std::string_view> words{"if", "else", "goto", "return", "switch", "case", "default", "try", "catch", "finally", "typedef", "static", "extern", "const", "volatile", "restrict", "struct", "union", "enum", "register", "resx", "eh_dispatch", "operator", "new", "delete", "while", "for", "__attribute__"};
+    return words.contains(w);
+}
+bool type_word(std::string_view w) {
+    static const std::unordered_set<std::string_view> words{"void", "bool", "_Bool", "char", "short", "int", "long", "unsigned", "signed", "float", "double", "_Float16", "__int128", "size_t", "wchar_t", "char8_t", "char16_t", "char32_t", "ssizetype", "sizetype", "vector", "complex", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t"};
+    return words.contains(w);
+}
+
+// A label's length, if one starts at `at`: <bb 4>, <D.3722>, <L7>.
+size_t label_length(std::string_view l, size_t at) {
+    if (l[at] != '<') return 0;
+    size_t i = at + 1;
+    if (l.substr(i).starts_with("bb ")) i += 3;
+    else if (l.substr(i).starts_with("D.")) i += 2;
+    else if (l.substr(i).starts_with("L")) i += 1;
+    else return 0;
+    const size_t from = i;
+    while (i < l.size() && digit(l[i])) ++i;
+    return i > from && i < l.size() && l[i] == '>' ? i + 1 - at : 0;
+}
+
+// Whether a line at the left edge is a function's heading ("int total (const
+// struct Point * p, int n)"): where its name starts and ends, and where its
+// parameters open.
+bool heading(std::string_view l, size_t* name, size_t* name_to, size_t* params) {
+    l = str_trim_right(l, " \t\r");
+    if (l.empty() || !l.ends_with(')') || !(alpha(l[0]) || l[0] == '<') || l.starts_with("__attribute__")) return false;
+    // The first " (" outside a template's arguments whose bracket goes to the
+    // line's end, with a name before it. (A name's own, run(int)::, have no space before.)
+    size_t i = 0;
+    while (i < l.size()) {
+        if (l[i] == '(' && i > 0 && l[i - 1] == ' ') {
+            if (bracket_end(l, i) != l.size() || *name_to + 1 != i) return false;
+            *params = i;
+            return true;
+        }
+        if (alpha(l[i]) || l[i] == '~') {
+            *name = i;
+            i = std::max(name_end(l, i), i + 1);
+            *name_to = i;
+        } else if (l[i] == '<') {
+            const size_t end = bracket_end(l, i);
+            if (end == std::string_view::npos) return false;
+            i = end;
+        } else {
+            ++i;
+        }
+    }
+    return false;
+}
+
+// A declaration's name ("  const char * t;", "  int d[4];", "  static int n = 3;"): where it is in the line (false: it is none).
+bool declared(std::string_view l, size_t* at, size_t* len) {
+    size_t from = l.find_first_not_of(' ');
+    if (from == std::string_view::npos || !(alpha(l[from]) || l.substr(from).starts_with("<unnamed"))) return false;
+    std::string_view t = str_trim_right(l, " \t\r");
+    if (!t.ends_with(';')) return false;
+    t.remove_suffix(1);
+    const std::string_view first = t.substr(from, t.find_first_of(" (", from) - from);
+    if (first == "return" || first == "goto" || first == "resx" || first == "typedef" || first == "if" || first == "switch") return false;
+    if (const size_t eq = t.find(" = "); eq != std::string_view::npos) {
+        if (first != "static" && first != "const") return false;
+        t = t.substr(0, eq);
+    }
+    if (const size_t value = t.find(" [value-expr:"); value != std::string_view::npos) t = t.substr(0, value);
+    while (t.ends_with(']')) {
+        const size_t open = t.rfind('[');
+        if (open == std::string_view::npos) return false;
+        t = t.substr(0, open);
+    }
+    if (t.empty() || !ident(t.back())) return false;
+    size_t start = t.size();
+    while (start > from && (ident(t[start - 1]) || t[start - 1] == '.')) --start;
+    if (start == from || !(alpha(t[start]) || t[start] == '.')) return false;
+    if (const char before = t[start - 1]; before != ' ' && before != '*' && before != '&') return false;
+    // (A call's or an assignment's words are not a type's.)
+    if (t.substr(from, start - from).find_first_of("={;") != std::string_view::npos) return false;
+    *at = start, *len = t.size() - start;
+    return true;
+}
+
+struct Line {
+    size_t at = 0;
+    std::string_view s;
+    size_t declares = ~size_t{0};  // the name it declares: where, in it
+};
+
+// One line's words and names. `out_of`: how many scopes out the function's is.
+void read_words(const Line& ln, IrReader& out, u32 out_of) {
+    const std::string_view l = ln.s;
+    size_t i = l.find_first_not_of(' ');
+    if (i == std::string_view::npos) return;
+    auto comment = [&](size_t from, size_t to) { out.ink(ln.at + from, ln.at + to, IrInk::kComment); };
+    // The places before the statement.
+    for (size_t n; (n = place_length(l, i));) {
+        comment(i, i + n);
+        i = std::min(l.find_first_not_of(' ', i + n), l.size());
+    }
+    if (i >= l.size()) return;
+    const bool debug = l.substr(i).starts_with("# DEBUG ");
+    const bool phi = !debug && l[i] == '#';
+    if (debug) {
+        const size_t to = l.find_first_of(' ', i + 8);
+        const std::string_view what = l.substr(i + 8, to == std::string_view::npos ? to : to - i - 8);
+        if (what == "BEGIN_STMT" || what == "INLINE_ENTRY") return comment(i, l.size());
+        comment(i, i + 7);
+        i += 8;
+    } else if (phi) {
+        i = std::min(l.find_first_not_of(' ', i + 1), l.size());
+    }
+    const size_t statement = i;
+    bool member = false;  // (after . or ->: a field, no variable)
+    while (i < l.size()) {
+        const char c = l[i];
+        const size_t from = i;
+        if (const size_t place = c == '[' ? place_length(l, i) : 0) {
+            i += place;
+            comment(from, i);
+        } else if (c == '[' && (l.substr(i).starts_with("[local count") || l.substr(i).starts_with("[count") || l.substr(i).starts_with("[INV]") || (i + 1 < l.size() && digit(l[i + 1]) && l.find("%]", i) != std::string_view::npos && l.find("%]", i) < l.find(']', i)))) {
+            i = std::min(l.find(']', i), l.size() - 1) + 1;  // (how often it runs, by the profile or a guess)
+            comment(from, i);
+        } else if (l.substr(i).starts_with("//")) {
+            return comment(i, l.size());
+        } else if (l.substr(i).starts_with("{v}") || (c == '[' && i > 0 && l[i - 1] == '/' && l.substr(i).find(']') == 3)) {  // (= {v}: volatile; /[ex]: how it rounds)
+            i += c == '[' ? 4 : 3;
+            comment(from, i);
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < l.size() && l[i] != c) i += l[i] == '\\' ? 2 : 1;
+            i = std::min(i + 1, l.size());
+            out.ink(ln.at + from, ln.at + i, IrInk::kString);
+        } else if (const size_t n = label_length(l, i)) {
+            i += n;
+            const std::string_view rest = l.substr(i);
+            const bool def = from == statement && (rest.starts_with(":") || (rest.starts_with(" [") && trim(rest).ends_with(':')));
+            out.ink(ln.at + from, ln.at + i, IrInk::kLabel);
+            if (def) out.define(l.substr(from, n), ln.at + from, n, out_of);
+            else out.use(l.substr(from, n), ln.at + from, n, out_of);
+        } else if (digit(c)) {
+            while (i < l.size() && (ident(l[i]) || l[i] == '.' || ((l[i] == '+' || l[i] == '-') && l[i - 1] == 'e'))) ++i;
+            out.ink(ln.at + from, ln.at + i, IrInk::kNumber);
+        } else if (alpha(c)) {
+            size_t end = std::max(name_end(l, i), i + 1);
+            std::string_view w = l.substr(i, end - i);
+            if (keyword(w) || type_word(w)) {
+                out.ink(ln.at + i, ln.at + end, keyword(w) ? IrInk::kKeyword : IrInk::kType);
+                i = end;
+                // (struct Point, enum Kind: a type's name, no variable's.)
+                if ((w == "struct" || w == "union" || w == "enum") && i + 2 < l.size() && l[i] == ' ' && (alpha(l[i + 1]) || l[i + 1] == '.')) {
+                    const size_t to = std::max(name_end(l, i + (l[i + 1] == '.' ? 2 : 1)), i + 2);
+                    out.ink(ln.at + i + 1, ln.at + to, IrInk::kType);
+                    i = to;
+                }
+                member = false;
+                continue;
+            }
+            i = end;
+            const std::string_view rest = l.substr(end);
+            const bool called = rest.starts_with(" (") && !member;
+            if (member) {
+                member = false;
+                continue;
+            }
+            if (w == "PHI" || w == "MEM" || w == "NULL" || w == "true" || w == "false" || w == "nullptr" || w == "CLOBBER" || w.ends_with("_REF") || w.ends_with("_EXPR")) {
+                out.ink(ln.at + from, ln.at + end, IrInk::kConstant);
+                if (w == "CLOBBER" && rest.starts_with("(")) i = std::min(rest.find(')'), rest.size() - 1) + 1 + end;  // (CLOBBER(eob): why)
+                continue;
+            }
+            if (from == ln.declares) {
+                out.ink(ln.at + from, ln.at + end, IrInk::kValue);
+                if (made_by_compiler(w)) out.use(w, ln.at + from, w.size());
+                else out.define(w, ln.at + from, w.size());
+                continue;
+            }
+            if (ln.declares != ~size_t{0} && from < ln.declares) {  // (the type of what is declared)
+                out.ink(ln.at + from, ln.at + end, IrInk::kType);
+                continue;
+            }
+            if (called && !w.contains('$')) {
+                out.ink(ln.at + from, ln.at + end, IrInk::kFunction);
+                out.use(w, ln.at + from, w.size());
+                continue;
+            }
+            // A label of the source's own ("out:", "goto out;").
+            const bool label = (from == statement && trim(rest) == ":") || l.substr(statement, from - statement) == "goto ";
+            out.ink(ln.at + from, ln.at + end, label ? IrInk::kLabel : IrInk::kValue);
+            if (label) {
+                const std::string key = "<" + std::string(w) + ">";
+                if (from == statement) out.define(key, ln.at + from, w.size(), out_of);
+                else out.use(key, ln.at + from, w.size(), out_of);
+                continue;
+            }
+            const size_t base = versioned(w);
+            if (rest.starts_with("(D)") && base != std::string_view::npos && base) {  // (the value it had on the way in: the variable's own)
+                out.use(w.substr(0, base), ln.at + from, w.size());
+                i += 3;
+                continue;
+            }
+            const bool assigned = from == statement && !debug && rest.starts_with(" =");
+            if ((assigned && base != std::string_view::npos) || (debug && from == statement && w.starts_with("D#"))) out.define(w, ln.at + from, w.size(), out_of);
+            else out.use(w, ln.at + from, w.size());
+            // (A PHI's argument: the value, and the block it comes from, s_5(6).)
+            if (phi && rest.starts_with("(")) {
+                size_t to = end + 1;
+                while (to < l.size() && digit(l[to])) ++to;
+                if (to > end + 1 && to < l.size() && l[to] == ')') {
+                    const std::string key = "<bb " + std::string(l.substr(end + 1, to - end - 1)) + ">";
+                    out.ink(ln.at + end + 1, ln.at + to, IrInk::kLabel);
+                    out.use(key, ln.at + end + 1, to - end - 1, out_of);
+                    i = to + 1;
+                }
+            }
+        } else if (phi && c == '(' && i > 0 && (digit(l[i - 1]) || l[i - 1] == '"' || l[i - 1] == ')')) {  // (a constant's block, 0(3))
+            size_t to = i + 1;
+            while (to < l.size() && digit(l[to])) ++to;
+            if (to > i + 1 && to < l.size() && l[to] == ')') {
+                const std::string key = "<bb " + std::string(l.substr(i + 1, to - i - 1)) + ">";
+                out.ink(ln.at + i + 1, ln.at + to, IrInk::kLabel);
+                out.use(key, ln.at + i + 1, to - i - 1, out_of);
+            }
+            i = to;
+        } else {
+            // (A field is what follows a . or ->: a place between them aside.)
+            member = (c == '.' && i > 0 && !digit(l[i - 1])) || (c == '.' && i + 1 < l.size() && alpha(l[i + 1])) || (c == '>' && i > 0 && l[i - 1] == '-');
+            ++i;
+        }
+    }
+}
+
+// A heading's parameters: the last name of each ("const struct Point * p"; "int (*<T5>) (int) cb").
+void read_params(size_t at, std::string_view l, size_t params, IrReader& out) {
+    const size_t end = str_trim_right(l, " \t\r").size() - 1;
+    size_t from = params + 1;
+    int depth = 0;
+    for (size_t i = from; i <= end; ++i) {
+        const char c = l[i];
+        if (i < end && (c == '(' || c == '<' || c == '[')) ++depth;
+        else if (i < end && (c == ')' || c == '>' || c == ']')) --depth;
+        else if (i == end || (c == ',' && depth == 0)) {
+            size_t start = i;
+            while (start > from && (ident(l[start - 1]) || ((l[start - 1] == '.' || l[start - 1] == '#') && start < i && digit(l[start])))) --start;
+            Line ln{at + from, l.substr(from, i - from), start > from && start < i && alpha(l[start]) ? start - from : ~size_t{0}};
+            if (ln.declares != ~size_t{0}) read_words(ln, out, 0);
+            from = i + 1;
+        }
+    }
+}
+
+void gimple_read(std::string_view text, IrReader& out) {
+    struct Brace {
+        size_t header = 0, block = ~size_t{0};  // the rows it folds under, and of the basic block being read in it
+    };
+    std::vector<Brace> braces;
+    size_t row = 0, last_written = 0, before = 0;  // (the last rows with something in them)
+    size_t head_at = 0, head_row = ~size_t{0}, name_at = 0;
+    std::string_view name;
+    for (size_t at = 0; at < text.size(); ++row) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string_view l = text.substr(at, nl - at);
+        size_t from = std::min(l.find_first_not_of(' '), l.size());
+        for (size_t n; (n = place_length(l, from));) from = std::min(l.find_first_not_of(' ', from + n), l.size());
+        const std::string_view t = trim(l.substr(from));
+        const size_t was_written = last_written;
+        if (!t.empty()) before = std::exchange(last_written, row);
+        size_t n = 0, n_to = 0, params = 0;
+        if (braces.empty() && l.starts_with(";;")) {
+            out.ink(at, nl, IrInk::kComment);
+        } else if (braces.empty() && heading(l, &n, &n_to, &params)) {
+            // The function itself is known everywhere; its parameters, in it.
+            if (out.depth()) out.close();
+            name = l.substr(n, n_to - n);
+            name_at = at + n, head_at = at, head_row = row;
+            Line before_name{at, l.substr(0, n), n};
+            read_words(before_name, out, 0);
+            out.ink(at + n, at + n_to, IrInk::kFunction);
+            out.define(name, at + n, name.size());
+            out.open();
+            read_params(at, l, params, out);
+        } else if (t == "{" && (!braces.empty() || head_row != ~size_t{0})) {
+            for (size_t i = 0; size_t k = place_length(l, std::min(l.find_first_not_of(' ', i), l.size()));) {
+                i = l.find_first_not_of(' ', i);
+                out.ink(at + i, at + i + k, IrInk::kComment);
+                i += k;
+            }
+            // (Under the line that opens it: try, a function's heading. A block of its own folds under its brace.)
+            const std::string_view up = trim(text.substr(0, at ? at - 1 : 0));
+            const std::string_view above = up.substr(up.rfind('\n') + 1);
+            const bool headed = braces.empty() || above.ends_with("try") || above.ends_with("finally") || above.ends_with("catch") || above.ends_with("else") || above.ends_with(')');
+            if (!braces.empty()) out.open();
+            braces.push_back({headed && last_written ? before : row});
+        } else if (t == "}" && !braces.empty()) {
+            const Brace b = braces.back();
+            braces.pop_back();
+            if (b.block != ~size_t{0}) out.fold(b.block, was_written);
+            if (row > b.header + 1) out.fold(b.header, row - 1);
+            out.close();
+            if (braces.empty()) {
+                out.symbol(name, 12, head_at, nl, name_at);
+                head_row = ~size_t{0};
+            }
+        } else if (!braces.empty()) {
+            if (t.starts_with("<bb ") && t.ends_with(':')) {
+                if (braces.back().block != ~size_t{0}) out.fold(braces.back().block, was_written);
+                braces.back().block = row;
+            }
+            Line ln{at, l};
+            size_t d = 0, d_len = 0;
+            if (declared(l, &d, &d_len)) ln.declares = d;
+            read_words(ln, out, static_cast<u32>(braces.size() - 1));
+        } else if (!t.empty()) {  // (what a pass said, a function's attributes)
+            out.ink(at, nl, t.starts_with("__attribute__") || t.starts_with("[[") ? IrInk::kAttribute : IrInk::kComment);
+        }
+        at = nl + 1;
+    }
+    if (!braces.empty()) {  // (a function cut short)
+        out.fold(braces.front().header, last_written);
+        out.symbol(name, 12, head_at, text.size(), name_at);
+    }
+}
+
+// ---------------------------------------------------------------- GCC's output beside the file
+
+IrShown gimple_show(std::string_view text, std::string_view source, bool debug) {
+    IrShown v;
+    bool blank = true, goes_on = false;
+    u32 line = 0;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        std::string_view l = text.substr(at, nl - at);
+        at = nl + 1;
+        if (l.ends_with('\r')) l.remove_suffix(1);
+        const size_t indent = std::min(l.find_first_not_of(' '), l.size());
+        size_t i = indent;
+        std::string_view file;
+        u32 of = 0;
+        const size_t placed = place_length(l, i, &file, &of);
+        for (size_t n; (n = place_length(l, i));) i = std::min(l.find_first_not_of(' ', i + n), l.size());
+        const std::string_view t = trim(l.substr(i));
+        // (An if's two ways out are on lines of their own, with no place: they are of its line.)
+        const bool way = goes_on && (t == "else" || t.starts_with("goto "));
+        if (!way) line = placed && same_source(file, source) ? of : 0;
+        goes_on = way || t.starts_with("if (");
+        if (!debug) {
+            if (t.starts_with("# DEBUG ") || (indent == 0 && (t.starts_with("Removing basic block ") || t.starts_with("Merging blocks ")))) continue;
+        }
+        if (t.empty() && blank) continue;
+        blank = t.empty();
+        if (debug) {
+            v.text += l;
+        } else {
+            v.text.append(indent, ' ');
+            // (The places in the statement go too, and strings stay as they are.)
+            for (size_t k = i; k < l.size();) {
+                if (const size_t n = place_length(l, k)) {
+                    k += n;
+                    if (k < l.size() && l[k] == ' ') ++k;
+                } else if (l[k] == '"') {
+                    const size_t from = k++;
+                    while (k < l.size() && l[k] != '"') k += l[k] == '\\' ? 2 : 1;
+                    k = std::min(k + 1, l.size());
+                    v.text += l.substr(from, k - from);
+                } else {
+                    v.text += l[k++];
+                }
+            }
+        }
+        v.text += '\n';
+        v.line.push_back(line);
+    }
+    while (!v.text.empty() && v.text.back() == '\n') {
+        v.text.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+    }
+    return v;
+}
+
+// ---------------------------------------------------------------- GCC
+
+std::vector<std::vector<std::string>> gimple_compilers(const std::vector<std::string>& command) {
+    const std::string kind = !command.empty() && compiler_name(command[0]).cxx ? "g++" : "gcc";
+    const std::string target = compile_target(command);
+    if (target.empty()) return {{kind}};
+    std::vector<std::vector<std::string>> out{{target + "-" + kind}};
+    // (riscv64-unknown-linux-gnu is riscv64-linux-gnu to a distribution's packages.)
+    if (const size_t vendor = target.find("-unknown-"); vendor != std::string::npos) out.push_back({target.substr(0, vendor) + target.substr(vendor + 8) + "-" + kind});
+    return out;
+}
+
+std::vector<std::string> gimple_command(std::vector<std::string> command, size_t form) {
+    const std::string pass = form == 1 ? "optimized" : "gimple";
+    const std::vector<std::string> with{"-S", "-fdump-tree-" + pass + "-lineno=stdout", "-o", "/dev/null"};
+    command.insert(command.begin() + 1, with.begin(), with.end());
+    return command;
+}
+
+// sum.cpp.006t.gimple, sum.cpp.262t.optimized (a dump's own name), or NAME.gimple.
+bool gimple_file(std::string_view name) {
+    if (name.ends_with(".gimple")) return true;
+    const size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot < 5) return false;
+    const std::string_view pass = name.substr(name.rfind('.', dot - 1) + 1, dot - name.rfind('.', dot - 1) - 1);
+    return pass.size() == 4 && pass[3] == 't' && digit(pass[0]) && digit(pass[1]) && digit(pass[2]);
+}
+
+}  // namespace
+
+BLIT_IR(gimple, 200, {
+    .lang = "gimple",
+    .name = "GIMPLE",
+    .forms = {"GIMPLE", "GIMPLE, optimized"},
+    .maker = "gcc",
+    .is_file = gimple_file,
+    .read = gimple_read,
+    .show = gimple_show,
+    .makes = [](std::string_view version) { return version.find("Free Software Foundation") != std::string_view::npos; },
+    .compilers = gimple_compilers,
+    .command = gimple_command,
+})
+
+}  // namespace blit

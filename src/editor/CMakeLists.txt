@@ -24,8 +24,13 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   chart.cpp
+  checkfail.cpp
   classdiagram.cpp
   cmakeproj.cpp
+  compdefs.cpp
+  compdefs_gccmd.cpp
+  compdefs_tablegen.cpp
+  compdefsask.cpp
   compiledb.cpp
   compute.cpp
   configsync.cpp
@@ -40,6 +45,7 @@ target_sources(blit PRIVATE
   debugformat.cpp
   debugger.cpp
   debugtext.cpp
+  dejagnutests.cpp
   diagram.cpp
   diagramtab.cpp
   dired.cpp
@@ -95,6 +101,9 @@ target_sources(blit PRIVATE
   instance.cpp
   instancefront.cpp
   irqshare.cpp
+  ir.cpp
+  irgimple.cpp
+  irllvm.cpp
   isa.cpp
   kernel.cpp
   kerneltable.cpp
@@ -105,6 +114,7 @@ target_sources(blit PRIVATE
   libraries.cpp
   linktab.cpp
   lintwaive.cpp
+  littests.cpp
   livewatch.cpp
   loginpath.cpp
   logread.cpp

@@ -47,6 +47,7 @@ add_executable(blit
   appcoz.cpp
   appcpp.cpp
   appcrash.cpp
+  appcompdefs.cpp
   appcxxmodules.cpp
   appcxxtools.cpp
   appcython.cpp
@@ -107,6 +108,7 @@ add_executable(blit
   appinstance.cpp
   appioc.cpp
   appirqshare.cpp
+  appir.cpp
   appisa.cpp
   appissues.cpp
   appjson.cpp
@@ -213,6 +215,7 @@ add_executable(blit
   appfindfile.cpp
   appvimfeature.cpp
   apptest.cpp
+  apptestchecks.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp

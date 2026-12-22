@@ -287,6 +287,41 @@ preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
 
+### The compiler's IR
+
+"Show the compiler's IR beside the file…" (`\` c I) lists the
+intermediate representations blit reads, and opens the one chosen in the
+same kind of tab, linked to the file line by line and made again each time
+it is saved:
+
+- **LLVM IR**, as Clang's passes leave it, or before them ("LLVM IR,
+  before its passes");
+- **GIMPLE**, as GCC first writes it, or after its passes ("GIMPLE,
+  optimized").
+
+It is made with the file's own command, by the file's own compiler where
+that one writes it. Where it does not (LLVM IR of a file GCC builds), it is
+made by one on the file's machine that does, found by what each says of
+itself (`clang++`, `g++`, or one with a version, `g++-16`), for the same
+target, given the options that say what the code is (`-I`, `-D`, `-std`,
+`-O`, `-m`) and not the first one's own. The tab's heading says whose
+command it was and which compiler. With none there, the tab names what is
+missing. "Change the compiler's options for the assembly…" works here too.
+The command again, from the tab, puts another form in it.
+
+The places the compiler wrote for the debugger are read for the link and
+left out of the text, with the rest of the debug information; "Show the
+IR's debug information (on or off)" (`\` C Z) shows all of it.
+
+In the tab, and in an IR's own file (`.ll`, `.gimple`, or a dump by GCC's
+name for it, `sum.cpp.007t.gimple`), F12, `gd` or a click with Cmd (Ctrl
+off a Mac) on a name goes to where it is defined: a value, a block, a
+parameter, a function, a type, an attribute group or a metadata node, each
+in its own function where two have one name. Shift+F12 or `grr` lists its
+uses, and F4 goes through them. While the cursor is on a name, its
+definition and uses are lit. Functions and blocks fold, and the outline,
+the breadcrumbs and sticky scroll have the functions.
+
 ### Throughput
 
 "Analyze the throughput of the selected instructions
