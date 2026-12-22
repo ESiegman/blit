@@ -1,0 +1,16 @@
+@startuml
+entity User {
+  * id : number <<generated>>
+  --
+  * name : text
+  email : text
+}
+entity Order {
+  * id : number
+  --
+  * user_id : number <<FK>>
+}
+entity Item
+User ||--o{ Order : places
+Order }|--|{ Item
+@enduml

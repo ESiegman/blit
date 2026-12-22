@@ -190,7 +190,7 @@ std::vector<std::string> diagram_label(std::string_view s);
 // Lines of text no wider than `most` points (broken at spaces, a word too
 // long broken where it must be).
 std::vector<std::string> diagram_wrap(const std::vector<std::string>& lines, float most, float size, const DiagramFont& font);
-// A CSS colour (#rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), a few names).
+// A CSS colour (#rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), CSS's names).
 bool diagram_colour(std::string_view s, DiagramColour* out);
 
 // Shapes of nodes, in a box (x, y its top left), as outlines.
@@ -214,8 +214,34 @@ enum DiagramShape : u8 {
     kShapeEnd,    // and ends (a dot in a ring)
     kShapeBar,    // a fork or a join
     kShapeNote,
+    // PlantUML's, D2's and C4's (and Mermaid's newer ones by name):
+    kShapeEllipse,
+    kShapeComponent,  // a box with UML's component mark
+    kShapeFolder,     // a package: a tab at its top left
+    kShapeCloud,
+    kShapeQueue,      // a cylinder on its side
+    kShapeDocument,   // a wavy foot
+    kShapePage,       // a corner folded
+    kShapeCube,       // a node something is deployed on
+    kShapePerson,     // a head over a box that holds the words
+    kShapeStored,
+    kShapeStep,
+    kShapeCallout,
+    kShapeStack,      // several of a thing
+    kShapeText,       // words alone
+    kShapeTable,      // a class or a table: lines of cells apart by tabs, "---" a rule, what is before the first its name
+    // A mark with its words under it.
+    kShapeActor,
+    kShapeInterface,
+    kShapeBoundary,
+    kShapeControl,
+    kShapeEntity,
     kShapeCount
 };
+// The middle of the words in a shape (not the box's, in one with a tab, a
+// rim or a mark over them).
+bool diagram_marked(u8 shape);  // a mark, its words under it (not in it)
+DiagramVec diagram_shape_middle(u8 shape, float x, float y, float w, float h, float unit);
 void diagram_shape(u8 shape, float x, float y, float w, float h, float unit, RasterPath* out);
 // The lines drawn over a shape besides its outline (a subroutine's sides, a
 // cylinder's rim), or nothing.
@@ -227,7 +253,23 @@ DiagramVec diagram_shape_size(u8 shape, float tw, float th, float px, float py);
 DiagramVec diagram_shape_hit(u8 shape, float x, float y, float w, float h, float unit, DiagramVec from, DiagramVec to);
 
 // Ends of lines.
-enum DiagramHead : u8 { kHeadNone, kHeadArrow, kHeadCircle, kHeadCross, kHeadOpen };
+enum DiagramHead : u8 {
+    kHeadNone,
+    kHeadArrow,
+    kHeadCircle,
+    kHeadCross,
+    kHeadOpen,
+    kHeadTriangle,     // hollow: a generalization
+    kHeadDiamond,      // a composition
+    kHeadHollowDiamond,
+    kHeadRing,         // a circle, hollow
+    kHeadBox,
+    kHeadHollowBox,
+    kHeadOne,          // crow's feet: ||
+    kHeadZeroOrOne,    // |o
+    kHeadOneOrMore,    // }|
+    kHeadZeroOrMore,   // }o
+};
 // A head at `tip` pointing along (dx, dy) (a unit vector): drawn, and how
 // far back from the tip the line should stop.
 float diagram_head(Drawing& d, u8 head, DiagramVec tip, DiagramVec dir, float size, DiagramColour c, float width);

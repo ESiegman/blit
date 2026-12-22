@@ -1,0 +1,17 @@
+a -> b
+layers: {
+  inside a: {
+    x -> y -> z
+  }
+}
+scenarios: {
+  broken: {
+    (a -> b)[0].style.stroke: red
+    c: a stand-in
+    a -> c
+  }
+}
+steps: {
+  1: { b -> d }
+  2: { d -> e }
+}

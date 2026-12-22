@@ -93,15 +93,33 @@ bool diagram_colour(std::string_view s, DiagramColour* out) {
     static const struct {
         const char* name;
         u32 rgb;
-    } kNames[] = {{"black", 0x000000}, {"white", 0xffffff}, {"red", 0xff0000},   {"green", 0x008000},  {"blue", 0x0000ff},      {"yellow", 0xffff00},
-                  {"orange", 0xffa500}, {"purple", 0x800080}, {"pink", 0xffc0cb}, {"grey", 0x808080},   {"gray", 0x808080},      {"lightgrey", 0xd3d3d3},
-                  {"lightgray", 0xd3d3d3}, {"darkgrey", 0xa9a9a9}, {"darkgray", 0xa9a9a9}, {"cyan", 0x00ffff}, {"magenta", 0xff00ff}, {"brown", 0xa52a2a},
-                  {"navy", 0x000080}, {"teal", 0x008080},  {"lime", 0x00ff00},  {"olive", 0x808000},  {"maroon", 0x800000},    {"silver", 0xc0c0c0},
-                  {"gold", 0xffd700},   {"coral", 0xff7f50}, {"salmon", 0xfa8072}, {"violet", 0xee82ee}, {"lightblue", 0xadd8e6}, {"lightgreen", 0x90ee90},
-                  {"darkgreen", 0x006400}, {"darkblue", 0x00008b}, {"darkred", 0x8b0000}, {"indigo", 0x4b0082}, {"tomato", 0xff6347}, {"skyblue", 0x87ceeb},
-                  {"aqua", 0x00ffff},   {"fuchsia", 0xff00ff}, {"khaki", 0xf0e68c}, {"lavender", 0xe6e6fa}, {"beige", 0xf5f5dc}, {"turquoise", 0x40e0d0},
-                  {"plum", 0xdda0dd},   {"orchid", 0xda70d6}, {"wheat", 0xf5deb3}, {"tan", 0xd2b48c},    {"crimson", 0xdc143c},   {"chocolate", 0xd2691e},
-                  {"aquamarine", 0x7fffd4}, {"lightyellow", 0xffffe0}, {"lightpink", 0xffb6c1}, {"steelblue", 0x4682b4}, {"slategray", 0x708090}, {"slategrey", 0x708090}};
+    } kNames[] = {  // (CSS's)
+        {"aliceblue", 0xf0f8ff}, {"antiquewhite", 0xfaebd7}, {"aqua", 0x00ffff}, {"aquamarine", 0x7fffd4}, {"azure", 0xf0ffff}, {"beige", 0xf5f5dc},
+        {"bisque", 0xffe4c4}, {"black", 0x000000}, {"blanchedalmond", 0xffebcd}, {"blue", 0x0000ff}, {"blueviolet", 0x8a2be2}, {"brown", 0xa52a2a},
+        {"burlywood", 0xdeb887}, {"cadetblue", 0x5f9ea0}, {"chartreuse", 0x7fff00}, {"chocolate", 0xd2691e}, {"coral", 0xff7f50}, {"cornflowerblue", 0x6495ed},
+        {"cornsilk", 0xfff8dc}, {"crimson", 0xdc143c}, {"cyan", 0x00ffff}, {"darkblue", 0x00008b}, {"darkcyan", 0x008b8b}, {"darkgoldenrod", 0xb8860b},
+        {"darkgray", 0xa9a9a9}, {"darkgreen", 0x006400}, {"darkgrey", 0xa9a9a9}, {"darkkhaki", 0xbdb76b}, {"darkmagenta", 0x8b008b}, {"darkolivegreen", 0x556b2f},
+        {"darkorange", 0xff8c00}, {"darkorchid", 0x9932cc}, {"darkred", 0x8b0000}, {"darksalmon", 0xe9967a}, {"darkseagreen", 0x8fbc8f}, {"darkslateblue", 0x483d8b},
+        {"darkslategray", 0x2f4f4f}, {"darkslategrey", 0x2f4f4f}, {"darkturquoise", 0x00ced1}, {"darkviolet", 0x9400d3}, {"deeppink", 0xff1493},
+        {"deepskyblue", 0x00bfff}, {"dimgray", 0x696969}, {"dimgrey", 0x696969}, {"dodgerblue", 0x1e90ff}, {"firebrick", 0xb22222}, {"floralwhite", 0xfffaf0},
+        {"forestgreen", 0x228b22}, {"fuchsia", 0xff00ff}, {"gainsboro", 0xdcdcdc}, {"ghostwhite", 0xf8f8ff}, {"gold", 0xffd700}, {"goldenrod", 0xdaa520},
+        {"gray", 0x808080}, {"green", 0x008000}, {"greenyellow", 0xadff2f}, {"grey", 0x808080}, {"honeydew", 0xf0fff0}, {"hotpink", 0xff69b4}, {"indianred", 0xcd5c5c},
+        {"indigo", 0x4b0082}, {"ivory", 0xfffff0}, {"khaki", 0xf0e68c}, {"lavender", 0xe6e6fa}, {"lavenderblush", 0xfff0f5}, {"lawngreen", 0x7cfc00},
+        {"lemonchiffon", 0xfffacd}, {"lightblue", 0xadd8e6}, {"lightcoral", 0xf08080}, {"lightcyan", 0xe0ffff}, {"lightgoldenrodyellow", 0xfafad2},
+        {"lightgray", 0xd3d3d3}, {"lightgreen", 0x90ee90}, {"lightgrey", 0xd3d3d3}, {"lightpink", 0xffb6c1}, {"lightsalmon", 0xffa07a}, {"lightseagreen", 0x20b2aa},
+        {"lightskyblue", 0x87cefa}, {"lightslategray", 0x778899}, {"lightslategrey", 0x778899}, {"lightsteelblue", 0xb0c4de}, {"lightyellow", 0xffffe0},
+        {"lime", 0x00ff00}, {"limegreen", 0x32cd32}, {"linen", 0xfaf0e6}, {"magenta", 0xff00ff}, {"maroon", 0x800000}, {"mediumaquamarine", 0x66cdaa},
+        {"mediumblue", 0x0000cd}, {"mediumorchid", 0xba55d3}, {"mediumpurple", 0x9370db}, {"mediumseagreen", 0x3cb371}, {"mediumslateblue", 0x7b68ee},
+        {"mediumspringgreen", 0x00fa9a}, {"mediumturquoise", 0x48d1cc}, {"mediumvioletred", 0xc71585}, {"midnightblue", 0x191970}, {"mintcream", 0xf5fffa},
+        {"mistyrose", 0xffe4e1}, {"moccasin", 0xffe4b5}, {"navajowhite", 0xffdead}, {"navy", 0x000080}, {"oldlace", 0xfdf5e6}, {"olive", 0x808000},
+        {"olivedrab", 0x6b8e23}, {"orange", 0xffa500}, {"orangered", 0xff4500}, {"orchid", 0xda70d6}, {"palegoldenrod", 0xeee8aa}, {"palegreen", 0x98fb98},
+        {"paleturquoise", 0xafeeee}, {"palevioletred", 0xdb7093}, {"papayawhip", 0xffefd5}, {"peachpuff", 0xffdab9}, {"peru", 0xcd853f}, {"pink", 0xffc0cb},
+        {"plum", 0xdda0dd}, {"powderblue", 0xb0e0e6}, {"purple", 0x800080}, {"rebeccapurple", 0x663399}, {"red", 0xff0000}, {"rosybrown", 0xbc8f8f},
+        {"royalblue", 0x4169e1}, {"saddlebrown", 0x8b4513}, {"salmon", 0xfa8072}, {"sandybrown", 0xf4a460}, {"seagreen", 0x2e8b57}, {"seashell", 0xfff5ee},
+        {"sienna", 0xa0522d}, {"silver", 0xc0c0c0}, {"skyblue", 0x87ceeb}, {"slateblue", 0x6a5acd}, {"slategray", 0x708090}, {"slategrey", 0x708090}, {"snow", 0xfffafa},
+        {"springgreen", 0x00ff7f}, {"steelblue", 0x4682b4}, {"tan", 0xd2b48c}, {"teal", 0x008080}, {"thistle", 0xd8bfd8}, {"tomato", 0xff6347}, {"turquoise", 0x40e0d0},
+        {"violet", 0xee82ee}, {"wheat", 0xf5deb3}, {"white", 0xffffff}, {"whitesmoke", 0xf5f5f5}, {"yellow", 0xffff00}, {"yellowgreen", 0x9acd32},
+    };
     for (const auto& n : kNames)
         if (l == n.name) {
             out->r = (n.rgb >> 16) / 255.0f, out->g = ((n.rgb >> 8) & 255) / 255.0f, out->b = (n.rgb & 255) / 255.0f, out->a = 1;
@@ -555,6 +573,18 @@ std::vector<std::string> diagram_wrap(const std::vector<std::string>& lines, flo
 
 // ---------------------------------------------------------------- shapes
 
+namespace {
+
+// Parts of shapes, in units.
+constexpr float kFolderTab = 9, kCubeDepth = 9, kCalloutTail = 11, kStackStep = 5, kMarkGap = 4;
+
+// How tall a shape's mark is, in one whose words are under it (0: none).
+float mark_height(u8 shape) {
+    return shape == kShapeActor ? 38.0f : shape == kShapeInterface ? 20.0f : shape == kShapeBoundary || shape == kShapeControl || shape == kShapeEntity ? 30.0f : 0.0f;
+}
+
+}  // namespace
+
 void diagram_shape(u8 shape, float x, float y, float w, float h, float u, RasterPath* out) {
     auto poly = [&](std::initializer_list<RasterPoint> pts) { out->polygon(pts.begin(), pts.size()); };
     switch (shape) {
@@ -594,6 +624,84 @@ void diagram_shape(u8 shape, float x, float y, float w, float h, float u, Raster
             out->close();
             break;
         }
+        case kShapeEllipse: out->ellipse(x + w / 2, y + h / 2, w / 2, h / 2); break;
+        case kShapeFolder: {
+            const float t = kFolderTab * u, tab = std::min(w * 0.4f, 60 * u);
+            poly({{x, y}, {x + tab, y}, {x + tab + t * 0.7f, y + t}, {x + w, y + t}, {x + w, y + h}, {x, y + h}});
+            break;
+        }
+        case kShapeCloud: {
+            const auto at = [&](float px, float py) { return RasterPoint{x + px * w, y + py * h}; };
+            static const float kCloud[][6] = {{0.03f, 0.88f, -0.03f, 0.7f, 0.02f, 0.57f},  {0.04f, 0.45f, 0.1f, 0.39f, 0.17f, 0.39f}, {0.16f, 0.16f, 0.31f, 0.04f, 0.42f, 0.12f},
+                                              {0.51f, -0.05f, 0.73f, -0.03f, 0.78f, 0.2f}, {0.91f, 0.19f, 0.98f, 0.32f, 0.95f, 0.45f}, {1.04f, 0.57f, 1, 0.85f, 0.82f, 0.87f},
+                                              {0.71f, 1.03f, 0.51f, 1.03f, 0.43f, 0.93f},  {0.34f, 1.02f, 0.22f, 0.99f, 0.18f, 0.88f}};
+            const RasterPoint from = at(0.18f, 0.88f);
+            out->move_to(from.x, from.y);
+            for (const auto& c : kCloud) {
+                const RasterPoint a = at(c[0], c[1]), b = at(c[2], c[3]), to = at(c[4], c[5]);
+                out->cubic_to(a.x, a.y, b.x, b.y, to.x, to.y);
+            }
+            out->close();
+            break;
+        }
+        case kShapeQueue: {
+            const float ry = h / 2, rx = std::min(w / 4, h / 5);
+            out->arc(x + w - rx, y + ry, rx, ry, -1.57079633f, 1.57079633f);
+            out->line_to(x + rx, y + h);
+            out->arc(x + rx, y + ry, rx, ry, 1.57079633f, 4.71238898f);
+            out->close();
+            break;
+        }
+        case kShapeDocument: {
+            const float d = std::min(h * 0.14f, 9 * u), foot = y + h - d;
+            out->move_to(x, y), out->line_to(x + w, y), out->line_to(x + w, foot);
+            out->cubic_to(x + w * 0.75f, foot - d * 1.4f, x + w * 0.6f, foot - d * 0.4f, x + w / 2, foot);
+            out->cubic_to(x + w * 0.35f, foot + d * 0.8f, x + w * 0.2f, foot + d * 1.6f, x, foot);
+            out->close();
+            break;
+        }
+        case kShapePage: {
+            const float c = std::min(12 * u, w / 4);
+            poly({{x, y}, {x + w - c, y}, {x + w, y + c}, {x + w, y + h}, {x, y + h}});
+            break;
+        }
+        case kShapeCube: {
+            const float d = kCubeDepth * u;
+            poly({{x, y + d}, {x + d, y}, {x + w, y}, {x + w, y + h - d}, {x + w - d, y + h}, {x, y + h}});
+            break;
+        }
+        case kShapePerson: {  // (the head's circle, cut where the shoulders are)
+            const float r = 13 * u;
+            out->arc(x + w / 2, y + r, r, r, 2.51879f, 6.90599f);
+            out->close();
+            out->rect(x, y + r * 1.58269f, w, h - r * 1.58269f, std::min(h / 3, 11 * u));
+            break;
+        }
+        case kShapeStored: {
+            const float c = std::min(w / 6, h / 4);
+            out->move_to(x + c, y), out->line_to(x + w, y);
+            out->cubic_to(x + w - c, y + h * 0.2f, x + w - c, y + h * 0.8f, x + w, y + h);
+            out->line_to(x + c, y + h);
+            out->cubic_to(x, y + h * 0.8f, x, y + h * 0.2f, x + c, y);
+            out->close();
+            break;
+        }
+        case kShapeStep: {
+            const float s = std::min(h * 0.35f, w / 5);
+            poly({{x, y}, {x + w - s, y}, {x + w, y + h / 2}, {x + w - s, y + h}, {x, y + h}, {x + s, y + h / 2}});
+            break;
+        }
+        case kShapeCallout: {
+            const float t = kCalloutTail * u, foot = y + h - t;
+            poly({{x, y}, {x + w, y}, {x + w, foot}, {x + w * 0.62f, foot}, {x + w * 0.5f, y + h}, {x + w * 0.5f, foot}, {x, foot}});
+            break;
+        }
+        case kShapeStack: out->rect(x, y + kStackStep * u, w - kStackStep * u, h - kStackStep * u); break;
+        case kShapeActor: out->ellipse(x + w / 2, y + 7 * u, 6 * u, 6 * u); break;
+        case kShapeInterface:
+        case kShapeBoundary:
+        case kShapeControl:
+        case kShapeEntity: out->ellipse(x + w / 2 + (shape == kShapeBoundary ? 5 * u : 0), y + mark_height(shape) * u / 2, (mark_height(shape) / 2 - 1) * u, (mark_height(shape) / 2 - 1) * u); break;
         default: out->rect(x, y, w, h, std::min(h / 2, 3 * u)); break;
     }
 }
@@ -616,8 +724,86 @@ bool diagram_shape_extra(u8 shape, float x, float y, float w, float h, float u, 
             out->ellipse(x + w / 2, y + h / 2, w / 2 - i, h / 2 - i);
             return true;
         }
+        case kShapeComponent: {
+            const float cx = x + w - 19 * u, cy = y + 6 * u;
+            out->rect(cx, cy, 11 * u, 12 * u);
+            out->rect(cx - 3 * u, cy + 2 * u, 6 * u, 3 * u);
+            out->rect(cx - 3 * u, cy + 7 * u, 6 * u, 3 * u);
+            return true;
+        }
+        case kShapeFolder: {
+            const float t = kFolderTab * u;
+            out->move_to(x, y + t), out->line_to(x + std::min(w * 0.4f, 60 * u) + t * 0.7f, y + t);
+            return true;
+        }
+        case kShapeQueue: {
+            const float ry = h / 2, rx = std::min(w / 4, h / 5);
+            out->arc(x + w - rx, y + ry, rx, ry, 4.71238898f, 1.57079633f);
+            return true;
+        }
+        case kShapePage: {
+            const float c = std::min(12 * u, w / 4);
+            out->move_to(x + w - c, y), out->line_to(x + w - c, y + c), out->line_to(x + w, y + c);
+            return true;
+        }
+        case kShapeCube: {
+            const float d = kCubeDepth * u;
+            out->move_to(x, y + d), out->line_to(x + w - d, y + d), out->line_to(x + w - d, y + h);
+            out->move_to(x + w - d, y + d), out->line_to(x + w, y);
+            return true;
+        }
+        case kShapeStack: {
+            const float o = kStackStep * u;
+            out->move_to(x + o, y + o), out->line_to(x + o, y), out->line_to(x + w, y), out->line_to(x + w, y + h - o), out->line_to(x + w - o, y + h - o);
+            return true;
+        }
+        case kShapeActor: {
+            const float cx = x + w / 2, foot = y + mark_height(shape) * u;
+            out->move_to(cx, y + 13 * u), out->line_to(cx, y + 25 * u);
+            out->move_to(cx - 11 * u, y + 18 * u), out->line_to(cx + 11 * u, y + 18 * u);
+            out->move_to(cx - 9 * u, foot - u), out->line_to(cx, y + 25 * u), out->line_to(cx + 9 * u, foot - u);
+            return true;
+        }
+        case kShapeBoundary: {
+            const float cy = y + mark_height(shape) * u / 2, left = x + w / 2 + 5 * u - (mark_height(shape) / 2 - 1) * u;
+            out->move_to(left - 9 * u, cy - 9 * u), out->line_to(left - 9 * u, cy + 9 * u);
+            out->move_to(left - 9 * u, cy), out->line_to(left, cy);
+            return true;
+        }
+        case kShapeControl: {
+            const float cx = x + w / 2, top = y + u;
+            out->move_to(cx + 5 * u, top - 4 * u), out->line_to(cx, top), out->line_to(cx + 5 * u, top + 4 * u);
+            return true;
+        }
+        case kShapeEntity: {
+            const float cx = x + w / 2, foot = y + mark_height(shape) * u;
+            out->move_to(cx - 12 * u, foot), out->line_to(cx + 12 * u, foot);
+            return true;
+        }
         default: return false;
     }
+}
+
+bool diagram_marked(u8 shape) { return mark_height(shape) > 0; }
+
+DiagramVec diagram_shape_middle(u8 shape, float x, float y, float w, float h, float u) {
+    DiagramVec m{x + w / 2, y + h / 2};
+    switch (shape) {
+        case kShapeCylinder: m.y += std::min(h / 4, w / 2 / (2.5f + w / (50 * u))) / 2; break;
+        case kShapeQueue: m.x -= std::min(w / 4, h / 5) / 2; break;
+        case kShapeComponent: m.x -= 7 * u; break;
+        case kShapeFolder: m.y += kFolderTab * u / 2; break;
+        case kShapeDocument: m.y -= 4 * u; break;
+        case kShapePage: break;
+        case kShapeCube: m.x -= kCubeDepth * u / 2, m.y += kCubeDepth * u / 2; break;
+        case kShapePerson: m.y += 13 * u * 1.58269f / 2; break;
+        case kShapeStack: m.x -= kStackStep * u / 2, m.y += kStackStep * u / 2; break;
+        case kShapeCallout: m.y -= kCalloutTail * u / 2; break;
+        default:
+            if (mark_height(shape) > 0) m.y += (mark_height(shape) + kMarkGap) * u / 2;
+            break;
+    }
+    return m;
 }
 
 DiagramVec diagram_shape_size(u8 shape, float tw, float th, float px, float py) {
@@ -661,13 +847,39 @@ DiagramVec diagram_shape_size(u8 shape, float tw, float th, float px, float py) 
             const float w = tw + 2 * px;
             return {w, th + 2 * py + w / 2 / (2.5f + w / (50 * px / 15)) * 1.6f};
         }
+        case kShapeEllipse: return {tw * 1.2f + 2 * px, th * 1.3f + 2 * py};
+        case kShapeCloud: return {tw * 1.3f + 2 * px, th * 1.4f + 3.2f * py};
+        case kShapeStored:
+        case kShapeStep: {
+            const float h = th + 2 * py;
+            return {tw + 2 * px + h * 0.7f, h};
+        }
+        case kShapeQueue: {
+            const float h = th + 2 * py;
+            return {tw + 2 * px + h * 0.6f, h};
+        }
+        case kShapeComponent: return {tw + 2 * px + 14 * px / 15, th + 2.4f * py};
+        case kShapeFolder: return {tw + 2 * px, th + 2 * py + kFolderTab * px / 15};
+        case kShapeDocument: return {tw + 2 * px, th + 2 * py + 9 * px / 15};
+        case kShapePage: return {tw + 2 * px + 6 * px / 15, th + 2 * py};
+        case kShapeCube: return {tw + 2 * px + kCubeDepth * px / 15, th + 2 * py + kCubeDepth * px / 15};
+        case kShapePerson: return {std::max(tw + 2 * px, 54 * px / 15), th + 2 * py + 13 * px / 15 * 1.58269f};
+        case kShapeStack: return {tw + 2 * px + kStackStep * px / 15, th + 2 * py + kStackStep * px / 15};
+        case kShapeCallout: return {tw + 2 * px, th + 2 * py + kCalloutTail * px / 15};
+        case kShapeText: return {tw + px * 0.6f, th + py * 0.6f};
+        case kShapeActor:
+        case kShapeInterface:
+        case kShapeBoundary:
+        case kShapeControl:
+        case kShapeEntity: return {std::max(tw + 8 * px / 15, 44 * px / 15), th + (mark_height(shape) + kMarkGap) * px / 15};
         default: return {tw + 2 * px, th + 2 * py};
     }
 }
 
 DiagramVec diagram_shape_hit(u8 shape, float x, float y, float w, float h, float u, DiagramVec from, DiagramVec to) {
     RasterPath p;
-    diagram_shape(shape, x, y, w, h, u, &p);
+    // (a mark with its words under it, or things one behind another: their whole box)
+    diagram_shape(mark_height(shape) > 0 || shape == kShapeStack ? static_cast<u8>(kShapeText) : shape, x, y, w, h, u, &p);
     const RasterLines l = raster_flatten(p, 1, 0, 0, 0.02f);
     double best = 2;
     DiagramVec hit = to;
@@ -697,12 +909,23 @@ float diagram_head_length(u8 head, float size) {
         case kHeadArrow: return size * 0.85f;
         case kHeadCircle: return size * 0.42f;
         case kHeadCross: return size * 0.42f;
+        case kHeadTriangle: return size * 1.35f;
+        case kHeadDiamond:
+        case kHeadHollowDiamond: return size * 1.7f;
+        case kHeadRing: return size * 0.8f;
+        case kHeadBox:
+        case kHeadHollowBox: return size * 0.8f;
+        case kHeadOne: return size * 1.4f;
+        case kHeadZeroOrOne: return size * 1.7f;
+        case kHeadOneOrMore: return size * 1.8f;
+        case kHeadZeroOrMore: return size * 2.1f;
         default: return 0;
     }
 }
 
 float diagram_head(Drawing& d, u8 head, DiagramVec tip, DiagramVec dir, float size, DiagramColour c, float width) {
     const DiagramVec n{-dir.y, dir.x};
+    auto at = [&](float back, float across) { return RasterPoint{tip.x - dir.x * back + n.x * across, tip.y - dir.y * back + n.y * across}; };
     switch (head) {
         case kHeadArrow: {
             const float l = size, half = size * 0.42f;
@@ -738,6 +961,58 @@ float diagram_head(Drawing& d, u8 head, DiagramVec tip, DiagramVec dir, float si
             p.move_to(m.x - (dir.x + n.x) * r, m.y - (dir.y + n.y) * r), p.line_to(m.x + (dir.x + n.x) * r, m.y + (dir.y + n.y) * r);
             p.move_to(m.x - (dir.x - n.x) * r, m.y - (dir.y - n.y) * r), p.line_to(m.x + (dir.x - n.x) * r, m.y + (dir.y - n.y) * r);
             d.shape(std::move(p), {}, c, width * 1.2f, {}, RasterStroke::kRound);
+            break;
+        }
+        case kHeadTriangle:
+        case kHeadDiamond:
+        case kHeadHollowDiamond:
+        case kHeadBox:
+        case kHeadHollowBox: {
+            // (hollow ones are clear: their line stops at them)
+            const float l = diagram_head_length(head, size), half = head == kHeadTriangle ? size * 0.68f : head == kHeadBox || head == kHeadHollowBox ? l / 2 : size * 0.5f;
+            RasterPath p;
+            if (head == kHeadTriangle) {
+                const RasterPoint pts[] = {at(0, 0), at(l, half), at(l, -half)};
+                p.polygon(pts, 3);
+            } else if (head == kHeadBox || head == kHeadHollowBox) {
+                const RasterPoint pts[] = {at(0, half), at(l, half), at(l, -half), at(0, -half)};
+                p.polygon(pts, 4);
+            } else {
+                const RasterPoint pts[] = {at(0, 0), at(l / 2, half), at(l, 0), at(l / 2, -half)};
+                p.polygon(pts, 4);
+            }
+            d.shape(std::move(p), head == kHeadDiamond || head == kHeadBox ? c : DiagramColour{}, c, width);
+            break;
+        }
+        case kHeadRing: {
+            const float r = size * 0.4f;
+            const RasterPoint m = at(r, 0);
+            RasterPath p;
+            p.ellipse(m.x, m.y, r, r);
+            d.shape(std::move(p), {}, c, width);
+            break;
+        }
+        case kHeadOne:
+        case kHeadZeroOrOne:
+        case kHeadOneOrMore:
+        case kHeadZeroOrMore: {
+            // From the node out: crow's feet (many) or a bar (one), then a
+            // bar (at least one) or a ring (maybe none), on the line's end.
+            const bool many = head == kHeadOneOrMore || head == kHeadZeroOrMore, zero = head == kHeadZeroOrOne || head == kHeadZeroOrMore;
+            const float l = diagram_head_length(head, size), half = size * 0.6f, r = size * 0.36f;
+            RasterPath p;
+            auto line = [&](RasterPoint a, RasterPoint b) { p.move_to(a.x, a.y), p.line_to(b.x, b.y); };
+            if (many) line(at(0, half), at(size * 1.1f, 0)), line(at(0, -half), at(size * 1.1f, 0));
+            else line(at(size * 0.55f, half), at(size * 0.55f, -half));
+            line(at(0, 0), at(zero ? l - 2 * r : l, 0));
+            if (!zero) line(at(many ? size * 1.4f : size, half), at(many ? size * 1.4f : size, -half));
+            d.shape(std::move(p), {}, c, width);
+            if (zero) {
+                const RasterPoint m = at(l - r, 0);
+                RasterPath ring;
+                ring.ellipse(m.x, m.y, r, r);
+                d.shape(std::move(ring), {}, c, width);
+            }
             break;
         }
         default: break;
