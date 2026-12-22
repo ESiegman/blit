@@ -25,6 +25,7 @@ true)sh";
 // runs every source file beside it, "blit-ref" one that runs those of
 // another folder; then the files that have directives. (The Makefile is
 // asked for what it runs: GCC's lang_checks, Automake's DEJATOOL.)
+// (A Mac's sh, bash 3.2, reads a case inside $( ) only with its patterns' both brackets.)
 constexpr const char* kList = R"sh(command -v runtest >/dev/null 2>&1 || { echo blit-no-runtest; exit 1; }
 out=$(make -s site.exp 2>&1); [ -f site.exp ] || { printf '%s\n' "$out" "error: make site.exp made none"; exit 1; }
 src=$(awk '$1 == "set" && $2 == "srcdir" { v = $0; sub(/^set[ \t]+srcdir[ \t]+/, "", v); gsub(/"/, "", v); if (match(v, /\$\{?srcdir\}?/)) v = substr(v, 1, RSTART - 1) s substr(v, RSTART + RLENGTH); s = v } END { print s }' site.exp)
@@ -49,7 +50,7 @@ find "$@" -type f -name '*.exp' -exec grep -lE '(runtest|torture)' {} + | sed 's
 for d in "$@"; do find "$d" -type f; done | grep -v '\.exp$' | sed 's/^/blit-any /'
 refs=$(find "$@" -type f -name '*.exp' -exec grep -oE '[$][{]?srcdir[}]?/[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)*' /dev/null {} + | sed 's/:[$][{]*srcdir[}]*\// /' | LC_ALL=C sort -u | while read -r e d; do
 [ -d "$d" ] || d=${d%/*}
-case "$d" in "$tool"*|lib|lib/*|config|..*|*/..*) continue ;; esac
+case "$d" in ("$tool"*|lib|lib/*|config|..*|*/..*) continue ;; esac
 [ -d "$d" ] && printf '%s %s\n' "$e" "$d"; done)
 [ -n "$refs" ] && printf '%s\n' "$refs" | sed 's/^/blit-ref /'
 own=$(blit_files "$@")
