@@ -128,7 +128,7 @@ DOMAINS = {
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
     # irgcctree), and the names in them gone to.
-    "ir": "ir ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree appir",
+    "ir": "ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
