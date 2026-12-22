@@ -130,6 +130,7 @@ src/editor/git.*            git: running it on a thread of its own, reading what
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel
 src/syntax/grammars.*       fetching and building tree-sitter grammars
+src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions), with their queries
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua-pattern and regex matchers for query predicates
@@ -222,6 +223,8 @@ src/editor/trust.*          folders trusted (by the user alone) to run their own
 src/app/appdevdocs.cpp      DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/editor/htmldoc.*        the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
 src/editor/projenv.*        a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
+src/editor/compdefs*.*      compiler definition files (TableGen, GCC's .md): their entries read, the names they come to, the code generated from them
+src/app/appcompdefs.cpp     what is asked of them from the text: generated code and back, a definition, what one expands to
 src/editor/pathmap.*        paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
 src/gpu/macapp.*            the application around blit on macOS: coming to the front (Objective-C)
 res/                        blit.app: Info.plist, the icon and the script that draws it (icon.py)

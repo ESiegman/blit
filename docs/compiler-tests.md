@@ -18,8 +18,10 @@ from it, as `../build` or GCC's `../objdir` are. One kept elsewhere is named
 in init.lua:
 
 ```lua
-blit.opt.test.builds = { "~/build/llvm" }
+blit.opt.compiler.builds = { "~/build/llvm" }
 ```
+
+The same setting serves [the definition files](compilers.md#which-build).
 
 - **lit**: every suite a build has a `lit.site.cfg.py` for, listed by
   suite and folder. Without a build, a suite whose `lit.cfg.py` works from the

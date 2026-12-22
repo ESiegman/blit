@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "owngrammars.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -156,6 +157,7 @@ const TSLanguage* load_language(const std::string& lang, const SyntaxOptions& o,
     if (auto it = loaded.find(lang); it != loaded.end()) return it->second;
 
     const std::string path = find_parser(lang, o);
+    if (const OwnGrammar* own = path.empty() ? own_grammar(lang) : nullptr) return loaded[lang] = own->language();
     if (path.empty()) {
         *err = "no tree-sitter grammar installed for " + lang;
         return nullptr;
@@ -401,6 +403,7 @@ bool compile_set(const TSLanguage* language, std::string_view src, const std::ve
 struct Bundle {
     const TSLanguage* language = nullptr;
     bool verilog = false;  // (SystemVerilog's grammar: its structure from a table, structure_sv)
+    bool tablegen = false, gccmd = false;  // (compiler definition files: what defines what from a table)
     bool matlab = false;   // (MATLAB's: its definitions have no body field, its sections no brackets)
     std::vector<std::string> names{""};  // style names; index = style id
     std::mutex mu;
@@ -424,6 +427,8 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
     auto b = std::make_shared<Bundle>();
     b->language = load_language(lang, opt, err);
     b->verilog = lang == "systemverilog" || lang == "verilog" || parser_of(lang, opt) == "systemverilog";
+    b->tablegen = lang == "tablegen";
+    b->gccmd = lang == "gccmd";
     b->matlab = lang == "matlab" || parser_of(lang, opt) == "matlab";
     if (!b->language) return nullptr;
 
@@ -440,6 +445,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
             sources->push_back(std::move(src));
         }
     }
+    if (const OwnGrammar* own = sources->empty() ? own_grammar(lang) : nullptr) sources->emplace_back(own->highlights);
     if (sources->empty()) {
         *err = "no highlight query installed for " + lang;
         return nullptr;
@@ -964,6 +970,7 @@ struct Injections {
     QuerySet qs;  // (its predicates as a highlight query's)
     u32 content = ~0u, language = ~0u;
     std::vector<std::string> language_of;  // each pattern's #set! injection.language ("": none)
+    std::vector<std::pair<int, int>> offset;  // and its #offset! of the content, in columns: what is around it left out (TableGen's [{ and }])
 };
 
 static std::shared_ptr<const Injections> get_injections(const std::string& lang, const TSLanguage* language, const SyntaxOptions& opt) {
@@ -977,6 +984,7 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
     std::string src;
     for (const std::string& d : query_dirs(opt))
         if (read_file(d + "/" + lang + "/injections.scm", &src)) break;
+    if (const OwnGrammar* own = src.empty() ? own_grammar(lang) : nullptr) src = own->injections;
     u32 err_off = 0;
     if (!src.empty() && language) {
         inj = std::make_shared<Injections>();
@@ -994,6 +1002,7 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
                 else if (name == "injection.language" || name == "language") inj->language = i;
             }
             inj->language_of.resize(ts_query_pattern_count(q));
+            inj->offset.resize(ts_query_pattern_count(q));
             for (u32 pi = 0; pi < ts_query_pattern_count(q); ++pi) {
                 u32 n = 0;
                 const TSQueryPredicateStep* steps = ts_query_predicates_for_pattern(q, pi, &n);
@@ -1006,6 +1015,10 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
                     if (steps[at].type == TSQueryPredicateStepTypeString && str(at) == "set!" && steps[at + 1].type == TSQueryPredicateStepTypeString &&
                         steps[at + 2].type == TSQueryPredicateStepTypeString && str(at + 1) == "injection.language")
                         inj->language_of[pi] = str(at + 2);
+                for (u32 at = 0; at + 5 < n; ++at)  // (#offset! @content rows columns rows columns: of rows, only none)
+                    if (steps[at].type == TSQueryPredicateStepTypeString && str(at) == "offset!" && steps[at + 1].type == TSQueryPredicateStepTypeCapture &&
+                        str(at + 2) == "0" && str(at + 4) == "0")
+                        inj->offset[pi] = {std::atoi(str(at + 3).c_str()), std::atoi(str(at + 5).c_str())};
             }
             if (inj->content == ~0u) inj.reset();
         }
@@ -1066,6 +1079,10 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                 const TSQueryCapture& c = m.captures[k];
                 if (c.index == inj.content) cs = ts_node_start_byte(c.node), ce = ts_node_end_byte(c.node);
                 else if (c.index == inj.language && target.empty()) target = std::string(node_text(c.node, &buf, 64));
+            }
+            if (const auto [from, to] = inj.offset[m.pattern_index]; (from || to) && ce > cs) {
+                cs = static_cast<u32>(std::max<i64>(0, i64{cs} + from));
+                ce = static_cast<u32>(std::max<i64>(0, i64{ce} + to));
             }
             if (target.empty() || ce <= cs) continue;
             if (const size_t sp = target.find_first_of(" \t{"); sp != std::string::npos) target.resize(sp);
@@ -1295,10 +1312,29 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
         else if (type == "block") k.fold = 2;
         return k;
     }
+    if (bundle && (bundle->tablegen || bundle->gccmd)) {  // (LLVM's TableGen and GCC's machine descriptions)
+        struct Row {
+            const char* type;
+            u8 kind;
+        };
+        static constexpr Row kTd[] = {{"class", 5}, {"multiclass", 2}, {"def", 19}, {"defm", 19}, {"defset", 18}};
+        static constexpr Row kMd[] = {{"pattern_definition", 19}, {"attribute_definition", 7}, {"iterator_definition", 26},
+                                      {"operand_definition", 11}, {"constant_definition", 10}, {"pipeline_definition", 19}};
+        for (const Row& r : bundle->tablegen ? std::span<const Row>(kTd) : std::span<const Row>(kMd))
+            if (type == r.type) k.definition = r.kind, k.named = 5;
+        if (type.find("comment") != std::string_view::npos) k.fold = 1;
+        return k;
+    }
     k.definition = definition_kind(type);
     k.fold = type.find("comment") != std::string_view::npos ? 1 : (type == "block" || type.ends_with("_block")) ? 2 : type.starts_with("preproc_if") ? 3 : 0;
     if (type == "section") k.fold = 1;  // (Markdown's: a heading and what is under it, to the next of its level)
     return k;
+}
+
+// A compiler definition's name, or (one with none: a define_split) the word that says what it is.
+static TSNode definition_name(TSNode n) {
+    const TSNode name = ts_node_child_by_field_name(n, "name", 4);
+    return ts_node_is_null(name) ? ts_node_child_by_field_name(n, "kind", 4) : name;
 }
 
 // (SystemVerilog's) the node that names a definition, by how its table row
@@ -1515,9 +1551,10 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
         if (k.named) {  // (SystemVerilog's definitions: named from the table)
             std::string called;
             u64 name_at = ts_node_start_byte(n);
-            const TSNode name = sv_name(n, k.named);
+            const TSNode name = k.named == 5 ? definition_name(n) : sv_name(n, k.named);
             if (k.named == 4) called = k.word;
             else if (!ts_node_is_null(name)) called = node_text(name, &buf, 160), name_at = ts_node_start_byte(name);
+            if (k.named == 5 && called.size() > 1 && called.front() == '"' && called.back() == '"') called = called.substr(1, called.size() - 2), ++name_at;
             if (k.named == 2) {  // (an always block: its kind, and its label if it has one)
                 const std::string_view t = ts_node_type(n);
                 if (t == "always_construct") {
@@ -1825,11 +1862,17 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
         {"cu", "cuda"}, {"cuh", "cuda"},
         {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
+        {"td", "tablegen"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
         {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
         {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)
         {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
     };
+    // .md is Markdown's, and GCC's machine descriptions': those are in a GCC
+    // tree's gcc/config, and start with a comment (;;) or a definition.
+    if (ext == "md" && (first_line.starts_with(";;") || first_line.starts_with("(define_") || first_line.starts_with("(include \"") ||
+                        (name != "README.md" && (path.find("gcc/config/") == 0 || path.find("/gcc/config/") != std::string_view::npos))))
+        return "gccmd";
     // .m is MATLAB's and Objective-C's: told apart by the first line.
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
     for (const auto& e : by_ext)
@@ -1886,7 +1929,7 @@ bool Syntax::name_fits(std::string_view name, std::string_view pattern) {
 }
 
 bool Syntax::installed(const std::string& lang, const SyntaxOptions& opt) {
-    return !lang.empty() && (text_reader(lang) || !find_parser(parser_of(lang, opt), opt).empty());
+    return !lang.empty() && (text_reader(lang) || own_grammar(parser_of(lang, opt)) || !find_parser(parser_of(lang, opt), opt).empty());
 }
 
 // A code block's language, by its name, an alias, or a file ending.

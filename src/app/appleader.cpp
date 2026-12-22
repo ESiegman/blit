@@ -454,6 +454,10 @@ std::vector<Leaf> leader_tree() {
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
+    group("cQ", "compiler definitions");
+    cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
+    cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
+    cmd("cQf", "find one\xE2\x80\xA6", "Go to a compiler definition\xE2\x80\xA6");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
