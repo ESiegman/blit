@@ -1,0 +1,260 @@
+
+;; Function norm (_Z4normRK5Point, funcdef_no=1, decl_uid=2993, cgraph_uid=3, symbol_order=2)
+
+
+;; Generating RTL for gimple basic block 2
+
+
+try_optimize_cfg iteration 1
+
+Merging block 3 into block 2...
+Merged blocks 2 and 3.
+Merged 2 and 3 without moving.
+Removing jump 13.
+Merging block 4 into block 2...
+Merged blocks 2 and 4.
+Merged 2 and 4 without moving.
+
+
+try_optimize_cfg iteration 2
+
+
+
+;;
+;; Full RTL generated for this function:
+;;
+(note 1 0 4 NOTE_INSN_DELETED)
+(note 4 1 2 2 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn 2 4 3 2 (set (reg/v/f:DI 105 [ p ])
+        (reg:DI 5 di [ p ])) "sum.cpp":8:52 -1
+     (nil))
+(note 3 2 6 2 NOTE_INSN_FUNCTION_BEG)
+(insn 6 3 7 2 (parallel [
+            (set (mem/c:SI (symbol_ref:DI ("_ZL5calls") [flags 0x2]  <var_decl # calls>) [1 calls+0 S4 A32])
+                (plus:SI (mem/c:SI (symbol_ref:DI ("_ZL5calls") [flags 0x2]  <var_decl # calls>) [1 calls+0 S4 A32])
+                    (const_int 1 [0x1])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":9:5 -1
+     (nil))
+(insn 7 6 8 2 (set (reg:SI 100 [ _3 ])
+        (mem:SI (reg/v/f:DI 105 [ p ]) [1 p_9(D)->x+0 S4 A32])) "sum.cpp":10:14 -1
+     (nil))
+(insn 8 7 9 2 (set (reg:SI 102 [ _5 ])
+        (mem:SI (plus:DI (reg/v/f:DI 105 [ p ])
+                (const_int 4 [0x4])) [1 p_9(D)->y+0 S4 A32])) "sum.cpp":10:26 -1
+     (nil))
+(insn 9 8 10 2 (parallel [
+            (set (reg:SI 107 [ _4 ])
+                (mult:SI (reg:SI 100 [ _3 ])
+                    (reg:SI 100 [ _3 ])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":10:16 -1
+     (nil))
+(insn 10 9 11 2 (parallel [
+            (set (reg:SI 108 [ _6 ])
+                (mult:SI (reg:SI 102 [ _5 ])
+                    (reg:SI 102 [ _5 ])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":10:28 -1
+     (nil))
+(insn 11 10 12 2 (parallel [
+            (set (reg:SI 106 [ _10 ])
+                (plus:SI (reg:SI 107 [ _4 ])
+                    (reg:SI 108 [ _6 ])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":10:32 -1
+     (nil))
+(insn 12 11 16 2 (set (reg:SI 104 [ <retval> ])
+        (reg:SI 106 [ _10 ])) "sum.cpp":10:32 discrim 1 -1
+     (nil))
+(insn 16 12 17 2 (set (reg/i:SI 0 ax)
+        (reg:SI 104 [ <retval> ])) "sum.cpp":11:1 -1
+     (nil))
+(insn 17 16 0 2 (use (reg/i:SI 0 ax)) "sum.cpp":11:1 -1
+     (nil))
+
+;; Function total (_Z5totalPK5Pointi, funcdef_no=2, decl_uid=2997, cgraph_uid=4, symbol_order=3)
+
+
+;; Generating RTL for gimple basic block 2
+
+;; Generating RTL for gimple basic block 3
+
+;; Generating RTL for gimple basic block 4
+
+;; Generating RTL for gimple basic block 5
+
+;; Generating RTL for gimple basic block 6
+
+;; Generating RTL for gimple basic block 7
+Edge 2->7 redirected to 11
+
+
+try_optimize_cfg iteration 1
+
+Merging block 3 into block 2...
+Merged blocks 2 and 3.
+Merged 2 and 3 without moving.
+Forwarding edge 7->8 to 10 failed.
+Removing jump 39.
+Merging block 11 into block 10...
+Merged blocks 10 and 11.
+Merged 10 and 11 without moving.
+
+
+try_optimize_cfg iteration 2
+
+Forwarding edge 7->8 to 10 failed.
+
+
+;;
+;; Full RTL generated for this function:
+;;
+(note 1 0 7 NOTE_INSN_DELETED)
+(note 7 1 2 2 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn 2 7 3 2 (set (reg/v/f:DI 107 [ p ])
+        (reg:DI 5 di [ p ])) "sum.cpp":12:34 -1
+     (nil))
+(insn 3 2 4 2 (set (reg/v:SI 108 [ n ])
+        (reg:SI 4 si [ n ])) "sum.cpp":12:34 -1
+     (nil))
+(note 4 3 9 2 NOTE_INSN_FUNCTION_BEG)
+(insn 9 4 10 2 (set (reg:CCNO 17 flags)
+        (compare:CCNO (reg/v:SI 108 [ n ])
+            (const_int 0 [0]))) "sum.cpp":14:23 discrim 2 -1
+     (nil))
+(jump_insn 10 9 11 2 (set (pc)
+        (if_then_else (le (reg:CCNO 17 flags)
+                (const_int 0 [0]))
+            (label_ref:DI 49)
+            (pc))) "sum.cpp":14:23 discrim 2 1490 {*jcc}
+     (int_list:REG_BR_PROB 118111601 (nil))
+ -> 49)
+(note 11 10 12 4 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(insn 12 11 13 4 (set (reg:DI 101 [ ivtmp.10 ])
+        (reg/v/f:DI 107 [ p ])) -1
+     (nil))
+(insn 13 12 14 4 (set (reg:DI 109 [ _27 ])
+        (sign_extend:DI (reg/v:SI 108 [ n ]))) -1
+     (nil))
+(insn 14 13 15 4 (parallel [
+            (set (reg:DI 110 [ _28 ])
+                (ashift:DI (reg:DI 109 [ _27 ])
+                    (const_int 3 [0x3])))
+            (clobber (reg:CC 17 flags))
+        ]) -1
+     (nil))
+(insn 15 14 5 4 (parallel [
+            (set (reg:DI 105 [ _30 ])
+                (plus:DI (reg:DI 110 [ _28 ])
+                    (reg:DI 101 [ ivtmp.10 ])))
+            (clobber (reg:CC 17 flags))
+        ]) -1
+     (nil))
+(insn 5 15 29 4 (set (reg/v:SI 106 [ <retval> ])
+        (const_int 0 [0])) "sum.cpp":13:9 -1
+     (nil))
+(code_label 29 5 16 5 5 (nil) [1 uses])
+(note 16 29 17 5 [bb 5] NOTE_INSN_BASIC_BLOCK)
+(insn 17 16 18 5 (set (reg/f:DI 98 [ _3 ])
+        (reg:DI 101 [ ivtmp.10 ])) "sum.cpp":15:16 -1
+     (nil))
+(insn 18 17 19 5 (set (reg:CCNO 17 flags)
+        (compare:CCNO (mem:SI (reg/f:DI 98 [ _3 ]) [0 MEM[(int *)_3]+0 S4 A32])
+            (const_int 0 [0]))) "sum.cpp":15:9 -1
+     (nil))
+(jump_insn 19 18 20 5 (set (pc)
+        (if_then_else (le (reg:CCNO 17 flags)
+                (const_int 0 [0]))
+            (label_ref 26)
+            (pc))) "sum.cpp":15:9 -1
+     (int_list:REG_BR_PROB 628353713 (nil))
+ -> 26)
+(note 20 19 21 6 [bb 6] NOTE_INSN_BASIC_BLOCK)
+(insn 21 20 22 6 (set (reg:DI 5 di)
+        (reg/f:DI 98 [ _3 ])) "sum.cpp":15:34 discrim 1 -1
+     (nil))
+(call_insn 22 21 23 6 (set (reg:SI 0 ax)
+        (call (mem:QI (symbol_ref:DI ("_Z4normRK5Point") [flags 0x3]  <function_decl # norm>) [0 norm S1 A8])
+            (const_int 0 [0]))) "sum.cpp":15:34 discrim 1 -1
+     (expr_list:REG_CALL_DECL (symbol_ref:DI ("_Z4normRK5Point") [flags 0x3]  <function_decl # norm>)
+        (expr_list:REG_EH_REGION (const_int 0 [0])
+            (nil)))
+    (expr_list:DI (use (reg:DI 5 di))
+        (nil)))
+(insn 23 22 24 6 (set (reg:SI 100 [ _5 ])
+        (reg:SI 0 ax)) "sum.cpp":15:34 discrim 1 -1
+     (nil))
+(insn 24 23 25 6 (parallel [
+            (set (reg:SI 111 [ _16 ])
+                (smin:SI (reg:SI 100 [ _5 ])
+                    (const_int 255 [0xff])))
+            (clobber (reg:CC 17 flags))
+        ]) "clip.hpp":1:49 -1
+     (nil))
+(insn 25 24 26 6 (parallel [
+            (set (reg/v:SI 106 [ <retval> ])
+                (plus:SI (reg/v:SI 106 [ <retval> ])
+                    (reg:SI 111 [ _16 ])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":15:27 discrim 3 -1
+     (nil))
+(code_label 26 25 27 7 4 (nil) [1 uses])
+(note 27 26 28 7 [bb 7] NOTE_INSN_BASIC_BLOCK)
+(insn 28 27 30 7 (parallel [
+            (set (reg:DI 101 [ ivtmp.10 ])
+                (plus:DI (reg:DI 101 [ ivtmp.10 ])
+                    (const_int 8 [0x8])))
+            (clobber (reg:CC 17 flags))
+        ]) "sum.cpp":14:23 discrim 2 -1
+     (nil))
+(insn 30 28 31 7 (set (reg:CCZ 17 flags)
+        (compare:CCZ (reg:DI 101 [ ivtmp.10 ])
+            (reg:DI 105 [ _30 ]))) "sum.cpp":14:23 discrim 2 -1
+     (nil))
+(jump_insn 31 30 45 7 (set (pc)
+        (if_then_else (ne (reg:CCZ 17 flags)
+                (const_int 0 [0]))
+            (label_ref 29)
+            (pc))) "sum.cpp":14:23 discrim 2 -1
+     (int_list:REG_BR_PROB 955630225 (nil))
+ -> 29)
+(note 45 31 46 8 [bb 8] NOTE_INSN_BASIC_BLOCK)
+(jump_insn 46 45 47 8 (set (pc)
+        (label_ref 32)) -1
+     (nil)
+ -> 32)
+(barrier 47 46 49)
+(code_label 49 47 48 9 6 (nil) [1 uses])
+(note 48 49 6 9 [bb 9] NOTE_INSN_BASIC_BLOCK)
+(insn 6 48 32 9 (set (reg/v:SI 106 [ <retval> ])
+        (const_int 0 [0])) "sum.cpp":13:9 -1
+     (nil))
+(code_label 32 6 33 10 3 (nil) [1 uses])
+(note 33 32 34 10 [bb 10] NOTE_INSN_BASIC_BLOCK)
+(insn 34 33 35 10 (set (reg:DI 112)
+        (symbol_ref/f:DI ("*.LC0") [flags 0x2]  <var_decl # *.LC0>)) "sum.cpp":17:11 -1
+     (nil))
+(insn 35 34 36 10 (set (reg:SI 4 si)
+        (reg/v:SI 106 [ <retval> ])) "sum.cpp":17:11 -1
+     (nil))
+(insn 36 35 37 10 (set (reg:DI 5 di)
+        (reg:DI 112)) "sum.cpp":17:11 -1
+     (nil))
+(insn 37 36 38 10 (set (reg:QI 0 ax)
+        (const_int 0 [0])) "sum.cpp":17:11 -1
+     (nil))
+(call_insn 38 37 42 10 (set (reg:SI 0 ax)
+        (call (mem:QI (symbol_ref:DI ("printf") [flags 0x41]  <function_decl # printf>) [0 __builtin_printf S1 A8])
+            (const_int 0 [0]))) "sum.cpp":17:11 -1
+     (expr_list:REG_CALL_DECL (symbol_ref:DI ("printf") [flags 0x41]  <function_decl # printf>)
+        (nil))
+    (expr_list (use (reg:QI 0 ax))
+        (expr_list:DI (use (reg:DI 5 di))
+            (expr_list:SI (use (reg:SI 4 si))
+                (nil)))))
+(insn 42 38 43 10 (set (reg/i:SI 0 ax)
+        (reg/v:SI 106 [ <retval> ])) "sum.cpp":19:1 -1
+     (nil))
+(insn 43 42 0 10 (use (reg/i:SI 0 ax)) "sum.cpp":19:1 -1
+     (nil))

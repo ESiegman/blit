@@ -126,8 +126,8 @@ DOMAINS = {
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs: what every one's view is made of, an adapter for each
-    # (irllvm, irgimple), and the names in them gone to.
-    "ir": "ir irllvm irgimple appir",
+    # (irllvm, irmlir, irgimple, irrtl), and the names in them gone to.
+    "ir": "ir ircompilers irllvm irmlir irgimple irrtl appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo

@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "ir.hpp"
+#include "ircompilers.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -429,13 +430,6 @@ IrShown llvm_show(std::string_view text, std::string_view source, bool debug) {
 
 // ---------------------------------------------------------------- Clang
 
-std::vector<std::vector<std::string>> llvm_compilers(const std::vector<std::string>& command) {
-    const bool cxx = !command.empty() && compiler_name(command[0]).cxx;
-    std::vector<std::string> c{cxx ? "clang++" : "clang"};
-    if (const std::string target = compile_target(command); !target.empty()) c.push_back("--target=" + target);
-    return {c};
-}
-
 std::vector<std::string> llvm_command(std::vector<std::string> command, size_t form) {
     // (Names kept, %sum and not %7, where the compiler was built to drop them.)
     std::vector<std::string> with{"-S", "-emit-llvm", "-g", "-fno-discard-value-names"};
@@ -456,7 +450,7 @@ BLIT_IR(llvm, 100, {
     .read = llvm_read,
     .show = llvm_show,
     .makes = [](std::string_view version) { return version.find("clang") != std::string_view::npos; },
-    .compilers = llvm_compilers,
+    .compilers = clang_compilers,
     .command = llvm_command,
 })
 

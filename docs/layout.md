@@ -283,9 +283,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `instance.cpp, instance.hpp`: One blit takes the files
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
+- `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs, for the adapters of what each writes (irgimple.cpp and irrtl.cpp; irllvm.cpp and irmlir.cpp)
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
+- `irmlir.cpp`: MLIR (ir.hpp's adapter)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
+- `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
