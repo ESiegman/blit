@@ -1,0 +1,521 @@
+// The preview of a change to many files: what a rename, a code action,
+// Replace in files or a move's #includes would change, all of it one diff
+// in a tab, with a checkbox for each file and each change (refactorplan.hpp).
+// x ticks or unticks what the cursor is on (a click on a checkbox, that
+// one), a all or none, ] and [ go to the next change and the one before,
+// Enter to the place in its file, and Cmd+Enter makes what is ticked: all
+// or none, as one change to files that one undo takes back.
+//
+// A file or folder renamed or moved (in the Files tab, in a folder edited
+// as text) has the #includes that named it looked for here, off the main
+// thread (headermove.hpp), and Python's imports (pyimports.hpp): the edits
+// that make them right are offered, and undone with the move, as one.
+#include "apprefactor.hpp"
+
+#include <algorithm>
+#include <map>
+#include <optional>
+#include <set>
+
+#include "apppython.hpp"
+#include "asm.hpp"
+#include "config.hpp"
+#include "cxxtext.hpp"
+#include "doc.hpp"
+#include "finder.hpp"
+#include "findmore.hpp"
+#include "fsio.hpp"
+#include "grid.hpp"
+#include "headermove.hpp"
+#include "keymods.hpp"
+#include "lsp.hpp"
+#include "mainqueue.hpp"
+#include "pyimports.hpp"
+#include "refactorplan.hpp"
+#include "regex.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+struct RefactorTab {
+    RefactorAsk ask;
+    RefactorPlan plan;
+    std::vector<RefactorRow> rows;
+    u64 from = 0;         // the tab it was asked for in: back to it once it is made
+    bool bracket = false;  // (] or [ typed: a c after it is part of it, as Vim's ]c)
+    bool settled = false;  // (its `then` told)
+};
+
+std::string shown_name(const std::string& path, const std::string* root);                       // (applsp.cpp)
+std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
+
+namespace {
+
+constexpr u64 kFileMost = 64u << 20;     // a file changed is no larger
+constexpr u64 kSourceMost = 8u << 20;    // nor one whose #includes are read
+constexpr size_t kNamesAtOnce = 100;     // names looked for in one search
+constexpr size_t kNamesMost = 2000;      // more than these moved: every #include is looked at instead
+
+std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string up(const std::string& path) { return path.substr(0, std::min(path.rfind('/'), path.size())); }
+bool in_folder(const std::string& path, const std::string& dir) { return !dir.empty() && path.starts_with(dir + "/"); }
+
+// A project's folder, for a file in it: the nearest one up with a version
+// control's folder or a build's or a language's own file; else its own.
+std::string project_root_of(const std::string& path) {
+    std::string top;  // (CMakeLists.txt, a Makefile: the highest, as each folder may have one)
+    for (std::string d = up(path); d.size() > 1; d = up(d)) {
+        for (const char* mark : {"/.git", "/.hg", "/pyproject.toml", "/setup.py", "/setup.cfg"})
+            if (fs_kind(d + mark) != 0) return d;
+        for (const char* mark : {"/CMakeLists.txt", "/Makefile", "/meson.build", "/compile_commands.json"})
+            if (fs_kind(d + mark) != 0) top = d;
+        if (is_remote(d) && d.find('/', d.find("://") + 3) == std::string::npos) break;
+    }
+    return top.empty() ? up(path) : top;
+}
+
+// A Python project's folder, for a folder in it: the nearest one up with
+// pyproject.toml, setup.py, setup.cfg or .git; else the one its packages
+// (folders with __init__.py) are in.
+std::string python_project_root(const std::string& dir) {
+    std::string d = dir;
+    while (d.size() > 1 && d.back() == '/') d.pop_back();
+    for (std::string at = d; !at.empty();) {
+        for (const char* mark : {"/pyproject.toml", "/setup.py", "/setup.cfg", "/.git"})
+            if (fs_kind(at + mark) != 0) return at;
+        const size_t slash = at.rfind('/');
+        if (slash == std::string::npos || slash == 0) break;
+        at.resize(slash);
+    }
+    while (fs_kind(d + "/__init__.py") != 0 && d.rfind('/') > 0) d.resize(d.rfind('/'));
+    return d;
+}
+
+using Texts = std::map<std::string, std::string>;  // (open files with changes not saved: their texts)
+
+bool source_text(const Texts& open, const std::string& path, std::string* text) {
+    if (const auto it = open.find(path); it != open.end()) return *text = it->second, true;
+    return fs_read(path, text, kSourceMost);
+}
+
+// The imports of the Python modules moved (under the project's `root`) in
+// the project's other .py files (not a venv's, nor a cache's: the first
+// 5000 looked at), as edits to make.
+void python_edits(const std::string& root, const FileMoves& moves, const Texts& open, const std::function<bool()>& stopped, LspWorkspaceEdit* edit) {
+    std::vector<std::pair<std::string, std::string>> moved;  // (each module's name before and after)
+    for (const auto& [from, to] : moves) {
+        if (!(from.ends_with(".py") && to.ends_with(".py")) && fs_kind(to) != 2) continue;
+        const std::string a = python_module_name(root, from), b = python_module_name(root, to);
+        if (!a.empty() && !b.empty() && a != b) moved.emplace_back(a, b);
+    }
+    if (moved.empty()) return;
+    size_t looked = 0;
+    std::vector<std::string> todo = {root};
+    while (!todo.empty() && looked < 5000 && !stopped()) {
+        const std::string d = std::move(todo.back());
+        todo.pop_back();
+        for (const FsEntry& e : fs_list(d)) {
+            if (e.dir) {
+                if (e.name.starts_with(".") || e.name == "venv" || e.name == "__pycache__" || e.name == "node_modules" || e.name == "site-packages" || e.name == "build") continue;
+                todo.push_back(d + "/" + e.name);
+                continue;
+            }
+            if (!e.name.ends_with(".py") || ++looked > 5000) continue;
+            LspFileEdit f;
+            f.path = d + "/" + e.name;
+            std::string text;
+            if (!source_text(open, f.path, &text)) continue;
+            const std::string self = python_module_name(root, f.path);
+            for (const auto& [a, b] : moved)
+                for (const PyImportEdit& x : python_import_edits(text, self, a, b)) f.edits.push_back({x.line, x.col, x.line, x.col + x.len, x.text});
+            if (!f.edits.empty()) edit->files.push_back(std::move(f));
+        }
+    }
+}
+
+// The folders searched for what each file includes: its own compile
+// command's; a header's (or a file none has), those of the command whose
+// file is nearest to it, then the others'.
+class IncludeFolders {
+public:
+    IncludeFolders(const std::string& near, const std::string& root) {
+        const std::string db = compile_database_path(near, root);
+        std::string text, host, there;
+        if (db.empty() || !fs_read(db, &text, 256u << 20)) return;
+        const std::string machine = split_remote(db, &host, &there) ? db.substr(0, db.size() - there.size()) : std::string();
+        std::map<std::vector<std::string>, size_t> known;
+        for (const CompileCommand& c : compile_commands_read(text)) {
+            std::vector<std::string> dirs;
+            for (const std::string& d : include_dirs(c.words, c.dir)) dirs.push_back(path_plain(machine + d));
+            const auto [it, fresh] = known.try_emplace(std::move(dirs), lists_.size());
+            if (fresh) lists_.push_back({it->first, {}});
+            const std::string file = path_plain(machine + c.file);
+            lists_[it->second].files.push_back(file);
+            of_.try_emplace(file, it->second);
+        }
+    }
+    std::vector<std::string> of(const std::string& file) const {
+        if (const auto it = of_.find(file); it != of_.end()) return lists_[it->second].dirs;
+        std::vector<std::pair<size_t, size_t>> order;  // (how much of the path is not shared, the list)
+        for (size_t i = 0; i < lists_.size(); ++i) {
+            size_t best = 0;
+            for (const std::string& f : lists_[i].files) best = std::max(best, static_cast<size_t>(std::ranges::mismatch(f, file).in1 - f.begin()));
+            order.emplace_back(file.size() - std::min(best, file.size()), i);
+        }
+        std::ranges::sort(order);
+        std::vector<std::string> out;
+        std::set<std::string> have;
+        for (const auto& [_, i] : order)
+            for (const std::string& d : lists_[i].dirs)
+                if (have.insert(d).second) out.push_back(d);
+        return out;
+    }
+
+private:
+    struct List {
+        std::vector<std::string> dirs, files;
+    };
+    std::vector<List> lists_;
+    std::map<std::string, size_t> of_;
+};
+
+// The #includes of the project's files that the moves broke, as edits to
+// make: the files that name one of the moved files are found by a search
+// (this machine's or another's), then read.
+void include_edits(const std::string& root, const FileMoves& moves, const FinderOptions& how, const Texts& open, const std::function<bool()>& stopped, LspWorkspaceEdit* edit) {
+    Finder finder(&finder_hooks());
+    finder.set_options(how);
+    finder.index(root);
+    auto finished = [&] {
+        while (!finder.wait_idle_for(50))
+            if (stopped()) return false;
+        return !stopped();
+    };
+    if (!finished()) return;
+    const std::shared_ptr<const FileIndex> ix = finder.files();
+    if (!ix) return;
+    std::set<std::string> known, names, look;  // (every file, the moved ones' names, those to read)
+    for (size_t i = 0; i < ix->size(); ++i) {
+        std::string path = index_path(*ix, ix->path(i));
+        for (const auto& [from, to] : moves)
+            if (path == to || in_folder(path, to)) {
+                names.insert(leaf(path == to ? from : path));
+                if (includes_others(path)) look.insert(path);  // (what it includes itself, from where it is now)
+            }
+        known.insert(std::move(path));
+    }
+    if (names.empty()) return;
+    for (const auto& [path, _] : open)
+        if (in_folder(path, root) && includes_others(path)) look.insert(path);
+    const bool far = is_remote(root);
+    std::vector<std::string> asks;  // (a pattern for many names at once; another machine is asked for each by itself)
+    if (names.size() > kNamesMost) {
+        asks.emplace_back("include");
+    } else if (far) {
+        asks.assign(names.begin(), names.end());
+    } else {
+        size_t n = 0;
+        for (const std::string& name : names) {
+            if (n++ % kNamesAtOnce == 0) asks.emplace_back();
+            else asks.back() += "\\|";
+            asks.back() += regex_escape(name, 0);
+        }
+    }
+    for (const std::string& ask : asks) {
+        TextQuery q;
+        q.exact = true;
+        (!far && names.size() <= kNamesMost ? q.regex : q.phrase) = true;
+        finder.find_text(ask, q);
+        if (!finished()) return;
+        const std::shared_ptr<const FindResults> r = finder.results();
+        if (!r || !r->index) continue;
+        for (const FindHit& h : r->hits)
+            if (const std::string path = index_path(*r->index, r->index->path(h.file)); includes_others(path)) look.insert(path);
+    }
+    std::map<std::string, bool> asked;
+    IncludeMove m{moves, root, {}, {}};
+    m.there = [&](const std::string& path) {
+        if (known.contains(path)) return true;
+        const auto [it, fresh] = asked.try_emplace(path, false);  // (one left out of the list: ignored by git, outside the project)
+        if (fresh) it->second = fs_kind(path) == 1;
+        return it->second;
+    };
+    std::optional<IncludeFolders> folders;
+    m.dirs = [&](const std::string& file) {
+        if (!folders) folders.emplace(moves.front().second, root);
+        return folders->of(file);
+    };
+    for (const std::string& path : look) {
+        if (stopped()) return;
+        std::string text;
+        if (!source_text(open, path, &text)) continue;
+        std::vector<PlanEdit> edits;
+        for (IncludeEdit& e : include_move_edits(text, path, m)) edits.push_back({e.start, e.end, std::move(e.text), edits.size()});
+        if (!edits.empty()) edit->files.push_back({path, plan_places(text, edits)});
+    }
+}
+
+}  // namespace
+
+// A file's text as it is now: its tab's, else the disk's.
+bool RefactorFeature::text_now(const std::string& path, std::string* text, std::string* why) {
+    if (const Doc* d = session_.edit_doc(path)) {
+        if (d->loading) return *why = "still loading", false;
+        if (d->read_only) return *why = "read only", false;
+        return *text = d->ed.buf.text(0, d->ed.buf.size()), true;
+    }
+    return fs_read(path, text, kFileMost) ? true : (*why = "cannot be read", false);
+}
+
+void RefactorFeature::show(RefactorAsk ask, size_t file) {
+    RefactorPlan plan = refactor_plan(*ask.edit, ask.title, [this](const std::string& p, std::string* t, std::string* w) { return text_now(p, t, w); });
+    if (plan.files.empty()) {
+        status_.notify("Nothing to change");
+        if (ask.then) ask.then(false);
+        return;
+    }
+    u64 id = 0;
+    Doc* was = layout_.tab_titled(ask.title, [](const Doc& d) { return d.refactor != nullptr; });
+    const u64 from = was && was == docs_.front_doc() ? was->refactor->from : docs_.front_id();
+    if (was) forget(*was), id = was->id;  // (the same asked again: in its place)
+    // (Ticked again as it was asked for: a file's place in the list is its place in the edit.)
+    size_t at = 0;
+    for (size_t i = 0; i < plan.files.size(); ++i)
+        if (plan.files[i].kind == PlanFile::kText && plan.files[i].from == file) at = i;
+    Doc* d = panels_.view_open(&id, ask.title.c_str());
+    d->read_only = true;
+    d->refactor = std::make_shared<RefactorTab>();
+    d->refactor->ask = std::move(ask);
+    d->refactor->plan = std::move(plan);
+    d->refactor->from = from;
+    d->style_bits[1] = kInkAdded << kCellInkShift;
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    lay(*d, 0);
+    const std::vector<RefactorRow>& rows = d->refactor->rows;
+    for (size_t r = 0; r < rows.size(); ++r)
+        if (rows[r].file == static_cast<i32>(at) && rows[r].box != ~0u && (rows[r].change >= 0 || d->refactor->plan.files[at].kind != PlanFile::kText)) {
+            d->ed.move_to(d->ed.buf.line_start(r) + rows[r].box, false);
+            docs_.cursor_shown();
+            break;
+        }
+    if (workspace_.config().modal) docs_.vim_attach();
+    status_.redraw();
+}
+
+// The tab's text made again, the cursor on `line` (-1: where it is).
+void RefactorFeature::lay(Doc& d, i64 line) {
+    RefactorTab& t = *d.refactor;
+    const std::string make_keys = input_.chord_text(SDLK_RETURN, kPrimaryMod);
+    const std::string keys = "x: tick or untick   a: all or none   ] [: next, previous   Enter: go there   " + make_keys + ": make the changes";
+    const std::string* root = workspace_.open_folder();
+    RefactorText laid = refactor_lay(t.plan, keys, [root](const std::string& p) { return shown_name(p, root); });
+    t.rows = std::move(laid.rows);
+    panels_.view_fill(d.id, std::move(laid.text), std::move(laid.off), std::move(laid.style), line, 0);
+}
+
+Doc* RefactorFeature::here(bool say) {
+    Doc* d = docs_.front_doc();
+    if (d && d->refactor) return d;
+    if (say) status_.notify("No preview of changes in front: a rename, a code action or Replace in files opens one");
+    return nullptr;
+}
+
+void RefactorFeature::toggle_at(Doc& d, u64 line) {
+    RefactorTab& t = *d.refactor;
+    if (line >= t.rows.size()) return;
+    const RefactorRow& r = t.rows[line];
+    if (line > 0 && (r.file < 0 || (r.change < 0 && r.box == ~0u))) return status_.notify("No change on this line");
+    refactor_toggle(t.plan, r.file, r.change);
+    lay(d, -1);
+}
+
+void RefactorFeature::toggle() {
+    if (Doc* d = here(true)) toggle_at(*d, d->ed.buf.line_of(d->ed.cursor()));
+}
+
+void RefactorFeature::toggle_all() {
+    if (Doc* d = here(true)) refactor_toggle(d->refactor->plan, -1, -1), lay(*d, -1);
+}
+
+bool RefactorFeature::click(u64 off) {
+    Doc* d = here(false);
+    if (!d) return false;
+    const u64 line = d->ed.buf.line_of(std::min(off, d->ed.buf.size())), col = off - d->ed.buf.line_start(line);
+    const std::vector<RefactorRow>& rows = d->refactor->rows;
+    if (line >= rows.size() || rows[line].box == ~0u || col < rows[line].box || col > rows[line].box + 3) return false;  // (the place is the nearest between two characters: past the "]" for its right half)
+    d->ed.move_to(off, false);
+    toggle_at(*d, line);
+    return true;
+}
+
+bool RefactorFeature::key(const SDL_KeyboardEvent& k) {
+    Doc* d = here(false);
+    if (!d) return false;
+    RefactorTab& t = *d->refactor;
+    const bool bracket = std::exchange(t.bracket, false);
+    const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
+    if (enter && (k.mod & kPrimaryMod) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {
+        panels_.key_taken();
+        make();
+        return true;
+    }
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (!input_.vim_normal_bare()) return false;
+    }
+    const u64 line = d->ed.buf.line_of(d->ed.cursor());
+    if (k.key == SDLK_X || k.key == SDLK_SPACE) {
+        toggle_at(*d, line);
+    } else if (k.key == SDLK_A) {
+        toggle_all();
+    } else if (k.key == SDLK_C && bracket) {  // (]c: gone to already)
+    } else if (k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) {
+        t.bracket = true;
+        const bool on = k.key == SDLK_RIGHTBRACKET;
+        i64 to = -1;
+        auto change = [&](size_t r) { return t.rows[r].box != ~0u && (t.rows[r].change >= 0 || t.plan.files[static_cast<size_t>(t.rows[r].file)].kind != PlanFile::kText); };
+        for (size_t r = static_cast<size_t>(line) + 1; on && r < t.rows.size() && to < 0; ++r)
+            if (change(r)) to = static_cast<i64>(r);
+        for (size_t r = std::min<size_t>(static_cast<size_t>(line), t.rows.size()); !on && r-- > 0 && to < 0;)
+            if (change(r)) to = static_cast<i64>(r);
+        if (to < 0) {
+            status_.notify(on ? "The last change" : "The first change");
+        } else {
+            d->ed.move_to(d->ed.buf.line_start(static_cast<u64>(to)) + t.rows[static_cast<size_t>(to)].box, false);
+            docs_.cursor_shown();
+        }
+    } else if (enter) {
+        if (line < t.rows.size() && t.rows[line].file >= 0) {
+            const PlanFile& f = t.plan.files[static_cast<size_t>(t.rows[line].file)];
+            if (f.kind == PlanFile::kMake) {
+                status_.notify("The file is not there yet");
+            } else {
+                u32 at = t.rows[line].line;
+                if (at == ~0u) at = f.changes.empty() ? 0 : f.changes.front().line;
+                const std::string path = f.kind == PlanFile::kText ? f.at : f.path;
+                docs_.go_to(path, at + 1, 1);
+            }
+        }
+    } else {
+        return false;
+    }
+    panels_.key_taken();
+    status_.redraw();
+    return true;
+}
+
+void RefactorFeature::make() {
+    Doc* d = here(true);
+    if (!d) return;
+    std::shared_ptr<RefactorTab> t = d->refactor;
+    const LspWorkspaceEdit e = refactor_ticked(*t->ask.edit, t->plan);
+    if (e.empty()) return status_.notify("Nothing is ticked");
+    // (The changes are about the texts shown: a file changed since is not guessed at.)
+    std::vector<std::string> since;
+    for (const PlanFile& f : t->plan.files) {
+        if (f.kind != PlanFile::kText || plan_file_state(f) == 0) continue;
+        std::string now, why;
+        if (!text_now(f.at, &now, &why)) since.push_back(leaf(f.at) + " (" + why + ")");
+        else if (now != f.before) since.push_back(leaf(f.at) + " (changed since)");
+    }
+    if (!since.empty()) return status_.notify("Nothing changed, as the preview is out of date: " + session_.files_said(since) + ". Untick it, or ask again", 1);
+    const u64 id = d->id, from = t->from;
+    if (!make_edit(t->ask, e)) return;
+    t->settled = true;
+    docs_.close_tab(id);
+    if (from && from != id && docs_.find_doc(from)) docs_.show_doc(from);
+    if (t->ask.then) t->ask.then(true);
+}
+
+bool RefactorFeature::make_edit(const RefactorAsk& ask, const LspWorkspaceEdit& e) {
+    if (!ask.moved_to.empty() && fs_kind(ask.moved_to) == 0) return status_.notify("Nothing changed: " + leaf(ask.moved_to) + " is no longer where it was moved", 1), false;
+    std::string said;
+    const bool ok = code_.lsp_apply(e, &said, {ask.what, ask.save, true, ask.moved_from, ask.moved_to});
+    if (ok) said.insert(std::min(said.find(';'), said.size()), ask.note);  // (after how much changed)
+    status_.notify(ask.done + ": " + said, ok ? 0 : 1);
+    return ok;
+}
+
+// The tab going with nothing made (its server, waiting to hear, told so).
+void RefactorFeature::forget(const Doc& d) {
+    if (!d.refactor || std::exchange(d.refactor->settled, true) || !d.refactor->ask.then) return;
+    tasks_.main_queue().post([then = d.refactor->ask.then] { then(false); });
+}
+
+void RefactorFeature::offer(const std::string& prompt, const std::string& head, RefactorAsk ask) {
+    size_t edits = 0, made = 0, moved = 0, gone = 0;
+    const LspWorkspaceEdit& e = *ask.edit;
+    for (const LspFileEdit& f : e.files) edits += f.edits.size();
+    for (const LspFileOp& op : e.ops) (op.kind == LspFileOp::kCreate ? made : op.kind == LspFileOp::kRename ? moved : gone) += 1;
+    std::string first = head + ": " + std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(e.files.size()) + (e.files.size() == 1 ? " file" : " files");
+    for (const auto& [n, done] : {std::pair<size_t, const char*>{made, "made"}, {moved, "renamed"}, {gone, "deleted"}})
+        if (n) first += ", " + std::to_string(n) + (n == 1 ? " file " : " files ") + done;
+    std::vector<std::string> items = {first + ask.note};
+    const std::string* root = workspace_.open_folder();
+    // (Each open file it changes, as its text is now: the change is about
+    // that text, and is not made to one typed in since.)
+    std::vector<std::pair<u64, u64>> revs;
+    for (const LspFileEdit& f : e.files) {
+        items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
+        if (const Doc* d = session_.edit_doc(f.path)) revs.emplace_back(d->id, d->ed.revision());
+    }
+    status_.choose(prompt, std::move(items), [this, ask = std::move(ask), revs](int i) {
+        if (i > 0) return show(ask, static_cast<size_t>(i) - 1);
+        for (const auto& [id, rev] : revs)
+            if (const Doc* d = docs_.find_doc(id); !d || d->ed.revision() != rev) return status_.notify("Nothing changed: the text changed meanwhile", 1);
+        const bool ok = make_edit(ask, *ask.edit);
+        if (ask.then) ask.then(ok);
+    });
+    status_.find_ask_footer("on a file: its changes first");
+}
+
+void RefactorFeature::files_moved(std::vector<std::pair<std::string, std::string>> moves) {
+    std::erase_if(moves, [](const auto& m) { return m.first == m.second; });
+    if (moves.empty()) return;
+    std::string root;
+    if (const std::string* open = workspace_.open_folder(); open && in_folder(moves.front().second, *open)) root = *open;
+    // (Python's project: its interpreter's, else found by its files.)
+    std::string python;
+    const bool here = !is_remote(moves.front().second);
+    if (here)
+        if (const std::optional<PyFound> py = python_.python_known(up(moves.front().second)); py) python = py->root;
+    Texts open;
+    for (const Doc* d : docs_.open_docs())
+        if (!d->ed.path.empty() && d->title.empty() && !d->loading && !d->read_only && d->ed.modified() && d->ed.buf.size() <= kSourceMost)
+            open[is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path)] = d->ed.buf.text(0, d->ed.buf.size());
+    FinderOptions how;
+    how.ignore = workspace_.config().search_ignore;
+    how.gitignore = workspace_.config().search_gitignore;
+    ++busy_;
+    session_.copy_thread([this, moves = std::move(moves), root, python, here, open = std::move(open), how](std::stop_token stop) {
+        const std::function<bool()> stopped = [&stop] { return stop.stop_requested(); };
+        LspWorkspaceEdit includes, imports;
+        includes.utf16 = imports.utf16 = false;
+        include_edits(root.empty() ? project_root_of(moves.front().second) : root, moves, how, open, stopped, &includes);
+        if (here) python_edits(python.empty() ? python_project_root(up(moves.front().second)) : python, moves, open, stopped, &imports);
+        if (stopped()) return;
+        const bool c = !includes.empty(), py = !imports.empty();
+        auto edit = std::make_shared<LspWorkspaceEdit>(std::move(includes));
+        edit->files.insert(edit->files.end(), std::make_move_iterator(imports.files.begin()), std::make_move_iterator(imports.files.end()));
+        std::ranges::stable_sort(edit->files, {}, &LspFileEdit::path);
+        tasks_.main_queue().post([this, moves, edit, c, py] {
+            --busy_;
+            if (edit->empty()) return;
+            RefactorAsk ask;
+            const std::string what = c && py ? "#includes and imports" : c ? "#includes" : "imports";
+            ask.title = "The " + what + " after the move";
+            ask.what = "the " + what + " after a move";
+            ask.done = c && py ? "Includes and imports updated" : c ? "Includes updated" : "Imports updated";
+            ask.edit = edit;
+            ask.moved_from = moves.front().first, ask.moved_to = moves.front().second;
+            const std::string prompt = moves.size() > 1 ? "Files were moved" : leaf(moves.front().first) == leaf(moves.front().second) ? leaf(moves.front().first) + " was moved" : leaf(moves.front().first) + " was renamed";
+            const std::string head = "Update the " + what;
+            if (!status_.find_open()) return offer(prompt, head, std::move(ask));
+            // (Something else is being typed in the box: a message that waits, not the list over it.)
+            status_.notify_act(prompt + ": its " + what + " can follow", 0, "Show", [this, prompt, head, ask] { offer(prompt, head, ask); });
+        });
+    });
+}
+
+}  // namespace blit

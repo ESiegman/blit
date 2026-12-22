@@ -36,7 +36,7 @@ import sys
 IFACE = """bufferaccess panelhost taskrunner status workspace buildaccess gitaccess forgeaccess
 debugaccess boardaccess hdlaccess lspaccess pythonaccess notebookaccess matlabaccess scriptaccess
 docsaccess testaccess perfaccess termaccess frameaccess layoutaccess inputaccess sessionaccess
-viewaccess""".split()
+viewaccess refactoraccess""".split()
 
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's
@@ -151,7 +151,7 @@ DOMAINS = {
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
     "scripts": "luavalues scripthooks folderopts appplugin appplugins",
-    "lsp": "applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
+    "lsp": "refactorplan headermove apprefactor applsp appsnippet snippet appspell spell appnumber appdoccomment docstub appencoding",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig.

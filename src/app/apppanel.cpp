@@ -33,6 +33,7 @@
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
+#include "apprefactor.hpp"
 #include "appvalidusage.hpp"
 #include "builds.hpp"
 #include "cmakeproj.hpp"
@@ -889,6 +890,7 @@ void App::sync_panel() {
         find_stale();  // (a folder read: it may have news)
         watch_follow();  // (a folder read: watched too)
     }
+    std::vector<std::pair<std::string, std::string>> moved;  // (another machine's, done there now)
     for (FileTree::Change& c : s.tree.take_changes()) {
         if (!c.error.empty() && c.kind == FileTree::Change::kTrashed && !c.forever) {
             // (Another machine's that its Trash would not take: deleted for good, if wanted.)
@@ -901,12 +903,24 @@ void App::sync_panel() {
         } else if (c.kind == FileTree::Change::kRenamed) {
             renamed_on_disk(c.path, c.to);
             if (s.selected == c.path) s.selected = c.to;
+            moved.emplace_back(c.path, c.to);
         } else if (c.kind == FileTree::Change::kTrashed && s.selected == c.path) {
             s.selected.clear();
         }
         s.touch();
         dirty_ = true;
     }
+    if (!moved.empty()) panel_moved(std::move(moved), "the move in the file tree");
+}
+
+// Files or folders renamed or moved in the tree: a change to files that
+// "Undo the last change to files" takes back (appfiletx.cpp), and what
+// named them (#includes, imports) made to follow, once asked (apprefactor.cpp).
+void App::panel_moved(std::vector<std::pair<std::string, std::string>> moves, const std::string& what) {
+    FileTx tx{what, 0, {}};
+    for (const auto& [from, to] : moves) tx.steps.push_back({FileStep::kMove, from, to, {}, {}});
+    files_keep(FilesUndo{std::move(tx), {}, {}});
+    refactors().files_moved(std::move(moves));
 }
 
 bool App::panel_busy() const { return side_->tree.busy(); }
@@ -1547,7 +1561,8 @@ void App::panel_commit_input() {
                 return x;
             };
             if (lower(s.input_at) != lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
-                files_keep(FilesUndo{FileTx{"the rename in the file tree", 0, {{FileStep::kMove, s.input_at, to, {}, {}}}}, {}, {}});
+                panel_moved({{s.input_at, to}}, "the rename in the file tree");
+            else refactors().files_moved({{s.input_at, to}});
         }
     } else if (kind != Side::kNoInput) {
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);
@@ -1902,6 +1917,7 @@ bool App::panel_drop(const std::string& path, float x, float y) {
     // Each that can be moved is; those that cannot are said in one notice
     // (with how many were, when some were).
     std::vector<std::string> failed;
+    std::vector<std::pair<std::string, std::string>> done;  // (those on this machine; another's come when they are done there: sync_panel)
     size_t moved = 0;
     for (const std::string& from : moving) {
         FileTree::Node* node = s.tree.find(from);
@@ -1916,9 +1932,11 @@ bool App::panel_drop(const std::string& path, float x, float y) {
         ++moved;
         const std::string to = dest + "/" + from.substr(from.find_last_of('/') + 1);
         renamed_on_disk(from, to);  // (an open file, or one in a folder moved, follows it)
+        if (!is_remote(from)) done.emplace_back(from, to);
         if (s.selected == from) s.selected = to;
     }
     s.chosen.clear();
+    if (!done.empty()) panel_moved(std::move(done), "the move in the file tree");
     if (!failed.empty()) {
         std::string say = moved ? std::to_string(moved) + " of " + std::to_string(moved + failed.size()) + " moved into " + into_name + "; not moved:" : "";
         for (const std::string& why : failed) say += (say.empty() ? "" : "\n") + why;

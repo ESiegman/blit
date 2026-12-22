@@ -513,8 +513,8 @@ def test_rename(t):
     t.check("F2 asks for the new name, starting from the old", got(t, on + ";key:F2;lspwait;finddump"), "input [shared] 0 :")
     t.check("Vim's grn too (Neovim's key, for a desktop that keeps F2)", got(t, "text:w;text:g;text:r;text:n;lspwait;finddump", init="vim"), "input [shared] 0 :")
     common = on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
-    t.check("then shows what it would change, file by file", got(t, common + ";finddump"), "pick [] 4 : >Rename to common: 4 edits in 3 files a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
-    t.check("clangd before its index is built: said to be the open files' only", got(t, common + ";finddump", init="clangd"), "pick [] 4 : >Rename to common: 4 edits in 3 files (open files only) a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
+    t.check("then shows what it would change, file by file", got(t, common + ";finddump"), "pick [] (on a file: its changes first) 4 : >Rename to common: 4 edits in 3 files a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
+    t.check("clangd before its index is built: said to be the open files' only", got(t, common + ";finddump", init="clangd"), "pick [] (on a file: its changes first) 4 : >Rename to common: 4 edits in 3 files (open files only) a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
     fmt = P + "/fmt.cpp"
     g, said = run(t, on + ";key:F2;lspwait;finddump", fmt, init="clangd")
     t.check("and a name declared in a file that is not open: not renamed, and why", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, which is not open, and clangd's index is not built yet")
@@ -522,7 +522,7 @@ def test_rename(t):
     t.check("the same with the index off", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, which is not open, and clangd's background index is off")
     g, said = run(t, "open:%s/fmt.hpp;open:%s/fmt.cpp;lspsettle;%s;key:F2;lspwait;finddump" % (P, P, on), fmt, init="clangd")
     t.check("with that file open: declared in a header, which files not open may use, not renamed", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's index is not built yet")
-    t.check("and with the index built, renamed everywhere", got(t, on + ";key:F2;lspwait;key:ctrl+U;text:fmt_record;key:Return;lspwait;finddump", fmt, init="index0"), "pick [] 3 : >Rename to fmt_record: 2 edits in 2 files fmt.cpp  1 edit fmt.hpp  1 edit")
+    t.check("and with the index built, renamed everywhere", got(t, on + ";key:F2;lspwait;key:ctrl+U;text:fmt_record;key:Return;lspwait;finddump", fmt, init="index0"), "pick [] (on a file: its changes first) 3 : >Rename to fmt_record: 2 edits in 2 files fmt.cpp  1 edit fmt.hpp  1 edit")
     # Declared in an open header, called in an open file, defined in one that
     # is not open: clangd with its index off gives the header's declaration as
     # the definition (it cannot see the other); while it indexes, the file
@@ -549,7 +549,7 @@ def test_rename(t):
     t.check("one undo takes it back in the open file", got(t, common + ";key:Return;key:cmd+Z;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / ")
     g, said = run(t, common + ";lua:blit.insert('x');key:Return;lsptext")
     g += " / " + said + " / " + read(P + "/d.cpp").rstrip("\n")
-    t.check("typed in while what it changes is on show: Enter makes none of it", g, "int sxhared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Cannot rename: the text changed meanwhile / shared in d, not open")
+    t.check("typed in while what it changes is on show: Enter makes none of it", g, "int sxhared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Nothing changed: the text changed meanwhile / shared in d, not open")
     g, said = run(t, right(20) + ";key:F2;lspwait;finddump")
     t.check("a name the server will not rename: it says why", g + " / " + said, "closed / blit: Cannot rename: ERROR cannot be renamed")
     g, said = run(t, on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;key:Home;text:xx;lspwait;lsptext", init="late")
@@ -657,18 +657,6 @@ def test_refactor_and_includes(t):
     setup(t)
     t.check("Refactor…: the refactorings alone", got(t, "diagwait;key:Down;key:Down;command:Refactor…;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
     t.check("Add the missing #include: none here, and said so", run(t, "diagwait;key:Down;key:Down;command:Add the missing #include;lspwait")[1], "blit: No #include to add here (on a name the compiler does not know)")
-
-
-def test_rename_showing_each_edit(t):
-    # A rename whose edits are a results tab first: dd drops one, "Replace
-    # in the hits left" makes the rest.
-    setup(t)
-    P = t.path("proj")
-    edit = right(5) + ";command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
-    t.check("each edit, a hit", got(t, edit + ";resultsdump"), "Rename to common: a.cpp  (2 hits)|>  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|  1: shared = 2  # HINT|     \u21b3 \u2192 common||d.cpp  (1 hit)|  1: shared in d, not open|     \u21b3 \u2192 common")
-    t.check("dd drops one", got(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;resultsdump"), "Rename to common: a.cpp  (2 hits)|  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|>  1: shared = 2  # HINT|     \u21b3 \u2192 common")
-    run(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;command:Replace in the hits left;lspwait;settle")
-    t.check("those left made", read(P + "/b.py") + read(P + "/d.cpp"), "common = 2  # HINT\nshared in d, not open\n")
 
 
 def test_a_headers_context_told_to_clangd(t):
@@ -1243,7 +1231,7 @@ def test_client_commands(t):
     got_, _ = lens("lensclick:1;frame;statusdump")
     t.check("slang.showLocation: there", got_[-1] if got_ else "", "pick.cpp | Ln 1, Col 5 Spaces: 4 LF C++ \u00b7 fakec")
     got_, _ = lens("command:Run a language server command…;frame;finddump")
-    t.check("Run a language server command…: the server's commands", got_[-1] if got_ else "", "pick [] 5 : >fake.comment fake.chosen fake.places fake.echo fake.show")
+    t.check("Run a language server command…: the server's commands", got_[-1] if got_ else "", "pick [] 6 : >fake.comment fake.chosen fake.places fake.echo fake.show fake.louder")
     got_, _ = lens("command:Run a language server command…;text:fake.places;findwait;key:Return;frame;key:Return;lspwait;frame;finddump")
     t.check("one whose answer is places: to choose from", got_[-1] if got_ else "", "pick [] 2 : >pick.cpp:1  int x; pick.cpp:2  PICK here")
     _, said = lens("command:Run a language server command…;text:fake.echo;findwait;key:Return;frame;text:\"hi\", 3;key:Return;lspwait;frame")

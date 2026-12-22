@@ -260,6 +260,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hdlnet.cpp, hdlnet.hpp`: A signal's drivers and loads through the elaborated design
 - `hdlpkg.cpp, hdlpkg.hpp`: HDL package managers' files
 - `hdlyosys.cpp, hdlyosys.hpp`: How yosys reads a design's sources, for the schematic, the state machines and the drivers and loads through the design
+- `headermove.cpp, headermove.hpp`: Files moved or renamed
 - `heaptrace.cpp, heaptrace.hpp`: ESP-IDF's heap tracing, read (appheaptrace.cpp)
 - `hexdiff.cpp, hexdiff.hpp`: Two files' bytes compared (milestone 24's hex diff)
 - `hipify.cpp, hipify.hpp`: HIPIFY's statistics: what `hipify-clang --print-stats` prints after it ports CUDA to HIP ("[HIPIFY] info: file 'x.cu' statistics:", its counts, then its refe...
@@ -343,6 +344,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
 - `redact.cpp, redact.hpp`: Secrets hidden on screen
+- `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
@@ -605,6 +607,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
+- `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
@@ -692,6 +695,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `panelhost.hpp`: PanelHost: what the window shows besides the text being edited.
 - `perfaccess.hpp`: PerfAccess: performance work
 - `pythonaccess.hpp`: PythonAccess: the project's Python
+- `refactoraccess.hpp`: RefactorAccess: a change to many files looked over before it is made (apprefactor.hpp)
 - `scriptaccess.hpp`: ScriptAccess: init.lua and the plugins
 - `sessionaccess.hpp`: SessionAccess: the session's files and window
 - `status.hpp`: Status: what the user is told and asked.

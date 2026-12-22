@@ -84,6 +84,7 @@ constexpr std::string_view kOptionK = kPrimaryMod == SDL_KMOD_GUI ? "Option+K" :
 // (Tab goes on to the next in the box: the next row, this one marked; the
 // other field, the next kind, the name completed. What turns one search into another has a
 // chord: the one that opens that search.)
+constexpr std::string_view kOptionEnter = kPrimaryMod == SDL_KMOD_GUI ? "Option+Enter" : "Alt+Enter";
 constexpr std::string_view kOptionM = kPrimaryMod == SDL_KMOD_GUI ? "Option+M" : "Alt+M";
 constexpr Hint kHintsNames[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftF, "search in files"}, {"Tab", "mark"}};
 constexpr Hint kHintsLine[] = {{"Enter", "go to the line"}};
@@ -92,10 +93,11 @@ constexpr Hint kHintsMarked[] = {{"Enter", "open those marked"}, {kCmdEnter, "be
 constexpr Hint kHintsPickMark[] = {{"Enter", "choose"}, {"Tab", "mark"}, {"Esc", "cancel"}};
 constexpr Hint kHintsPickMarked[] = {{"Enter", "take those marked"}, {"Tab", "mark or unmark"}, {"Esc", "cancel"}};
 constexpr Hint kHintsBack[] = {{"Backspace", "back to files"}};
-constexpr Hint kHintsTextReplace[] = {{kCmdEnter, "replace all"}, {"Enter", "open"}, {"Tab", "other field"}};
+constexpr Hint kHintsTextReplace[] = {{kCmdEnter, "replace all"}, {kOptionEnter, "see each change"}, {"Enter", "open"}, {"Tab", "other field"}};
 constexpr Hint kHintsFile[] = {{"Enter", "next"}, {"Shift+Enter", "previous"}, {kCmdOptionF, "replace"}};
 constexpr Hint kHintsFileReplace[] = {{"Enter", "replace"}, {kCmdEnter, "all"}, {"Tab", "other field"}};
-constexpr Hint kHintsSure[] = {{"Enter", "replace"}, {"Esc", "not now"}};
+constexpr Hint kHintsTextShown[] = {{kCmdEnter, "see each change"}, {"Enter", "open"}, {"Tab", "other field"}};
+constexpr Hint kHintsSure[] = {{"Enter", "replace"}, {kOptionEnter, "see each change"}, {"Esc", "not now"}};
 constexpr std::string_view kWithLabel = "Replace with";
 constexpr std::string_view kGlobsLabel = "In files";
 // Matches counted in the file ("3 of 12"), at most, and in a file no larger
@@ -987,7 +989,7 @@ void App::find_open(int mode, const std::string& typed) {
     // it to type onto. (A path is typed onto: it is where to look.)
     f.all = !typed.empty() && (mode == kFindInput || mode == kFindPick);
     f.beside = false;
-    f.replacing = f.in_with = f.with_all = f.asking = false;  // (asked for afterwards, by whoever wants them)
+    f.replacing = f.in_with = f.with_all = f.asking = f.show_first = false;  // (asked for afterwards, by whoever wants them)
     f.in_globs = f.globs_all = false;
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
@@ -2636,6 +2638,10 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
                 else find_accept();
                 break;
             }
+            if (f.mode == kFindText && f.replacing && ((k.mod & SDL_KMOD_ALT) || (cmd && f.show_first))) {  // (each change shown first)
+                finding().files_preview();
+                break;
+            }
             if (f.mode == kFindText && f.replacing && cmd && !f.asking) {
                 finding().files_ask();
                 break;
@@ -2989,7 +2995,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         std::span<const Hint> hints;
         switch (f.mode) {
             case kFindNames: hints = f.sigil ? std::span<const Hint>(kHintsBack) : f.line_only() ? std::span<const Hint>(kHintsLine) : std::span<const Hint>(kHintsNames); break;
-            case kFindText: hints = f.asking ? std::span<const Hint>(kHintsSure) : f.replacing ? std::span<const Hint>(kHintsTextReplace) : std::span<const Hint>(kHintsText); break;
+            case kFindText: hints = f.asking ? std::span<const Hint>(kHintsSure) : f.replacing && f.show_first ? std::span<const Hint>(kHintsTextShown) : f.replacing ? std::span<const Hint>(kHintsTextReplace) : std::span<const Hint>(kHintsText); break;
             case kFindFile: hints = f.replacing ? std::span<const Hint>(kHintsFileReplace) : std::span<const Hint>(kHintsFile); break;
             case kFindOpen: hints = kHintsOpen; break;
             case kFindSave: hints = kHintsSave; break;
@@ -3821,6 +3827,7 @@ BLIT_COMMANDS(Finding, 300) {
     cmds.own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     cmds.own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
     cmds.own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { finding().replace_in_files(); });
+    cmds.own("Replace in files, showing each change first", {}, [this] { finding().replace_shown_first(); });
     // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
     cmds.own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
     cmds.own("Edit the pinned files", {}, [this] { pins_edit(); });
