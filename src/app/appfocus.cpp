@@ -29,7 +29,7 @@ void App::focus_toggle(u8 mode) {
     // (Presenting, the terminals' split goes: with no tab bar or divider, the
     // build's output read as part of the file. Back as it was after.)
     if (focus_mode_ == kFocusShow && was != kFocusShow) {
-        focus_dock_ = dock_pane() != nullptr;
+        focus_dock_ = dock_pane() && !dock_pane()->floating;
         if (focus_dock_) dock_hide();
         if (const u64 src = markdown().present()) focus_md_source_ = src;  // (a Markdown file: presented as its preview, slide by slide)
     } else if (was == kFocusShow && focus_mode_ != kFocusShow) {

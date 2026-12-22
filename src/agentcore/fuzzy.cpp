@@ -1,5 +1,7 @@
 #include "fuzzy.hpp"
 
+#include "finder.hpp"  // (FindScope::matches: a filter's glob)
+
 #include <algorithm>
 #include <cstring>
 
@@ -42,11 +44,132 @@ struct Rarity {
 };
 constexpr Rarity kRarity;
 
+inline bool in_word(u8 c) { return is_lower(low(c)) || is_digit(c) || c == '_' || c >= 0x80; }
+
+constexpr std::string_view kExtSign = "ext:";
+
+// What comes after "ext:", as a filter keeps it (in lower case, no dots in
+// front, no empty ones); false if it is no list of extensions.
+bool extensions(std::string_view s, std::string* out) {
+    out->clear();
+    for (size_t at = 0; at <= s.size();) {
+        const size_t comma = std::min(s.find(',', at), s.size());
+        std::string_view one = s.substr(at, comma - at);
+        while (one.starts_with('.')) one.remove_prefix(1);
+        for (const char c : one)
+            if (!in_word(static_cast<u8>(c)) && c != '+' && c != '-' && c != '.') return false;
+        if (!one.empty()) {
+            if (!out->empty()) *out += ',';
+            for (const char c : one) *out += static_cast<char>(low(static_cast<u8>(c)));
+        }
+        at = comma + 1;
+    }
+    return true;
+}
+
+FuzzyTerm word_term(std::string_view w, FuzzyTerm::Kind kind = FuzzyTerm::kWord) {
+    FuzzyTerm t;
+    t.kind = kind;
+    t.text = std::string(w);
+    for (const char c : t.text) t.exact_case = t.exact_case || is_upper(static_cast<u8>(c));
+    return t;
+}
+
+// One word typed, read: a term, or none (a filter with nothing in it yet).
+bool read_term(std::string_view w, FuzzyTerm* out) {
+    const size_t signs = w.find_first_not_of('\\');
+    if (signs != std::string_view::npos && signs > 0) {  // a sign after a backslash is no sign
+        const std::string_view rest = w.substr(signs);
+        if (rest[0] == '!' || rest[0] == '@' || rest[0] == '#' || rest.starts_with(kExtSign)) w.remove_prefix(1);
+        *out = word_term(w);
+        return true;
+    }
+    const bool leaves_out = w.starts_with('!');
+    const std::string_view what = leaves_out ? w.substr(1) : w;
+    if (std::string list; what.starts_with(kExtSign) && extensions(what.substr(kExtSign.size()), &list)) {
+        out->kind = leaves_out ? FuzzyTerm::kNotExt : FuzzyTerm::kExt;
+        out->exact_case = out->word = false;
+        out->text = std::move(list);
+        return !out->text.empty();
+    }
+    *out = word_term(what, leaves_out ? FuzzyTerm::kNot : FuzzyTerm::kWord);
+    return !what.empty();
+}
+
+template <class F>
+void each_word(std::string_view typed, F&& f) {
+    for (size_t i = 0; i < typed.size();) {
+        while (i < typed.size() && typed[i] == ' ') ++i;
+        size_t e = i;
+        while (e < typed.size() && typed[e] != ' ') ++e;
+        if (e > i) f(typed.substr(i, e - i));
+        i = e;
+    }
+}
+
+template <class F>
+bool any_extension(std::string_view list, F&& f) {
+    for (size_t at = 0; at < list.size();) {
+        const size_t comma = std::min(list.find(',', at), list.size());
+        if (f(list.substr(at, comma - at))) return true;
+        at = comma + 1;
+    }
+    return false;
+}
+
+// Does a path's file have one of the extensions ("ext:gz" and "ext:tar.gz"
+// both take a.tar.gz)? A name that is all extension (.gitignore) has none.
+bool path_has(std::string_view path, std::string_view list) {
+    const std::string_view name = path.substr(path.rfind('/') + 1);  // (npos + 1: all of it)
+    return any_extension(list, [&](std::string_view ext) {
+        if (name.size() < ext.size() + 2 || name[name.size() - ext.size() - 1] != '.') return false;
+        return find_text(name, ext, true, name.size() - ext.size()) != std::string_view::npos;
+    });
+}
+
+// Does a text name a file with one of them: "src/a.cpp:12  said here"?
+bool text_has(std::string_view text, std::string_view list) {
+    return any_extension(list, [&](std::string_view ext) {
+        for (size_t at = 0; (at = find_text(text, ext, true, at)) != std::string_view::npos; ++at) {
+            const size_t end = at + ext.size();
+            if (at < 2 || text[at - 1] != '.' || text[at - 2] == ' ' || text[at - 2] == '/') continue;
+            if (end < text.size() && (in_word(static_cast<u8>(text[end])) || (text[end] == '.' && end + 1 < text.size() && in_word(static_cast<u8>(text[end + 1]))))) continue;
+            return true;
+        }
+        return false;
+    });
+}
+
+// Does a filter let a path in?
+bool lets_path(const FuzzyTerm& t, std::string_view path) {
+    if (t.kind != FuzzyTerm::kNot) return path_has(path, t.text) == (t.kind == FuzzyTerm::kExt);
+    if (!t.text.ends_with('/') && t.text.find('*') == std::string::npos) return find_text(path, t.text, !t.exact_case) == std::string_view::npos;
+    if (t.exact_case) return !FindScope::matches(t.text, path);
+    std::string lower(path);
+    for (char& c : lower) c = static_cast<char>(low(static_cast<u8>(c)));
+    return !FindScope::matches(t.text, lower);
+}
+
+bool lets_text(const FuzzyTerm& t, std::string_view text) {
+    if (t.kind == FuzzyTerm::kNot) return find_text(text, t.text, !t.exact_case) == std::string_view::npos;
+    return text_has(text, t.text) == (t.kind == FuzzyTerm::kExt);
+}
+
+// Is what comes after a "!" a path or a glob, and not code ("!ready",
+// "!*p", "!(a/b)")?
+bool like_path(std::string_view s) {
+    for (const char c : s)
+        if (!in_word(static_cast<u8>(c)) && std::string_view("/.*?-+").find(c) == std::string_view::npos) return false;
+    if (s.find('/') != std::string_view::npos) return s.find_first_not_of("/*.") != std::string_view::npos;
+    const size_t star = s.find('*');
+    return star != std::string_view::npos && s.size() > 1 && (star > 0 || (s[1] == '.' && s.size() > 2));
+}
+
 }  // namespace
 
 bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text) {
     const size_t m = term.text.size(), n = text.size();
-    if (m == 0) return true;
+    if (m == 0 || term.filter()) return true;
     if (m > n) return false;
     const u8* p = reinterpret_cast<const u8*>(term.text.data());
     const u8* t = reinterpret_cast<const u8*>(text.data());
@@ -79,24 +202,81 @@ bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text) {
 
 std::vector<FuzzyTerm> fuzzy_terms(std::string_view typed) {
     std::vector<FuzzyTerm> out;
-    for (size_t i = 0; i < typed.size();) {
-        while (i < typed.size() && typed[i] == ' ') ++i;
-        size_t e = i;
-        while (e < typed.size() && typed[e] != ' ') ++e;
-        if (e > i) {
-            FuzzyTerm t;
-            t.text = std::string(typed.substr(i, e - i));
-            for (const char c : t.text) t.exact_case = t.exact_case || is_upper(static_cast<u8>(c));
-            out.push_back(std::move(t));
-        }
-        i = e;
-    }
+    each_word(typed, [&](std::string_view w) {
+        if (FuzzyTerm t; read_term(w, &t)) out.push_back(std::move(t));
+    });
     return out;
+}
+
+std::vector<FuzzyTerm> plain_terms(std::string_view typed) {
+    std::vector<FuzzyTerm> out;
+    each_word(typed, [&](std::string_view w) { out.push_back(word_term(w)); });
+    return out;
+}
+
+std::string fuzzy_words(std::string_view typed) {
+    std::string out;
+    for (const FuzzyTerm& t : fuzzy_terms(typed))
+        if (!t.filter()) out += (out.empty() ? "" : " ") + t.text;
+    return out;
+}
+
+TextAsked text_asked(std::string_view typed) {
+    TextAsked out;
+    // (What is left keeps its own spaces: a word taken out takes those after it.)
+    for (size_t i = 0; i < typed.size();) {
+        const size_t from = i;
+        while (i < typed.size() && typed[i] == ' ') ++i;
+        const size_t at = i;
+        while (i < typed.size() && typed[i] != ' ') ++i;
+        const std::string_view w = typed.substr(at, i - at);
+        const size_t signs = std::min(w.find_first_not_of('\\'), w.size());
+        const std::string_view sign = w.substr(signs), what = sign.starts_with('!') ? sign.substr(1) : sign;
+        std::string list;
+        if (w == "!" && i == typed.size() && from > 0) continue;  // (a filter begun after the words: not looked for yet)
+        const bool ext = what.starts_with(kExtSign) && extensions(what.substr(kExtSign.size()), &list);
+        if (!ext && !(sign.starts_with('!') && like_path(what))) {
+            out.text += typed.substr(from, i - from);
+        } else if (signs > 0) {  // (one backslash is the way to look for it as it stands)
+            out.text += typed.substr(from, at - from);
+            out.text += w.substr(1);
+        } else if (FuzzyTerm t; read_term(w, &t)) {
+            out.filters.push_back(std::move(t));
+        }
+    }
+    if (!out.filters.empty())  // (and no space is left where one was, at either end)
+        while (out.text.starts_with(' ')) out.text.erase(0, 1);
+    return out;
+}
+
+bool fuzzy_narrows(std::span<const FuzzyTerm> was, std::span<const FuzzyTerm> now) {
+    if (was.size() > now.size()) return false;
+    for (size_t i = 0; i < was.size(); ++i)
+        if (was[i].filter() || now[i].filter() ? was[i] != now[i] : !now[i].text.starts_with(was[i].text)) return false;
+    return true;
+}
+
+std::string filters_said(std::span<const FuzzyTerm> terms) {
+    std::string only, without;
+    for (const FuzzyTerm& t : terms) {
+        if (!t.filter()) continue;
+        std::string& to = t.kind == FuzzyTerm::kExt ? only : without;
+        auto add = [&](std::string_view dot, std::string_view s) {
+            if (!to.empty()) to += ", ";
+            to.append(dot).append(s);
+        };
+        if (t.kind == FuzzyTerm::kNot) add("", t.text);
+        else (void)any_extension(t.text, [&](std::string_view e) { return add(".", e), false; });
+    }
+    if (!only.empty()) only = "only " + only;
+    if (!without.empty()) without = "without " + without;
+    return only + (only.empty() || without.empty() ? "" : ", ") + without;
 }
 
 int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* at) {
     const size_t m = term.text.size(), n = text.size();
     if (m == 0) return 0;
+    if (term.filter()) return lets_text(term, text) ? 0 : -1;
     if (m > n) return -1;
     const u8* p = reinterpret_cast<const u8*>(term.text.data());
     const u8* t = reinterpret_cast<const u8*>(text.data());
@@ -167,7 +347,13 @@ int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, st
     const size_t slash = path.rfind('/');
     const size_t name = slash == std::string_view::npos ? 0 : slash + 1;
     int total = 0;
+    bool words = false;
     for (const FuzzyTerm& term : terms) {
+        if (term.filter()) {
+            if (!lets_path(term, path)) return -1;
+            continue;
+        }
+        words = true;
         int best = -1;
         // In the file's name alone, if it is all there (and no folder was typed).
         if (name > 0 && term.text.find('/') == std::string::npos) {
@@ -187,7 +373,8 @@ int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, st
         total += best;
     }
     // Of equals, the one nearer the top and the shorter.
-    return total - static_cast<int>(std::min<size_t>(path.size(), 240) / 16);
+    // (With filters alone, all are as good as each other.)
+    return (words ? total : kInName) - static_cast<int>(std::min<size_t>(path.size(), 240) / 16);
 }
 
 size_t find_term(std::string_view hay, const FuzzyTerm& term, size_t from) {

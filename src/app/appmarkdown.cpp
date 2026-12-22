@@ -102,6 +102,8 @@ struct MdView {
     float coloured_bg[3] = {-1, -1, -1};
     u32 top = 0;           // the first row shown
     u64 followed = ~0ull;  // the source's line it was last scrolled to
+    u64 start = ~0ull;     // in place of its file: the line at the file's top then, to be at its own (until rows come)
+    u32 placed = 0;        // and the row that was put there
     double wheel = 0;      // a touchpad's fractions of a row, kept
     // As drawn: the cells, where, and the links in them.
     TextBox box;
@@ -649,7 +651,7 @@ void MarkdownFeature::open() {
         if (layout_.tab_find(src.md->source, &p, &at)) layout_.tab_focus_at(p, at);
         return;
     }
-    if (const u64 shown = view_of(layout_, src.id, false)) {
+    if (const u64 shown = layout_.preview_here() ? 0 : view_of(layout_, src.id, false)) {
         layout_.tab_to_front(shown);
         status_.redraw();
         return;
@@ -659,7 +661,7 @@ void MarkdownFeature::open() {
     const std::string name = src.ed.path.empty() ? std::string("untitled") : src.ed.path.substr(src.ed.path.find_last_of('/') + 1);
     Pane* const editing = input_.keys_split();
     Pane* into = nullptr;
-    if (notebook)  // (with another notebook's view: beside it)
+    if (notebook && !layout_.preview_here())  // (with another notebook's view: beside it)
         layout_.each_tab_split([&](Pane* p, Doc& d, bool) {
             if (p != editing && d.md && d.md->notebook && !layout_.split_floating(p)) into = p;
         });
@@ -862,6 +864,14 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 if (moved || row < v.top || row >= v.top + rows) v.top = row > rows / 3 ? row - rows / 3 : 0;
             }
         }
+        if (v.start != ~0ull && !v.rows.empty()) {
+            u32 row = 0;
+            for (u32 k = 0; k < v.rows.size() && v.rows[k].line <= v.start; ++k)
+                if (k == 0 || v.rows[k].line != v.rows[row].line) row = k;
+            v.top = v.start ? row : 0;
+            v.start = ~0ull;
+            v.placed = std::min(v.top, v.rows.size() > rows / 2 ? static_cast<u32>(v.rows.size()) - rows / 2 : 0);
+        }
         const u32 max_top = v.rows.size() > rows / 2 ? static_cast<u32>(v.rows.size()) - rows / 2 : 0;
         v.top = std::min(v.top, max_top);
 
@@ -1003,6 +1013,19 @@ u64 MarkdownFeature::present() {
     return id;
 }
 
+// A preview in place of its file (apppreview.cpp): begun with that line of
+// the file (from 0) at its top; and the line there now, once it has been
+// scrolled from where it began (false: it has not, or is no such preview).
+void MarkdownFeature::start_at(Doc& view, u64 line) {
+    if (view.md) view.md->start = line;
+}
+
+bool MarkdownFeature::read_to(const Doc& view, u64* line) const {
+    if (!view.md || view.md->rows.empty() || view.md->start != ~0ull || view.md->top == view.md->placed) return false;
+    *line = view.md->rows[std::min<size_t>(view.md->top, view.md->rows.size() - 1)].line;
+    return true;
+}
+
 // Slides: the rows a `---` line starts (a thematic break, outside the
 // front matter and code), else those of its headings of the first two
 // levels; the preview's top put at the next one, or the one before.
@@ -1067,8 +1090,18 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
         const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
         // (Done on the script, in its split, the keyboard staying here.)
         auto on_script = [&](auto fn) {
-            if (!src || !p || layout_.split_doc(p) != src) return false;
+            if (!src || !p) return false;
             Pane* const view = input_.keys_split();
+            if (front->over && p == view) {  // (in place of the script: that in front for as long as it takes)
+                const u64 id = front->id;
+                layout_.tab_focus_at(p, at);
+                fn();
+                layout_.tab_shown_there(id);
+                panels_.key_taken();
+                status_.redraw();
+                return true;
+            }
+            if (layout_.split_doc(p) != src) return false;
             layout_.split_lend(p);
             fn();
             layout_.split_lend(view);

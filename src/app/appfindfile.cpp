@@ -65,6 +65,7 @@ FindScope FindFeature::scope_of() {
     FindBox& f = box();
     FindScope sc;
     FindScope::parse(f.globs, &sc.include, &sc.exclude);
+    sc.filters = f.filters;  // (and those typed with the text)
     f.scope_note.clear();
     if (f.vendor_out) {
         for (const std::string& g : workspace_.config().vendor_globs) sc.exclude.push_back(g);
@@ -310,6 +311,7 @@ void FindFeature::files_ask() {
     FindBox& f = box();
     if (f.pattern.empty() || f.pattern.bad() || !input_.find_current(400) || !f.shown) return;
     const FindResults& r = *f.shown;
+    if (!f.marks.empty()) return say("Replacing changes every hit: open the marked ones as a tab (" + std::string("Open Search in files' hits as a tab") + ") to replace in those alone");
     if (r.searching) return say("Still searching: replace when it has finished");
     if (r.capped) return say("More than " + std::to_string(Finder::kMaxLines) + " lines have it: narrow the search to replace");
     u64 hits = 0;
@@ -403,7 +405,8 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
     FindBox& f = box();
     const bool open = status_.find_open() && f.mode == kFindText && f.shown && f.shown->text;
     if (open) input_.find_current(2000);
-    const std::shared_ptr<const FindResults> r = open ? f.shown : f.last;
+    const std::shared_ptr<const FindResults> some = open ? f.marked_hits() : nullptr;  // (those marked alone)
+    const std::shared_ptr<const FindResults> r = some ? some : open ? f.shown : f.last;
     if (!r || !r->index || r->hits.empty()) return false;
     const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
     const bool replacing = open ? f.replacing : f.last_replacing;

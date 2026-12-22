@@ -1224,6 +1224,28 @@ back.
   (the others move all the same), and one notice says which did not. A file
   open in a tab follows it.
 
+### The drawer
+
+**Ctrl+Option+\`** (Ctrl+Alt+\` on Linux) calls a tool up in a box over the
+text, the splits under it staying as they are: the tool it had last, the
+terminals to begin with. The same keys put it away, with what is in it kept
+and its programs still running, and the keyboard goes back to where it was.
+**Open a tool in the drawer…** lists what it can show: the terminals and
+the panel's tabs, Problems and Recent runs among them, which have commands
+of their own (**Terminal in the drawer**, **Problems in the drawer**,
+**Recent runs in the drawer**).
+
+Esc puts it away too, once the tool has no use for it (a filter typed is
+cleared first). In a terminal Esc belongs to the program, so it closes the
+drawer only when nothing could want it: at a shell's empty prompt (with
+the shell's marks, as for the previous prompt), when the program has ended,
+or over a file being followed. A click beside the drawer, or a file opened
+from it, puts it away as well.
+
+When the terminals' split is already on show, the keys go to it and back
+instead. The drawer is not part of the session's layout. The Files tab and
+the tools of the strip on the right cannot be in it.
+
 ### More windows
 
 Drag a tab out of the window and let go: it gets a

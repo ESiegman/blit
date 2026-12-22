@@ -29,6 +29,7 @@
 #include "keymods.hpp"
 #include "config.hpp"
 #include "filewatch.hpp"
+#include "fuzzy.hpp"
 #include "jobqueue.hpp"
 #include "doc.hpp"
 #include "appemb.hpp"
@@ -536,7 +537,7 @@ struct LspFeature::Assist {
     // Implementations, type definitions or declarations asked for; the other
     // half of a header and source pair; the outline; the project's symbols
     // shown as they come.
-    bool places_pending = false, switch_pending = false, outline_pending = false, outline_dock = false, symbols_live = false;
+    bool places_pending = false, switch_pending = false, outline_pending = false, outline_typed = false, outline_dock = false, symbols_live = false;
     std::vector<LspSymbol> symbol_rows;
     // The project's symbols: the kinds asked for ("fn:" before the name
     // typed; 0: any), and whether those in files outside the project folder
@@ -1163,10 +1164,11 @@ void LspFeature::sync_lsp() {
     }
     if ((news & Lsp::kOutline) && a.outline_pending) {
         a.outline_pending = false;
+        const bool dropped = std::exchange(a.outline_typed, false) && input_.find_sigil() != '@';  // (Go to file's "@", taken back meanwhile)
         bool tree = false;
-        std::vector<LspSymbol> list = outline_of(&tree);
+        std::vector<LspSymbol> list = dropped ? std::vector<LspSymbol>() : outline_of(&tree);
         if (tree) status_.notify(lsp_->server_name() + " gave no symbols (yet): these are the syntax tree's");
-        outline_show(std::move(list), ~0ull);
+        if (!dropped) outline_show(std::move(list), ~0ull);
     }
     if ((news & Lsp::kSymbols) && input_.find_everywhere_open()) {  // (Search everywhere's)
         a.symbol_rows = lsp_->found_symbols();
@@ -1971,6 +1973,12 @@ void LspFeature::lsp_switch_header() {
     other_half_open(path);
 }
 
+// Why there are no symbols: in Go to file's list, where "@" or "#" asked
+// for them there; else as a message.
+void LspFeature::say_none(const std::string& why) {
+    if (!input_.find_none(why)) status_.notify(why);
+}
+
 void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
     if (code_.outline_docked()) return code_.right_outline_take(std::move(symbols), false);  // (asked for the docked Outline)
     Assist& a = *assist_;
@@ -1978,7 +1986,7 @@ void LspFeature::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
     const std::vector<LspSymbol>& all = a.outline_rows;
     {
         if (all.empty()) {
-            status_.notify("No symbols in " + std::string(base_name(docs_.front_doc()->ed.path)));
+            say_none("No symbols in " + std::string(base_name(docs_.front_doc()->ed.path)));
         } else {
             // Each with its kind and the server's detail, indented as nested;
             // the one the cursor is in chosen to start with.
@@ -2038,12 +2046,15 @@ void LspFeature::lsp_outline() {
             lsp_close(kPopAll);
             outline_show(tree_symbols(d, all), ~0ull);
         } else if (server_text(d)) {
-            status_.notify(lsp_->ready() && lsp_doc_ == docs_.front_doc() ? lsp_->server_name() + " gives no outline" : why_none(d));
+            say_none(lsp_->ready() && lsp_doc_ == docs_.front_doc() ? lsp_->server_name() + " gives no outline" : why_none(d));
+        } else {
+            (void)input_.find_none("This tab has no symbols");
         }
         return;
     }
     lsp_close(kPopAll);
     a.outline_pending = true;
+    a.outline_typed = input_.find_sigil() == '@';
     lsp_->outline();
 }
 
@@ -2119,7 +2130,8 @@ void LspFeature::lsp_find_symbols() {
             return;
         }
         if (server_text(*docs_.front_doc()))
-            status_.notify(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_none(*docs_.front_doc()));
+            say_none(lsp_->ready() ? lsp_->server_name() + " does not find the project's symbols" : why_none(*docs_.front_doc()));
+        else (void)input_.find_none("No language server here: open one of the project's source files first");
         return;
     }
     lsp_close(kPopAll);
@@ -2130,6 +2142,7 @@ void LspFeature::lsp_find_symbols() {
         Assist& x = *assist_;
         std::string name;
         x.symbol_kinds = symbol_kinds_typed(typed, &name);
+        name = fuzzy_words(name);  // (its filters are the list's)
         const std::string* top = workspace_.open_folder();
         lsp_->find_symbols(name, top ? *top : std::string());
     };

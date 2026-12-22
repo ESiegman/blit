@@ -849,6 +849,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");
     cmd("se", "everything", "Search everywhere");
+    cmd("sV", "mark the row", "Find: mark the row (or unmark it), to take several");
     cmd("su", "resume last finder", "Reopen the last finder");
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
@@ -935,6 +936,11 @@ std::vector<Leaf> leader_tree() {
 
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");
+    cmd("td", "drawer", "Show or hide the drawer");
+    cmd("tD", "tool in the drawer\xE2\x80\xA6", "Open a tool in the drawer\xE2\x80\xA6");
+    cmd("tT", "in the drawer", "Terminal in the drawer");
+    cmd("tO", "problems, drawer", "Problems in the drawer");
+    cmd("tR", "recent runs, drawer", "Recent runs in the drawer");
     cmd("tn", "new", "New terminal");
     cmd("th", "new, this machine", "New terminal on this machine");
     cmd("tp", "python console", "Open the Python console");
@@ -1106,6 +1112,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("ue", "side panel", "Show or hide the side panel");
     cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
+    cmd("uV", "preview in place", "Preview in place of the file (on or off)");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");

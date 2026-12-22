@@ -95,7 +95,8 @@ struct FindScope {
     std::shared_ptr<const std::vector<std::string>> only;
     std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> texts;
     bool skip_generated = false;
-    bool any() const { return !include.empty() || !exclude.empty() || !folder.empty() || only || skip_generated; }
+    std::vector<FuzzyTerm> filters;  // and what is typed with the text itself ("ext:cpp", "!test/": text_asked), all of which must let it in
+    bool any() const { return !filters.empty() || !include.empty() || !exclude.empty() || !folder.empty() || only || skip_generated; }
     // What tells one scope from another (for keeping a search to narrow).
     std::string key() const;
     // Does a path from the root pass?
@@ -273,7 +274,9 @@ private:
     struct Bases {
         std::vector<Base> kept;  // shortest first
         // The longest kept that `typed` is typed onto, or null.
-        const Base* under(std::string_view typed, const std::shared_ptr<const FileIndex>& ix, u64 now_ns, u64 max_age_ns) const;
+        // (`names`: the terms typed now, for a search for names, whose
+        // filters may leave out less as they are typed: fuzzy_narrows.)
+        const Base* under(std::string_view typed, const std::shared_ptr<const FileIndex>& ix, u64 now_ns, u64 max_age_ns, const std::vector<FuzzyTerm>* names = nullptr) const;
         // A search made to the end: those it is not typed onto go.
         void add(Base b);
     };

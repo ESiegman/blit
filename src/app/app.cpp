@@ -2241,7 +2241,9 @@ void App::layout(int w, int h, FrameDesc& fd) {
     }
     time_bus_sync();  // (the tabs' time cursors: one moved by hand moves the linked others, apptimebus.cpp)
     place_panes(w, h);
+    preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
     peek_layout();  // (a peek's box: placed over its split, laid out last)
+    drawer_layout();  // (and the drawer's, over them all)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
@@ -2249,7 +2251,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
-        if (!p->doc) continue;
+        if (!p->doc || p->id == drawer_) continue;  // (the drawer after everything under it: drawer_draw)
         pane_ = p.get();
         place_view(pane_);  // (a file two splits show: this one's cursor and selection)
         pane_->view = fd.view_count;
@@ -2283,6 +2285,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     wave_layout(fd);   // (and a dump's waves')
     tool_layout(fd);   // (and a side panel tab shown as a tab: appreference.cpp)
     minimap_layout(fd);  // (and each split's minimap, down its right)
+    drawer_draw(fd, keys && pane_ == drawer_pane());  // (and the drawer over all of those: appdrawer.cpp)
     if (keys) desktop().ime_layout(fd);      // (what an input method is composing, at the cursor)
     if (first) {
         build_layout(w, fd);  // the Run button, over the top right tab bar's end
@@ -2838,9 +2841,11 @@ void App::handle_event(const SDL_Event& e) {
                     jump_if_moved(from);
                     break;
                 }
+                if (drawer_mouse_down(e.button)) break;  // the drawer, over the splits (a click beside it shuts it, and goes on)
                 if (start_mouse_down(e.button)) break;
                 if (build_mouse_down(e.button)) break;  // the Run button
             }
+            if (drawer_mouse_down(e.button)) break;  // (and in another window)
             if (profiling().prof_mouse_down(e.button)) break;  // a profile's tab
             if (profiling().trace_mouse_down(e.button)) break;  // a trace's
             if (markdown().mouse_down(e.button)) break;    // a Markdown preview
@@ -2891,6 +2896,11 @@ void App::handle_event(const SDL_Event& e) {
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
+            if (over_drawer(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_))) {  // (what is under it does not hear of it)
+                hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
+                if (!splits_mouse_motion(e.motion) && !tabs_mouse_motion(e.motion)) on_mouse_motion(e.motion);
+                break;
+            }
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
             if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion);  // the disk use's box under the pointer, said
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
@@ -3262,7 +3272,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
+    if (drawer_key(k)) return;  // the drawer's key, a terminal's or not, and Esc in it (appdrawer.cpp)
     if (!boxed) {
+        if (preview_key(k)) return;  // Esc in a preview in place of its file (apppreview.cpp)
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (diagram_tabs().tables_key(k)) return;  // a diagram's tables: Enter, the place a line names (appdiagramview.cpp)
@@ -3338,6 +3350,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
     if (!find_open_ && !panel_has_keyboard() && doc_comments().key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
+    if (!boxed && drawer_text_key(k)) return;  // and in a text in the drawer (appdrawer.cpp)
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)
     if (modal().owns_key(k)) {  // (Ctrl+W, Ctrl+V, Ctrl+O ... in the text, with modes on: Vim's before the editor's, where Ctrl is both)
         modal().key(k);
@@ -3569,6 +3582,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
     if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
     if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
+    if (drawer_wheel(w)) return;             // or the drawer
     if (profiling().prof_wheel(w)) return;   // or over a profile's tab
     if (profiling().trace_wheel(w)) return;  // or a trace's
     if (markdown().wheel(w)) return;     // or a Markdown preview
@@ -4125,8 +4139,9 @@ void App::jobs_cancel_choose() {
     if (all.empty()) return notify("Nothing in the background that can be stopped");
     std::vector<std::string> names;
     for (const JobItem& j : all) names.push_back("Stop: " + j.what);
-    find_choose_item("Stop a background job", names, [all](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
+    find_choose_items("Stop a background job", names, [all](const std::vector<int>& some) {
+        for (const int i : some)
+            if (static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
     });
 }
 
