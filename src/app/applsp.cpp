@@ -113,6 +113,8 @@ bool word_byte(u8 b) { return std::isalnum(b) || b == '_' || b >= 0x80; }
 
 // The widest an information box (hover, signature help) grows, in cells.
 constexpr u32 kInfoCols = 72;
+// And the rows it has, at most.
+constexpr u32 kHoverRows = 18;
 
 // One letter for a completion's kind, and the ink it is drawn in: what can
 // be called stands out, the rest is quiet (the problems' inks are for problems).
@@ -155,6 +157,7 @@ struct Line {
     u32 mark0 = 0, mark1 = 0, mark_ink = 0, mark_style = 0;
     // Or runs of their own (code in its colours): each one's end in bytes, ink and style.
     std::vector<std::array<u32, 3>> runs = {};
+    bool picture = false;  // blanks a formula is drawn over (Assist::hover_math)
 };
 
 // A line's runs from byte `from` for `len` bytes, after `pre` bytes of the
@@ -500,6 +503,7 @@ struct LspFeature::Assist {
     bool hover_open = false, hover_pending = false, hover_at_cursor = false;
     u64 hover_off = 0, hover_w0 = 0, hover_w1 = 0;
     std::vector<Line> hover_lines;
+    MathHover hover_math;  // the formula over its rows (picture "": none)
     TextBox hover_box;
     SDL_Rect hover_rect{};
     float mouse_x = -1, mouse_y = -1;
@@ -2737,7 +2741,11 @@ std::string LspFeature::hover_dump(bool text) {
     if (!a.hover_open || a.hover_rect.h <= 0) return "no hover";
     if (text) {
         std::string out;
-        for (const Line& l : a.hover_lines) out += (out.empty() ? "" : " / ") + l.text;
+        bool drawn = false;
+        for (const Line& l : a.hover_lines) {
+            if (l.picture && std::exchange(drawn, true)) continue;
+            out += (out.empty() ? "" : " / ") + (l.picture ? "math: " + a.hover_math.said + " " + std::to_string(a.hover_math.cols) + "x" + std::to_string(a.hover_math.rows) : l.text);
+        }
         return out;
     }
     return "hover " + std::to_string(a.hover_box.rows) + " rows, " + std::to_string(a.hover_rect.y) + " to " + std::to_string(a.hover_rect.y + a.hover_rect.h) + " of " +
@@ -3133,7 +3141,10 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     const std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
-    if (at_cursor && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    // Math in Markdown: it drawn, no taller than the rows a hover has.
+    const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
+    if (!math) a.hover_math = {};
+    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         status_.notify(why_none(*docs_.front_doc()));
         return;
@@ -3144,6 +3155,23 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     while (w1 < docs_.front_doc()->ed.buf.size() && w1 - off < 200 && docs_.front_doc()->ed.buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
     a.hover_lines.clear();
     a.hover_open = a.hover_pending = false;
+    if (math) {
+        w0 = a.hover_math.from, w1 = a.hover_math.to;
+        for (u32 r = 0; r < a.hover_math.rows; ++r) {
+            Line l;
+            for (u32 c = 0; c < a.hover_math.cols; ++c) l.text += "\xC2\xA0";
+            l.picture = true;
+            a.hover_lines.push_back(std::move(l));
+        }
+        if (a.hover_math.picture.empty()) {  // (as text, as in the preview, and why)
+            Line said, why;
+            said.text = a.hover_math.said;
+            why.text = "Shown as text: " + a.hover_math.why;
+            why.ink = kInkMuted;
+            if (!said.text.empty()) a.hover_lines.push_back(std::move(said));
+            a.hover_lines.push_back(std::move(why));
+        }
+    }
     for (const Diagnostic& d : lsp_->diagnostics()) {
         if (d.start > std::max(off, w1) || std::max(d.end, d.start + 1) <= std::min(off, w0)) continue;
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
@@ -3252,7 +3280,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
                 }))
                 a.hover_pending = true;
     }
-    if (lsp_->can_hover() && w1 > w0) {
+    if (lsp_->can_hover() && w1 > w0 && !math) {
         lsp_->hover(off);
         a.hover_pending = true;
     }
@@ -3314,7 +3342,7 @@ void LspFeature::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped()) || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
+    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown") || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= docs_.front_doc()->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = docs_.front_doc()->ed.buf.line_start(line), end = docs_.front_doc()->ed.line_end(line);
@@ -3336,7 +3364,7 @@ void LspFeature::hover_quiet() {
 
 void LspFeature::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped()) return;
+    if (!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown") return;  // (Markdown's math needs none of them)
     a.mouse_x = x;
     a.mouse_y = y;
     const int cw = frame_.text_cw(), ch = frame_.text_ch();
@@ -3354,7 +3382,7 @@ void LspFeature::lsp_mouse(float x, float y) {
         bool on_word = false;
         if (line >= 0 && static_cast<u64>(line) < docs_.front_doc()->ed.buf.line_count() && col >= 0) {
             const u64 off = docs_.front_doc()->ed.off_at(static_cast<u64>(line), static_cast<u32>(col));
-            on_word = off >= a.hover_w0 && off <= a.hover_w1 && docs_.front_doc()->ed.buf.line_of(a.hover_off) == static_cast<u64>(line);
+            on_word = off >= a.hover_w0 && off <= a.hover_w1 && (docs_.front_doc()->ed.buf.line_of(a.hover_off) == static_cast<u64>(line) || a.hover_math.to);
         }
         if (!in_popup && !on_word) lsp_close(kPopHover);
         else return;
@@ -3620,7 +3648,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true)) {  // (or a plugin's words: blit.hover)
+            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr)) {  // (or a plugin's words: blit.hover; or math)
                 show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }
@@ -4109,8 +4137,25 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
         // No more rows than there is room for on the roomier side of the
         // line (the rest is "…"), so that none of it is off the window.
         const int room = std::max(y - gap, h - (y + tch + gap)) - 2 * pad_y;
-        set_lines(a.hover_box, frame_.font(), wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, 18))));
-        if (!place(a.hover_box, x, y, !a.sig_open, &a.hover_rect, kFxHover)) a.hover_rect = {};
+        const std::vector<Line> lines = wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, static_cast<int>(kHoverRows))));
+        set_lines(a.hover_box, frame_.font(), lines);
+        const Popup* p = place(a.hover_box, x, y, !a.sig_open, &a.hover_rect, kFxHover);
+        if (!p) a.hover_rect = {};
+        // The formula, over the rows of blanks kept for it.
+        const auto at = std::ranges::find_if(lines, [](const Line& l) { return l.picture; });
+        if (p && at != lines.end() && fd.picture_count < std::size(fd.pictures)) {
+            const MathHover& m = a.hover_math;
+            PictureDraw& d = fd.pictures[fd.picture_count++];
+            d = PictureDraw{};
+            d.image = code_.math_image(m.picture);
+            const int left = p->x + p->pad_x + m.dx, top = p->y + p->pad_y + static_cast<int>(at - lines.begin()) * ch + m.dy;
+            d.rect[0] = static_cast<float>(left), d.rect[1] = static_cast<float>(top);
+            d.rect[2] = static_cast<float>(left + m.w), d.rect[3] = static_cast<float>(top + m.h);
+            d.clip[0] = p->x, d.clip[1] = p->y, d.clip[2] = p->x + p->w, d.clip[3] = p->y + p->h;
+            d.after = fd.popup_count;
+            d.opacity = p->opacity;
+            d.clear = true;
+        }
     }
     popups_drawn_ = fd.popup_count;
 }
