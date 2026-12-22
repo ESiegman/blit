@@ -398,6 +398,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `texdata.cpp, texdata.hpp`: Pictures as data (milestone 9)
 - `textbox.hpp`: Text as cells: what popups and the side panel are made of.
 - `textscan.cpp, textscan.hpp`: What a file's text is like as it opens, found in one pass over its bytes (fed in pieces, as a piece tree gives them)
+- `texttransform.cpp, texttransform.hpp`: Text made into other text
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
@@ -658,6 +659,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptiming.cpp`: The Timing tab (native-fpga.md 6.3)
 - `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)
+- `apptransform.cpp, apptransform.hpp`: The names' cases cycled and "Transform the text…" (apptransform.cpp, over texttransform.hpp)
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).

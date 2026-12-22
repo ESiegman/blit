@@ -63,6 +63,9 @@ public:
     // over (to show it), `chose` with the one chosen, `cancelled` if none.
     virtual void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) = 0;
 
+    // A muted word or two at the right of each row of the list just opened.
+    virtual void find_notes(std::vector<std::string> notes) = 0;
+
     // A line said under the list just opened by choose() or ask() (warning:
     // what went wrong, not a question).
     virtual void find_ask_footer(const std::string& question, bool warning = false) = 0;

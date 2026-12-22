@@ -109,6 +109,7 @@ class ArchiveFeature;
 class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
+class TransformFeature;
 class PacksFeature;
 class CaptureFeature;
 class ValidUsageFeature;
@@ -1945,6 +1946,7 @@ private:
     FwLibsFeature& fw_libs();
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
+    TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();
     ValidUsageFeature& valid_usage();

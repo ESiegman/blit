@@ -332,8 +332,9 @@ public:
     // `nl` is what \r puts in: the line break of the text.
     static void replacement(const RegexMatch& m, std::string_view with, bool rules, const std::function<std::string(u64, u64)>& text, std::string* out, std::string_view nl = "\n");
     // What replaces a match given the match's case: all capitals (two
-    // letters or more) all capitals, all small letters all small, a capital
-    // first a capital first; any other mix left as it is. (Letters A to Z.)
+    // letters or more) all capitals, all small letters all small; any other
+    // mix its first letter a capital or small as the match's is. Words joined
+    // by _ or -, as many in both, take theirs each ("Foo_Bar", "FOO_bar").
     static void match_case(std::string_view matched, std::string* made);
     // Every match in [lo, hi) of the document replaced (by :s's rules, or
     // as it stands), all in one undo step; how many. *lines gets how many

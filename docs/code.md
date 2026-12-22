@@ -5,7 +5,7 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 On this page:
 
 - [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
-- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -971,6 +971,37 @@ Neovim's own keys for carets work too (see [Multiple cursors](editing.md#multipl
 
 ![the next matches added to the carets, all changed at once](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/carets.gif)
 
+### A name's case, and text transformed
+
+**Change the name's case (snake, camel, Pascal, kebab, upper)** (`\ E ~`)
+writes the name at the cursor in the next case, each time it is run:
+`foo_bar`, `fooBar`, `FooBar`, `foo-bar`, `FOO_BAR`, and round again to the
+name as it was first written (`HTTPServer` comes back as that, not
+`HttpServer`). A name of one word goes `count`, `Count`, `COUNT`. With
+several carets, or a selection, every name there goes to the same case.
+
+**Transform the text…** (`\ E T`) lists what can be done to text, each row
+with what it would make, and a tab beside the file shows the change as a
+diff as you move through the list. Enter makes it, as one undo step; Esc
+leaves the text as it was. The list opens at the transform you used last.
+
+- **Lines:** sorted (A to Z, Z to A, case ignored, by
+  the numbers in them, shortest first), only the first of each kept, turned
+  round, trimmed at their ends or on both sides, blank ones removed or made one.
+- **Names and letters:** a name in any of the five cases; capitals, small
+  letters, a capital on each word, or the two swapped.
+- **Text:** its characters reversed; escaped and unescaped for a JSON or C
+  string, or HTML and XML; escaped for a regular expression, quoted for the
+  shell; to and from Base64, a URL's `%20` and hex. What is not in that
+  encoding, or is not text once decoded, says so and is left alone.
+
+They work on what is selected, at each caret by itself. With nothing
+selected, names and letters take the word at each caret, text takes the
+line at each, and lines take the whole file. With several carets on a line
+each (or with part of a line selected at each), the ones on lines work on
+those lines or parts among themselves: three selected arguments sort in
+place. Files over 4 MB have no diff.
+
 ### Snippets
 
 A language server's completion that is a snippet goes in
@@ -1186,9 +1217,10 @@ and `count()` but not `counter` or `recount` (a letter, a digit, `_` or a
 letter beyond ASCII on either side is part of a word). With Replace with
 open, **Option+P** (or `Ab` at the right of that field) keeps each match's
 case: a match all in capitals is replaced in capitals, one all in small
-letters in small letters, one with a capital first with a capital first
-(`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
-mix is replaced as typed. Each is in the command search too (**Find: whole
+letters in small letters, any other with a capital first or a small letter
+first, as it has (`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with
+`BAR`). Words joined by `_` or `-` take theirs each, when what is typed has
+as many (`foo_bar` to `baz_qux` replaces `Foo_Bar` with `Baz_Qux`). Each is in the command search too (**Find: whole
 words on or off**, **Replace: keep each match's case (on or off)**).
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have

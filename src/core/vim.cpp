@@ -12,6 +12,7 @@
 #include <type_traits>
 
 #include "casemap.hpp"
+#include "keymap.hpp"
 #include "fuzzy.hpp"
 #include "threads.hpp"
 #include "calc.hpp"
@@ -1157,27 +1158,59 @@ void Vim::replacement(const RegexMatch& m, std::string_view with, bool rules, co
 }
 
 void Vim::match_case(std::string_view matched, std::string* made) {
-    u32 upper = 0, lower = 0;
-    char first = 0;
-    for (const char ch : matched) {
-        const bool up = ch >= 'A' && ch <= 'Z', low = ch >= 'a' && ch <= 'z';
-        if ((up || low) && !first) first = ch;
-        upper += up, lower += low;
-    }
-    if (!first) return;
-    auto each = [&](bool to_upper) {
-        for (char& ch : *made)
-            if (to_upper && ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 32);
-            else if (!to_upper && ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+    struct Seen {
+        u32 upper = 0, lower = 0;
+        bool capital = false;  // the first letter is one
     };
-    if (lower == 0 && upper >= 2) return each(true);
-    if (upper == 0) return each(false);
-    if (first >= 'A' && first <= 'Z')
-        for (char& ch : *made)
-            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
-                if (ch >= 'a') ch = static_cast<char>(ch - 32);
-                break;
-            }
+    auto look = [](std::string_view s) {
+        Seen out;
+        for (size_t at = 0; at < s.size();) {
+            const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at);
+            const bool up = case_lower(d.cp) != d.cp, low = case_upper(d.cp) != d.cp;
+            if (up && !out.upper && !out.lower) out.capital = true;
+            out.upper += up, out.lower += low;
+            at += d.len;
+        }
+        return out;
+    };
+    // The letters made capitals or small, all of them or the first only.
+    auto cased = [](std::string_view s, bool to_upper, bool first_only) {
+        std::string out;
+        for (size_t at = 0; at < s.size();) {
+            const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at);
+            const u32 to = to_upper ? case_upper(d.cp) : case_lower(d.cp);
+            const bool letter = case_upper(d.cp) != d.cp || case_lower(d.cp) != d.cp;
+            if (to != d.cp) append_utf8(&out, to);
+            else out.append(s, at, d.len);
+            at += d.len;
+            if (letter && first_only) return out.append(s.substr(at));
+        }
+        return out;
+    };
+    const Seen all = look(matched);
+    if (!all.upper && !all.lower) return;
+    if (!all.lower && all.upper >= 2) return void(*made = cased(*made, true, false));
+    if (!all.upper) return void(*made = cased(*made, false, false));
+    // Words joined by _ or -, as many in the one as in the other: each by its own.
+    auto parts = [](std::string_view s) {
+        std::vector<std::string_view> out;
+        for (size_t at = 0; at <= s.size();) {
+            const size_t end = std::min(s.find_first_of("_-", at), s.size());
+            out.push_back(s.substr(at, end - at));
+            at = end + 1;
+        }
+        return out;
+    };
+    const std::vector<std::string_view> was = parts(matched), now = parts(*made);
+    if (was.size() < 2 || was.size() != now.size()) return void(*made = cased(*made, all.capital, true));
+    std::string out;
+    for (size_t i = 0; i < now.size(); ++i) {
+        std::string one(now[i]);
+        match_case(was[i], &one);
+        out += one;
+        if (const size_t end = static_cast<size_t>(now[i].data() - made->data()) + now[i].size(); end < made->size()) out += (*made)[end];
+    }
+    *made = std::move(out);
 }
 
 u64 Vim::replace_all(Editor& ed, const Pattern& p, std::string_view with, bool rules, u64 lo, u64 hi, bool per_line, u64* lines_out, u64* last_out) {
