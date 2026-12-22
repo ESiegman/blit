@@ -42,6 +42,8 @@ public:
     bool vivado();  // Vivado's Tcl session, started if it is not running: false if it could not be
     bool vivado_running() const;  // a Vivado session runs here
 
+    bool is_tab(const Doc& d) const;  // its console: what is typed goes to its program
+
 private:
     struct TclUi;
     void start(size_t which);
@@ -52,7 +54,6 @@ private:
     void reports_taken(const std::string& cmd, const std::string& output);
     void object_go(const std::string& name, const std::string& kind);
     void complete();
-    bool is_tab(const Doc& d) const;
     void warm_take();
     BufferAccess& docs_;
     PanelHost& panels_;

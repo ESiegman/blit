@@ -329,6 +329,7 @@ struct ScriptUi {
         std::string owner;
         std::string program;  // (its argv[0], and show: its output kept for :messages, a failure a toast)
         bool show = false;
+        bool asked = false;  // started by something the user did: what it says answers that (App::user_asked_)
     };
     std::unordered_map<u64, JobCalls> job_calls;
     // Programs run on another machine (blit.system's host): each's run, and
@@ -383,6 +384,7 @@ struct ScriptUi {
         int x = 0, y = 0, w = 0, h = 0;  // where it was drawn (pixels)
         int act_box[4] = {};    // its button, x y w h (pixels): only a click there does what it says
         int close_box[4] = {};  // its close button, the same
+        bool asked = false;     // it answers something the user did (App::user_asked_)
         bool held = false;      // the pointer is over the messages: its time stands still
         u64 left = 0;           // (held: the time it had left, ns)
         std::vector<std::string> ui_lines;  // (the studio frame's: its words wrapped in the UI typeface)

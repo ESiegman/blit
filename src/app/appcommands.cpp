@@ -510,6 +510,7 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
             if (ch.key == key && ch.mods == m) {
                 command_ran(c.title, RunBy::kKey);
                 command_depth(1);
+                command_ns_ = now_ns();
                 c.run();
                 command_depth(-1);
                 return true;
@@ -740,6 +741,8 @@ std::vector<App::PaletteItem> App::palette_items(bool all) {
 }
 
 void App::palette_run(u32 id, RunBy by) {
+    const AskedScope asked(user_asked_, true);
+    command_ns_ = now_ns();
     struct Under {  // (what it runs is part of it)
         App& a;
         int n = 0;

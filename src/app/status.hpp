@@ -26,6 +26,13 @@ public:
     // once it is done.
     virtual void notify(const std::string& text, int level = 0, const std::string& detail = {}) = 0;
     virtual void unnotify(const std::string& text) = 0;
+    // Whether what is said from here until the event being handled is done
+    // answers something the user did (true), or came by itself (false: held
+    // while presenting, look.presentation_quiet). An event that is the
+    // user's, and a job's result, know already (App::event_asked,
+    // App::carry_asked): for an inbox that brings both. What it was, to
+    // be put back.
+    virtual bool answering(bool yes) = 0;
     // A message with a button, `act` called when it is pressed.
     virtual void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) = 0;
     // The user offered to install a tool blit knows (install.hpp's key) on

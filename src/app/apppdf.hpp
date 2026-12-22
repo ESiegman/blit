@@ -50,6 +50,7 @@ public:
     std::string dump_more(std::string_view what);
     std::string page_rect(int page);
     bool text(const char* text);  // a password typed, or what to find
+    bool asks_password() const;   // the PDF in front is locked: what is typed is its password
 
 private:
     struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)

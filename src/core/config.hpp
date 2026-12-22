@@ -320,6 +320,8 @@ struct Config {
     float wave_remote_fetch_mb = 512;  // a dump on another machine up to this is fetched here and read (in parts, its progress on the bottom row); past it, not shown
     float timeline_max_mb = 2048;    // the memory a timeline's lanes (a dump's waves) may take: reading one stops there, and says so (wave.hpp)
     float presentation_size = 0;     // the text's size in presentation mode (0: 1.6 times what it is)
+    bool presentation_keys = true;   // the keys pressed shown in presentation mode (never a password's or a terminal's)
+    bool presentation_quiet = true;  // messages nobody asked for held in presentation mode, how many said on leaving it
     float ui_scale = 1;              // the interface (bars, panels, menus, messages) this many times its size; the text has its own (Cmd+=)
     bool soft_wrap = false;          // long lines go on in the rows under them, in every file (appwrap.cpp)
     std::vector<std::string> soft_wrap_languages = {"markdown"};  // and in these languages' files
@@ -368,6 +370,7 @@ struct Config {
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
     bool working_set = true;  // the files and places visited on each branch kept, and brought back on switching to it
     bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
+    bool config_status = true;  // the status bar says whether blit's own configuration, where it is in a git repository, is committed and pushed
     bool secret_scan = true;  // a commit from the Git tab looks at what it takes for keys and tokens first, and asks before committing one
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
     // The kind of server origin is on, for links to lines, pull requests and

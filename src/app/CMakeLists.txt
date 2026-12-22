@@ -39,6 +39,7 @@ add_executable(blit
   appcommands_remote.cpp
   appcommands_tests.cpp
   appcompare.cpp
+  appconfigsync.cpp
   appcontainer.cpp
   appcontainers.cpp
   appcore.cpp

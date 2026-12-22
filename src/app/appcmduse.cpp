@@ -299,6 +299,7 @@ void App::command_replay() {
     if (!cmd_use_ || !cmd_use_->replay.on) return;
     CmdUse& u = *cmd_use_;
     CmdUse::Replay& r = u.replay;
+    const AskedScope asked(user_asked_, true);  // (the command repeated was asked for: what it says is shown while presenting too)
     while (r.on && find_open_ && u.box.owned && u.box.serial != r.serial) {
         if (r.at >= r.answers.size() || wall_ms() > r.until) return void(r.on = false);
         const CommandAnswer a = r.answers[r.at];
