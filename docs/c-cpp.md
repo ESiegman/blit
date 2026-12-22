@@ -324,7 +324,7 @@ the breadcrumbs and sticky scroll have the functions.
 
 ### The compiler's syntax tree
 
-"Show the compiler's syntax tree beside the file…" (`\` c N) opens the tree
+"Show the compiler's syntax tree beside the file…" (`\` c Y) opens the tree
 a compiler builds of the file, in the same kind of tab, a node a line with
 its parts folding under it:
 
