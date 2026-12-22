@@ -251,7 +251,7 @@ def test_errors_and_completion(t):
         got = subprocess.run([t.binary, "--offscreen", "800x600", "--shot", t.path("x.bmp"), "--script", "lspsettle;lspdump", name], cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=dict(t.env, **env)).stderr
         t.check("blit %s: the same" % name, last(got.strip().splitlines()).split(" ")[0], "vtsls")
     # The folder's own programs wait until it is trusted; with none, what to install by name.
-    got = run(t, P, "lspsettle;lspdump", f, env=dict(env, BLIT_TRUST_PROJECTS=None, BLIT_PROGRAM_DIRS=""))  # (nor this machine's own, in Homebrew's folder)
+    got = run(t, P, "lspsettle;lspdump", f, env=dict(env, BLIT_TRUST_PROJECTS=None, BLIT_PROGRAM_DIRS="", PATH=t.path("empty")))  # (nor this machine's own, in Homebrew's folder or /usr/bin)
     t.check("not trusted: the folder's own server not run", got[-1].split(" | ")[0], "no servers")
     t.check("none: each one's name", got[0], "blit: No language server for TypeScript: none of tsc, vtsls or typescript-language-server is installed on %s (lsp.servers in Settings)" % t.machine)
 
