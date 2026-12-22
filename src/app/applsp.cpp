@@ -2893,7 +2893,8 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     }
 }
 
-// The names that go with a [[link]] being typed in a note, listed as they
+// The names that go with a [[link]] being typed in a note (or in SQL, with
+// what is typed: its database's tables and columns), listed as they
 // come from the notes (any text goes in a name: not only a word's letters);
 // the list shut where the cursor has left the link.
 bool LspFeature::note_completion(bool ask) {
@@ -2903,10 +2904,13 @@ bool LspFeature::note_completion(bool ask) {
     std::vector<CompletionItem> items;
     u64 from = 0;
     u32 tail = 0;
-    if (!code_.note_names(!on, &from, &tail, &items)) {
+    const bool note = code_.note_names(!on, &from, &tail, &items);
+    const bool server = lsp_->ready() && lsp_->can_complete() && lsp_doc_ == docs_.front_doc();  // (one that completes SQL: its own)
+    if (!note && (server || !code_.sql_names(ask, &from, &tail, &items))) {
         if (on) lsp_close(kPopCompletion), status_.redraw();
         return false;
     }
+    const bool asked = note || ask || (on && a.asked);
     lsp_close(kPopAll);
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
@@ -2915,7 +2919,8 @@ bool LspFeature::note_completion(bool ask) {
     a.script_anchor = ~0ull;
     a.own_items = std::move(items);
     ++a.own_serial;
-    a.own = a.note_names = a.asked = true;  // (asked: Return takes the first)
+    a.own = a.note_names = true;
+    a.asked = asked;  // (Return takes the first)
     a.comp_anchor = a.comp_from = from;
     a.comp_prefix = docs_.front_doc()->ed.buf.text(from, docs_.front_doc()->ed.cursor() - from);
     a.comp_trigger = 0;

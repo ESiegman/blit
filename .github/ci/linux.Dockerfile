@@ -16,7 +16,7 @@
 # compositor tests/xwindows.py opens real windows on, as well as Xvfb.
 # The tools behind the suites' "real tool" cases are all here (perf, rr,
 # QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
-# pyarrow, uv, Rust, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
+# pyarrow, uv, PostgreSQL, Rust, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
 # fails a case on its expected list that skips (BLIT_CI_EXPECT).
 #
 # Both images by digest: a tag moves, and this file's hash is the image's
@@ -38,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-system-riscv qemu-utils \
       iverilog verilator yosys tcl ngspice ghdl openfpgaloader \
       linux-perf rr \
+      postgresql postgresql-client libnss-wrapper \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils cvise \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen

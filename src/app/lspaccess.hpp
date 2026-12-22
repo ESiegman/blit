@@ -149,6 +149,8 @@ public:
     virtual bool note_peek(u64 at) = 0;
     virtual bool note_uses(u64 at) = 0;
     virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // The same of SQL (appsql.hpp), as it is typed or asked for: the tables, columns and words that go there.
+    virtual bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
     virtual void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their

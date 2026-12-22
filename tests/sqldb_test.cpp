@@ -96,6 +96,7 @@ int main() {
     const SqlLook l = kSqliteKind.look({path, {}}, text, sql_statements(text), true, {});
     check("SQLite: checked without being run, what the file makes known to what follows", faults(l, text),
           "1 'nme' no such column: nme; 2 'p.nme' no such column: p.nme; 3 'form' near \"form\": syntax error; 5 'c' table t has no column named c; 10 't' no such table: t; 13 '+' incomplete input");
+    check("SQLite: what a file makes is there once it has been run", faults(kSqliteKind.look({path, {}}, make, sql_statements(make), true, {}), make), "");
     std::string tables;
     for (const SqlTableInfo& t : l.schema->tables) tables += t.kind + " " + t.name + " " + std::to_string(t.columns.size()) + " ";
     check("SQLite: its tables", tables, "table cities 2 table people 3 view romans 1 ");

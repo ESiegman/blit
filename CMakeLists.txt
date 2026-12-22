@@ -929,6 +929,8 @@ if(BLIT_DEV)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
     blit_drive_test(sigsync)
+    # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
+    blit_drive_test(sql)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

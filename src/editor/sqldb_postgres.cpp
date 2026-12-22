@@ -410,7 +410,7 @@ SqlAnswer psql_answer(std::string_view out, std::string_view statement, u64 most
     };
     size_t at = 0;
     record(&at);
-    a.rows = std::make_shared<SqlTable>(cells, "answer");
+    a.rows = std::make_shared<SqlTable>(cells, sql_shown(statement));
     const size_t n = cells.size();
     while (at < out.size() || (at == out.size() && out.back() == '\n')) {
         if (a.rows->rows() >= most) {
@@ -523,7 +523,7 @@ bool psql_fault(std::string_view err, std::string_view statement, int before, Sq
 }
 
 constinit const SqlKind kPostgresKind = {
-    .name = "PostgreSQL", .program = "psql", .dialect = {kFunctions, kStatements, true},
+    .name = "PostgreSQL", .program = "psql", .pick = "A PostgreSQL database", .typed = "postgresql://", .example = "postgresql://user@host:5432/database", .dialect = {kFunctions, kStatements, true},
     .starter = "SELECT table_schema, table_name, table_type FROM information_schema.tables\nWHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2;",
     .owns = owns, .shown = shown, .reaches = reaches, .look = look, .run = run,
 };

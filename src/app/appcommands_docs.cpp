@@ -24,6 +24,7 @@
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
 #include "appreport.hpp"
+#include "appsql.hpp"
 #include "apptable.hpp"
 
 namespace blit {
@@ -63,7 +64,11 @@ BLIT_COMMANDS(Docs, 1500) {
 }
 
 BLIT_COMMANDS(Data, 1550) {
-    cmds.own("Query this database in a buffer", {}, [this] { tables().sql_buffer_open(); }).needs |= kNeedDb;
+    cmds.own("Query this database in a buffer", {}, [this] { sql().buffer_open(); }).needs |= kNeedDb;
+    cmds.own("Query a database\xE2\x80\xA6", {}, [this] { sql().choose(); });
+    cmds.own("Run the SQL statement", {}, [this] { sql().run_statement(); }).needs |= kNeedSql;
+    cmds.own("Run the SQL file", {}, [this] { sql().run_file(); }).needs |= kNeedSql;
+    cmds.own("Stop the SQL that runs", {}, [this] { sql().stop(); }).needs |= kNeedSql;
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
     cmds.own("Show the system log", {}, [this] { system_log().open(); });
     cmds.own("Read the file as a log", {}, [this] { system_log().file_open(); });

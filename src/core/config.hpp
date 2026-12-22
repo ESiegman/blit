@@ -362,6 +362,7 @@ struct Config {
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
     bool lsp_ref_counts_set = false; // (set in the settings: then asked of servers that search the whole project for each, as pyright, too)
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
+    bool sql_check = true;           // a .sql file's statements checked by its database as they are typed
     bool lsp_signatures = true;      // a C or C++ declaration and its definition that no longer match, marked in both
     // The kinds of code action made before a file is written, in order
     // ("source.organizeImports", "source.fixAll"): none unless set.

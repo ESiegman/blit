@@ -85,6 +85,7 @@ SqlLook look(const SqlTarget& to, std::string_view text, const std::vector<SqlSt
         if (attached && (err.why.starts_with("no such table") || err.why.starts_with("unknown database"))) continue;
         if (err.why.starts_with("no such table: sqlite_")) continue;
         if (std::ranges::any_of(not_copied, [&](const std::string& n) { return err.why.find(n) != std::string::npos; })) continue;
+        if (err.why.find("already exists") != std::string::npos) continue;  // (the file has been run: what it makes is there)
         SqlFault f{i, 0, 0, err.why};
         if (err.at >= 0 && static_cast<size_t>(err.at) < s.size()) f.from = static_cast<size_t>(err.at), f.to = sql_token_end(s, f.from);
         else std::tie(f.from, f.to) = sql_error_place(s, err.why);
@@ -99,7 +100,7 @@ SqlRun run(const SqlTarget& to, const std::vector<std::string>& statements, bool
     if (!db) return out;
     for (size_t i = 0; i < statements.size(); ++i) {
         SqlSaid said;
-        std::shared_ptr<SqlTable> t = db->ask(statements[i], most, stop, "answer", write, &said);
+        std::shared_ptr<SqlTable> t = db->ask(statements[i], most, stop, sql_shown(statements[i]), write, &said);
         if (!t) {
             if (stop.stop_requested()) return out;
             out.failed = true, out.writes = said.writes;
@@ -121,7 +122,7 @@ SqlRun run(const SqlTarget& to, const std::vector<std::string>& statements, bool
 }  // namespace
 
 constinit const SqlKind kSqliteKind = {
-    .name = "SQLite", .program = nullptr, .dialect = {kFunctions, kStatements, false}, .starter = "SELECT name, type FROM sqlite_schema ORDER BY name;",
+    .name = "SQLite", .program = nullptr, .pick = "A SQLite file", .typed = "", .example = "a SQLite file's path", .dialect = {kFunctions, kStatements, false}, .starter = "SELECT name, type FROM sqlite_schema ORDER BY name;",
     .owns = owns, .shown = shown, .reaches = reaches, .look = look, .run = run,
 };
 

@@ -81,6 +81,9 @@ public:
     virtual std::function<std::string()> python_for_reader(const std::string& dir) = 0;
     virtual void open_data_picture(const std::string& path) = 0;
 
+    // A database's query buffer opened beside its tab (appsql.hpp).
+    virtual void query_buffer(const std::string& db) = 0;
+
     // Git's difftool or mergetool ("diff" or "merge" of `files`) in a tab, its
     // number (0: none).
     virtual u64 compare_open(const std::string& how, const std::vector<std::string>& files) = 0;

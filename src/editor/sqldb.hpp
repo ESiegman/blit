@@ -62,6 +62,9 @@ struct SqlRun {
 struct SqlKind {
     const char* name;     // "SQLite"
     const char* program;  // what it needs installed (install.hpp's key; null: nothing)
+    const char* pick;     // what choosing one is called ("A SQLite file")
+    const char* typed;    // how its address starts, to be typed on ("": it is a file, picked, and its tables open in a table tab)
+    const char* example;  // an address, to be said to the user
     SqlDialect dialect;
     const char* starter;  // a new query buffer's statement
     bool (*owns)(std::string_view address);
