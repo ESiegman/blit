@@ -58,6 +58,7 @@
 #include "apppdf.hpp"
 #include "appcxxtools.hpp"
 #include "appcpp.hpp"
+#include "appslowbuild.hpp"
 #include "apptest.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
@@ -1879,6 +1880,8 @@ void App::run_script(const char* script) {
             cpp_depth().vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
             cpp_depth().build_times_open(arg);
+        } else if (verb == "slowbuildwait") {  // "Find what makes the build slow" has timed all it will (two minutes at most)
+            settle_until([&] { return !slow_builds().busy(); }, 120'000);
         } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
             profiling().prof_insns();
         } else if (verb == "profstop") {
@@ -2032,7 +2035,7 @@ void App::run_script(const char* script) {
         } else if (verb == "hexoverlay") {  // the struct drawn over the hex view in front: each row's fields (ink@columns, * on a tint), and the note after it
             frame();
             std::fprintf(stderr, "%s\n", hex_overlay_dump().c_str());
-        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns
+        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns; asmdump:lit, what a syntax tree's link lights
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
                 loop_once(5);
             }
@@ -2041,8 +2044,9 @@ void App::run_script(const char* script) {
         } else if (verb == "irdump") {  // once a compiler's IR is made: the name at the cursor (in the IR in front), "NAME: defined LINE, used LINE LINE..., N lit"; irdump:open:FORM, the front file's opened beside it (or the tab in front made that form)
             if (arg.starts_with("open:")) {
                 bool known = false;
-                for (const IrChoice& c : ir_choices())
-                    if (c.name() == arg.substr(5)) known = true, assembly().ir_open(c);
+                for (const bool trees : {false, true})
+                    for (const IrChoice& c : ir_choices(trees))
+                        if (c.name() == arg.substr(5)) known = true, assembly().ir_open(c);
                 if (!known) std::fprintf(stderr, "irdump: no form %s\n", arg.substr(5).c_str());
             }
             for (const u64 until = now_ns() + 60'000'000'000ull; assembly().asm_dump() == "asking" && now_ns() < until;) loop_once(5);

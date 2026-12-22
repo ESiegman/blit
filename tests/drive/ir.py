@@ -4,7 +4,8 @@ with the file's own command, linked to the file line by line; definitions,
 uses, folds and the outline in both, and in an IR's own file. The compilers
 are stand-ins that note how they were called and print what the real ones
 did (tests/ir: Clang 22 and GCC 16, of tests/ir/sum.cpp; for MLIR, what
-mlir-translate makes of Clang's).
+mlir-translate makes of Clang's). And the compilers' syntax trees in the same
+tab, linked to the source by the piece of it each node is of.
 """
 
 import json
@@ -22,6 +23,7 @@ echo "${0##*/} $*" >> "@LOG@"
 grep -q BROKEN sum.cpp && { echo "sum.cpp:1:1: error: BROKEN"; exit 1; } >&2
 case "$*" in
   *-emit-cir*) cat "@IR@/sum.mlir";;
+  *-ast-dump*) cat "@IR@/sum.cpp.ast";;
   *) cat "@IR@/sum.ll";;
 esac
 """
@@ -35,6 +37,7 @@ case "$*" in
   *-fdump-tree-optimized-lineno=stdout*) cat "@IR@/sum.cpp.273t.optimized";;
   *-fdump-rtl-expand=stdout*) cat "@IR@/sum.cpp.274r.expand";;
   *-fdump-rtl-final=stdout*) cat "@IR@/sum.cpp.370r.final";;
+  *-fdump-tree-original-lineno=stdout*) cat "@IR@/sum.cpp.original";;
 esac
 """
 
@@ -120,6 +123,34 @@ def test_choosing(t):
     n = len(called(t))
     b("command:Go to the split on the left;vim:Ox<Esc>;save;irdump")
     t.check("made again as the file is saved", len(called(t)) - n, 1)
+
+
+def test_syntax_trees(t):
+    """Clang's and GCC's syntax trees: a node chosen lights its source, and the source its node."""
+    d = setup(t)
+    b = blit(t, d, d + "/sum.cpp")
+    t.check("the trees there are", b.one("command:Show the compiler's syntax tree beside the file…;finddump;key:Escape"), "pick [] 2 : >Clang syntax tree GCC syntax tree")
+    b("vim:9G$h;irdump:open:Clang syntax tree")
+    t.check("Clang's, with the file's own options", called(t)[-1], "clang++ -fsyntax-only -fno-color-diagnostics -Xclang -ast-dump -DX=1 -O1 sum.cpp")
+    t.check("the cursor on a name: its node", b.one("asmdump:lit"), "23 DeclRefExpr 'int' lvalue Var #4 'calls' 'int'")
+    t.check("on a return: its statement", b.one("vim:10G^;frame;asmdump:lit"), "24 ReturnStmt")
+    t.check("on the + of it: the sum", b.one("vim:f+;frame;asmdump:lit"), "25 BinaryOperator 'int' '+'")
+    t.check("before a line's text: the statement it starts with", b.one("vim:0;frame;asmdump:lit"), "24 ReturnStmt")
+    b("command:Go to the split on the right")
+    t.check("its tab", title(b("docdump")), "Clang syntax tree: sum.cpp (build, clang++)")
+    t.check("a node chosen: its piece of the source", b.one("vim:gg/BinaryOperator 'int' '\\*'<CR>;frame;asmdump:lit"), "10 p.x * p.x")
+    t.check("one of several lines: each", b.one("vim:/ForStmt<CR>;frame;asmdump:lit"), "14 for (int i = 0; i < n; ++i) { + 15 if (p[i].x > 0) s += clip(norm(p[i])); + 16 }")
+    t.check("a number: where that node is", b.one("vim:gg/Var #4<CR>w;irdump")[:12], "#4: defined ")
+    t.check("F12 goes there", b("key:F12;docdump")[-1], "> VarDecl |#4 used calls 'int' static cinit")
+    t.check("its outline", b.one("command:Show the file's outline;settle;finddump;key:Escape")[:16], "pick [] 3 : >pri")
+    t.check("folded: the line it is folded under is lit", b.one("vim:gg/FunctionDecl #5<CR>zc;command:Go to the split on the left;vim:9G^;frame;asmdump:lit"), "19 FunctionDecl #5 used norm 'int (const Point &)'")
+    b("irdump:open:GCC syntax tree")
+    t.check("GCC's, by the file's own compiler", called(t)[-1], "g++ -S -fdump-tree-original-lineno=stdout -o /dev/null -DX=1 -Wall -O1 sum.cpp")
+    t.check("the same place in it, and still in the other", b.one("vim:9G^;frame;asmdump:lit"), "19 FunctionDecl #5 used norm 'int (const Point &)' + 2 cleanup_point + 3 expr_stmt + 4 cast (void) ++calls + 5 ++ ++calls")
+    b("command:Go to the split on the right")
+    t.check("its tab too", title(b("docdump")), "GCC syntax tree: sum.cpp (build, g++)")
+    t.check("a node of its chosen: its source, and the other compiler's node of it", b.one("vim:gg/call norm<CR>;frame;asmdump:lit"), "15 norm(p[i]) + 76 CallExpr 'int'")
+    t.check("its places written out, asked for", b.one("command:Show the IR's debug information (on or off);irdump;asmdump:grep:call norm")[-14:], "<15:35, 15:45>")
 
 
 def test_reading(t):

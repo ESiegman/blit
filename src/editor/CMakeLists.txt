@@ -16,6 +16,7 @@ target_sources(blit PRIVATE
   boards.cpp
   build.cpp
   builds.cpp
+  buildkeep.cpp
   buildsdk.cpp
   callorder.cpp
   can.cpp
@@ -23,8 +24,13 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   chart.cpp
+  checkfail.cpp
   classdiagram.cpp
   cmakeproj.cpp
+  compdefs.cpp
+  compdefs_gccmd.cpp
+  compdefs_tablegen.cpp
+  compdefsask.cpp
   compiledb.cpp
   compute.cpp
   configsync.cpp
@@ -39,6 +45,7 @@ target_sources(blit PRIVATE
   debugformat.cpp
   debugger.cpp
   debugtext.cpp
+  dejagnutests.cpp
   diagram.cpp
   diagramtab.cpp
   dired.cpp
@@ -95,6 +102,8 @@ target_sources(blit PRIVATE
   instancefront.cpp
   irqshare.cpp
   ir.cpp
+  irclangast.cpp
+  irgcctree.cpp
   ircompilers.cpp
   irgimple.cpp
   irllvm.cpp
@@ -110,6 +119,7 @@ target_sources(blit PRIVATE
   libraries.cpp
   linktab.cpp
   lintwaive.cpp
+  littests.cpp
   livewatch.cpp
   loginpath.cpp
   logread.cpp
@@ -148,6 +158,7 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   netlist.cpp
+  ninjalog.cpp
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
@@ -203,6 +214,7 @@ target_sources(blit PRIVATE
   signatures.cpp
   simprof.cpp
   simrun.cpp
+  slowbuild.cpp
   slurm.cpp
   slx.cpp
   snippet.cpp
@@ -221,6 +233,7 @@ target_sources(blit PRIVATE
   svxtrace.cpp
   syntaxdiff.cpp
   sysview.cpp
+  syntaxtree.cpp
   systrace.cpp
   tabletabs.cpp
   tclsession.cpp

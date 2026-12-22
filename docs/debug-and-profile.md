@@ -1000,7 +1000,8 @@ Clang `-ftime-trace` JSON in it as one profile, each file compiled on a
 lane of its own and what its compile spent its time on (parsing which
 header, instantiating which template, which optimisation pass) as the
 flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
-archives, links) on lanes as they ran at once.
+archives, links) on lanes as they ran at once. What to do about them is
+another command's: [what makes the build slow](build-and-test.md#what-makes-the-build-slow).
 
 #### Sweeping parameters
 

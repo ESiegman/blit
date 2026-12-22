@@ -12,6 +12,7 @@ add_library(blit_core STATIC
   buildread.cpp
   buildscan.cpp
   buildrust.cpp
+  buildsuites.cpp
   buildtests.cpp
   buildtools.cpp
   buildvalidation.cpp
@@ -19,6 +20,7 @@ add_library(blit_core STATIC
   codetext.cpp
   commandcheck.cpp
   commanduse.cpp
+  compiletimes.cpp
   config.cpp
   crashscan.cpp
   cxxtext.cpp

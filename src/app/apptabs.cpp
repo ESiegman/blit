@@ -1131,7 +1131,7 @@ Doc* App::view_tab(u64& id, const char* title) {
     d->read_only = true;
     d->no_numbers = true;  // (a view, not a file: no line numbers; nor a place and a language in the status bar)
     id = d->id;
-    tab_show(pane_->tab + 1);
+    tab_show(std::min(pane_->tab + 1, pane_->docs.size() - 1));  // (a split made for it: its first)
     panel_focus(false);
     return d;
 }
@@ -1163,7 +1163,7 @@ void App::view_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vec
         if (where->doc == &d) {
             Pane* const keep = pane_;
             pane_ = where;
-            scroll_to_cursor();
+            scroll_to_cursor(line >= 0);  // (a line it was sent to: with what follows it in view)
             pane_ = keep;
         }
     }

@@ -58,6 +58,7 @@
 #include "appmisra.hpp"
 #include "apppyasync.hpp"
 #include "apptodos.hpp"
+#include "appcompdefs.hpp"
 #include "appcxxmodules.hpp"
 #include "apptrustzone.hpp"
 #include "appghactions.hpp"
@@ -150,6 +151,7 @@
 #include "appclang.hpp"
 #include "apptest.hpp"
 #include "appcpp.hpp"
+#include "appslowbuild.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -426,8 +428,8 @@ struct App::Lent final : AppCore {
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
     void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
-        app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole) override {
+        app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
@@ -1867,6 +1869,7 @@ struct App::Lent final : AppCore {
     std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code) override { return app.code_captures(lang, code); }
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
+    bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2044,7 +2047,8 @@ struct App::Features {
     KicadFeature kicad{core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
-    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    SlowBuildFeature slow_builds{core, core, core, core, core};
+    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core};
@@ -2130,6 +2134,7 @@ struct App::Features {
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
     CxxModulesFeature cxx_modules{core, core, core, core};
+    CompDefsFeature compiler_defs{core, core, core, core};
     TodosFeature todos{core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
@@ -2203,6 +2208,7 @@ MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
+SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }
@@ -2289,6 +2295,7 @@ HlsFeature& App::hls() { return features().hls; }
 GhActionsFeature& App::gh_actions() { return features().gh_actions; }
 TrustZoneFeature& App::trustzone() { return features().trustzone; }
 CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
+CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
@@ -2436,6 +2443,7 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy()) out.push_back("kicad");
+    if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;
 }

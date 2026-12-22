@@ -15,7 +15,9 @@
 #include "appasm.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
+#include "appcompdefs.hpp"
 #include "appcpp.hpp"
+#include "appslowbuild.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
@@ -82,6 +84,9 @@ BLIT_COMMANDS(Code, 700) {
 BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the C++ module graph", {}, [this] { cxx_modules().show(); });
     cmds.own("Go to the imported module", {}, [this] { cxx_modules().go(); });
+    cmds.own("Go between a compiler definition and its generated code", {}, [this] { compiler_defs().go(); });
+    cmds.own("Show what the compiler definition expands to", {}, [this] { compiler_defs().expand(); });
+    cmds.own("Go to a compiler definition\xE2\x80\xA6", {}, [this] { compiler_defs().find(); });
     cmds.own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake().choose(); });
     cmds.own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     cmds.own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
@@ -111,6 +116,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Remove the unused #includes", {}, [this] { clang_tools().include_unused_remove(); });
     cmds.own("Show the file preprocessed beside it", {}, [this] { assembly().asm_open(true); });
     cmds.own("Show the compiler's IR beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(); });
+    cmds.own("Show the compiler's syntax tree beside the file\xE2\x80\xA6", {}, [this] { assembly().ir_open(true); });
     cmds.own("Show the IR's debug information (on or off)", {}, [this] { assembly().ir_debug_info(); });
     cmds.own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { assembly().asm_options(); });
     cmds.own("Show the assembly's names mangled or demangled", {}, [this] { assembly().asm_mangled(); });
@@ -120,6 +126,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { cpp_depth().remarks_pick(); });
     cmds.own("Check the code against MISRA C (cppcheck)", {}, [this] { misra().check(); });
     cmds.own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
+    cmds.own("Find what makes the build slow", {}, [this] { slow_builds().show(); });
     cmds.own("Capture with Tracy\xE2\x80\xA6", {}, [this] { cpp_depth().tracy_capture_ask(); });
     cmds.own("Open a crash\xE2\x80\xA6", {}, [this] { cpp_depth().crash_pick(); });
     cmds.own("Show vcpkg's state", {}, [this] { cpp_depth().vcpkg_state_open(build_root()); });

@@ -1,0 +1,80 @@
+
+;; Function int n::pick(Kind) (null)
+;; enabled by -tree-original
+
+
+[forms.cpp:11:5] switch ([forms.cpp:11:13] (int) k)
+  {
+    [forms.cpp:12:9] case 0:;
+    [forms.cpp:12:27] return [forms.cpp:12:27] <retval> = 1;
+    [forms.cpp:13:9] default:;
+    [forms.cpp:13:37] return [forms.cpp:13:37] <retval> = [forms.cpp:13:35] [forms.cpp:13:25] MAX_EXPR <[forms.cpp:13:25] (int) k, 3> + 1;
+  }
+[<built-in>:0:0] __builtin_unreachable ();
+
+
+;; Function call(int)::<lambda(int)> (null)
+;; enabled by -tree-original
+
+
+[forms.cpp:18:43] {
+  const int x [value-expr: __closure->__x];
+
+  [forms.cpp:18:25]   const int x [value-expr: __closure->__x];
+  [forms.cpp:18:40] return [forms.cpp:18:40] <retval> = [forms.cpp:18:38] [forms.cpp:18:36] (int) x + y;
+}
+
+
+;; Function int call(int) (null)
+;; enabled by -tree-original
+
+
+[forms.cpp:21:1] {
+  struct ._anon_0 add;
+  typedef struct ._anon_0 ._anon_0;
+  struct Box b;
+
+  [forms.cpp:18:10]   struct ._anon_0 add;
+  [forms.cpp:18:43] <<cleanup_point [forms.cpp:18:43] <<< Unknown tree: expr_stmt
+    [forms.cpp:18:43] add.__x = x >>>>>;
+  [forms.cpp:19:14]   struct Box b;
+  [forms.cpp:19:17] <<cleanup_point [forms.cpp:19:17] <<< Unknown tree: expr_stmt
+    [forms.cpp:19:17] b.v = x >>>>>;
+  [forms.cpp:20:27] <<cleanup_point [forms.cpp:20:27] return [forms.cpp:20:27] <retval> = [forms.cpp:20:20] [forms.cpp:20:17] Box<int>::get ([forms.cpp:20:12] &b) + [forms.cpp:20:25] call(int)::<lambda(int)>::operator() (&add, 2)>>;
+}
+
+
+;; Function int loops(const char*, int*) (null)
+;; enabled by -tree-original
+
+
+[forms.cpp:29:1] {
+  int a[3] = {1, 2, 3};
+  double d = 1.5e+3;
+  int (*<T461>) (int) f = [forms.cpp:27:21] call;
+
+  [forms.cpp:23:9] <<cleanup_point [forms.cpp:23:9]   int a[3] = {1, 2, 3};>>;
+  [forms.cpp:24:12] <<cleanup_point [forms.cpp:24:12]   double d = 1.5e+3;>>;
+  <D.3103>:;
+  [forms.cpp:25:14] <<cleanup_point [forms.cpp:25:14] <<< Unknown tree: expr_stmt
+    (void) [forms.cpp:25:14] [forms.cpp:25:13] a[0]++  >>>>>;
+  [forms.cpp:25:27] if ([forms.cpp:25:27] <<cleanup_point [forms.cpp:25:27] [forms.cpp:25:27] *[forms.cpp:25:29] s++  != 0>>) goto <D.3103>; else goto <D.3101>;
+  <D.3101>:;
+  [forms.cpp:26:5] goto <D.3105>;
+  <D.3106>:;
+  [forms.cpp:26:21] <<cleanup_point [forms.cpp:26:21] <<< Unknown tree: expr_stmt
+    (void) ([forms.cpp:26:21] d = [forms.cpp:26:21] d - 1.0e+0) >>>>>;
+  <D.3105>:;
+  [forms.cpp:26:14] if ([forms.cpp:26:14] d > 0.0) goto <D.3106>; else goto <D.3104>;
+  <D.3104>:;
+  [forms.cpp:27:11] <<cleanup_point [forms.cpp:27:11]   int (*<T461>) (int) f = [forms.cpp:27:21] call;>>;
+  [forms.cpp:28:74] <<cleanup_point [forms.cpp:28:74] return [forms.cpp:28:74] <retval> = [forms.cpp:28:18] [forms.cpp:28:12] [forms.cpp:28:16] a[1] == 0 ? [forms.cpp:28:21] f ([forms.cpp:28:27] [forms.cpp:28:25] a[2] << 3) : [forms.cpp:28:58] [forms.cpp:28:48] [forms.cpp:28:37] p == 0B || [forms.cpp:28:54] [forms.cpp:28:51] *p <= 2 ? [forms.cpp:28:60] -[forms.cpp:28:61] (int) d : [forms.cpp:28:70] ~[forms.cpp:28:74] a[0]>>;
+}
+
+
+;; Function T Box<T>::get() const [with T = int] (null)
+;; enabled by -tree-original
+
+
+[forms.cpp:6:28] return [forms.cpp:6:28] <retval> = [forms.cpp:6:28] (int) [forms.cpp:6:28] ((const struct Box *) this)->v;
+

@@ -841,6 +841,13 @@ struct Parser {
                 if (std::ranges::find(c.docs_pdfs, f) == c.docs_pdfs.end()) c.docs_pdfs.push_back(std::move(f));
             return;
         }
+        if (key == "compiler.builds") {  // (each setting adds its folders)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("compiler.builds should be a list like [\"~/build/llvm\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.compiler_builds, f) == c.compiler_builds.end()) c.compiler_builds.push_back(std::move(f));
+            return;
+        }
         if (key == "hdl.lint") {
             std::string w;
             if (!as_string(v, &w) || (w != "auto" && w != "verilator" && w != "verible" && w != "none")) return warn(std::string(key) + " should be \"auto\", \"verilator\", \"verible\" or \"none\"");
@@ -1407,6 +1414,7 @@ const Getter kGetters[] = {
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
+    BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),
     BLIT_GET("docstring.style", str(c.docstring_style)),

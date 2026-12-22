@@ -1,0 +1,2 @@
+RUN: true
+RUN: opt -nonsense %s

@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp)
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -300,6 +300,10 @@ if(BLIT_DEV)
   add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
+  # Compilers' syntax trees read and linked to their source (tests/syntaxtree_test.cpp).
+  add_executable(blit_syntaxtree_test tests/syntaxtree_test.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp)
+  target_link_libraries(blit_syntaxtree_test PRIVATE blit_syntax)
+  add_test(NAME syntaxtree COMMAND blit_syntaxtree_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
   add_executable(blit_openmp_test tests/openmp_test.cpp)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
@@ -360,6 +364,10 @@ if(BLIT_DEV)
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)
+  # Compiler definition files: TableGen's and GCC's, the code generated from them (tests/compdefs_test.cpp).
+  add_executable(blit_compdefs_test tests/compdefs_test.cpp src/editor/compdefs.cpp src/editor/compdefs_gccmd.cpp src/editor/compdefs_tablegen.cpp src/editor/compdefsask.cpp)
+  target_link_libraries(blit_compdefs_test PRIVATE blit_core)
+  add_test(NAME compdefs_read COMMAND blit_compdefs_test ${CMAKE_SOURCE_DIR}/tests/compdefs)
   # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
   add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/editor/syntaxdiff.cpp)
   add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
@@ -417,6 +425,15 @@ if(BLIT_DEV)
     add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
+    # Each file's compile time at each commit, and what has grown (tests/compiletimes_test.cpp).
+    add_executable(blit_compiletimes_test tests/compiletimes_test.cpp)
+    target_link_libraries(blit_compiletimes_test PRIVATE blit_core)
+    add_test(NAME compiletimes COMMAND blit_compiletimes_test)
+    # Why a build is slow: Ninja's log and graph, Clang's traces, headers
+    # timed, precompiled headers and unity builds weighed (tests/slowbuild_test.cpp).
+    add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
+    target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
+    add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
     # Commands: how often each is run and the order that gives, the old
     # recent-commands file moved in (tests/commandcounts_test.cpp); the answers
     # kept for questions, and those that never are (tests/askhistory_test.cpp).
@@ -727,9 +744,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
   add_test(NAME rapl COMMAND blit_rapl_test)
   # Rust: Cargo.toml, cargo test's and cargo-nextest's lists, runs and reports, rustc's errors, the debuggers' scripts for its types (tests/cargo_test.cpp).
-  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
+  add_executable(blit_cargo_test tests/cargo_test.cpp src/editor/cargo.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp src/editor/debugformat.cpp)
   target_link_libraries(blit_cargo_test PRIVATE blit_core)
   add_test(NAME cargo COMMAND blit_cargo_test)
+  # Compilers' test suites: lit with FileCheck, DejaGnu with GCC's directives, as the real tools printed them (tests/suites_test.cpp, tests/suites).
+  add_executable(blit_suites_test tests/suites_test.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp)
+  target_link_libraries(blit_suites_test PRIVATE blit_core)
+  add_test(NAME suites COMMAND blit_suites_test ${CMAKE_SOURCE_DIR}/tests/suites)
   # Mutation testing: mutmut's results, mutation-testing-elements reports (tests/mutation_test.cpp).
   add_executable(blit_mutation_test tests/mutation_test.cpp src/editor/mutation.cpp)
   target_link_libraries(blit_mutation_test PRIVATE blit_core blit_lsp)
@@ -841,10 +862,12 @@ if(BLIT_DEV)
     blit_drive_test(lsp PARTS 2)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
-    # A compiler's IR beside its source: LLVM IR, MLIR, GIMPLE and GCC's RTL through one tab (appasm.cpp, appir.cpp).
+    # A compiler's IR or syntax tree beside its source: LLVM IR, MLIR, GIMPLE, GCC's RTL, Clang's tree and GCC's through one tab (appasm.cpp, appir.cpp).
     blit_drive_test(ir)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
     blit_drive_test(js)
+    # Compilers' test suites in the Tests tab: lit's and DejaGnu's, listed, run, and each failed check shown at its line, by stand-ins that say what the real ones said.
+    blit_drive_test(compsuites)
     blit_drive_test(look)
     blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
@@ -868,6 +891,8 @@ if(BLIT_DEV)
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     blit_drive_test(langs)
+    # LLVM's TableGen files and GCC's machine descriptions: their colours, definitions, generated code and what they expand to, with a stand-in for llvm-tblgen and with the real one.
+    blit_drive_test(compdefs)
     blit_drive_test(find)
     # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
     blit_drive_test(finding)
@@ -935,6 +960,8 @@ if(BLIT_DEV)
     blit_drive_test(arch)
     blit_drive_test(locate)
     blit_drive_test(runs)
+    # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.
+    blit_drive_test(slowbuild)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.

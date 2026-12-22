@@ -11,6 +11,8 @@
 #include <set>
 
 #include "cargotests.hpp"
+#include "dejagnutests.hpp"
+#include "littests.hpp"
 #include "shell.hpp"
 #include "json.hpp"
 
@@ -284,13 +286,16 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
         // its settings; every program built, then asked for its tests.)
         {"Cargo", {"Cargo.toml"}, "", cargo_test_list(), "", "", "", "", ".config/nextest.toml", &cargo_test_adapter()},
         {"nextest", {".config/nextest.toml"}, "", nextest_test_list(), "", "", "", "", "", &nextest_adapter()},
+        // (Compilers' test suites, found by the project's builds.)
+        {"lit", {}, "", lit_test_list(), "", "", "", "", "", &lit_adapter()},
+        {"DejaGnu", {}, "", dejagnu_test_list(), "", "", "", "", "", &dejagnu_adapter()},
     };
     return runners;
 }
 
 const TestAdapter* test_adapter_for(std::string_view path) {
     for (const TestRunner& r : builtin_test_runners())
-        if (r.adapter && path.ends_with(r.adapter->extension)) return r.adapter;
+        if (r.adapter && !r.adapter->suite && path.ends_with(r.adapter->extension)) return r.adapter;
     return nullptr;
 }
 

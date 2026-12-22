@@ -1,0 +1,262 @@
+Test run by runner
+Native configuration is x86_64-pc-linux-gnu
+
+		=== gcc tests ===
+
+Schedule of variations:
+    unix
+
+Running target unix
+Using /usr/share/dejagnu/baseboards/unix.exp as board description file for target.
+Using /usr/share/dejagnu/config/unix.exp as generic interface file for target.
+Using @SRC@/testsuite/config/default.exp as tool-and-target-specific interface file.
+Running @SRC@/testsuite/gcc.c-torture/execute/execute.exp ...
+Executing on host: gcc  -print-file-name=libgcc_s.so   (timeout = 300)
+spawn -ignore SIGHUP gcc -print-file-name=libgcc_s.so
+/usr/lib/gcc/x86_64-linux-gnu/16/libgcc_s.so
+Executing on host: gcc  -print-multi-directory   (timeout = 300)
+spawn -ignore SIGHUP gcc -print-multi-directory
+.
+Executing on host: gcc  -print-multi-lib   (timeout = 300)
+spawn -ignore SIGHUP gcc -print-multi-lib
+.;
+32;@m32
+x32;@mx32
+set paths
+LD_LIBRARY_PATH=:/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+LD_RUN_PATH=:/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+SHLIB_PATH=:/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+LD_LIBRARY_PATH_32=:/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+LD_LIBRARY_PATH_64=:/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+DYLD_LIBRARY_PATH=
+Executing on host: gcc     -fdiagnostics-plain-output  -flto -Wno-complain-wrong-lang -c -o lto23752.o lto23752.c    (timeout = 300)
+spawn -ignore SIGHUP gcc -fdiagnostics-plain-output -flto -Wno-complain-wrong-lang -c -o lto23752.o lto23752.c
+Executing on host: gcc  offload_gcn23752.c    -fdiagnostics-plain-output  -foffload=amdgcn-amdhsa -Wno-complain-wrong-lang -S -o offload_gcn23752.s    (timeout = 300)
+spawn -ignore SIGHUP gcc offload_gcn23752.c -fdiagnostics-plain-output -foffload=amdgcn-amdhsa -Wno-complain-wrong-lang -S -o offload_gcn23752.s
+Executing on host: gcc  linker_plugin23752.c    -fdiagnostics-plain-output  -flto -fuse-linker-plugin -Wno-complain-wrong-lang  -lm  -o linker_plugin23752.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc linker_plugin23752.c -fdiagnostics-plain-output -flto -fuse-linker-plugin -Wno-complain-wrong-lang -lm -o linker_plugin23752.exe
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O0  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O0 -w -lm -o ./plain.exe
+Executing on host: gcc  exceptions_enabled23752.cc    -fdiagnostics-plain-output  -Wno-complain-wrong-lang -S -o exceptions_enabled23752.s    (timeout = 300)
+spawn -ignore SIGHUP gcc exceptions_enabled23752.cc -fdiagnostics-plain-output -Wno-complain-wrong-lang -S -o exceptions_enabled23752.s
+PASS: gcc.c-torture/execute/plain.c   -O0  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O0  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O1  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O1 -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -O1  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O1  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -O2  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O2  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O3 -g  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O3 -g -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -O3 -g  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O3 -g  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -Os  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -Os -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -Os  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -Os  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2 -flto -fno-use-linker-plugin -flto-partition=none  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -flto -fno-use-linker-plugin -flto-partition=none -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -O2 -flto -fno-use-linker-plugin -flto-partition=none  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O2 -flto -fno-use-linker-plugin -flto-partition=none  execution test
+Executing on host: gcc  @SRC@/testsuite/gcc.c-torture/execute/plain.c    -fdiagnostics-plain-output    -O2 -flto -fuse-linker-plugin -fno-fat-lto-objects  -w  -lm  -o ./plain.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.c-torture/execute/plain.c -fdiagnostics-plain-output -O2 -flto -fuse-linker-plugin -fno-fat-lto-objects -w -lm -o ./plain.exe
+PASS: gcc.c-torture/execute/plain.c   -O2 -flto -fuse-linker-plugin -fno-fat-lto-objects  (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+PASS: gcc.c-torture/execute/plain.c   -O2 -flto -fuse-linker-plugin -fno-fat-lto-objects  execution test
+testcase @SRC@/testsuite/gcc.c-torture/execute/execute.exp completed in 1 seconds
+Running @SRC@/testsuite/gcc.dg/dg.exp ...
+Executing on host: gcc  @SRC@/testsuite/gcc.dg/ok.c    -fdiagnostics-plain-output    -ansi -pedantic-errors -S -o ok.s    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.dg/ok.c -fdiagnostics-plain-output -ansi -pedantic-errors -S -o ok.s
+PASS: gcc.dg/ok.c (test for excess errors)
+Executing on host: gcc  @SRC@/testsuite/gcc.dg/run1.c    -fdiagnostics-plain-output   -O2  -lm  -o ./run1.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.dg/run1.c -fdiagnostics-plain-output -O2 -lm -o ./run1.exe
+PASS: gcc.dg/run1.c (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+value 41
+PASS: gcc.dg/run1.c execution test
+FAIL: gcc.dg/run1.c output pattern test
+Output was:
+value 41
+
+Should match:
+value 42
+Executing on host: gcc  @SRC@/testsuite/gcc.dg/run2.c    -fdiagnostics-plain-output    -ansi -pedantic-errors  -lm  -o ./run2.exe    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.dg/run2.c -fdiagnostics-plain-output -ansi -pedantic-errors -lm -o ./run2.exe
+PASS: gcc.dg/run2.c (test for excess errors)
+Setting LD_LIBRARY_PATH to :/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32::/usr/lib/gcc/x86_64-linux-gnu/16:/usr/lib/gcc/x86_64-linux-gnu/16/32:/usr/lib/gcc/x86_64-linux-gnu/16/x32
+Execution timeout is: 300
+spawn [open ...]
+FAIL: gcc.dg/run2.c execution test
+UNSUPPORTED: gcc.dg/unsup.c
+Executing on host: gcc  @SRC@/testsuite/gcc.dg/warn1.c    -fdiagnostics-plain-output   -Wall -Wextra -S -o warn1.s    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.dg/warn1.c -fdiagnostics-plain-output -Wall -Wextra -S -o warn1.s
+@SRC@/testsuite/gcc.dg/warn1.c: In function 'f':
+@SRC@/testsuite/gcc.dg/warn1.c:6:14: error: 'b' undeclared (first use in this function)
+@SRC@/testsuite/gcc.dg/warn1.c:6:14: note: each undeclared identifier is reported only once for each function it appears in
+@SRC@/testsuite/gcc.dg/warn1.c:4:19: warning: unused parameter 'unused' [-Wunused-parameter]
+@SRC@/testsuite/gcc.dg/warn1.c: In function 'h':
+@SRC@/testsuite/gcc.dg/warn1.c:18:12: warning: suggest parentheses around comparison in operand of '&' [-Wparentheses]
+compiler exited with status 1
+FAIL: gcc.dg/warn1.c  (test for warnings, line 4)
+PASS: gcc.dg/warn1.c undeclared b (test for errors, line 6)
+FAIL: gcc.dg/warn1.c  at line 13 (test for warnings, line 12)
+PASS: gcc.dg/warn1.c  at line 17 (test for warnings, line 18)
+FAIL: gcc.dg/warn1.c (test for excess errors)
+Excess errors:
+@SRC@/testsuite/gcc.dg/warn1.c:4:19: warning: unused parameter 'unused' [-Wunused-parameter]
+
+testcase @SRC@/testsuite/gcc.dg/dg.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.dg/tree-ssa/tree-ssa.exp ...
+Executing on host: gcc  @SRC@/testsuite/gcc.dg/tree-ssa/fold1.c    -fdiagnostics-plain-output   -O2 -fdump-tree-optimized -S -o fold1.s    (timeout = 300)
+spawn -ignore SIGHUP gcc @SRC@/testsuite/gcc.dg/tree-ssa/fold1.c -fdiagnostics-plain-output -O2 -fdump-tree-optimized -S -o fold1.s
+PASS: gcc.dg/tree-ssa/fold1.c (test for excess errors)
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump optimized "return a_1\\(D\\) \\+ 1;"
+gcc.dg/tree-ssa/fold1.c: pattern found 1 times
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump-times optimized "return" 2
+FAIL: gcc.dg/tree-ssa/fold1.c scan-tree-dump-not optimized "a_[0-9]+\\(D\\)"
+testcase @SRC@/testsuite/gcc.dg/tree-ssa/tree-ssa.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.target/i386/i386.exp ...
+Testing vect-args,  
+ERROR: tcl error sourcing @SRC@/testsuite/gcc.target/i386/i386.exp.
+ERROR: tcl error code NONE
+ERROR: couldn't open "@SRC@/testsuite/gcc.target/i386/vect-args.c": no such file or directory
+    while executing
+"open $file r"
+    (procedure "grep" line 19)
+    invoked from within
+"grep $prog "{\[ \t\]\+dg-\[-a-z\]\+\[ \t\]\+.*\[ \t\]\+}" line"
+    (procedure "dg-get-options" line 4)
+    invoked from within
+"dg-get-options $prog"
+    (procedure "saved-dg-test" line 75)
+    invoked from within
+"saved-dg-test @SRC@/testsuite/gcc.target/i386/vect-args.c { } {}"
+    ("eval" body line 1)
+    invoked from within
+"eval saved-dg-test $args "
+    (procedure "dg-test" line 4)
+    invoked from within
+"dg-test $srcdir/$subdir/vect-args.c $flags """
+    ("foreach" body line 4)
+    invoked from within
+"foreach level { "" -O } {
+      set flags "$type $level"
+      verbose -log "Testing vect-args, $flags" 1
+      dg-test $srcdir/$subdir/vect-args.c $f..."
+    ("foreach" body line 2)
+    invoked from within
+"foreach type { "" -mmmx -m3dnow -msse -msse2 -mavx -mavx2 -mavx512f } {
+    foreach level { "" -O } {
+      set flags "$type $level"
+      verbose -lo..."
+    invoked from within
+"if [runtest_file_p $runtests $srcdir/$subdir/vect-args.c] {
+  foreach type { "" -mmmx -m3dnow -msse -msse2 -mavx -mavx2 -mavx512f } {
+    foreach leve..."
+    (file "@SRC@/testsuite/gcc.target/i386/i386.exp" line 41)
+    invoked from within
+"source @SRC@/testsuite/gcc.target/i386/i386.exp"
+    ("uplevel" body line 1)
+    invoked from within
+"uplevel #0 source @SRC@/testsuite/gcc.target/i386/i386.exp"
+    invoked from within
+"catch "uplevel #0 source $test_file_name" msg"
+UNRESOLVED: testcase '@SRC@/testsuite/gcc.target/i386/i386.exp' aborted due to Tcl error
+testcase @SRC@/testsuite/gcc.target/i386/i386.exp completed in 0 seconds
+Running @SRC@/testsuite/gcc.target/riscv/riscv.exp ...
+testcase @SRC@/testsuite/gcc.target/riscv/riscv.exp completed in 0 seconds
+
+		=== gcc Summary ===
+
+# of expected passes		21
+# of unexpected failures	8
+# of unresolved testcases	1
+# of unsupported tests		1
+Executing on host: gcc -v    (timeout = 300)
+spawn -ignore SIGHUP gcc -v
+Using built-in specs.
+COLLECT_GCC=gcc
+COLLECT_LTO_WRAPPER=/usr/libexec/gcc/x86_64-linux-gnu/16/lto-wrapper
+OFFLOAD_TARGET_NAMES=nvptx-none:amdgcn-amdhsa
+OFFLOAD_TARGET_DEFAULT=1
+Target: x86_64-linux-gnu
+Configured with: ../src/configure -v --with-pkgversion='Ubuntu 16.2.0-3ubuntu1' --with-bugurl=file:///usr/share/doc/gcc-16/README.Bugs --enable-languages=c,ada,c++,go,d,fortran,objc,obj-c++,m2,rust,cobol,algol68 --prefix=/usr --with-gcc-major-version-only --program-suffix=-16 --program-prefix=x86_64-linux-gnu- --enable-shared --enable-linker-build-id --libexecdir=/usr/libexec --without-included-gettext --enable-threads=posix --libdir=/usr/lib --enable-nls --enable-bootstrap --enable-clocale=gnu --enable-libstdcxx-debug --enable-libstdcxx-time=yes --with-default-libstdcxx-abi=new --enable-libstdcxx-backtrace --enable-gnu-unique-object --disable-vtable-verify --enable-plugin --enable-default-pie --with-system-zlib --enable-libphobos-checking=release --with-target-system-zlib=auto --enable-objc-gc=auto --enable-multiarch --disable-werror --enable-cet --with-arch-32=i686 --with-abi=m64 --with-multilib-list=m32,m64,mx32 --enable-multilib --with-tune=generic --enable-offload-targets=nvptx-none=/build/gcc-16-ItA1ta/gcc-16-16.2.0/debian/tmp-nvptx/usr,amdgcn-amdhsa=/build/gcc-16-ItA1ta/gcc-16-16.2.0/debian/tmp-gcn/usr --enable-offload-defaulted --without-cuda-driver --enable-checking=release --build=x86_64-linux-gnu --host=x86_64-linux-gnu --target=x86_64-linux-gnu --with-build-config=bootstrap-lto-lean --enable-link-serialization=4
+Thread model: posix
+Supported LTO compression algorithms: zlib zstd
+gcc version 16.2.0 (Ubuntu 16.2.0-3ubuntu1) 
+/usr/bin/gcc  version 16.2.0 (Ubuntu 16.2.0-3ubuntu1) 
+
+ERROR: -------------------------------------------
+ERROR: in testcase @SRC@/testsuite/gcc.target/i386/i386.exp
+ERROR:  couldn't open "@SRC@/testsuite/gcc.target/i386/vect-args.c": no such file or directory
+ERROR:  tcl error code NONE
+ERROR:  tcl error info:
+couldn't open "@SRC@/testsuite/gcc.target/i386/vect-args.c": no such file or directory
+    while executing
+"open $file r"
+    (procedure "grep" line 19)
+    invoked from within
+"grep $prog "{\[ \t\]\+dg-\[-a-z\]\+\[ \t\]\+.*\[ \t\]\+}" line"
+    (procedure "dg-get-options" line 4)
+    invoked from within
+"dg-get-options $prog"
+    (procedure "saved-dg-test" line 75)
+    invoked from within
+"saved-dg-test @SRC@/testsuite/gcc.target/i386/vect-args.c { } {}"
+    ("eval" body line 1)
+    invoked from within
+"eval saved-dg-test $args "
+    (procedure "dg-test" line 4)
+    invoked from within
+"dg-test $srcdir/$subdir/vect-args.c $flags """
+    ("foreach" body line 4)
+    invoked from within
+"foreach level { "" -O } {
+      set flags "$type $level"
+      verbose -log "Testing vect-args, $flags" 1
+      dg-test $srcdir/$subdir/vect-args.c $f..."
+    ("foreach" body line 2)
+    invoked from within
+"foreach type { "" -mmmx -m3dnow -msse -msse2 -mavx -mavx2 -mavx512f } {
+    foreach level { "" -O } {
+      set flags "$type $level"
+      verbose -lo..."
+    invoked from within
+"if [runtest_file_p $runtests $srcdir/$subdir/vect-args.c] {
+  foreach type { "" -mmmx -m3dnow -msse -msse2 -mavx -mavx2 -mavx512f } {
+    foreach leve..."
+    (file "@SRC@/testsuite/gcc.target/i386/i386.exp" line 41)
+    invoked from within
+"source @SRC@/testsuite/gcc.target/i386/i386.exp"
+    ("uplevel" body line 1)
+    invoked from within
+"uplevel #0 source @SRC@/testsuite/gcc.target/i386/i386.exp"
+    invoked from within
+"catch "uplevel #0 source $test_file_name" msg"
+--------------------------------------------------
+runtest completed at Tue Dec 22 12:03:34 2026

@@ -415,6 +415,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
+    cmd("cY", "syntax tree\xE2\x80\xA6", "Show the compiler's syntax tree beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
@@ -454,6 +455,10 @@ std::vector<Leaf> leader_tree() {
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
+    group("cQ", "compiler definitions");
+    cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
+    cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
+    cmd("cQf", "find one\xE2\x80\xA6", "Go to a compiler definition\xE2\x80\xA6");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
@@ -1107,6 +1112,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
+    cmd("pf", "find slow build", "Find what makes the build slow");
     cmd("pk", "keep bench results\xE2\x80\xA6", "Keep the benchmark results\xE2\x80\xA6");
     cmd("pK", "compare bench results\xE2\x80\xA6", "Compare benchmark results\xE2\x80\xA6");
     cmd("pz", "flame: zoom in", "Zoom the flame graph into the chosen function");

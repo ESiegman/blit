@@ -1,8 +1,9 @@
 #pragma once
-// GCC and Clang as makers of IRs, for the adapters of what each writes
-// (irgimple.cpp and irrtl.cpp; irllvm.cpp and irmlir.cpp): which of a
-// machine's compilers are one of them for a file's target, and GCC's names
-// for its dumps. Only adapters include this: the viewer knows no compiler.
+// GCC and Clang as makers of IRs and syntax trees, for the adapters of what
+// each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp,
+// irmlir.cpp and irclangast.cpp): which of a machine's compilers are one of
+// them for a file's target, and GCC's names for its dumps. Only adapters
+// include this: the viewer knows no compiler.
 #include <string>
 #include <string_view>
 #include <vector>
