@@ -472,20 +472,19 @@ void AsmFeature::asm_ask(Doc& d) {
         return asm_run(d, true, {"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
     }
     t.asking = true;
-    if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
-        status_.notify(compiling(t));
     const u64 id = d.id;
     if (t.ir) t.looking = true;
-    if (const Doc* const ir = t.beside && !t.path.ends_with(".hip") ? docs_.find_doc(t.beside) : nullptr; ir && ir->asmv) {
-        // (The assembly of the IR beside it, by the compiler that made that; both of a HIP file's are its driver's.)
-        if (ir->asmv->looking) {
-            t.waiting = true;
-            return;
-        }
-        if (!ir->asmv->by.empty()) {
-            t.from = ir->asmv->from;
-            return asm_run(d, true, compile_view_command(ir->asmv->by, AsmKind::kAssembly, t.extra), ir->asmv->by_dir);
-        }
+    // (The assembly of the IR beside it: by the compiler that made that. A HIP file's are both its driver's.)
+    const Doc* const ir = t.beside && !t.path.ends_with(".hip") ? docs_.find_doc(t.beside) : nullptr;
+    if (ir && ir->asmv && ir->asmv->looking) {
+        t.waiting = true;
+        return;
+    }
+    if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
+        status_.notify(compiling(t));
+    if (ir && ir->asmv && !ir->asmv->by.empty()) {
+        t.from = ir->asmv->from;
+        return asm_run(d, true, compile_view_command(ir->asmv->by, AsmKind::kAssembly, t.extra), ir->asmv->by_dir);
     }
     if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
         std::string err;
