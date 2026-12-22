@@ -137,6 +137,20 @@ public:
     virtual bool ir_definition(u64 off, bool clicked) = 0;
     virtual bool ir_uses(u64 off) = 0;
 
+    // In a note (appnotelinks.cpp): the link at a byte of the file in front
+    // followed (false: there is none), or the note it names peeked at; the
+    // links to the note at a byte, else to the note in front, listed (false:
+    // it is no note); while the name in a [[link]] is typed at the cursor,
+    // the names that go with it, the best first: where it starts, how much
+    // after the cursor is the rest of it (false: none is being typed; `begin`:
+    // the list is not open yet). Notes moved, as whole paths (the move
+    // kept): every link to them made to follow.
+    virtual bool note_follow(u64 at) = 0;
+    virtual bool note_peek(u64 at) = 0;
+    virtual bool note_uses(u64 at) = 0;
+    virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    virtual void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) = 0;
+
     // The plugins' completion and hover sources: whether any; asked; their
     // blit.lsp.request answers.
     virtual bool script_sources(bool hover) = 0;

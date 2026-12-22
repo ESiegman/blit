@@ -328,6 +328,10 @@ if(BLIT_DEV)
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
+  # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
+  add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notelinks_test PRIVATE blit_core)
+  add_test(NAME notelinks COMMAND blit_notelinks_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/editor/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
@@ -403,7 +407,7 @@ if(BLIT_DEV)
     add_test(NAME statedb COMMAND blit_statedb_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
-    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
@@ -1075,7 +1079,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

@@ -4,6 +4,7 @@
 #include "appnotes.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -173,15 +174,36 @@ std::string NotesFeature::write(const std::string& path, const std::string& text
     return {};
 }
 
+std::string NotesFeature::made_note(const std::string& file, std::string* why, bool* is_new) {
+    const std::string at = made_folder(why);
+    if (at.empty()) return {};
+    std::string path = at + "/" + file;
+    const bool fresh = fs_kind(path) == 0;
+    if (is_new) *is_new = fresh;
+    if (fresh)
+        if (*why = write(path, note_new_text(file)); !why->empty()) return {};
+    return path;
+}
+
 void NotesFeature::open_new(const std::string& file) {
     std::string why;
-    const std::string at = made_folder(&why);
-    if (at.empty()) return status_.notify(why, 1);
-    const std::string path = at + "/" + file;
-    const bool is_new = fs_kind(path) == 0;
-    if (is_new)
-        if (why = write(path, note_new_text(file)); !why.empty()) return status_.notify(why, 2);
+    bool is_new = false;
+    const std::string path = made_note(file, &why, &is_new);
+    if (path.empty()) return status_.notify(why, 1);
     open(path, is_new ? 3 : 0);  // (under its heading)
+}
+
+std::string NotesFeature::inside(const std::string& path) const {
+    const std::string at = folder();
+    if (at.empty() || !at.starts_with('/')) return {};
+    if (real_of_ != at) {
+        char real[PATH_MAX];
+        real_ = ::realpath(at.c_str(), real) ? std::string(real) : std::string();
+        real_of_ = real_.empty() ? std::string() : at;  // (not there yet: looked at again)
+    }
+    for (const std::string* top : {&at, &std::as_const(real_)})
+        if (!top->empty() && path.size() > top->size() + 1 && path.starts_with(*top + "/")) return path.substr(top->size() + 1);
+    return {};
 }
 
 void NotesFeature::make() {
@@ -314,6 +336,7 @@ std::string NotesFeature::captured(const std::string& line) {
 
 // The index says something else now: asked again, if the box is open.
 void NotesFeature::changed() {
+    if (index_ && on_changed) on_changed();
     const std::shared_ptr<Box> box = box_.lock();
     if (!box || !index_) return;
     status_.find_ask_footer(index_->status());

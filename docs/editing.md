@@ -1398,7 +1398,8 @@ window's splits.
 ### Side panel tabs as tabs
 
 The side panel's tabs that list things of their own (Git, Debug,
-Problems, Build, Tests, Profile, Targets) can be shown as a tab, a tool
+Problems, Build, Tests, Profile, Targets, the Notes window's Links and
+Tags) can be shown as a tab, a tool
 tab, drawn as the panel draws them and answering the same keys (j and k,
 Enter, the Git tab's commit message), clicks and wheel. "Move the side
 panel tab to a new window" (`\ wT`) tears the tab the side panel shows off
