@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "filetx.hpp"
 #include "fsio.hpp"
 #include "vfs.hpp"
@@ -275,7 +276,8 @@ static void test_bytes() {
 }
 
 static void test_real_files() {
-    char tmpl[] = "/tmp/blit-filetx-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-filetx-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     if (!mkdtemp(tmpl)) return check("a folder", false);
     const std::string dir = tmpl;
     std::string err;
@@ -328,7 +330,8 @@ struct BinDisk : FileDisk {
 };
 
 static void test_real_trash() {
-    char tmpl[] = "/tmp/blit-filetx-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-filetx-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     if (!mkdtemp(tmpl)) return check("a folder", false);
     const std::string dir = tmpl;
     std::string err, into;

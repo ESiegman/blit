@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "scratch.hpp"
 #include "statedb.hpp"
 
 using namespace blit;
@@ -229,7 +230,8 @@ static void test_damaged() {
 }
 
 int main() {
-    char tmpl[] = "/tmp/blit-statedb-XXXXXX";
+    std::string tmpl_name = scratch_name("blit-statedb-XXXXXX");
+    char* const tmpl = tmpl_name.data();
     if (!mkdtemp(tmpl)) return std::perror("mkdtemp"), 1;
     dir = tmpl;
     test_open_and_migrate();

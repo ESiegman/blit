@@ -249,6 +249,7 @@ shell's profile:
 |---|---|
 | `BLIT_STATE_DIR`, `BLIT_CACHE_DIR` | another folder for blit's state (the projects' kept files) or its cache |
 | `BLIT_GRAMMAR_INSTALL_DIR` | where `--install-grammar` puts the grammars it builds (the release workflow's: beside the program) |
+| `BLIT_COMMAND_DIR` | the folder "Put the blit command on the PATH" makes it in, in place of `/usr/local/bin` or `~/.local/bin` |
 | `BLIT_PLUGIN_DIR` | another folder of plugins, in place of `plugins/` in blit's data folder |
 | `BLIT_LOGIN_ENV=1` | the login shell's environment asked for however blit was started (see [blit.app](#blitapp)) |
 | `BLIT_SUDO` | another program than sudo for saving files that are not yours (see [Saving files that are not yours](#saving-files-that-are-not-yours)) |

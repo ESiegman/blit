@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Runs one test in a home of its own: tests/testhome.py COMMAND [ARG...]
+
+ctest runs every test through this (CMakeLists.txt). The command gets an
+empty home folder, TMPDIR and run folder in one temporary folder, removed
+after it, so that nothing it does as "the user" (blit's settings, the blit
+command put on the PATH, a shell's history) is done to a real one. The
+grammars installed for the user are linked into the home, since the tests
+of syntax need them.
+
+A test that leaves, changes or removes a file outside that folder (in the
+account's home, the sources, or /tmp) fails, whatever it said itself, and
+the files are named. (Tests that ran at the same time are told of the same
+file: run alone, the one that did it still fails.)
+
+It refuses to run in a person's own account, since a home folder set by
+the environment stops an accident, not every one: only as the runner's
+account (tests/isolated.py, the way to run them), on GitHub's machines or
+in a container. BLIT_TEST_AS_ME=1 runs them anyway:
+for a person who decides to, on their own machine; never for an agent.
+
+tests/drive/run.py and the tests that are programs refuse the same when
+they are started without this. The standard library only, and Python 3.9
+(macOS's own).
+"""
+
+import os
+import pwd
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+
+SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PREFIX = "blt-"  # (a test's temporary folder's name)
+OWN_USERS = ("_gitrunner", "gitrunner")  # (.github/ci/runner.sh's)
+# What in a home that is only for tests is not looked at: the sources and
+# builds of other runs, caches of compilers, tools copied in, and what the
+# workflows keep there.
+HOME_SKIP = {"trees", "tmp", ".ccache", "handoff", ".local/opt", ".cache/ccache", "Library/Caches/ccache", ".local/share/containers"}
+# What in a home that is not only for tests is looked at (GitHub's own
+# machines, or BLIT_TEST_AS_ME: other programs write in the rest of it).
+HOME_LOOK = (
+    "bin", ".local/bin", ".local/share/blit", ".local/state/blit", ".config", ".cache/blit", ".ssh", "Applications", "Dev",
+    "Library/Application Support/blit", "Library/Caches/blit",
+)
+# What programs the tests start keep in /tmp by their own rules: OpenMP's
+# list of its copies.
+TMP_SKIP = ("__KMP_REGISTERED_LIB_",)
+
+
+def in_container():
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def account():
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:  # (a container's user that has no name)
+        return str(os.getuid())
+
+
+def pwd_home():
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        return real_home()
+
+
+def only_for_tests():
+    """Whether this account, or this container, is there to run tests."""
+    return account() in OWN_USERS or in_container()
+
+
+def refused():
+    """Why tests may not run here, or None."""
+    if only_for_tests() or os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("BLIT_TEST_AS_ME") == "1":
+        return None
+    return (
+        "blit's tests do not run in a person's own account (this is %s's): they start blit and dozens of other\n"
+        "programs, which could change your files. Run them as the runner's account, from this folder:\n"
+        "    tests/isolated.py                 # the tests this branch's change reaches\n"
+        "    tests/isolated.py ctest -R find   # some of them\n"
+        "    tests/isolated.py all             # every one\n"
+        "(docs/development.md, \"Tests run as an account of their own\")" % account()
+    )
+
+
+def ensure(argv):
+    """For a test's own script, started by hand: the script run again
+    through this file, unless it is already, or a refusal."""
+    if os.environ.get("BLIT_TEST_ROOT"):
+        return
+    os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), sys.executable] + [os.path.abspath(argv[0])] + argv[1:])
+
+
+def real_home():
+    """The account's home, as it was before a test was given its own."""
+    return os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME") or os.path.expanduser("~")
+
+
+def furnish(home):
+    """A new home folder: empty but for the grammars, links to the account's."""
+    data = os.environ.get("BLIT_TEST_REAL_DATA") or os.path.join(real_home(), ".local", "share")
+    mine = os.path.join(home, ".local", "share", "blit")
+    os.makedirs(mine)
+    for d in ("parsers", "queries"):
+        there = os.path.join(data, "blit", d)
+        if os.path.isdir(there):
+            os.symlink(os.path.realpath(there), os.path.join(mine, d))
+    return home
+
+
+def _entry(st, path):
+    if stat.S_ISLNK(st.st_mode):
+        return ("link", os.readlink(path))
+    if stat.S_ISDIR(st.st_mode):
+        return ("folder",)
+    return ("file", st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def _walk(top, skip, seen):
+    todo = [""]
+    while todo:
+        rel = todo.pop()
+        try:
+            entries = list(os.scandir(os.path.join(top, rel)))
+        except OSError:
+            continue
+        for e in entries:
+            r = os.path.join(rel, e.name)
+            if skip(r, e.name):
+                continue
+            try:
+                seen[e.path] = _entry(e.stat(follow_symlinks=False), e.path)
+                if e.is_dir(follow_symlinks=False):
+                    todo.append(r)
+            except OSError:
+                pass
+
+
+def snapshot(home):
+    """The files a test must leave as they are: path -> what tells a change."""
+    seen = {}
+    if only_for_tests():
+        _walk(home, lambda r, n: r in HOME_SKIP or n == "__pycache__", seen)
+    homes = {pwd_home()} - {home} if only_for_tests() else {home}
+    for h in homes:  # (the account's own, which a program that asks the system and not $HOME uses, too)
+        for d in HOME_LOOK:
+            _walk(os.path.join(h, d), lambda r, n: False, seen)
+        try:
+            for e in os.scandir(h):  # (and a new name in the home itself)
+                seen.setdefault(e.path, ("there",))
+        except OSError:
+            pass
+    if only_for_tests() or os.environ.get("GITHUB_ACTIONS") == "true":
+        _walk(SRC, lambda r, n: n in (".git", "__pycache__", ".ccache", ".ci-home", "sanitizer-logs") or r.startswith("build") or r.endswith(".tar"), seen)
+    for top in {"/tmp", "/var/tmp"}:
+        try:
+            for e in os.scandir(os.path.realpath(top)):
+                st = e.stat(follow_symlinks=False)
+                # (Only this account's, and only names: a folder in use is
+                # its maker's. A socket is a program's still running, and
+                # its name goes with it.)
+                if st.st_uid == os.getuid() and not stat.S_ISSOCK(st.st_mode) and not e.name.startswith((PREFIX,) + TMP_SKIP):
+                    seen.setdefault(e.path, ("there",))
+        except OSError:
+            pass
+    return seen
+
+
+def differences(before, after):
+    out = []
+    for p in sorted(set(before) | set(after)):
+        if before.get(p) != after.get(p):
+            out.append("%s %s" % ("made" if p not in before else "removed" if p not in after else "changed", p))
+    return out
+
+
+def remove(top):
+    for d, _, _ in os.walk(top):
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+    shutil.rmtree(top, ignore_errors=True)
+
+
+def environment(top):
+    """The test's environment: its home and folders, and where the account's
+    own compilers are, which their programs would look for in the home."""
+    home = real_home()
+    env = dict(os.environ)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    for v in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "HISTFILE", "ZDOTDIR"):
+        env.pop(v, None)
+    env.update(BLIT_TEST_ROOT=top, BLIT_TEST_REAL_HOME=home, BLIT_TEST_REAL_DATA=data)
+    os.environ.update(BLIT_TEST_REAL_HOME=home, BLIT_TEST_REAL_DATA=data)  # (for furnish)
+    for var, name in (("HOME", "home"), ("TMPDIR", "tmp"), ("XDG_RUNTIME_DIR", "run"), ("BLIT_AGENT_RUN", "agent"), ("BLIT_COMMAND_DIR", "bin")):
+        env[var] = os.path.join(top, name)
+        os.mkdir(env[var], 0o700)
+    env["BLIT_SECRET_STORE"] = os.path.join(top, "secrets")
+    for var, name in (("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")):
+        if os.path.isdir(os.path.join(home, name)):
+            env.setdefault(var, os.path.join(home, name))
+    furnish(env["HOME"])
+    return env
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    why = refused()
+    if why:
+        print(why, file=sys.stderr)
+        return 1
+    top = os.path.realpath(tempfile.mkdtemp(prefix=PREFIX))
+    try:
+        env = environment(top)
+        home = env["BLIT_TEST_REAL_HOME"]
+        before = snapshot(home)
+        child = subprocess.Popen(argv[1:], env=env)
+        for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(s, lambda n, _: child.send_signal(n))
+        code = child.wait()
+        outside = differences(before, snapshot(home))
+    finally:
+        remove(top)
+    if outside:
+        print("FAIL: files outside the test's own folder (this test's doing, or one's that ran at the same time):", flush=True)
+        for line in outside[:40]:
+            print("    " + line)
+        if len(outside) > 40:
+            print("    and %d more" % (len(outside) - 40))
+        return 1
+    if code < 0:  # (ended by a signal: so is this, for ctest to say so)
+        sys.stdout.flush()
+        signal.signal(-code, signal.SIG_DFL)
+        os.kill(os.getpid(), -code)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -19,7 +19,7 @@ import re
 import shutil
 import subprocess
 
-REAL_HOME = os.environ.get("HOME", "")
+REAL_HOME = os.environ.get("BLIT_TEST_REAL_HOME") or os.environ.get("HOME", "")
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 

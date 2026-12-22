@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include "scratch.hpp"
 #include "crash.hpp"
 #include "fsio.hpp"
 #include "perfhud.hpp"
@@ -46,7 +47,8 @@ static std::string ring_text() {
 
 // What crash_write writes, read back from a file.
 static std::string crash_lines(u64 now) {
-    char path[] = "/tmp/blit_perfhud_XXXXXX";
+    std::string path_name = scratch_name("blit_perfhud_XXXXXX");
+    char* const path = path_name.data();
     const int fd = ::mkstemp(path);
     if (fd < 0) return "(no temporary file)";
     perf::crash_write(fd, now);
@@ -197,7 +199,8 @@ int main() {
           "64 w5 gone, w69 last");
 
     // And the readable report: those lines as a person reads them.
-    char dir[] = "/tmp/blit_perfhud_dirXXXXXX";
+    std::string dir_name = scratch_name("blit_perfhud_dirXXXXXX");
+    char* const dir = dir_name.data();
     if (!::mkdtemp(dir)) {
         std::printf("FAIL: no temporary folder\n");
         return 1;
