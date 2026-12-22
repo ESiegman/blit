@@ -4,6 +4,7 @@
 #include <SDL3/SDL_events.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,6 +51,10 @@ public:
     void asm_options();
     void asm_mangled();
     Doc* asm_tab_of(Doc* d);
+    // The command a file is compiled with (its own from a compile database,
+    // else the plain compiler's), given on the main thread: whether there is
+    // one, its words, the folder it is run in, and the build it is from ("": none).
+    void compile_command(const std::string& path, std::function<void(bool, std::vector<std::string>, std::string, std::string)> then);
     void analyze(bool whole);
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);

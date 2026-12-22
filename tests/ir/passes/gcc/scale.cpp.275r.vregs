@@ -1,0 +1,148 @@
+
+;; Function total (_Z5totalPKii, funcdef_no=1, decl_uid=4621, cgraph_uid=2, symbol_order=1)
+
+(note 1 0 # NOTE_INSN_DELETED)
+(note 7 # # 2 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn 2 # # 2 (set (reg/v/f:DI 109 [ a ])
+        (reg:DI 0 x0 [ a ])) "scale.cpp":4:32 106 {*movdi_aarch64}
+     (nil))
+(insn 3 # # 2 (set (reg/v:SI 110 [ n ])
+        (reg:SI 1 x1 [ n ])) "scale.cpp":4:32 105 {*movsi_aarch64}
+     (nil))
+(note 4 # # 2 NOTE_INSN_FUNCTION_BEG)
+(insn 9 # # 2 (set (reg:CC 66 cc)
+        (compare:CC (reg/v:SI 110 [ n ])
+            (const_int 0 [0]))) "scale.cpp":6:23 discrim 3 453 {cmpsi}
+     (nil))
+(jump_insn 10 # # 2 (set (pc)
+        (if_then_else (le (reg:CC 66 cc)
+                (const_int 0 [0]))
+            (label_ref:DI 36)
+            (pc))) "scale.cpp":6:23 discrim 3 59 {aarch64_bcond}
+     (int_list:REG_BR_PROB 118111601 (nil))
+ -> 36)
+(note 11 # # 4 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(insn 12 # # 4 (set (reg:DI 102 [ ivtmp.8 ])
+        (reg/v/f:DI 109 [ a ])) 106 {*movdi_aarch64}
+     (nil))
+(insn 13 # # 4 (set (reg:DI 111 [ _19 ])
+        (sign_extend:DI (reg/v:SI 110 [ n ]))) 142 {*extendsidi2_aarch64}
+     (nil))
+(insn 14 # # 4 (set (reg:DI 112 [ _20 ])
+        (ashift:DI (reg:DI 111 [ _19 ])
+            (const_int 2 [0x2]))) 800 {*aarch64_ashl_sisd_or_int_di3}
+     (nil))
+(insn 15 # # 4 (set (reg:DI 107 [ _22 ])
+        (plus:DI (reg:DI 112 [ _20 ])
+            (reg:DI 102 [ ivtmp.8 ]))) 157 {*adddi3_aarch64}
+     (nil))
+(insn 5 # # 4 (set (reg/v:SI 108 [ <retval> ])
+        (const_int 0 [0])) "scale.cpp":5:9 105 {*movsi_aarch64}
+     (nil))
+(code_label 21 # # 5 3 (nil) [1 uses])
+(note 16 # # 5 [bb 5] NOTE_INSN_BASIC_BLOCK)
+(insn 17 # # 5 (set (reg:SI 114)
+        (mem:SI (reg:DI 102 [ ivtmp.8 ]) [0 MEM[(const int *)_18]+0 S4 A32])) "scale.cpp":2:38 105 {*movsi_aarch64}
+     (nil))
+(insn 18 # # 5 (set (reg:SI 113 [ _13 ])
+        (ashift:SI (reg:SI 114)
+            (const_int 1 [0x1]))) "scale.cpp":2:38 799 {*aarch64_ashl_sisd_or_int_si3}
+     (nil))
+(insn 19 # # 5 (set (reg/v:SI 108 [ <retval> ])
+        (plus:SI (reg/v:SI 108 [ <retval> ])
+            (reg:SI 113 [ _13 ]))) "scale.cpp":6:35 discrim 2 156 {*addsi3_aarch64}
+     (nil))
+(insn 20 # # 5 (set (reg:DI 102 [ ivtmp.8 ])
+        (plus:DI (reg:DI 102 [ ivtmp.8 ])
+            (const_int 4 [0x4]))) "scale.cpp":6:23 discrim 3 157 {*adddi3_aarch64}
+     (nil))
+(insn 22 # # 5 (set (reg:CC 66 cc)
+        (compare:CC (reg:DI 102 [ ivtmp.8 ])
+            (reg:DI 107 [ _22 ]))) "scale.cpp":6:23 discrim 3 454 {cmpdi}
+     (nil))
+(jump_insn 23 # # 5 (set (pc)
+        (if_then_else (ne (reg:CC 66 cc)
+                (const_int 0 [0]))
+            (label_ref 21)
+            (pc))) "scale.cpp":6:23 discrim 3 59 {aarch64_bcond}
+     (int_list:REG_BR_PROB 955630225 (nil))
+ -> 21)
+(note 32 # # 6 [bb 6] NOTE_INSN_BASIC_BLOCK)
+(jump_insn 33 # # 6 (set (pc)
+        (label_ref:DI 28)) 6 {jump}
+     (nil)
+ -> 28)
+(barrier 34 # #)
+(code_label 36 # # 7 4 (nil) [1 uses])
+(note 35 # # 7 [bb 7] NOTE_INSN_BASIC_BLOCK)
+(insn 6 # # 7 (set (reg/v:SI 108 [ <retval> ])
+        (const_int 0 [0])) "scale.cpp":5:9 105 {*movsi_aarch64}
+     (nil))
+(code_label 28 # # 9 1 (nil) [1 uses])
+(note 31 # # 9 [bb 9] NOTE_INSN_BASIC_BLOCK)
+(insn 29 # # 9 (set (reg/i:SI 0 x0)
+        (reg/v:SI 108 [ <retval> ])) "scale.cpp":8:1 105 {*movsi_aarch64}
+     (nil))
+(insn 30 # 0 9 (use (reg/i:SI 0 x0)) "scale.cpp":8:1 -1
+     (nil))
+
+;; Function clear (_Z5clearPii, funcdef_no=2, decl_uid=4632, cgraph_uid=3, symbol_order=2)
+
+(note 1 0 # NOTE_INSN_DELETED)
+(note 5 # # 2 [bb 2] NOTE_INSN_BASIC_BLOCK)
+(insn 2 # # 2 (set (reg/v/f:DI 106 [ a ])
+        (reg:DI 0 x0 [ a ])) "scale.cpp":10:27 106 {*movdi_aarch64}
+     (nil))
+(insn 3 # # 2 (set (reg/v:SI 107 [ n ])
+        (reg:SI 1 x1 [ n ])) "scale.cpp":10:27 105 {*movsi_aarch64}
+     (nil))
+(note 4 # # 2 NOTE_INSN_FUNCTION_BEG)
+(insn 7 # # 2 (set (reg:CC 66 cc)
+        (compare:CC (reg/v:SI 107 [ n ])
+            (const_int 0 [0]))) "scale.cpp":11:23 discrim 2 453 {cmpsi}
+     (nil))
+(jump_insn 8 # # 2 (set (pc)
+        (if_then_else (le (reg:CC 66 cc)
+                (const_int 0 [0]))
+            (label_ref:DI 22)
+            (pc))) "scale.cpp":11:23 discrim 2 59 {aarch64_bcond}
+     (int_list:REG_BR_PROB 118111601 (nil))
+ -> 22)
+(note 9 # # 4 [bb 4] NOTE_INSN_BASIC_BLOCK)
+(insn 10 # # 4 (set (reg:DI 101 [ ivtmp.16 ])
+        (reg/v/f:DI 106 [ a ])) 106 {*movdi_aarch64}
+     (nil))
+(insn 11 # # 4 (set (reg:DI 108 [ _17 ])
+        (sign_extend:DI (reg/v:SI 107 [ n ]))) 142 {*extendsidi2_aarch64}
+     (nil))
+(insn 12 # # 4 (set (reg:DI 109 [ _18 ])
+        (ashift:DI (reg:DI 108 [ _17 ])
+            (const_int 2 [0x2]))) 800 {*aarch64_ashl_sisd_or_int_di3}
+     (nil))
+(insn 13 # # 4 (set (reg:DI 105 [ _20 ])
+        (plus:DI (reg:DI 109 [ _18 ])
+            (reg:DI 101 [ ivtmp.16 ]))) 157 {*adddi3_aarch64}
+     (nil))
+(code_label 17 # # 5 8 (nil) [1 uses])
+(note 14 # # 5 [bb 5] NOTE_INSN_BASIC_BLOCK)
+(insn 15 # # 5 (set (mem:SI (reg:DI 101 [ ivtmp.16 ]) [0 MEM[(int *)_16]+0 S4 A32])
+        (const_int 0 [0])) "scale.cpp":11:38 discrim 1 105 {*movsi_aarch64}
+     (nil))
+(insn 16 # # 5 (set (reg:DI 101 [ ivtmp.16 ])
+        (plus:DI (reg:DI 101 [ ivtmp.16 ])
+            (const_int 4 [0x4]))) "scale.cpp":11:23 discrim 2 157 {*adddi3_aarch64}
+     (nil))
+(insn 18 # # 5 (set (reg:CC 66 cc)
+        (compare:CC (reg:DI 101 [ ivtmp.16 ])
+            (reg:DI 105 [ _20 ]))) "scale.cpp":11:23 discrim 2 454 {cmpdi}
+     (nil))
+(jump_insn 19 # # 5 (set (pc)
+        (if_then_else (ne (reg:CC 66 cc)
+                (const_int 0 [0]))
+            (label_ref 17)
+            (pc))) "scale.cpp":11:23 discrim 2 59 {aarch64_bcond}
+     (int_list:REG_BR_PROB 955630225 (nil))
+ -> 17)
+(note 21 # # 6 [bb 6] NOTE_INSN_BASIC_BLOCK)
+(code_label 22 # # 7 6 (nil) [1 uses])
+(note 23 # 0 7 [bb 7] NOTE_INSN_BASIC_BLOCK)

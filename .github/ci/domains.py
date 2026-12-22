@@ -127,8 +127,10 @@ DOMAINS = {
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
-    # irgcctree), the names in them gone to, and their functions drawn.
-    "ir": "ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph",
+    # irgcctree), the names in them gone to, their functions drawn, and the IR
+    # after each of a compiler's passes.
+    "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph
+        irpasses irpassesllvm irpassesmlir irpassesgcc apppasses""",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
@@ -177,9 +179,9 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "ir": "", "traces": "data", "build": "", "devices": "data build", "embedded": "",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "git": "", "tests": "git build", "fpga": "data build tests",
+    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "scripts": "build tests setup", "lsp": "", "editor": "terminal",

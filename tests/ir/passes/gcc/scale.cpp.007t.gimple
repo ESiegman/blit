@@ -1,0 +1,58 @@
+int total (const int * a, int n)
+[scale.cpp:8:1] {
+  int D.4625;
+  int D.4639;
+  int s;
+
+  [scale.cpp:5:9] s = 0;
+  [scale.cpp:6:49] {
+    int i;
+
+    [scale.cpp:6:14] i = 0;
+    [scale.cpp:6:5] goto <D.4629>;
+    <D.4628>:
+    [scale.cpp:6:46] _1 = (long unsigned int) i;
+    [scale.cpp:6:47] _2 = _1 * 4;
+    [scale.cpp:6:47] _3 = a + _2;
+    [scale.cpp:6:43] _4 = [scale.cpp:6:43] *_3;
+    [scale.cpp:6:43] D.4625 = twice (_4);
+    [scale.cpp:6:35] s = s + D.4625;
+    [scale.cpp:6:5] i = i + 1;
+    <D.4629>:
+    [scale.cpp:6:23] if (i < n) goto <D.4628>; else goto <D.4626>;
+    <D.4626>:
+  }
+  [scale.cpp:7:12] D.4639 = s;
+  [scale.cpp:7:12] return D.4639;
+}
+
+
+int twice (int v)
+{
+  int D.4641;
+
+  [scale.cpp:2:38] D.4641 = v * 2;
+  [scale.cpp:2:38] return D.4641;
+}
+
+
+void clear (int * a, int n)
+[scale.cpp:12:1] {
+  [scale.cpp:11:41] {
+    int i;
+
+    [scale.cpp:11:14] i = 0;
+    [scale.cpp:11:5] goto <D.4638>;
+    <D.4637>:
+    [scale.cpp:11:35] _1 = (long unsigned int) i;
+    [scale.cpp:11:36] _2 = _1 * 4;
+    [scale.cpp:11:36] _3 = a + _2;
+    [scale.cpp:11:38] [scale.cpp:11:36] *_3 = 0;
+    [scale.cpp:11:5] i = i + 1;
+    <D.4638>:
+    [scale.cpp:11:23] if (i < n) goto <D.4637>; else goto <D.4635>;
+    <D.4635>:
+  }
+}
+
+

@@ -102,6 +102,7 @@
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
@@ -2115,6 +2116,7 @@ struct App::Features {
     ExitsFeature exits{core, core, core};
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
+    PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
@@ -2280,6 +2282,7 @@ DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
+PassesFeature& App::passes() { return features().passes; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }

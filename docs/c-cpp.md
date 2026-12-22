@@ -405,6 +405,50 @@ for a neighbouring group, and `Enter` goes to that one. A graph asked for
 from a block opens on that block's own group. A call graph of many functions
 is split up in the same way.
 
+### Stepping through the compiler's passes
+
+"Step through the compiler's passes…" (`\` c > s) compiles the file with
+its own command, keeps the IR after every pass, and opens two tabs beside
+it. The list has each pass that ran, with the lines it added and removed;
+those that changed nothing are dimmed. The other tab has the IR after the
+pass the list's cursor is on, with the lines that pass added and removed
+marked. It is an IR tab like any other: its lines go with the source's, and
+F12 goes to a name's definition. It asks whose passes:
+
+- **LLVM's passes**, by Clang (`-print-changed`). A pass a plugin adds
+  (`-fpass-plugin=`) is listed by its own name.
+- **MLIR's passes (ClangIR)**, by a Clang built with ClangIR.
+- **GCC's passes**, by GCC (`-fdump-tree-all`, `-fdump-ipa-all`,
+  `-fdump-rtl-all`), from GIMPLE on to RTL.
+
+A file that another family's compiler builds is given to one of the right
+family with the same options. Saving the file records its passes again, and
+stays on the same pass.
+
+An IR's own file has its passes too: in a `.ll` or `.mlir` file the same
+command asks for the command to run, and offers the file's `RUN:` line, or
+`opt` or `mlir-opt` (any program whose name ends in `-opt` prints passes the
+same way). A log of `-print-changed`, `-print-after-all` or
+`--mlir-print-ir-after-all`, and one of GCC's dump files (with the others
+beside it), open as they are, with no compiler.
+
+The passes shown are those of the function the cursor was in; "Choose the
+function whose passes are shown…" (`\` c > f) shows another's, or the whole
+file's. Then:
+
+| Command | Keys | In the tabs |
+| --- | --- | --- |
+| Go to the next pass that changed something | `\` c > n | `]p` |
+| Go to the previous pass that changed something | `\` c > p | `[p` |
+| Compare the IR with another pass's… (any two steps) | `\` c > c | `m` in the list, on the one to compare with; again, to stop |
+| Find the pass that added or removed a line… (by a text in it) | `\` c > / | |
+| Show the lines a pass removed (on or off) | `\` c > r | |
+
+`]c` and `[c` go through the changes in the IR, and Enter in the list goes
+to it. Values the compiler only numbers anew (`%5`, `^bb2`) are not counted
+as changes. A pass the compiler stopped in is where the list ends, with what
+the compiler said.
+
 ### The compiler's syntax tree
 
 "Show the compiler's syntax tree beside the file…" (`\` c Y) opens the tree

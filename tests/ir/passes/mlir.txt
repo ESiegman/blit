@@ -1,0 +1,105 @@
+// -----// IR Dump Before CanonicalizerPass: canonicalize{cse-between-iterations=false    max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true} ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    %0 = arith.addi %c0_i32, %c0_i32 : i32 loc("scale.mlir":6:13)
+    %1 = scf.for %arg2 = %c0 to %arg1 step %c1 iter_args(%arg3 = %c0_i32) -> (i32) {
+      %2 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":8:10)
+      %3 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":9:10)
+      %4 = arith.addi %2, %3 : i32 loc("scale.mlir":10:10)
+      %5 = arith.addi %arg3, %4 : i32 loc("scale.mlir":11:10)
+      scf.yield %5 : i32 loc("scale.mlir":12:5)
+    } loc("scale.mlir":7:8)
+    return %1 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+
+// -----// IR Dump After CanonicalizerPass: canonicalize{cse-between-iterations=false    max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true} ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    %0 = scf.for %arg2 = %c0 to %arg1 step %c1 iter_args(%arg3 = %c0_i32) -> (i32) {
+      %1 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":8:10)
+      %2 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":9:10)
+      %3 = arith.addi %1, %2 : i32 loc("scale.mlir":10:10)
+      %4 = arith.addi %arg3, %3 : i32 loc("scale.mlir":11:10)
+      scf.yield %4 : i32 loc("scale.mlir":12:5)
+    } loc("scale.mlir":7:8)
+    return %0 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+
+// -----// IR Dump Before CSEPass: cse ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    %0 = scf.for %arg2 = %c0 to %arg1 step %c1 iter_args(%arg3 = %c0_i32) -> (i32) {
+      %1 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":8:10)
+      %2 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":9:10)
+      %3 = arith.addi %1, %2 : i32 loc("scale.mlir":10:10)
+      %4 = arith.addi %arg3, %3 : i32 loc("scale.mlir":11:10)
+      scf.yield %4 : i32 loc("scale.mlir":12:5)
+    } loc("scale.mlir":7:8)
+    return %0 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+
+// -----// IR Dump After CSEPass: cse ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    %0 = scf.for %arg2 = %c0 to %arg1 step %c1 iter_args(%arg3 = %c0_i32) -> (i32) {
+      %1 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":8:10)
+      %2 = arith.addi %1, %1 : i32 loc("scale.mlir":10:10)
+      %3 = arith.addi %arg3, %2 : i32 loc("scale.mlir":11:10)
+      scf.yield %3 : i32 loc("scale.mlir":12:5)
+    } loc("scale.mlir":7:8)
+    return %0 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+
+// -----// IR Dump Before SCFToControlFlowPass: convert-scf-to-cf{allow-pattern-rollback=true} ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    %0 = scf.for %arg2 = %c0 to %arg1 step %c1 iter_args(%arg3 = %c0_i32) -> (i32) {
+      %1 = memref.load %arg0[%arg2] : memref<?xi32> loc("scale.mlir":8:10)
+      %2 = arith.addi %1, %1 : i32 loc("scale.mlir":10:10)
+      %3 = arith.addi %arg3, %2 : i32 loc("scale.mlir":11:10)
+      scf.yield %3 : i32 loc("scale.mlir":12:5)
+    } loc("scale.mlir":7:8)
+    return %0 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+
+// -----// IR Dump After SCFToControlFlowPass: convert-scf-to-cf{allow-pattern-rollback=true} ('builtin.module' operation) //----- //
+module {
+  func.func @total(%arg0: memref<?xi32> loc("scale.mlir":2:18), %arg1: index loc("scale.mlir":2:37)) -> i32 {
+    %c0 = arith.constant 0 : index loc("scale.mlir":3:9)
+    %c1 = arith.constant 1 : index loc("scale.mlir":4:9)
+    %c0_i32 = arith.constant 0 : i32 loc("scale.mlir":5:8)
+    cf.br ^bb1(%c0, %c0_i32 : index, i32) loc("scale.mlir":7:8)
+  ^bb1(%0: index loc("scale.mlir":7:16), %1: i32 loc("scale.mlir":7:50)):  // 2 preds: ^bb0, ^bb2
+    %2 = arith.cmpi slt, %0, %arg1 : index loc("scale.mlir":7:8)
+    cf.cond_br %2, ^bb2, ^bb3 loc("scale.mlir":7:8)
+  ^bb2:  // pred: ^bb1
+    %3 = memref.load %arg0[%0] : memref<?xi32> loc("scale.mlir":8:10)
+    %4 = arith.addi %3, %3 : i32 loc("scale.mlir":10:10)
+    %5 = arith.addi %1, %4 : i32 loc("scale.mlir":11:10)
+    %6 = arith.addi %0, %c1 : index loc("scale.mlir":7:8)
+    cf.br ^bb1(%6, %5 : index, i32) loc("scale.mlir":7:8)
+  ^bb3:  // pred: ^bb1
+    return %1 : i32 loc("scale.mlir":14:3)
+  } loc("scale.mlir":2:1)
+} loc("scale.mlir":0:0)
+

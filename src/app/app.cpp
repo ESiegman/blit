@@ -86,6 +86,7 @@
 #include "appexits.hpp"
 #include "appir.hpp"
 #include "appirgraph.hpp"
+#include "apppasses.hpp"
 #include "appsigsync.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -2311,6 +2312,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // bottom line, a menu's on everything).
     if (first) fx_begin_layout();
     if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
+    if (first) passes().sync();  // (the pass the cursor went to in its list: its IR in the tab beside it)
     splits_layout(w, h, fd);
     jump_pulse_layout(fd);
     if (first) start_layout(fd);
@@ -3362,6 +3364,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
+        if (passes().key(k)) return;       // the steps of a compiler's passes: ]p, [p, ]c, [c, m, Enter (apppasses.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)

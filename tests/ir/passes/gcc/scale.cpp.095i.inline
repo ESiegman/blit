@@ -1,0 +1,217 @@
+IPA function summary for void clear(int*, int)/3 inlinable
+  global time:     52.545455
+  self size:       9
+  global size:     9
+  min size:       6
+  self stack:      0
+  global stack:    0
+    size:6.000000, time:50.545455
+    size:3.000000, time:2.000000,  executed if:(not inlined)
+  loop iterations:  9.09 for (op1 changed)
+  calls:
+
+IPA function summary for int total(const int*, int)/2 inlinable
+  global time:     157.727274
+  self size:       13
+  global size:     13
+  min size:       10
+  self stack:      0
+  global stack:    0
+    size:7.000000, time:58.636364
+    size:3.000000, time:2.000000,  executed if:(not inlined)
+  loop iterations:  9.09 for (op1 changed)
+  calls:
+    int twice(int)/1 function not considered for inlining
+      freq:8.09 loop depth: 1 size: 3 time: 12 callee size: 2 stack: 0
+
+IPA function summary for int twice(int)/1 inlinable
+  global time:     3.000000
+  self size:       4
+  global size:     4
+  min size:       0
+  self stack:      0
+  global stack:    0
+    size:0.000000, time:0.000000
+    size:3.000000, time:2.000000,  executed if:(not inlined)
+    size:1.000000, time:1.000000,  nonconst if:(op0 changed)
+  calls:
+
+
+Flattening functions:
+Overall time estimate: 213.272729 weighted by profile: 0.000000
+
+Deciding on inlining of small functions.  Starting with size 26.
+Enqueueing calls in void clear(int*, int)/3.
+Enqueueing calls in int total(const int*, int)/2.
+Enqueueing calls in int twice(int)/1.
+node context cache: 0 hits, 0 misses, 0 initializations
+
+Reclaiming functions:
+Reclaiming variables:
+Clearing address taken flags:
+
+Deciding on functions to be inlined into all callers and removing useless speculations:
+
+Inlining int twice(int)/1 size 4.
+ Called once from int total(const int*, int)/2 13 insns.
+Updated mod-ref summary for int total(const int*, int)/2
+  loads:
+      Base 0: alias set 0
+        Ref 0: alias set 0
+          access: Parm 0
+  stores:
+  Try dse
+  parm 0 flags: not_returned_directly
+  parm 1 flags: not_returned_directly not_returned_indirectly no_direct_read no_indirect_read
+ Inlined into int total(const int*, int)/2 which now has 11 size
+Overall time estimate: 121.272728 weighted by profile: 0.000000
+
+Why inlining failed?
+IPA function summary for void clear(int*, int)/3 inlinable
+  global time:     52.545455
+  self size:       9
+  global size:     9
+  min size:       6
+  self stack:      0
+  global stack:    0
+    size:6.000000, time:50.545455
+    size:3.000000, time:2.000000,  executed if:(not inlined)
+  loop iterations:  9.09 for (op1 changed)
+  calls:
+
+IPA function summary for int total(const int*, int)/2 inlinable
+  global time:     68.727273
+  self size:       13
+  global size:     11
+  min size:       8
+  self stack:      0
+  global stack:    0
+    size:8.000000, time:66.727273
+    size:3.000000, time:2.000000,  executed if:(not inlined)
+  loop iterations:  9.09 for (op1 changed)
+  calls:
+    int twice(int)/1 inlined
+      freq:8.09
+      Stack frame offset 0, callee self size 0
+
+
+Reclaiming functions:
+Reclaiming variables:
+Clearing address taken flags:
+Symbol table:
+
+_Z5clearPii/3 (void clear(int*, int))
+  Type: function definition analyzed
+  Visibility: externally_visible semantic_interposition public
+  References: 
+  Referring: 
+  Availability: available
+  Function flags: count:118111600 (estimated locally) body
+  Called by: 
+  Calls: 
+_Z5totalPKii/2 (int total(const int*, int))
+  Type: function definition analyzed
+  Visibility: externally_visible semantic_interposition public
+  References: 
+  Referring: 
+  Availability: available
+  Function flags: count:118111600 (estimated locally) body
+  Called by: 
+  Calls: _ZL5twicei/1 (inlined) (955630224 (estimated locally),8.09 per call) 
+_ZL5twicei/1 (int twice(int))
+  Type: function definition analyzed
+  Visibility: semantic_interposition prevailing_def_ironly
+  References: 
+  Referring: 
+  Function int twice(int)/1 is inline copy in int total(const int*, int)/2
+  Availability: local
+  Function flags: count:955630224 (estimated locally) body local
+  Called by: _Z5totalPKii/2 (inlined) (955630224 (estimated locally),8.09 per call) 
+  Calls: 
+
+;; Function total (_Z5totalPKii, funcdef_no=1, decl_uid=4621, cgraph_uid=2, symbol_order=1)
+
+
+Symbols to be put in SSA form
+{ D.4650 }
+Incremental SSA update started at block: 0
+Number of blocks in CFG: 8
+Number of blocks to update: 7 ( 88%)
+
+
+Merging blocks 3 and 7
+Merging blocks 3 and 6
+int total (const int * a, int n)
+{
+  int D.4650;
+  int i;
+  int s;
+  long unsigned int _1;
+  long unsigned int _2;
+  const int * _3;
+  int _4;
+  int _10;
+  int _13;
+  int _14;
+
+  <bb 2> [local count: 118111600]:
+  [scale.cpp:6:5] goto <bb 4>; [100.00%]
+
+  <bb 3> [local count: 955630224]:
+  [scale.cpp:6:46 discrim 1] _1 = (long unsigned int) i_6;
+  [scale.cpp:6:47 discrim 1] _2 = _1 * 4;
+  [scale.cpp:6:47 discrim 1] _3 = a_9(D) + _2;
+  [scale.cpp:6:43 discrim 1] _4 = [scale.cpp:6:43] *_3;
+  [scale.cpp:2:38] _13 = _4 * 2;
+  _14 = _13;
+  [scale.cpp:6:43 discrim 1] _10 = _14;
+  [scale.cpp:6:35 discrim 2] s_11 = s_5 + _10;
+  [scale.cpp:6:5 discrim 2] i_12 = i_6 + 1;
+
+  <bb 4> [local count: 1073741824]:
+  # s_5 = PHI <[scale.cpp:5:9] 0(2), [scale.cpp:6:35 discrim 2] s_11(3)>
+  # i_6 = PHI <[scale.cpp:6:14] 0(2), [scale.cpp:6:5 discrim 2] i_12(3)>
+  [scale.cpp:6:23 discrim 3] if (i_6 < n_8(D))
+    goto <bb 3>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 5> [local count: 118111600]:
+  [scale.cpp:7:12 discrim 1] return s_5;
+
+}
+
+
+
+;; Function clear (_Z5clearPii, funcdef_no=2, decl_uid=4632, cgraph_uid=3, symbol_order=2)
+
+void clear (int * a, int n)
+{
+  int i;
+  long unsigned int _1;
+  long unsigned int _2;
+  int * _3;
+
+  <bb 2> [local count: 118111600]:
+  [scale.cpp:11:5] goto <bb 4>; [100.00%]
+
+  <bb 3> [local count: 955630224]:
+  [scale.cpp:11:35 discrim 1] _1 = (long unsigned int) i_4;
+  [scale.cpp:11:36 discrim 1] _2 = _1 * 4;
+  [scale.cpp:11:36 discrim 1] _3 = a_8(D) + _2;
+  [scale.cpp:11:38 discrim 1] [scale.cpp:11:36] *_3 = 0;
+  [scale.cpp:11:5 discrim 1] i_10 = i_4 + 1;
+
+  <bb 4> [local count: 1073741824]:
+  # i_4 = PHI <[scale.cpp:11:14] 0(2), [scale.cpp:11:5 discrim 1] i_10(3)>
+  [scale.cpp:11:23 discrim 2] if (i_4 < n_7(D))
+    goto <bb 3>; [89.00%]
+  else
+    goto <bb 5>; [11.00%]
+
+  <bb 5> [local count: 118111600]:
+  [scale.cpp:12:1] return;
+
+}
+
+
