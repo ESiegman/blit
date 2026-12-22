@@ -1,0 +1,12 @@
+@startuml
+object London
+object "New York" as NY {
+  people = 8
+}
+map Capitals {
+  UK => London
+  France => Paris
+}
+London --> NY : flies to
+Capitals::UK --> London
+@enduml

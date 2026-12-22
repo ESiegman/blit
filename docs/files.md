@@ -30,7 +30,8 @@ same keys or Esc go back, and the preview is closed: the file has its
 cursor, its undo and its unsaved text as they were. A Markdown preview
 begins at the lines the file showed; read on in it, and the file comes back
 at the lines you got to. It is there for all that has a preview beside its
-file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.bd`),
+file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
+`.d2`, `.mmd`, `.c4`, `.bd`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
@@ -335,10 +336,50 @@ A diagram with a mistake in it shows its code, under a line that says
 what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
 line that says so.
 
+**PlantUML, D2 and C4** are drawn the same way, by blit itself: no Java, no
+`d2`, no Graphviz and no server. A block is named by its language
+(` ```plantuml ` or ` ```puml `, ` ```d2 `, ` ```c4 `), and a file of one
+(`.puml`, `.plantuml`, `.pu`, `.iuml`, `.wsd`, `.d2`, `.c4`, and Mermaid's
+own `.mmd` and `.mermaid`) previews in a [diagram tab](#diagram-tabs) beside
+it. What a diagram asks for that blit does not draw is said under it, with
+its line (`plantuml: line 4: skinparam is not drawn`), and the rest is
+drawn; a mistake, or a kind that is not drawn at all, is said with its line
+over the code.
+
+- PlantUML: sequence diagrams (participants of every kind, boxes,
+  activations, `autonumber`, groups, notes, dividers, delays, `ref`,
+  `return`, creation and destruction, messages from outside); class, object,
+  map and entity relationship diagrams (members with `{static}` and
+  `{abstract}`, separators, stereotypes, `extends` and `implements`,
+  packages, notes, every common arrow end); use case, component and
+  deployment diagrams (each kind in its own shape, containers, interfaces,
+  notes); activity diagrams (`if`, `switch`, `while`, `repeat`, `fork`,
+  `split`, partitions, swimlanes as boxes, connectors, notes); state
+  diagrams (composite states, choices, forks, history); mindmaps; work
+  breakdowns; and Gantt charts (lengths, `then`, starts and ends by date or
+  by another task, closed days, milestones, how much is done). Several
+  `@start`s in a file are several diagrams. `!define` and variables are
+  followed; `!include`, functions and `!if` are not. Of the direction hints
+  in arrows, up and down are followed. Timing, network, wireframe (Salt),
+  Archimate, JSON and YAML diagrams, and the old `(*)` activity diagrams, are
+  not drawn, and say so.
+- D2: shapes, containers, connections (chains, `<->`, labels, arrowheads
+  and crow's feet), Markdown text, `sql_table` and `class`, sequence
+  diagrams, `classes`, variables, `null`, the styles that are colours,
+  lines, bold and italic, `multiple`, `3d`, and `direction`. Layers,
+  scenarios and steps are each a diagram of their own. Grids are laid out as
+  any container is; globs, imports, icons and `near` (but for a title's) are
+  not followed, and say so.
+- C4: the macros Mermaid's C4 diagrams and C4-PlantUML share (people,
+  systems, containers, components, their databases, queues and `_Ext`s,
+  boundaries, deployment nodes, `Rel` and its directions, element and
+  relation styles), in a `c4` block, in Mermaid (`C4Context`) or in PlantUML
+  (`!include <C4/C4_Container>`), in C4's own colours.
+
 ### Diagram tabs
 
 The diagrams blit makes of what it reads (a trace as a sequence diagram,
-a block design, a Graphviz file, an import graph, a Simulink model, a
+a block design, a Graphviz, PlantUML or D2 file, an import graph, a Simulink model, a
 module's block diagram, the architecture checked, the debugger's graph
 of a value, a compiler's IR as a
 [control-flow graph](c-cpp.md#control-flow-dominators-and-calls)) each open in a tab of their own, laid out and drawn by blit
@@ -358,8 +399,9 @@ when it holds a diagram too). `]` and `[` go through a page's other
 diagrams. Where there is more than a diagram (a block design's address
 map, the import cycles' lines), `t` opens it in a tab beside it, its
 tables' columns lined up as text (made again as a followed file changes).
-A Graphviz file's boxes are its nodes, `Enter` going to the line that
-first names one.
+A diagram file's boxes are its nodes, `Enter` going to the line that
+first names one; what it has that is not drawn is said, with its line, over
+the diagram.
 Mermaid blocks in Markdown files stay in the Markdown preview, but for a
 state diagram that is run.
 
