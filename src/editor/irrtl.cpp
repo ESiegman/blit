@@ -445,8 +445,9 @@ void rtl_read(std::string_view text, IrReader& out) { RtlReader(text, out).read(
 IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
     struct Insn {
         size_t from, to;  // its lines, to past the last
-        u32 line;
+        u32 line;                // of the file compiled (0: of none, or a header's)
         bool heading, dropped;
+        LinePlaces::Place place = {};
     };
     std::vector<Insn> all;
     struct Joined {
@@ -454,7 +455,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
     };
     std::unordered_map<std::string_view, Joined> gone;  // (this function's)
     IrShown v;
-    auto put = [&](std::string_view lines, u32 of) {
+    auto put = [&](std::string_view lines, u32 of, LinePlaces::Place place = {}) {
         if (lines.ends_with('\n')) lines.remove_suffix(1);
         for (size_t at = 0; at <= lines.size();) {
             const size_t nl = std::min(lines.find('\n', at), lines.size());
@@ -463,6 +464,8 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             v.text += l;
             v.text += '\n';
             v.line.push_back(of);
+            v.places.add(place.file, place.line);  // (no word of the call it was inlined at)
+            v.places.line_done();
             at = nl + 1;
         }
     };
@@ -481,7 +484,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             const std::string_view code = n.heading ? std::string_view() : code_at(s, 1);
             const Link k = code.empty() ? Link{} : link_at(s, flags_end(s, 1), code);
             if (gone.empty() || k.count < 3) {
-                put(s, n.line);
+                put(s, n.line, n.place);
                 continue;
             }
             std::string cut(s.substr(0, k.at[1]));
@@ -489,7 +492,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             cut += ' ';
             cut += joined(s.substr(k.at[2], k.len[2]), false);
             cut += s.substr(k.at[2] + k.len[2]);
-            put(cut, n.line);
+            put(cut, n.line, n.place);
         }
         all.clear();
         gone.clear();
@@ -514,6 +517,7 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
         // An instruction, to the line that closes it, and its place on the way.
         const size_t from = at;
         u32 line = 0;
+        LinePlaces::Place place;
         int depth = 0;
         size_t i = at;
         for (; i < text.size(); ++i) {
@@ -526,7 +530,10 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
                 std::string_view file;
                 u32 of = 0;
                 const size_t end = place_end(text, i, &file, &of);
-                if (end > i && depth == 1 && same_source(file, source)) line = of;
+                if (end > i && depth == 1) {
+                    place = {v.places.file(file), of};
+                    if (same_source(file, source)) line = of;
+                }
                 i = std::max(end, quoted_end(text, i)) - 1;
             } else if ((c == '[' && i + 1 < text.size() && text[i + 1] != '\n' && text[i + 1] != '(') || c == '<') {
                 i = bracket_end(text, i) - 1;  // (C++ names, and their brackets)
@@ -541,12 +548,12 @@ IrShown rtl_show(std::string_view text, std::string_view source, bool debug) {
             const std::string_view s = text.substr(from, nl - from);
             if (const Link k = link_at(s, flags_end(s, 1), "debug_insn"); k.count >= 3) gone[s.substr(k.at[0], k.len[0])] = {s.substr(k.at[1], k.len[1]), s.substr(k.at[2], k.len[2])};
         }
-        all.push_back({from, std::min(at, text.size()), line, false, drop});
+        all.push_back({from, std::min(at, text.size()), line, false, drop, place});
     }
     flush();
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }
@@ -564,6 +571,7 @@ BLIT_IR(rtl, 300, {
     .lang = "gcc-rtl",
     .name = "GCC RTL",
     .forms = {"GCC RTL", "GCC RTL, final"},
+    .last_form = 1,
     .maker = "gcc",
     // sum.cpp.274r.expand, sum.cpp.370r.final (a dump's own name), or NAME.rtl.
     .is_file = [](std::string_view name) { return name.ends_with(".rtl") || gcc_dump_file(name, 'r'); },

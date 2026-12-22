@@ -305,7 +305,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # The source's places in compilers' assembly and IR, for two compilers and three targets (tests/lineplaces_test.cpp).
-  add_executable(blit_lineplaces_test tests/lineplaces_test.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp)
+  add_executable(blit_lineplaces_test tests/lineplaces_test.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_lineplaces_test PRIVATE blit_syntax)
   add_test(NAME lineplaces COMMAND blit_lineplaces_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/link)
   # Compilers' syntax trees read and linked to their source (tests/syntaxtree_test.cpp).

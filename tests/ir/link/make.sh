@@ -20,5 +20,6 @@ for o in O0 O2; do
         n=gcc-$t-$o
         $cc -$o $map -S -g -gno-variable-location-views -fno-asynchronous-unwind-tables -o - dot.cpp | code >$n.s
         $cc -$o $map -S -fdump-tree-optimized-lineno=stdout -o /dev/null dot.cpp >$n.optimized
+        $cc -$o $map -S -fdump-rtl-final=stdout -fdump-noaddr -o /dev/null dot.cpp >$n.final
     done
 done

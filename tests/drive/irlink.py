@@ -36,6 +36,7 @@ case "$*" in *-O2*) o=O2;; esac
 case "$0" in *riscv64*) t=riscv64;; esac
 case "$*" in
   *-fdump-tree-optimized-lineno=stdout*) cat "@IR@/gcc-$t-$o.optimized"; exit;;
+  *-fdump-rtl-final=stdout*) cat "@IR@/gcc-$t-$o.final"; exit;;
 esac
 case "$t$o$*" in
   riscv64O2*-gno-variable-location-views*|other*|*O0*) sed "s|/src|@DIR@|g" "@IR@/gcc-$t-$o.s";;
@@ -130,11 +131,25 @@ def test_calls_and_headers(t):
     t.check("and the header's line its function's", panes(b, "open:%s;vim:1G" % t.path("clip.hpp")), ("clip.hpp:1", {"GIMPLE": ["45"], "assembly": ["21", "23", "24"]}))
 
 
+def test_another_ir(t):
+    """GCC's RTL in the IR's place: an instruction is several lines, all of them lit."""
+    b = blit(t, setup(t, ["riscv64-elf-g++"], "-O2", ("riscv64-elf-g++",)))
+    b("vim:4G;" + COMMAND + ";settle;command:Go to the split on the right")
+    b("command:Show the compiler's IR beside the file…;text:GCC RTL, final;key:Return;irdump;settle")
+    t.check("the RTL, by the same compiler", b("docdump")[0], "GCC RTL, final: dot.cpp (build, riscv64-elf-g++)")
+    text = [l[2:] for l in b("vim:gg0;docdump:9999")[1:]]
+    flips = [str(i + 1) for i, l in enumerate(text) if "{*xordi3}" in l]
+    at, lines = panes(b, "command:Go to the split on the left;vim:4G")
+    t.check("every copy of the function lit in it", (at, len(flips), [m for m in flips if m not in lines["GCC RTL"]]), ("4", 5, []))
+    b("command:Go to the split on the right")
+    t.check("and one chosen there lights them all", panes(b, "vim:%sG0" % flips[2]), ("4", lines))
+
+
 def test_the_panes(t):
     f = setup(t, ["g++"], "-O2", ("g++", "clang++"))
     b = blit(t, f)
     t.check("a file never saved", b.one("key:cmd+N;leader:c3"), "blit: The IR and the assembly are made from the file on disk: save it first")
-    b("key:cmd+W")
+    b("command:Close the tab")
     b("leader:c3;irdump;settle")
     sizes = b.one("splitsizes").split(", ")
     t.check("three splits side by side, of a size", (len(sizes), len({s.split()[-1] for s in sizes})), (3, 1))

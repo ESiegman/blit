@@ -18,9 +18,9 @@ using namespace blit;
 
 // (The adapters, which nothing else here names, linked from the library the tests' objects are in.)
 namespace blit {
-extern const IrAdded llvm_ir, gimple_ir;
+extern const IrAdded llvm_ir, mlir_ir, gimple_ir, rtl_ir;
 }
-[[gnu::used]] static const IrAdded* const adapters[] = {&llvm_ir, &gimple_ir};
+[[gnu::used]] static const IrAdded* const adapters[] = {&llvm_ir, &mlir_ir, &gimple_ir, &rtl_ir};
 
 static int failed = 0;
 
@@ -104,9 +104,28 @@ static void real() {
         }
         for (const Target& t : {Target{"riscv64", "xor", ",0(a1)", "sw ", "li "}, Target{"other", "eor ", ", [x1]", "str ", "cmp"}}) {
             copies("gcc" + level + " " + t.name + " IR", ir("gimple", "gcc-" + t.name + level + ".optimized"), o, " ^ 5", "={v}", "MIN_EXPR", false);
+            copies("gcc" + level + " " + t.name + " RTL", ir("gcc-rtl", "gcc-" + t.name + level + ".final"), o, t.name == "other" ? "{xorsi3}" : "{*xordi3}", "(set (mem/v", "255", false);
             copies("gcc" + level + " " + t.name + " assembly", assembly("gcc-" + t.name + level + ".s"), o, t.flips, o ? t.store : t.plain_store, t.clip, false);
         }
     }
+}
+
+// MLIR's places are its own, a call's by the places of both (tests/ir/sum.mlir, as ir_test.cpp reads it).
+static void mlir() {
+    IrShown v = ir_adapter("mlir")->show(file("../sum.mlir"), "/src/sum.cpp", false);
+    check("MLIR: places for each line", std::to_string(v.places.ends.size()), std::to_string(v.line.size()));
+    v.places.settle("/src/sum.cpp", "/src");
+    std::istringstream s(v.text);
+    std::string l, smin, func, last;
+    for (size_t k = 0; std::getline(s, l); ++k) {
+        std::string at;
+        for (const LinePlaces::Place& p : v.places.of(k)) at += " " + v.places.files[p.file] + ":" + std::to_string(p.line);
+        if (l.find("llvm.intr.smin") != std::string::npos) smin = at;
+        if (l.find("@_Z4normRK5Point(") != std::string::npos && l.find("llvm.func") != std::string::npos) func = at;
+        else if (!func.empty() && last.empty() && l == "  }") last = at;
+    }
+    check("MLIR: a header's function inlined, and the line it was inlined at", smin, " /src/clip.hpp:1 :15");
+    check("MLIR: a function's places, at its end, are where it starts too", func + last, " :8 :8");
 }
 
 // How a place is named, read from forms the dumps have not.
@@ -165,6 +184,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     if (argc > 1) dir = argv[1];
     real();
+    mlir();
     forms();
     between();
     if (failed) std::printf("%d failed\n", failed);

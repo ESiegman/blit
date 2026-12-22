@@ -686,29 +686,31 @@ std::string_view alias_of(std::string_view l) {
 
 // The line of the source a place is of: the first in it that is the
 // source's own, so that a call's inlined from a header is the line it was
-// called at. `seen`: the aliases looked in already, which could name each
+// called at. Every place in it is told to `places`, the innermost first. `seen`: the aliases looked in already, which could name each
 // other, wrongly, round and round.
-u32 source_line(const Aliases& aliases, std::string_view place, std::string_view source, std::vector<std::string_view>& seen) {
+u32 source_line(const Aliases& aliases, std::string_view place, std::string_view source, std::vector<std::string_view>& seen, LinePlaces* places) {
+    u32 first = 0;
     for (size_t i = 0; i < place.size() && seen.size() < 64; ++i) {
         if (place[i] == '"') {
             const size_t end = quoted_end(place, i);
             const std::string_view file = end >= i + 2 ? place.substr(i + 1, end - i - 2) : std::string_view();
-            if (end + 1 < place.size() && place[end] == ':' && digit(place[end + 1]) && same_source(file, source)) {
+            if (end + 1 < place.size() && place[end] == ':' && digit(place[end + 1])) {
                 u32 line = 0;
                 std::from_chars(place.data() + end + 1, place.data() + place.size(), line);
-                if (line) return line;
+                places->add(places->file(file), line);
+                if (!first && same_source(file, source)) first = line;
             }
             i = end - 1;
         } else if (place[i] == '#') {
             const size_t end = sigil_end(place, i);
             if (const auto a = aliases.find(place.substr(i, end - i)); a != aliases.end() && a->second.starts_with("loc(") && !std::ranges::contains(seen, a->first)) {
                 seen.push_back(a->first);
-                if (const u32 line = source_line(aliases, a->second, source, seen)) return line;
+                if (const u32 line = source_line(aliases, a->second, source, seen, places); !first) first = line;
             }
             i = end - 1;
         }
     }
-    return 0;
+    return first;
 }
 
 IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
@@ -727,12 +729,16 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
     // An operation's place is at its end: for one with regions, after the
     // last one's brace, and it is of the line it starts on too.
     std::vector<u32> of(lines.size());
+    LinePlaces all;  // (each line's as it is read, `had` the line whose they are)
+    std::vector<size_t> had(lines.size());
     std::vector<size_t> open;
     std::vector<std::string> bare(lines.size());  // each without its places
     for (size_t k = 0; k < lines.size(); ++k) {
         const std::string_view l = lines[k];
         if (!alias_of(l).empty()) {
             bare[k] = l;
+            had[k] = k;
+            all.line_done();
             continue;
         }
         std::string_view last;
@@ -755,14 +761,17 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
         bare[k] += l.substr(kept);
         if (!last.empty()) {
             std::vector<std::string_view> seen;
-            of[k] = source_line(aliases, last, source, seen);
+            of[k] = source_line(aliases, last, source, seen, &all);
         }
+        had[k] = k;
+        all.line_done();
         const std::string_view b = trim(bare[k]);
         size_t start = kNone;
         if ((b.starts_with('}') || b.starts_with("})")) && !open.empty()) {
             start = open.back();
             open.pop_back();
             if (!of[start]) of[start] = of[k];
+            if (all.of(start).empty()) had[start] = k;
         }
         if (b.ends_with('{')) open.push_back(start == kNone ? k : start);
     }
@@ -797,10 +806,12 @@ IrShown mlir_show(std::string_view text, std::string_view source, bool debug) {
         v.text += l;
         v.text += '\n';
         v.line.push_back(of[k]);
+        for (const LinePlaces::Place& p : all.of(had[k])) v.places.add(v.places.file(all.files[p.file]), p.line);
+        v.places.line_done();
     }
     while (!v.text.empty() && v.text.back() == '\n') {
         v.text.pop_back();
-        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back();
+        if (!v.text.empty() && v.text.back() == '\n') v.line.pop_back(), v.places.ends.pop_back();
     }
     return v;
 }
