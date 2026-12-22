@@ -120,6 +120,10 @@ struct ContainersFeature::ContainersUi {
     std::vector<std::jthread> workers;
     u32 working = 0;
     std::unordered_map<std::string, u64> tabs;
+    ~ContainersUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
+        for (std::jthread& t : workers)
+            if (t.joinable() && t.get_id() == std::this_thread::get_id()) t.detach();
+    }
     void post(Came c) {
         std::lock_guard lock(mu);
         came.push_back(std::move(c));

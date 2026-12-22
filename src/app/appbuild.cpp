@@ -63,6 +63,7 @@ struct App::BuildUi final : Builds::Host {
     bool several_folders() override { return app.panel_has_extras(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }
+    void system_say(const std::string& title, const std::string& body, u64 doc) override { app.system_say(title, body, doc); }
     bool inline_problems() override { return app.cfg_.lsp_inline; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }

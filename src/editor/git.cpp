@@ -80,7 +80,7 @@ GitStatus parse_status(std::string_view z) {
         } else if (rec.starts_with("# branch.upstream ")) {
             st.upstream = rec.substr(18);
         } else if (rec.starts_with("# branch.ab ")) {
-            std::sscanf(std::string(rec.substr(12)).c_str(), "+%d -%d", &st.ahead, &st.behind);
+            st.compared = std::sscanf(std::string(rec.substr(12)).c_str(), "+%d -%d", &st.ahead, &st.behind) == 2;
         } else if (rec[0] == '1' || rec[0] == '2' || rec[0] == 'u') {
             GitEntry e;
             e.index = rec[2];

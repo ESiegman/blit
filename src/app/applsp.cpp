@@ -791,7 +791,9 @@ void LspFeature::lsp_reconcile() {
                 if (cmake_choice(*root, key) == "1") continue;
                 cmake_choice_set(*root, key, "1");
             }
+            const bool was = status_.answering(false);  // (found missing as a file was opened: not what was asked)
             status_.notify(no_server_installed(language_name(lang, workspace_.config().grammars), names, {}), 1);
+            status_.answering(was);
         }
     for (const auto& [folder, list] : lists)
         if (!folder.empty() && folder != first) lsp_->start_commands(list, folder);
@@ -914,6 +916,7 @@ void LspFeature::sync_lsp() {
     const u32 news = lsp_->poll();
     if (!news) return;
     if (news & Lsp::kState) {
+        const bool was = status_.answering(false);  // (what the servers say by themselves; what was asked of them, below)
         const std::string msg = lsp_->take_message();
         if (!msg.empty()) std::fprintf(stderr, "blit: %s\n", msg.c_str());
         // A server that stopped by itself: said, and started again (Lsp
@@ -945,6 +948,7 @@ void LspFeature::sync_lsp() {
                 lsp_->answer_message(m.serial, -1, {});
                 continue;
             }
+            status_.answering(true);  // (a question: it waits for its answer)
             const u64 serial = m.serial;
             std::vector<std::string> actions = std::move(m.actions);
             const std::string prompt = m.text;
@@ -954,6 +958,7 @@ void LspFeature::sync_lsp() {
                 status_.notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
                     status_.choose(prompt, actions, [this, serial, actions](int i) { lsp_->answer_message(serial, i, actions); });
                 });
+            status_.answering(false);
         }
         // Those servers are out; another one for the language may do.
         for (std::string& name : lsp_->take_failed()) a.failed.push_back(std::move(name));
@@ -975,6 +980,7 @@ void LspFeature::sync_lsp() {
         }
         code_.lsp_soon(true);  // (and the tabs it had, or that waited for one to come up, are offered another)
         status_.redraw();
+        status_.answering(was);
     }
     if (news & (Lsp::kDiagnostics | Lsp::kHints | Lsp::kTokens | Lsp::kProgress | Lsp::kLenses)) status_.redraw();
     if (news & Lsp::kLenses) assist_->lens_key[0] = ~0ull;  // (drawn again)

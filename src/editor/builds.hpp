@@ -77,6 +77,7 @@ public:
         virtual bool several_folders() { return false; }  // folders are added beside the first in the session (the Build tab names whose tasks it shows)
         virtual TaskVars vars() = 0;     // what a task's command may name, from the file in front
         virtual bool notify_runs() = 0;      // (build.notify: a run that ends behind another window said by the system)
+        virtual void system_say(const std::string& title, const std::string& body, u64 doc) = 0;  // that notification (held while presenting)
         virtual bool inline_problems() = 0;  // (lsp.inline: the cursor line's first error in words after it)
         virtual void notify(const std::string& text, int level = 0) = 0;
         // Whether a task that writes to hardware may run now: false when a

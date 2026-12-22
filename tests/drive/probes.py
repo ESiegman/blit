@@ -153,6 +153,33 @@ def test_the_table_and_the_rows(t):
     t.check("nothing plugged in: said", run(t, P, "command:Choose the probe;probewait", usb=t.path("empty")), "blit: No USB devices are plugged in")
 
 
+def test_names_with_spaces_about_them(t):
+    # A device names itself as it likes: spaces before its name, or nothing
+    # but blanks (a tab last: Linux's reader takes spaces off the end alone).
+    setup(t)
+    P, U, V = t.path("proj"), t.path("spaced"), t.path("spacedserial")
+    os.makedirs(P)
+    dev(t, U, "1-1", "0781", "5591", "00", "Maker", "  Stick 3.2", "A1")
+    dev(t, U, "1-2", "0781", "5592", "00", " Maker", "  \t", "A2")
+    dev(t, U, "1-3", "0781", "5593", "00", " \t", " \t", "A3")
+    t.check(
+        "the spaces off, a blank product named by its maker, and one with neither as a USB device",
+        run(t, P, "command:Choose the probe;probedump", usb=U),
+        "other usb 0781:5592: Maker  A2  0781:5592 | other usb 0781:5591: Stick 3.2  A1  0781:5591 | other usb 0781:5593: USB device  A3  0781:5593",
+    )
+    dev(t, V, "1-1", "1a86", "7523", "ff", "", " USB Serial", "")
+    iface(t, V, "1-1:1.0", "00", "", "ttyUSB0")
+    dev(t, V, "1-2", "1a86", "7523", "ff", "", " \t", "")
+    iface(t, V, "1-2:1.0", "00", "", "ttyUSB1")
+    dev(t, V, "1-3", "0781", "5594", "00", " Maker", " \t", "")
+    iface(t, V, "1-3:1.0", "00", "", "ttyUSB2")
+    t.check(
+        "and so a serial port's",
+        run(t, P, "command:Choose the probe;probedump", usb=V),
+        "serial ch340 1a86:7523: CH340 serial bridge  /dev/ttyUSB1 | serial ch340 1a86:7523: CH340 serial bridge (USB Serial)  /dev/ttyUSB0 | serial serial 0781:5594: Maker  /dev/ttyUSB2",
+    )
+
+
 def test_the_board_written(t):
     # The board written: a folder with no run.json gets one, its board the
     # probe and port chosen.

@@ -224,7 +224,7 @@ void App::term_sync() {
             // another window (terminal.notify), else the bottom line.
             for (auto& [title, body] : n.notes) {
                 const std::string head = title.empty() ? d.title : title;
-                if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body, d.id);  // (a click on it: this terminal)
+                if (!front_ && cfg_.term_notify && notify_missing().empty()) system_say(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
             }
             if (!n.printed.empty()) forwards().ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
