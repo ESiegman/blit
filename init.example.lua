@@ -383,6 +383,9 @@
 -- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
 -- blit.opt.history.commands = true   -- how often each command is run counted, on this machine only: the command search's order, "Show the commands you use most"
 -- blit.opt.history.answers = true    -- the answers to blit's questions kept, on this machine only: Up in the same question (never a password or a token)
+-- blit.opt.bench.warmup = 3     -- "Benchmark commands": each command's runs before the timed ones (its files read into the cache)
+-- blit.opt.bench.runs = 10      -- the fewest timed runs of each command
+-- blit.opt.bench.seconds = 3    -- more runs of a quick command, until they took this many seconds (1,000 runs at most)
 -- blit.opt.build.provenance = true   -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
 
 ---------------------------------------------------------------- tests

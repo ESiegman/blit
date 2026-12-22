@@ -99,6 +99,41 @@ std::string VariantFeature::bench_power() {
     return out.empty() ? "unknown" : out;
 }
 
+BenchAt VariantFeature::bench_at(const std::string& root) {
+    BenchAt at;
+    // (In a folder not trusted, with what keeps its own git settings from running anything: git.hpp.)
+    auto git = [&](std::vector<std::string> args) {
+        std::vector<std::string> argv = git_guard("git", root);
+        argv.insert(argv.begin(), "git");
+        argv.insert(argv.end(), {"-C", root});
+        argv.insert(argv.end(), args.begin(), args.end());
+        return argv;
+    };
+    std::string dirty;
+    capture(git({"rev-parse", "--short=10", "HEAD"}), &at.commit);
+    capture(git({"status", "--porcelain", "--untracked-files=no"}), &dirty);
+    at.commit = trim_nl(at.commit);
+    at.dirty = !trim_nl(dirty).empty();
+    at.power = bench_power();
+    return at;
+}
+
+bool VariantFeature::bench_store(const std::string& root, const std::string& from, const std::string& text, const char* ext, const BenchAt& at, const std::string& note, std::string* name, std::string* err) {
+    const std::string dir = project_state(root, "bench");
+    std::string why;
+    if (!fs_mkdirs(dir, &why)) return *err = "Could not make " + dir + ": " + why, false;
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    ::localtime_r(&now, &local);
+    char when[32];
+    std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
+    *name = std::string(when) + (at.commit.empty() ? "" : "-" + at.commit + (at.dirty ? "+dirty" : ""));
+    if (!fs_write(dir + "/" + *name + ext, text, &why)) return *err = "Could not write " + dir + "/" + *name + ext + ": " + why, false;
+    // (a note beside the results, which are kept: without it they show no commit)
+    (void)fs_write(dir + "/" + *name + ".meta", "from " + from + "\ncommit " + (at.commit.empty() ? "none" : at.commit) + (at.dirty ? " dirty" : "") + "\npower " + at.power + "\n" + note, &why);
+    return true;
+}
+
 // "Keep the benchmark results…": a results file (the one in front, else one
 // asked for) copied into the project's bench/, with the commit, whether the tree was
 // dirty, the file it came from and the power state now beside it.
@@ -124,34 +159,12 @@ void VariantFeature::bench_keep_text(const std::string& from, const std::string&
     std::string why;
     if (!bench_read(text, &runs, &names, &why)) return status_.notify(from + ": " + why, 1);
     const std::string* root = workspace_.open_folder();
-    const std::string dir = project_state(root ? *root : workspace_.default_workdir(), "bench");
-    std::string err;
-    if (!fs_mkdirs(dir, &err)) return status_.notify("Could not make " + dir + ": " + err, 1);
-    std::string commit, dirty;
-    if (root) {
-        // (In a folder not trusted, with what keeps its own git settings from running anything: git.hpp.)
-        auto git = [&](std::vector<std::string> args) {
-            std::vector<std::string> argv = git_guard("git", *root);
-            argv.insert(argv.begin(), "git");
-            argv.insert(argv.end(), {"-C", *root});
-            argv.insert(argv.end(), args.begin(), args.end());
-            return argv;
-        };
-        capture(git({"rev-parse", "--short=10", "HEAD"}), &commit);
-        capture(git({"status", "--porcelain", "--untracked-files=no"}), &dirty);
-    }
-    commit = trim_nl(commit);
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    ::localtime_r(&now, &local);
-    char when[32];
-    std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
-    const std::string name = std::string(when) + (commit.empty() ? "" : "-" + commit + (trim_nl(dirty).empty() ? "" : "+dirty"));
-    const std::string ext = lines || from.ends_with(".jsonl") ? ".jsonl" : ".json";
-    if (!fs_write(dir + "/" + name + ext, text, &err)) return status_.notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
-    const std::string power = bench_power();
-    (void)fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);  // (a note beside the results, which are kept: without it they show no commit)
-    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
+    const BenchAt at = root ? bench_at(*root) : BenchAt{"", bench_power()};
+    std::string name, err;
+    if (!bench_store(root ? *root : workspace_.default_workdir(), from, text, lines || from.ends_with(".jsonl") ? ".jsonl" : ".json", at,
+                     bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n", &name, &err))
+        return status_.notify(err, 1);
+    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at.power + ")");
     // (Its numbers kept at the commit too, for "What changed": the last run's.)
     if (root && !is_remote(*root)) {
         std::vector<FeedMetric> m;

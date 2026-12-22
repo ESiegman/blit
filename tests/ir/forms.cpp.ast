@@ -1,0 +1,226 @@
+TranslationUnitDecl 0x556b94f78cd8 <<invalid sloc>> <invalid sloc>
+|-TypedefDecl 0x556b94f79998 <<invalid sloc>> <invalid sloc> implicit __int128_t '__int128'
+| `-BuiltinType 0x556b94f792a0 '__int128'
+|-TypedefDecl 0x556b94f79a08 <<invalid sloc>> <invalid sloc> implicit __uint128_t 'unsigned __int128'
+| `-BuiltinType 0x556b94f792c0 'unsigned __int128'
+|-TypedefDecl 0x556b94fc7678 <<invalid sloc>> <invalid sloc> implicit __NSConstantString '__NSConstantString_tag'
+| `-RecordType 0x556b94fc7640 '__NSConstantString_tag' canonical
+|   `-CXXRecord 0x556b94f79a60 '__NSConstantString_tag'
+|-TypedefDecl 0x556b94f79598 <<invalid sloc>> <invalid sloc> implicit __builtin_ms_va_list 'char *'
+| `-PointerType 0x556b94f79550 'char *'
+|   `-BuiltinType 0x556b94f78d80 'char'
+|-TypedefDecl 0x556b94f79928 <<invalid sloc>> <invalid sloc> implicit __builtin_va_list '__va_list_tag[1]'
+| `-ConstantArrayType 0x556b94f798d0 '__va_list_tag[1]' 1 
+|   `-RecordType 0x556b94f79890 '__va_list_tag' canonical
+|     `-CXXRecord 0x556b94f795f0 '__va_list_tag'
+|-ClassTemplateDecl 0x556b94fc7830 <forms.cpp:4:1, line:7:1> line:4:27 Box
+| |-TemplateTypeParmDecl 0x556b94fc76d0 <col:11, col:17> col:17 referenced class depth 0 index 0 T
+| |-CXXRecordDecl 0x556b94fc77a0 <col:20, line:7:1> line:4:27 struct Box definition
+| | |-DefinitionData aggregate standard_layout trivially_copyable trivial
+| | | |-DefaultConstructor exists trivial needs_implicit
+| | | |-CopyConstructor simple trivial has_const_param needs_implicit implicit_has_const_param
+| | | |-MoveConstructor exists simple trivial needs_implicit
+| | | |-CopyAssignment simple trivial has_const_param needs_implicit implicit_has_const_param
+| | | |-MoveAssignment exists simple trivial needs_implicit
+| | | `-Destructor simple irrelevant trivial needs_implicit
+| | |-CXXRecordDecl 0x556b94fc78f0 <col:20, col:27> col:27 implicit struct Box
+| | |-FieldDecl 0x556b94fc7990 <line:5:5, col:7> col:7 referenced v 'T'
+| | `-CXXMethodDecl 0x556b94fc7ab0 <line:6:5, col:31> col:7 get 'T () const' implicit-inline
+| |   `-CompoundStmt 0x556b94fc7bf0 <col:19, col:31>
+| |     `-ReturnStmt 0x556b94fc7be0 <col:21, col:28>
+| |       `-MemberExpr 0x556b94fc7bb0 <col:28> 'const T' lvalue ->v 0x556b94fc7990
+| |         `-CXXThisExpr 0x556b94fc7ba0 <col:28> 'const Box<T> *' implicit this
+| `-ClassTemplateSpecializationDecl 0x556b94fea9c8 <line:4:1, line:7:1> line:4:27 struct Box definition instantiated_from 0x556b94fc77a0 implicit_instantiation
+|   |-DefinitionData pass_in_registers aggregate standard_layout trivially_copyable pod trivial literal
+|   | |-DefaultConstructor exists trivial needs_implicit
+|   | |-CopyConstructor simple trivial has_const_param needs_implicit implicit_has_const_param
+|   | |-MoveConstructor exists simple trivial needs_implicit
+|   | |-CopyAssignment simple trivial has_const_param needs_implicit implicit_has_const_param
+|   | |-MoveAssignment exists simple trivial needs_implicit
+|   | `-Destructor simple irrelevant trivial needs_implicit
+|   |-TemplateArgument type 'int'
+|   | `-BuiltinType 0x556b94f78de0 'int'
+|   |-CXXRecordDecl 0x556b94feaca0 <col:20, col:27> col:27 implicit struct Box
+|   |-FieldDecl 0x556b94fead70 <line:5:5, col:7> col:7 referenced v 'int'
+|   `-CXXMethodDecl 0x556b94feae70 <line:6:5, col:31> col:7 used get 'int () const' implicit_instantiation implicit-inline instantiated_from 0x556b94fc7ab0
+|     `-CompoundStmt 0x556b94ff2da8 <col:19, col:31>
+|       `-ReturnStmt 0x556b94ff2d98 <col:21, col:28>
+|         `-ImplicitCastExpr 0x556b94ff2d80 <col:28> 'int' <LValueToRValue>
+|           `-MemberExpr 0x556b94ff2d50 <col:28> 'const int' lvalue ->v 0x556b94fead70
+|             `-CXXThisExpr 0x556b94ff2d10 <col:28> 'const Box<int> *' implicit this
+|-EnumDecl 0x556b94fc7c08 <line:8:1, col:29> col:6 referenced Kind
+| |-EnumConstantDecl 0x556b94fc7cb0 <col:13> col:13 referenced kOne 'Kind'
+| `-EnumConstantDecl 0x556b94fc7d48 <col:19, col:27> col:19 kFour 'Kind'
+|   `-ImplicitCastExpr 0x556b94fc7dc0 <col:27> 'unsigned int' <IntegralCast>
+|     `-ConstantExpr 0x556b94fc7d28 <col:27> 'int'
+|       |-value: Int 4
+|       `-IntegerLiteral 0x556b94fc7d08 <col:27> 'int' 4
+|-NamespaceDecl 0x556b94fc7dd8 <line:9:1, line:16:1> line:9:11 n
+| `-FunctionDecl 0x556b94fc7f98 <line:10:1, line:15:1> line:10:5 pick 'int (Kind)'
+|   |-ParmVarDecl 0x556b94fc7e88 <col:10, col:15> col:15 used k 'Kind'
+|   `-CompoundStmt 0x556b94fc83d0 <col:18, line:15:1>
+|     `-SwitchStmt 0x556b94fc8098 <line:11:5, line:14:5>
+|       |-ImplicitCastExpr 0x556b94fc8080 <line:11:13> 'int' <IntegralCast>
+|       | `-ImplicitCastExpr 0x556b94fc8068 <col:13> 'Kind' <LValueToRValue>
+|       |   `-DeclRefExpr 0x556b94fc8048 <col:13> 'Kind' lvalue ParmVar 0x556b94fc7e88 'k' 'Kind'
+|       `-CompoundStmt 0x556b94fc83b0 <col:16, line:14:5>
+|         |-CaseStmt 0x556b94fc8118 <line:12:9, col:27>
+|         | |-ConstantExpr 0x556b94fc80f8 <col:14> 'int'
+|         | | |-value: Int 0
+|         | | `-ImplicitCastExpr 0x556b94fc80e0 <col:14> 'int' <IntegralCast>
+|         | |   `-DeclRefExpr 0x556b94fc80c0 <col:14> 'Kind' EnumConstant 0x556b94fc7cb0 'kOne' 'Kind'
+|         | `-ReturnStmt 0x556b94fc8160 <col:20, col:27>
+|         |   `-IntegerLiteral 0x556b94fc8140 <col:27> 'int' 1
+|         `-DefaultStmt 0x556b94fc8390 <line:13:9, col:37>
+|           `-ReturnStmt 0x556b94fc8380 <col:18, col:37>
+|             `-BinaryOperator 0x556b94fc8360 <line:2:19, line:13:37> 'int' '+'
+|               |-ParenExpr 0x556b94fc8320 <line:2:19, col:41> 'int'
+|               | `-ConditionalOperator 0x556b94fc82f0 <col:20, col:40> 'int'
+|               |   |-BinaryOperator 0x556b94fc8220 <col:20, col:28> 'bool' '>'
+|               |   | |-ImplicitCastExpr 0x556b94fc8208 <col:20, col:22> 'int' <IntegralCast>
+|               |   | | `-ImplicitCastExpr 0x556b94fc81f0 <col:20, col:22> 'Kind' <LValueToRValue>
+|               |   | |   `-ParenExpr 0x556b94fc8190 <col:20, col:22> 'Kind' lvalue
+|               |   | |     `-DeclRefExpr 0x556b94fc8170 <line:13:29> 'Kind' lvalue ParmVar 0x556b94fc7e88 'k' 'Kind'
+|               |   | `-ParenExpr 0x556b94fc81d0 <line:2:26, col:28> 'int'
+|               |   |   `-IntegerLiteral 0x556b94fc81b0 <line:13:32> 'int' 3
+|               |   |-ImplicitCastExpr 0x556b94fc82d8 <line:2:32, col:34> 'int' <IntegralCast>
+|               |   | `-ImplicitCastExpr 0x556b94fc82c0 <col:32, col:34> 'Kind' <LValueToRValue>
+|               |   |   `-ParenExpr 0x556b94fc8260 <col:32, col:34> 'Kind' lvalue
+|               |   |     `-DeclRefExpr 0x556b94fc8240 <line:13:29> 'Kind' lvalue ParmVar 0x556b94fc7e88 'k' 'Kind'
+|               |   `-ParenExpr 0x556b94fc82a0 <line:2:38, col:40> 'int'
+|               |     `-IntegerLiteral 0x556b94fc8280 <line:13:32> 'int' 3
+|               `-IntegerLiteral 0x556b94fc8340 <col:37> 'int' 1
+|-FunctionDecl 0x556b94fc84f8 <line:3:16, line:21:1> line:17:12 used call 'int (int)' inline
+| |-ParmVarDecl 0x556b94fc8400 <col:17, col:25> col:21 used x 'int' cinit
+| | `-IntegerLiteral 0x556b94fc8468 <col:25> 'int' 3
+| `-CompoundStmt 0x556b94ff03e8 <col:28, line:21:1>
+|   |-DeclStmt 0x556b94fea8b0 <line:18:5, col:44>
+|   | `-VarDecl 0x556b94fe9ff8 <col:5, col:43> col:10 used add '(lambda at forms.cpp:18:16)' cinit
+|   |   `-LambdaExpr 0x556b94fea638 <col:16, col:43> '(lambda at forms.cpp:18:16)'
+|   |     |-CXXRecordDecl 0x556b94fea060 <col:16> col:16 implicit class definition
+|   |     | |-DefinitionData lambda pass_in_registers standard_layout trivially_copyable literal can_const_default_init
+|   |     | | |-DefaultConstructor
+|   |     | | |-CopyConstructor simple trivial has_const_param needs_implicit implicit_has_const_param
+|   |     | | |-MoveConstructor exists simple trivial needs_implicit
+|   |     | | |-CopyAssignment trivial has_const_param needs_implicit implicit_has_const_param
+|   |     | | |-MoveAssignment
+|   |     | | `-Destructor simple irrelevant trivial
+|   |     | |-CXXMethodDecl 0x556b94fea180 <col:25, col:43> col:16 used constexpr operator() 'int (int) const' inline
+|   |     | | |-ParmVarDecl 0x556b94fea250 <col:20, col:24> col:24 used y 'int'
+|   |     | | `-CompoundStmt 0x556b94fea538 <col:27, col:43>
+|   |     | |   `-ReturnStmt 0x556b94fea528 <col:29, col:40>
+|   |     | |     `-BinaryOperator 0x556b94fea3a0 <col:36, col:40> 'int' '+'
+|   |     | |       |-ImplicitCastExpr 0x556b94fea370 <col:36> 'int' <LValueToRValue>
+|   |     | |       | `-DeclRefExpr 0x556b94fea330 <col:36> 'const int' lvalue ParmVar 0x556b94fc8400 'x' 'int' refers_to_enclosing_variable_or_capture
+|   |     | |       `-ImplicitCastExpr 0x556b94fea388 <col:40> 'int' <LValueToRValue>
+|   |     | |         `-DeclRefExpr 0x556b94fea350 <col:40> 'int' lvalue ParmVar 0x556b94fea250 'y' 'int'
+|   |     | |-FieldDecl 0x556b94fea5a0 <col:17> col:17 implicit 'int'
+|   |     | `-CXXDestructorDecl 0x556b94fea668 <col:16> col:16 implicit referenced ~(lambda at forms.cpp:18:16) 'void () noexcept' inline default trivial
+|   |     |-ImplicitCastExpr 0x556b94fea570 <col:17> 'int' <LValueToRValue>
+|   |     | `-DeclRefExpr 0x556b94fea550 <col:17> 'int' lvalue ParmVar 0x556b94fc8400 'x' 'int'
+|   |     `-CompoundStmt 0x556b94fea538 <col:27, col:43>
+|   |       `-ReturnStmt 0x556b94fea528 <col:29, col:40>
+|   |         `-BinaryOperator 0x556b94fea3a0 <col:36, col:40> 'int' '+'
+|   |           |-ImplicitCastExpr 0x556b94fea370 <col:36> 'int' <LValueToRValue>
+|   |           | `-DeclRefExpr 0x556b94fea330 <col:36> 'const int' lvalue ParmVar 0x556b94fc8400 'x' 'int' refers_to_enclosing_variable_or_capture
+|   |           `-ImplicitCastExpr 0x556b94fea388 <col:40> 'int' <LValueToRValue>
+|   |             `-DeclRefExpr 0x556b94fea350 <col:40> 'int' lvalue ParmVar 0x556b94fea250 'y' 'int'
+|   |-DeclStmt 0x556b94feff80 <line:19:5, col:18>
+|   | `-VarDecl 0x556b94feab68 <col:5, col:17> col:14 used b 'Box<int>' listinit
+|   |   `-InitListExpr 0x556b94feff20 <col:15, col:17> 'Box<int>'
+|   |     `-ImplicitCastExpr 0x556b94feff68 <col:16> 'int' <LValueToRValue>
+|   |       `-DeclRefExpr 0x556b94feabd0 <col:16> 'int' lvalue ParmVar 0x556b94fc8400 'x' 'int'
+|   `-ReturnStmt 0x556b94ff03d8 <line:20:5, col:27>
+|     `-BinaryOperator 0x556b94ff03b8 <col:12, col:27> 'int' '+'
+|       |-CXXMemberCallExpr 0x556b94ff0038 <col:12, col:18> 'int'
+|       | `-MemberExpr 0x556b94feffb8 <col:12, col:14> '<bound member function type>' .get 0x556b94feae70
+|       |   `-ImplicitCastExpr 0x556b94ff0020 <col:12> 'const Box<int>' lvalue <NoOp>
+|       |     `-DeclRefExpr 0x556b94feff98 <col:12> 'Box<int>' lvalue Var 0x556b94feab68 'b' 'Box<int>'
+|       `-CXXOperatorCallExpr 0x556b94ff0288 <col:22, col:27> 'int' '()'
+|         |-ImplicitCastExpr 0x556b94ff0220 <col:25, col:27> 'int (*)(int) const' <FunctionToPointerDecay>
+|         | `-DeclRefExpr 0x556b94ff0198 <col:25, col:27> 'int (int) const' lvalue CXXMethod 0x556b94fea180 'operator()' 'int (int) const'
+|         |-ImplicitCastExpr 0x556b94ff0270 <col:22> 'const (lambda at forms.cpp:18:16)' lvalue <NoOp>
+|         | `-DeclRefExpr 0x556b94ff0158 <col:22> '(lambda at forms.cpp:18:16)' lvalue Var 0x556b94fe9ff8 'add' '(lambda at forms.cpp:18:16)'
+|         `-IntegerLiteral 0x556b94ff0178 <col:26> 'int' 2
+`-FunctionDecl 0x556b94ff05b8 <line:22:1, line:29:1> line:22:5 loops 'int (const char *, int *)'
+  |-ParmVarDecl 0x556b94ff0428 <col:11, col:23> col:23 used s 'const char *'
+  |-ParmVarDecl 0x556b94ff04d8 <col:26, col:31> col:31 used p 'int *'
+  `-CompoundStmt 0x556b94ff2cd0 <col:34, line:29:1>
+    |-DeclStmt 0x556b94ff0880 <line:23:5, col:25>
+    | `-VarDecl 0x556b94ff0708 <col:5, col:24> col:9 used a 'int[3]' cinit
+    |   `-InitListExpr 0x556b94ff0828 <col:16, col:24> 'int[3]'
+    |     |-IntegerLiteral 0x556b94ff0770 <col:17> 'int' 1
+    |     |-IntegerLiteral 0x556b94ff0790 <col:20> 'int' 2
+    |     `-IntegerLiteral 0x556b94ff07b0 <col:23> 'int' 3
+    |-DeclStmt 0x556b94ff0938 <line:24:5, col:21>
+    | `-VarDecl 0x556b94ff08b0 <col:5, col:16> col:12 used d 'double' cinit
+    |   `-FloatingLiteral 0x556b94ff0918 <col:16> 'double' 1.500000e+03
+    |-DoStmt 0x556b94ff0a78 <line:25:5, col:31>
+    | |-CompoundStmt 0x556b94ff09e0 <col:8, col:18>
+    | | `-UnaryOperator 0x556b94ff09c8 <col:10, col:14> 'int' postfix '++'
+    | |   `-ArraySubscriptExpr 0x556b94ff09a8 <col:10, col:13> 'int' lvalue
+    | |     |-ImplicitCastExpr 0x556b94ff0990 <col:10> 'int *' <ArrayToPointerDecay>
+    | |     | `-DeclRefExpr 0x556b94ff0950 <col:10> 'int[3]' lvalue Var 0x556b94ff0708 'a' 'int[3]'
+    | |     `-IntegerLiteral 0x556b94ff0970 <col:12> 'int' 0
+    | `-ImplicitCastExpr 0x556b94ff0a60 <col:27, col:29> 'bool' <IntegralToBoolean>
+    |   `-ImplicitCastExpr 0x556b94ff0a48 <col:27, col:29> 'char' <LValueToRValue>
+    |     `-UnaryOperator 0x556b94ff0a30 <col:27, col:29> 'const char' lvalue prefix '*' cannot overflow
+    |       `-UnaryOperator 0x556b94ff0a18 <col:28, col:29> 'const char *' postfix '++'
+    |         `-DeclRefExpr 0x556b94ff09f8 <col:28> 'const char *' lvalue ParmVar 0x556b94ff0428 's' 'const char *'
+    |-WhileStmt 0x556b94ff0bb0 <line:26:5, col:24>
+    | |-BinaryOperator 0x556b94ff0b08 <col:12, col:16> 'bool' '>'
+    | | |-ImplicitCastExpr 0x556b94ff0ad8 <col:12> 'double' <LValueToRValue>
+    | | | `-DeclRefExpr 0x556b94ff0a98 <col:12> 'double' lvalue Var 0x556b94ff08b0 'd' 'double'
+    | | `-ImplicitCastExpr 0x556b94ff0af0 <col:16> 'double' <IntegralToFloating>
+    | |   `-IntegerLiteral 0x556b94ff0ab8 <col:16> 'int' 0
+    | `-CompoundAssignOperator 0x556b94ff0b80 <col:19, col:24> 'double' lvalue '-=' ComputeLHSTy='double' ComputeResultTy='double'
+    |   |-DeclRefExpr 0x556b94ff0b28 <col:19> 'double' lvalue Var 0x556b94ff08b0 'd' 'double'
+    |   `-ImplicitCastExpr 0x556b94ff0b68 <col:24> 'double' <IntegralToFloating>
+    |     `-IntegerLiteral 0x556b94ff0b48 <col:24> 'int' 1
+    |-DeclStmt 0x556b94ff0df0 <line:27:5, col:26>
+    | `-VarDecl 0x556b94ff0d20 <col:5, col:22> col:11 used f 'int (*)(int)' cinit
+    |   `-UnaryOperator 0x556b94ff0da8 <col:21, col:22> 'int (*)(int)' prefix '&' cannot overflow
+    |     `-DeclRefExpr 0x556b94ff0d88 <col:22> 'int (int)' lvalue Function 0x556b94fc84f8 'call' 'int (int)'
+    `-ReturnStmt 0x556b94ff2cc0 <line:28:5, col:74>
+      `-ConditionalOperator 0x556b94ff2c90 <col:12, col:74> 'int'
+        |-UnaryOperator 0x556b94ff0eb0 <col:12, col:16> 'bool' prefix '!' cannot overflow
+        | `-ImplicitCastExpr 0x556b94ff0e98 <col:13, col:16> 'bool' <IntegralToBoolean>
+        |   `-ImplicitCastExpr 0x556b94ff0e80 <col:13, col:16> 'int' <LValueToRValue>
+        |     `-ArraySubscriptExpr 0x556b94ff0e60 <col:13, col:16> 'int' lvalue
+        |       |-ImplicitCastExpr 0x556b94ff0e48 <col:13> 'int *' <ArrayToPointerDecay>
+        |       | `-DeclRefExpr 0x556b94ff0e08 <col:13> 'int[3]' lvalue Var 0x556b94ff0708 'a' 'int[3]'
+        |       `-IntegerLiteral 0x556b94ff0e28 <col:15> 'int' 1
+        |-CallExpr 0x556b94ff2998 <col:20, col:31> 'int'
+        | |-ImplicitCastExpr 0x556b94ff2980 <col:20> 'int (*)(int)' <LValueToRValue>
+        | | `-DeclRefExpr 0x556b94ff0ec8 <col:20> 'int (*)(int)' lvalue Var 0x556b94ff0d20 'f' 'int (*)(int)'
+        | `-BinaryOperator 0x556b94ff2960 <col:22, col:30> 'int' '<<'
+        |   |-ImplicitCastExpr 0x556b94ff2948 <col:22, col:25> 'int' <LValueToRValue>
+        |   | `-ArraySubscriptExpr 0x556b94ff2908 <col:22, col:25> 'int' lvalue
+        |   |   |-ImplicitCastExpr 0x556b94ff28f0 <col:22> 'int *' <ArrayToPointerDecay>
+        |   |   | `-DeclRefExpr 0x556b94ff0ee8 <col:22> 'int[3]' lvalue Var 0x556b94ff0708 'a' 'int[3]'
+        |   |   `-IntegerLiteral 0x556b94ff28d0 <col:24> 'int' 2
+        |   `-IntegerLiteral 0x556b94ff2928 <col:30> 'int' 3
+        `-ConditionalOperator 0x556b94ff2c60 <col:35, col:74> 'int'
+          |-BinaryOperator 0x556b94ff2af0 <col:35, col:56> 'bool' '||'
+          | |-BinaryOperator 0x556b94ff2a28 <col:35, col:40> 'bool' '=='
+          | | |-ImplicitCastExpr 0x556b94ff29f8 <col:35> 'int *' <LValueToRValue>
+          | | | `-DeclRefExpr 0x556b94ff29c8 <col:35> 'int *' lvalue ParmVar 0x556b94ff04d8 'p' 'int *'
+          | | `-ImplicitCastExpr 0x556b94ff2a10 <col:40> 'int *' <NullToPointer>
+          | |   `-CXXNullPtrLiteralExpr 0x556b94ff29e8 <col:40> 'std::nullptr_t'
+          | `-BinaryOperator 0x556b94ff2ad0 <col:51, col:56> 'bool' '<'
+          |   |-ImplicitCastExpr 0x556b94ff2ab8 <col:51, col:52> 'int' <LValueToRValue>
+          |   | `-UnaryOperator 0x556b94ff2a80 <col:51, col:52> 'int' lvalue prefix '*' cannot overflow
+          |   |   `-ImplicitCastExpr 0x556b94ff2a68 <col:52> 'int *' <LValueToRValue>
+          |   |     `-DeclRefExpr 0x556b94ff2a48 <col:52> 'int *' lvalue ParmVar 0x556b94ff04d8 'p' 'int *'
+          |   `-IntegerLiteral 0x556b94ff2a98 <col:56> 'int' 3
+          |-UnaryOperator 0x556b94ff2ba0 <col:60, col:66> 'int' prefix '-'
+          | `-CStyleCastExpr 0x556b94ff2b78 <col:61, col:66> 'int' <NoOp>
+          |   `-ImplicitCastExpr 0x556b94ff2b60 <col:66> 'int' <FloatingToIntegral> part_of_explicit_cast
+          |     `-ImplicitCastExpr 0x556b94ff2b48 <col:66> 'double' <LValueToRValue> part_of_explicit_cast
+          |       `-DeclRefExpr 0x556b94ff2b10 <col:66> 'double' lvalue Var 0x556b94ff08b0 'd' 'double'
+          `-UnaryOperator 0x556b94ff2c48 <col:70, col:74> 'int' prefix '~' cannot overflow
+            `-ImplicitCastExpr 0x556b94ff2c30 <col:71, col:74> 'int' <LValueToRValue>
+              `-ArraySubscriptExpr 0x556b94ff2c10 <col:71, col:74> 'int' lvalue
+                |-ImplicitCastExpr 0x556b94ff2bf8 <col:71> 'int *' <ArrayToPointerDecay>
+                | `-DeclRefExpr 0x556b94ff2bb8 <col:71> 'int[3]' lvalue Var 0x556b94ff0708 'a' 'int[3]'
+                `-IntegerLiteral 0x556b94ff2bd8 <col:73> 'int' 0

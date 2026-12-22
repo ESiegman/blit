@@ -71,6 +71,7 @@
 #include "apppyconsole.hpp"
 #include "appcallorder.hpp"
 #include "appomniprobe.hpp"
+#include "appcmdbench.hpp"
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
@@ -428,8 +429,8 @@ struct App::Lent final : AppCore {
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
     void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
-        app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole) override {
+        app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
@@ -2101,6 +2102,7 @@ struct App::Features {
     DoctorFeature doctor_tools{core, core, core, core};
     FwImageFeature fwimage{core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
+    CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     DocCommentFeature doc_comments{core, core, core};
     ExitsFeature exits{core, core, core};
@@ -2262,6 +2264,7 @@ SysviewFeature& App::sysview_rec() { return features().sysview_rec; }
 DoctorFeature& App::doctor_tools() { return features().doctor_tools; }
 FwImageFeature& App::fwimage() { return features().fwimage; }
 VariantFeature& App::variants() { return features().variants; }
+CmdBenchFeature& App::cmd_bench() { return features().cmd_bench; }
 ScratchFeature& App::scratch() { return features().scratch; }
 DocCommentFeature& App::doc_comments() { return features().doc_comments; }
 ExitsFeature& App::exits() { return features().exits; }

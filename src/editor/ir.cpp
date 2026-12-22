@@ -136,6 +136,42 @@ TextRead IrReader::take() {
 
 // ---------------------------------------------------------------- a compiler's output, shown
 
+namespace {
+
+// A line whose node is inside those found so far (which it takes the place
+// of), or has the same piece of the source.
+void take_smaller(const std::vector<IrSpan>& spans, std::vector<u32>& found, u32 k) {
+    if (!found.empty()) {
+        const IrSpan &a = spans[k], &b = spans[found[0]];
+        if (a.from < b.from || b.to < a.to) return;
+        if (a.from != b.from || a.to != b.to) found.clear();
+    }
+    found.push_back(k);
+}
+
+}  // namespace
+
+std::vector<u32> ir_nodes_around(const std::vector<IrSpan>& spans, const IrSpan& piece) {
+    std::vector<u32> found;
+    for (u32 k = 0; k < spans.size(); ++k)
+        if (spans[k].own && spans[k].from <= piece.from && piece.to <= spans[k].to) take_smaller(spans, found, k);
+    return found;
+}
+
+std::vector<u32> ir_nodes_at(const std::vector<IrSpan>& spans, IrPlace at) {
+    std::vector<u32> ended, on;
+    for (u32 k = 0; k < spans.size(); ++k) {
+        const IrSpan& s = spans[k];
+        if (!s.own || at < s.from || s.to < at) continue;
+        take_smaller(spans, at < s.to ? on : ended, k);
+    }
+    // (The end of a name is on it, as the cursor after a word is on the word; not where another node starts.)
+    if (ended.empty()) return on;
+    if (on.empty()) return ended;
+    const IrSpan &e = spans[ended[0]], &o = spans[on[0]];
+    return o.from <= e.from && e.to <= o.to && o.from != at ? ended : on;
+}
+
 // ---------------------------------------------------------------- the command that makes it
 
 CompilerName compiler_name(std::string_view program) {
@@ -250,10 +286,11 @@ const IrAdapter* ir_adapter(std::string_view lang) {
     return nullptr;
 }
 
-std::vector<IrChoice> ir_choices() {
+std::vector<IrChoice> ir_choices(bool trees) {
     std::vector<IrChoice> out;
     for (const IrAdapter* a : ir_adapters())
-        for (size_t f = 0; f < a->forms.size(); ++f) out.push_back({a, f});
+        if ((a->tree != nullptr) == trees)
+            for (size_t f = 0; f < a->forms.size(); ++f) out.push_back({a, f});
     return out;
 }
 

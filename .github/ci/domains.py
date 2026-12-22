@@ -125,12 +125,13 @@ DOMAINS = {
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
-    # Compilers' IRs: what every one's view is made of, an adapter for each
-    # (irllvm, irgimple), and the names in them gone to.
-    "ir": "ir irllvm irgimple appir",
+    # Compilers' IRs and syntax trees: what every one's view is made of, an
+    # adapter for each (irllvm, irgimple, irclangast, irgcctree), and the
+    # names in them gone to.
+    "ir": "ir irllvm irgimple irclangast irgcctree syntaxtree appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres appcoz apppgo
+    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres""",
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",

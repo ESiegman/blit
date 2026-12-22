@@ -125,6 +125,7 @@ class SysviewFeature;
 class DoctorFeature;
 class FwImageFeature;
 class VariantFeature;
+class CmdBenchFeature;
 class ScratchFeature;
 class DocCommentFeature;
 class ExitsFeature;
@@ -1621,7 +1622,7 @@ private:
     void copy_threads_end();
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole = false);
     // Work for the main thread, from any thread (run on Wake::kMain). A
     // worker that may outlive the App posts through main_.handle(), not
     // through `this`: once the App goes, that is dropped, not run.
@@ -1985,6 +1986,7 @@ private:
     DoctorFeature& doctor_tools();
     FwImageFeature& fwimage();
     VariantFeature& variants();
+    CmdBenchFeature& cmd_bench();
     ScratchFeature& scratch();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();

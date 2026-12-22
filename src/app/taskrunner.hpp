@@ -27,8 +27,9 @@ public:
     virtual void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int status)> ended = {}) = 0;
 
     // A program run on a machine (host "": this one), what it said given to
-    // `done` on the main thread.
-    virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) = 0;
+    // `done` on the main thread. (Of this one's, the first 64 MB; `whole`:
+    // all of it, however much.)
+    virtual void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole = false) = 0;
 
     // (The tests: the main loop turned until `done` says so, false at the
     // limit.)

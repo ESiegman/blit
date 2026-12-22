@@ -322,6 +322,37 @@ uses, and F4 goes through them. While the cursor is on a name, its
 definition and uses are lit. Functions and blocks fold, and the outline,
 the breadcrumbs and sticky scroll have the functions.
 
+### The compiler's syntax tree
+
+"Show the compiler's syntax tree beside the file…" (`\` c Y) opens the tree
+a compiler builds of the file, in the same kind of tab, a node a line with
+its parts folding under it:
+
+- **Clang syntax tree**: Clang's AST, as `-ast-dump` writes it. What the
+  headers declare is left out.
+- **GCC syntax tree**: the tree GCC's front end makes of each function it
+  compiles, before GIMPLE. GCC writes it as C-like text
+  (`-fdump-tree-original`), which blit reads back into its nodes. A
+  function that is never used, such as an inline one, is not in it.
+
+The two are linked by the piece of the source each node is of. With the
+cursor on a node, that piece is lit in the file: `p.x * p.x` for a
+multiplication, all its lines for a loop. With the cursor in the file, the
+smallest node at the cursor is lit in the tree and brought into view (when
+it is folded away, the line it is folded under), and with it any other node
+of the same piece, such as the conversions the compiler added. A node with
+no place of its own, such as a part of a macro's text, lights its parent's.
+
+A node that others name has a number (`VarDecl #4`), and each use of it
+says so. F12, `gd` or a click with Cmd (Ctrl off a Mac) on the number goes
+to that node, and Shift+F12 lists its uses. The outline has the functions.
+"Show the IR's debug information (on or off)" (`\` C Z) writes each node's
+place after it. The tree is made as an IR is: with the file's own command,
+by its own compiler or one on its machine for the same target, and again
+each time the file is saved. GCC 16 writes where its nodes are. An older one
+that does not, such as GCC 13, gives the tree without the link, and its
+first line says so.
+
 ### Throughput
 
 "Analyze the throughput of the selected instructions

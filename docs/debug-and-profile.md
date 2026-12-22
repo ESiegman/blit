@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes)
-- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
+- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Benchmarking commands](#benchmarking-commands) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -990,6 +990,64 @@ disassembles the function chosen in its list from its program
 and opens it with each instruction's share of the function's own time
 before it. A program built since the recording disassembles as it is now,
 so record again after building.
+
+### Benchmarking commands
+
+**Benchmark commands…** (`\` p n) times commands against each other. Type
+one, press Enter, type the next one to compare it with, and so on; Enter
+with nothing typed starts. One command alone is timed too. They run in the
+project's folder on this machine, each through `sh`, in a terminal tab like
+any other task: the status bar shows how many runs are done, and "Stop the
+build" stops them. What the commands print is not shown, but for the errors
+of each one's first run. A command that exits with an error is not timed,
+and the terminal says so.
+
+Each command first has a few warm-up runs, which are not counted: they
+bring its files into the system's cache. Then the commands take turns, so
+that a machine that slows down slows them all. When they are done, a page
+shows them, the fastest first, with each one's median and mean time, its
+range, its runs, its CPU time and how much its runs vary. A command is said
+to take longer than the fastest only where the difference is beyond the
+noise (a Mann-Whitney U test with p under 0.05, and at least 2%);
+otherwise the two are the same, within the noise.
+
+- A run far from the others is marked as an outlier (more than 3.5 robust
+  standard deviations and 5% from the median), and the page says which run
+  it was and how long it took. If only the first run was slow, a cache was
+  still cold, and the page says to use more warm-up runs.
+- A command is marked **noisy** when its runs vary by more than 10%, or
+  when more than one run in ten (and at least two) is an outlier. A small
+  difference cannot be seen in it.
+- A command so short that starting `sh` is a good part of its time is
+  pointed out.
+
+The results are kept in the project's `bench/` folder, in [the folder blit
+keeps for the project](install.md#where-blit-keeps-things), with the commit
+they were made at, whether files had changed since that commit, and the
+machine's power state. **Benchmark the same commands again** (`\` p N)
+times the last ones once more. The page then sets each command against its
+results at up to ten earlier commits, the newest of each, and says at the
+top, and in a message, when a command is slower than at the commit before.
+As the machine itself may be slower at another time, that has to be by more
+than twice what the command's runs usually vary by.
+It also says when the machine's power state was different then. The times
+are among the numbers of "What changed since the last commit" as well.
+**Show the last benchmark of commands** (`\` p L) opens the page again.
+
+`blit.opt.bench.warmup` (3) is the number of warm-up runs of each command,
+`blit.opt.bench.runs` (10) the fewest timed runs, and
+`blit.opt.bench.seconds` (3) how long a quick command is timed for, with
+1,000 runs at most.
+
+The same runs without a window, in any terminal:
+
+```bash
+blit --bench-commands --warmup 3 --runs 10 --seconds 3 --export-json out.json -- 'grep -r foo .' 'rg foo'
+```
+
+The file it writes has hyperfine's format, so tools that read hyperfine's
+results read it too, and a file from hyperfine itself that is kept in the
+project's `bench/` folder counts among the earlier commits.
 
 ### Build times and parameter sweeps
 
