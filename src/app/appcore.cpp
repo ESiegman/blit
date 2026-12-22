@@ -152,6 +152,7 @@
 #include "appclang.hpp"
 #include "apptest.hpp"
 #include "appcpp.hpp"
+#include "appslowbuild.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -428,8 +429,8 @@ struct App::Lent final : AppCore {
     }
     bool open_project(const std::string& dir) override { return app.project_open(dir); }
     void forward_port(const std::string& host, const std::string& typed) override { app.forwards().forward_open(host, typed); }
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override {
-        app.host_run(host, std::move(argv), std::move(cwd), std::move(done));
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole) override {
+        app.host_run(host, std::move(argv), std::move(cwd), std::move(done), whole);
     }
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     void open_diagram(DiagramPage page) override { app.diagram_tabs().open(std::move(page)); }
@@ -2047,6 +2048,7 @@ struct App::Features {
     KicadFeature kicad{core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
+    SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
@@ -2208,6 +2210,7 @@ MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
+SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }

@@ -74,6 +74,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
 - `compat.hpp`: The few things blit uses from the newest C++ library and compiler (GCC 16's), with stand-ins for an older one, so that clang-based tools (clangd, clang-tidy,...
+- `compiletimes.cpp, compiletimes.hpp`: How long each file took to compile at each commit, kept in the project's state.db (blitstate.hpp's compile_times table) as builds end, and which files take l...
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).
 - `crashscan.cpp, crashscan.hpp`: Crash dumps in a program's output, decoded in place (the embedded design's E7)
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
@@ -201,6 +202,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
 - `build.cpp, build.hpp`: What a folder builds with
+- `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
@@ -293,9 +295,14 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `instance.cpp, instance.hpp`: One blit takes the files
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
 - `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
+- `irclangast.cpp`: Clang's syntax tree (ir.hpp's adapter)
+- `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs and syntax trees, for the adapters of what each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp, irmlir.cpp and...
+- `irgcctree.cpp`: GCC's syntax tree (ir.hpp's adapter)
 - `irgimple.cpp`: GIMPLE (ir.hpp's adapter)
 - `irllvm.cpp`: LLVM IR (ir.hpp's adapter)
+- `irmlir.cpp`: MLIR (ir.hpp's adapter)
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
+- `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
@@ -344,6 +351,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
+- `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
@@ -405,6 +413,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
 - `simprof.cpp, simprof.hpp`: Where a Verilator simulation's time goes
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
+- `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
@@ -424,6 +433,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
+- `syntaxtree.cpp, syntaxtree.hpp`: Compilers' syntax trees, as the tab beside a file shows them
 - `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
@@ -678,6 +688,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
 - `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
+- `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)

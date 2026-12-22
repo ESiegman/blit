@@ -95,7 +95,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build cargo buildsdk cmakeproj ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build cargo buildkeep buildsdk cmakeproj ninjalog ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -125,13 +125,14 @@ DOMAINS = {
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
-    # Compilers' IRs: what every one's view is made of, an adapter for each
-    # (irllvm, irgimple), and the names in them gone to.
-    "ir": "ir irllvm irgimple appir",
+    # Compilers' IRs and syntax trees: what every one's view is made of, an
+    # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
+    # irgcctree), and the names in them gone to.
+    "ir": "ir ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree appir",
     "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres cmdbench cmdbenchrun appcmdbench appcoz apppgo
-        appprofile apptrace appsystrace appomniprobe appbenchres""",
+    "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
+        appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",
     "python": """pydeps pyasync pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyimports apppython apppytools appcython appvariant""",
     "notebook": "notebook nbview kernel kerneltable appnotebook",

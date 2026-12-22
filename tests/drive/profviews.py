@@ -456,13 +456,15 @@ def test_build_times(t):
     # steps, on lanes as they ran at once.
     setup(t)
     t.write("b/CMakeFiles/a.dir/a.cpp.json", trace(("Frontend", "", 0, 9000), ("Source", "/usr/include/vector", 100, 6000), ("ParseClass", "std::vector", 200, 2000), ("Backend", "", 9000, 1000)))
-    t.write("b/CMakeFiles/a.dir/b.cpp.json", trace(("Frontend", "", 500, 3000)))
+    # (b.cpp's as Clang 19 and later write it: a file's parse a pair of events, its name on the first.)
+    pair = '{"pid":1,"tid":1,"ph":"b","id":0,"cat":"Source","ts":600,"name":"Source","args":{"detail":"/usr/include/map"}},{"pid":1,"tid":1,"ph":"e","id":0,"cat":"Source","ts":2600,"name":"Source"},'
+    t.write("b/CMakeFiles/a.dir/b.cpp.json", trace(("Frontend", "", 500, 3000)).replace("[", "[" + pair, 1))
     t.write("b/compile_commands.json", "[]\n")
     t.write("b/.ninja_log", "# ninja log v5\n0\t120\t0\tCMakeFiles/a.dir/a.cpp.o\tabc\n5\t300\t0\tCMakeFiles/a.dir/b.cpp.o\tdef\n300\t420\t0\tapp\t123\n")
     got = [l for l in t.once("buildtimes:%s;settle;frame;profdump;profpanel;frame;profpick:profiles:2;frame;profdump" % t.path("b"), size="1600x900") if "profiles" in l]
     t.check("ninja's steps: each, its kind, on lanes as they ran", re.sub(r"; tab: .*", "", got[0]), "2 profiles; b (ninja's steps) (build) by ninja, 2 thread, over 10%: CMakeFiles/a.dir/a.cpp.o CMakeFiles/a.dir/b.cpp.o app")
     t.check("the files Clang traced: what each spent its time on", re.sub(r"; tab: .*", "", got[-1]),
-            "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/vector")
+            "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/map Source: /usr/include/vector")
 
 
 TRACY = """name,src_file,src_line,ns_since_start,exec_time_ns,thread,value

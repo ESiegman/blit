@@ -213,6 +213,7 @@ Quick lookup for the most common targets:
 | Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
+| What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
 | Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
@@ -222,7 +223,8 @@ Quick lookup for the most common targets:
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in), notetemplate.* (templates, the daily notes' days), notetasks.* (tasks by due day, one ticked); src/app/appnotes.cpp (the commands), appnotetasks.cpp (the Tasks tab). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
-| Compilers' IRs (LLVM IR, GIMPLE) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp and irgimple.cpp; made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
+| Compilers' IRs (LLVM IR, MLIR, GIMPLE, GCC's RTL) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp, irmlir.cpp, irgimple.cpp and irrtl.cpp (which compilers make them: ircompilers.*); made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |
+| Compilers' syntax trees (Clang's, GCC's) in a tab | src/editor/syntaxtree.* (the parts adapters share: the source in tokens, the tab's text), an adapter each in irclangast.cpp and irgcctree.cpp; shown and linked both ways by `AsmFeature::asm_marks` (src/app/appasm.cpp) |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
@@ -309,7 +311,10 @@ to an `IrReader`), a compiler's output with each line's source line, and
 which compilers make it and how. It is the only file that names that IR or
 its compiler: the tab, its commands, colours, folds, outline, definitions
 and uses work from what it says. Give `tests/ir_test.cpp` a real dump of
-`tests/ir/sum.cpp`.
+`tests/ir/sum.cpp`. A compiler's syntax tree is an adapter too, with `tree`
+in place of `show`: it reads the compiler's dump into `SyntaxNode`s
+(src/editor/syntaxtree.hpp), each with its piece of the source, and is
+tested in `tests/syntaxtree_test.cpp`.
 
 **Something that writes to hardware** (flashes, resets or programs a board,
 sends to a port, a bus or an instrument). Start its entry point with

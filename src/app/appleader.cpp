@@ -417,6 +417,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cm", "assembly", "Show the assembly beside the file");
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cI", "compiler's IR\xE2\x80\xA6", "Show the compiler's IR beside the file\xE2\x80\xA6");
+    cmd("cY", "syntax tree\xE2\x80\xA6", "Show the compiler's syntax tree beside the file\xE2\x80\xA6");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
     cmd("cM", "doc comment", "Document the function (Doxygen, docstring or help block)");
@@ -1116,6 +1117,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
+    cmd("pf", "find slow build", "Find what makes the build slow");
     cmd("pn", "benchmark commands\xE2\x80\xA6", "Benchmark commands\xE2\x80\xA6");
     cmd("pN", "benchmark again", "Benchmark the same commands again");
     cmd("pL", "last benchmark", "Show the last benchmark of commands");

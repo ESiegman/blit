@@ -41,8 +41,11 @@ struct FeedMetric {
 // the branch (empty: detached), read from git's files: a worktree's .git
 // file, HEAD, a loose ref or packed-refs. Empty commit: not in git, or a
 // branch with no commit yet.
+// `moved`: when HEAD last did (seconds since 1970; 0: not known), by a
+// commit, a checkout or a pull.
 struct GitHead {
     std::string commit, branch;
+    i64 moved = 0;
 };
 GitHead git_head_read(const std::string& dir);
 

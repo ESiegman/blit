@@ -75,6 +75,7 @@ class MutationFeature;
 class KicadFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
+class SlowBuildFeature;
 class TestsFeature;
 class ClangFeature;
 class CmakeFeature;
@@ -1621,7 +1622,7 @@ private:
     void copy_threads_end();
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
-    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done, bool whole = false);
     // Work for the main thread, from any thread (run on Wake::kMain). A
     // worker that may outlive the App posts through main_.handle(), not
     // through `this`: once the App goes, that is dropped, not run.
@@ -1936,6 +1937,7 @@ private:
     KicadFeature& kicad();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
+    SlowBuildFeature& slow_builds();
     TestsFeature& testing();
     ClangFeature& clang_tools();
     CmakeFeature& cmake();

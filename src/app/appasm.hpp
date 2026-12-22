@@ -39,7 +39,7 @@ public:
     void asm_open(bool preprocessed = false);
     // "Show the compiler's IR beside the file": one of the IRs there are
     // adapters for (ir.hpp), chosen; and its debug information shown or not.
-    void ir_open();
+    void ir_open(bool trees = false);  // (or a compiler's syntax tree: "Show the compiler's syntax tree beside the file")
     void ir_open(const struct IrChoice& what);
     void ir_debug_info();
     void asm_options();
@@ -130,6 +130,7 @@ private:
     std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
+    std::string lit_;  // (the tests: the nodes and the source's text the last frame lit for a syntax tree)
 };
 
 }  // namespace blit
