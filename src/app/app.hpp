@@ -43,11 +43,13 @@
 #include "keymap.hpp"
 #include "keyshow.hpp"
 #include "keymods.hpp"
+#include "layouthistory.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "wake.hpp"
 #include "project.hpp"
 #include "redact.hpp"
+#include "splittree.hpp"
 #include "syntax.hpp"
 #include "remotefiles.hpp"
 #include "vimpattern.hpp"
@@ -442,16 +444,11 @@ struct Pane {
     // cells.
     int zoom = 0;
     Font* font = nullptr;
-};
-
-// How the window is split: a leaf shows a pane, anything else is two
-// halves, side by side or one above the other, each split further or not.
-struct SplitNode {
-    Pane* pane = nullptr;
-    bool side_by_side = true;
-    float share = 0.5f;  // of the first half
-    std::unique_ptr<SplitNode> a, b;
-    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it was last placed
+    // Its size kept (splittree.hpp), and whether it has the whole of its
+    // window's split area for now (applayout.cpp): not 0, the splits it was
+    // given it among (split_key()), so that one more or fewer ends it.
+    SplitLock lock;
+    u64 maximized = 0;
 };
 
 // A window besides the first (appwindows.cpp): its splits, a tree of its
@@ -1750,6 +1747,7 @@ private:
     void term_new_here();
     Pane* dock_show(Pane* above);  // on show, brought back, or made below `above` (nullptr: no room)
     Pane* dock_pane() const;       // on show: the split; else nullptr
+    bool dock_hidden_is(u64 id) const;  // (that split is the one hidden)
     bool dock_hidden() const;      // hidden, with what it had
     Pane* open_target();           // where a file or a view opened now goes: the split in front, not the terminals' (appterm.cpp)
     void dock_hide();
@@ -1884,6 +1882,7 @@ private:
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
+    void palette_do(u32 id, RunBy by);  // (palette_run's own part)
     void palette_run(u32 id, RunBy by = RunBy::kButton);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
@@ -2283,21 +2282,49 @@ private:
     bool ref_filling_ = false;  // (a file opened into the slot itself: ref_restore)
 
     bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
-    void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
+    SplitRoom split_sizes() const;  // the sizes of the splits of the window being laid out (splittree.hpp)
+    SplitNode* divider_under(int px, int py);  // the division whose line is under a point (nullptr: none, or a split is maximized)
     void for_each_pane(function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
     Pane* pane_at(int px, int py) const;
+    Pane* split_at(int px, int py) const;  // (the split there, whatever box floats over it)
     void focus_pane(Pane* p);
     enum Edge : u8 { kEdgeLeft, kEdgeRight, kEdgeTop, kEdgeBottom, kEdgeNone };
     void tab_to_split(Edge edge);
     void split_grow(bool across, int by);
     void splits_equal();
-    void split_fill();  // (the split in front given the window, its neighbours a sliver; again: as they were)
-    std::vector<std::pair<SplitNode*, float>> split_filled_;  // (the shares split_fill() changed, to put back)
+    // The layout's steps, a split maximized, sizes locked (applayout.cpp).
+    struct Layouts;
+    void layouts_create();
+    void layout_run(u64 key);       // the change being made is one of a run, one step together (0: not)
+    bool divider_held() const;      // (a divider under the mouse: one step, once it is let go)
+    void layout_tick();             // between events: what changed in a window's arrangement noted, a step to undo
+    void layout_step(bool redo);    // one step back, or forward again
+    bool layout_key(const SDL_KeyboardEvent& k);  // a key of these commands, before the tab in front has it
+    LayoutShot layout_shot(u32 win);
+    bool layout_carry_out(const LayoutPlan& plan, u32 win);
+    void layout_steps_forget();     // (another session's arrangement: nothing to go back to)
+    void layout_doc_gone(const Doc& d);  // (a file about to close: where it was, for a split brought back with it)
+    std::pair<size_t, size_t> layout_steps();  // how many there are to undo, and to redo
+    u64 split_key(u32 win);         // a window's splits, whichever way they are arranged
+    Pane* maximized_in(u32 win);    // the split that has all of a window's split area (nullptr: none)
+    static bool put_away(const Pane& p) { return p.x1 < -(1 << 18); }  // (behind a maximized one: placed far off to the left, its size kept)
+    void split_maximize(int want = -1);  // the split with the keyboard: 1 on, 0 off, -1 the other
+    bool maximize_off(u32 win);     // the arrangement shown again (false: it was)
+    enum LockWay : u8 { kLockWidth = 1, kLockHeight = 2 };
+    int split_ways(const Pane& p);  // which of its width and height are divided from another split's
+    void split_lock(int ways, int want = -1);  // the split with the keyboard: those sizes locked (1), let go (0), or the other
+    void split_lock_toggle();       // its width or its height, whichever its nearest division sets; let go if either is locked
+    std::string split_lock_word(const Pane& p) const;  // for the status bar ("": not locked)
+    std::shared_ptr<Layouts> layouts_;
+    void jump_landed();             // the cursor has just come from elsewhere: a pulse on its line (appfx.cpp)
+    void jump_pulse_layout(FrameDesc& fd);
+    std::string jump_pulse_dump();
     void split_share(Pane* p, float first);  // the split p is a half of: its first half's share of the room
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
     void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void split_only();                          // Ctrl-W o, :only: every other split goes, its tabs to this one
+    bool last_split(const Pane* p) const { return !p->win && split_ && split_->pane == p; }  // the first window's only one: it stays
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target

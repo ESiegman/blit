@@ -2572,16 +2572,26 @@ struct Git::Worker {
                 // is looked for; on another machine it is tried, and blame is
                 // run again without it when git cannot open it.
                 std::vector<std::string> args = {"blame", "--porcelain"};
-                bool ignoring = false;
-                if (ignore_revs && !is_remote(top)) ignoring = access((top + "/.git-blame-ignore-revs").c_str(), R_OK) == 0;
-                else if (ignore_revs) ignoring = true;
-                if (ignoring) args.insert(args.end(), {"--ignore-revs-file", ".git-blame-ignore-revs"});
+                const bool on = ignore_revs;
+                const bool named = is_remote(top) || access((top + "/.git-blame-ignore-revs").c_str(), R_OK) == 0;
+                if (named && on) args.insert(args.end(), {"--ignore-revs-file", ".git-blame-ignore-revs"});
+                // (With the setting off: git 2.98 reads that file unasked. An
+                // empty name clears its list, and with it the files of the
+                // user's own blame.ignoreRevsFile, so those are named again.)
+                if (named && !on) {
+                    args.push_back("--ignore-revs-file=");
+                    const Ran own = git_for(L, job.doc, {"config", "--path", "-z", "--get-all", "blame.ignoreRevsFile"}, {}, top);
+                    if (let_go(L)) return false;
+                    for (size_t i = 0, end; own.code == 0 && (end = own.out.find('\0', i)) != std::string::npos; i = end + 1)
+                        args.push_back("--ignore-revs-file=" + own.out.substr(i, end - i));
+                }
                 const size_t plain = args.size();
                 if (at) args.insert(args.end(), {job.args[0], "--", rel});
                 else args.insert(args.end(), {"--contents", "-", "--", rel});
                 Ran r = git_for(L, job.doc, args, text, top);
                 if (let_go(L)) return false;
-                if (ignoring && r.code != 0 && is_remote(top) && r.err.find("ignore") != std::string::npos) {
+                // (Nor has a git before 2.23 the option at all.)
+                if (named && r.code != 0 && (!on || is_remote(top)) && r.err.find("ignore") != std::string::npos) {
                     args.erase(args.begin() + 2, args.begin() + static_cast<std::ptrdiff_t>(plain));
                     r = git_for(L, job.doc, args, text, top);
                     if (let_go(L)) return false;

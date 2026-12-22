@@ -85,6 +85,7 @@ constexpr Hint2 kHintsWindow[] = {
     {"h", "go left"}, {"j", "go down"}, {"k", "go up"}, {"l", "go right"}, {"w", "next window"},
     {"v", "split right"}, {"s", "split below"}, {"n", "new, below"}, {"c", "close"}, {"q", "close"},
     {">", "wider"}, {"<", "narrower"}, {"+", "taller"}, {"-", "shorter"},
+    {"=", "same size"}, {"o", "close the others"}, {"u", "undo layout"}, {"U", "redo layout"}, {"m", "maximize / back"}, {"a", "lock size"},
 };
 constexpr Hint2 kHintsOperator[] = {
     {"w", "word"}, {"e", "end of word"}, {"b", "word back"}, {"$", "to line end"}, {"0", "to line start"},
@@ -927,7 +928,13 @@ std::vector<Leaf> leader_tree() {
     cmd("wWe", "set a setting\xE2\x80\xA6", "Set a setting for this workspace\xE2\x80\xA6");
     cmd("wWx", "remove a setting\xE2\x80\xA6", "Remove a setting of this workspace\xE2\x80\xA6");
     cmd("w=", "same size", "Make the splits the same size");
-    cmd("wf", "whole window / back", "Give the split the whole window (on or off)");
+    cmd("wm", "maximize / back", "Maximize the split (on or off)");
+    cmd("wf", "maximize / back", "Maximize the split (on or off)");
+    cmd("wz", "undo layout change", "Undo the layout change");
+    cmd("wZ", "redo layout change", "Redo the layout change");
+    cmd("wa", "lock size / unlock", "Lock the split's size (on or off)");
+    cmd("w|", "lock width / unlock", "Lock the split's width (on or off)");
+    cmd("w_", "lock height / unlock", "Lock the split's height (on or off)");
     cmd("wo", "close the others", "Close the other splits");
     cmd("wn", "tab to new window", "Move the tab to a new window");
     cmd("wb", "tab to first window", "Move the tab to the first window");

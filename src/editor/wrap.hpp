@@ -94,6 +94,7 @@ private:
     u64 sum_before(u64 line) const;  // rows of the lines before it
 
     Editor* ed_ = nullptr;
+    void let_go();
     const Folds* folds_ = nullptr;
     u64 doc_ = 0, folds_gen_ = ~0ull;
     u32 width_ = 0, tab_ = 4;

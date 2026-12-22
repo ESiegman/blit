@@ -412,6 +412,7 @@ struct Config {
     float look_cursor_glide_ms = 60;  // how long the cursor takes from one place to the next; 0: it jumps
     float look_dim_inactive = 0;      // how far a split without the keyboard is dimmed toward the background (0 to 0.6)
     std::string reduce_motion = "system";  // "system": the desktop's "reduce motion" (or animations off) turns blit's off; "on", "off"
+    bool look_jump_pulse = true;      // the line a jump lands on is lit for a moment (not with animations off)
     bool look_colour_blind = false;   // diffs, git's marks and problems in blue and orange (Okabe and Ito's), not green and red
 
     // [window]

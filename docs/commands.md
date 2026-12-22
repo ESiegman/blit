@@ -69,6 +69,9 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
 | The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
 | The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
+| Undo / redo the last change to the arrangement of the splits | Cmd+Option+Z / Cmd+Option+Shift+Z | Ctrl+Alt+Z / Ctrl+Alt+Shift+Z (Vim's Ctrl-W u / U too) |
+| Maximize the split, and back | Cmd+Option+Enter | Ctrl+Alt+Enter (Ctrl-W m) |
+| Lock the split's size, and let go | Cmd+Option+\ | Ctrl+Alt+\ (Ctrl-W a) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
 | The drawer: the terminal, Problems or Recent runs over the text, the splits staying as they are ([The drawer](editing.md#the-drawer)) | Ctrl+Option+\` | Ctrl+Alt+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
@@ -177,7 +180,8 @@ below with Ctrl+Alt+K and J; Ctrl+Home and Ctrl+End go to
 the ends of the file (Vim's gg and G outside Insert mode). In a terminal
 tab Ctrl alone is the program's: copying, pasting, choosing all and
 clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
-keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
+keys are the editor's, as are Ctrl+Alt and the arrows (the splits), Z
+(layout undo), Enter (maximize), \ (lock the size), \` (the drawer) and Y (the debug console),
 Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
 words (Ctrl+Shift+P), not in a Mac's symbols.
 

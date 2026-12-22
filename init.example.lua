@@ -324,6 +324,7 @@
 -- blit.opt.look.shadows = true        -- popups and menus cast a shadow; so do the tab bar and line numbers over text slid under them
 -- blit.opt.look.animations = true     -- popups fade in, the scroll thumb fades away when left alone
 -- blit.opt.look.reduce_motion = "system"  -- "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop's setting is
+-- blit.opt.look.jump_pulse = true     -- the line a jump lands on (a definition, a mark, a search result) is lit for a moment
 -- blit.opt.look.colour_blind = false  -- diffs, git's marks and problems in blue and orange rather than green and red
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)

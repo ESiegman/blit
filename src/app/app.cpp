@@ -584,6 +584,7 @@ bool App::init(std::string* err) {
     }
     desktop_sync();
     desktop().probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
+    if (opt_.goto_line > 0) jump_landed();
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
@@ -1118,6 +1119,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     Doc* const front = p.doc;
     pane_ = &p;
     p.doc = &d;
+    const bool jumped = d.goto_line != ~0ull;
     if (d.goto_line != ~0ull) {  // a line it was opened to go to (a search's)
         Editor& ed = d.ed;
         const u64 line = std::min<u64>(d.goto_line, ed.buf.line_count() - 1), start = ed.buf.line_start(line);
@@ -1142,7 +1144,10 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         lsp_pending_ = true;
         grammars_pending_ = true;
     }
-    if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
+    if (!session_arrived(p, d)) {  // (one a session opened: its view as it was left, and not opened by hand)
+        if (!fresh) recent_add(d.ed.path, false);
+        if (jumped && &d == pane_->doc) jump_landed();
+    }
     if (script_) script_opened(d.id, fresh);
     if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
@@ -1868,6 +1873,7 @@ bool App::jump_go(size_t i) {
     ed.move_to(std::min(start + p.col, ed.line_end(line)), false);
     vim_mouse();  // (Vim takes the cursor's new place as it would a click's)
     scroll_to_cursor(true);
+    jump_landed();
     dirty_ = true;
     return true;
 }
@@ -2256,6 +2262,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
         if (!p->doc || p->id == drawer_) continue;  // (the drawer after everything under it: drawer_draw)
+        if (put_away(*p)) {  // (behind a maximized split)
+            p->view = ~0u;
+            continue;
+        }
         pane_ = p.get();
         place_view(pane_);  // (a file two splits show: this one's cursor and selection)
         pane_->view = fd.view_count;
@@ -2273,6 +2283,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) fx_begin_layout();
     if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
     splits_layout(w, h, fd);
+    jump_pulse_layout(fd);
     if (first) start_layout(fd);
     profiling().prof_layout(fd);  // (a profile's tab, over its pane's text area)
     profiling().trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
@@ -2643,6 +2654,7 @@ Renderer::Result App::frame(FrameStats* st) {
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
     windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
+    layout_tick();   // (and what changed in the arrangement of the splits, a step to undo: applayout.cpp)
     dirty_ = false;
     ++frames_;
     // (Not drawn: while the window cannot be seen, when loop_once had no
@@ -2745,6 +2757,7 @@ void App::handle(const SDL_Event& e) {
     command_replay();  // (a command being repeated: its next question answered)
     open_event_over();  // (what this event opened, and why: appcmduse.cpp)
     windows_tick();
+    layout_tick();
     if (!save_waiting_.empty()) save_ask_next();  // (a save's question waiting for the box: asked once it is free)
 }
 
@@ -3293,6 +3306,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (drawer_key(k)) return;  // the drawer's key, a terminal's or not, and Esc in it (appdrawer.cpp)
     if (!boxed) {
         if (preview_key(k)) return;  // Esc in a preview in place of its file (apppreview.cpp)
+        if (layout_key(k)) return;  // layout undo, a split maximized or locked: whatever tab is in front (applayout.cpp)
         if (profiling().prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (profiling().trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (diagram_tabs().tables_key(k)) return;  // a diagram's tables: Enter, the place a line names (appdiagramview.cpp)
@@ -4298,6 +4312,7 @@ App::App()
       vim_(std::make_unique<Vim>()),
       grammars_(std::make_unique<GrammarInstaller>()) {
     splits_create();
+    layouts_create();
     // (Git in a folder not trusted runs none of what its own .git/config and hooks name: git.hpp.)
     git_trust_check([](const std::string& root) { return folder_held_back(root); });
     vim_create();

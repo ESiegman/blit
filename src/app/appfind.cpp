@@ -838,6 +838,7 @@ void App::Find::go(App& a, u64 line, u64 col) {
     a.fold_reveal();  // (a line folded away: its fold opens)
     a.pane_->target_y = std::clamp(static_cast<double>(a.row_of_line(line)) * ch - (a.view_h() - ch) / 2, 0.0, std::max(a.max_scroll_y(), 0.0));
     a.pane_->scroll_y = a.pane_->target_y;
+    a.jump_landed();
     a.dirty_ = true;
 }
 
@@ -847,6 +848,7 @@ void App::show_place(u64 line, u64 col) { Find::go(*this, line, col); }
 // new one if there is none there), which gets the keyboard; a file
 // another split shows is shown there too.
 bool App::Find::open_beside(App& a, const std::string& path) {
+    a.maximize_off(a.pane_->win);  // (the one beside it is behind it)
     const Pane& here = *a.pane_;
     Pane* dest = a.pane_at(here.x1 + 4, (here.y0 + here.y1) / 2);
     if (!dest) dest = a.split_pane(a.pane_, kEdgeRight);

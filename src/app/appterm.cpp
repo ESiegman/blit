@@ -299,6 +299,7 @@ App::TermDock& App::term_dock() {
 }
 
 bool App::dock_hidden() const { return dock_ && dock_->away; }
+bool App::dock_hidden_is(u64 id) const { return dock_hidden() && dock_->away->id == id; }
 
 void App::each_tab_any(const std::function<void(Doc&)>& each) {
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -318,7 +319,7 @@ Doc* App::find_doc_any(u64 id) {
 Pane* App::dock_pane() const {
     if (!dock_ || !dock_->id || panes_.size() < 2) return nullptr;  // (the only split left is not along the bottom of anything)
     for (const std::unique_ptr<Pane>& p : panes_)
-        if (p->id == dock_->id) return p.get();
+        if (p->id == dock_->id) return last_split(p.get()) ? nullptr : p.get();
     return nullptr;
 }
 
@@ -403,6 +404,7 @@ void App::dock_hide() {
         }
     }
     if (p) k.away = take_pane(p, &k.room);
+    if (k.away) k.away->wrap.reset();  // (hidden, it is told of no file that closes: made again when it shows)
     if (back) focus_pane(back);
     dirty_ = true;
 }

@@ -220,6 +220,7 @@ struct App::Session {
         size_t front = 0;
         bool focused = false;
         int zoom = 0;  // (its own text size: points more than the window's)
+        SplitLock lock;  // (its width or height locked, in cells)
     };
     std::string folder;
     bool panel = false, panel_open = false;
@@ -315,10 +316,14 @@ struct App::Session {
             return n;
         }
         if (f[0] != "pane") return nullptr;
-        const std::vector<std::string_view> p = fields(lines[i], 4);
+        const std::vector<std::string_view> p = fields(lines[i], 5);
         n->front = p.size() > 1 ? static_cast<size_t>(number(p[1])) : 0;
         n->focused = p.size() > 2 && p[2] == "1";
         n->zoom = p.size() > 3 ? static_cast<int>(number(p[3])) : 0;
+        if (const size_t x = p.size() > 4 ? p[4].find('x') : std::string_view::npos; x != std::string_view::npos) {  // (COLUMNSxROWS; 0: not locked)
+            auto cells = [](std::string_view s) { return static_cast<float>(std::clamp(number(s), 0.0, 10000.0)); };
+            n->lock = {cells(p[4].substr(0, x)), cells(p[4].substr(x + 1))};
+        }
         for (++i; i < lines.size() && lines[i].starts_with("file\t"); ++i) {
             const std::vector<std::string_view> x = fields(lines[i], 6);  // file, line, column, top, left, the path (last: it may have tabs)
             if (x.size() < 6 || x[5].empty()) continue;
@@ -618,8 +623,10 @@ std::string App::session_text(const std::string& extra) {
         }
         if (!shown) return {};
         count += shown;
-        // (A split zoomed to a size of its own: the points more or fewer than the window's.)
-        return "pane\t" + std::to_string(front) + "\t" + (n->pane == pane_ ? "1" : "0") + (p.zoom ? "\t" + std::to_string(p.zoom) : std::string()) + "\n" + files;
+        // (A split zoomed to a size of its own: the points more or fewer than the window's. One locked: its columns and rows.)
+        char locked[48] = "";
+        if (p.lock.any()) std::snprintf(locked, sizeof locked, "\t%.2fx%.2f", static_cast<double>(p.lock.cols), static_cast<double>(p.lock.rows));
+        return "pane\t" + std::to_string(front) + "\t" + (n->pane == pane_ ? "1" : "0") + (p.zoom || p.lock.any() ? "\t" + std::to_string(p.zoom) : std::string()) + locked + "\n" + files;
     };
     std::string splits = emit(emit, split_.get());
     for (const std::unique_ptr<AppWindow>& w : windows_) {  // (another window's splits come back beside the first window's: appwindows.cpp)
@@ -708,7 +715,14 @@ bool App::layout_apply_text(const std::string& text) {
     layout_applying_ = false;
     const bool dock = text.find("\ndock\t1\n") != std::string::npos;
     drawer_close();
-    if (dock && !dock_pane()) dock_show(pane_);
+    if (dock && !dock_pane()) {
+        if (dock_hidden()) {
+            dock_show(pane_);
+        } else if (Pane* const from = pane_) {  // (no terminal yet: a new one, the keyboard staying where it was)
+            dock_terminal();
+            focus_pane(from);
+        }
+    }
     else if (!dock && text.find("\ndock\t0\n") != std::string::npos && dock_pane()) dock_hide();
     place_panes(px_w_, px_h_);
     dirty_ = true;
@@ -985,6 +999,7 @@ void App::session_leave(const std::string& was, const std::string& now) {
 // now and its text when the connection is up (as any file there does).
 void App::session_apply(Session& st) {
     SessionUi& u = *session_;
+    if (!layout_applying_) layout_steps_forget();  // (another arrangement altogether, not a step from this one)
     std::set<std::string> seen;
     const size_t files = Session::prune(st.root, seen);
     if (files > 0) {
@@ -1041,6 +1056,7 @@ void App::session_apply(Session& st) {
             if (n.focused || !focused) focused = p;
             p->doc = add_doc(0);  // (open_path wants a tab in front: the first file read takes this one's place)
             p->tab = 0;
+            p->lock = n.lock;
             if (n.zoom) pane_zoom(*p, n.zoom);  // (its own text size, before its views are placed in its cells)
             placeholders.insert(p->doc->id);
             for (size_t i = 0; i < n.files.size(); ++i) {
