@@ -1416,6 +1416,8 @@ route_design
 write_checkpoint -force build/post_route.dcp
 report_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt
 report_utilization -file build/utilization.rpt
+# (each module's: "Show utilization by module")
+report_utilization -hierarchical -file build/hierarchy.rpt
 report_power -file build/power.rpt
 report_methodology -file build/methodology.rpt
 report_cdc -file build/cdc.rpt

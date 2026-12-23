@@ -92,7 +92,9 @@ add_executable(blit
   appfloorplan.cpp
   appfpgagen.cpp
   appfpgamsg.cpp
+  appfpgakeep.cpp
   appfpgaresults.cpp
+  appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
   appfwimage.cpp

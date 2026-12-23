@@ -78,7 +78,11 @@ target_sources(blit PRIVATE
   hwlink.cpp
   hwtests.cpp
   luaapi_hardware.cpp
+  moduleuse.cpp
+  moduleusetext.cpp
+  moduleuseyosys.cpp
   ppk2.cpp
+  sourcestate.cpp
   sysblocks.cpp
   sysblocksdraw.cpp
   diagramtab.cpp
@@ -108,7 +112,9 @@ target_sources(blit PRIVATE
   forward.cpp
   forwardspec.cpp
   fpgapareto.cpp
+  fpgahistory.cpp
   fpgaresults.cpp
+  fpgatrenddraw.cpp
   fsimage.cpp
   fsm.cpp
   fwlibs.cpp
@@ -371,6 +377,7 @@ target_sources(blit PRIVATE
   traceview.cpp
   textscan.cpp
   tree.cpp
+  treemapdraw.cpp
   trigsamples.cpp
   trigseq.cpp
   trigwrite.cpp
@@ -416,7 +423,7 @@ set_source_files_properties(wavetile.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DI
 # x86 (GCC 16) fuses them again across the files (Nov 2026: half the
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
-set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp sysblocks.cpp sysblocksdraw.cpp memmapdraw.cpp
+set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp wavedrom.cpp sysblocks.cpp sysblocksdraw.cpp memmapdraw.cpp treemapdraw.cpp fpgatrenddraw.cpp
   DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # (Formulas too; and MicroTeX, which this file alone uses, reports mistakes
 # with exceptions, caught there.)

@@ -55,12 +55,13 @@ std::vector<std::string_view> words_of(std::string_view s) {
     return out;
 }
 
-// What a resource is, by its name as a tool writes it.
-std::string kind_of(std::string_view name) {
+}  // namespace
+
+std::string fpga_use_kind(std::string_view name) {
     const std::string n = lower(name);
     auto has = [&](std::string_view w) { return n.find(w) != std::string::npos; };
     if (has("uram")) return "URAM";
-    if (has("block ram") || has("bram") || n.starts_with("ramb") || has("_ram") || has("ebr") || has("dp16kd") || has("pdpw16kd") || has("lram") || has("block rams")) return "BRAM";
+    if (has("block ram") || has("bram") || n.starts_with("ramb") || has("_ram") || has("ebr") || has("dp16kd") || has("pdpw16kd") || has("lram") || has("block rams") || has("m9k") || has("m10k") || has("m20k") || n == "dpb" || n == "dpx9b" || n == "sdpb" || n == "sdpx9b") return "BRAM";
     if (has("dsp") || has("mult") || has("mac16")) return "DSP";
     if (has("lut") || has("_comb") || n == "icestorm_lc") return "LUT";
     if (has("register") || has("dff") || n.ends_with("_ff") || n == "ff" || (n.starts_with("fd") && n.size() == 4)) return "FF";
@@ -68,6 +69,8 @@ std::string kind_of(std::string_view name) {
     if (has("iob") || has("pio") || has("i/o") || n.ends_with("_io") || n == "sb_io" || n == "io") return "IO";
     return {};
 }
+
+namespace {
 
 // Vivado's Design State as how late a stage it is: routed beats placed beats synthesised.
 u8 stage_rank(std::string_view state, std::string_view name) {
@@ -166,7 +169,7 @@ bool vivado_utilization(std::string_view name, const std::vector<std::string_vie
             FpgaUse u;
             u.name = std::string(trim(cells[0]));
             if (!number(cells[c_used], &u.used) || !number(cells[c_avail], &u.available)) continue;
-            u.kind = kind_of(u.name);
+            u.kind = fpga_use_kind(u.name);
             if (std::ranges::find(use, u.name, &FpgaUse::name) == use.end()) use.push_back(std::move(u));
         }
         i = j - 1;
@@ -346,7 +349,7 @@ bool nextpnr_json(const json::Doc& d, FpgaResults* r) {
             x.name = std::string(b.key());
             x.used = b["used"].number();
             x.available = b["available"].number();
-            x.kind = kind_of(x.name);
+            x.kind = fpga_use_kind(x.name);
             r->use.push_back(std::move(x));
         }
         r->use_rank = 5;
@@ -396,7 +399,7 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
                 const std::vector<std::string_view> w = words_of(t.substr(slash + 1));
                 if (!w.empty() && number(w[0], &u.available)) {
                     u.name = std::string(trim(t.substr(0, colon)));
-                    u.kind = kind_of(u.name);
+                    u.kind = fpga_use_kind(u.name);
                     use.push_back(std::move(u));
                     continue;
                 }
@@ -445,7 +448,7 @@ bool yosys_json(const json::Doc& d, FpgaResults* r) {
         FpgaUse u;
         u.name = std::string(c.key());
         u.used = c.number();
-        u.kind = kind_of(u.name);
+        u.kind = fpga_use_kind(u.name);
         r->use.push_back(std::move(u));
     }
     r->use_rank = 1;
@@ -477,12 +480,16 @@ bool yosys_stat(const std::vector<std::string_view>& lines, FpgaResults* r) {
         }
         if (!cells) continue;
         const std::vector<std::string_view> w = words_of(t);
+        if (w.size() == 2 && w[1] == "submodules") {  // (modules of the design's own, not cells)
+            cells = false;
+            continue;
+        }
         double n = 0;
         double m = 0;
         if (w.size() == 2 && !number(w[0], &m) && number(w[1], &n)) {
-            cur.push_back({std::string(w[0]), kind_of(w[0]), n, 0});
+            cur.push_back({std::string(w[0]), fpga_use_kind(w[0]), n, 0});
         } else if (w.size() == 2 && number(w[0], &n) && !w[1].empty() && !std::isdigit(static_cast<unsigned char>(w[1][0]))) {
-            cur.push_back({std::string(w[1]), kind_of(w[1]), n, 0});
+            cur.push_back({std::string(w[1]), fpga_use_kind(w[1]), n, 0});
         } else {
             cells = false;
         }
@@ -513,7 +520,7 @@ bool lattice_map(const std::vector<std::string_view>& lines, FpgaResults* r) {
         const std::vector<std::string_view> w = words_of(t.substr(of + 8));
         if (!number(t.substr(colon + 1, of - colon - 1), &u.used) || w.empty() || !number(w[0], &u.available)) continue;
         u.name = std::string(t.substr(10, colon - 10));
-        u.kind = kind_of(u.name);
+        u.kind = fpga_use_kind(u.name);
         use.push_back(std::move(u));
     }
     if (use.empty()) return false;
