@@ -286,7 +286,7 @@ def test_chained_sessions(t):
                 ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
         got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
-        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@136 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@185 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
         t.check("QEMU ended with them", left(t), "nothing left")
         # (A chain naming no configuration: said.)
         t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)

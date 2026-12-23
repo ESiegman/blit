@@ -33,15 +33,16 @@ constexpr std::string_view kScript =
     "for k, ns in (('tcb', ('TCB_t', 'tskTCB', 'struct tskTaskControlBlock')), ('list', ('List_t', 'xList', 'struct xLIST')),"
     " ('queue', ('Queue_t', 'xQUEUE', 'struct QueueDefinition')), ('reg', ('QueueRegistryItem_t', 'xQueueRegistryItem', 'struct QUEUE_REGISTRY_ITEM')),"
     " ('block', ('BlockLink_t', 'struct A_BLOCK_LINK')), ('zthread', ('struct k_thread',)), ('zkernel', ('struct z_kernel',)), ('zcpu', ('struct _cpu',)),"
+    " ('zmsgq', ('struct k_msgq',)), ('zsem', ('struct k_sem',)), ('zmutex', ('struct k_mutex',)), ('zqueue', ('struct k_queue',)),"
     " ('txthread', ('TX_THREAD', 'struct TX_THREAD_STRUCT'))):\n"
     "  t = T(ns)\n"
     "  if t is None or t.code != gdb.TYPE_CODE_STRUCT: continue\n"
     "  print('Z %s %d' % (k, t.sizeof))\n"
     "  F(k, t, '', 0, 0)\n"
     "for n in ('pxCurrentTCB', 'pxCurrentTCBs', 'pxReadyTasksLists', 'xDelayedTaskList1', 'xDelayedTaskList2', 'xSuspendedTaskList',"
-    " 'xTasksWaitingTermination', 'xPendingReadyList', 'xQueueRegistry', 'xTickCount', 'xSchedulerRunning',"
+    " 'xTasksWaitingTermination', 'xPendingReadyList', 'uxCurrentNumberOfTasks', 'xQueueRegistry', 'xTickCount', 'xSchedulerRunning',"
     " 'xStart', 'pxEnd', 'xEnd', 'xFreeBytesRemaining', 'xMinimumEverFreeBytesRemaining', 'xNumberOfSuccessfulAllocations',"
-    " 'xNumberOfSuccessfulFrees', 'ucHeap', 'xNextFreeByte', 'xHeapCanary', '_kernel', '_tx_thread_created_ptr', '_tx_thread_created_count',"
+    " 'xNumberOfSuccessfulFrees', 'ucHeap', 'xNextFreeByte', 'xHeapCanary', '_kernel', 'curr_tick', '_tx_thread_created_ptr', '_tx_thread_created_count',"
     " '_tx_thread_current_ptr'):\n"
     "  s = None\n"
     "  try:\n"
@@ -54,6 +55,26 @@ constexpr std::string_view kScript =
     "    print('S %s %d %d' % (n, int(v.address), v.type.sizeof))\n"
     "  except Exception:\n"
     "    pass\n"
+    // (Zephyr's objects are variables of its types: each found by its type
+    // (the names gdb gives for it, then only those of just that type), an
+    // array's elements one by one; a FIFO or a LIFO is a k_queue inside.)
+    "def O(k, ty):\n"
+    "  import re\n"
+    "  out = gdb.execute('info variables -q -t ' + ty, to_string=True)\n"
+    "  for n, c in sorted(set(re.findall(r'(\\w+)(?:\\[(\\d+)\\])?;$', out, re.M))):\n"
+    "    for s in list(gdb.lookup_static_symbols(n)) + [gdb.lookup_global_symbol(n)]:\n"
+    "      if s is None or not s.is_variable: continue\n"
+    "      v = s.value()\n"
+    "      t = v.type.strip_typedefs()\n"
+    "      e = t.target().strip_typedefs() if t.code == gdb.TYPE_CODE_ARRAY else t\n"
+    "      if e.tag != ty: continue\n"
+    "      for i in range(min(int(c or 1), 64)): print('O %s %d %s' % (k, int(v.address) + i * e.sizeof, n + ('[%d]' % i if c else '')))\n"
+    "if gdb.lookup_global_symbol('_kernel') is not None:\n"
+    "  for k, ty in (('zmsgq', 'k_msgq'), ('zsem', 'k_sem'), ('zmutex', 'k_mutex'), ('zqueue', 'k_queue'), ('zqueue', 'k_fifo'), ('zqueue', 'k_lifo')):\n"
+    "    try:\n"
+    "      O(k, ty)\n"
+    "    except Exception:\n"
+    "      pass\n"
     "print('P %d' % gdb.lookup_type('void').pointer().sizeof)\n";
 
 bool number(std::string_view s, u64* v) {
@@ -101,6 +122,8 @@ bool RtosLayout::read(std::string_view text) {
         } else if (w.size() == 4 && w[0] == "S" && number(w[2], &a) && number(w[3], &b)) {
             symbols[std::string(w[1])] = {a, b};
             any = true;
+        } else if (w.size() == 4 && w[0] == "O" && number(w[2], &a)) {
+            objects.push_back({std::string(w[1]), std::string(w[3]), a});
         } else if (w.size() == 2 && w[0] == "P" && number(w[1], &a) && (a == 2 || a == 4 || a == 8)) {
             ptr = static_cast<u32>(a);
         }
@@ -120,12 +143,21 @@ const RtosField* RtosLayout::symbol(std::string_view name) const {
     return s == symbols.end() ? nullptr : &s->second;
 }
 
+bool RtosLayout::counts_time() const {
+    return symbol("pxReadyTasksLists") ? field("tcb", "ulRunTimeCounter") != nullptr : symbol("_kernel") && field("zthread", "base.usage.total");
+}
+
+bool rtos_in(const std::function<bool(std::string_view)>& has) {
+    return has("pxReadyTasksLists") || has("_tx_thread_created_ptr") || has("_kernel");
+}
+
 bool RtosMemory::read(u64 addr, u64 len, std::string* out) {
     out->clear();
     if (!len) return true;
     bool ok = true;
     for (u64 b = addr / kBlock * kBlock; b < addr + len; b += kBlock) {
         const auto i = blocks_.find(b);
+        (slow_now_ ? slow_ : used_).insert(b);
         if (i == blocks_.end()) {
             want_.insert(b), ok = false;
         } else if (i->second.size() != kBlock) {
@@ -155,6 +187,16 @@ void RtosMemory::take(u64 addr, std::string_view bytes, u64 asked) {
         want_.erase(b);
         blocks_[b] = at + kBlock <= bytes.size() ? std::string(bytes.substr(at, kBlock)) : std::string();
     }
+}
+
+void RtosMemory::again(bool all) {
+    std::map<u64, std::string> kept;
+    if (all) used_.insert(slow_.begin(), slow_.end());
+    for (const u64 b : slow_)
+        if (const auto i = blocks_.find(b); i != blocks_.end() && !used_.contains(b)) kept.insert(std::move(*i));
+    blocks_ = std::move(kept);
+    want_ = std::move(used_);
+    used_.clear(), slow_.clear();
 }
 
 namespace {
@@ -207,6 +249,11 @@ struct Walk {
     i64 filled(u64 low, u64 most, char fill) {
         most = std::min<u64>(most, 64u << 10);
         u64 n = 0;
+        m.slow(true);
+        struct Fast {
+            RtosMemory& m;
+            ~Fast() { m.slow(false); }
+        } fast{m};
         while (n < most) {
             const u64 len = std::min<u64>(256 - (low + n) % 256, most - n);
             std::string b;
@@ -250,11 +297,11 @@ std::string hex_of(u64 x) {
     return b;
 }
 
-void freertos_heap(Walk& w, RtosHeap& h);
+void freertos_heap(Walk& w, RtosHeap& h, bool list);
 
 }  // namespace
 
-void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosHow& how) {
     RtosView& v = *view;
     v = {};
     v.kernel = "FreeRTOS";
@@ -268,17 +315,22 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
     Walk w{l, m, v, l.ptr};
     const i64 next = w.rel("tcb", "xStateListItem", "pxNext"), owner = w.rel("tcb", "xStateListItem", "pvOwner");
     std::map<u64, size_t> seen;
+    const RtosField* in = l.field("tcb", "xStateListItem.pxContainer");
+    if (!in) in = l.field("tcb", "xStateListItem.pvContainer");  // (before FreeRTOS 10.0)
+    std::map<u64, const char*> states;  // (a list: what a task whose state item is in it is)
+    auto put = [&](u64 tcb, const char* state) {
+        if (seen.contains(tcb)) return;
+        seen[tcb] = v.tasks.size();
+        RtosTask t;
+        t.tcb = tcb;
+        t.state = state;
+        v.tasks.push_back(std::move(t));
+    };
     auto add = [&](u64 list, const char* state, bool events) {
+        if (!events) states[list] = state;
         const i64 n = events ? w.rel("tcb", "xEventListItem", "pxNext") : next;
         const i64 o = events ? w.rel("tcb", "xEventListItem", "pvOwner") : owner;
-        for (const u64 tcb : w.owners(list, n, o)) {
-            if (seen.contains(tcb)) continue;
-            seen[tcb] = v.tasks.size();
-            RtosTask t;
-            t.tcb = tcb;
-            t.state = state;
-            v.tasks.push_back(std::move(t));
-        }
+        for (const u64 tcb : w.owners(list, n, o)) put(tcb, state);
     };
     // (Pending ready first: such a task's state item is still in a delayed list.)
     if (const RtosField* s = l.symbol("xPendingReadyList")) add(s->off, "ready", true);
@@ -287,13 +339,29 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         if (const RtosField* f = l.symbol(s)) add(f->off, "blocked", false);
     if (const RtosField* s = l.symbol("xSuspendedTaskList")) add(s->off, "suspended", false);
     if (const RtosField* s = l.symbol("xTasksWaitingTermination")) add(s->off, "deleted", false);
+    // (The kernel may run as it is read: a task on its way from one list to
+    // another is in none, though the kernel's count has it: looked at by
+    // itself, while its TCB is still one. And a walk can cross into the
+    // list a task has just gone to: which it is in, its own item says.)
+    if (const RtosField* s = l.symbol("uxCurrentNumberOfTasks"); s && !how.known.empty()) {
+        const u64 count = w.word(s->off, std::min<u64>(s->size, 8)).value_or(0);
+        for (const u64 tcb : how.known)
+            if (v.tasks.size() < count && !seen.contains(tcb) && w.at(tcb, "tcb", "xStateListItem.pvOwner") == tcb) put(tcb, "ready");
+    }
+    const RtosField* pending = l.symbol("xPendingReadyList");
+    for (RtosTask& t : v.tasks) {
+        const std::optional<u64> c = in ? w.word(t.tcb + in->off, l.ptr) : std::nullopt;
+        const RtosField* ev = l.field("tcb", "xEventListItem.pxContainer");
+        if (pending && ev && w.word(t.tcb + ev->off, l.ptr) == pending->off) t.state = "ready";
+        else if (const auto s = states.find(c.value_or(0)); s != states.end()) t.state = s->second;
+    }
     // (The running one: pxCurrentTCB, or one for each core: an array of them, or SMP's pxCurrentTCBs.)
     const RtosField* cur = l.symbol("pxCurrentTCBs");
     if (!cur) cur = l.symbol("pxCurrentTCB");
     if (cur) {
         const u64 cores = std::max<u64>(1, std::min<u64>(cur->size / l.ptr, 16));
         for (u64 c = 0; c < cores; ++c)
-            if (const std::optional<u64> tcb = w.word(cur->off + c * l.ptr, l.ptr); tcb && seen.contains(*tcb)) {
+            if (const std::optional<u64> tcb = w.word(cur->off + c * l.ptr, l.ptr); v.current.push_back(tcb.value_or(0)), tcb && seen.contains(*tcb)) {
                 RtosTask& t = v.tasks[seen[*tcb]];
                 t.state = "running";
                 if (cores > 1) t.core = static_cast<i32>(c);
@@ -311,7 +379,10 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         t.stack = w.at(t.tcb, "tcb", "pxStack").value_or(0);
         t.top = w.at(t.tcb, "tcb", "pxTopOfStack").value_or(0);
         t.end = w.at(t.tcb, "tcb", "pxEndOfStack").value_or(0);
-        t.run_time = static_cast<i64>(w.at(t.tcb, "tcb", "ulRunTimeCounter").value_or(~0ull));
+        if (const RtosField* f = l.field("tcb", "ulRunTimeCounter")) {
+            t.run_time = static_cast<i64>(w.word(t.tcb + f->off, f->size).value_or(~0ull));
+            t.run_bits = static_cast<u32>(8 * f->size);
+        }
         if (container) t.event_list = w.word(t.tcb + container->off, l.ptr).value_or(0);
         // (Suspended, but on an event list: blocked with no time out, as eTaskGetState says.)
         if (t.state == "suspended" && t.event_list) t.state = "blocked";
@@ -381,15 +452,15 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         }
     }
     std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio > b.prio; });
-    freertos_heap(w, v.heap);
+    freertos_heap(w, v.heap, !how.live);
 }
 
-void rtos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+void rtos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosHow& how) {
     if (!l.symbol("pxReadyTasksLists")) {
-        if (l.symbol("_kernel") && l.types.contains("zthread")) return zephyr_walk(l, m, view);
+        if (l.symbol("_kernel") && l.types.contains("zthread")) return zephyr_walk(l, m, view, how);
         if (l.symbol("_tx_thread_created_ptr")) return threadx_walk(l, m, view);
     }
-    freertos_walk(l, m, view);
+    freertos_walk(l, m, view, how);
     if (!view->why.empty() && !l.symbol("pxReadyTasksLists"))
         view->why = l.symbol("_kernel") ? "Zephyr's thread structure is not in the debug information (built without -g?)"
                                         : "No FreeRTOS, Zephyr or ThreadX in this firmware (no pxReadyTasksLists, _kernel or _tx_thread_created_ptr)";
@@ -404,7 +475,7 @@ void rtos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
 // where configENABLE_HEAP_PROTECTOR is on (FreeRTOS 11).
 namespace {
 
-void freertos_heap(Walk& w, RtosHeap& h) {
+void freertos_heap(Walk& w, RtosHeap& h, bool list) {
     const RtosLayout& l = w.l;
     h = {};
     const RtosField* start = l.symbol("xStart");
@@ -431,6 +502,8 @@ void freertos_heap(Walk& w, RtosHeap& h) {
     h.frees = w.var("xNumberOfSuccessfulFrees");
     if (h.scheme == "heap_2") h.note = "heap_2 keeps no least-ever free, and does not join freed blocks";
     if (h.scheme == "heap_5") h.note = "heap_5's regions are given at run time (vPortDefineHeapRegions): its size is not known";
+    h.listed = list;
+    if (!list) return;
     const RtosField* nf = l.field("block", "pxNextFreeBlock");
     const RtosField* sz = l.field("block", "xBlockSize");
     const u64 next_off = nf ? nf->off : 0, size_off = sz ? sz->off : w.ptr, size_len = sz ? std::min<u64>(sz->size, 8) : w.ptr;
@@ -468,8 +541,59 @@ void freertos_heap(Walk& w, RtosHeap& h) {
 // _THREAD_PENDING 2, _THREAD_SLEEPING 4 (_THREAD_PRESTART before 3.7),
 // _THREAD_DEAD 8, _THREAD_SUSPENDED 16), its stack stack_info's (start,
 // size; it grows down, filled with 0xAA under CONFIG_INIT_STACKS), its
-// stack pointer the saved one (callee_saved.psp on Arm, .sp elsewhere).
-void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+// stack pointer the saved one (callee_saved.psp on Arm, .sp elsewhere). The
+// objects it waits on are the layout's (RtosObject): base.pended_on is the
+// wait queue in one of them.
+namespace {
+
+void zephyr_objects(Walk& w, bool live) {
+    const RtosLayout& l = w.l;
+    RtosView& v = w.v;
+    for (const RtosObject& o : l.objects) {
+        const std::string_view k = o.kind;
+        RtosQueue q;
+        q.addr = o.addr, q.name = o.name;
+        auto num = [&](std::string_view field) { return static_cast<i64>(w.at(o.addr, k, field).value_or(~0ull)); };
+        if (k == "zmsgq") {
+            q.kind = "queue", q.count = num("used_msgs"), q.length = num("max_msgs"), q.item = num("msg_size");
+        } else if (k == "zsem") {
+            q.count = num("count"), q.length = num("limit");
+            if (q.length == 0xFFFFFFFF) q.length = -1;  // (K_SEM_MAX_LIMIT: none)
+            q.kind = q.length == 1 ? "binary semaphore" : "counting semaphore";
+        } else if (k == "zmutex") {
+            q.kind = "mutex", q.holder = w.at(o.addr, k, "owner").value_or(0), q.count = q.holder ? 0 : 1;
+        } else if (k == "zqueue") {
+            // (A list, each item's first word the next one's address, flags in its low bits.)
+            q.kind = "queue", q.count = 0;
+            std::optional<u64> p = w.at(o.addr, k, "data_q.head");
+            for (; p && *p && q.count < 256; ++q.count) {
+                // (It runs: an item just taken off may hold anything by now, and is not followed to what is no memory.)
+                if (live && std::max(*p, o.addr) - std::min(*p, o.addr) > (16u << 20)) {
+                    q.count = -1;
+                    break;
+                }
+                p = w.word(*p, l.ptr);
+                if (p) *p &= ~static_cast<u64>(l.ptr - 1);
+            }
+        } else {
+            continue;
+        }
+        const RtosField* f = l.field(k, "wait_q");
+        for (RtosTask& t : v.tasks) {
+            if (q.holder == t.tcb) q.holder_name = t.name;
+            if (!f || t.event_list != o.addr + f->off) continue;
+            // (A message queue has one wait queue for both ends: they wait to send when it is full.)
+            const bool send = k == "zmsgq" && q.length > 0 && q.count == q.length;
+            (send ? q.senders : q.receivers).push_back(t.name);
+            t.waiting = (q.kind == "queue" ? send ? "sending to " : "receiving from " : "taking ") + q.name;
+        }
+        v.queues.push_back(std::move(q));
+    }
+}
+
+}  // namespace
+
+void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosHow& how) {
     RtosView& v = *view;
     v = {};
     v.kernel = "Zephyr";
@@ -483,12 +607,13 @@ void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         return;
     }
     std::set<u64> current;
+    if (const RtosField* s = l.symbol("curr_tick")) v.tick = static_cast<i64>(w.word(s->off, std::min<u64>(s->size, 8)).value_or(~0ull));
     if (const RtosField* cpus = l.field("zkernel", "cpus"); cpus && l.type_size.contains("zcpu") && l.field("zcpu", "current")) {
         const u64 one = l.type_size.at("zcpu");
         for (u64 c = 0; one && c < std::min<u64>(cpus->size / one, 16); ++c)
-            if (const std::optional<u64> t = w.word(kernel + cpus->off + c * one + l.field("zcpu", "current")->off, l.ptr); t && *t) current.insert(*t);
+            if (const std::optional<u64> t = w.word(kernel + cpus->off + c * one + l.field("zcpu", "current")->off, l.ptr); v.current.push_back(t.value_or(0)), t && *t) current.insert(*t);
     } else if (const RtosField* cur = l.field("zkernel", "current")) {  // (before Zephyr 1.14)
-        if (const std::optional<u64> t = w.word(kernel + cur->off, l.ptr); t && *t) current.insert(*t);
+        if (const std::optional<u64> t = w.word(kernel + cur->off, l.ptr); v.current.push_back(t.value_or(0)), t && *t) current.insert(*t);
     }
     std::set<u64> seen;
     std::optional<u64> p = w.word(kernel + threads->off, l.ptr);
@@ -526,6 +651,10 @@ void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         } else {
             t.state = "ready";
         }
+        if (const RtosField* f = l.field("zthread", "base.usage.total")) {  // (CONFIG_SCHED_THREAD_USAGE)
+            t.run_time = static_cast<i64>(w.word(th + f->off, std::min<u64>(f->size, 8)).value_or(~0ull));
+            t.run_bits = static_cast<u32>(8 * f->size);
+        }
         const u64 low = w.at(th, "zthread", "stack_info.start").value_or(0), size = w.at(th, "zthread", "stack_info.size").value_or(0);
         if (low && size && size < (16u << 20)) {
             t.stack = low, t.end = low + size, t.size = static_cast<i64>(size);
@@ -539,6 +668,8 @@ void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
     }
     // (Zephyr's priorities: the lower, the more urgent; cooperative ones below 0.)
     std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio < b.prio; });
+    v.registry = !l.objects.empty();
+    zephyr_objects(w, how.live);
 }
 
 // ThreadX's threads: the ring from _tx_thread_created_ptr through each
@@ -560,6 +691,7 @@ void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
     const std::optional<u64> head = w.word(l.symbol("_tx_thread_created_ptr")->off, l.ptr);
     const i64 count = w.var("_tx_thread_created_count");
     const i64 cur = w.var("_tx_thread_current_ptr");
+    v.current = {static_cast<u64>(std::max<i64>(cur, 0))};
     const RtosField* next = l.field("txthread", "tx_thread_created_next");
     if (!head || !next) return;
     static const char* kWaits[] = {nullptr, nullptr, nullptr, nullptr, "a delay", "queue", "semaphore", "event flags", "block pool", "byte pool", "an I/O driver", "a file", "TCP/IP", "mutex", "a priority change"};
@@ -604,12 +736,122 @@ void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
             if (now >= low && now <= high && t.state != "running") t.free_now = static_cast<i64>(now - low);
             t.least_free = w.filled(low, high - low, '\xEF');
         }
-        t.run_time = static_cast<i64>(w.at(th, "txthread", "tx_thread_run_count").value_or(~0ull));
         v.tasks.push_back(std::move(t));
         p = w.word(th + next->off, l.ptr);
         if (p && *p == *head) break;
     }
     std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio < b.prio; });
+}
+
+// ---------------------------------------------------------------- while it runs
+
+void RtosShares::saw(const std::vector<u64>& current, u64 ns) {
+    if (!current.empty()) seen_.emplace_back(ns, current);
+    while (!seen_.empty() && seen_.front().first + kSampled < ns) seen_.pop_front();
+}
+
+void RtosShares::take(RtosView* view, u64 ns) {
+    RtosView& v = *view;
+    auto is_idle = [](const RtosTask& t) { return t.name.starts_with("IDLE") || t.name.starts_with("idle"); };
+    saw(v.current, ns);
+    Counts now{ns, v.tick, {}};
+    bool counted = false;
+    for (const RtosTask& t : v.tasks)
+        if (t.run_time >= 0) now.run[t.tcb] = static_cast<u64>(t.run_time), counted = counted || t.run_time > 0;
+    if (counted) {
+        if (!counted_.empty() && v.tick < counted_.back().tick) counted_.clear();  // (the board was reset: they begin again)
+        counted_.push_back(std::move(now));
+        while (counted_.size() > 2 && counted_[1].ns + kCounted <= ns) counted_.pop_front();
+        const Counts& was = counted_.front();
+        if (was.ns + 200'000'000 > ns || (v.tick >= 0 && was.tick == v.tick)) return;
+        double total = 0;
+        for (RtosTask& t : v.tasks) {
+            const auto before = was.run.find(t.tcb);
+            if (t.run_time < 0) continue;
+            u64 gained = static_cast<u64>(t.run_time) - (before == was.run.end() ? 0 : before->second);
+            if (t.run_bits < 64) gained &= (1ull << t.run_bits) - 1;
+            t.share = static_cast<double>(gained);
+            total += t.share;
+        }
+        double idle = 0;
+        bool has_idle = false;
+        const auto running = static_cast<double>(std::ranges::count(v.tasks, std::string_view("running"), &RtosTask::state));
+        for (RtosTask& t : v.tasks) {
+            // (Counted as a task is switched out: none was, so whichever runs has run all along.)
+            if (t.share >= 0) t.share = total > 0 ? 100 * t.share / total : t.state == "running" ? 100 / running : 0;
+            if (is_idle(t)) has_idle = true, idle += std::max(t.share, 0.0);
+        }
+        if (has_idle) v.busy = 100 - idle;
+        v.share_from = "counted by the kernel";
+        return;
+    }
+    if (seen_.size() < 10) return;
+    std::map<u64, u64> times;
+    u64 all = 0;
+    for (const auto& [at, tasks] : seen_)
+        for (const u64 tcb : tasks) ++times[tcb], ++all;
+    double idle = 100 * static_cast<double>(times[0]) / static_cast<double>(all);
+    bool has_idle = times[0] > 0;
+    for (RtosTask& t : v.tasks) {
+        t.share = 100 * static_cast<double>(times[t.tcb]) / static_cast<double>(all);
+        if (is_idle(t)) has_idle = true, idle += t.share;
+    }
+    if (has_idle) v.busy = 100 - idle;
+    v.share_from = "sampled " + std::to_string(seen_.size()) + " times";
+}
+
+bool RtosLive::pass(const Read& read, u64 ns, RtosView* view, std::string* why) {
+    memory_.again(passes_++ % 8 == 0);  // (the stacks' fill looked through again every so often: it only ever shrinks)
+    bool any = false;
+    int failed = 0;
+    std::string first_why;
+    for (int round = 0; round < 64; ++round) {
+        const std::vector<std::pair<u64, u64>> want = memory_.wanted();
+        memory_.clear_wanted();
+        for (const auto& [addr, len] : want) {
+            std::string bytes, w;
+            if (read(addr, static_cast<u32>(len), &bytes, &w)) {
+                memory_.take(addr, bytes, len), any = true;
+                continue;
+            }
+            if (first_why.empty()) first_why = w;
+            if (!any && ++failed == 3) return *why = first_why, false;  // (nothing can be read, each try as long as the link waits)
+            for (u64 b = addr; b < addr + len; b += RtosMemory::kBlock) {  // (a block of it may be past the memory's end)
+                if (len > RtosMemory::kBlock && any && read(b, RtosMemory::kBlock, &bytes, &w)) memory_.take(b, bytes, RtosMemory::kBlock);
+                else memory_.take(b, {}, RtosMemory::kBlock);
+            }
+        }
+        rtos_walk(layout_, memory_, view, {known_, true});
+        if (memory_.wanted().empty()) break;
+    }
+    if (!any) return *why = first_why, false;
+    known_.clear();
+    for (const RtosTask& t : view->tasks) known_.push_back(t.tcb);
+    shares_.take(view, ns);
+    return true;
+}
+
+void RtosLive::look(const Read& read, u64 ns) {
+    std::vector<u64> where;
+    if (const RtosField* c = layout_.symbol("pxCurrentTCBs") ? layout_.symbol("pxCurrentTCBs") : layout_.symbol("pxCurrentTCB")) {
+        for (u64 i = 0; i < std::max<u64>(1, std::min<u64>(c->size / layout_.ptr, 16)); ++i) where.push_back(c->off + i * layout_.ptr);
+    } else if (const RtosField* tx = layout_.symbol("_tx_thread_current_ptr")) {
+        where.push_back(tx->off);
+    } else if (const RtosField* k = layout_.symbol("_kernel")) {
+        const RtosField *cpus = layout_.field("zkernel", "cpus"), *cur = layout_.field("zcpu", "current");
+        const auto one = layout_.type_size.find("zcpu");
+        if (cpus && cur && one != layout_.type_size.end() && one->second)
+            for (u64 i = 0; i < std::min<u64>(cpus->size / one->second, 16); ++i) where.push_back(k->off + cpus->off + i * one->second + cur->off);
+    }
+    std::vector<u64> tasks;
+    for (const u64 a : where) {
+        std::string b, why;
+        if (!read(a, layout_.ptr, &b, &why) || b.size() != layout_.ptr) return;
+        u64 x = 0;
+        for (size_t i = b.size(); i-- > 0;) x = x << 8 | static_cast<u8>(b[i]);
+        tasks.push_back(x);
+    }
+    shares_.saw(tasks, ns);
 }
 
 bool cortex_m_saved(std::string_view b, u64 top, std::vector<std::pair<std::string, u64>>* regs) {
@@ -731,9 +973,9 @@ std::string rtos_queue_words(const RtosQueue& q) {
     if (q.kind.ends_with("mutex")) {
         s += q.holder ? ", held by " + (q.holder_name.empty() ? std::string("a task") : q.holder_name) : q.count > 0 ? ", free" : std::string();
     } else if (q.kind.ends_with("semaphore")) {
-        if (q.count >= 0) s += ", " + std::to_string(q.count) + " of " + std::to_string(q.length);
+        if (q.count >= 0) s += ", " + std::to_string(q.count) + (q.length >= 0 ? " of " + std::to_string(q.length) : std::string());
     } else if (q.count >= 0) {
-        s += ", " + std::to_string(q.count) + " of " + std::to_string(q.length) + " waiting";
+        s += ", " + std::to_string(q.count) + (q.length >= 0 ? " of " + std::to_string(q.length) : std::string()) + " waiting";
         if (q.item >= 0) s += " (" + std::to_string(q.item) + " B each)";
     }
     auto names = [](const std::vector<std::string>& n) {
@@ -758,7 +1000,7 @@ std::vector<std::string> rtos_heap_lines(const RtosHeap& h) {
     if (h.least_free >= 0) s += ", least ever " + std::to_string(h.least_free) + " B";
     if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + " allocations, " + std::to_string(std::max<i64>(h.frees, 0)) + " frees";
     out.push_back(s);
-    if (h.scheme != "heap_1") {
+    if (h.scheme != "heap_1" && h.listed) {
         u64 largest = 0, sum = 0;
         for (const auto& [a, n] : h.blocks) largest = std::max(largest, n), sum += n;
         s = std::to_string(h.blocks.size()) + (h.blocks.size() == 1 ? " free block" : " free blocks");

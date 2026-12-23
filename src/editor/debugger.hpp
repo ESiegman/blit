@@ -328,6 +328,7 @@ public:
     void debug_regs_want(LiveFor who, const std::vector<struct LiveSpan>& spans);
     void debug_regs_on(LiveFor who, bool on);  // (whether they are to be: a session then opens the connection that reads them)
     const struct LiveRegs& debug_regs();
+    void debug_live_job(struct LiveJob job);  // (one of its name in place of the last; with no `run`, taken away)
     std::shared_ptr<const struct Svd> debug_board_svd(std::string* why);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
