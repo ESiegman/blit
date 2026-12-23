@@ -40,6 +40,7 @@ target_sources(blit PRIVATE
   buildlist.cpp
   buildsdk.cpp
   busbridge.cpp
+  bustiming.cpp
   c4.cpp
   callorder.cpp
   can.cpp
@@ -307,6 +308,9 @@ target_sources(blit PRIVATE
   packs.cpp
   patchfiles.cpp
   pathmap.cpp
+  packet.cpp
+  packetlink.cpp
+  packetrun.cpp
   pathwatch.cpp
   pdftabs.cpp
   pdfwrite.cpp

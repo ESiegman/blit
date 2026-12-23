@@ -221,6 +221,34 @@ int main() {
         none.open();
         check("a program that is not there", until([&] { return none.closed(); }) ? none.take().why : "started", "blit-no-such-program is not installed");
     }
+    {
+        // One that is written to: each line asked for by itself, and refused by itself.
+        m.argv = {"sh", "-c", "echo ready; while read -r x; do echo \"got $x\"; done; echo end"};
+        m.input = true;
+        HwLink link(m);
+        link.open();
+        std::string said, no;
+        const auto more = [&] {
+            HwLink::Look k = link.take();
+            said += k.data;
+            if (!k.refused.empty()) no = k.refused;
+        };
+        link.send("one\n");
+        link.send("two\n");
+        check("a program written to", until([&] { more(); return said == "ready\ngot one\ngot two\n"; }));
+        gate->disarm();
+        link.send("three\n");
+        check("disarmed: refused", until([&] { more(); return !no.empty(); }) ? no : "sent", "hardware is not armed for scripts");
+        gate->arm(now_ns() + kHour);
+        link.send("four\n");
+        check("armed again: written, and only that", until([&] { more(); return said == "ready\ngot one\ngot two\ngot four\n"; }));
+        m.argv = {"sh", "-c", "exec <&-; echo deaf; sleep 0.2"};
+        HwLink deaf(m);
+        deaf.open();
+        until([&] { return deaf.take().data == "deaf\n"; });
+        deaf.send(std::string(1u << 18, 'x'));
+        check("one that has shut its input ends the link, not blit", until([&] { return deaf.closed(); }));
+    }
     l.close();
     HwLink::settle(5000);
 
