@@ -11,6 +11,7 @@
 // (Each area's table: luaapi.hpp, BLIT_LUA.)
 #include "luaapi.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 
@@ -20,6 +21,7 @@
 #include "devicelist.hpp"
 #include "fsio.hpp"
 #include "hwlink.hpp"
+#include "j1939.hpp"
 #include "luabuffer.hpp"
 #include "missing.hpp"
 #include "ppk2.hpp"
@@ -51,8 +53,10 @@ struct HwLinkLive final : ScriptLive {
     HwLink::Look look;  // (what has not been taken yet, joined)
     // kBus
     Dbc dbc;
+    bool j1939 = false;
     std::string part;
     std::vector<CanFrame> frames;
+    J1939Join join;  // (its messages of several frames, on a bus the DBC says is J1939's)
     // kMeter
     Ppk2Reader meter;
     bool begun = false;
@@ -77,7 +81,10 @@ struct HwLinkLive final : ScriptLive {
             for (size_t nl; (nl = part.find('\n', at)) != std::string::npos; at = nl + 1) {
                 CanFrame f;
                 if (!can_frame_read(std::string_view(part).substr(at, nl - at), &f)) continue;
+                CanFrame whole;
+                const bool joined = j1939 && join.feed(f, &whole);
                 frames.push_back(std::move(f));
+                if (joined) frames.push_back(std::move(whole));
                 fresh = true;
             }
             part.erase(0, at);
@@ -215,9 +222,20 @@ struct ScriptApi::Area<HardwareLua> : ScriptApi {
                 if (!path.starts_with('/')) path = app(L).build_root() + "/" + path;
                 std::string text;
                 if (!fs_read(path, &text, 32u << 20)) return no("cannot read " + path);
-                std::vector<std::string> errors;
-                live->dbc = dbc_read(text, &errors);
+                std::vector<std::string> errors, names;
+                std::vector<CanNetwork> networks = can_networks(text, &errors);
+                const std::string want = field_str(L, 1, "network");
+                for (const CanNetwork& n : networks) names.push_back(n.name);
+                const size_t i = want.empty() ? 0 : static_cast<size_t>(std::ranges::find(names, want) - names.begin());
+                if (i >= networks.size() || (want.empty() && networks.size() > 1)) {
+                    std::string all;
+                    for (const std::string& n : names) all += (all.empty() ? "" : ", ") + n;
+                    if (networks.empty()) return no(path + ": " + (errors.empty() ? std::string("it has no messages") : errors.front()));
+                    return no(path + (want.empty() ? " has several buses: say which as network (" : " has no bus " + want + " (") + all + ")");
+                }
+                live->dbc = std::move(networks[i].dbc);
                 if (live->dbc.messages.empty()) return no(path + (errors.empty() ? " has no messages" : ": " + errors.front()));
+                live->j1939 = live->dbc.j1939 || std::ranges::any_of(live->dbc.messages, &DbcMessage::j1939);
             }
             spec.argv = can_watch_argv(bus);
             claim = can_bus_claim(bus);
@@ -349,7 +367,8 @@ struct ScriptApi::Area<HardwareLua> : ScriptApi {
                 lua_pushlstring(L, m->name.data(), m->name.size());
                 lua_setfield(L, -2, "name");
                 lua_newtable(L);
-                for (const CanValue& v : can_decode(*m, f.data)) {
+                for (const CanValue& v : can_decode(*m, f.data, l->dbc.j1939)) {
+                    if (v.none) continue;  // (J1939's "not available": it has none)
                     lua_pushnumber(L, v.value);
                     lua_setfield(L, -2, v.name.c_str());
                 }
@@ -936,14 +955,14 @@ end
 local function bus_open(what, spec, level)
   if type(spec) == "string" then spec = { bus = spec } end
   if type(spec) ~= "table" or type(spec.bus) ~= "string" then wrong(what, 'a bus is wanted: "can0", "slcan:/dev/ttyACM0"', level + 1) end
-  local bus = hold(what, Bus, { bus = spec.bus, frames = {} }, { kind = "can", name = spec.bus, bus = spec.bus, dbc = spec.dbc }, level + 1)
+  local bus = hold(what, Bus, { bus = spec.bus, frames = {} }, { kind = "can", name = spec.bus, bus = spec.bus, dbc = spec.dbc, network = spec.network }, level + 1)
   A.sleep(100)  -- (what listens says nothing once it does; one that cannot has ended by then)
   if bus.state == "closed" then wrong(what, spec.bus .. ": " .. bus.why, level + 1) end
   return bus
 end
 function HW.can(bus, opts)
   opts = options("blit.hardware.can", opts, 2)
-  return (bus_open("blit.hardware.can", type(bus) == "string" and { bus = bus, dbc = opts.dbc } or bus, 2))
+  return (bus_open("blit.hardware.can", type(bus) == "string" and { bus = bus, dbc = opts.dbc, network = opts.network } or bus, 2))
 end
 
 -- ---------------------------------------------------------------- USB power

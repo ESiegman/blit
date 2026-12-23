@@ -2214,7 +2214,7 @@ std::string lua_meta_text() {
         {"hardware.serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort"},
         {"hardware.instrument", "fun(address: string): blit.Instrument"},
         {"hardware.meter", "fun(meter: string|{ meter: \"ppk2\"|\"scpi\", mode?: \"ampere\"|\"source\", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter"},
-        {"hardware.can", "fun(bus: string, opts?: { dbc?: string }): blit.CanBus"},
+        {"hardware.can", "fun(bus: string, opts?: { dbc?: string, network?: string }): blit.CanBus"},
         {"hardware.usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)"},
         {"hardware.test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
