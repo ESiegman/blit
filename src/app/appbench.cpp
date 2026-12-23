@@ -2359,6 +2359,8 @@ void App::run_script(const char* script) {
             e.drop.x = static_cast<float>((pane_->text_x + (col + 0.2) * text_cw()) / density_);
             e.drop.y = static_cast<float>((pane_->text_y + (line + 0.5) * text_ch() - pane_->scroll_y) / density_);
             handle(e);
+        } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
+            if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
             if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges

@@ -116,6 +116,8 @@
 #include "appdevices.hpp"
 #include "devicedesk.hpp"
 #include "appcan.hpp"
+#include "apppackets.hpp"
+#include "appbustiming.hpp"
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
 #include "appkconfig.hpp"
@@ -3100,6 +3102,10 @@ void App::handle_event(const SDL_Event& e) {
                 device_updates().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kPackets)) {  // a packet's link brought something, or time has passed
+                packets().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kScpi)) {  // an instrument answered, logged a reading, or its link ended
                 scpi().done();
                 break;
@@ -3401,6 +3407,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
+        if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
+        if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (triggers().key(k)) return;  // a trigger sequence: its rows, t, w, r (apptrig.cpp)
@@ -3945,6 +3953,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    packets().sync(); // (the packets' file read again, their devices let go of with their tab)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
@@ -4086,6 +4095,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("fpga use"), "utilization");
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
+    add(feature_busy("packets"), "packets");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

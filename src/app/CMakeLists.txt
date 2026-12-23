@@ -267,6 +267,7 @@ add_executable(blit
   appcustominsn.cpp
   appirqlatency.cpp
   appdesigngraph.cpp
+  apppackets.cpp appbustiming.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp
