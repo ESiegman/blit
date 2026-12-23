@@ -13,6 +13,7 @@
 #include <thread>
 
 #include <poll.h>
+#include <pthread.h>
 #include <unistd.h>
 
 #ifdef __linux__
@@ -22,6 +23,9 @@
 #include <sched.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_time.h>
 #endif
 
 #include "process.hpp"
@@ -54,6 +58,35 @@ CanLog can_log_read(std::string_view text) {
 }
 
 namespace {
+
+// This thread ahead of the others, the drawing's too: one that waits its
+// turn, or that the system wakes late to save power, keeps a frame waiting.
+#ifdef __APPLE__
+// macOS lets any program ask for this, a thread at a time, as sound does:
+// a little work (0.5 ms), done within a little time (1 ms). It is also what
+// keeps the thread's timers from being put off to go with others' (by up to
+// 100 ms for a program that is not the one in front).
+thread_time_constraint_policy_data_t on_time() {
+    mach_timebase_info_data_t tb{};
+    mach_timebase_info(&tb);
+    auto units = [&](u64 ns) { return static_cast<u32>(ns * tb.denom / tb.numer); };
+    return {.period = 0, .computation = units(500'000), .constraint = units(1'000'000), .preemptible = 1};
+}
+void be_on_time() {
+    thread_time_constraint_policy_data_t want = on_time();
+    const thread_act_t me = pthread_mach_thread_np(pthread_self());
+    (void)thread_policy_set(me, THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&want), THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
+#elif defined(__linux__)
+// Linux grants it only to users who may ask (a "realtime" group). A program
+// this thread starts, python-can's, has it as well.
+void be_on_time() {
+    const sched_param first{.sched_priority = 1};
+    (void)::sched_setscheduler(0, SCHED_RR, &first);
+}
+#else
+void be_on_time() {}
+#endif
 
 #ifdef __linux__
 class SocketCan : public CanSink {
@@ -105,7 +138,8 @@ private:
 #endif
 
 // python-can: a frame a line in ("ID EXTENDED REMOTE FD RATE LENGTH HEX"), a
-// line back once it is sent.
+// line back once it is sent. (On macOS its thread asks to be on time as the
+// replay's does, be_on_time: what it asks for comes as four numbers.)
 constexpr const char* kPythonSink = R"PY(
 import sys
 def say(*what):
@@ -121,6 +155,15 @@ try:
 except Exception as e:
     say("error", " ".join(str(e).split()) or type(e).__name__)
     sys.exit(1)
+if len(sys.argv) > 4:
+    try:
+        import ctypes
+        c = ctypes.CDLL(None)
+        c.pthread_self.restype = ctypes.c_void_p
+        c.pthread_mach_thread_np.argtypes = [ctypes.c_void_p]
+        c.thread_policy_set(c.pthread_mach_thread_np(c.pthread_self()), 2, (ctypes.c_uint32 * 4)(*map(int, sys.argv[4:8])), 4)
+    except Exception:
+        pass  # (it sends all the same, if not always as soon)
 say("ready")
 try:
     while line := sys.stdin.readline():
@@ -143,6 +186,10 @@ public:
         out->stop_ = std::move(stop);
         ProcessSpec spec;
         spec.argv = {"python3", "-c", kPythonSink, interface, channel, fd ? "1" : "0"};
+#ifdef __APPLE__
+        const thread_time_constraint_policy_data_t want = on_time();
+        for (const u32 n : {want.period, want.computation, want.constraint, static_cast<u32>(want.preemptible)}) spec.argv.push_back(std::to_string(n));
+#endif
         spec.in = spec.out = Stdio::kPipe;
         spec.group = true;
         if (!process_start(spec, &out->p_, why)) return *why = "python3 could not start: " + *why, nullptr;
@@ -259,14 +306,7 @@ struct CanPlayer::Shared {
 
     void run() {
         const std::vector<CanFrame>& frames = *spec.frames;
-#ifdef __linux__
-        // Ahead of the drawing, which would keep a frame waiting where the
-        // processors are few: granted only to users who may ask for it (a
-        // "realtime" group), and python-can's program is then as this
-        // thread. (On macOS a thread is as its maker, blit's most urgent.)
-        const sched_param first{.sched_priority = 1};
-        (void)::sched_setscheduler(0, SCHED_RR, &first);
-#endif
+        be_on_time();
         std::string why;
         const std::unique_ptr<CanSink> sink = spec.open([this] { return stopping(); }, &why);
         if (!sink) return stopping() ? is(kStopped) : is(kFailed, why);
@@ -276,11 +316,7 @@ struct CanPlayer::Shared {
         Clock::time_point since = Clock::now() + std::chrono::milliseconds(5);  // (so that the first is not late already)
         // The waiting left to the system ends this long before the frame's
         // time: a sleep's end is that inexact.
-#ifdef __APPLE__
-        constexpr auto kInexact = std::chrono::microseconds(1000);
-#else
         constexpr auto kInexact = std::chrono::microseconds(200);
-#endif
         constexpr double kLongest = 1e8;  // (seconds: three years, what a broken log's time may say)
         std::unique_lock l(mu);
         look.state = paused ? kPaused : kPlaying;
