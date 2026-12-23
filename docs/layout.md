@@ -16,6 +16,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Two small pattern matchers, used to evaluate predicates in tree-sitter highlight queries (#lua-match? and #match?), and the Lua one for init.lua's patterns f...
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
+- `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
@@ -80,6 +81,8 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
+- `dumpesp.cpp, dumpesp.hpp`: ESP-IDF's core dump (components/espcoredump), as it is in the flash's "coredump" partition and as a log has it (base64 between "CORE DUMP START" and "CORE DU...
+- `dumpflash.cpp, dumpflash.hpp`: A crash dump a board's firmware saved in its flash
 - `dumpimage.cpp, dumpimage.hpp`: A crash dump a board's firmware made of itself, read into one form that knows no kernel and no chip
 - `dumpserver.cpp, dumpserver.hpp`: A crash dump (dumpimage.hpp) served to gdb as a board stopped where the dump was made
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
@@ -296,6 +299,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
+- `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
 - `embcheck.cpp, embcheck.hpp`: Embedded helpers that know no window (appemb.cpp draws them)
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
@@ -778,6 +782,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
+- `appflashdump.cpp, appflashdump.hpp`: The crash dump a board's firmware kept in its flash (appflashdump.cpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
