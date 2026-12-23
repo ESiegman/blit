@@ -126,6 +126,7 @@ may differ from it in a way the stand-in does not show.
 | C++20 modules, PGO, SPICE | clang 21 with CMake 4.2, GCC's PGO, ngspice 45.2 | Dec 2026 | The modules built, PGO's whole path, a netlist run |
 | Compiler definition files | LLVM 22.1.8's RISC-V and MSP430 (`llvm-tblgen` 22), GCC 16.2's riscv and msp430 | Dec 2026 | `ADDI`, `VADD_V`, `ADD16rr`, `add<mode>3` and others followed from their definition to the generated code and back, and expanded |
 | KiCad schematics | kicad-cli 9.0.8, KiCad 9's symbol libraries | Dec 2026 | The nets blit reads match kicad-cli's |
+| KiCad linked | KiCad 9.0.8's schematic and PCB editors, on Linux | Dec 2026 | Nets, parts and pins lit both ways, by its editors' ports and by its API |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 

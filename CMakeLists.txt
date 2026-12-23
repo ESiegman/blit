@@ -1029,9 +1029,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_spice_test PRIVATE blit_core)
   add_test(NAME spice COMMAND blit_spice_test ${CMAKE_SOURCE_DIR}/tests/spice)
   # KiCad: the schematic's nets as kicad-cli's, the pins against an .ioc (tests/kicad_test.cpp).
-  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp)
-  target_link_libraries(blit_kicad_test PRIVATE blit_core)
+  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_kicad_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME kicad COMMAND blit_kicad_test ${CMAKE_SOURCE_DIR}/tests/kicad)
+  # KiCad's layout and sheets drawn, a signal's way over them, firmware pins, the link with a running KiCad (tests/kicadprobe_test.cpp).
+  add_executable(blit_kicadprobe_test tests/kicadprobe_test.cpp src/editor/kicad.cpp src/editor/kicadpcb.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/fwpins.cpp src/editor/kicadlink.cpp src/editor/loopback.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_kicadprobe_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME kicadprobe COMMAND blit_kicadprobe_test ${CMAKE_SOURCE_DIR}/tests/kicad/led)
   # CPU energy (RAPL): perf stat's lines, the page (tests/rapl_test.cpp).
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
@@ -1398,6 +1402,8 @@ if(BLIT_DEV)
     blit_drive_test(flashlayout)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
+    # A KiCad board beside its sources: a signal followed to its connector, nets and parts lit, linked with a (stand-in) KiCad.
+    blit_drive_test(kicadboard)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.
     blit_drive_test(netlist)
     blit_drive_test(sizes)
