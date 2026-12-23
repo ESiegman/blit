@@ -758,8 +758,8 @@ on the task runs once each time one of them changes, whoever changed it
 (blit, a formatter, git). Saves that come together (Save all, a branch
 switched) are one run, a quarter of a second after the last of them; files
 that change while the task runs give one more run after it. A service is
-started afresh instead. A file written again with the same text is no
-change.
+started afresh instead. A file written again with the text it last
+ran for is no change.
 
 Its row says "reruns on" and the globs. **Stop rerunning a task when files
 change…** (`\rX`) ends it, and so does quitting. A task that itself writes

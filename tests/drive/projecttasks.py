@@ -245,7 +245,6 @@ def test_run_again_once_for_a_burst(t):
         t,
         "w",
         {"label": "Count", "command": "echo run >> runs", "watch": ["src/**/*.{c,h}", "!src/gen/"]},
-        {"label": "Loop", "command": "sh -c 'date +%s%N >> own.txt; echo $$ >> own.txt'"},
     )
     for i in range(5):
         t.write("w/src/deep/f%d.c" % i, "int a;\n")
@@ -391,3 +390,31 @@ def test_a_run_configuration_and_its_service(t):
     t.check("debugged", out.startswith("stopped"), True)
     t.check("once the service answered", os.path.exists(t.path("s/up")), True)
     t.check("and the build ran", sorted(lines_of(t.path("s/order"))), ["compile", "gen"])
+
+
+def test_on_another_machine(t):
+    # A folder there (tests/fake-ssh.sh in ssh's place): its service started
+    # and asked there, its files watched there, and a clean run there.
+    setup(t)
+    os.makedirs(t.path("there"), exist_ok=True)
+    t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
+    t.env.update({"HOME": t.path("home"), "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    tasks(
+        t,
+        "there/p",
+        {"label": "Server", "command": "sleep 0.5; echo up > up; sleep 60", "ready": {"file": "up"}},
+        {"label": "Test", "command": "cat up", "needs": ["Server"]},
+        {"label": "Count", "command": "echo run >> runs"},
+        {"label": "Clean", "command": "cat a.c; test ! -e a.o"},
+    )
+    t.write("there/p/a.c", "int a;\n")
+    t.write("there/p/a.o", "built\n")
+    b = t.blit()
+    R = "ssh://box" + t.path("there/p")
+    t.check("the service there is waited for", b.last("workdir:%s;remotewait;buildsettle;frame;buildrun:Test;buildwait;builddump:text" % R).split("|[")[0], "|up")
+    b("command:Rerun a task when files change…;text:Count;key:Return;key:ctrl+A;text:*.c;key:Return;rerunwait:0")
+    t.write("there/p/a.c", "int b;\n")
+    b("rerunwait:1;wait:500")
+    t.check("run again there", lines_of(t.path("there/p/runs")), ["run"])
+    b("command:Stop rerunning a task when files change…")
+    t.check("a clean run there", said(t, b("command:Run a task in a clean environment…;text:Clean;key:Return;buildwait")), "Clean works in a clean environment")
