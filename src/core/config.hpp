@@ -336,7 +336,8 @@ struct Config {
     std::string hdl_lint = "auto";   // the lint run on a saved Verilog source: "auto" (Verilator, else verible), "verilator", "verible", "none"
     std::string docstring_style = "google";  // a Python docstring written from a def's signature (/** and """ then Enter): "google", "numpy" or "sphinx"
     std::string hdl_drivers = "design";  // gD's drivers and loads: "design" through the elaborated design (yosys), "text" the lines of its module that name it
-    bool hdl_checks = true;          // blit's own checks of always blocks (latches, = and <= in the wrong kind)
+    bool hdl_checks = true;          // blit's own checks of HDL sources (latches, = and <= in the wrong kind of block, sensitivity lists, resets, clocks, clock domain crossings)
+    bool hdl_signal_notes = true;    // each signal's width and clock domain after the line that declares it
     std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (the project's own, from .blit/sim.json or its Makefile, else Icarus, else Verilator, else xsim; a VHDL one GHDL, else nvc, else xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
@@ -458,6 +459,7 @@ struct Config {
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
     float script_input_timeout_ms = 200;  // and a handler on the way of typing (CursorMoved, TextChanged, completion and hover sources), sooner
     int script_memory_mb = 256;       // the most memory the scripts' Lua may hold: a script that needs more is stopped
+    int script_storage_mb = 64;       // the most each plugin may keep on disk (blit.store and blit.db)
     int script_hardware_arm_minutes = 10;  // how long "Arm hardware for scripts" lets scripts flash, reset or write to boards and instruments
 
     // [notify], [layout], [trust], [diag] (applua.cpp, appsession.cpp, appdiag.cpp).

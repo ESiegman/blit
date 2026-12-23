@@ -33,6 +33,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the design hierarchy", {}, [this] { hdl().hdl_hierarchy(); }).needs |= kNeedFpga;
     cmds.own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl().hdl_blocks_show(); }).needs |= kNeedFpga;
     cmds.own("Show the clock domains and their crossings", {}, [this] { hdl().hdl_cdc_show(); }).needs |= kNeedFpga;
+    cmds.own("Waive the clock-domain problem\xE2\x80\xA6", {}, [this] { hdl().hdl_cdc_waive(); }).needs |= kNeedHdl;
     cmds.own("Show the block design\xE2\x80\xA6", {}, [this] { hdl().bd_show(); }).needs |= kNeedFpga;
     cmds.own("Add the signal at the cursor to the waves", {}, [this] { hdl().hdl_wave_add_here(); }).needs |= kNeedHdl;
     cmds.own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl().hdl_drivers_here(); }).needs |= kNeedHdl;

@@ -1940,6 +1940,7 @@ struct App::Lent final : AppCore {
     bool ldscript_definition() override { return app.embedded().ldscript_definition(); }
     bool ldscript_outline() override { return app.embedded().ldscript_outline(); }
     void xdc_items(std::vector<CompletionItem>* out) override { app.pins().xdc_items(out); }
+    bool hdl_bits_hover(u64 off, std::function<void(const std::vector<BitsLine>&)> then) override { return app.hdl().hdl_bits_hover(off, std::move(then)); }
     bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) override { return app.pins().xdc_port_info(off, lines, at); }
     bool xdc_goto_port(bool say) override { return app.pins().xdc_goto_port(say); }
     bool fpga_outline() override { return app.fpga_reports().outline(); }

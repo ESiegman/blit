@@ -4,6 +4,7 @@
 // scripts are run, and why nothing here lets Lua raise an error while one
 // of its variables is alive, is in src/app/applua.cpp.
 #include "luaapi.hpp"
+#include "numbuf.hpp"
 
 #include <cstring>
 #include <functional>
@@ -691,22 +692,23 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         } else {
             lua_pop(L, 1);
         }
-        // blit.async: with no line numbers, so that an error is said to be where the script called it.
-        std::string code;
-        const auto put = [](lua_State*, const void* p, size_t n, void* to) {
-            if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
-            return 0;
-        };
-        if (luaL_loadbufferx(L, kAsyncLua, std::strlen(kAsyncLua), "=blit", "t") == LUA_OK && lua_dump(L, put, &code, 1) == 0) {
+        // blit.async and the rest that is in Lua: with no line numbers, so that an error is said to be where the script called it.
+        script::open_buffers(L);
+        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua}) {
+            std::string code;
+            const auto put = [](lua_State*, const void* p, size_t n, void* to) {
+                if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
+                return 0;
+            };
+            const bool made = luaL_loadbufferx(L, lua, std::strlen(lua), "=blit", "t") == LUA_OK && lua_dump(L, put, &code, 1) == 0;
             lua_pop(L, 1);
+            if (!made) continue;
             if (luaL_loadbufferx(L, code.data(), code.size(), "=blit", "b") == LUA_OK) {
                 lua_pushvalue(L, -2);
                 if (lua_pcall(L, 1, 0, 0) != LUA_OK) lua_pop(L, 1);
             } else {
                 lua_pop(L, 1);
             }
-        } else {
-            lua_pop(L, 1);
         }
         lua_pushcfunction(L, api<print>);
         lua_setglobal(L, "print");
@@ -1276,10 +1278,13 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     }
 
     // blit.memory(): what the scripts' Lua holds now, the most it has held,
-    // and the most it may (script.memory_mb), in bytes.
+    // and the most it may (script.memory_mb), in bytes; and what blit.buffer's
+    // numbers take beside it (they count toward the most too).
     static int memory(lua_State* L) {
         const App::ScriptUi& s = ui(L);
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 4);
+        lua_pushinteger(L, static_cast<lua_Integer>(NumBuf::held()));
+        lua_setfield(L, -2, "buffers");
         lua_pushinteger(L, static_cast<lua_Integer>(s.mem_used));
         lua_setfield(L, -2, "used");
         lua_pushinteger(L, static_cast<lua_Integer>(s.mem_peak));
@@ -1567,32 +1572,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             if (none) return 0;
             text = '\n' + text;
         }
-        // Only what differs is changed: the bytes the old and the new have
-        // in common at either end stay (and so do marks and the cursor in
-        // them, and the change a language server is told of is small).
-        std::string_view t = text;
-        const u64 old_len = end - start;
-        u64 same_front = 0;
-        for (Buffer::Reader r = ed.buf.reader(start); same_front < old_len && same_front < t.size() && !r.at_end();) {
-            const std::string_view c = r.chunk();
-            const size_t k = static_cast<size_t>(std::min<u64>({c.size(), old_len - same_front, t.size() - same_front}));
-            const size_t eq = static_cast<size_t>(std::mismatch(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(k), t.begin() + static_cast<std::ptrdiff_t>(same_front)).first - c.begin());
-            same_front += eq;
-            if (eq < k) break;
-            r.advance(static_cast<u32>(k));
-        }
-        u64 same_back = 0;
-        char tail[4096];
-        while (same_front + same_back < old_len && same_front + same_back < t.size()) {
-            const u64 k = std::min<u64>({sizeof tail, old_len - same_front - same_back, t.size() - same_front - same_back});
-            ed.buf.read(end - same_back - k, tail, k);
-            u64 eq = 0;
-            while (eq < k && tail[k - 1 - eq] == t[t.size() - 1 - same_back - eq]) ++eq;
-            same_back += eq;
-            if (eq < k) break;
-        }
-        if (same_front + same_back == old_len && same_front + same_back == t.size()) return 0;  // no change at all
-        a.script_replace(*d, start + same_front, end - same_back, t.substr(same_front, t.size() - same_front - same_back));
+        a.script_put(*d, start, end, text);
         return 0;
     }
 
@@ -1983,6 +1963,7 @@ const luaL_Reg kTop[] = {
     {"messages", api<Api::messages>},   {"reload", api<Api::reload>},        {"inspect", api<Api::inspect>},
     {"split", api<Api::split>},         {"trim", api<Api::trim>},            {"plug", api<Api::plug>},
     {"has", api<Api::has>},             {"calc", api<Api::calc>},           {"clipboard_history", api<Api::clipboard_history>},
+    {"plot", api<Api::plot>},
     {"_eval", api<Api::eval>},          {nullptr, nullptr}};
 const luaL_Reg kUi[] = {{"float", api<Api::float_open>}, {"set", api<Api::float_set>},  {"close", api<Api::float_close>},
                         {"status", api<Api::status>},    {"select", api<Api::ui_select>}, {"input", api<Api::ui_input>},
@@ -2239,7 +2220,7 @@ std::string lua_meta_text() {
         {"notify", "fun(text: string, level?: \"info\"|\"warn\"|\"error\")"},
         {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: number, stdout?: fun(text: string), stderr?: fun(text: string), show?: boolean }, on_exit?: fun(r: { code: integer, stdout: string, stderr: string })): { code: integer, stdout: string, stderr: string }|integer"},
         {"run", "fun(name: string): boolean"},
-        {"memory", "fun(): { used: integer, peak: integer, limit: integer }"},
+        {"memory", "fun(): { used: integer, peak: integer, limit: integer, buffers: integer }"},
         {"hardware.armed", "fun(): boolean, integer"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
         {"project.remove", "fun(name: string)"},
@@ -2261,6 +2242,25 @@ std::string lua_meta_text() {
         {"http.get", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
         {"http.post", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
         {"tcp.connect", "fun(host: string, port: integer, opts?: { timeout?: integer }, fn?: fun(conn?: blit.TcpConnection, why?: string)): blit.TcpConnection?, string?"},
+        {"plot", "fun(of: blit.Buffer|{ x?: blit.Buffer|{ name?: string, start?: number, step?: number }, title?: string, markers?: boolean, doc?: integer }, opts?: { title?: string, markers?: boolean, doc?: integer }): integer"},
+        {"buffer.new", "fun(type: blit.NumType, of: integer|number[]|string|blit.Buffer): blit.Buffer"},
+        {"buffer.read", "fun(path: string, type: blit.NumType, opts?: { offset?: integer, count?: integer }): blit.Buffer?, string?"},
+        {"store.get", "fun(key: string, default?: any): any"},
+        {"store.set", "fun(key: string, value: any)"},
+        {"store.delete", "fun(key: string): boolean"},
+        {"store.keys", "fun(): string[]"},
+        {"store.clear", "fun()"},
+        {"store.usage", "fun(): { used: integer, limit: integer }"},
+        {"db.exec", "fun(sql: string, ...: any): integer, integer"},
+        {"db.query", "fun(sql: string, ...: any): table<string, any>[]"},
+        {"db.row", "fun(sql: string, ...: any): table<string, any>?"},
+        {"db.columns", "fun(sql: string, ...: any): table<string, blit.Buffer>"},
+        {"db.transaction", "fun(fn: fun(...): any, ...: any): any"},
+        {"pipe.add", "fun(pipe: string, step: blit.PipeStep, opts?: { name?: string, order?: number }): integer"},
+        {"pipe.remove", "fun(id: integer): boolean"},
+        {"pipe.run", "fun(pipe: string, value: any, ctx?: table): any"},
+        {"pipe.list", "fun(pipe?: string): { id: integer, pipe: string, name: string, order: number, plugin: string }[]"},
+        {"pipe.offer", "fun(pipe: string, title: string|false, opts?: { to?: \"replace\"|\"tab\"|\"plot\" })"},
     };
     auto sig = [&](const std::string& name) {
         const auto it = kSigs.find(name);
@@ -2283,6 +2283,7 @@ std::string lua_meta_text() {
         for (const auto& [of, is] : kSigs)
             if (of.starts_with(area) && !listed(std::string_view(of).substr(area.size()))) out += "---@field " + of.substr(area.size()) + " " + is + "\n";
         if (area == "async.") out += "---@overload fun(fn: function, ...): blit.Task\n";
+        if (area == "pipe.") out += "---@overload fun(value: any, ...: blit.PipeStep|string): any\n";
         out += "\n";
     }
     // What those give (luaapi_async.cpp).
@@ -2296,7 +2297,14 @@ std::string lua_meta_text() {
         "---@class blit.HttpAnswer\n---@field status integer\n---@field ok boolean\n---@field url string\n---@field headers table<string, string>\n---@field body string\n"
         "---@field json fun(self): any\n\n"
         "---@class blit.TcpConnection\n---@field read fun(self, what?: integer|\"line\"|\"all\", opts?: { timeout?: integer }): string?, string?\n"
-        "---@field write fun(self, bytes: string): boolean?, string?\n---@field close fun(self)\n\n";
+        "---@field write fun(self, bytes: string): boolean?, string?\n---@field close fun(self)\n\n"
+        "---@alias blit.NumType \"f64\"|\"f32\"|\"i8\"|\"i16\"|\"i32\"|\"i64\"|\"u8\"|\"u16\"|\"u32\"|\"u64\"\n\n"
+        "---@class blit.Buffer\n---@field [integer] number\n---@operator len: integer\n---@field type fun(self): blit.NumType\n"
+        "---@field push fun(self, ...: number|number[]|blit.Buffer): blit.Buffer\n---@field fill fun(self, value: number, from?: integer, to?: integer): blit.Buffer\n"
+        "---@field slice fun(self, from?: integer, to?: integer): blit.Buffer\n---@field copy fun(self, type?: blit.NumType): blit.Buffer\n"
+        "---@field bytes fun(self): string\n---@field table fun(self, from?: integer, to?: integer): number[]\n---@field scale fun(self, by: number, add?: number): blit.Buffer\n"
+        "---@field stats fun(self): { count: integer, min: number, max: number, mean: number, sd: number, sum: number }\n\n"
+        "---@alias blit.PipeStep string[]|fun(value: any, ctx: table): any\n\n";
     return out;
 }
 

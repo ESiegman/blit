@@ -78,7 +78,7 @@ struct Lexer {
             tok = s.substr(from, i - from), word = true;
             return;
         }
-        for (const std::string_view op : {"===", "!==", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"})
+        for (const std::string_view op : {"===", "!==", "**", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||"})
             if (s.substr(i).starts_with(op)) {
                 tok = op, i += op.size();
                 return;
@@ -98,6 +98,7 @@ int precedence(std::string_view op) {
     if (op == "<<" || op == ">>") return 8;
     if (op == "+" || op == "-") return 9;
     if (op == "*" || op == "/" || op == "%") return 10;
+    if (op == "**") return 11;
     return 0;
 }
 
@@ -258,7 +259,11 @@ bool HdlExpr::eval(const Lookup& lookup, u64* out) const {
                 if (op == "+") *v = a + b;
                 else if (op == "-") *v = a - b;
                 else if (op == "*") *v = a * b;
-                else if (op == "/" || op == "%") {
+                else if (op == "**") {
+                    *v = 1;
+                    for (u64 i = 0; i < b && *v && i < 64; ++i) *v *= a;  // (2 ** 64 and more: 0, as 64 bits hold it)
+                    if (b > 64 && a % 2) return a == 1;
+                } else if (op == "/" || op == "%") {
                     if (!b) return false;
                     *v = op == "/" ? a / b : a % b;
                 } else if (op == "<<") *v = b >= 64 ? 0 : a << b;

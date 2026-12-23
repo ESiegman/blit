@@ -59,6 +59,7 @@
 #include "missing.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "scriptstore.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
@@ -494,10 +495,16 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
         s.deadline = began + static_cast<u64>(short_one ? std::max(10.0f, budget_ms) : std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
     }
     s.mem_refused = false;
+    std::string caller = std::move(s.called);
+    lua_Debug from;
+    lua_pushvalue(L, base);
+    s.called = lua_isfunction(L, -1) && lua_getinfo(L, ">S", &from) && from.source ? from.source : "";
     const int rc = lua_pcall(L, nargs, nres, base + 1);
+    s.called = std::move(caller);
     s.api_floor = floor;
     if (s.depth == 1) open_script(base, what);
     if (--s.depth == 0) {
+        if (!s.stores.empty()) script_stores_leave(rc == LUA_OK);
         diag().slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
@@ -1037,7 +1044,10 @@ void App::script_shutdown() {
     s.queue.clear();
     s.timers.clear();
     s.lives.clear();
+    s.pipe_steps.clear();
+    s.pipe_offers.clear();
     s.tasks.clear();
+    s.task_projects.clear();
     s.task = s.acting = nullptr;
     for (const auto& [ns, who] : s.diag_sets) build_forget(ScriptUi::kDiagIds | static_cast<u64>(ns));  // (blit.diagnostics.set's problems go with the scripts)
     s.diag_sets.clear();
@@ -1768,13 +1778,21 @@ void App::script_fire(u32 event, u64 doc, const std::string& file, const std::st
 bool App::script_write(bool after, u64 doc) {
     if (!script_ || !script_->L) return true;
     const u32 ev = after ? kEvBufWritePost : kEvBufWritePre;
-    if (!(script_->mask & bit(ev)) || script_->writing == doc) return true;
+    const bool piped = !after && std::ranges::any_of(script_->pipe_steps, [](const ScriptUi::PipeStep& p) { return p.pipe == "save"; });
+    if ((!(script_->mask & bit(ev)) && !piped) || script_->writing == doc) return true;
     Doc* d = find_doc(doc);
     if (!d) return false;
     const std::string path = d->ed.path;
     const u64 was = script_->writing;
     script_->writing = doc;
     script_fire(ev, doc, path, path);
+    // The text through the "save" pipe, and what it gave put in its place, a step of its undo.
+    if (Doc* now = piped ? find_doc(doc) : nullptr; now && now->has_own_text() && !now->read_only) {
+        const std::string text = now->ed.buf.text(0, now->ed.buf.size());
+        std::string out = text;
+        script_pipe("save", *now, &out);
+        if (now = find_doc(doc); now && out != text) script_put(*now, 0, now->ed.buf.size(), out);
+    }
     if (script_) script_->writing = was;
     return find_doc(doc) != nullptr;
 }
@@ -2808,6 +2826,102 @@ void App::script_replace(Doc& d, u64 start, u64 end, std::string_view text) {
     if (c != a) ed.move_to(c, true);
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
     dirty_ = true;
+}
+
+void App::script_put(Doc& d, u64 start, u64 end, std::string_view text) {
+    // Only what differs is changed: the bytes the old and the new have in
+    // common at either end stay (and so do marks and the cursor in them,
+    // and the change a language server is told of is small).
+    Editor& ed = d.ed;
+    const u64 old_len = end - start;
+    u64 same_front = 0;
+    for (Buffer::Reader r = ed.buf.reader(start); same_front < old_len && same_front < text.size() && !r.at_end();) {
+        const std::string_view c = r.chunk();
+        const size_t k = static_cast<size_t>(std::min<u64>({c.size(), old_len - same_front, text.size() - same_front}));
+        const size_t eq = static_cast<size_t>(std::mismatch(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(k), text.begin() + static_cast<std::ptrdiff_t>(same_front)).first - c.begin());
+        same_front += eq;
+        if (eq < k) break;
+        r.advance(static_cast<u32>(k));
+    }
+    u64 same_back = 0;
+    char tail[4096];
+    while (same_front + same_back < old_len && same_front + same_back < text.size()) {
+        const u64 k = std::min<u64>({sizeof tail, old_len - same_front - same_back, text.size() - same_front - same_back});
+        ed.buf.read(end - same_back - k, tail, k);
+        u64 eq = 0;
+        while (eq < k && tail[k - 1 - eq] == text[text.size() - 1 - same_back - eq]) ++eq;
+        same_back += eq;
+        if (eq < k) break;
+    }
+    if (same_front + same_back == old_len && same_front + same_back == text.size()) return;  // no change at all
+    script_replace(d, start + same_front, end - same_back, text.substr(same_front, text.size() - same_front - same_back));
+}
+
+// ---------------------------------------------------------------- pipes and what scripts keep
+
+// What a step is told of the text it is given: a table, on the stack.
+void App::script_pipe_about(const Doc& d) {
+    lua_State* L = script_->L;
+    lua_createtable(L, 0, 3);
+    lua_pushinteger(L, static_cast<lua_Integer>(d.id));
+    lua_setfield(L, -2, "buf");
+    lua_pushlstring(L, d.ed.path.data(), d.ed.path.size());
+    lua_setfield(L, -2, "file");
+    const std::string lang = doc_language(d);
+    lua_pushlstring(L, lang.data(), lang.size());
+    lua_setfield(L, -2, "filetype");
+}
+
+void App::script_pipe(std::string_view pipe, const Doc& d, std::string* text) {
+    if (!script_ || !script_->L) return;
+    ScriptUi& s = *script_;
+    if (std::ranges::none_of(s.pipe_steps, [&](const ScriptUi::PipeStep& p) { return p.pipe == pipe; }) || !script_lib("pipe", "_text")) return;
+    lua_State* L = s.L;
+    lua_pushlstring(L, pipe.data(), pipe.size());
+    lua_pushlstring(L, text->data(), text->size());
+    script_pipe_about(d);
+    s.pipe_at = 0;
+    if (script_call(3, 1, ("the \"" + std::string(pipe) + "\" pipe").c_str())) {
+        if (is_str(L, -1)) *text = std::string(str_at(L, -1));
+        lua_pop(L, 1);
+        for (ScriptUi::PipeStep& p : s.pipe_steps)
+            if (p.pipe == pipe) p.fails = 0;
+        return;
+    }
+    // (The step it failed in counted, as a handler is: three times in a row, and it is taken out.)
+    const auto failed = [&] { return std::ranges::find(s.pipe_steps, s.pipe_at, &ScriptUi::PipeStep::id); };
+    auto it = failed();
+    if (it == s.pipe_steps.end()) return;
+    u32 fails = it->fails;
+    const std::string owner = it->owner;
+    const bool off = script_strike(false, fails, owner, "its step in the \"" + std::string(pipe) + "\" pipe");
+    it = failed();  // (its plugin may have been unloaded for it)
+    if (it == s.pipe_steps.end()) return;
+    it->fails = fails;
+    if (off) {
+        s.unref(it->step);
+        s.pipe_steps.erase(it);
+    }
+}
+
+bool App::keeps_state() const { return !(opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0 || opt_.info || opt_.headless); }
+
+std::string App::script_store_path(const std::string& name, const std::string& project) const {
+    // (The tests' own place for blit's state is for this too.)
+    const char* own = std::getenv("BLIT_STATE_DB");
+    if (!(own && *own) && !keeps_state()) return {};
+    if (!project.empty()) {
+        const char* home = std::getenv("HOME");  // (a file below it is named from ~: script_file)
+        return project_state(project.starts_with("~/") && home ? home + project.substr(1) : project, "scripts.db");
+    }
+    if (own && *own) return parent_of(own) + "/lua/" + name;
+    const std::string dir = blit_state_dir();
+    return dir.empty() ? std::string() : dir + "/lua/" + name;
+}
+
+void App::script_stores_leave(bool said) {
+    for (const auto& [name, store] : script_->stores)
+        if (store && store->leave() && said) notify("blit.db.transaction: it was still open when the script stopped running (a task cannot wait inside one): undone", kError);
 }
 
 // ---------------------------------------------------------------- drawing

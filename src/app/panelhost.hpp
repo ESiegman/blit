@@ -122,6 +122,8 @@ public:
     // The row picked in the Problems tab (the build's problems first, then
     // the language servers').
     virtual size_t panel_problem() = 0;
+    // The side panel has the keyboard.
+    virtual bool panel_has_keyboard() = 0;
 
     // The Problems tab's row for a problem gone to, picked.
     virtual void panel_problem_seen(size_t i) = 0;
