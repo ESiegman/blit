@@ -130,6 +130,9 @@ public:
     virtual void wave_names_again() = 0;
     // A decoder's line given to a dump that has none and no view kept.
     virtual void wave_first_decoder(WaveView& v, const std::string& line) = 0;
+    // What the run that wrote `dump` said: its setup and hold violations, if
+    // it has any, marked on it where it is open.
+    virtual void wave_timing_log(const std::string& dump, const std::string& text) = 0;
 
     // A folder's file list from its simulation configurations, the active
     // one's lists put together (null: no .blit/sim.json; *list: where it

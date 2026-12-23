@@ -694,7 +694,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         // blit.async and the rest that is in Lua: with no line numbers, so that an error is said to be where the script called it.
         script::open_buffers(L);
-        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua}) {
+        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua, kWavesLua}) {
             std::string code;
             const auto put = [](lua_State*, const void* p, size_t n, void* to) {
                 if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
@@ -2251,6 +2251,8 @@ std::string lua_meta_text() {
         {"db.row", "fun(sql: string, ...: any): table<string, any>?"},
         {"db.columns", "fun(sql: string, ...: any): table<string, blit.Buffer>"},
         {"db.transaction", "fun(fn: fun(...): any, ...: any): any"},
+        {"waves.translator", "fun(name: string, fn: (fun(value: any, signal: { name: string, width: integer }): string|number|nil)|false, opts?: { x?: boolean })"},
+        {"waves.translators", "fun(): string[]"},
         {"pipe.add", "fun(pipe: string, step: blit.PipeStep, opts?: { name?: string, order?: number }): integer"},
         {"pipe.remove", "fun(id: integer): boolean"},
         {"pipe.run", "fun(pipe: string, value: any, ctx?: table): any"},

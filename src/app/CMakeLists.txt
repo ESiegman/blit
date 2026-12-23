@@ -237,6 +237,7 @@ add_executable(blit
   appstudio.cpp
   appchrome.cpp
   appsv.cpp
+  appsvmatrix.cpp
   appsyntaxdiff.cpp
   appsysview.cpp
   apptable.cpp
@@ -250,7 +251,9 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptestgolden.cpp
   apptesthw.cpp
+  appteststress.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp
@@ -268,6 +271,7 @@ add_executable(blit
   appvim.cpp
   appvulns.cpp
   appwave.cpp
+  appwavescript.cpp
   appwindows.cpp
   appwokwi.cpp
   appworkbench.cpp

@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -878,7 +878,9 @@ tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task th
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
 entry of its own, under "Build tab": running it runs the task, and it is
-marked by how the task ended. They are
+marked by how the task ended. A GoogleTest, Catch2 or doctest program
+that CMake builds and no `add_test()` runs is asked for its tests too,
+where its name or a source's has "test" or "spec" in it. They are
 grouped by build folder and by file, each with how its last run went: a
 tick, a cross with the failure's message, a dash for one skipped, a dot
 for one not run. Where none are found, the tab says what pytest (or the
@@ -890,7 +892,8 @@ above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
-it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
+**e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
@@ -911,9 +914,15 @@ pytest could not collect, which stops its run, is said, with why). Where
 a test is defined (`TEST(A, B)`, `TEST_F`, `TEST_CASE("x")`, `SCENARIO`;
 `describe`, `it` and `test` with a name; `def test_x`, in a `Test` class or not: each its own, though a module and
 its class have one of the same name) its mark beside the line number
-shows how it went, and a click on it runs it (Option-click debugs it); a
-parametrised test's mark is all its cases', a cross if one failed, and
-they all run. The test at the cursor is the one defined nearest above it
+shows how it went (an open triangle, not run yet), and a click on it runs
+it; the bug after it debugs it (as does Option-click on the first). A
+parametrised test's mark is all its cases' (GoogleTest's `TEST_P` and
+`TYPED_TEST`, Catch2's `TEMPLATE_TEST_CASE` too), a cross if one failed,
+and they all run, or are debugged in one go. A GoogleTest, Catch2 or
+doctest test written since its program was built, or whose program never
+was, has both buttons as well: the folder is built first, then that test
+is looked for and run. Two programs with a test of the same name are told
+apart by the sources CMake says each is made from. The test at the cursor is the one defined nearest above it
 ("No test here" if that is not one the runner has). A run
 asked for before the tests are found runs once they are; opening a file
 with tests in it looks for them. In a project on another machine they
@@ -952,6 +961,51 @@ lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
 
+### Expected files
+
+A test that compares what it made with a file (a golden file, a snapshot)
+fails when the output changes, rightly or not. **e** in the Tests tab, or
+"Review the changed expected files" (`\` r E e), shows every such change as
+one diff in a tab, and nothing is written until you accept it:
+
+- **y** accepts the change the cursor is on (on a file's heading, all of
+  the file's), **n** rejects it, and the cursor goes to the next one;
+  **Y** and **N** decide all that are left. The `[Accept]` and `[Reject]`
+  beside each change, each file and at the top do the same.
+- **u** takes the last decision back, as often as there are any.
+- **]** and **[** go to the next change and the one before, Enter to its
+  place in the expected file, and **r** runs those tests again.
+
+In a snapshot file (syrupy's, Jest's, Vitest's) a change is one test's
+snapshot, by its name; in any other file, each run of lines that differ. A
+file that does not exist yet, one the tests no longer write, and one that is
+not text are each one change. A file that something else has changed since is
+left alone, and said.
+
+The changes come from two places. What a test left beside its expected file
+is one: `x.received.txt` for `x.approved.txt`, insta's `x.snap.new`,
+`x.txt.actual`, an `actual/` folder beside `expected/`. It takes the expected
+file's place when accepted, and is taken away once all of its changes are
+decided. The other is the failed tests, run once more and told to write their
+expected files; the files are then put back as they were (also when the run
+is stopped) and what they became is the diff. How they are told:
+
+- pytest: the option its own `--help` names for it (`--snapshot-update` of
+  syrupy and pytest-snapshot, `--force-regen` of pytest-regressions, a
+  `conftest.py`'s `--update-golden`).
+- Any other test, and pytest too: an environment variable the project's own
+  code reads, such as `UPDATE_GOLDEN` or `REGENERATE_SNAPSHOTS`, set to 1.
+- Vitest and Jest: `-u`. Rust's insta: `INSTA_UPDATE`.
+- `blit.opt.test.golden_update` says it where none of these is found:
+  `"RENEW=yes"` is a variable, `"--rewrite"` an option of pytest's or of a
+  test program's.
+
+Files count as expected ones by their folder (`golden`, `__snapshots__`,
+`expected`, `testdata`, `approved`, `baseline`, `reference`, `fixtures` and
+the like), by their name (`*.golden`, `*.expected`, `*.snap`, `*.approved.*`)
+or by being in git: a tracked file such a run changes is put back and shown
+too. `blit.opt.test.golden_files = {"tests/data/*.txt"}` adds more.
+
 ### In the tab
 
 Up and Down go through the tests and their headings
@@ -978,6 +1032,66 @@ run that fails; then it says which run that was ("test_x failed on run
 37 of 100"), or that all passed. A test that fails after passing the runs
 before it is marked *flaky* in the tab, as is one that passed after
 failing with nothing saved in between.
+
+### Stress a test
+
+**Shift+U** in the Tests tab, or "Stress the test…" (`\` r U), runs the
+test at the cursor (or the one chosen in the tab) many times at once. That
+finds a race, a deadlock or a test that depends on its order sooner than
+running it alone does. blit asks how first, in one line to edit:
+
+```
+1000 runs, 1 a core, 60 s each, stop at first failure
+```
+
+| Part | What it sets |
+|---|---|
+| `1000 runs` | how many times the test is run |
+| `1 a core`, or `8 at once` | how many run beside each other; more than one a core makes them wait for each other |
+| `4 busy` | processes that only load the machine while the tests run |
+| `60 s each`, or `2 min each` | a run still going after so long is stopped, and has failed (a deadlock) |
+| `stop at first failure`, or `count every failure` | when to stop |
+
+Parts left out stay as they were (but for the busy processes: none, unless the line has them). `blit.opt.test.stress_runs` (1000),
+`stress_jobs` (0: one a core) and `stress_seconds` (60) are what it offers
+the first time.
+
+Each run has a seed, the next number after the run before it. GoogleTest,
+Catch2, doctest, Vitest and Jest are given it as their own argument,
+proptest and Python's hash order in the environment, and pytest through a
+small plugin of blit's that seeds `random`, NumPy, Hypothesis and
+pytest-randomly. A test that draws its own numbers can read
+`BLIT_TEST_SEED`.
+
+Each run also has a temporary folder to itself (`TMPDIR`, `TMP`, `TEMP`,
+`TEST_TMPDIR`, and pytest's `tmp_path`), taken away as soon as the run
+ends. A CTest test is run by ctest on a copy of its entry, so its
+properties (`WILL_FAIL`, `PASS_REGULAR_EXPRESSION`, `ENVIRONMENT`…) judge
+it as always. Its fixtures are set up once before all the runs and
+cleared up after them. One that CTest runs alone (`RUN_SERIAL`,
+`RESOURCE_LOCK`) is offered one at a time.
+
+The runs are counted in a tab as they end: how many failed, that as a
+rate, and the range the true rate is in with 95% certainty. Under it are
+the failures, those that say the same thing together, each with its seed
+and its run. On a failure's line:
+
+| Key | |
+|---|---|
+| Enter | run that seed once more, its output in the terminal; the line then says whether it failed again |
+| x | run that seed as many times as before: how often it alone fails |
+| d | debug the test with that seed |
+| v | show what that run said |
+
+**s** stops the runs, **a** runs it all again, and **e** asks how first. A seed
+fixes what the test draws, not what the threads do, so a race may need
+several runs of its seed: that is what **x** is for.
+
+Stopping, by **s**, by the first failure or by closing blit, ends every
+process the runs started, those in a session of their own included. On
+another machine the runs, their folders and their processes are there. A
+test on a board, one an HDL runner builds in its own folder, and one only
+a task can run are not stressed: blit says why.
 
 #### On-target tests and other reports
 

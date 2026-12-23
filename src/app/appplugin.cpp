@@ -253,6 +253,11 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         gone(d.fn);
         return true;
     });
+    std::erase_if(s.wave_translators, [&](ScriptUi::WaveTranslator& t) {
+        if (t.owner != owner) return false;
+        gone(t.fn);
+        return true;
+    });
     std::erase_if(s.debug_views, [&](ScriptUi::DebugView& d) {
         if (d.owner != owner) return false;
         gone(d.fn);
