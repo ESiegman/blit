@@ -31,6 +31,8 @@ struct Wave;
 
 // The instances in a dump that could be replayed: each scope whose module
 // the design's index knows, with that module's inputs among its signals.
+// Under a testbench the index has not got, the modules a scope could be of
+// are told by its ports (more than one can fit).
 // (Hold the dump's lock.)
 struct ReplayInstance {
     u32 scope = 0;

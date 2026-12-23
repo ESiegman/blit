@@ -220,14 +220,15 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
     std::string err;
     if (!fs_mkdirs(folder, &err) || !fs_mkdirs(d.root + "/.blit", &err)) return status_.notify("Could not make " + folder + ": " + err, 1);
     // Its file list: the library where the simulator has none of its own, the design and the testbench.
-    std::string list = "# " + m.name + "'s UVM testbench (written by blit): the design's sources it needs, then its own.\n";
+    // (Its paths from the project's folder, as a configuration's are.)
+    std::string list = "# " + m.name + "'s UVM testbench (written by blit): the design's sources it needs, then its own.\n# The paths are from the project's folder, where it is run.\n";
     for (const std::string& l : with.list) list += l + "\n";
-    for (const std::string& i : d.incdirs) list += "+incdir+" + relative_to(i, folder) + "\n";
+    for (const std::string& i : d.incdirs) list += "+incdir+" + relative_to(i, d.root) + "\n";
     for (const std::string& def : d.defines) list += "+define+" + def + "\n";
     for (const std::string& f : d.sources)
-        if (!vhdl_file(f)) list += relative_to(f, folder) + "\n";
+        if (!vhdl_file(f)) list += relative_to(f, d.root) + "\n";
     std::vector<TbFile> files = tb_uvm(d.plan);
-    for (const TbFile& f : files) list += f.name + "\n";
+    for (const TbFile& f : files) list += "tb/" + name + "/" + f.name + "\n";
     files.push_back({name + ".f", list});
     for (const TbFile& f : files)
         if (!fs_write(folder + "/" + f.name, f.text, &err)) return status_.notify("Could not write " + folder + "/" + f.name + ": " + err, 1);
@@ -236,6 +237,10 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
     if (std::string own; cs.configs.empty() && hdl_tools_.hdl_project_list(&own) && !own.empty()) {
         SimConfig c;
         c.name = "design", c.tool = tool, c.filelists = {relative_to(own, d.root)};
+        if (parent_of(own) != d.root) {  // (one whose paths are from its own folder)
+            c.filelists = {".blit/design.f"};
+            if (!fs_write(d.root + "/.blit/design.f", "-F " + relative_to(own, d.root) + "\n", &err)) return status_.notify("Could not write .blit/design.f: " + err, 1);
+        }
         cs.configs.push_back(std::move(c));
     }
     SimConfig c;

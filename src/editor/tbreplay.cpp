@@ -1,6 +1,7 @@
 #include "tbreplay.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cctype>
 #include <span>
 
@@ -101,19 +102,42 @@ bool vhdl_convert(const ReplayPort& p, std::string* type, std::string* from, std
 
 std::vector<ReplayInstance> replay_instances(const Wave& w, const HdlIndex& ix) {
     std::vector<ReplayInstance> out;
+    std::vector<size_t> guessed;
     std::vector<std::string> path(w.scopes.size());
     for (u32 s = 1; s < w.scopes.size(); ++s) {  // (a scope comes after the one it is in)
         const WaveScope& sc = w.scopes[s];
         path[s] = (sc.parent ? path[sc.parent] + "." : "") + sc.name;
         if (sc.vars.empty()) continue;
         std::string port;
-        const HdlModule* m = hdl_path_signal(ix, path[s] + ".x", &port);
-        if (!m || m->ports.empty()) continue;
-        if (std::ranges::all_of(m->ports, [&](const HdlPort& p) { return p.dir != "input" || port_var(w, s, p.name, m->vhdl) >= 0; }) &&
-            std::ranges::any_of(m->ports, [&](const HdlPort& p) { return p.dir == "output" && port_var(w, s, p.name, m->vhdl) >= 0; }))
-            out.push_back({s, path[s], m->name});
+        if (const HdlModule* m = hdl_path_signal(ix, path[s] + ".x", &port)) {
+            if (std::ranges::all_of(m->ports, [&](const HdlPort& p) { return p.dir != "input" || port_var(w, s, p.name, m->vhdl) >= 0; }) &&
+                std::ranges::any_of(m->ports, [&](const HdlPort& p) { return p.dir == "output" && port_var(w, s, p.name, m->vhdl) >= 0; }))
+                out.push_back({s, path[s], m->name});
+            continue;
+        }
+        // (Below a testbench the project's file list does not have: by its
+        // ports, all there. Of the modules that fit, those with the most.)
+        size_t most = 1;
+        std::vector<const HdlModule*> fit;
+        for (const auto& [name, c] : ix.modules) {
+            if (c.ports.size() < most || std::ranges::none_of(c.ports, [](const HdlPort& p) { return p.dir == "input"; }) ||
+                std::ranges::none_of(c.ports, [](const HdlPort& p) { return p.dir == "output"; }) ||
+                !std::ranges::all_of(c.ports, [&](const HdlPort& p) { return port_var(w, s, p.name, c.vhdl) >= 0; }))
+                continue;
+            if (c.ports.size() > most) fit.clear(), most = c.ports.size();
+            fit.push_back(&c);
+        }
+        for (const HdlModule* c : fit) out.push_back({s, path[s], c->name}), guessed.push_back(out.size() - 1);
     }
-    return out;
+    // (The testbench itself has signals of those names: not it, where one in it fits.)
+    std::set<size_t> around;
+    for (const size_t g : guessed)
+        for (const ReplayInstance& in : out)
+            if (in.module == out[g].module && in.path.starts_with(out[g].path + ".")) around.insert(g);
+    std::vector<ReplayInstance> kept;
+    for (size_t i = 0; i < out.size(); ++i)
+        if (!around.contains(i)) kept.push_back(std::move(out[i]));
+    return kept;
 }
 
 i64 replay_instance_of(const std::vector<ReplayInstance>& all, const Wave& w, u32 var) {
@@ -208,6 +232,31 @@ bool replay_make(const Wave& w, const HdlIndex& ix, const ReplayInstance& in, co
         const std::string value = x.type ? g->value : literal_value(g->value, p.vhdl);
         if (value.empty()) return *why = in.path + " is given " + x.name + " = " + g->value + ", which blit cannot work out from the sources", false;
         r.params.emplace_back(x.name, value);
+    }
+
+    // (An instance known by its ports only, and a dump without its
+    // parameters: they are the defaults if its ports are as wide as those make them.)
+    if (const auto self = ix.modules.find(p.module); !m && self != ix.modules.end()) {
+        std::map<std::string, std::string> values;
+        for (const HdlParamValue& v : hdl_param_values(self->second, nullptr, {})) values[v.name] = v.value;
+        for (const auto& [n, v] : r.params) values[n] = v;
+        auto number = [&](const std::string& text, i64* out) {
+            HdlExpr e;
+            u64 x = 0;
+            const bool ok = e.parse(text, nullptr) && e.eval([&](const std::string& n, u64* y) { const auto it = values.find(n); return it != values.end() && HdlExpr::literal(it->second, y); }, &x);
+            *out = static_cast<i32>(x);
+            return ok;
+        };
+        for (const auto* ports : {&r.in, &r.out})
+            for (const ReplayPort& x : *ports) {
+                const std::string& range = x.port.range;
+                const size_t colon = range.find(':');
+                i64 high = 0, low = 0;
+                if (p.vhdl || range.size() < 5 || range.find('[', 1) != std::string::npos || colon == std::string::npos || !number(range.substr(1, colon - 1), &high) ||
+                    !number(range.substr(colon + 1, range.size() - colon - 2), &low) || static_cast<u64>(std::abs(high - low)) + 1 == x.width)
+                    continue;
+                return *why = x.port.name + " has " + std::to_string(x.width) + " bits in the dump and " + std::to_string(std::abs(high - low) + 1) + " in " + p.module + " with its default parameters: the testbench that sets them has to be in the project's file list", false;
+            }
     }
 
     // ---- when it begins, and its steps' times

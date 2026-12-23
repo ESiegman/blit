@@ -85,7 +85,7 @@ def test_uvm_written(t):
     t.check("opened, and what is missing named", "counter_uvm_pkg.sv" in got and "Verilator comes without UVM: UVM_HOME must name a folder" in got, True)
     t.check("its files", sorted(os.listdir(p + "/tb/counter_uvm")), ["counter_if.sv", "counter_uvm.f", "counter_uvm_pkg.sv", "counter_uvm_tb.sv"])
     lines = [l for l in open(p + "/tb/counter_uvm/counter_uvm.f").read().splitlines() if not l.startswith("#")]
-    t.check("its list", lines, ["+incdir+$UVM_HOME/src", "+define+UVM_NO_DPI", "$UVM_HOME/src/uvm_pkg.sv", "+define+COUNTED=1", "../../rtl/counter.sv", "counter_if.sv", "counter_uvm_pkg.sv", "counter_uvm_tb.sv"])
+    t.check("its list", lines, ["+incdir+$UVM_HOME/src", "+define+UVM_NO_DPI", "$UVM_HOME/src/uvm_pkg.sv", "+define+COUNTED=1", "rtl/counter.sv"] + ["tb/counter_uvm/" + f for f in ("counter_if.sv", "counter_uvm_pkg.sv", "counter_uvm_tb.sv")])
     sim = json.load(open(p + "/.blit/sim.json"))
     configs = {c["name"]: c for c in sim["configs"]}
     t.check("the configurations", (sim["active"], configs["design"]["filelists"], configs["counter_uvm"]["top"], configs["counter_uvm"]["filelists"]),
@@ -97,6 +97,8 @@ def test_uvm_written(t):
     run(t, p, "command:Run this testbench;buildwait;settle", p + "/tb/counter_uvm/counter_uvm_tb.sv")
     asked = open(t.path("asked")).read()
     t.check("run as its configuration says", "--top-module counter_uvm_tb" in asked and "-Wno-SYMRSVDWORD" in asked, True)
+    flat = open(p + "/.blit/sim/counter_uvm/" + [f for f in os.listdir(p + "/.blit/sim/counter_uvm") if f.endswith(".f")][0]).read().split("\n")
+    t.check("every source it gives the simulator is there", [f for f in flat if f and not f.startswith("+") and not os.path.exists(f)], [])
     # With Questa here and no configuration: Questa's, which has the library.
     p = project(t, "q", listed=False)
     tools(t, "vlog", "vsim", "vlib")
@@ -147,6 +149,18 @@ def test_waves_replayed(t):
         got = run(t, p, "command:Run this testbench;buildwait;settle;frame;builddump:text", tb)
         t.check(tool + ", the counter broken: said", re.search(r"ERROR: at \d+ ps: count is \w+, and was \w+", got) is not None and "PASS" not in got, True)
         t.write("p/rtl/counter.sv", source)
+
+
+def test_a_testbench_not_in_the_list(t):
+    # The design's list without the testbench: the instance found by its
+    # ports, and not the testbench, which has signals of those names too.
+    p = project(t, "n")
+    design, bench = open(p + "/rtl/counter.sv").read().split("module tb;")
+    t.write("n/rtl/counter.sv", design)
+    t.write("n/tb/tb.sv", "module tb;" + bench)
+    got = run(t, p, "wavewait;command:Write a testbench that replays the waves…;frame;key:Return;settle;settle;frame;toastdump", p + "/waves.vcd")
+    t.check("replayed", "Written: tb/counter_replay_tb.sv: 558 steps" in got, True)
+    t.check("of the instance in it", open(p + "/tb/counter_replay_tb.sv").read().startswith("// tb.u_cnt (counter) replayed"), True)
 
 
 def test_what_cannot_be_replayed(t):

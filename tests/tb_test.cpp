@@ -164,6 +164,17 @@ static void steps() {
     check("nothing known", replay_make(*w, ix, all[0], p, 0, 4, 1000, &r, &why) ? "made" : why, "every output of tb.dut is X or Z all through the stretch: there would be nothing to check");
     const std::shared_ptr<Wave> off = read_vcd(std::string(kHead) + "#0\n0!\n0\"\nb0 #\nb0 $\n0%\n#5\n$dumpoff\nx!\n$end\n#9\n$dumpon\n1!\n$end\n#20\n0!\n#30\n");
     has("the dump off", replay_make(*off, ix, all[0], p, 0, 25, 1000, &r, &why) ? "made" : why, "the dump is off ($dumpoff) from ");
+    // The module's source alone, not the testbench's: known by its ports; its parameters the defaults if its ports are as wide.
+    for (const char* wide : {"4", "6"}) {
+        const std::string alone = std::string("module inv #(parameter W = ") + wide + ") (input clk, input rst, input [W-1:0] d, output reg [W-1:0] q, output never);\nendmodule\nmodule small (input clk, output q);\nendmodule\n";
+        const HdlIndex only = hdl_index({{"inv.v", alone}});
+        const std::vector<ReplayInstance> by_ports = replay_instances(*w, only);
+        check("by its ports", by_ports.size() == 1 ? by_ports[0].path + " " + by_ports[0].module : std::to_string(by_ports.size()), "tb.dut inv");
+        if (by_ports.size() != 1) continue;
+        const bool made = replay_make(*w, only, by_ports[0], tb_plan(only.modules.at("inv"), alone, only), 0, 25, 1000, &r, &why);
+        check("its parameters, not in the dump", made ? "made" : why,
+              *wide == '6' ? "made" : "d has 6 bits in the dump and 4 in inv with its default parameters: the testbench that sets them has to be in the project's file list");
+    }
     TbPlan io = p;
     io.inouts.emplace_back().name = "sda";
     has("an inout", replay_make(*w, ix, all[0], io, 0, 25, 1000, &r, &why) ? "made" : why, "a dump does not say who drives it");
