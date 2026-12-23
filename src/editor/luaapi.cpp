@@ -694,7 +694,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         // blit.async and the rest that is in Lua: with no line numbers, so that an error is said to be where the script called it.
         script::open_buffers(L);
-        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua}) {
+        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua}) {
             std::string code;
             const auto put = [](lua_State*, const void* p, size_t n, void* to) {
                 if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
@@ -1292,17 +1292,6 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         lua_pushinteger(L, static_cast<lua_Integer>(s.mem_limit));
         lua_setfield(L, -2, "limit");
         return 1;
-    }
-
-    // blit.hardware.armed(): whether scripts may write to boards and
-    // instruments now ("Arm hardware for scripts"), and the seconds left.
-    // Nothing here arms it: only the user can.
-    static int hardware_armed(lua_State* L) {
-        const u64 until = app(L).hw_armed_until_, now = now_ns();
-        const bool on = until > now;
-        lua_pushboolean(L, on);
-        lua_pushinteger(L, on ? static_cast<lua_Integer>((until - now) / 1'000'000'000) : 0);
-        return 2;
     }
 
     static int machine(lua_State* L) {
@@ -1969,10 +1958,7 @@ const luaL_Reg kUi[] = {{"float", api<Api::float_open>}, {"set", api<Api::float_
                         {"status", api<Api::status>},    {"select", api<Api::ui_select>}, {"input", api<Api::ui_input>},
                         {nullptr, nullptr}};
 
-const luaL_Reg kHardware[] = {{"armed", api<Api::hardware_armed>}, {nullptr, nullptr}};
-
 BLIT_LUA(ui, 100, kUi)
-BLIT_LUA(hardware, 2700, kHardware)
 
 // Lua of blit's own, run with the table `blit` once it is made.
 const char* const kPrelude = R"lua(
@@ -2222,6 +2208,15 @@ std::string lua_meta_text() {
         {"run", "fun(name: string): boolean"},
         {"memory", "fun(): { used: integer, peak: integer, limit: integer, buffers: integer }"},
         {"hardware.armed", "fun(): boolean, integer"},
+        {"hardware.devices", "fun(): { kind: string, name: string, usb: string?, serial: string?, address: string?, ports: string[], boards: string[], there: boolean, used: string? }[]"},
+        {"hardware.boards", "fun(): blit.Board[]"},
+        {"hardware.board", "fun(name?: string): blit.Board"},
+        {"hardware.serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort"},
+        {"hardware.instrument", "fun(address: string): blit.Instrument"},
+        {"hardware.meter", "fun(meter: string|{ meter: \"ppk2\"|\"scpi\", mode?: \"ampere\"|\"source\", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter"},
+        {"hardware.can", "fun(bus: string, opts?: { dbc?: string }): blit.CanBus"},
+        {"hardware.usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)"},
+        {"hardware.test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
         {"project.remove", "fun(name: string)"},
         {"status.add", "fun(id: string, item: string|{ text: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
@@ -2304,7 +2299,28 @@ std::string lua_meta_text() {
         "---@field slice fun(self, from?: integer, to?: integer): blit.Buffer\n---@field copy fun(self, type?: blit.NumType): blit.Buffer\n"
         "---@field bytes fun(self): string\n---@field table fun(self, from?: integer, to?: integer): number[]\n---@field scale fun(self, by: number, add?: number): blit.Buffer\n"
         "---@field stats fun(self): { count: integer, min: number, max: number, mean: number, sd: number, sum: number }\n\n"
-        "---@alias blit.PipeStep string[]|fun(value: any, ctx: table): any\n\n";
+        "---@alias blit.PipeStep string[]|fun(value: any, ctx: table): any\n\n"
+        // (luaapi_hardware.cpp)
+        "---@class blit.Board\n---@field name string\n---@field chip string?\n---@field port string?\n---@field baud integer\n---@field elf string?\n---@field tool string?\n"
+        "---@field values table<string, any>\n---@field bench table\n---@field flash fun(self, opts?: { force?: boolean, timeout?: integer })\n"
+        "---@field serial fun(self, opts?: { baud?: integer }): blit.SerialPort\n---@field reset fun(self)\n---@field halt fun(self)\n---@field resume fun(self)\n"
+        "---@field read fun(self, at: integer|string, count?: integer, opts?: { bits?: 8|16|32 }): integer|integer[]\n"
+        "---@field write fun(self, at: integer|string, values: integer|integer[], opts?: { bits?: 8|16|32 })\n---@field power fun(self): blit.Meter\n---@field can fun(self): blit.CanBus\n"
+        "---@field instrument fun(self, name: string): blit.Instrument\n---@field usb_power fun(self, on: boolean)\n---@field power_cycle fun(self, ms?: integer)\n\n"
+        "---@class blit.HardwareTest: blit.Board\n---@field board blit.Board\n---@field test string\n---@field check fun(self, ok: any, why?: string): any\n"
+        "---@field equal fun(self, got: any, want: any, what?: string)\n---@field limit fun(self, name: string, value: number, limits?: { min?: number, max?: number, unit?: string }): boolean\n"
+        "---@field skip fun(self, why?: string)\n---@field log fun(self, ...: any)\n\n"
+        "---@class blit.SerialPort\n---@field read fun(self, n?: integer, opts?: { timeout?: integer }): string?, string?\n---@field line fun(self, opts?: { timeout?: integer }): string?, string?\n"
+        "---@field expect fun(self, pattern: string, opts?: { timeout?: integer, plain?: boolean }): string, ...\n---@field clear fun(self)\n---@field write fun(self, bytes: string|number)\n"
+        "---@field lines fun(self, to: { dtr?: boolean, rts?: boolean })\n---@field send_break fun(self)\n---@field close fun(self)\n\n"
+        "---@class blit.Instrument\n---@field write fun(self, command: string, opts?: { timeout?: integer })\n---@field query fun(self, command: string, opts?: { timeout?: integer }): string\n"
+        "---@field number fun(self, command: string, opts?: { timeout?: integer }): number\n---@field close fun(self)\n\n"
+        "---@class blit.Measured\n---@field mean number\n---@field min number\n---@field max number\n---@field charge number\n---@field energy number\n---@field seconds number\n"
+        "---@field samples integer\n---@field volts number\n---@field time blit.Buffer\n---@field current blit.Buffer\n\n"
+        "---@class blit.Meter\n---@field start fun(self)\n---@field stop fun(self): blit.Measured\n---@field measure fun(self, ms: integer): blit.Measured\n---@field close fun(self)\n\n"
+        "---@class blit.CanFrame\n---@field id integer\n---@field extended boolean\n---@field data string\n---@field time number\n---@field name string?\n---@field values table<string, number>?\n\n"
+        "---@class blit.CanBus\n---@field send fun(self, id: integer|string, data?: string|integer[], opts?: { extended?: boolean })\n---@field read fun(self, opts?: { timeout?: integer }): blit.CanFrame?, string?\n"
+        "---@field expect fun(self, want: integer|string|table|(fun(f: blit.CanFrame): any), opts?: { timeout?: integer }): blit.CanFrame\n---@field clear fun(self)\n---@field close fun(self)\n\n";
     return out;
 }
 

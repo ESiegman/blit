@@ -1,0 +1,98 @@
+// The commands that do one thing to a board (src/editor/boardcmd.cpp): its
+// memory read and written while it runs, through each tool it can be
+// flashed with, and what each prints read as the values; and a switched USB
+// port's commands (src/editor/usbpower.cpp).
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "boardcmd.hpp"
+#include "build.hpp"
+#include "usbpower.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected \"%s\"\n    got      \"%s\"\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+// The command as shown, without the shell's start.
+static std::string words(const Board& b, const BoardMemory& m) {
+    if (m.command.empty()) return "none: " + m.why;
+    return m.tool + ": " + board_shown(m.command.substr(board_prelude(b).size()));
+}
+
+static std::string values(std::string_view out, u64 at, u32 count, int bits) {
+    std::vector<u32> v;
+    if (!board_memory_values(out, at, count, bits, &v)) return "not all there";
+    std::string s;
+    for (const u32 x : v) s += (s.empty() ? "" : " ") + std::to_string(x);
+    return s;
+}
+
+static std::string joined(const std::vector<std::string>& a) {
+    std::string s;
+    for (const std::string& w : a) s += (s.empty() ? "" : " ") + w;
+    return s;
+}
+
+int main() {
+    Board b;
+    b.set = true;
+    b.chip = "STM32F411CEUx";
+    b.probe_kind = "stlink";
+    b.probe = "066D";
+    b.probe_usb = "0483:374b";
+    b.flash = "probe-rs";
+    check("probe-rs reads words", words(b, board_memory_read(b, 0x20000000, 2, 32)), "probe-rs: probe-rs read --chip STM32F411CEUx --probe 0483:374b:066D --non-interactive b32 0x20000000 2");
+    check("and writes bytes", words(b, board_memory_write(b, 0x20000004, {1, 255}, 8)), "probe-rs: probe-rs write --chip STM32F411CEUx --probe 0483:374b:066D --non-interactive b8 0x20000004 0x1 0xff");
+    b.flash = "openocd";
+    check("OpenOCD: as many units", words(b, board_memory_read(b, 0x20000000, 2, 16)),
+          "openocd: openocd -f interface/stlink.cfg -c 'adapter serial 066D' -f target/stm32f4x.cfg -c init -c 'mdh 0x20000000 2' -c exit 2>&1");
+    check("and each value at its own address", words(b, board_memory_write(b, 0x20000000, {7, 8}, 32)),
+          "openocd: openocd -f interface/stlink.cfg -c 'adapter serial 066D' -f target/stm32f4x.cfg -c init -c 'mww 0x20000000 0x7' -c 'mww 0x20000004 0x8' -c exit 2>&1");
+    b.flash = "pyocd";
+    check("pyOCD counts bytes, and attaches without a reset", words(b, board_memory_read(b, 0x20000000, 3, 32)), "pyocd: pyocd cmd --connect attach -t stm32f411ceux -u 066D -c 'read32 0x20000000 12'");
+    b.flash = "stm32cubeprogrammer";
+    check("STM32CubeProgrammer: plugged in hot", words(b, board_memory_read(b, 0x20000000, 1, 32)), "STM32_Programmer_CLI: STM32_Programmer_CLI -c port=SWD mode=HOTPLUG sn=066D -r32 0x20000000 4");
+    b.flash = "jlink";
+    b.probe_kind = "jlink";
+    check("J-Link Commander: all in hex", board_memory_read(b, 0x20000000, 16, 32).command.find("printf 'mem32 20000000, 10\\nexit\\n'") != std::string::npos ? "yes" : board_memory_read(b, 0x20000000, 16, 32).command, "yes");
+    check("a write a line for each", board_memory_write(b, 0x20000000, {1, 2}, 16).command.find("printf 'w2 20000000, 1\\nw2 20000002, 2\\nexit\\n'") != std::string::npos ? "yes" : "no", "yes");
+    {
+        Board e;  // (esptool talks to a boot ROM: no memory of a running chip, and no probe OpenOCD knows)
+        e.set = true;
+        e.chip = "esp32";
+        e.port = "/dev/ttyUSB0";
+        const BoardMemory m = board_memory_read(e, 0x3ffb0000, 1, 32);
+        check("a board with a serial port alone: why not", m.command.empty() && !m.why.empty() ? "said" : m.command, "said");
+        Board none;
+        none.set = true;
+        check("a board that says nothing", words(none, board_memory_read(none, 0, 1, 32)), "none: the board says no probe and no flash tool");
+    }
+
+    check("probe-rs's: values alone", values("00000001 ffffffff\n", 0x20000000, 2, 32), "1 4294967295");
+    check("OpenOCD's, among its words", values("Open On-Chip Debugger 0.12.0\nInfo : clock speed 2000 kHz\n0x20000000: 00000001 00000002 \n0x20000008: 0000000a \n", 0x20000000, 3, 32), "1 2 10");
+    check("halfwords", values("0x20000000: 0001 00ff \n", 0x20000000, 2, 16), "1 255");
+    check("pyOCD's, its characters after them", values("20000000:  48 69 00 0a    |Hi..|\n", 0x20000000, 4, 8), "72 105 0 10");
+    check("STM32CubeProgrammer's", values("Reading 32-bit memory content\n  Size          : 8 Bytes\n  Address:      : 0x20000000\n\n0x20000000 : 00000005 00000006\n", 0x20000000, 2, 32), "5 6");
+    check("J-Link's", values("J-Link>mem32 20000000, 2\n20000000 = 00000003 00000004 \nJ-Link>exit\n", 0x20000000, 2, 32), "3 4");
+    check("one short: said", values("0x20000000: 00000001 \n", 0x20000000, 2, 32), "not all there");
+    check("another place's: not taken", values("0x20000100: 00000001 \n", 0x20000000, 1, 32), "not all there");
+
+    UsbSwitch u;
+    std::string why;
+    check("uhubctl", usb_switch("uhubctl:1-1.4:2", &u, &why) ? joined(u.on) + " | " + joined(u.off) + " | " + u.name : why, "uhubctl -l 1-1.4 -p 2 -a on | uhubctl -l 1-1.4 -p 2 -a off | port 2 of the hub 1-1.4");
+    check("a YKUSH by its serial number", usb_switch("ykush:YK12345:1", &u, &why) ? joined(u.on) + " | " + joined(u.off) : why, "ykushcmd -s YK12345 -u 1 | ykushcmd -s YK12345 -d 1");
+    check("the only YKUSH3", usb_switch("ykush3:3", &u, &why) ? joined(u.off) : why, "ykushcmd ykush3 -d 3");
+    check("a YKUSH XS has one port", usb_switch("ykushxs:1", &u, &why) ? joined(u.off) : why, "ykushcmd ykushxs -d");
+    check("uhubctl without a hub", usb_switch("uhubctl:2", &u, &why) ? "taken" : why, "\"uhubctl:2\" is not uhubctl:LOCATION:PORT");
+    check("an option in place of a hub", usb_switch("uhubctl:-x:2", &u, &why) ? "taken" : "refused", "refused");
+    check("an unknown switch", usb_switch("relay:1", &u, &why) ? "taken" : why.substr(0, 38), "\"relay:1\" is no switched USB port (uhu");
+    if (!failed) std::printf("all passed\n");
+    return failed != 0;
+}

@@ -15,6 +15,7 @@
 
 #include "appactions.hpp"
 #include "boardactions.hpp"
+#include "boardcmd.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -55,39 +56,6 @@ std::string chip_lower(const std::string& chip) {
     return out;
 }
 
-// The shell's start: the board's own tool folders on the PATH, and pick(),
-// the first of some programs there is.
-std::string prelude(const Board& b) {
-    std::string s = "pick() { for p; do command -v \"$p\" >/dev/null 2>&1 && { printf '%s' \"$p\"; return 0; }; done; return 1; }; ";
-    if (!b.tool_dirs.empty()) {
-        std::string dirs;
-        for (const std::string& d : b.tool_dirs) dirs += sh_word(d) + ":";
-        s += "PATH=" + dirs + "\"$PATH\"; ";
-    }
-    return s;
-}
-
-std::string run_of(const std::string& programs, const std::string& first) {
-    return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; exit 127; }; \"$S\"";
-}
-
-// (A board flashed through the chip's DFU boot ROM is reached the same
-// way, over USB: it may have no debug probe at all.)
-std::string cubeprog_connect(const Board& b) {
-    if (flash_tool_for(b) == "dfu-util") return " -c port=usb1";
-    return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b)));
-}
-
-// A command as it is shown before it runs: run_of's search for the
-// program written as the program's name ("probe-rs erase ...").
-std::string shown_command(const std::string& c) {
-    const size_t p = c.find("S=$(pick ");
-    if (p == std::string::npos) return c;
-    const size_t name_end = c.find_first_of(" )", p + 9), s = c.find("\"$S\"", p);
-    if (name_end == std::string::npos || s == std::string::npos) return c;
-    return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4);
-}
-
 // An STM32's OpenOCD, whatever the board is flashed with: its probe's
 // interface (an ST-Link's when none is said), its target, up to -c init.
 // What reads and writes the option bytes and takes a chip out of read-out
@@ -101,12 +69,6 @@ std::string stm32_openocd(const Board& b) {
     return "openocd -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
 }
 
-std::string probe_rs_options(const Board& b) {
-    std::string p = " --chip " + sh_word(b.chip);
-    if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
-    return p;
-}
-
 // The option bytes' read: STM32CubeProgrammer's -ob displ where it is
 // installed, else the flash interface's registers through probe-rs or
 // OpenOCD (boardactions.hpp), so that a board flashed with probe-rs reads
@@ -114,7 +76,7 @@ std::string probe_rs_options(const Board& b) {
 std::string stm32_option_read(const Board& b) {
     const std::string cli = "STM32_Programmer_CLI" + cubeprog_connect(b) + " -ob displ";
     const std::string regs = option_registers_read(stm32_options(b.chip), probe_rs_options(b), stm32_openocd(b));
-    if (regs.empty()) return run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b) + " -ob displ";
+    if (regs.empty()) return board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b) + " -ob displ";
     return "if command -v STM32_Programmer_CLI >/dev/null 2>&1; then " + cli + "; else " + regs + "; fi";
 }
 
@@ -153,21 +115,21 @@ std::vector<BoardAction> actions_for(const Board& b) {
     std::vector<BoardAction> out;
     const std::string chip = chip_lower(b.chip);
     const std::string tool = flash_tool_for(b);
-    const std::string pre = prelude(b);
+    const std::string pre = board_prelude(b);
     auto add = [&](std::string id, std::string title, std::string tool_name, std::string cmd) {
         BoardAction a;
         a.id = std::move(id), a.title = std::move(title), a.tool = std::move(tool_name);
         a.command = cmd.empty() ? std::string() : pre + cmd;
-        a.shown = shown_command(cmd);
+        a.shown = board_shown(cmd);
         a.erases = a.id == "erase" || a.id == "recover" || a.id == "mass-erase";
         if (a.id == "rdp1") a.effect = "The debugger can no longer read the flash, and going back to level 0 erases all of it";
         out.push_back(std::move(a));
     };
     if (tool == "esptool" || chip.starts_with("esp32")) {
         const std::string c = " --chip " + sh_word(chip.empty() ? std::string("auto") : chip) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port));
-        add("erase", "Erase the flash (esptool erase-flash)", "esptool", run_of("esptool esptool.py", "esptool") + c + " erase-flash");
-        add("reset", "Reset the board (esptool, hard reset)", "esptool", run_of("esptool esptool.py", "esptool") + c + " --after hard-reset chip-id");
-        add("efuses", "Show the eFuses (espefuse summary)", "espefuse", run_of("espefuse espefuse.py", "espefuse") + c + " summary");
+        add("erase", "Erase the flash (esptool erase-flash)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " erase-flash");
+        add("reset", "Reset the board (esptool, hard reset)", "esptool", board_run_of("esptool esptool.py", "esptool") + c + " --after hard-reset chip-id");
+        add("efuses", "Show the eFuses (espefuse summary)", "espefuse", board_run_of("espefuse espefuse.py", "espefuse") + c + " summary");
         BoardAction burn;
         burn.id = "burn-efuse", burn.title = "Burn an eFuse\xE2\x80\xA6 (cannot be undone)", burn.tool = "espefuse", burn.irreversible = true;
         burn.effect = "An eFuse burnt stays burnt: its bits can be set, never cleared, for the life of the chip";
@@ -175,7 +137,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
     }
     if (chip.starts_with("stm32")) {
         const std::string c = cubeprog_connect(b);
-        const std::string cli = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)");
+        const std::string cli = board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)");
         add("option-bytes", "Show the option bytes", "STM32_Programmer_CLI", stm32_option_read(b));
         if (tool == "stm32cubeprogrammer") {
             add("erase", "Erase the chip (STM32CubeProgrammer -e all)", "STM32_Programmer_CLI", cli + c + " -e all");
@@ -194,24 +156,23 @@ std::vector<BoardAction> actions_for(const Board& b) {
         rdp2.id = "rdp2", rdp2.title = "Set read-out protection to level 2 (cannot be undone)", rdp2.tool = "STM32_Programmer_CLI", rdp2.irreversible = true;
         rdp2.effect = option_byte_effect(b.chip, "RDP", "0xCC");
         rdp2.command = pre + cli + c + " -ob RDP=0xCC";
-        rdp2.shown = shown_command(cli + c + " -ob RDP=0xCC");
+        rdp2.shown = board_shown(cli + c + " -ob RDP=0xCC");
         out.push_back(std::move(rdp2));
     }
     if (tool == "probe-rs") {
-        std::string p = " --chip " + sh_word(b.chip);
-        if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
-        add("erase", "Erase the chip (probe-rs erase)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p);
+        const std::string p = probe_rs_options(b);
+        add("erase", "Erase the chip (probe-rs erase)", "probe-rs", board_run_of("probe-rs", "probe-rs") + " erase" + p);
         // (Not an STM32's: probe-rs erases one at read-out protection level 1
         // and exits 0, and the chip stays locked. Its "Remove read-out
         // protection" above takes it back, through OpenOCD.)
-        if (!chip.starts_with("stm32")) add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
-        add("reset", "Reset the board (probe-rs reset)", "probe-rs", run_of("probe-rs", "probe-rs") + " reset" + p);
+        if (!chip.starts_with("stm32")) add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", board_run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
+        add("reset", "Reset the board (probe-rs reset)", "probe-rs", board_run_of("probe-rs", "probe-rs") + " reset" + p);
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
-            "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all --connect-under-reset");
+            "probe-rs", board_run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all --connect-under-reset");
     } else if (tool == "openocd") {
         const std::string iface = openocd_interface(b), target = openocd_target(b);
         if (!iface.empty() && !target.empty()) {
-            const std::string base = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+            const std::string base = board_run_of("openocd", "openocd") + openocd_start(b);
             // (Every bank the target declares: an STM32H7 with two has its
             // second at 0x08100000, which erasing bank 0 alone leaves.)
             const std::string erase = target.ends_with("_dual_bank.cfg") ? " -c 'flash erase_sector 0 0 last' -c 'flash erase_sector 1 0 last'" : " -c 'flash erase_sector 0 0 last'";
@@ -219,23 +180,19 @@ std::vector<BoardAction> actions_for(const Board& b) {
             add("reset", "Reset the board (OpenOCD)", "openocd", base + " -c 'reset run' -c exit");
             add("halt", "Halt the core (OpenOCD)", "openocd", base + " -c halt -c exit");
             add("resume", "Resume the core (OpenOCD)", "openocd", base + " -c resume -c exit");
-            const std::string ur = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " +
+            const std::string ur = board_run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " +
                                    sh_word(target) + " -c 'reset_config srst_only srst_nogate connect_assert_srst' -c init";
             add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (OpenOCD connect_assert_srst: everything in its flash goes)", "openocd",
                 ur + " -c 'reset halt'" + erase + " -c exit");
         }
     } else if (tool == "pyocd") {
         const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
-        add("erase", "Erase the chip (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " erase --chip" + p);
-        add("reset", "Reset the board (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " reset" + p);
+        add("erase", "Erase the chip (pyOCD)", "pyocd", board_run_of("pyocd", "pyocd") + " erase --chip" + p);
+        add("reset", "Reset the board (pyOCD)", "pyocd", board_run_of("pyocd", "pyocd") + " reset" + p);
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (pyOCD erase --chip --connect under-reset: everything in its flash goes)", "pyocd",
-            run_of("pyocd", "pyocd") + " erase --chip --connect under-reset" + p);
+            board_run_of("pyocd", "pyocd") + " erase --chip --connect under-reset" + p);
     } else if (tool == "jlink") {
-        const std::string device = b.flash_device.empty() ? b.chip : b.flash_device;
-        auto jl = [&](const char* lines) {
-            return std::string("f=$(mktemp) && printf '") + lines + "exit\\n' >\"$f\" && " + run_of("JLinkExe", "JLinkExe (SEGGER's J-Link Commander)") + " -NoGui 1 -ExitOnError 1 -device " + sh_word(device) +
-                   " -if SWD -speed 4000 -autoconnect 1" + (b.probe.empty() ? std::string() : " -USB " + sh_word(b.probe)) + " -CommandFile \"$f\"";
-        };
+        const auto jl = [&](const char* lines) { return jlink_run(b, lines); };
         add("erase", "Erase the chip (J-Link erase)", "JLinkExe", jl("erase\\n"));
         add("reset", "Reset the board (J-Link)", "JLinkExe", jl("r\\ng\\n"));
         add("halt", "Halt the core (J-Link)", "JLinkExe", jl("h\\n"));
@@ -243,12 +200,18 @@ std::vector<BoardAction> actions_for(const Board& b) {
     }
     if (chip.starts_with("nrf")) {
         const std::string s = b.probe.empty() ? std::string() : " --serial-number " + sh_word(b.probe);
-        add("recover", "Recover a locked chip (nrfutil device recover)", "nrfutil", run_of("nrfutil", "nrfutil") + " device recover" + s);
+        add("recover", "Recover a locked chip (nrfutil device recover)", "nrfutil", board_run_of("nrfutil", "nrfutil") + " device recover" + s);
     }
     return out;
 }
 
 }  // namespace
+
+BoardAction BoardActionsFeature::named(const Board& b, std::string_view id) {
+    for (BoardAction& a : actions_for(b))
+        if (a.id == id) return std::move(a);
+    return {};
+}
 
 void BoardActionsFeature::actions() {
     const BuildTask* c = build_.debug_board_config();
@@ -478,10 +441,10 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
             while (!word.empty() && word.back() == ' ') word.pop_back();
             if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return status_.notify("A value is one word: " + typed, 1);
             std::string effect, cmd, shown;
-            const std::string pre = prelude(bb);
+            const std::string pre = board_prelude(bb);
             if (u.kind == "efuses") {
                 effect = "Burning " + r.name + " to " + word + " cannot be undone: an eFuse's bits, once set, stay set for the life of the chip";
-                cmd = pre + run_of("espefuse espefuse.py", "espefuse") + " --chip " + sh_word(chip_lower(bb.chip).empty() ? std::string("auto") : chip_lower(bb.chip)) + (bb.port.empty() ? std::string() : " -p " + sh_word(bb.port)) +
+                cmd = pre + board_run_of("espefuse espefuse.py", "espefuse") + " --chip " + sh_word(chip_lower(bb.chip).empty() ? std::string("auto") : chip_lower(bb.chip)) + (bb.port.empty() ? std::string() : " -p " + sh_word(bb.port)) +
                       " --do-not-confirm burn-efuse " + sh_word(r.name) + " " + sh_word(word);
             } else if (r.mask) {  // (read from the registers, with no STM32CubeProgrammer: written through OpenOCD)
                 effect = option_byte_effect(bb.chip, r.name, word);
@@ -505,9 +468,9 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
                 }
             } else {
                 effect = option_byte_effect(bb.chip, r.name, word);
-                shown = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
+                shown = board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
                 cmd = pre + shown;
-                shown = shown_command(shown);
+                shown = board_shown(shown);
             }
             // (Any option byte: where the chip starts, what is protected, RDP
             // level 1 whose way back erases the flash. Asked first, what it

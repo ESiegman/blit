@@ -80,7 +80,7 @@ public:
     virtual bool build_live() = 0;
 
     // `go` once the build has made `what` (built first if it is not current).
-    virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+    virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr, std::function<void(const std::string& why)> no = {}) = 0;
 
     // Every program the build makes that is there.
     virtual std::vector<std::string> build_programs() = 0;

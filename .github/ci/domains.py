@@ -55,7 +55,7 @@ APP_IN_EDITOR = {
     # The Lua API (ScriptApi, App's friend): each area's tables reach App
     # and its features as App's own code does (luaapi.hpp).
     "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_buffer": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
-    "luaapi_embedded": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
+    "luaapi_embedded": "ScriptApi's", "luaapi_hardware": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
     "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's", "luaapi_pipe": "ScriptApi's",
     "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's", "luaapi_store": "ScriptApi's",
 }
@@ -81,7 +81,7 @@ DOMAINS = {
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
-        notify wake trust loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
+        notify wake trust hwgate loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
         seqtrace timebus refslot diagrampage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
@@ -101,7 +101,7 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch
-        embcheck scpi loopback devicedesk devicelist holders""",
+        embcheck scpi loopback devicedesk devicelist holders boardcmd usbpower ppk2 hwlink""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
@@ -122,7 +122,7 @@ DOMAINS = {
         energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
-        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appwokwi appcapture
+        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
         appprov""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
@@ -142,7 +142,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneltable appnotebook",
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
-    "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation apptest apptestchecks appmutation",
+    "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation hwtests apptest apptestchecks apptesthw appmutation",
     "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",

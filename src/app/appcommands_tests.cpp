@@ -40,6 +40,7 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Run the test at the cursor", {}, [this] { testing().run_here(); });
     cmds.own("Run the test until it fails", {}, [this] { testing().until_fails(); });
     cmds.own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
+    cmds.own("Show what the hardware tests measured", {}, [this] { testing().hardware_show(); });
     cmds.own("Debug the test at the cursor", {}, [this] { testing().debug_here(); });
     cmds.own("Look for the tests again", {}, [this] { testing().find(); });
     cmds.own("Show the test's waves", {}, [this] { testing().waves_chosen(); }).needs |= kNeedHdl;
