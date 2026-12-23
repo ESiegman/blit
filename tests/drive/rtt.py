@@ -481,15 +481,16 @@ def test_an_overrun(t):
         tabs = [l for l in got if l.startswith("Enter goes to where")]
         t.check("before it: nothing lost, its ring all but empty", [w in tabs[0] for w in ("RTT 0: Terminal \u00b7 fw", "when full, what does not fit is skipped", "nothing lost that can be known", "Losses known from its ring (read while the board runs)")], [True] * 4)
         said_ = next((l for l in got if l.startswith("blit: RTT 0: Terminal lost")), "")
-        t.check("said, with how much and why", re.sub(r"[0-9.]+ K?B", "N", re.sub(r" over [0-9]+ ms| over N s", " over T", said_)), "blit: RTT 0: Terminal lost about N over T: the RTT buffer (N) was full (\"Show the streams' health\")")
-        m = re.search(r"\|  lost about ([0-9.]+) KB", tabs[1])
+        t.check("said, with how much and why", re.sub(r"[0-9.]+ K?B", "N", re.sub(r" over [0-9]+ ms| over N s", " over T", said_)).replace("lost at least N", "lost about N"), "blit: RTT 0: Terminal lost about N over T: the RTT buffer (N) was full (\"Show the streams' health\")")
+        # (On a machine too busy to look at the ring often enough, the least it lost.)
+        m = re.search(r"\|  lost (about|at least) ([0-9.]+) KB", tabs[1])
         true = int(re.search(r"ring skipped (\d+) bytes", s.logged_text()).group(1))
-        lost = float(m.group(1)) * 1024 if m else 0
-        t.check("listed, about as much as was", "about right" if true and 0.6 * true < lost < 1.4 * true else "%d lost, %d said: %s" % (true, lost, tabs[1]), "about right")
-        t.check("when it was", re.search(r"\|    (HH:MM:SS.mmm)  about", tabs[1]) is not None, True)
+        lost = float(m.group(2)) * 1024 if m else 0
+        t.check("listed, about as much as was", "about right" if m and (0.6 * true < lost < 1.4 * true if m.group(1) == "about" else 0 < lost <= true) else "%d lost, %d said: %s" % (true, lost, tabs[1]), "about right")
+        t.check("when it was", re.search(r"\|    (HH:MM:SS.mmm)  (about|at least)", tabs[1]) is not None, True)
         t.check("the ring was full", re.search(r"(\d+) B at most|1.0 KB at most", tabs[1]) is not None, True)
-        t.check("in the stream's dump", re.search(r"lost about [0-9.]+ KB", next(l for l in got if l.startswith("RTT 0: Terminal (lost"))) is not None, True)
-        t.check("noted in the stream, where Enter goes", any("[lost here: about" in l for l in got[got.index(tabs[1]) + 1:]), True)
+        t.check("in the stream's dump", re.search(r"lost (about|at least) [0-9.]+ KB", next(l for l in got if l.startswith("RTT 0: Terminal (lost"))) is not None, True)
+        t.check("noted in the stream, where Enter goes", any(re.search(r"\[lost here: (about|at least) ", l) for l in got[got.index(tabs[1]) + 1:]), True)
         t.check("forgotten", "nothing lost that can be known" in tabs[-1], True)
     finally:
         s.end()

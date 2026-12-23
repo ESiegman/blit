@@ -10,6 +10,7 @@ target_sources(blit PRIVATE
   atspi.cpp
   benchres.cpp
   bibtex.cpp
+  boardcmd.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
@@ -68,6 +69,10 @@ target_sources(blit PRIVATE
   diagram.cpp
   diagramlang.cpp
   diagramsave.cpp
+  hwlink.cpp
+  hwtests.cpp
+  luaapi_hardware.cpp
+  ppk2.cpp
   sysblocks.cpp
   sysblocksdraw.cpp
   diagramtab.cpp
@@ -179,6 +184,7 @@ target_sources(blit PRIVATE
   layouthistory.cpp
   toolchains.cpp
   symbolfilter.cpp
+  usbpower.cpp
   usekind.cpp
   look.cpp
   loopback.cpp

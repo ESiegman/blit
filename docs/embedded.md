@@ -390,6 +390,14 @@ is watched, the work that needs that device says who has it and does not
 start. Stop what you do not want back (Shift+F5, closing the tab) while it
 is lent, and it is not started again.
 
+### Scripts and tests on the board
+
+A Lua script can flash the board, talk to its port, measure its current and
+check what comes, and run as a test on each board you have:
+[Hardware from Lua, and hardware tests](hardware-tests.md). What is connected to
+a board for that (a power meter, a CAN bus, a switched USB port) is its
+`"bench"` in `.blit/run.json`.
+
 ## Flashing the board
 
 "Flash the board" (Command search; **Cmd+Ctrl+B**, Alt+Shift+B where
@@ -2742,7 +2750,7 @@ How a loss is known, and how well:
 
 | Stream | From | How much |
 |---|---|---|
-| an RTT channel through OpenOCD 0.12 or newer | its ring in the control block, read beside OpenOCD while the board runs, twenty times a second and more often as it fills | about: nothing on the chip counts what was skipped, so it is worked out from how long the ring stood full and how fast the firmware had been writing |
+| an RTT channel through OpenOCD 0.12 or newer | its ring in the control block, read beside OpenOCD while the board runs, twenty times a second and more often as it fills | about: nothing on the chip counts what was skipped, so it is worked out from how long the ring stood full and how fast the firmware had been writing. At least, where the ring fills faster than blit gets to look at it (a busy machine, a slow link) |
 | SystemView's channel | the target's own overflow packets | exact |
 | SWO | the ITM's overflow packets | at least: a packet says that some were lost, not how many |
 | defmt | a frame cut short, passed over by `defmt-print` | at least |

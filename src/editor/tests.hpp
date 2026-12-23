@@ -27,7 +27,10 @@ struct TestCase {
     // framework (jstests.hpp: Vitest's, Jest's): dir is the folder it runs
     // in, cwd that folder as the system resolves it (what the report's paths
     // begin with), file and names which one.
-    enum Runner : u8 { kCTest, kPytest, kOutput, kFormal, kHdl, kFramework, kSuite };
+    // kHardware: one of a *.hw.lua file's (hwtests.hpp), listed once for each
+    // board: target is the run configuration's name, file and source its file
+    // from the project's folder and in full.
+    enum Runner : u8 { kCTest, kPytest, kOutput, kFormal, kHdl, kFramework, kSuite, kHardware };
     enum Result : u8 { kNotRun, kPassed, kFailed, kSkipped };
     Runner runner = kCTest;
     std::string id;     // what its runner calls it: CTest's name, pytest's node id (path::Class::name)
@@ -55,7 +58,7 @@ struct TestCase {
     // runner names it, the folder that runs in, the source file it is made from.
     const struct TestAdapter* adapter = nullptr;
     std::string target, home, source;
-    std::string stats;    // (a property-based test's, Hypothesis's: "100 cases, 97 unique, 3 gave up", as its last run observed)
+    std::string stats;    // (a hardware test's figures; a property-based test's, Hypothesis's: "100 cases, 97 unique, 3 gave up", as its last run observed)
 };
 
 struct TestOutcome;

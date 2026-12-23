@@ -4039,6 +4039,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
+    add(feature_busy("hardware for scripts"), "hardware for scripts");
     add(feature_busy("ble"), "ble");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");

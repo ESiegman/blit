@@ -13,7 +13,9 @@
 //     is full (SEGGER_RTT.h: skip, trim or wait). Nothing in it counts what
 //     was skipped, so that is worked out: the ring stood still with data in
 //     it, went on as soon as some had been read, and at the pace the
-//     firmware had been writing, that long was worth so many bytes.
+//     firmware had been writing, that long was worth so many bytes. (Looked
+//     at too seldom to see it fill, on a busy machine or a slow link, it may
+//     have written faster than was seen: then that is the least it lost.)
 #include <deque>
 #include <string>
 #include <string_view>
@@ -138,6 +140,7 @@ private:
     // The loss under way.
     u64 from_ = 0, to_ = 0, stood_ = 0;  // (from the first stop to the end of the last; how long in all)
     Pace under_;                         // (written between them, none of it forgotten)
+    u64 leap_ = 0;                       // the most written from one look to the next, since shortly before it
     double quiet_ = 0;                   // (it has written nothing since for that long: no part of that unless it goes on)
 };
 

@@ -38,6 +38,7 @@ struct Play {
     double rate = 0;  // (bytes a second)
     RttRing::Mode mode = RttRing::kSkip;
     double on_for = 1, seconds = 6;
+    u64 every = 3'000'000;  // (how soon it looks again at a ring that fills)
 };
 struct Played {
     u64 lost = 0, said = 0, waited = 0, most = 0;
@@ -69,7 +70,7 @@ static Played play(const Play& p) {
             }
         }
         if (t >= read) r.rd = (r.rd + std::min<u64>(r.used(), 1024)) % p.size, read += 100'000'000;
-        if (t >= look) w.take(r, kStart + t, &out.losses), look = t + (w.close(kStart + t) ? 3'000'000 : 50'000'000);
+        if (t >= look) w.take(r, kStart + t, &out.losses), look = t + (w.close(kStart + t) ? p.every : 50'000'000);
     }
     for (u64 i = 0; i < 30; ++i) w.take(r, kStart + end + i * 50'000'000, &out.losses);  // (it has stopped)
     for (const StreamLoss& l : out.losses) out.said += l.much;
@@ -90,6 +91,13 @@ static void about(const char* what, const Play& p) {
     if (!r.lost || of < 0.75 || of > 1.25) std::printf("FAIL: %s: lost %llu, said %llu\n", what, static_cast<unsigned long long>(r.lost), static_cast<unsigned long long>(r.said)), ++failed;
     for (const StreamLoss& l : r.losses)
         if (l.unit != StreamLoss::kBytes || l.ns < kStart || l.ns + l.for_ns > kStart + static_cast<u64>(p.seconds * 1e9) + 1'500'000'000) std::printf("FAIL: %s: a loss at %llu for %llu\n", what, static_cast<unsigned long long>(l.ns), static_cast<unsigned long long>(l.for_ns)), ++failed;
+}
+
+// (Looked at too seldom to know its pace: no more than was lost, and not said to be "about" that.)
+static void at_least(const char* what, const Play& p) {
+    const Played r = play(p);
+    if (!r.said || r.said > r.lost) std::printf("FAIL: %s: lost %llu, said %llu\n", what, static_cast<unsigned long long>(r.lost), static_cast<unsigned long long>(r.said)), ++failed;
+    for (const StreamLoss& l : r.losses) check(what, loss_much(l).substr(0, 9), "at least ");
 }
 
 int main() {
@@ -186,6 +194,9 @@ int main() {
     about("much too fast, cut off", {.rate = 50'000, .mode = RttRing::kTrim});
     about("very much too fast", {.rate = 200'000});
     about("in large messages", {.message = 200, .rate = 50'000, .seconds = 12});
+    about("looked at half as often", {.rate = 40'000, .every = 6'000'000});
+    at_least("looked at on a slow machine", {.rate = 40'000, .every = 20'000'000});
+    at_least("on a slower one", {.rate = 40'000, .every = 30'000'000});
     about("a larger ring", {.size = 4096, .message = 60, .rate = 60'000});
     const Played waits = play({.rate = 50'000, .mode = RttRing::kWait});
     if (waits.waited < 3'000'000'000 || waits.waited > 6'000'000'000) std::printf("FAIL: it waited %llu ms\n", static_cast<unsigned long long>(waits.waited / 1'000'000)), ++failed;

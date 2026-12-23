@@ -45,8 +45,13 @@ bool connected(const std::string& host) {
     return std::ranges::any_of(Remote::all(), [&](const std::shared_ptr<Remote>& r) { return r->host() == host && r->state() == Remote::kReady; });
 }
 
-// A machine's devices, and the programs that have them open (a worker's call).
-DeviceHost look_at(const std::string& host) {
+std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+
+std::string host_name(const std::string& host) { return machine_name(host); }
+
+}  // namespace
+
+DeviceHost DevicesFeature::look_at(const std::string& host) {
     DeviceHost h;
     h.host = host;
     const std::string root = host.empty() ? std::string("/") : remote_prefix(host) + "/";
@@ -58,12 +63,6 @@ DeviceHost look_at(const std::string& host) {
     }
     return h;
 }
-
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
-
-std::string host_name(const std::string& host) { return machine_name(host); }
-
-}  // namespace
 
 struct DevicesFeature::DevicesUi {
     struct Machine {
