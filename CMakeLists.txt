@@ -535,10 +535,14 @@ if(BLIT_DEV)
   add_executable(blit_espparts_test tests/espparts_test.cpp src/editor/espparts.cpp)
   target_link_libraries(blit_espparts_test PRIVATE blit_core)
   add_test(NAME espparts COMMAND blit_espparts_test)
-  # CAN frames and DBC files (tests/can_test.cpp).
-  add_executable(blit_can_test tests/can_test.cpp src/editor/can.cpp)
+  # CAN frames, DBC and KCD files, J1939, the bits that change (tests/can_test.cpp).
+  add_executable(blit_can_test tests/can_test.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/editor/canbits.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
+  # A CAN log sent again, each frame at its time (tests/canreplay_test.cpp).
+  add_executable(blit_canreplay_test tests/canreplay_test.cpp src/editor/canreplay.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_canreplay_test PRIVATE blit_core)
+  add_test(NAME canreplay COMMAND blit_canreplay_test ${CMAKE_SOURCE_DIR}/tests)
   # A state diagram run and checked: steps, regions, unreachable states, missing transitions (tests/statemachine_test.cpp).
   add_executable(blit_statemachine_test tests/statemachine_test.cpp src/editor/statemachine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_statemachine_test PRIVATE blit_core blit_view blit_syntax)
@@ -580,7 +584,7 @@ if(BLIT_DEV)
   add_test(NAME diagramsave COMMAND blit_diagramsave_test)
 
   # Traces as sequence diagrams: CAN, BLE, a serial port, the agent's messages (tests/seqtrace_test.cpp).
-  add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/ble.cpp)
+  add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/editor/ble.cpp)
   target_link_libraries(blit_seqtrace_test PRIVATE blit_core)
   add_test(NAME seqtrace COMMAND blit_seqtrace_test)
   # A chip's SVD: registers whose read changes them, sizes too large to be real, derivedFrom chains (tests/svd_test.cpp).

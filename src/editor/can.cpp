@@ -1,9 +1,11 @@
 // CAN frames and DBC files (can.hpp).
 
 #include "can.hpp"
+#include "j1939.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -63,6 +65,8 @@ bool hex_bytes(std::string_view s, std::string* out) {
     return true;
 }
 
+constexpr u32 kMostBits = 1u << 16;  // where a signal can start: past the longest message (J1939's, 14,280 bits)
+
 std::string number_text(double v) {
     char b[48];
     if (v == std::floor(v) && std::fabs(v) < 1e15) std::snprintf(b, sizeof b, "%.0f", v);
@@ -81,16 +85,42 @@ std::string vcd_code(size_t n) {
 
 }  // namespace
 
+void Dbc::index() {
+    by_id_.clear(), by_group_.clear();
+    for (size_t i = 0; i < messages.size(); ++i) {
+        const DbcMessage& m = messages[i];
+        by_id_.try_emplace(m.id | static_cast<u64>(m.extended) << 32, i);
+        if (!m.extended) continue;
+        // (The one said to be a group's comes before one that only has its id.)
+        const auto [at, fresh] = by_group_.try_emplace(j1939_id(m.id).group, i);
+        if (!fresh && m.j1939 && !messages[at->second].j1939) at->second = i;
+    }
+}
+
 const DbcMessage* Dbc::find(u32 id, bool extended) const {
-    for (const DbcMessage& m : messages)
-        if (m.id == id && m.extended == extended) return &m;
-    return nullptr;
+    if (const auto it = by_id_.find(id | static_cast<u64>(extended) << 32); it != by_id_.end()) return &messages[it->second];
+    if (!extended) return nullptr;
+    const auto it = by_group_.find(j1939_id(id).group);
+    return it != by_group_.end() && (j1939 || messages[it->second].j1939) ? &messages[it->second] : nullptr;
 }
 
 Dbc dbc_read(std::string_view text, std::vector<std::string>* errors) {
     Dbc dbc;
     DbcMessage* cur = nullptr;
     int line_no = 0;
+    // The message a statement names ("2566844672").
+    auto named = [&](const std::string& id) -> DbcMessage* {
+        const u64 raw = std::strtoull(id.c_str(), nullptr, 10);
+        for (DbcMessage& m : dbc.messages)
+            if (m.id == static_cast<u32>(raw & 0x1FFFFFFFu) && m.extended == static_cast<bool>(raw & 0x80000000u)) return &m;
+        return nullptr;
+    };
+    // What says a message is a J1939 parameter group: the attribute
+    // VFrameFormat (one of its words, or its number among them), else the
+    // file's ProtocolType.
+    std::vector<std::string> formats;
+    std::string format, protocol;
+    std::map<std::string, std::string> format_of;  // by the message's id, as written
     for (size_t at = 0; at <= text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
@@ -139,7 +169,7 @@ Dbc dbc_read(std::string_view text, std::vector<std::string>* errors) {
             unsigned start = 0, len = 0;
             char order = 0, sign = 0;
             double f = 1, o = 0, lo = 0, hi = 0;
-            if (std::sscanf(std::string(rest).c_str(), "%u|%u@%c%c (%lf,%lf) [%lf|%lf]", &start, &len, &order, &sign, &f, &o, &lo, &hi) < 6 || len == 0 || len > 64) {
+            if (std::sscanf(std::string(rest).c_str(), "%u|%u@%c%c (%lf,%lf) [%lf|%lf]", &start, &len, &order, &sign, &f, &o, &lo, &hi) < 6 || len == 0 || len > 64 || start >= kMostBits) {
                 err("signal " + s.name + ": not START|LENGTH@ORDER± (FACTOR,OFFSET)");
                 continue;
             }
@@ -164,17 +194,60 @@ Dbc dbc_read(std::string_view text, std::vector<std::string>* errors) {
             // VAL_ 291 Gear 0 "Park" 1 "Reverse" ;
             const std::vector<std::string> w = words(l);
             if (w.size() < 3) continue;
-            const u64 raw = std::strtoull(w[1].c_str(), nullptr, 10);
-            for (DbcMessage& m : dbc.messages)
-                if (m.id == static_cast<u32>(raw & 0x1FFFFFFFu) && m.extended == static_cast<bool>(raw & 0x80000000u))
-                    for (DbcSignal& s : m.signals)
-                        if (s.name == w[2])
-                            for (size_t k = 3; k + 1 < w.size(); k += 2) s.values[std::strtoll(w[k].c_str(), nullptr, 10)] = w[k + 1];
+            if (DbcMessage* m = named(w[1]))
+                for (DbcSignal& s : m->signals)
+                    if (s.name == w[2])
+                        for (size_t k = 3; k + 1 < w.size(); k += 2) s.values[std::strtoll(w[k].c_str(), nullptr, 10)] = w[k + 1];
+        } else if (l.starts_with("SIG_VALTYPE_ ")) {
+            // SIG_VALTYPE_ 291 Torque : 1; (1 a float, 2 a double)
+            const std::vector<std::string> w = words(l);
+            const size_t colon = l.rfind(':');
+            if (w.size() < 3 || colon == std::string_view::npos) continue;
+            const int kind = std::atoi(std::string(l.substr(colon + 1)).c_str());
+            std::string name = w[2];
+            if (name.ends_with(':')) name.pop_back();
+            if (DbcMessage* m = named(w[1]))
+                for (DbcSignal& s : m->signals)
+                    if (s.name == name && ((kind == 1 && s.length == 32) || (kind == 2 && s.length == 64))) s.real = true;
+        } else if (l.starts_with("BA_DEF_ BO_") && l.find("\"VFrameFormat\"") != std::string_view::npos) {
+            // BA_DEF_ BO_  "VFrameFormat" ENUM  "StandardCAN","ExtendedCAN","reserved","J1939PG";
+            const size_t list = l.find("ENUM");
+            for (size_t q = list == std::string_view::npos ? list : l.find('"', list); q != std::string_view::npos;) {
+                const size_t end = l.find('"', q + 1);
+                if (end == std::string_view::npos) break;
+                formats.emplace_back(l.substr(q + 1, end - q - 1));
+                q = l.find('"', end + 1);
+            }
+        } else if (l.starts_with("BA_DEF_DEF_ ") || l.starts_with("BA_ ")) {
+            // BA_DEF_DEF_ "VFrameFormat" "J1939PG";   BA_ "ProtocolType" "J1939";   BA_ "VFrameFormat" BO_ 2566844672 3;
+            std::vector<std::string> w = words(l);
+            if (w.size() < 3) continue;
+            for (std::string& x : w)
+                if (x.ends_with(';')) x.pop_back();
+            if (w[1] == "VFrameFormat" && w[2] == "BO_" && w.size() > 4) format_of[w[3]] = w[4];
+            else if (w[1] == "VFrameFormat" && w[2] != "BO_") format = w[2];
+            else if (w[1] == "ProtocolType") protocol = w[2];
         } else if (!l.empty()) {
             cur = nullptr;  // (a message's signals end at the next statement)
         }
     }
+    auto is_group = [&](const std::string& f) {
+        const size_t n = !f.empty() && f.find_first_not_of("0123456789") == std::string::npos ? static_cast<size_t>(std::atoi(f.c_str())) : formats.size();
+        return (n < formats.size() ? formats[n] : f) == "J1939PG";
+    };
+    dbc.j1939 = protocol == "J1939";
+    for (DbcMessage& m : dbc.messages) m.j1939 = m.extended && (format.empty() ? dbc.j1939 : is_group(format));
+    for (const auto& [id, f] : format_of)
+        if (DbcMessage* m = named(id)) m->j1939 = m->extended && is_group(f);
+    dbc.index();
     return dbc;
+}
+
+std::vector<CanNetwork> can_networks(std::string_view text, std::vector<std::string>* errors) {
+    if (str_trim(text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text).starts_with('<')) return kcd_read(text, errors);
+    std::vector<CanNetwork> out;
+    out.push_back({{}, dbc_read(text, errors)});
+    return out;
 }
 
 std::vector<SeqMessage> can_sequence(const std::vector<CanFrame>& frames, const Dbc& dbc, std::vector<std::string>* participants) {
@@ -192,7 +265,7 @@ std::vector<SeqMessage> can_sequence(const std::vector<CanFrame>& frames, const 
         if (m) {
             text = m->name;
             std::string values;
-            for (const CanValue& v : can_decode(*m, f.data)) values += (values.empty() ? " " : ", ") + v.name + "=" + v.text;
+            for (const CanValue& v : can_decode(*m, f.data, dbc.j1939)) values += (values.empty() ? " " : ", ") + v.name + "=" + v.text;
             text += values;
             for (const DbcSignal& s : m->signals)
                 for (const std::string& r : s.receivers)
@@ -223,6 +296,12 @@ std::string can_id_text(u32 id, bool extended) {
 bool can_frame_read(std::string_view line, CanFrame* out) {
     std::string_view l = trim(line);
     *out = CanFrame{};
+    if (l.starts_with('(') && l.find('#') == std::string_view::npos) {  // candump -ta: (time) then its own layout
+        const size_t close = l.find(')');
+        if (close == std::string_view::npos || trim(l.substr(close + 1)).starts_with('(') || !can_frame_read(l.substr(close + 1), out)) return false;
+        out->time = std::atof(std::string(l.substr(1, close - 1)).c_str());
+        return true;
+    }
     if (l.starts_with('(')) {  // candump -L: (time) iface ID#DATA
         const size_t close = l.find(')');
         if (close == std::string_view::npos) return false;
@@ -235,8 +314,15 @@ bool can_frame_read(std::string_view line, CanFrame* out) {
         if (hash == std::string::npos || !hex_u32(f.substr(0, hash), &out->id)) return false;
         out->extended = hash == 8;
         std::string data = f.substr(hash + 1);
-        if (data.starts_with('#')) out->fd = true, data = data.size() > 2 ? data.substr(2) : std::string();  // (##F: CAN FD's flags)
-        if (data.starts_with('R')) return out->remote = true;
+        if (data.starts_with('#')) {  // (##F: CAN FD's flags)
+            out->fd = true;
+            if (data.size() > 1) out->fd_flags = static_cast<u8>(std::max(0, hexval(data[1])));
+            data = data.size() > 2 ? data.substr(2) : std::string();
+        }
+        if (data.starts_with('R')) {
+            if (data.size() > 1) out->asked = static_cast<u8>(std::clamp(hexval(data[1]), 0, 8));
+            return out->remote = true;
+        }
         return hex_bytes(data, &out->data);
     }
     if (l.starts_with("Timestamp:")) {  // python-can
@@ -302,20 +388,51 @@ u64 can_raw(const DbcSignal& s, std::string_view data) {
     return raw;
 }
 
-std::vector<CanValue> can_decode(const DbcMessage& m, std::string_view data) {
+std::vector<u32> can_signal_bits(const DbcSignal& s) {
+    std::vector<u32> out;
+    u32 pos = s.start;
+    for (u32 i = 0; i < s.length; ++i) {
+        out.push_back(pos);
+        if (s.intel) ++pos;
+        else pos = pos % 8 == 0 ? pos + 15 : pos - 1;
+    }
+    return out;
+}
+
+namespace {
+
+// What J1939 keeps the top of a value's range for: all ones "not
+// available", one below it (in the top byte, or in a two-bit state) "error".
+const char* j1939_none(u64 raw, u32 length) {
+    if (length < 2 || length > 32) return nullptr;
+    const u64 top = length < 8 ? raw : raw >> (length - 8), ones = length < 8 ? (1ull << length) - 1 : 0xFF;
+    if (top == ones) return "not available";
+    return top == ones - 1 && (length == 2 || length >= 8) ? "error" : nullptr;
+}
+
+}  // namespace
+
+std::vector<CanValue> can_decode(const DbcMessage& m, std::string_view data, bool j1939) {
     std::vector<CanValue> out;
-    i64 mux = -1;
-    for (const DbcSignal& s : m.signals)
-        if (s.multiplexer) mux = static_cast<i64>(can_raw(s, data));
+    j1939 = m.extended && (j1939 || m.j1939);
+    auto picked = [&](const DbcSignal& s) {
+        i64 mux = -1;
+        for (const DbcSignal& by : m.signals)
+            if (by.multiplexer && (s.mux_by.empty() || by.name == s.mux_by)) mux = static_cast<i64>(can_raw(by, data));
+        return s.mux == mux;
+    };
     for (const DbcSignal& s : m.signals) {
-        if (s.mux >= 0 && s.mux != mux) continue;
+        if (s.mux >= 0 && !picked(s)) continue;
         const u64 raw = can_raw(s, data);
         i64 sraw = static_cast<i64>(raw);
         if (s.is_signed && s.length < 64 && (raw >> (s.length - 1)) & 1) sraw = static_cast<i64>(raw | (~0ull << s.length));
         CanValue v;
         v.name = s.name, v.unit = s.unit;
-        v.value = static_cast<double>(s.is_signed ? sraw : static_cast<i64>(raw)) * s.factor + s.offset;
-        if (const auto it = s.values.find(s.is_signed ? sraw : static_cast<i64>(raw)); it != s.values.end()) v.text = it->second;
+        double plain = s.is_signed ? static_cast<double>(sraw) : static_cast<double>(raw);
+        if (s.real) plain = s.length == 32 ? static_cast<double>(std::bit_cast<float>(static_cast<u32>(raw))) : std::bit_cast<double>(raw);
+        v.value = plain * s.factor + s.offset;
+        if (const auto it = s.values.find(sraw); !s.real && it != s.values.end()) v.text = it->second;
+        else if (const char* none = j1939 && !s.real && !s.is_signed ? j1939_none(raw, s.length) : nullptr) v.none = true, v.text = none;
         else v.text = number_text(v.value) + (s.unit.empty() ? "" : " " + s.unit);
         out.push_back(std::move(v));
     }
@@ -330,8 +447,10 @@ CanVcd::CanVcd(const Dbc& dbc) : dbc_(dbc) {
         if (m.signals.empty()) continue;
         decls_ += "$scope module " + m.name + " $end\n";
         for (const DbcSignal& s : m.signals) {
-            const std::string code = vcd_code(n++);
-            codes_[{m.id | (m.extended ? 0x80000000u : 0u), s.name}] = code;
+            // (A signal under several of a multiplexer's values is one trace.)
+            const auto [at, fresh] = codes_.try_emplace({m.id | (m.extended ? 0x80000000u : 0u), s.name});
+            if (!fresh) continue;
+            const std::string code = at->second = vcd_code(n++);
             decls_ += "$var real 64 " + code + " " + s.name + " $end\n";
         }
         decls_ += "$upscope $end\n";
@@ -350,16 +469,18 @@ std::string CanVcd::frame(const CanFrame& f) {
         const size_t one = b.find('1');
         return one == std::string::npos ? std::string("0") : b.substr(one);
     };
-    out += "b" + bits(f.id, 29) + " " + id_code_ + "\n";
-    out += "b" + bits(f.data.size(), 7) + " " + len_code_ + "\n";
-    std::string data;
-    for (const char c : f.data)
-        for (int i = 7; i >= 0; --i) data += (static_cast<u8>(c) >> i) & 1 ? '1' : '0';
-    const size_t one = data.find('1');
-    out += "b" + (one == std::string::npos ? std::string("0") : data.substr(one)) + " " + data_code_ + "\n";
+    if (!f.packets) {  // (a message joined from several is no frame of the bus: only its signals)
+        out += "b" + bits(f.id, 29) + " " + id_code_ + "\n";
+        out += "b" + bits(f.data.size(), 7) + " " + len_code_ + "\n";
+        std::string data;
+        for (const char c : f.data)
+            for (int i = 7; i >= 0; --i) data += (static_cast<u8>(c) >> i) & 1 ? '1' : '0';
+        const size_t one = data.find('1');
+        out += "b" + (one == std::string::npos ? std::string("0") : data.substr(one)) + " " + data_code_ + "\n";
+    }
     if (const DbcMessage* m = dbc_.find(f.id, f.extended))
-        for (const CanValue& v : can_decode(*m, f.data))
-            if (const auto it = codes_.find({m->id | (m->extended ? 0x80000000u : 0u), v.name}); it != codes_.end()) {
+        for (const CanValue& v : can_decode(*m, f.data, dbc_.j1939))
+            if (const auto it = codes_.find({m->id | (m->extended ? 0x80000000u : 0u), v.name}); it != codes_.end() && !v.none && std::isfinite(v.value)) {
                 char b[48];
                 std::snprintf(b, sizeof b, "r%.10g ", v.value);
                 out += b + it->second + "\n";
@@ -378,6 +499,14 @@ std::vector<std::string> can_watch_argv(const std::string& bus) {
     std::string interface, channel;
     if (can_python(bus, &interface, &channel)) return {"python3", "-m", "can.logger", "-i", interface, "-c", channel};
     return {"candump", "-L", bus};
+}
+
+bool can_bus_shared(const std::string& bus) {
+    std::string interface, channel;
+    if (!can_python(bus, &interface, &channel)) return true;  // (SocketCAN)
+    // python-can's interfaces that are a network's or the system's own.
+    static constexpr std::string_view kShared[] = {"socketcan", "socketcand", "udp_multicast", "virtual"};
+    return std::ranges::find(kShared, interface) != std::end(kShared);
 }
 
 std::vector<std::string> can_send_argv(const std::string& bus, const std::string& frame) {

@@ -47,7 +47,7 @@ chip and port (see [The board](embedded.md#the-board-probe-and-port)), and
 | On the bench | What it is |
 | --- | --- |
 | `power` | the meter on its supply: `"ppk2"`, or an object (see [Power](#power)) |
-| `can` | its CAN bus: `"can0"`, `"slcan:/dev/ttyACM2"`, or `{"bus": "can0", "dbc": "car.dbc"}` |
+| `can` | its CAN bus: `"can0"`, `"slcan:/dev/ttyACM2"`, or `{"bus": "can0", "dbc": "car.dbc"}` (a DBC or KCD file; `"network"`: which bus of a KCD file with several) |
 | `usb_power` | the switched USB port it is plugged into: `"uhubctl:1-1.4:2"`, or two commands (see [USB power](#usb-power)) |
 | `instruments` | SCPI instruments by a name of yours, each with its address as [the instrument tabs](embedded.md#bench-instruments-scpi) take it |
 | `values` | what differs from board to board: limits, pins, names. The test reads them as `t.values` |
@@ -207,6 +207,11 @@ for one: an id, a message's name from the DBC, a table (`{ name = "Engine",
 values = { rpm = 1500 } }`) or a function given each frame. `bus:read()` is
 the next frame, and `bus:clear()` forgets those that came. A frame is `{ id =, data =, time =, extended =,
 name =, values = }`, the last two with a DBC that has its message.
+
+`dbc` can be a KCD file too; `network = "Motor"` says which of its buses,
+where it has several. On a J1939 bus (as the DBC says it is) a message is
+found by its parameter group, one of several frames comes once more as a
+whole after its last, and a value that is "not available" is not in `values`.
 
 ## USB power
 
