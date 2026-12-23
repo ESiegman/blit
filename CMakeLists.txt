@@ -255,6 +255,13 @@ if(BLIT_DEV)
   add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
+  # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
+  add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
+  target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME timinglog COMMAND blit_timinglog_test ${CMAKE_SOURCE_DIR}/tests/timinglog)
+  add_executable(blit_wavescript_test tests/wavescript_test.cpp src/editor/wavescript.cpp src/editor/wavemodel.cpp src/editor/waveview.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_wavescript_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME wavescript COMMAND blit_wavescript_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)
@@ -322,6 +329,14 @@ if(BLIT_DEV)
   add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
+  # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
+  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/rawdisasm.cpp)
+  add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view)
+  add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  add_executable(blit_bininspect_test tests/bininspect_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view)
+  add_test(NAME bininspect COMMAND blit_bininspect_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -983,6 +998,10 @@ if(BLIT_DEV)
   add_executable(blit_vulnscan_test tests/vulnscan_test.cpp src/editor/vulnscan.cpp)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
+  # Tests' expected files that changed, and C++ tests where they are defined (tests/goldenfiles_test.cpp).
+  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
+  add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
@@ -1210,6 +1229,10 @@ if(BLIT_DEV)
     blit_drive_test(edit)
     blit_drive_test(columnedit)
     blit_drive_test(testing)
+    # Tests' expected files that changed, looked over in a tab and accepted or not (apptestgolden.cpp).
+    blit_drive_test(golden)
+    # The run and debug buttons beside GoogleTest's and Catch2's tests, by stand-ins for both and for the debugger.
+    blit_drive_test(testbuttons)
     # One test run many times at once: seeds, folders of their own, stopping, one seed run again and debugged.
     blit_drive_test(stress)
     blit_drive_test(lua)
@@ -1313,6 +1336,8 @@ if(BLIT_DEV)
     blit_drive_test(wave)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
     blit_drive_test(wavetab)
+    # The wave tab's scripted and compared rows: translators in Python and Lua, models in Python, MATLAB and numbers, timing violations from simulators' logs.
+    blit_drive_test(wavelines)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
     # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
@@ -1343,6 +1368,8 @@ if(BLIT_DEV)
     # What each module of an FPGA design uses, and the commit that made it more (stand-ins for yosys and Vivado).
     blit_drive_test(utilization)
     blit_drive_test(fwimages)
+    # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
+    blit_drive_test(binaries)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)

@@ -971,7 +971,7 @@ EOF
     f="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -g -Os -ffunction-sections -fdata-sections --specs=nano.specs"
     (cd "$m" && for c in main motor ring; do "$gcc_arm" $f -c -o $c.o $c.c || exit 1; done &&
         "$gcc_arm" $f -nostartfiles -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map=motor.map -T motor.ld -o motor.elf main.o motor.o ring.o -lm) &&
-        (cd "$m" && shot sizes "workdir:$m;command:Show where the bytes are;buildsettle;settle;frame;key:cmd+shift+];command:Move the tab to the split on the right;frame;key:cmd+alt+Left;key:ctrl+Home;key:Down;key:Down;key:Down;key:Return;settle;frame;frame" "$m/main.c")
+        (cd "$m" && shot sizes "workdir:$m;command:Show where the bytes are;buildsettle;settle;frame;key:ctrl+Home;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;settle;frame;frame" "$m/main.c")
 fi
 
 # A board stopped in a fault handler (QEMU's Cortex-M3): the Debug tab's
@@ -1406,8 +1406,8 @@ if want rtos && [ -n "$armgcc" ] && command -v qemu-system-arm >/dev/null && com
     shot rtos "folder:$kern;open:$kern/rtos.c;break:$at;command:Show the RTOS's tasks and queues;frame;key:F5;debugwait:stopped;key:F5;debugwait:stopped;rtoswait:lock;command:Show the RTOS's tasks and queues;frame;command:Move the tab to the split below;frame;click:780,398;drag:780,500;drag:780,568;release;frame;command:Go to the split above;text:zb;frame;rtoswait:lock;frame;frame"
 fi
 
-# A firmware image by its address ranges: the ELF's flash and RAM, its
-# sections and its biggest symbols; Enter on one shows its bytes.
+# A firmware in the binary inspector: its sections, in the strip coloured by
+# how random their bytes are and listed under it.
 if want fwimage && [ -n "$armgcc" ]; then
     # (A motor controller's firmware for an STM32F411, built here by Arm's
     # GNU toolchain.)
@@ -1504,9 +1504,7 @@ SECTIONS {
 LD
     (cd "$mc" && "$armgcc" -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -O2 -g -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
         -Wl,--no-warn-rwx-segments -T stm32f411.ld -o controller.elf controller.c)
-    W=2640  # (a little wider: the ELF and the bytes each whole)
-    (cd "$mc" && shot fwimage "frame;open:$mc/controller.elf;settle;frame;key:ctrl+Home;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;settle;frame;command:Move the tab to the split on the right;settle;frame;click:661,300;drag:645,300;drag:632,300;release;frame;frame" "$mc/controller.c")
-    W=2560
+    (cd "$mc" && shot fwimage "frame;open:$mc/controller.elf;settle;frame;key:2;settle;frame;frame" "$mc/controller.c")
 fi
 
 # F5 on a board: the firmware built, flashed through its ST-LINK with the

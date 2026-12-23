@@ -384,6 +384,8 @@ struct Config {
     int test_stress_jobs = 0;         // and how many of them at once: 0, as many as the machine has cores
     int test_stress_seconds = 60;     // and how long one may take before it is stopped and counted as failed (a deadlock)
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
+    std::string test_golden_update;   // what makes the tests write their expected files again, for "Review the changed expected files": words before their command (UPDATE_GOLDEN=1) or an option (--update-golden); "": found
+    std::vector<std::string> test_golden_files;  // more files that are tests' expected ones (goldenfiles.hpp), as globs from the project's folder
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp) and its test suites in the Tests tab (lit's, DejaGnu's): each setting's added (a relative one the open folder's)

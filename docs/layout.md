@@ -197,6 +197,18 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
+- `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
+- `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
+- `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
+- `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
+- `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
+- `binhex.cpp`: The binary inspector's Hex tab (bininspect.hpp)
+- `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
+- `bininspect.cpp, bininspect.hpp`: The binary inspector
+- `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
+- `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
+- `binsymbols.cpp`: The binary inspector's Symbols tab (bininspect.hpp)
+- `bintabs.cpp`: The binary inspector's Overview and Sections tabs (bininspect.hpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
 - `bitlogic.cpp, bitlogic.hpp`: Logic of single bits, each function of them kept once (a binary decision diagram)
 - `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
@@ -314,6 +326,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
+- `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`), for the Waves view (debugger.cpp)
@@ -413,6 +426,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
 - `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
 - `luaapi_store.cpp`: blit.store and blit.db
+- `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
@@ -595,6 +609,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
 - `timingcheck.cpp, timingcheck.hpp`: A WaveDrom timing diagram read as data (WaveJSON: wavedrom.cpp draws it), and its named constraints checked against the waves.
+- `timinglog.cpp, timinglog.hpp`: Setup and hold violations out of a timing simulation's log, and where in a dump each one is (the wave tab marks them: wavetabs.cpp).
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
@@ -638,6 +653,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavedecode.cpp, wavedecode.hpp`: Protocol decoders: a dump's signals read as the transactions they carry, each decoded into a row of its own (a string lane: a box a byte, a beat, a transfer,...
 - `wavedrom.cpp`: WaveDrom timing diagrams (a ```wavedrom fence, or a diagram source that is WaveJSON: an object with a "signal" list), drawn as the other diagrams are.
 - `waveflow.cpp, waveflow.hpp`: Questions asked of a dump's cycles (wavetabs.cpp asks them, appsv.cpp shows the answers)
+- `waveline.cpp, waveline.hpp`: A line of a wave tab that a script, a model or a log answers (wavescript.hpp), kept up with the dump
+- `wavemodel.cpp, wavemodel.hpp`: A golden model against a design ("Waves: compare with a model…")
+- `wavescript.cpp, wavescript.hpp`: Rows of a wave tab that a script makes
 - `wavetabs.cpp, wavetabs.hpp`: The wave tabs: each a dump's waves in a tab of its own (wavetabs.cpp says how they are read, painted and kept).
 - `wavetile.cpp, wavetile.hpp`: The wave tab's lanes as pictures (wavetabs.cpp places them as PictureDraws)
 - `waveview.cpp, waveview.hpp`: What the wave tab lists and how (wavetabs.cpp)
@@ -660,6 +678,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
+- `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
+- `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
@@ -750,7 +770,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfpgause.cpp, appfpgause.hpp`: "Show utilization by module" and "Show utilization and timing by commit" (appfpgause.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
-- `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled
+- `appfwimage.cpp, appfwimage.hpp`: Firmware on a board: its flash read back and compared with its image
 - `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
@@ -872,7 +892,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
-- `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
@@ -903,6 +922,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
+- `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)
 - `appteststress.cpp, appteststress.hpp`: "Stress the test" for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
@@ -923,6 +943,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appvimfeature.cpp`: Modal editing in the window (appvim.hpp)
 - `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
+- `appwavescript.cpp, appwavescript.hpp`: What answers the wave tab's scripted rows (appwavescript.cpp)
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
 - `appworkbench.cpp`: The workbench's tabs (milestone 24) woken from their workers as one (Wake::kWorkbench)

@@ -197,7 +197,6 @@ bool App::event_asked(const SDL_Event& e) {
         case Wake::kSchematic:
         case Wake::kDesktop:
         case Wake::kInstall:
-        case Wake::kImage:
         case Wake::kBoardAction:
         case Wake::kKconfig:
         case Wake::kProbes:

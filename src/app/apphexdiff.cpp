@@ -190,7 +190,7 @@ struct HexDiffFeature::HexUi {
 // file…" (as suits the file in front): it with one chosen.
 void HexDiffFeature::pick(bool bytes) {
     const Doc* d = docs_.front_doc();
-    const std::string a = d && !d->ed.path.empty() ? (is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path)) : std::string();
+    const std::string a = d && !d->file().empty() ? (is_remote(d->file()) ? d->file() : full_path(d->file())) : std::string();
     if (a.empty()) return status_.notify("Not a file", 1);
     u8 kind = kDiffBytes;
     if (!bytes) {

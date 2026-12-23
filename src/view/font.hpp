@@ -172,8 +172,8 @@ public:
 
     // Icons blit draws itself, for fonts that bring none. Each is two cells
     // wide: the slot of its left half comes back, the right half is the
-    // next slot.
-    enum Icon : u32 { kIconFolder, kIconFolderOpen, kIconFile, kIconText, kIconCode, kIconData, kIconImage, kIconArchive, kIconBinary, kIconCount };
+    // next slot. (kIconBug is one cell: its left half alone, for a gutter.)
+    enum Icon : u32 { kIconFolder, kIconFolderOpen, kIconFile, kIconText, kIconCode, kIconData, kIconImage, kIconArchive, kIconBinary, kIconBug, kIconCount };
     u32 icon(u32 id);
     // Where a style's glyphs come from, for diagnostics.
     std::string style_source(u32 style) const;
