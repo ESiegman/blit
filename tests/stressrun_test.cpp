@@ -37,11 +37,11 @@ static std::string asked(const std::string& text) {
 }
 
 static void test_ask() {
-    const std::string plain = "1000 runs, 1 a core, 60 s each, stop at the first failure";
+    const std::string plain = "1000 runs, 1 a core, 60 s each, stop at first failure";
     check("the text it offers", stress_ask_text({}), plain);
     check("and read back", asked(plain), plain);
     check("in any order, some of it", asked("count all, 16 at once, 50"), "50 runs, 16 at once, 60 s each, count every failure");
-    check("a load", asked("2 a core, 4 busy, 2 min, 1 run"), "1 run, 2 a core, 4 busy, 120 s each, stop at the first failure");
+    check("a load", asked("2 a core, 4 busy, 2 min, 1 run"), "1 run, 2 a core, 4 busy, 120 s each, stop at first failure");
     check("not a part of it", asked("20 runs, quickly"), "\"quickly\" is not a part of it");
     check("nor a number's", asked("20 parsecs"), "\"20 parsecs\" is not a part of it");
     check("too many", asked("0 runs"), "\"0 runs\": 1 to 1000000");

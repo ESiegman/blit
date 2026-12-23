@@ -58,7 +58,7 @@ std::vector<std::string_view> words_of(std::string_view s) {
 
 std::string stress_ask_text(const StressAsk& a) {
     return many(a.runs, "run") + ", " + std::to_string(a.at_once) + (a.per_core ? " a core, " : " at once, ") + (a.busy ? std::to_string(a.busy) + " busy, " : std::string()) + std::to_string(a.seconds) + " s each, " +
-           (a.first ? "stop at the first failure" : "count every failure");
+           (a.first ? "stop at first failure" : "count every failure");
 }
 
 bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {

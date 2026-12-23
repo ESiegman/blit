@@ -987,7 +987,7 @@ finds a race, a deadlock or a test that depends on its order sooner than
 running it alone does. blit asks how first, in one line to edit:
 
 ```
-1000 runs, 1 a core, 60 s each, stop at the first failure
+1000 runs, 1 a core, 60 s each, stop at first failure
 ```
 
 | Part | What it sets |
@@ -996,7 +996,7 @@ running it alone does. blit asks how first, in one line to edit:
 | `1 a core`, or `8 at once` | how many run beside each other; more than one a core makes them wait for each other |
 | `4 busy` | processes that only load the machine while the tests run |
 | `60 s each`, or `2 min each` | a run still going after so long is stopped, and has failed (a deadlock) |
-| `stop at the first failure`, or `count every failure` | when to stop |
+| `stop at first failure`, or `count every failure` | when to stop |
 
 Parts left out stay as they were (but for the busy processes: none, unless the line has them). `blit.opt.test.stress_runs` (1000),
 `stress_jobs` (0: one a core) and `stress_seconds` (60) are what it offers

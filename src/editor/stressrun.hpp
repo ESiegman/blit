@@ -20,14 +20,14 @@
 namespace blit {
 
 // What is asked for, as one line: "1000 runs, 1 a core, 60 s each,
-// stop at the first failure".
+// stop at first failure".
 struct StressAsk {
     u32 runs = 1000;
     u32 at_once = 1;       // runs at once ...
     bool per_core = true;  // ... for each core of the machine that runs them
     u32 busy = 0;          // processes that only keep a core busy, beside them
     u32 seconds = 60;      // a run still going after this long has failed
-    bool first = true;     // stop at the first failure, else count them all
+    bool first = true;     // stop at first failure, else count them all
 };
 std::string stress_ask_text(const StressAsk& a);
 // The line read, its parts in any order, what it leaves out as `out` was.

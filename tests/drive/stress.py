@@ -304,7 +304,7 @@ def test_a_race_in_googletest(t):
     check_race(t, "a GoogleTest race", got, 40, "Drains", "queue.cpp:%d: Expected equality of these values: drained (0), 3" % (QUEUE_CPP[: QUEUE_CPP.index("EXPECT_EQ(drained")].count("\n") + 1), lambda s: s % 7 == 0)
     t.check("nothing left of the runs", left(t), [])
     # Until the first: no more than a few of the thousand.
-    got = page(t, Q, f, "%s;%s" % (drains, ask("1000 runs, 4 at once, stop at the first failure")))
+    got = page(t, Q, f, "%s;%s" % (drains, ask("1000 runs, 4 at once, stop at first failure")))
     ended = int((re.search(r"^(\d+) runs?(?: in \d+ seconds?)? \u00b7", got, re.M) or [0, 9999])[1])
     t.check("stopped at the first failure", "within 20" if ended <= 20 and seeds(got) else got, "within 20")
     # The same seed: Enter once, x many times.
@@ -480,6 +480,6 @@ def test_the_question(t):
     got = "\n".join(out(t, "workdir:%s;frame;testdump;%s;%s;frame;findfoot" % (Q, drains, ask("20 runs, 4 sideways")), f))
     t.check("a word it does not know, named", "sideways" in got.split("\n")[-1] or got, True)
     lines = out(t, "workdir:%s;frame;testdump;lua:blit.opt.test.stress_runs = 6;lua:blit.opt.test.stress_jobs = 2;lua:blit.opt.test.stress_seconds = 9;%s;command:Stress the test…;key:Return;stressdump" % (Q, at(QUEUE_CPP, "TEST(Queue, KeepsItsFile)")), f)
-    t.check("the settings are what it offers", [l for l in lines if l.startswith("6 runs, ")], ["6 runs, 2 at once, 9 s each, stop at the first failure"])
+    t.check("the settings are what it offers", [l for l in lines if l.startswith("6 runs, ")], ["6 runs, 2 at once, 9 s each, stop at first failure"])
     lines = out(t, "workdir:%s;frame;testdump;command:Stress the test…" % Q, f)
     t.check("no test at the cursor", last(lines, said), "blit: No test here (the cursor on one, or one chosen in the Tests tab)")
