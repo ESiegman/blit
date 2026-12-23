@@ -411,3 +411,7 @@ def test_on_another_machine(t):
     t.check("a model there", re.sub(r" at .*", "", notes(lines)[-1]), "tb.y against fir.py: 63 samples, 2 samples behind it; largest error 2.67e-05 (0.875 LSB)")
     lines = go("gates.vcd", pick("mark timing violations from a log", "another", "timing sim.log"))
     t.check("a log there", notes(lines)[-1:], ["2 timing violations in sim.log: 1 hold, 1 setup"])
+    # A run there: its output is read here, where its terminal is.
+    t.write("fake/work/.blit/tasks.json", '{ "tasks": [ { "label": "Sim", "command": "cat sim.log; cp gates.vcd ran.vcd", "kind": "simulation" } ] }')
+    lines = t.once("workdir:%s;remotewait;frame;buildrun:Sim;buildwait;simwait;remotewait;wavewait;settle;wavewait" % there, there + "/fir.vcd", size="1600x900")
+    t.check("a run there", [n for n in notes(lines) if "violation" in n], ["2 timing violations in the last run: 1 hold, 1 setup"])

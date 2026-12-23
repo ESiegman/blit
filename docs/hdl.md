@@ -1144,7 +1144,7 @@ checks are read.
   read all the same.
 - On another machine the scripts and models run there, with its Python
   and MATLAB. A file that changes there is not noticed: ask for the rows
-  again. The lists offer no files there, so type the path.
+  again. The lists offer no files there: type the path.
 - A script or a model may take ten minutes. A translator may be asked
   about a million different values.
 - The reader is tested on CVC's own log and on messages people published

@@ -44,8 +44,15 @@ constexpr float kLuaMs = 8;             // Lua's at each look
 
 std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
 
-// "timing run": the output kept of the run that wrote the dump, beside the dump's view.
+// "timing run": the output kept of the run that wrote the dump, beside the
+// dump's view; another machine's dump's here, with blit's own state (its
+// terminal is here).
 std::string run_log_of(const WaveLinePlace& at) {
+    if (is_remote(at.root)) {
+        u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's, of the whole path)
+        for (const char c : at.dump) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+        return blit_state_dir() + "/waves/" + leaf(at.dump) + "-" + std::to_string(h) + ".timing.log";
+    }
     const std::string view = wave_view_path(at.root, at.dump);
     return view.substr(0, view.size() - 5) + ".timing.log";  // (.json)
 }
@@ -165,9 +172,9 @@ void run_matlab(const WaveLineJob& job, const std::string& root, const std::stri
 
 u64 WaveScriptFeature::stamp(const WaveLine& l, const WaveLinePlace& at) {
     if (const ScriptUi::WaveTranslator* t = lua_one(scripts_, l)) return t->id << 1 | 1;
-    if (is_remote(at.root)) return 1;  // (another machine's is not asked at every look: "run the tab's scripts and models again")
-    struct stat st{};
     const std::string file = file_of(l, at, scripts_);
+    if (is_remote(file)) return 1;  // (another machine's is not asked at every look: "run the tab's scripts and models again")
+    struct stat st{};
     if (::stat(file.c_str(), &st) != 0) return 0;
 #ifdef __APPLE__
     const u64 when = static_cast<u64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + static_cast<u64>(st.st_mtimespec.tv_nsec);
@@ -197,7 +204,7 @@ std::vector<WaveLineChoice> WaveScriptFeature::choices(const WaveLine& like, con
         return out;
     }
     if (like.kind == WaveLine::kTiming) {
-        if (here && fs_kind(run_log_of(at)) == 1) out.push_back({"The last run's output", "run"});
+        if (fs_kind(run_log_of(at)) == 1) out.push_back({"The last run's output", "run"});
         if (here)
             for (const std::string& f : files_under(at.root, {".log", ".plg", "transcript"}, 4, 1000)) out.push_back({rel(f), rel(f)});
         return out;
@@ -232,7 +239,6 @@ bool WaveScriptFeature::make(const std::string& name, const WaveLinePlace& at, s
 }
 
 bool WaveScriptFeature::keep_log(const WaveLinePlace& at, const std::string& text, bool anyway, bool* any) {
-    if (is_remote(at.root)) return false;
     *any = !timing_violations(text).empty();
     if (!*any && !anyway) return false;
     const std::string path = run_log_of(at);
@@ -308,7 +314,7 @@ void WaveScriptFeature::begin(const std::shared_ptr<WaveLineJob>& job, bool pyth
         answered(job);
         return {};
     };
-    if (is_remote(root)) {
+    if (is_remote(file)) {
         if (!tasks_.remote_errand(std::move(work))) failed(job, "this blit reaches no other machine");
     } else {
         tasks_.job(std::move(work));
