@@ -86,6 +86,14 @@ struct Reader {
         return w == "**" ? 6 : 0;
     }
 
+    // An operator as rtlmodel.hpp marks it.
+    static std::string mark_of(std::string_view op) {
+        static constexpr std::pair<std::string_view, std::string_view> kMarks[] = {{"and", "&"}, {"nand", "&"}, {"or", "|"}, {"nor", "|"}, {"xor", "^"}, {"xnor", "~^"}, {"sll", "<<"}, {"srl", ">>"}, {"mod", "%"}, {"rem", "%"}};
+        for (const auto& [word, mark] : kMarks)
+            if (op == word) return std::string(mark);
+        return std::string(op);
+    }
+
     RtlExpr expr(size_t& k, size_t end, int least = 0) const {
         RtlExpr a = unary(k, end);
         while (k < end) {
@@ -113,10 +121,12 @@ struct Reader {
             std::vector<RtlExpr> kids;
             kids.push_back(std::move(a)), kids.push_back(std::move(b));
             a = rtl_make(what, std::move(kids));
+            if (what != Op::kJoin) a.mark = mark_of(op);
             if (op == "nand" || op == "nor") {
                 std::vector<RtlExpr> one;
                 one.push_back(std::move(a));
                 a = rtl_make(Op::kNot, std::move(one));
+                a.mark = "~";
             }
         }
         return a;
@@ -129,20 +139,26 @@ struct Reader {
             ++k;
             std::vector<RtlExpr> kids;
             kids.push_back(unary(k, end));
-            return rtl_make(Op::kNot, std::move(kids));
+            RtlExpr e = rtl_make(Op::kNot, std::move(kids));
+            e.mark = "~";
+            return e;
         }
         if (w == "+" || w == "-" || w == "abs" || operator_at(k) == 1) {  // (and v: a vector's bits, all of them)
+            const std::string mark = "1" + (w == "nand" ? "~&" : w == "nor" ? "~|" : mark_of(w));
             ++k;
             std::vector<RtlExpr> kids;
             kids.push_back(unary(k, end));
-            return rtl_make(Op::kOther, std::move(kids));
+            RtlExpr e = rtl_make(Op::kOther, std::move(kids));
+            e.mark = mark;
+            return e;
         }
         if (w == "??") return unary(++k, end);
         return primary(k, end);
     }
 
     // A list's items in ( ), each without the name it is given to (valid => v).
-    std::vector<RtlExpr> items(size_t open, size_t end) const {
+    // `names`: those names.
+    std::vector<RtlExpr> items(size_t open, size_t end, std::vector<std::string>* names_given = nullptr) const {
         std::vector<RtlExpr> out;
         const size_t close = std::min(hdl_skip_group(t, open), end);
         size_t from = open + 1;
@@ -151,6 +167,7 @@ struct Reader {
             const size_t arrow = find(from, k, {"=>"});
             const size_t first = arrow < k ? arrow + 1 : from;
             if (first < k) out.push_back(value(first, k));
+            if (first < k && names_given) names_given->push_back(first > from ? text(from, arrow) : std::string());
             from = k + 1;
         }
         return out;
@@ -171,11 +188,11 @@ struct Reader {
             return e;
         }
         if (is(k, "(")) {
-            std::vector<RtlExpr> in = items(k, end);
+            std::vector<RtlExpr> in = items(k, end, &e.names);
             const bool aggregate = in.size() != 1 || find(k + 1, std::min(hdl_skip_group(t, k), end), {"=>"}) < std::min(hdl_skip_group(t, k), end);
             k = past(k);
             if (!aggregate) return RtlExpr(in[0]);
-            e.kids = std::move(in);
+            e.kids = std::move(in), e.mark = "each";
             return e;
         }
         if (!a.ident || vhdl_reserved(a.low)) return e;
@@ -208,7 +225,10 @@ struct Reader {
                 k = close + 1;
             } else if (is(k, "'") && k + 1 < end) {
                 if (is(k + 1, "(")) {  // (a qualified expression)
-                    for (RtlExpr& x : items(k + 1, end)) e.kids.push_back(std::move(x));
+                    const size_t close = std::min(hdl_skip_group(t, k + 1), end);
+                    e.kids = items(k + 1, end, &e.names);
+                    const bool each = e.kids.size() != 1 || find(k + 2, close, {"=>"}) < close;
+                    e.path = path, e.mark = each ? "each" : "cast";
                     k = past(k + 1);
                     return e;
                 }
@@ -223,7 +243,7 @@ struct Reader {
                 }
                 // ('length, 'range, 'high: a type's, never read; the rest unknown)
                 RtlExpr attribute;
-                attribute.line = a.line, attribute.col = a.col;
+                attribute.line = a.line, attribute.col = a.col, attribute.path = path + "'" + what;
                 if (is(k, "(")) k = past(k);
                 attribute.op = what == "length" || what == "range" || what == "high" || what == "low" || what == "left" || what == "right" ? Op::kConst : Op::kUnknown;
                 return attribute;
@@ -237,17 +257,27 @@ struct Reader {
             e.op = Op::kEdge, e.rising = root == "rising_edge";
             return e;
         }
+        e.path = std::move(path), e.part = std::move(part);
         if (names.consts.contains(root) && !names.own.contains(root)) {
             e.op = Op::kConst;
             return e;
         }
-        if (!signal) return e;  // (a call, a variable: what it is given is read)
-        e.op = Op::kSignal, e.path = std::move(path), e.part = std::move(part);
+        if (!signal) {  // (a call, a variable: what it is given is read)
+            if (used && !names.own.contains(root)) e.mark = "call";
+            return e;
+        }
+        e.op = Op::kSignal;
         e.wide = !field && (e.wide || used < d->second);
         return e;
     }
 
     // ------------------------------------------------------- statements
+
+    std::string text(size_t from, size_t to) const {
+        std::string out;
+        for (size_t k = from; k < std::min(to, stop); ++k) out += is(k, "downto") || is(k, "to") ? " " + t[k].low + " " : (k > from && t[k].ident && t[k - 1].ident ? " " : "") + t[k].low;
+        return out;
+    }
 
     // target <= value; or target := value; from k to its ;.
     bool assignment(size_t k, size_t end, RtlStmt* s, bool* timed) {
@@ -280,13 +310,21 @@ struct Reader {
         size_t q = from;
         s->targets.push_back(primary(q, op));
         std::vector<RtlExpr> kids;
+        std::vector<std::string> what{""};
         kids.push_back(whole(k + 1, select));
         for (size_t a = op + 1; a < end;) {
-            const size_t comma = find(a, end, {","});
-            kids.push_back(whole(a, find(a, comma, {"when"})));
+            const size_t comma = find(a, end, {","}), when = find(a, comma, {"when"});
+            kids.push_back(whole(a, when)), what.emplace_back();
+            for (size_t c = when + 1; c < comma;) {
+                const size_t bar = find(c, comma, {"|"});
+                kids.push_back(whole(c, bar)), what.emplace_back(is(c, "others") ? "others" : "when");
+                c = bar + 1;
+            }
             a = comma + 1;
         }
-        s->reads.push_back(rtl_make(Op::kOther, std::move(kids)));
+        RtlExpr all = rtl_make(Op::kOther, std::move(kids));
+        all.mark = "select", all.names = std::move(what);
+        s->reads.push_back(std::move(all));
         return true;
     }
 
@@ -346,7 +384,7 @@ struct Reader {
             s.kind = RtlStmt::Kind::kLoop;
             const size_t loop = find(k, stop, {"loop"});
             std::string index;
-            if (is(k, "for") && k + 1 < stop) index = t[k + 1].low;
+            if (is(k, "for") && k + 1 < stop) index = t[k + 1].low, s.over.name = index, s.over.range = text(k + 3, loop);
             if (is(k, "while")) s.reads.push_back(whole(k + 1, loop));
             const bool added = !index.empty() && names.own.insert(index).second;
             RtlArm arm;
@@ -359,6 +397,10 @@ struct Reader {
         const size_t end = semi(k);
         if (is(k, "wait")) {
             *timed = true;
+        } else if (is(k, "return") && k + 1 < end) {
+            s.kind = RtlStmt::Kind::kReturn;
+            s.reads.push_back(whole(k + 1, end));
+            out->push_back(std::move(s));
         } else if (is(k, "with")) {
             if (selected(k, end, &s)) out->push_back(std::move(s));
         } else if (is(k, "(") || (t[k].ident && !vhdl_reserved(t[k].low))) {
@@ -368,7 +410,7 @@ struct Reader {
             }
             out->push_back(std::move(s));
         }
-        return end + 1;  // (null, report, assert, return, next, exit: nothing for the checks)
+        return end + 1;  // (null, report, assert, next, exit: nothing for the checks)
     }
 
     // A process from its word at k; past its end process;.
@@ -416,6 +458,9 @@ struct Reader {
         return semi(k) + 1;
     }
 
+    // The function whose word (or `pure`) is at k, to its last ; at `end`.
+    void function(size_t k, size_t end, std::map<std::string, RtlFunction>* to) const;
+
     // A declaration's last ; (a record's and a component's after its end).
     size_t declaration_end(size_t k) const {
         if (is(k, "component")) {
@@ -448,7 +493,9 @@ struct Reader {
             } else if (w == "begin") {
                 ++k;
             } else if (w == "function" || w == "procedure" || w == "pure" || w == "impure") {
-                k = vhdl_skip_subprogram(t, k, stop) + 1;
+                const size_t end = vhdl_skip_subprogram(t, k, stop);
+                function(k, end, &m->functions);
+                k = end + 1;
             } else if (kDecl.contains(w)) {
                 k = declaration_end(k) + 1;
             } else if (w == "postponed") {
@@ -597,6 +644,53 @@ void constants_in(std::string_view src, const std::vector<Tok>& t, size_t k, siz
     }
 }
 
+void Reader::function(size_t k, size_t end, std::map<std::string, RtlFunction>* to) const {
+    if (is(k, "pure") || is(k, "impure")) ++k;
+    if (!is(k, "function") || k + 1 >= end || !t[k + 1].ident) return;
+    const std::string name = t[k + 1].low;
+    RtlFunction f;
+    k += 2;
+    if (is(k, "(")) {
+        const size_t close = hdl_skip_group(t, k);
+        for (size_t q = k + 1; q < close;) {
+            const size_t semi = std::min(vhdl_to_semi(t, q, close), close), colon = find(q, semi, {":"});
+            size_t type = colon + 1;
+            if (is(type, "in")) ++type;
+            const RtlWidth w = type < semi ? type_at(t, &type) : RtlWidth{};
+            for (; q < colon; ++q)
+                if (t[q].ident && !vhdl_reserved(t[q].low)) f.takes.emplace_back(t[q].low, w);
+            q = semi + 1;
+        }
+        k = close + 1;
+    }
+    if (!is(k, "return")) return;
+    f.gives = type_at(t, &(++k));
+    if (!is(k, "is")) return;  // (its declaration alone)
+    Reader r{t, names, end};
+    for (const auto& [arg, w] : f.takes) r.names.own.insert(arg);
+    std::vector<RtlStmt> first;
+    for (++k; k < end && !is(k, "begin"); k = declaration_end(k) + 1) {
+        if (!is(k, "variable") && !is(k, "constant")) continue;
+        const size_t semi = declaration_end(k), colon = find(k, semi, {":"}), value = find(k, semi, {":="});
+        size_t type = colon + 1;
+        const RtlWidth w = type < semi ? type_at(t, &type) : RtlWidth{};
+        for (size_t q = k + 1; q < colon; ++q) {
+            if (!t[q].ident) continue;
+            r.names.own.insert(t[q].low), f.locals[t[q].low] = w;
+            if (value >= semi) continue;
+            RtlStmt s;
+            s.at_once = true, s.line = t[q].line, s.col = t[q].col;
+            size_t at = q;
+            s.targets.push_back(r.primary(at, q + 1)), s.reads.push_back(r.value(value + 1, semi));
+            f.body.push_back(std::move(s));
+        }
+    }
+    bool timed = false;
+    r.stmts(k + 1, &f.body, &timed);
+    rtl_join_ifs(&f.body);
+    if (!timed) to->try_emplace(name, std::move(f));
+}
+
 RtlExpr vhdl_expr(const RtlModule& m, std::string_view text) {
     const std::vector<Tok> t = vhdl_tokens(text);
     Names names;
@@ -628,6 +722,16 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
         });
         i = stop;
     }
+    for (size_t i = 0; i + 3 < t.size(); ++i) {  // (its package bodies' functions)
+        if (t[i].low != "package" || t[i + 1].low != "body") continue;
+        const Reader r{t, {}, t.size()};
+        for (size_t k = i + 4; k < t.size() && t[k].low != "end";) {
+            const bool sub = t[k].low == "function" || t[k].low == "procedure" || t[k].low == "pure" || t[k].low == "impure";
+            const size_t end = sub ? vhdl_skip_subprogram(t, k, t.size()) : r.declaration_end(k);
+            if (sub) r.function(k, end, &f.functions);
+            i = end, k = end + 1;
+        }
+    }
     for (size_t i = 0; i + 4 < t.size(); ++i) {
         if (t[i].low != "architecture" || !t[i + 1].ident || t[i + 2].low != "of" || t[i + 4].low != "is") continue;
         const auto entity = ix->modules.find(t[i + 3].low);
@@ -638,7 +742,17 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
         widths_of(entity->second, t, &m);
         const size_t from = i;
         i = r.concurrent(i + 5, &m) - 1;
-        constants_in(text, t, from, std::min(i + 1, t.size()), [&](const std::string& name, const RtlWidth& w, const std::string&) {
+        // (Its signals' first values.)
+        for (size_t k = from; k + 3 < std::min(i + 1, t.size()); ++k) {
+            if (t[k].low != "signal") continue;
+            const size_t semi = vhdl_to_semi(t, k, t.size()), value = r.find(k, semi, {":="});
+            if (value < semi)
+                for (size_t q = k + 1; q < semi && t[q].low != ":"; ++q)
+                    if (t[q].ident) m.starts.try_emplace(t[q].low, r.whole(value + 1, semi));
+            k = semi;
+        }
+        constants_in(text, t, from, std::min(i + 1, t.size()), [&](const std::string& name, const RtlWidth& w, const std::string& value) {
+            if (!value.empty()) m.values.try_emplace(name, value);
             const auto [it, fresh] = m.locals.try_emplace(name, w);
             if (!fresh && (it->second.type != w.type || it->second.packed != w.packed)) it->second = {"?", {}, {}, {}};
         });
