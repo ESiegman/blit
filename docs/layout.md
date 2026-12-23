@@ -197,6 +197,18 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
+- `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
+- `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
+- `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
+- `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
+- `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
+- `binhex.cpp`: The binary inspector's Hex tab (bininspect.hpp)
+- `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
+- `bininspect.cpp, bininspect.hpp`: The binary inspector
+- `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
+- `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
+- `binsymbols.cpp`: The binary inspector's Symbols tab (bininspect.hpp)
+- `bintabs.cpp`: The binary inspector's Overview and Sections tabs (bininspect.hpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
 - `bitlogic.cpp, bitlogic.hpp`: Logic of single bits, each function of them kept once (a binary decision diagram)
 - `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
@@ -217,7 +229,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
-- `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
+- `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
+- `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
+- `cankcd.cpp`: A KCD file (Kayak's CAN database, XML) read into what a DBC is read into (can.hpp)
+- `canreplay.cpp, canreplay.hpp`: A CAN log sent onto a bus again (appcanreplay.cpp)
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
@@ -377,6 +392,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `itraceriscv.cpp`: RISC-V's standard trace encoder (Efficient Trace for RISC-V, "E-Trace"), its instruction packets read (itrace.hpp).
 - `itraceunit.cpp, itraceunit.hpp`: The trace units of chips (itrace.hpp)
 - `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
+- `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
@@ -671,6 +687,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
+- `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
+- `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
@@ -679,7 +697,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
-- `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
+- `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
+- `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
@@ -761,7 +780,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfpgause.cpp, appfpgause.hpp`: "Show utilization by module" and "Show utilization and timing by commit" (appfpgause.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
-- `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled
+- `appfwimage.cpp, appfwimage.hpp`: Firmware on a board: its flash read back and compared with its image
 - `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
@@ -883,7 +902,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
-- `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)

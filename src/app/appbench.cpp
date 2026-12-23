@@ -102,7 +102,6 @@
 #include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
-#include "appsize.hpp"
 #include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
@@ -124,7 +123,7 @@
 #include "apppacks.hpp"
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
-#include "appfwimage.hpp"
+#include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
 #include "apprtos.hpp"
@@ -2430,8 +2429,10 @@ void App::run_script(const char* script) {
             const std::string was = dbg().debug_live_dump();
             if (!settle_until([&] { const std::string now = dbg().debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "livewait: %s\n", dbg().debug_live_dump().c_str());
-        } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
-            std::fprintf(stderr, "%s\n", fwimage().dump().c_str());
+        } else if (verb == "fwdump") {  // the tab in front's lines, joined by |
+            std::string lines = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
+            std::ranges::replace(lines, '\n', '|');
+            std::fprintf(stderr, "%s\n", lines.c_str());
         } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
             std::fprintf(stderr, "%s\n", board_tools().table_dump().c_str());
         } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
@@ -2463,10 +2464,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", kconfig().dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
             if (!settle_until([&] { return kconfig().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig().dump().c_str());
-        } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
-            std::fprintf(stderr, "%s\n", size_view().dump().c_str());
-        } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
-            std::fprintf(stderr, "%s\n", size_view().treemap_dump().c_str());
+        } else if (verb == "bindump") {  // the binary inspector in front's lines, joined by |; bindump:strip, its sections' strip; :boxes, its treemap; :click:NAME, one of them pressed (appbinary.cpp)
+            std::fprintf(stderr, "%s\n", binary().dump(arg).c_str());
+        } else if (verb == "binwait") {  // binwait:TEXT, nothing is being read and the binary inspector in front has TEXT in it (30 s at most)
+            if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", dbg().debug_periph_dump().c_str());
         } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits

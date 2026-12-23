@@ -24,6 +24,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "appbinary.hpp"
 #include "appcommands.hpp"
 #include "perfhud.hpp"
 #include "appdesktop.hpp"
@@ -376,7 +377,6 @@ u32 App::front_have() const {
     const std::string lang = front.term ? std::string() : file_language();
     if (front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab") have |= kNeedCells;
     if (front.pdf) have |= kNeedPdf;
-    if (front.hex) have |= kNeedHex;
     const std::string& path = front.ed.path;
     if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
@@ -384,6 +384,7 @@ u32 App::front_have() const {
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
     App& self = const_cast<App&>(*this);  // (asking changes nothing)
+    if (front.hex || self.binary().hex_in_front()) have |= kNeedHex;
     if (self.serial_mon().here(nullptr, false)) have |= kNeedSerial | kNeedStream;
     else if (self.serial_mon().stream_here(nullptr, false)) have |= kNeedStream;
     if (front.has_own_text()) have |= kNeedText;
@@ -1025,6 +1026,7 @@ void App::menu_create() {
         {"Compare the picture with another\xE2\x80\xA6", "Compare"},
         {"Compare the firmware image with another build\xE2\x80\xA6", "Compare"},
         {"Open the file as hex", "View the file as"},
+        {"Inspect a binary\xE2\x80\xA6", "View the file as"},
         {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
         {"Show as a tree", "View the file as"},
         {"Show the CSV or TSV file as a table, or as text", "View the file as"},

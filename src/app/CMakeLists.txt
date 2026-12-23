@@ -12,6 +12,8 @@ add_executable(blit
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp
+  appbinary.cpp
+  appbinsize.cpp
   appbitfields.cpp
   appble.cpp
   appblitcrash.cpp
@@ -22,6 +24,7 @@ add_executable(blit
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
+  appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
   appflashlayout.cpp
@@ -221,7 +224,6 @@ add_executable(blit
   appshape.cpp
   appshare.cpp
   appsim.cpp
-  appsize.cpp
   appslurm.cpp
   appslx.cpp
   appsnippet.cpp

@@ -14,6 +14,18 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  binarchive.cpp
+  bincode.cpp
+  bincompare.cpp
+  binelf.cpp
+  binfile.cpp
+  binhex.cpp
+  binimage.cpp
+  bininspect.cpp
+  binmacho.cpp
+  binsizes.cpp
+  binsymbols.cpp
+  bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
   bitsliceverilog.cpp
@@ -31,6 +43,9 @@ target_sources(blit PRIVATE
   c4.cpp
   callorder.cpp
   can.cpp
+  canbits.cpp
+  cankcd.cpp
+  canreplay.cpp
   cargo.cpp
   cargotests.cpp
   cdc.cpp
@@ -186,6 +201,7 @@ target_sources(blit PRIVATE
   itracemtb.cpp
   itraceriscv.cpp
   itraceunit.cpp
+  j1939.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp
