@@ -55,8 +55,8 @@ def boxes(out):
 
 def problems(out, name):
     """The rows of a set of problems."""
-    line = next((l for l in out if "| " + name in l), "")
-    return re.findall(r">?([EW] \d+:\d+ .*?)(?= \| |$)", line)
+    sets = [s for l in out if l.startswith("button:") for s in l.split(" | ", 1)[1].split(" |  | ")]
+    return re.findall(r">?([EW] \d+:\d+ .*?)(?= \| |$)", next((s for s in sets if s.startswith(name)), ""))
 
 
 def chosen(out):
