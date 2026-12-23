@@ -892,7 +892,7 @@ void FpgaGenFeature::fpga_import_xpr() {
             opts += "}";
         }
         tcl += "synth_design -top " + top + " -part $part" + opts + "\nwrite_checkpoint -force build/post_synth.dcp\nopt_design\nplace_design\nroute_design\n"
-               "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\n"
+               "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\nreport_utilization -hierarchical -file build/hierarchy.rpt\n"
                "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
                "write_bitstream -force build/" + top + ".bit\n";
         put("build.tcl", tcl);

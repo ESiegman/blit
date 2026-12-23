@@ -161,6 +161,7 @@
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
+#include "appfpgause.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
@@ -2150,6 +2151,7 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     SizeFeature size_view{core, core, core, core, core};
+    FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
@@ -2335,6 +2337,7 @@ HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
+FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
 SizeFeature& App::size_view() { return features().size_view; }
@@ -2554,6 +2557,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "json") return features_->json_trees.busy();
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "sizes") return features_->size_view.busy();
+    if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();
     if (which == "fpga") return features_->fpga_runs.busy();

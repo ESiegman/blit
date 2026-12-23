@@ -33,6 +33,7 @@
 #include "look.hpp"
 #include "picturestore.hpp"
 #include "sizemap.hpp"
+#include "treemapdraw.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 
@@ -384,70 +385,32 @@ void SizeFeature::paint() {
         r.painted = true, r.gen = gen;
         DiagramFont font;
         font.open(font_path, font_index, fallbacks);
-        const float W = 960, H = 600, top = size * 2.2f;
-        Drawing dr;
-        dr.w = W, dr.h = H + top;
+        const PictureStyle style{&font, size, density, pal};
+        const float W = 960, H = 600;
         const SizeNode& z = tree->nodes[zoom];
         // (At the top, each region's own: their sum counts what is copied
         // from flash to RAM (.data) twice.)
         std::string head = zoom ? tree->path(zoom) + "  " + size_words(z.size) : std::string("Where the bytes are");
         if (!zoom)
             for (size_t k = 0; k < z.kids.size(); ++k) head += (k ? ", " : "  ") + tree->nodes[z.kids[k]].name + " " + size_words(tree->nodes[z.kids[k]].size);
-        dr.text(head, 4, size * 1.4f, size, pal.of(kMdText), font, 0, true);
-        static constexpr u8 kTints[] = {kMdSlice0, kMdSlice1, kMdSlice2, kMdSlice3, kMdAnsiBlue, kMdAnsiMagenta, kMdAnsiCyan, kMdAnsiGreen};
-        size_t colour = 0;
-        std::map<u32, u8> tint_of;  // (a first-level box's tint, its children's lighter)
-        // (A label cut to fit, "…" at its end; "" where not even a letter does.)
-        auto fit = [&](std::string t, float fs, float room, bool bold) {
-            if (font.width(t, fs, bold) <= room) return t;
-            while (!t.empty()) {
-                do t.pop_back();
-                while (!t.empty() && (static_cast<u8>(t.back()) & 0xC0) == 0x80);
-                if (font.width(t + "\xE2\x80\xA6", fs, bold) <= room) return t.size() < 3 ? std::string() : t + "\xE2\x80\xA6";
-            }
-            return t;
-        };
         // (An archive member by its own name: "libc_a-printf.o", not "libc_nano.a(libc_a-printf.o)".)
         auto shown = [](const std::string& name) {
             const size_t open = name.find('(');
             return open != std::string::npos && name.ends_with(")") && name.find(".a(") != std::string::npos ? name.substr(open + 1, name.size() - open - 2) : name;
         };
+        std::vector<TreemapBox> boxes;
         for (const SizeBox& b : size_treemap(*tree, zoom, W, H, 2)) {
             const SizeNode& n = tree->nodes[b.node];
             if (b.level == 2 && tree->nodes[n.parent].kids.size() == 1) continue;  // (one box in one: nothing to say)
-            u8 tint = kMdSlice0;
-            if (b.level == 1) tint = tint_of[b.node] = kTints[colour++ % std::size(kTints)];
-            else if (const auto it = tint_of.find(n.parent); it != tint_of.end()) tint = it->second;
-            RasterPath p;
-            p.rect(b.x + 1, b.y + top + 1, std::max(0.f, b.w - 2), std::max(0.f, b.h - 2), 2);
-            dr.shape(std::move(p), pal.tone(tint, b.level == 1 ? 0.35f : 0.6f), pal.of(kMdBorder), 1);
-            // (Its name and size where they fit: a box with boxes in it at its top, one with none in its middle.)
-            const float fs = size * (b.level == 1 ? 0.95f : 0.8f), room = b.w - 10;
-            if (room < fs || b.h < fs * 1.5f) continue;
-            const std::string name = shown(n.name), sz = size_words(n.size);
-            const bool nested = b.level == 1 && n.kids.size() > 1 && b.h > fs * 4;
-            if (nested || b.h < fs * 3) {  // (one line: "name  size", the size left off where it does not fit)
-                const float y = nested ? b.y + top + fs * 1.15f : b.y + top + b.h / 2 + fs * 0.35f;
-                const std::string both = name + "  " + sz;
-                dr.text(fit(font.width(both, fs, b.level == 1) <= room ? both : name, fs, room, b.level == 1), b.x + 5, y, fs, pal.of(kMdText), font, 0, b.level == 1);
-            } else {
-                const float y = b.y + top + b.h / 2 - fs * 0.25f;
-                dr.text(fit(name, fs, room, b.level == 1), b.x + 5, y, fs, pal.of(kMdText), font, 0, b.level == 1);
-                dr.text(fit(sz, fs, room, false), b.x + 5, y + fs * 1.3f, fs, pal.of(kMdText), font);
-            }
+            TreemapBox t;
+            t.x = b.x, t.y = b.y, t.w = b.w, t.h = b.h, t.level = b.level;
+            t.nested = b.level == 1 && n.kids.size() > 1 && b.h > size * 3.8f;
+            t.name = shown(n.name), t.amount = size_words(n.size);
+            boxes.push_back(std::move(t));
         }
-        const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
-        RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-        diagram_paint(dr, scale, font, &img);
-        std::vector<u8>& px = img.pixels();
-        const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
-        for (size_t i = 0; i + 3 < px.size(); i += 4) {
-            const float a = px[i + 3] / 255.f;
-            for (int c = 0; c < 3; ++c) px[i + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[i + static_cast<size_t>(c)] + bg[c] * (1 - a)));
-            px[i + 3] = 255;
-        }
-        r.w = img.w(), r.h = img.h();
-        r.rgba = std::move(px);
+        Picture pic = drawing_picture(treemap_draw(head, boxes, W, H, style), style);
+        r.w = pic.w, r.h = pic.h;
+        r.rgba = std::move(pic.rgba);
         std::lock_guard l(keep->mu);
         keep->done.push_back(std::move(r));
         post_wake(Wake::kSizes);

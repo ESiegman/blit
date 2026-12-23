@@ -127,10 +127,16 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             "CREATE TABLE compile_times(id INTEGER PRIMARY KEY, commit_id TEXT NOT NULL, at INTEGER NOT NULL, dir TEXT NOT NULL, output TEXT NOT NULL,"
                             " ms REAL NOT NULL, UNIQUE(dir, output, commit_id));",
                             {}});
+    // (Each FPGA build's numbers and modules at its sources' commit: fpgahistory.hpp.)
+    s.migrations.push_back({4,
+                            "CREATE TABLE fpga_runs(id INTEGER PRIMARY KEY, task TEXT NOT NULL, commit_id TEXT NOT NULL, sources TEXT NOT NULL, at INTEGER NOT NULL,"
+                            " numbers TEXT NOT NULL, modules TEXT NOT NULL);",
+                            {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
     s.caps.push_back({"feed", "id", "length(log) + length(cmd)", 2000, 32u << 20});
     s.caps.push_back({"telemetry", "id", "", 50000, 0});
     s.caps.push_back({"compile_times", "at", "", 200000, 0});
+    s.caps.push_back({"fpga_runs", "id", "length(modules) + length(sources)", 1000, 32u << 20});
     s.file_bytes = 128u << 20;
     return s;
 }

@@ -1,0 +1,101 @@
+{
+   "creator": "Yosys 0.66 (git sha1 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51)",
+   "invocation": "stat -json ",
+   "modules": {
+      "\\buffer": {
+         "num_wires":         35,
+         "num_wire_bits":     120,
+         "num_pub_wires":     35,
+         "num_pub_wire_bits": 120,
+         "num_ports":         6,
+         "num_port_bits":     36,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         48,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "SB_DFF": 27,
+            "SB_LUT4": 20,
+            "SB_RAM40_4K": 1
+         }
+      },
+      "\\fir": {
+         "num_wires":         5,
+         "num_wire_bits":     57,
+         "num_pub_wires":     5,
+         "num_pub_wire_bits": 57,
+         "num_ports":         3,
+         "num_port_bits":     25,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         16,
+         "num_submodules":       2,
+         "num_cells_by_type": {
+            "SB_LUT4": 16,
+            "mac": 2
+         }
+      },
+      "\\mac": {
+         "num_wires":         108,
+         "num_wire_bits":     333,
+         "num_pub_wires":     108,
+         "num_pub_wire_bits": 333,
+         "num_ports":         4,
+         "num_port_bits":     33,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         207,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "SB_CARRY": 12,
+            "SB_DFF": 16,
+            "SB_LUT4": 179
+         }
+      },
+      "\\top": {
+         "num_wires":         22,
+         "num_wire_bits":     59,
+         "num_pub_wires":     22,
+         "num_pub_wire_bits": 59,
+         "num_ports":         4,
+         "num_port_bits":     18,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         25,
+         "num_submodules":       2,
+         "num_cells_by_type": {
+            "SB_CARRY": 7,
+            "SB_DFF": 9,
+            "SB_LUT4": 9,
+            "buffer": 1,
+            "fir": 1
+         }
+      }
+   },
+      "design": {
+         "num_wires":         278,
+         "num_wire_bits":     902,
+         "num_pub_wires":     278,
+         "num_pub_wire_bits": 902,
+         "num_ports":         21,
+         "num_port_bits":     145,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         503,
+         "num_submodules":       2,
+         "num_cells_by_type": {
+            "SB_CARRY": 31,
+            "SB_DFF": 68,
+            "SB_LUT4": 403,
+            "SB_RAM40_4K": 1,
+            "buffer": 1,
+            "fir": 1
+         }
+      }
+}
+

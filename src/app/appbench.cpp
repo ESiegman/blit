@@ -96,6 +96,7 @@
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
+#include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appsize.hpp"
@@ -2546,6 +2547,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", netlist().dump().c_str());
         } else if (verb == "netlistwait") {  // the netlist read (or written by Vivado) and drawn (60 s at most)
             if (!settle_until([&] { return !netlist().busy(); }, 60'000)) std::fprintf(stderr, "netlistwait: still at it\n");
+        } else if (verb == "usedump") {  // the Utilization tab's lines, joined by | (appfpgause.cpp)
+            std::fprintf(stderr, "%s\n", fpga_use().dump().c_str());
+        } else if (verb == "usemapdump") {  // its treemap's boxes
+            std::fprintf(stderr, "%s\n", fpga_use().map_dump().c_str());
+        } else if (verb == "usetrenddump") {  // the Trend tab's lines
+            std::fprintf(stderr, "%s\n", fpga_use().trend_dump().c_str());
+        } else if (verb == "usewait") {  // the builds that ended read and kept, the modules or the trend read and painted (30 s at most)
+            if (!settle_until([&] { return !fpga_runs().busy() && !fpga_use().busy(); }, 30'000)) std::fprintf(stderr, "usewait: still at it\n");
         } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)

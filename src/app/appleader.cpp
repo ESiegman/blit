@@ -903,6 +903,10 @@ std::vector<Leaf> leader_tree() {
     cmd("h#b", "program in the bitstream", "Put the program in the bitstream's block RAM");
     cmd("h#r", "memory file as rows", "Show the memory file as rows (.mem, .coe, $readmemh)");
     cmd("h#n", "new file to place with\xE2\x80\xA6", "Write a memory file to place a design with\xE2\x80\xA6");
+    group("h%", "utilization");
+    cmd("h%m", "by module", "Show utilization by module");
+    cmd("h%=", "by module, against\xE2\x80\xA6", "Compare utilization by module with\xE2\x80\xA6");
+    cmd("h%c", "and timing by commit", "Show utilization and timing by commit");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");
