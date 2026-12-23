@@ -128,6 +128,7 @@
 #include "apppacks.hpp"
 #include "appnumber.hpp"
 #include "appcolumns.hpp"
+#include "appdatagen.hpp"
 #include "apptransform.hpp"
 #include "appbitfields.hpp"
 #include "appfwlibs.hpp"
@@ -2177,6 +2178,7 @@ struct App::Features {
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
     ColumnsFeature column_tools{core, core, core};
+    DatagenFeature datagen{core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
     PacksFeature packs{core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
@@ -2365,6 +2367,7 @@ FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
+DatagenFeature& App::datagen() { return features().datagen; }
 TransformFeature& App::transforms() { return features().transforms; }
 PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
