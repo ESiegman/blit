@@ -970,6 +970,10 @@ if(BLIT_DEV)
   add_executable(blit_vulnscan_test tests/vulnscan_test.cpp src/editor/vulnscan.cpp)
   target_link_libraries(blit_vulnscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME vulnscan COMMAND blit_vulnscan_test ${CMAKE_SOURCE_DIR}/tests/vulnscan)
+  # Tests' expected files that changed, and C++ tests where they are defined (tests/goldenfiles_test.cpp).
+  add_executable(blit_goldenfiles_test tests/goldenfiles_test.cpp src/editor/goldenfiles.cpp src/editor/git.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_goldenfiles_test PRIVATE blit_core)
+  add_test(NAME goldenfiles COMMAND blit_goldenfiles_test)
   # The files a change reaches, for the tests it touches (tests/testpick_test.cpp).
   add_executable(blit_testpick_test tests/testpick_test.cpp src/editor/testpick.cpp)
   target_link_libraries(blit_testpick_test PRIVATE blit_core)
@@ -1197,6 +1201,10 @@ if(BLIT_DEV)
     blit_drive_test(edit)
     blit_drive_test(columnedit)
     blit_drive_test(testing)
+    # Tests' expected files that changed, looked over in a tab and accepted or not (apptestgolden.cpp).
+    blit_drive_test(golden)
+    # The run and debug buttons beside GoogleTest's and Catch2's tests, by stand-ins for both and for the debugger.
+    blit_drive_test(testbuttons)
     # One test run many times at once: seeds, folders of their own, stopping, one seed run again and debugged.
     blit_drive_test(stress)
     blit_drive_test(lua)

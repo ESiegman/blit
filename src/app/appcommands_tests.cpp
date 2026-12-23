@@ -16,6 +16,7 @@
 #include "appprofile.hpp"
 #include "appprojbox.hpp"
 #include "apptest.hpp"
+#include "apptestgolden.hpp"
 
 namespace blit {
 
@@ -41,6 +42,12 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Run the test until it fails", {}, [this] { testing().until_fails(); });
     cmds.own("Stress the test\xE2\x80\xA6", {}, [this] { testing().stress(); });
     cmds.own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
+    cmds.own("Review the changed expected files", {}, [this] { testing().golden_review(); });
+    cmds.own("Accept this expected change", {}, [this] { testing().golden().decide_here(true); });
+    cmds.own("Reject this expected change", {}, [this] { testing().golden().decide_here(false); });
+    cmds.own("Accept every expected change", {}, [this] { testing().golden().decide(-1, -1, true); });
+    cmds.own("Reject every expected change", {}, [this] { testing().golden().decide(-1, -1, false); });
+    cmds.own("Undo the last expected change", {}, [this] { testing().golden().undo(); });
     cmds.own("Show what the hardware tests measured", {}, [this] { testing().hardware_show(); });
     cmds.own("Debug the test at the cursor", {}, [this] { testing().debug_here(); });
     cmds.own("Look for the tests again", {}, [this] { testing().find(); });
