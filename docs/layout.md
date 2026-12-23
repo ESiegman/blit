@@ -198,6 +198,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
+- `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
+- `bitsliceverilog.cpp`: Verilog and SystemVerilog for bitslice.hpp
+- `bitslicevhdl.cpp`: VHDL for bitslice.hpp
 - `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
@@ -437,7 +440,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
 - `rtlverilog.cpp`: Verilog and SystemVerilog read into rtlmodel.hpp's processes and assignments
 - `rtlvhdl.cpp`: VHDL read into rtlmodel.hpp's processes and assignments
-- `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
+- `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has and where each is, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
@@ -643,7 +646,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
-- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, appschematic.cpp)
+- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp)
+- `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)
 - `apphdlcdc.cpp`: The design's clock domains, read from its sources as they are now (cdcsource.hpp, on a worker; no synthesis and no vendor's tool)
 - `apphdlcheck.cpp`: A Verilog or VHDL source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design

@@ -59,6 +59,10 @@ struct CdcSignal {
 struct CdcSources {
     std::vector<CdcFound> found;  // the flagged first, by file and line; each once, however many instances
     std::map<std::string, std::map<std::string, CdcSignal>> signals;  // by module and name
+    // Each module's parameters' values, once for every different set of them
+    // its instances have; and the packages' constants'.
+    std::map<std::string, std::vector<std::map<std::string, u64>>> params;
+    std::map<std::string, u64> constants;
     std::vector<std::string> clocks;  // that registers run on, by name
     bool cut = false;  // more instances than are looked at: the rest of the design is not in it
 };

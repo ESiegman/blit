@@ -237,12 +237,6 @@ std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path, 
     return h.fl;
 }
 
-namespace {
-
-bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_with(".v") || n.ends_with(".svh") || n.ends_with(".vh") || vhdl_source_name(n); }
-
-}  // namespace
-
 // Another machine's design (`root`, ssh://host/...): its list and sources
 // read there on a worker, again when it was last read more than a second
 // ago; the texts of its files open here taken as they are in their tabs.

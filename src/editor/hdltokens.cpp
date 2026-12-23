@@ -305,4 +305,38 @@ size_t vhdl_skip_subprogram(const std::vector<HdlTok>& t, size_t k, size_t stop)
     return stop;
 }
 
+int verilog_operator(const std::vector<HdlTok>& t, size_t k, size_t end, size_t* len) {
+    auto next = [&](size_t n, std::string_view w) { return k + n < end && t[k + n].text == w && t[k + n].off == t[k + n - 1].end; };
+    *len = 1;
+    const std::string& w = t[k].text;
+    if (w == "inside") return 7;
+    if (w.size() != 1) return 0;
+    switch (w[0]) {
+        case '|': return next(1, "|") ? (*len = 2, 1) : 3;
+        case '&':
+            if (next(1, "&")) return *len = next(2, "&") ? 3 : 2, 2;
+            return 5;
+        case '^': return *len = next(1, "~") ? 2 : 1, 4;
+        case '~': return next(1, "^") ? (*len = 2, 4) : 0;
+        case '=':
+            if (!next(1, "=")) return 0;
+            return *len = next(2, "=") || next(2, "?") ? 3 : 2, 6;
+        case '!':
+            if (!next(1, "=")) return 0;
+            return *len = next(2, "=") || next(2, "?") ? 3 : 2, 6;
+        case '<':
+        case '>': {
+            const std::string_view same = w[0] == '<' ? "<" : ">";
+            if (next(1, same)) return *len = next(2, same) ? 3 : 2, 8;
+            return *len = next(1, "=") ? 2 : 1, 7;
+        }
+        case '+':
+        case '-': return 9;
+        case '*': return *len = next(1, "*") ? 2 : 1, 10;
+        case '/':
+        case '%': return 10;
+        default: return 0;
+    }
+}
+
 }  // namespace blit

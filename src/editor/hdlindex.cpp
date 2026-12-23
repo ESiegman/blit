@@ -237,6 +237,8 @@ void case_names(const std::vector<Tok>& t, size_t from, size_t to, HdlModule* m)
 
 }  // namespace
 
+bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_with(".v") || n.ends_with(".svh") || n.ends_with(".vh") || vhdl_source_name(n); }
+
 HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
     HdlFileIndex ix;
     if (vhdl_source_name(path)) {  // (VHDL's: read with the others, hdl_index_merge)

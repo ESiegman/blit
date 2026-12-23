@@ -1144,6 +1144,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp().lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
             std::fprintf(stderr, "%s\n", lsp().hover_dump(arg == "text").c_str());
+        } else if (verb == "hoverwait") {  // until the bits of an HDL slice, asked for by a hover, are said
+            settle_until([&] { return !lsp().hover_waits(); }, 20'000);
         } else if (verb == "lsptext") {
             std::string t = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
             for (size_t at = t.find('\n'); at != std::string::npos; at = t.find('\n', at + 3)) t.replace(at, 1, " / ");
