@@ -113,6 +113,12 @@ constexpr FlashTool kTools[] = {
     // is said in words after it (kPgrcmdCodes): what it prints is not
     // documented. A terminal: not installed here, so not checked.
     {"pgrcmd", {"pgrcmd", ""}, kPty, "program", {"-infile ${xcf}"}},
+    // AMD's debugger, xsdb (Vitis's, or the Lab Edition's), with a Tcl file
+    // of its commands (UG1400, "XSDB Commands": `xsdb FILE.tcl`): the
+    // project's own (softproj/program.tcl), which programs the FPGA and
+    // sets a Zynq's processor system up. A pipe: its output is flushed
+    // line by line, not checked against a real one (AMD's licence).
+    {"xsdb", {"xsdb", ""}, kPipe, "program", {"${image}"}},
 };
 
 // The UF2 copy, run where the board is: the .uf2 written to the volume a
@@ -794,6 +800,9 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         if (image.parts.size() > 1) return plan.why = "pgrcmd runs one chain file (.xcf)", plan;
         vars = {{"xcf", word(first.path)}};
         mode = FlashMode::kSram;  // (what it writes is the .xcf's to say)
+    } else if (tool_name == "xsdb") {
+        if (mode == FlashMode::kFpgaFlash) return plan.why = "xsdb programs the FPGA only until its power goes: Vivado or openFPGALoader writes its flash", plan;
+        vars = {{"image", word(first.path)}};
     } else if (fpga) {
         if (image.parts.size() > 1) return plan.why = "openFPGALoader loads one bitstream", plan;
         const std::string cable = b.flash_board.empty() ? ofl_cable_for(b) : std::string();

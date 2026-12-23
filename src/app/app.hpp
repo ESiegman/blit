@@ -93,6 +93,7 @@ class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
+class FloorplanFeature;
 class IocFeature;
 class SizeFeature;
 class FpgaUseFeature;
@@ -143,6 +144,7 @@ class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
 class MemmapFeature;
+class HandoffFeature;
 class PassesFeature;
 class SigSyncFeature;
 class SqlFeature;
@@ -1982,6 +1984,7 @@ private:
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
+    FloorplanFeature& floorplan();
     SizeFeature& size_view();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
@@ -2030,6 +2033,7 @@ private:
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
     MemmapFeature& memory_maps();
+    HandoffFeature& handoffs();
     PassesFeature& passes();
     SigSyncFeature& signatures();
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)

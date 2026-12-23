@@ -140,4 +140,5 @@ esptool's `read_flash`, CAN tools, predictive echo over a real connection,
 imgtool and MCUboot slots, SCPI instruments, BLE devices, the filesystem
 image tools, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
 gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
-and Kubernetes.
+and Kubernetes, and the hardware handoffs with AMD's `xsdb` and `hw_server`
+(the programs made from them ran in QEMU).

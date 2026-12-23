@@ -48,10 +48,25 @@ constexpr std::string_view kThreadsSaid =
 // gdb, NAME:ARCH: taken only if it is built for that architecture (Arch
 // Linux's and Fedora's are built for them all; a Debian's or Homebrew's
 // for the machine's own alone).
+// AArch64 is 183, MicroBlaze 189; its older ones are big-endian, so that od
+// below reads the number the other way round.
+struct ElfMachine {
+    int number;
+    std::string_view gdbs, qemu, qemu64;  // (qemu64: a 64-bit ELF's, where the number is both's)
+};
+constexpr ElfMachine kMachines[] = {
+    {40, "arm-none-eabi-gdb gdb-multiarch gdb:arm", "qemu-system-arm", ""},
+    {94, "", "qemu-system-xtensa", ""},  // (gdbs_for's)
+    {243, "riscv32-esp-elf-gdb riscv64-unknown-elf-gdb riscv-none-elf-gdb riscv64-elf-gdb gdb-multiarch gdb:riscv:rv32", "qemu-system-riscv32", "qemu-system-riscv64"},
+    {183, "aarch64-none-elf-gdb aarch64-elf-gdb aarch64-linux-gnu-gdb gdb-multiarch gdb:aarch64", "qemu-system-aarch64", ""},
+    {189, "mb-gdb microblazeel-xilinx-elf-gdb microblaze-xilinx-elf-gdb gdb-multiarch gdb:MicroBlaze", "qemu-system-microblazeel qemu-system-microblaze", ""},
+    {189 << 8, "mb-gdb microblaze-xilinx-elf-gdb microblazeel-xilinx-elf-gdb gdb-multiarch gdb:MicroBlaze", "qemu-system-microblaze", ""},
+};
 std::string gdbs_for(int machine, std::string_view key) {
     if (machine == 94) return xtensa_esp(key) ? "xtensa-" + std::string(key) + "-elf-gdb" : std::string("xtensa-esp32s3-elf-gdb xtensa-esp32-elf-gdb xtensa-esp32s2-elf-gdb");
-    if (machine == 243) return "riscv32-esp-elf-gdb riscv64-unknown-elf-gdb riscv-none-elf-gdb riscv64-elf-gdb gdb-multiarch gdb:riscv:rv32";
-    return "arm-none-eabi-gdb gdb-multiarch gdb:arm";
+    for (const ElfMachine& m : kMachines)
+        if (m.number == machine) return std::string(m.gdbs);
+    return std::string(kMachines[0].gdbs);
 }
 
 std::string with_bars(std::string list) {
@@ -142,6 +157,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     const std::string port = !b.debug_port.empty()                                     ? b.debug_port
                              : p == "probe-rs"                                         ? "1337"   // (probe-rs 0.32.0 cmd/gdb_server/mod.rs line 61)
                              : p == "jlink"                                            ? "2331"   // (SEGGER's UM08001, the GDB Server's -port)
+                             : p == "hw_server"                                        ? "3000"   // (an Arm's: 3001 AArch64, 3002 MicroBlaze, 3003 of 64 bits, 3004 RISC-V, 3005 of 64 bits)
                              : p == "qemu"                                             ? "1234"   // (QEMU's -s)
                              : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" || p == "wokwi" ? "3333"
                                                                                        : std::string();
@@ -155,8 +171,9 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";
     } else {
-        sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in 94) G='" + gdbs_for(94, key) + "' ;; 243) G='" + gdbs_for(243, key) +
-              "' ;; 40) G='" + gdbs_for(40, key) + "' ;; *) G='" + gdbs_for(guess, key) + "' ;; esac; ";
+        sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in ";
+        for (const ElfMachine& m : kMachines) sh += std::to_string(m.number) + ") G='" + gdbs_for(m.number, key) + "' ;; ";
+        sh += "*) G='" + gdbs_for(guess, key) + "' ;; esac; ";
     }
     sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; "
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
@@ -285,9 +302,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             std::string why;
             const std::string machine = qemu_machine(b, &why);
             if (machine.empty()) return d.why = why, d;
-            sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in 243) Q='qemu-system-riscv32' ;; 94) Q='qemu-system-xtensa' ;; *) Q='qemu-system-arm' ;; esac; ";
-            sh += "BLIT_SERVER=$(pick $Q) || missing \"$Q\"; export BLIT_SERVER; ";
+            sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in ";
+            for (const ElfMachine& m : kMachines)
+                sh += std::to_string(m.number) + ") Q='" + std::string(m.qemu) + "'" +
+                      (m.qemu64.empty() ? std::string() : "; [ \"$(od -An -tu1 -j4 -N1 " + sh_word(elf) + " | tr -d ' ')\" = 2 ] && Q='" + std::string(m.qemu64) + "'") + " ;; ";
+            sh += "*) Q='qemu-system-arm' ;; esac; ";
+            sh += "BLIT_SERVER=$(pick $Q) || missing \"$(echo $Q | tr ' ' '|')\"; export BLIT_SERVER; ";
             servers = "qemu-system-*";
+            const std::string memory = b.debug_memory.empty() ? std::string() : words({"-m", b.debug_memory});
             if (!st.server_out.empty()) {
                 // (Its output a file of its own, the semihosting tab's (rtt.hpp):
                 // a server beside gdb, which gdb connects to. Its gdb stub on a
@@ -303,10 +325,10 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                     socket = name;
                     where = "unix:" + socket + ",server=on,wait=off";
                 }
-                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", where}) + st.qemu_words;
+                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", where}) + memory + st.qemu_words;
                 target = socket.empty() ? here : socket;
             } else {
-                target = "| exec \"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", "stdio"}) + st.qemu_words;
+                target = "| exec \"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", "stdio"}) + memory + st.qemu_words;
             }
         }
         reset.clear();
@@ -347,6 +369,18 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // tries again for a minute, not its 15 s.)
         extra = words({"-iex", "set tcp connect-timeout 60"});
         reset.clear();
+    } else if (p == "hw_server") {
+        // AMD's hw_server (UG908, "Debugging with hw_server", and its -help):
+        // it finds the cable by itself, and serves gdb each kind of
+        // processor at a port of its own from 3000 on. One may run already
+        // (xsdb leaves the one it started for a while): this one then ends
+        // at once, its port taken, and gdb reaches that one. No reset: the
+        // tool that programmed the FPGA left the processor stopped.
+        server_named("hw_server");
+        server = "\"$BLIT_SERVER\"" + words({"-s", "tcp:127.0.0.1:3121"});
+        target = here;
+        extra = words({"-iex", "set tcp connect-timeout 60"});
+        reset.clear();
     } else {
         return d.why = "No debug preset called " + p, d;
     }
@@ -354,7 +388,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // Once attached: for F5, the board reset and halted (and its image
     // loaded by gdb, when no flash tool flashed it), then run to main.
     if (!attach && !sim) {
+        // (A processor in an FPGA just programmed is only halted: a reset
+        // would undo its setup.)
+        if (b.debug_load && reset == "monitor reset halt") reset = "monitor halt";
         if (!reset.empty()) d.after.push_back(reset), d.after.emplace_back("maintenance flush register-cache");
+        if (!b.debug_init.empty()) d.after.push_back("source " + b.debug_init);
         if (load) d.after.emplace_back("load");
     }
     d.after.insert(d.after.end(), st.after.begin(), st.after.end());  // (RTT's and semihosting's, once the board is reset and loaded)

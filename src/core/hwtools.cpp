@@ -21,7 +21,7 @@ constexpr std::string_view kAlways[] = {
     "fujprog",       "tinyprog",       "lpc21isp",        "wchisp",        "mpremote",         "ampy",           "rshell",
     "uf2conv",       "uf2conv.py",     "imxmfgtool",      "uuu",           "sunxi-fel",        "rkdeveloptool",  "mcumgr",
     "smpmgr",        "ecpdap",         "dapper",         "cansend",        "cangen",         "canplayer",
-    "uhubctl",       "ykushcmd",
+    "uhubctl",       "ykushcmd",       "xsdb",           "hw_server",
 };
 
 // Programs that run the rest of their arguments as a command of its own.

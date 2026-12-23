@@ -76,6 +76,7 @@
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
+#include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
@@ -156,6 +157,7 @@
 #include "appsize.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
+#include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appforward.hpp"
@@ -825,6 +827,7 @@ struct App::Lent final : AppCore {
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) override { app.script_run(std::move(argv), std::move(cwd), std::move(done)); }
     void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
     void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
+    void floorplan_path(size_t which) override { app.floorplan().show_path(which); }
     bool vim_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
     Doc* dock_tab(u64* id, const std::string& title) override {
         Pane* const from = app.pane_;
@@ -1653,7 +1656,10 @@ struct App::Lent final : AppCore {
     bool plot_mouse_motion(float px, float py, bool held) override { return app.plots().mouse_motion(px, py, held); }
     bool plot_mouse_up() override { return app.plots().mouse_up(); }
     TimeBus& time_bus() override { return app.time_bus(); }
-    bool schematic_click(Doc& d, float px, float py) override { return app.hdl().schematic_click(d, px, py); }
+    bool schematic_click(Doc& d, float px, float py) override {
+        app.floorplan().click(d, px, py);
+        return app.hdl().schematic_click(d, px, py);
+    }
     bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang, std::shared_ptr<const std::map<std::string, std::string>>* widgets) override {
         return app.notebooks().model(d, gen, cells, lang, widgets);
     }
@@ -2136,6 +2142,7 @@ struct App::Features {
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
+    FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
     SizeFeature size_view{core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
@@ -2184,6 +2191,7 @@ struct App::Features {
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
     MemmapFeature memory_maps{core, core, core, core, core};
+    HandoffFeature handoffs{core, core, core, core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
@@ -2322,6 +2330,7 @@ ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
+FloorplanFeature& App::floorplan() { return features().floorplan; }
 SizeFeature& App::size_view() { return features().size_view; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
@@ -2369,6 +2378,7 @@ ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
+HandoffFeature& App::handoffs() { return features().handoffs; }
 PassesFeature& App::passes() { return features().passes; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
@@ -2538,6 +2548,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "containers") return features_->container_tabs.busy();
     if (which == "sizes") return features_->size_view.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
+    if (which == "floorplan") return features_->floorplan.busy();
     if (which == "fpga") return features_->fpga_runs.busy();
     if (which == "hexdiff") return features_->hexdiffs.busy();
     if (which == "tcl") return features_->tcl.busy();

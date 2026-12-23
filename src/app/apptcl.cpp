@@ -164,18 +164,20 @@ void TclFeature::open() {
     status_.find_notes(std::move(notes));
 }
 
+std::string routed_checkpoint(const std::string& root) {
+    if (is_remote(root)) return {};
+    std::string dcp = root + "/build/post_route.dcp";
+    if (fs_kind(dcp) == 1) return dcp;
+    dcp.clear();
+    for (const std::string& f : files_under(root, {"_routed.dcp"}, 4, 16)) dcp = f;
+    return dcp;
+}
+
 // "Open the routed checkpoint in the Tcl console": the build's routed
-// design (build/post_route.dcp, as blit's build.tcl keeps it, else a
-// project run's *_routed.dcp) opened in Vivado's session, for timing
+// design opened in Vivado's session, for timing
 // closure at the console.
 void TclFeature::open_checkpoint() {
-    const std::string root = workspace_.build_root();
-    std::string dcp = root + "/build/post_route.dcp";
-    if (is_remote(root) || fs_kind(dcp) != 1) {
-        dcp.clear();
-        if (!is_remote(root))
-            for (const std::string& f : files_under(root, {"_routed.dcp"}, 4, 16)) dcp = f;
-    }
+    const std::string root = workspace_.build_root(), dcp = routed_checkpoint(root);
     if (dcp.empty()) return status_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     const TclUi& u = *tclui_;

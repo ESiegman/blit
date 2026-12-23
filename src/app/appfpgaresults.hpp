@@ -39,6 +39,11 @@ public:
     void show_results();
     void picture(bool routed);
     bool busy() const;
+    // The placed design the last FPGA build wrote (the Run button's task's
+    // first; "" none), its folder and how many builds have ended; the paths
+    // the Timing tab shows, else that build's (floorplan's: appfloorplan.cpp).
+    std::string design(std::string* dir, u64* builds = nullptr) const;
+    std::vector<TimingPath> timing_now() const;
 
 private:
     struct FpgaUi;
