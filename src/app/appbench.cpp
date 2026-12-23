@@ -112,6 +112,7 @@
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
 #include "appcosim.hpp"
+#include "appsimdebug.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -2537,6 +2538,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "simdebugdump") {  // a simulation debugged line by line: its waves, and the time their cursor was put at
+            settle_until([&] { return !sim_debug().busy(); }, 30'000);
+            std::fprintf(stderr, "%s\n", sim_debug().dump().c_str());
         } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most); cosimwait:over, its simulator ended too
             settle_until([&] { return !cosim().busy() && (arg != "over" || !cosim().simulating()); }, 60'000);
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)

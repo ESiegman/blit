@@ -108,6 +108,7 @@ class BusRegsFeature;
 class TrigFeature;
 class DesignGraphFeature;
 class CosimFeature;
+class SimDebugFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -2004,6 +2005,7 @@ private:
     TrigFeature& triggers();
     DesignGraphFeature& design_graphs();
     CosimFeature& cosim();
+    SimDebugFeature& sim_debug();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();

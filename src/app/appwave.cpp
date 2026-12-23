@@ -17,6 +17,7 @@
 #include "apphdl.hpp"
 #include "appbusregs.hpp"
 #include "appcosim.hpp"
+#include "appsimdebug.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
 #include "watch.hpp"
@@ -245,6 +246,7 @@ void App::wave_sync() {
     sim_runs().sync();  // (a simulation's dump found: opened, or read again)
     if (waves_) waves_->tabs.sync(wave_views(false));
     cosim().waves_read();  // (a co-simulation's dump: its cursor where the firmware stopped)
+    sim_debug().waves_read();  // (and a debugged simulation's)
 }
 
 void App::wave_layout(FrameDesc& fd) {

@@ -346,8 +346,14 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  simbuild.cpp
+  simdap.cpp
+  simdrive.cpp
+  simprobe.cpp
+  simprobevhdl.cpp
   simprof.cpp
   simrun.cpp
+  simstop.cpp
   slowbuild.cpp
   slurm.cpp
   slx.cpp
@@ -367,6 +373,7 @@ target_sources(blit PRIVATE
   svcov.cpp
   svd.cpp
   svlog.cpp
+  svpre.cpp
   svreg.cpp
   svregress.cpp
   svuvm.cpp

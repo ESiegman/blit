@@ -91,6 +91,15 @@ public:
     // of its stops, `then` given what it returned ("": it could not be called).
     virtual void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) = 0;
 
+    // A simulation debugged line by line, by blit's adapter (simdap.cpp)
+    // started in the project's folder and given `arguments`; before each of
+    // its stops `stopped` is given the design's time (ps) and the waves
+    // written as far as there ("": none). Whether one is being debugged.
+    virtual void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64 ps, const std::string& waves)> stopped) = 0;
+    virtual bool debug_simulation() = 0;
+    // F5 with an HDL file in front: its project's simulation (false: it says none).
+    virtual bool debug_sim_here() = 0;
+
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
 

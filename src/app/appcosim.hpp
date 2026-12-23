@@ -16,6 +16,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
+#include "wavefollow.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -62,6 +63,7 @@ private:
     HdlAccess& hdl_tools_;
     TermAccess& terms_;
     DebugAccess& debug_;
+    WaveFollow follow_;
     std::unique_ptr<CosimUi> ui_;
 };
 

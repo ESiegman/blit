@@ -177,6 +177,9 @@ public:
     // once it is read to its end), the view brought to it.
     static bool unit_ns(const WaveView& v, double* ns);
     static bool set_cursor_time(WaveView& v, u64 t);
+    // Where the run that writes the dump has stopped, which may be after the
+    // last change written: the cursor can stand there.
+    static void set_ran_to(WaveView& v, u64 t);
     // The stretch of time shown at first, in a dump with no view kept.
     static void first_stretch(WaveView& v, double from, double to);
     // The dump itself (hold its mu shared while reading it), and the

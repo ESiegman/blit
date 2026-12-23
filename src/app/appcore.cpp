@@ -153,6 +153,7 @@
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
 #include "appcosim.hpp"
+#include "appsimdebug.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
 #include "appgitlab.hpp"
@@ -801,6 +802,9 @@ struct App::Lent final : AppCore {
     void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) override {
         app.dbg().debug_call_at_stops(program, expression, std::move(then));
     }
+    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
+    bool debug_simulation() override { return app.dbg().debug_simulation(); }
+    bool debug_sim_here() override { return app.sim_debug().start_here(); }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
@@ -2168,6 +2172,7 @@ struct App::Features {
     TrigFeature triggers{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
+    SimDebugFeature sim_debug{core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2361,6 +2366,7 @@ BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CosimFeature& App::cosim() { return features().cosim; }
+SimDebugFeature& App::sim_debug() { return features().sim_debug; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }

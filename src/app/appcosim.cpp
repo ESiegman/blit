@@ -60,29 +60,16 @@ FileListIo here_io() {
 // A path as the project's own files name it: from its folder, where it is in it.
 std::string from_root(const std::string& root, const std::string& path) { return path.starts_with(root + "/") ? path.substr(root.size() + 1) : path; }
 
-u64 size_of(const std::string& path) {
-    std::error_code ec;
-    const auto n = std::filesystem::file_size(path, ec);
-    return ec ? 0 : static_cast<u64>(n);
-}
-
 }  // namespace
 
 struct CosimFeature::CosimUi {
     int working = 0;  // (a setup's or a start's jobs under way)
-    // The last run: the design's terminal (one debugged), its dump, the bench's module
+    // The last run: the design's terminal (one debugged), the bench's module
     // and bus (for the waves' decoder).
-    std::string name, waves, bench;
+    std::string name, bench;
     u64 term = 0;
-    bool opened = false;  // (its waves shown, by its first stop)
     bool decode = false;  // (its bus not yet given to the waves to be decoded)
     u64 base = 0;         // (where its registers are)
-    // The last stop: the design's time in picoseconds, how long the dump is
-    // up to there, and whether the waves' cursor is still to go there.
-    u64 ps = 0, bytes = 0;
-    bool placing = false;
-    bool asked = false;  // (the waves told to read on to there)
-    bool first = false;  // (of the run's stops: the clocks before it shown)
 };
 
 // What a run needs, written in its folder.
@@ -106,7 +93,7 @@ struct CosimFeature::SetUp {
 CosimFeature::CosimFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            HdlAccess& hdl_tools, TermAccess& terms, DebugAccess& debug)
     : docs_(docs), layout_(layout), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), terms_(terms),
-      debug_(debug), ui_(std::make_unique<CosimUi>()) {}
+      debug_(debug), follow_(docs, layout, panels, hdl_tools, kBeforeNs), ui_(std::make_unique<CosimUi>()) {}
 CosimFeature::~CosimFeature() = default;
 
 // ---- the project's co-simulations ----
@@ -228,10 +215,9 @@ void CosimFeature::make(std::shared_ptr<Ready> r, std::function<void(const Ready
 void CosimFeature::fresh(const Ready& r) {
     CosimUi& u = *ui_;
     if (u.term) terms_.term_stop(std::exchange(u.term, 0), true);
-    u.name = r.config.name, u.waves = r.run.waves, u.bench = r.config.design.top, u.base = r.base;
-    u.opened = u.placing = u.first = false;
+    u.name = r.config.name, u.bench = r.config.design.top, u.base = r.base;
+    follow_.fresh(r.run.waves);
     u.decode = true;
-    u.ps = 0;
 }
 
 void CosimFeature::run() {
@@ -272,38 +258,16 @@ void CosimFeature::start(const Ready& r) {
 // waves beside the source, and their cursor to that moment once the dump is
 // read up to it.
 void CosimFeature::stopped(const std::string& answer) {
-    CosimUi& u = *ui_;
-    u.ps = cosim_time_read(answer);
-    u.bytes = size_of(u.waves);
-    u.placing = u.ps != 0 && u.bytes != 0;
-    u.asked = false;
-    if (!u.placing) return;
-    if (!std::exchange(u.opened, true)) {
-        u.first = true;
-        const auto is_it = [&](const Doc& d) { return d.wave && WaveTabs::path(*d.wave) == u.waves; };
-        Pane* in = nullptr;
-        size_t at = 0;
-        if (layout_.tab_where(is_it, &in, &at) && in == layout_.tab_split(docs_.front_id())) layout_.tab_close_at(in, at, true), in = nullptr;  // (where the source is shown: not over it)
-        if (in) {
-            const std::vector<Doc*> tabs = layout_.split_tabs(in);
-            if (at < tabs.size()) layout_.tab_to_front(tabs[at]->id);
-            panels_.waves_changed(u.waves);
-        } else {
-            layout_.in_other_split([&] { panels_.open_waves(u.waves); });
-        }
-    }
+    follow_.stopped(cosim_time_read(answer));
     waves_read();
 }
 
 void CosimFeature::waves_read() {
     CosimUi& u = *ui_;
-    if (!u.placing && !u.decode) return;
-    WaveView* v = nullptr;
-    for (WaveView* w : hdl_tools_.wave_views(false))
-        if (WaveTabs::path(*w) == u.waves) v = w;
-    if (!v) return void(u.placing = false);  // (closed since, or not open yet)
+    if (!follow_.placing() && !u.decode) return;
+    WaveView* v = follow_.view();
     // The bus as its registers, in a dump blit has not shown before.
-    if (u.decode && WaveTabs::shown(*v)) {
+    if (v && u.decode && WaveTabs::shown(*v)) {
         u.decode = false;
         for (const auto& [word, address] : {std::pair<const char*, const char*>{"axi", ".awaddr"}, {"wb", ".adr"}}) {
             u32 bits = 0;
@@ -319,35 +283,16 @@ void CosimFeature::waves_read() {
             hdl_tools_.wave_first_decoder(*v, std::string(word) + " clk=" + u.bench + ".clk prefix=" + u.bench + ". regs=" + regs);
         }
     }
-    if (!u.placing) return;
-    // (Longer than what has been read of it: read on, once for each stop.)
-    const u64 read = WaveTabs::bytes_read(*v);
-    const bool longer = read && read < u.bytes && !std::exchange(u.asked, true);
-    hdl_tools_.wave_read_if_changed(*v, longer);
-    double ns = 0;
-    if (WaveTabs::bytes_read(*v) < u.bytes || !WaveTabs::unit_ns(*v, &ns) || ns <= 0) return;  // (more of it is still to be read)
-    u64 last = 0;
-    {
-        const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
-        const std::shared_lock lock(w->mu, std::try_to_lock);
-        if (!lock.owns_lock()) return;
-        last = w->end;
-    }
-    // (The dump's last change, where nothing has changed since.)
-    const u64 at = std::min(last, static_cast<u64>(static_cast<double>(u.ps) / 1000.0 / ns + 0.5));
-    if (!WaveTabs::set_cursor_time(*v, at)) return;
-    if (std::exchange(u.first, false)) WaveTabs::first_stretch(*v, static_cast<double>(at) - kBeforeNs / ns, static_cast<double>(at) + kBeforeNs / 10 / ns);
-    u.placing = false;
-    status_.redraw();
+    if (follow_.read()) status_.redraw();
 }
 
-bool CosimFeature::busy() const { return ui_->working > 0 || ui_->placing; }
+bool CosimFeature::busy() const { return ui_->working > 0 || follow_.placing(); }
 bool CosimFeature::simulating() const { return ui_->term != 0; }
 
 std::string CosimFeature::dump() const {
     const CosimUi& u = *ui_;
     if (u.name.empty()) return "co-simulation: none debugged";
-    return "co-simulation: " + u.name + ", the design at " + (u.ps ? cosim_time_text(u.ps) : std::string("no time yet")) + (u.term ? "" : ", its simulator ended");
+    return "co-simulation: " + u.name + ", the design at " + (follow_.ps() ? cosim_time_text(follow_.ps()) : std::string("no time yet")) + (u.term ? "" : ", its simulator ended");
 }
 
 // ---- a setup ----

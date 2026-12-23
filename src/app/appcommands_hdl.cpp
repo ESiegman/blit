@@ -25,6 +25,7 @@
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
 #include "appcosim.hpp"
+#include "appsimdebug.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
 #include "appreport.hpp"
@@ -49,6 +50,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); }).needs |= kNeedHdl;
     cmds.own("Edit the simulation configurations", {}, [this] { sv().config_edit(); }).needs |= kNeedHdl;
     cmds.own("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); }).needs |= kNeedHdl;
+    cmds.own("Debug the simulation line by line\xE2\x80\xA6", {}, [this] { sim_debug().ask(); }).needs |= kNeedHdl;
+    cmds.own("Step to the next clock edge", {}, [this] { sim_debug().step_clock(); }).needs |= kNeedHdl;
     cmds.own("Profile the simulation (Verilator)", {}, [this] { sv().profile(); }).needs |= kNeedHdl;
     cmds.own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_pkg().cores_show(); });
     cmds.own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_pkg().core_sim(); }).needs |= kNeedHdl;
