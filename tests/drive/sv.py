@@ -413,7 +413,7 @@ def test_assertions_across_seeds(t):
     got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:a;svwait;frame;svdump;key:f;frame;svdump;key:f;frame;key:c;frame;svdump")
     rows, said = grid_rows(got[-3])
     t.check("the grid", rows, ["smoke · v stress · q", "seed 1 2 1 2", "the run ✓ ✗ ✓ ✗", "Failed (1)", "tb.dut.a_over ○ ✗2 ✓4 ✗1", "Never triggered, in any run (1)", "tb.dut.a_err ○ ○ ○ ○", "The rest (1)", "tb.dut.a_ok ✓1.5k ✓1.5k ✓61 ✓61"])
-    t.check("on the first failure", said, "at the cursor: smoke seed 2 (v): failed 2 times, first at 415: pushed while full")
+    t.check("on the first failure", said, "at the cursor: tb.dut.a_over, smoke seed 2 (v): failed 2 times, first at 415: pushed while full")
     t.check("its counts first", "Assertions across seeds · 1 failed, 1 never triggered, of 3 · 4 jobs · nightly" in got[-3], True)
     t.check("the failed and the never triggered alone", grid_rows(got[-2])[0][-2:], ["Never triggered, in any run (1)", "tb.dut.a_err ○ ○ ○ ○"])
     t.check("the marks alone", grid_rows(got[-1])[0][4], "tb.dut.a_over ○ ✗ ✓ ✗")
@@ -440,7 +440,7 @@ def test_cell_runs_again(t):
     t.check("run with its test and its seed", len(ran) == 2 and ran[0] == "counted" and "+verilator+seed+2" in ran[1] and "+UVM_TESTNAME=smoke" in ran[1], True)
     t.check("its column", rows[2:5], ["the run ✓ ✓ ✓ ✗", "Failed (1)", "tb.dut.a_over ○ ✓5 ✓4 ✗1"])
     t.check("said at the top", "1 run again, shown as that came out" in got[-1], True)
-    t.check("the cursor stays on its cell", said, "at the cursor: smoke seed 2 (v): triggered 5 times, held")
+    t.check("the cursor stays on its cell", said, "at the cursor: tb.dut.a_over, smoke seed 2 (v): triggered 5 times, held")
     t.check("the kept run is as it was", '"failed"' in open([os.path.join(t.path("p/.blit/regress"), f) for f in os.listdir(t.path("p/.blit/regress")) if f.endswith(".json")][0]).read(), True)
     # The commercial one's: the last cell of the row.
     t.write("fake/ran", "")
@@ -495,7 +495,7 @@ def test_folder_of_assertion_results(t):
     got = run(t, "command:Open a folder of assertion results…;frame;text:results/;key:return;frame;svwait;frame;svdump;key:r;frame;svwait;buildwait;frame;svwait;frame;command:Show the assertions across seeds;frame")
     rows, said = grid_rows(got[-1])
     t.check("the grid", rows, ["uv fifo osv", "seed 4 5 9 3", "the run ✓ ✓ ✗ ✗", "Failed (2)", "TB.Rx · · · ✗1", "tb.dut.a_over · · ✗1 ·", "Never triggered, in any run (2)", "TB.Parity · · · ○", "tb.dut.a_err · · ○ ·", "The rest (1)", "RX: x read back ✓1 ✓1 · ·"])
-    t.check("the cell", said, "at the cursor: osv seed 3: failed once, first at 20.0 ns: Received 20")
+    t.check("the cell", said, "at the cursor: TB.Rx, osv seed 3: failed once, first at 20.0 ns: Received 20")
     ran = open(t.path("fake/ran")).read()
     t.check("run again in the active configuration", "+verilator+seed+3" in ran and "+UVM_TESTNAME=osv" in ran, True)
 

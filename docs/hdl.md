@@ -1407,9 +1407,9 @@ any run**, which no seed has tested yet, then those that only warned, then
 the rest. A cover property is in the grid too: held is hit, never
 triggered is never hit. The grid fills in while the regression runs.
 
-What the cell at the cursor is stands over the grid: the test, the seed,
-how often it failed, when it first did and with what message. Enter opens
-the run's log at that failure; on an assertion's name it goes to its
+What the cell at the cursor is stands over the grid: the assertion, the
+test, the seed, how often it failed, when it first did and with what
+message. Enter opens the run's log at that failure; on an assertion's name it goes to its
 source. `r` runs the cell's test again with its seed, in the
 configuration it ran in, in the output terminal, and its column is then
 what came of that. `t` puts the waves' cursor at the failure. `f` shows

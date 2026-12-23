@@ -487,6 +487,8 @@ std::string SvFeature::matrix_said(const Doc& d) {
         if (out.empty()) out = j.id;
         out += ": ";
         if (!s.row) return out + mark_of(j.state).said + (j.error.empty() ? "" : ": " + j.error);
+        const std::string name = name_of(*s.row);
+        out = (width_of(name) > kNameWide ? fit(name, kNameWide) : name) + ", " + out;  // (its name is out of sight where a wide grid is scrolled)
         const CheckCell& x = s.row->cells[static_cast<size_t>(s.job)];
         switch (x.state) {
             case CheckCell::kFailed:
