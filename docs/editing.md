@@ -1513,7 +1513,9 @@ drawn again at the new one when its window or its tab moves to another.
 
 When a debug session starts, blit switches to the workspace's perspective
 called `debug` if there is one, else opens the side panel on its Debug
-tab; when the session ends it puts back the layout from before. Save a
+tab; when the session ends it puts back the layout from before (the log
+points' tab and plot and the page of the lock order, if they are on show,
+stay). Save a
 perspective as `debug` to choose what debugging looks like; `blit.opt.layout.debug =
 false` leaves the layout alone.
 

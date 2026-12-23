@@ -484,6 +484,25 @@ void App::split_room(Pane* p, float room) {
     dirty_ = true;
 }
 
+// A tab behind another, put in front of the split beside it, or of the one
+// along the bottom (dock): made, where there is none, or brought back. The
+// keyboard stays where it is.
+void App::tab_beside(u64 id, bool dock) {
+    Pane* in = nullptr;
+    size_t at = 0;
+    if (!find_doc(id, &in, &at) && !dock_hidden()) return;
+    Pane* into = dock ? dock_show(pane_) : nullptr;  // (hidden with the tab in it: that is all)
+    if (!find_doc(id, &in, &at) || !in || in == into) return;
+    if (!dock && (in->doc->id == id || in == dock_pane() || in->floating)) return;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (!into && p.get() != in && p.get() != dock_pane() && !p->floating && p->win == in->win) into = p.get();
+    if (!into) into = split_pane(in, kEdgeRight);
+    if (!into) return;
+    Pane* const keep = pane_ == in && in->docs.size() == 1 ? into : pane_;  // (a split left with no tab goes)
+    move_doc(in, at, into, into->docs.size());
+    focus_pane(keep);
+}
+
 // Moves a tab from one pane to another (or to another place in its own),
 // where it comes to the front. A pane left with no tabs goes.
 void App::move_doc(Pane* from, size_t index, Pane* to, size_t at) {
