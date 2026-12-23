@@ -1,6 +1,6 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, and block designs.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
@@ -315,6 +315,106 @@ at the end of the constraint file it is set in, else the first one) in
 that file's tab, unsaved: one undo, and in the diff. The line under the
 package says what the ball at the cursor is: its name, function, bank and
 port.
+
+## A new program without place and route
+
+A soft processor's program lives in the FPGA's block RAM, whose contents
+are part of the bitstream. The vendor tools can change them there, in
+seconds, with no synthesis, place or route. **Put the program in the
+bitstream's block RAM and load it** (`\h#l`) builds the program, has the
+tool that knows the design make a copy of the finished bitstream with the
+program in it, and loads that as [Program the FPGA
+(SRAM)](embedded.md#programming-an-fpga) does. `\h#f` writes the FPGA's
+flash with it (asked first), and `\h#b` only makes the file. The copies
+are in `.blit/bram/`; the build's own files are never changed.
+
+| Tool | For | Takes | Makes |
+|---|---|---|---|
+| `icebram`, `icepack` | Lattice iCE40 (Project IceStorm) | nextpnr's `.asc` | `.bin` |
+| `ecpbram`, `ecppack` | Lattice ECP5 (Project Trellis) | nextpnr's `.config` | `.bit` |
+| `updatemem` | AMD 7 series and later (with Vivado, found beside it when it is not on the PATH) | the `.mmi` and the bitstream | `.bit` |
+
+Everything comes from the run configuration's board. With one design and
+one memory, its `elf` and flash tool are enough:
+
+```json
+"board": {
+  "elf": "fw/build/fw.elf",
+  "flash": "iceprog",
+  "memory": { "build": "Firmware", "design": "build/top.asc", "placed": "rtl/seed.hex" }
+}
+```
+
+```json
+"board": {
+  "elf": "fw/build/fw.elf",
+  "flash": { "tool": "openfpgaloader", "board": "basys3" },
+  "bitstream": "impl/top.bit",
+  "memory": { "design": "impl/top.mmi", "instance": "soc/cpu" }
+}
+```
+
+The `memory` object's members, each with what is taken without it:
+
+- `program`: an ELF, or a memory file (`.mem`, `.hex`, `.coe`); else the
+  board's `elf`. An ELF's bytes go where it loads them, in its own byte
+  order; one that does not fit, or loads something elsewhere, is refused
+  with the addresses.
+- `build`: the task that builds the program alone; else what the
+  configuration builds.
+- `design`: what the tool takes (the table's third column); else the one
+  named as the board's `bitstream`, else the newest.
+- `placed`: the file the design was placed with; else the one file the
+  sources' `$readmemh` reads. For `icebram` and `ecpbram`.
+- `instance`: which memory of an `.mmi`; else its only one, or one chosen
+  from a list.
+- `base`: the address the memory's first word has for the program
+  (`"0x80000000"`); else the one the `.mmi` says, else the program's.
+- `width`: a word's bits; else the memory's own.
+- `pack`: more options for the packer (`["--compress"]`).
+- `tool`: `icebram`, `ecpbram` or `updatemem`; else the one the design's
+  name says.
+
+**For Lattice**, the tools find the memory by its contents, so the design
+is placed once with random words, and that file is left as it is from
+then on: **Write a memory file to place a design with…** (`\h#n`) writes
+one (`bram.mem 32 2048`: its name, a word's bits, how many words). The
+program goes in a file of its own. When the design no longer holds those
+words, or parts of them are alike, blit says so and loads nothing.
+
+**For Vivado**, the implementation writes the `.mmi` with
+`write_mem_info -force impl/top.mmi`. It describes a memory made with an
+XPM or a processor's (MicroBlaze). A processor's gets the ELF as it is,
+another its words.
+
+A folder on another machine uses that machine's files and tools.
+(Tried with the real `icebram` and `ecpbram`: the bitstream is byte for
+byte the one that placing with the program from the start gives. Not
+tried yet on a board, nor with a real `updatemem`: the tests have
+stand-ins for it and for the programmers.)
+
+## Memory files as rows
+
+**Show the memory file as rows** (`\h#r`) shows a memory's text file (one
+`$readmemh` or `$readmemb` reads, or a `.coe`) in a tab: each word with
+its number, its address, its value, its bytes as text, and its
+instruction. Gaps an `@` leaves are said, and so are `x` and `z` digits.
+
+| Key | |
+|---|---|
+| `Enter` | change the word: digits of the file's own radix, or `0x…`; several words change those after it too, and those past the end are added |
+| `u` | undo |
+| `s` | save the file |
+| `b` | the first word's address |
+| `a` | the processor whose instructions to show |
+| `f` | read the file as hex or as binary (blit goes by the digits) |
+
+A change is made in the file's own text: its comments, addresses, layout
+and letter case stay, and the file's tab shows it at once. The processor
+and the first address are those of the board's program; with none, `a` and
+`b` say them. The instructions come from the toolchain's own `objdump`
+(else `llvm-objdump`), so every processor that has one works; with none
+installed the tab says which it looked for and shows the words alone.
 
 ## The ILA tab
 

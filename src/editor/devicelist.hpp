@@ -35,6 +35,9 @@ const BenchKind* bench_kind(const UsbDevice& d);
 // (a VISA resource's ids and serial number, or /dev/usbtmcN's as Linux has
 // them), else the address itself.
 DeviceId scpi_device(const ScpiAddress& a);
+// The claim on a CAN bus (can.hpp): its adapter by its serial port
+// ("slcan:/dev/ttyACM0"), or an interface by its name.
+DeviceClaim can_bus_claim(const std::string& bus);
 
 // A program outside blit that has a device open.
 struct DeviceOutside {

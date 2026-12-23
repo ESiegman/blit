@@ -58,6 +58,7 @@ public:
     // script's shut.
     virtual bool script_call(int nargs, int nres, const char* what, float budget_ms = 0) = 0;
     virtual bool script_lib(const char* table, const char* name) = 0;
+    virtual bool script_call_text(const char* table, const char* name, const std::string& text) = 0;  // blit[table][name](text), if there is one
     virtual bool script_ensure() = 0;
     virtual void script_run_dir(const std::string& dir) = 0;
     virtual void script_tasks_cancel(const std::string& owner) = 0;  // a plugin's tasks (blit.async)

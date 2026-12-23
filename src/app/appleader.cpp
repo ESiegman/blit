@@ -866,6 +866,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
+    cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
@@ -891,6 +892,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
     cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
+    group("h#", "block RAM");
+    cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
+    cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
+    cmd("h#b", "program in the bitstream", "Put the program in the bitstream's block RAM");
+    cmd("h#r", "memory file as rows", "Show the memory file as rows (.mem, .coe, $readmemh)");
+    cmd("h#n", "new file to place with\xE2\x80\xA6", "Write a memory file to place a design with\xE2\x80\xA6");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");

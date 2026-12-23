@@ -191,6 +191,12 @@ FlashCheck flash_check(const Board& b, const std::string& tool, const std::strin
 std::string flash_read_words(std::string_view out);
 
 
+// The newest file the build made under a folder, as a path from it ("" none):
+// of the first of `kinds` (extensions) there is one of. Hidden folders are
+// left out, blit's own among them. (A worker's call: walked here, asked of
+// `find` there.)
+std::string newest_made(const std::string& root, const std::vector<std::string>& kinds);
+
 // Vivado where AMD installs it, on the machine whose paths start with
 // `there` ("" here, "ssh://host" there): the newest version's bin/vivado
 // in /tools/Xilinx or /opt/Xilinx, as that machine's path; "" if none.

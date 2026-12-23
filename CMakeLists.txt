@@ -824,6 +824,26 @@ if(BLIT_DEV)
   add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicelist_test PRIVATE blit_core)
   add_test(NAME devicelist COMMAND blit_devicelist_test)
+  # Memory files as words, a program's ELF as words, and the ELF they are
+  # disassembled from (tests/memtext_test.cpp).
+  add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
+  target_link_libraries(blit_memtext_test PRIVATE blit_core)
+  add_test(NAME memtext COMMAND blit_memtext_test)
+  # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).
+  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_bram_test PRIVATE blit_core)
+  add_test(NAME bram COMMAND blit_bram_test)
+  # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
+  # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
+  add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_boardcmd_test PRIVATE blit_core)
+  add_test(NAME boardcmd COMMAND blit_boardcmd_test)
+  add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
+  target_link_libraries(blit_hwtests_test PRIVATE blit_lsp blit_core)
+  add_test(NAME hwtestfiles COMMAND blit_hwtests_test)
+  add_executable(blit_hwlink_test tests/hwlink_test.cpp src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp)
+  target_link_libraries(blit_hwlink_test PRIVATE blit_core)
+  add_test(NAME hwlink COMMAND blit_hwlink_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
   add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
@@ -1165,6 +1185,8 @@ if(BLIT_DEV)
     blit_drive_test(probes)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
+    # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.
+    blit_drive_test(hwtests)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
@@ -1205,6 +1227,8 @@ if(BLIT_DEV)
     blit_drive_test(rtoslive)
     # Its interrupts, memory protection and DMA rings, on the same two.
     blit_drive_test(chip_units)
+    # A program put in a bitstream's block RAM, and a memory's text file as rows.
+    blit_drive_test(blockram)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

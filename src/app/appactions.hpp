@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "boardaccess.hpp"
 #include "bufferaccess.hpp"
@@ -26,6 +27,8 @@ public:
                         BoardAccess& board, DeviceAccess& devices)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), devices_(devices) {}
     void actions();  // "Board actions…"
+    // One of a board's actions by its id ("reset"); no command: it has none.
+    static BoardAction named(const Board& b, std::string_view id);
     void table_done();  // (the option bytes or eFuses read, or one written)
     bool table_key(const SDL_KeyboardEvent& k);  // r and Enter in the table's tab
     bool table_busy() const;

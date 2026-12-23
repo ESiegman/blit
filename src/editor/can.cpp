@@ -367,4 +367,34 @@ std::string CanVcd::frame(const CanFrame& f) {
     return out;
 }
 
+bool can_python(const std::string& bus, std::string* interface, std::string* channel) {
+    const size_t colon = bus.find(':');
+    if (colon == std::string::npos) return false;
+    *interface = bus.substr(0, colon), *channel = bus.substr(colon + 1);
+    return true;
+}
+
+std::vector<std::string> can_watch_argv(const std::string& bus) {
+    std::string interface, channel;
+    if (can_python(bus, &interface, &channel)) return {"python3", "-m", "can.logger", "-i", interface, "-c", channel};
+    return {"candump", "-L", bus};
+}
+
+std::vector<std::string> can_send_argv(const std::string& bus, const std::string& frame) {
+    CanFrame f;
+    if (bus.empty() || bus.starts_with('-') || !can_frame_read("(0) x " + frame, &f)) return {};
+    std::string interface, channel;
+    if (!can_python(bus, &interface, &channel)) return {"cansend", bus, frame};
+    std::string bytes;
+    char b[16];
+    for (const char c : f.data) std::snprintf(b, sizeof b, "%02X", static_cast<u8>(c)), bytes += b;
+    std::snprintf(b, sizeof b, "%u", f.id);
+    return {"python3", "-c",
+            "import can,sys\n"
+            "b=can.Bus(interface=sys.argv[1],channel=sys.argv[2])\n"
+            "b.send(can.Message(arbitration_id=int(sys.argv[3]),is_extended_id=sys.argv[4]=='1',is_remote_frame=sys.argv[5]=='1',data=bytes.fromhex(sys.argv[6])))\n"
+            "b.shutdown()\n",
+            interface, channel, b, f.extended ? "1" : "0", f.remote ? "1" : "0", bytes};
+}
+
 }  // namespace blit

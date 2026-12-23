@@ -31,6 +31,11 @@ int main() {
     check("probe-rs", hardware_tool({"probe-rs", "download", "x.elf"}), "probe-rs");
     check("openFPGALoader", hardware_tool({"openFPGALoader", "-b", "basys3", "top.bit"}), "openFPGALoader");
     check("dfu-util", hardware_tool({"dfu-util", "-D", "x.bin"}), "dfu-util");
+    check("cansend, a frame put on a bus", hardware_tool({"cansend", "can0", "123#00"}), "cansend");
+    check("python-can's player", hardware_tool({"python3", "-m", "can.player", "-i", "socketcan", "x.log"}), "can.player");
+    check("candump only listens", hardware_tool({"candump", "can0"}), "");
+    check("uhubctl, a USB port's power", hardware_tool({"uhubctl", "-l", "1-1", "-p", "2", "-a", "off"}), "uhubctl");
+    check("ykushcmd", hardware_tool({"ykushcmd", "-d", "1"}), "ykushcmd");
     // Not hardware.
     check("ls", hardware_tool({"ls", "-l"}), "");
     check("git", hardware_tool({"git", "status"}), "");

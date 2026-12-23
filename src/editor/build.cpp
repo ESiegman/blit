@@ -591,6 +591,19 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->flash_sectors = f["sectors"].type() == json::Type::Bool && !f["sectors"].boolean() ? std::string("off") : text_of(f["sectors"]);
     }
     out->bitstream = text_of(b["bitstream"]);
+    if (const json::Value m = b["memory"]; m.is_object()) {  // (bram.hpp's)
+        out->memory.program = text_of(m["program"]);
+        out->memory.placed = text_of(m["placed"]);
+        out->memory.design = text_of(m["design"]);
+        out->memory.build = text_of(m["build"]);
+        out->memory.instance = text_of(m["instance"]);
+        out->memory.base = m["base"].is_string() ? text_of(m["base"]) : m["base"].exists() ? std::to_string(m["base"].integer()) : std::string();
+        out->memory.tool = text_of(m["tool"]);
+        out->memory.width = static_cast<int>(m["width"].integer());
+        for (const json::Value o : m["pack"]) out->memory.pack.push_back(text_of(o));
+    } else if (m.exists()) {
+        *problem = std::string(kRunConfigs) + ": " + config + "'s board.memory is an object";
+    }
     out->debug = b["debug"].is_string() ? text_of(b["debug"]) : text_of(b["debug"]["preset"]);
     if (const json::Value d = b["debug"]; d.is_object()) {  // (boarddebug.hpp's)
         out->debug_gdb = text_of(d["gdb"]);
@@ -631,6 +644,8 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         for (size_t k = 0; k < 8; ++k)
             if (const json::Value n = p["D" + std::to_string(k)]; n.is_string()) out->ppk2_inputs[k] = text_of(n);
     if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
+    if (const json::Value n = b["bench"]; n.is_object()) json::dump(out->bench, n);
+    else if (n.exists()) *problem = std::string(kRunConfigs) + ": " + config + "'s board.bench is an object";
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
         std::string presets;
         for (const std::string_view p : kDebugPresets) presets += (presets.empty() ? "\"" : ", \"") + std::string(p) + "\"";
