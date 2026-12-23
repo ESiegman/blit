@@ -273,7 +273,9 @@ Operations that take no time (an address, a widened number) are left out
 and counted at the top.
 
 Asked for from a C or C++ file, it opens on the cursor's line, that line's
-first operation chosen. `j` and `k` choose another: lines go to it from what
+first operation chosen. The command is offered in a Vitis HLS or FPGA
+project, and in any folder with a run in it; after a first run of Bambu,
+**Look for targets again** finds it. `j` and `k` choose another: lines go to it from what
 it needs, dashed from what it needs of the pass before. Enter goes to
 its C++ line, or into the function a call runs (Backspace goes back up). A
 long function's loops are diagrams of their own, gone into the same way.
