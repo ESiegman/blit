@@ -16,7 +16,6 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Two small pattern matchers, used to evaluate predicates in tree-sitter highlight queries (#lua-match? and #match?), and the Lua one for init.lua's patterns f...
 - `process.cpp, process.hpp`: The one way blit starts a program (POSIX)
-- `sha256.cpp, sha256.hpp`: SHA-256 (FIPS 180-4) of bytes in memory, for checksums other programs write (an ESP32's crash dump, the ELF it names)
 - `shell.cpp, shell.hpp`: Words for sh: the one place blit quotes text for a shell, here or on another machine (commands run with sh -c, over ssh, in a terminal).
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
@@ -81,10 +80,9 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
-- `dumpesp.cpp, dumpesp.hpp`: ESP-IDF's core dump (components/espcoredump), as it is in the flash's "coredump" partition and as a log has it (base64 between "CORE DUMP START" and "CORE DU...
-- `dumpflash.cpp, dumpflash.hpp`: A crash dump a board's firmware saved in its flash
 - `dumpimage.cpp, dumpimage.hpp`: A crash dump a board's firmware made of itself, read into one form that knows no kernel and no chip
 - `dumpserver.cpp, dumpserver.hpp`: A crash dump (dumpimage.hpp) served to gdb as a board stopped where the dump was made
+- `dwarf.cpp, dwarf.hpp`: DWARF (versions 2 to 5) read from its sections' bytes
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
@@ -121,6 +119,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `remotewatch.cpp, remotewatch.hpp`: A folder on another machine watched for what changes in it, as watch.hpp watches one here
 - `rtos.cpp, rtos.hpp`: An RTOS's kernel objects at a board's stop (milestone 18)
 - `runfeed.cpp, runfeed.hpp`: The Recent Runs feed (appruns.cpp shows it)
+- `rustname.cpp, rustname.hpp`: Rust's names in object files (the "v0" scheme, _R...), as its source writes them.
 - `sizemap.cpp, sizemap.hpp`: Where a firmware's bytes are (milestone 18's size view, the embedded design's E11)
 - `stackdepth.cpp, stackdepth.hpp`: Static stack depth (milestone 18)
 - `statedb.cpp, statedb.hpp`: blit's own state kept in SQLite (third_party/sqlite)
@@ -202,9 +201,16 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
+- `binabi.cpp, binabi.hpp`: Two builds of a library compared as the programs built against it see them (its ABI)
+- `binabicc.cpp`: abi-compliance-checker as a checker (binabi.hpp)
+- `binabicommit.cpp`: An earlier commit built, to compare a library with (binabi.hpp)
+- `binabigail.cpp`: libabigail as a checker (binabi.hpp)
+- `binabitab.cpp`: The binary inspector's ABI tab (bininspect.hpp)
 - `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
+- `binbreak.cpp, binbreak.hpp`: Every byte of a program, library, object or archive given to what it is (a section, a source file, a symbol, a template it was made from), so that each way t...
 - `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
 - `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
+- `bindebug.cpp`: The binary inspector's Debug info tab (bininspect.hpp)
 - `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
 - `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
 - `binhex.cpp`: The binary inspector's Hex tab (bininspect.hpp)
@@ -284,6 +290,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `datagen.cpp, datagen.hpp`: Test data and lookup tables made from one line, a recipe
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
+- `debuginfo.cpp, debuginfo.hpp`: What a program's debug information holds, read whole from a file the binary inspector has open (binfile.hpp; an ELF or a Mach-O alike, DWARF 2 to 5)
+- `debugshare.cpp, debugshare.hpp`: Which source file added each byte of a program's debug information
+- `debugsplit.cpp, debugsplit.hpp`: Debug information kept in part apart (-gsplit-dwarf)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
 - `devicedesk.cpp, devicedesk.hpp`: The desk: who is using each piece of hardware, one owner at a time.
@@ -300,7 +309,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docstub.cpp, docstub.hpp`: Documentation comments written from a function's signature
-- `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
+- `dwarfwords.cpp, dwarfwords.hpp`: DWARF's numbers in words
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
 - `embcheck.cpp, embcheck.hpp`: Embedded helpers that know no window (appemb.cpp draws them)
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
@@ -714,6 +723,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
+- `appbinabi.cpp`: "Check the ABI against an earlier commit…" and "…against another build…"
 - `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
 - `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
@@ -797,7 +807,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
-- `appflashdump.cpp, appflashdump.hpp`: The crash dump a board's firmware kept in its flash (appflashdump.cpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)

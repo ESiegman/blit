@@ -25,6 +25,7 @@ add_library(blit_core STATIC
   crashscan.cpp
   cxxtext.cpp
   dot.cpp
+  dwarf.cpp
   editor.cpp
   dumpesp.cpp
   dumpflash.cpp
@@ -55,6 +56,7 @@ add_library(blit_core STATIC
   profilematch.cpp
   remarks.cpp
   rtos.cpp
+  rustname.cpp
   sizemap.cpp
   stackdepth.cpp
   streamplot.cpp

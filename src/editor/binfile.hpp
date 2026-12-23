@@ -80,6 +80,24 @@ struct BinPart {
     bool opens = false;  // blit reads it (bin_part)
 };
 
+// A run of the file that is no section's: its headers, its tables of symbols.
+struct BinExtent {
+    std::string name;
+    u64 offset = 0, size = 0;
+    u32 part = ~0u;  // (an archive's: the member it is in)
+};
+
+// What the linker would yet write in an object file's section, so that what
+// it says of other places can be read before then: a number at `at`, made
+// `value`, or that added to it or taken from it.
+struct BinFix {
+    enum How : u8 { kSet, kAdd, kSub } how = kSet;
+    u8 bytes = 4;      // (0: a LEB128, kept as long as it is)
+    u32 section = 0;   // whose bytes
+    u32 target = ~0u;  // the section `value` is counted from (~0u: none, it is the address)
+    u64 at = 0, value = 0;
+};
+
 struct BinFile {
     std::string format;   // "ELF", "Mach-O", "archive", "Intel HEX", "GNU ld map"
     std::string machine;  // "x86-64" ("" not known)
@@ -97,6 +115,9 @@ struct BinFile {
     std::vector<BinLibrary> needs;
     std::vector<std::string> search;      // folders it has its libraries looked for in, as it says them
     std::vector<BinPart> parts;
+    std::vector<BinExtent> extents;       // ({}: its sections are not where its offsets say, as in an Intel HEX)
+    std::string id;                       // what a build of it alone has: a build id, a uuid ("": none)
+    std::function<std::vector<BinFix>()> fixes;  // an object file's, for its debug information (null: none)
     char prefix = 0;                      // what C's names have before them in it (0: nothing)
     CodeKind code;                      // its processor, to disassemble it (not known(): asked for)
     std::vector<std::string> objdumps;  // the programs that read this format, in order ({}: none does, its bytes are given to one)
