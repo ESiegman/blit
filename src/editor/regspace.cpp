@@ -53,8 +53,24 @@ constexpr AccessWord kAccess[] = {
     {"W1", "read-writeOnce", ""},
     {"W1C", "read-write", "oneToClear"},
     {"W1S", "read-write", "oneToSet"},
+    {"W1T", "read-write", "oneToToggle"},
     {"W0C", "read-write", "zeroToClear"},
-    {"RC", "read-write", "", true},
+    {"W0S", "read-write", "zeroToSet"},
+    {"W0T", "read-write", "zeroToToggle"},
+    {"WC", "read-write", "clear"},
+    {"WS", "read-write", "set"},
+    {"WO1C", "write-only", "oneToClear"},
+    {"WO1S", "write-only", "oneToSet"},
+    {"WO1T", "write-only", "oneToToggle"},
+    {"WO0C", "write-only", "zeroToClear"},
+    {"WO0S", "write-only", "zeroToSet"},
+    {"WO0T", "write-only", "zeroToToggle"},
+    {"WOC", "write-only", "clear"},
+    {"WOS", "write-only", "set"},
+    {"RC", "read-only", "", true},
+    {"RS", "read-only", "", true},
+    {"WRC", "read-write", "", true},
+    {"WRS", "read-write", "", true},
 };
 const AccessWord& access_of(std::string_view word) {
     static constexpr AccessWord kPlain{"RW", "read-write", ""};
@@ -77,13 +93,15 @@ bool read_map(std::string_view path, std::string_view text, RegFile* out, std::s
             s.name = r.name, s.description = r.desc;
             s.address = b.base + r.offset, s.size = r.width, s.reset = r.reset;
             const AccessWord& a = access_of(r.access);
-            s.access = a.access, s.modified = a.modified, s.read_clears = a.read_clears;
+            s.access = a.access, s.modified = a.modified, s.read_clears = s.read_changes = a.read_clears;
+            s.reset_mask = 0;
             for (const RegField& f : r.fields) {
+                if (f.has_reset) s.reset_mask |= (f.width >= 64 ? ~u64{0} : (u64{1} << f.width) - 1) << f.lsb;
                 const AccessWord& fa = access_of(f.access);
                 SvdField x;
                 x.name = f.name, x.description = f.desc, x.lsb = f.lsb, x.width = f.width;
                 x.access = fa.access, x.modified = fa.modified;
-                s.read_clears |= fa.read_clears;
+                s.read_clears |= fa.read_clears, s.read_changes |= fa.read_clears;
                 s.fields.push_back(std::move(x));
             }
             p.registers.push_back(std::move(s));
@@ -134,6 +152,7 @@ bool csrs(const CsrFile& f, RegFile* out, std::string* why) {
             if (words > 1) r.name += "[" + std::to_string((part + 1) * width - 1) + ":" + std::to_string(part * width) + "]";
             r.address = c.address + w * step;
             r.size = width;
+            r.reset_mask = 0;  // (neither file says it)
             r.access = c.type == "ro" ? "read-only" : "read-write";
             bank->registers.push_back(std::move(r));
         }
@@ -472,9 +491,9 @@ std::string reg_full(const RegSpace::At& a) { return a ? a.peripheral->name + ".
 std::string reg_access(const SvdRegister& r, const SvdField* f) {
     const std::string& a = f && !f->access.empty() ? f->access : r.access;
     const std::string& m = f && !f->modified.empty() ? f->modified : r.modified;
-    if (!f && r.read_clears) return "RC";
+    if (!f && r.read_clears) return a == "read-write" ? "WRC" : "RC";
     for (const AccessWord& w : kAccess)
-        if (!m.empty() ? w.modified == m : w.access == a && w.modified.empty() && !w.read_clears) return std::string(w.word);
+        if (w.modified == m && !w.read_clears && (w.access == a || (!m.empty() && a.empty()))) return std::string(w.word);
     return "RW";
 }
 

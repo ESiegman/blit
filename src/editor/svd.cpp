@@ -216,9 +216,10 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         one.description = squash(get("description"));
         one.size = rd.size;
         one.access = rd.access;
-        one.read_clears = !get("readAction").empty();
+        one.read_clears = one.read_changes = !get("readAction").empty();
         one.modified = squash(get("modifiedWriteValues"));
         one.reset = num(get("resetValue"));
+        one.reset_mask = get("resetValue").empty() ? 0 : get("resetMask").empty() ? ~u64{0} : num(get("resetMask"));
         const X* fields = r.kid("fields");
         for (const X* l : likes)
             if (!fields) fields = l->kid("fields");

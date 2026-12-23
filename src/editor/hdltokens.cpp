@@ -205,7 +205,8 @@ std::vector<HdlTok> vhdl_tokens(std::string_view s) {
                 out.pop_back();
             }
         } else if (c == '\'') {
-            const bool tick = !out.empty() && (out.back().ident || out.back().text == ")" || out.back().text == "]");
+            // (After a name: x'length, integer'(1). After "else" or "when", a character.)
+            const bool tick = !out.empty() && ((out.back().ident && (out.back().low == "all" || !vhdl_reserved(out.back().low))) || out.back().text == ")" || out.back().text == "]");
             if (!tick && i + 2 < s.size() && s[i + 2] == '\'') step(), step(), step();
             else step();
         } else if (c == '\\') {  // (an extended identifier: \a b\)

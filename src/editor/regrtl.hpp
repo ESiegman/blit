@@ -24,6 +24,14 @@ struct RegSignal {
 // The signals named for a register, the likeliest first.
 std::vector<RegSignal> reg_signals(const HdlIndex& ix, const RegSpace::At& at, size_t most = 32);
 
+// How much a signal's name ("ctrl_en_q") is a register's, 0 none of it, and
+// of which of its fields (null: the whole register's).
+int reg_named(const RegSpace::At& at, std::string_view signal, const SvdField** field);
+
+// The modules a peripheral's registers are likely in: named for it, or with
+// an instance that is.
+std::vector<std::string> reg_modules(const HdlIndex& ix, const SvdPeripheral& p);
+
 // The registers a module's signal is named for. `path`: where in the design
 // it is ("tb.dut.u_timer1", "" not known), which tells timer1 from timer0;
 // several where nothing does.

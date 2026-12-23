@@ -41,7 +41,6 @@ constexpr u64 kLookNs = 5'000'000'000;    // the maps looked at again for the wa
 constexpr size_t kMostFiles = 4000;       // of maps, of firmware
 constexpr size_t kMostText = 64u << 20;   // of firmware read for its registers
 constexpr int kAnswerMs = 5000;           // a server's connection, and each answer of it
-const char* const kNoMaps = "No register map in the project: SystemRDL, IP-XACT, SVD, or LiteX's csr.json or csr.csv";
 
 std::string hex(u64 v, u32 bits) {
     char b[24];
@@ -50,21 +49,6 @@ std::string hex(u64 v, u32 bits) {
 }
 
 bool c_family(const std::string& lang) { return lang == "c" || lang == "cpp" || lang == "objc" || lang == "objcpp"; }
-
-// The project's files with one of these endings, here or on its machine.
-std::vector<std::string> project_files(const std::string& root, std::initializer_list<std::string_view> ends) {
-    if (!is_remote(root)) return files_under(root, ends, 10, kMostFiles);
-    std::string names, text;
-    for (const std::string_view e : ends) names += (names.empty() ? "-name '*" : " -o -name '*") + std::string(e) + "'";
-    std::vector<std::string> out;
-    if (!fs_run(root, "find . -maxdepth 11 -type f \\( " + names + " \\) -not -path '*/.*' -not -path '*/node_modules/*' | sort | head -n " + std::to_string(kMostFiles), &text, 20'000)) return out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        if (nl > at + 2 && text.compare(at, 2, "./") == 0) out.push_back(root + "/" + text.substr(at + 2, nl - at - 2));
-        at = nl + 1;
-    }
-    return out;
-}
 
 std::string config_path(const std::string& root) { return root + "/.blit/registers.json"; }
 
@@ -108,6 +92,20 @@ std::vector<BusWord> serve(const std::string& host, int port, std::vector<BusWor
 }
 
 }  // namespace
+
+std::vector<std::string> register_files(const std::string& root, std::initializer_list<std::string_view> ends) {
+    if (!is_remote(root)) return files_under(root, ends, 10, kMostFiles);
+    std::string names, text;
+    for (const std::string_view e : ends) names += (names.empty() ? "-name '*" : " -o -name '*") + std::string(e) + "'";
+    std::vector<std::string> out;
+    if (!fs_run(root, "find . -maxdepth 11 -type f \\( " + names + " \\) -not -path '*/.*' -not -path '*/node_modules/*' | sort | head -n " + std::to_string(kMostFiles), &text, 20'000)) return out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        if (nl > at + 2 && text.compare(at, 2, "./") == 0) out.push_back(root + "/" + text.substr(at + 2, nl - at - 2));
+        at = nl + 1;
+    }
+    return out;
+}
 
 struct BusRegsFeature::BusUi {
     // The maps, as last read.
@@ -156,8 +154,11 @@ struct BusRegsFeature::Found {
     enum From : u8 { kElsewhere, kRtl, kMap, kFirmware } from = kElsewhere;
 };
 
-BusRegsFeature::BusRegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), devices_(devices), ui_(std::make_unique<BusUi>()) {}
+
+BusRegsFeature::BusRegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices,
+                               BuildAccess& build, LayoutAccess& layout)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), devices_(devices), build_(build), layout_(layout),
+      ui_(std::make_unique<BusUi>()) {}
 BusRegsFeature::~BusRegsFeature() = default;
 
 // ---------------------------------------------------------------- the maps
@@ -179,7 +180,7 @@ void BusRegsFeature::look(std::function<void()> then) {
         if (!root.empty()) {
             stamps[config_path(root)] = is_remote(root) ? 0 : stamp_of(config_path(root));
             if (fs_read(config_path(root), &text, 1u << 20) && !reg_config_read(text, &config, &bad)) bad = ".blit/registers.json: " + bad;
-            files = project_files(root, {".rdl", ".xml", ".ipxact", ".svd", "csr.json", "csr.csv"});
+            files = register_files(root, kRegFileEnds);
             // (A map named by the config may have any name, and be anywhere.)
             for (const RegMapUse& m : config.maps)
                 if (const std::string f = m.file.starts_with('/') ? m.file : root + "/" + m.file; std::ranges::find(files, f) == files.end() && fs_kind(f) == 1) files.push_back(f);
@@ -211,6 +212,8 @@ void BusRegsFeature::look(std::function<void()> then) {
         };
     });
 }
+
+BusRegsFeature::Maps BusRegsFeature::maps() const { return {ui_->root, ui_->space, ui_->files}; }
 
 bool BusRegsFeature::registers(std::shared_ptr<const RegSpace>* space) {
     BusUi& u = *ui_;
@@ -284,7 +287,7 @@ void BusRegsFeature::at_cursor(std::function<void(Found)> then) {
         BusUi& v = *ui_;
         Found f;
         f.space = v.space;
-        if (!v.space || v.space->empty()) return status_.notify(kNoMaps, 1);
+        if (!v.space || v.space->empty()) return status_.notify(kNoRegisterMaps, 1);
         if (!name.empty()) {
             if (const RegSpace::At a = v.space->named(name)) f.regs.push_back(a);
             return f.regs.empty() ? status_.notify("No register map has " + name + " now", 1) : then(std::move(f));
@@ -415,7 +418,7 @@ void BusRegsFeature::go_firmware(Found f) {
     tasks_.job([this, f = std::move(f), root = ui_->root, unsaved = std::move(unsaved)](std::stop_token stop) -> std::function<void()> {
         std::vector<RegText> files;
         size_t bytes = 0;
-        for (const std::string& p : project_files(root, {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".rs"})) {
+        for (const std::string& p : register_files(root, {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".rs"})) {
             if (stop.stop_requested() || bytes > kMostText) break;
             RegText t{p, {}, p.ends_with(".rs") ? "rust" : "c"};
             if (const auto it = unsaved.find(p); it != unsaved.end()) t.text = it->second;
@@ -655,7 +658,7 @@ void BusRegsFeature::show() {
     if (!workspace_.open_folder()) return status_.notify("Open the project's folder first", 1);
     look([this] {
         BusUi& u = *ui_;
-        if (!u.space || u.space->empty()) return status_.notify(kNoMaps, 1);
+        if (!u.space || u.space->empty()) return status_.notify(kNoRegisterMaps, 1);
         // (A tab of its own the first time: the registers of a small map in it at once.)
         if (u.open.empty() && u.space->svd()->peripherals.size() <= 4)
             for (const SvdPeripheral& p : u.space->svd()->peripherals)
@@ -812,7 +815,7 @@ bool BusRegsFeature::key(const SDL_KeyboardEvent& k) {
     }
 }
 
-bool BusRegsFeature::busy() const { return ui_->looking || ui_->working || ui_->talking || !ui_->talks.empty(); }
+bool BusRegsFeature::busy() const { return ui_->looking || agree_busy() || ui_->working || ui_->talking || !ui_->talks.empty(); }
 
 std::string BusRegsFeature::dump() const {
     if (!ui_->doc || !docs_.find_doc(ui_->doc)) return "no tab";

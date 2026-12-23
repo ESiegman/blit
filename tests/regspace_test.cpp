@@ -160,6 +160,31 @@ int main(int argc, char** argv) {
     test_kinds(dir);
     test_config(dir);
     test_words(dir);
+    // What a write does, and a read, in SystemRDL's words, IP-XACT's and an SVD's: one word each.
+    const auto words = [](const char* path, const std::string& text, const char* of) {
+        const RegSpace m({{path, text}}, {});
+        std::string out;
+        for (const SvdPeripheral& p : m.svd()->peripherals)
+            for (const SvdRegister& r : p.registers) {
+                out += (out.empty() ? "" : " ") + reg_access(r);
+                if (r.fields.size() > 1)
+                    for (const SvdField& f : r.fields) out += " " + reg_access(r, &f);
+            }
+        return out.empty() ? std::string("none of ") + of : out;
+    };
+    check("SystemRDL's", words("/p/a.rdl",
+                               "addrmap a { reg { field { onwrite = woclr; } a[0:0]; field { onwrite = woset; } b[1:1]; field { onwrite = wot; } c[2:2]; field { onwrite = wzc; } d[3:3];\n"
+                               "field { sw = w; onwrite = woclr; } e[4:4]; field { sw = r; } f[5:5]; } r @ 0; reg { field { sw = r; onread = rclr; } a[0:0]; } s @ 4; reg { field { sw = rw; onread = rclr; } a[0:0]; } t @ 8;\n"
+                               "reg { field { rclr; sw = r; } a[0:0]; } u @ 12; };\n",
+                               "a.rdl"),
+          "RW W1C W1S W1T W0C WO1C RO RC WRC RC");
+    const auto field = [](int bit, const char* more) { return "<field><name>f" + std::to_string(bit) + "</name><bitOffset>" + std::to_string(bit) + "</bitOffset><bitWidth>1</bitWidth>" + more + "</field>"; };
+    check("an SVD's", words("/p/a.svd",
+                            "<device><name>d</name><peripherals><peripheral><name>P</name><baseAddress>0x0</baseAddress><registers><register><name>R</name><addressOffset>0</addressOffset><size>32</size><access>read-write</access><fields>" +
+                                field(0, "<access>read-write</access><modifiedWriteValues>oneToToggle</modifiedWriteValues>") + field(1, "<access>read-only</access>") + field(2, "<access>write-only</access><modifiedWriteValues>oneToSet</modifiedWriteValues>") +
+                                "</fields></register></registers></peripheral></peripherals></device>",
+                            "a.svd"),
+          "RW WO1S RO W1T");
     if (!failed) std::printf("register maps: ok\n");
     return failed ? 1 : 0;
 }

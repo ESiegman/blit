@@ -96,6 +96,21 @@ int main() {
         check("and gone with it", changes(w, 1), "-deep/er/x.bin");
     }
     {
+        fs::create_directories(top + "/saved");
+        write("saved/a.txt", "one");
+        PathWatch w(spec("saved"));
+        settle();
+        write("saved/.a.txt.blit-x9YzA1", "two");
+        write("saved/b.txt.blit-tmp", "two");
+        check("a save under way: nothing", changes(w, 0), "");
+        fs::rename(top + "/saved/.a.txt.blit-x9YzA1", top + "/saved/a.txt");
+        fs::rename(top + "/saved/b.txt.blit-tmp", top + "/saved/b.txt");
+        check("and in place: the file, not what it was written in", changes(w, 2), "~saved/a.txt +saved/b.txt");
+        write("saved/.a.blit-notes", "x");
+        check("a name only like one", changes(w, 1), "+saved/.a.blit-notes");
+        fs::remove_all(top + "/saved");
+    }
+    {
         PathWatch there(spec("b.txt", false, true));
         check("ready: there already", changes(there, 1), "+b.txt");
         PathWatch w(spec("slow.bin", false, true, 400));

@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 
 #include "strutil.hpp"
 #include "xmltree.hpp"
@@ -51,17 +52,36 @@ bool number(std::string_view raw, u64* v) {
     return true;
 }
 
+// What a write does, and a read: SystemRDL's onwrite and onread, IP-XACT's
+// modifiedWriteValue and readAction, and UVM's word for it.
+struct Effect {
+    std::string_view rdl, ipxact, word;
+};
+constexpr Effect kOnWrite[] = {
+    {"woclr", "onetoclear", "W1C"}, {"woset", "onetoset", "W1S"},  {"wot", "onetotoggle", "W1T"}, {"wzc", "zerotoclear", "W0C"},
+    {"wzs", "zerotoset", "W0S"},    {"wzt", "zerototoggle", "W0T"}, {"wclr", "clear", "WC"},       {"wset", "set", "WS"},
+};
+constexpr Effect kOnRead[] = {{"rclr", "clear", "RC"}, {"rset", "set", "RS"}};
+
+// UVM's word for an access: what the software may do, and what that does
+// beside (each "" or a word of the tables above). Write-only bits that a 1
+// written clears are "WO1C", which UVM has no word for.
+std::string access_word(bool read, bool write, bool once, std::string_view on_write, std::string_view on_read) {
+    if (write && !on_write.empty()) return read ? std::string(on_write) : "WO" + std::string(on_write.substr(1));
+    if (read && !on_read.empty()) return (write ? "W" : "") + std::string(on_read);
+    if (once) return "W1";
+    return !write ? "RO" : !read ? "WO" : "RW";
+}
+
 std::string ipxact_access(std::string_view a, std::string_view modified, std::string_view read_action) {
     const std::string x = lower(a), m = lower(modified), r = lower(read_action);
-    if (m == "onetoclear") return "W1C";
-    if (m == "onetoset") return "W1S";
-    if (m == "zerotoclear") return "W0C";
-    if (r == "clear") return "RC";
-    if (x == "read-only") return "RO";
-    if (x == "write-only") return "WO";
-    if (x == "read-writeonce" || x == "writeonce") return "W1";
-    if (x == "read-write" || x.empty()) return "RW";
-    return std::string(a);
+    const auto word = [](std::span<const Effect> of, const std::string& is) {
+        const auto e = std::ranges::find(of, is, &Effect::ipxact);
+        return e == of.end() ? std::string_view() : e->word;
+    };
+    const bool once = x == "read-writeonce" || x == "writeonce";
+    if (!x.empty() && x != "read-write" && x != "read-only" && x != "write-only" && !once) return std::string(a);
+    return access_word(x != "write-only", x != "read-only", once, word(kOnWrite, m), word(kOnRead, r));
 }
 
 u64 mask(u32 bits) { return bits >= 64 ? ~0ull : (1ull << bits) - 1; }
@@ -480,15 +500,13 @@ std::string rdl_access(const std::map<std::string, std::string>& p) {
         const auto it = p.find(k);
         return it == p.end() ? std::string() : lower(it->second);
     };
-    const std::string sw = get("sw"), onwrite = get("onwrite");
-    if (onwrite == "woclr") return "W1C";
-    if (onwrite == "woset") return "W1S";
-    if (onwrite == "wzc") return "W0C";
-    if (get("onread") == "rclr" || get("rclr") == "true") return "RC";
-    if (sw == "r") return "RO";
-    if (sw == "w") return "WO";
-    if (sw == "w1" || sw == "rw1") return "W1";
-    return "RW";
+    const std::string sw = get("sw"), onwrite = get("onwrite"), onread = get("onread");
+    const auto word = [&](std::span<const Effect> of, const std::string& is) {  // (onwrite = woclr, or the property alone: woclr, rclr = true)
+        const auto e = std::ranges::find_if(of, [&](const Effect& x) { return x.rdl == is || (is.empty() && get(std::string(x.rdl).c_str()) == "true"); });
+        return e == of.end() ? std::string_view() : e->word;
+    };
+    const bool read = sw != "w" && sw != "w1", write = sw != "r";
+    return access_word(read, write, sw == "w1" || sw == "rw1", word(kOnWrite, onwrite), word(kOnRead, onread));
 }
 
 std::string prop(const RdlDef& d, const char* k) {
@@ -660,14 +678,9 @@ std::string sv_hex(u64 v, u32 bits) {
 
 // UVM's access names.
 std::string uvm_access(const std::string& a) {
-    if (a == "RO") return "RO";
-    if (a == "WO") return "WO";
-    if (a == "W1C") return "W1C";
-    if (a == "W1S") return "W1S";
-    if (a == "W0C") return "W0C";
-    if (a == "RC") return "RC";
-    if (a == "W1") return "W1";
-    return "RW";
+    static constexpr std::string_view kWords[] = {"RO", "WO", "W1C", "W1S", "W1T", "W0C", "W0S", "W0T", "WC", "WS", "WOC", "WOS", "RC", "RS", "WRC", "WRS", "W1", "RW"};
+    if (std::ranges::contains(kWords, a)) return a;
+    return a.starts_with("WO") ? "WO" : "RW";
 }
 
 }  // namespace
