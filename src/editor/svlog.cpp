@@ -4,6 +4,8 @@
 #include <cctype>
 #include <map>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -67,6 +69,27 @@ std::string after(std::string_view s, std::string_view key) {
 std::string last_part(std::string_view path) {
     const size_t dot = path.find_last_of("./");
     return std::string(dot == std::string_view::npos ? path : path.substr(dot + 1));
+}
+
+// What a line of a VHDL testbench's is: GHDL's "tb.vhd:12:5:@50ns:(assertion
+// error): ...", OSVVM's "%%  20 ns  Alert  ERROR  in ..." and the heading of
+// UVVM's alerts, "UVVM: ***  ERROR #1  ***".
+LogSev vhdl_severity(std::string_view l) {
+    std::string_view word;
+    if (l.starts_with("%%")) {
+        const size_t a = l.find(" Alert ");
+        if (a == std::string_view::npos || l.find(" Log ") < a) return LogSev::kNone;
+        word = l.substr(l.find_first_not_of(' ', a + 7) == std::string_view::npos ? l.size() : l.find_first_not_of(' ', a + 7));
+    } else if (const size_t s = l.find("***  "); s != std::string_view::npos && l.find(" #", s) != std::string_view::npos && l.ends_with("***")) {
+        word = l.substr(s + 5);
+        if (word.starts_with("TB_")) word.remove_prefix(3);
+    } else if (const size_t g = l.find(":("); g != std::string_view::npos && l.find('@') < g) {
+        const size_t close = l.find("):", g);
+        if (close == std::string_view::npos) return LogSev::kNone;
+        const std::string_view in = l.substr(g + 2, close - g - 2);
+        return in.ends_with(" failure") ? LogSev::kFatal : in.ends_with(" error") ? LogSev::kError : in.ends_with(" warning") ? LogSev::kWarning : LogSev::kNone;
+    }
+    return word.starts_with("FAILURE") ? LogSev::kFatal : word.starts_with("ERROR") ? LogSev::kError : word.starts_with("WARNING") ? LogSev::kWarning : LogSev::kNone;
 }
 
 }  // namespace
@@ -173,6 +196,7 @@ LogLine log_line(std::string_view raw) {
             o.sev = w.sev;
             break;
         }
+    if (o.sev == LogSev::kNone) o.sev = vhdl_severity(l);
     if (o.sev == LogSev::kNone && (l.find("Assertion failed") != std::string_view::npos || l.find("TEST FAILED") != std::string_view::npos)) o.sev = LogSev::kError;
     log_place(l, &o.file, &o.line);
     if (const size_t t = l.find("Time: "); t != std::string_view::npos) o.time = time_at(l, t + 6);
@@ -272,8 +296,9 @@ std::vector<AssertRow> assert_rows(std::string_view output) {
         if (r.file.empty() && !file.empty()) r.file = file, r.line = line;
         return r;
     };
+    u32 number = 0;  // (the line being read, from 1)
     auto fail = [&](AssertRow& r, const std::string& time, const std::string& message) {
-        if (r.fails == 0) r.message = message;
+        if (r.fails == 0) r.message = message, r.at = number;
         ++r.fails;
         if (r.times.size() < 10000) r.times.push_back(time);
     };
@@ -284,9 +309,9 @@ std::vector<AssertRow> assert_rows(std::string_view output) {
         lines.push_back(output.substr(p, nl - p));
         p = nl + 1;
     }
-    bool table = false;  // (in Questa's "assertion report" table)
     for (size_t i = 0; i < lines.size(); ++i) {
         const std::string_view l = strip_prefix(lines[i]);
+        number = static_cast<u32>(i + 1);
         std::string file;
         u32 line = 0;
         // Verilator: "[50] %Error: tb.sv:12: Assertion failed in TOP.tb.a_valid: msg"
@@ -328,41 +353,24 @@ std::vector<AssertRow> assert_rows(std::string_view output) {
                 if (i + 1 < lines.size() && strip_prefix(lines[i + 1]).starts_with("Offending")) msg = std::string(strip_prefix(lines[i + 1]));
                 fail(r, time_at(l, f + 11), msg);
             } else {
-                ++r.passes;
+                ++r.passes, r.counted = true;
             }
             continue;
         }
-        // Questa's assertion report: "/tb/a_valid  tb.sv(12)  2  10"
-        if (l.find("ASSERTION RESULTS") != std::string_view::npos) {
-            table = true;
-            continue;
-        }
-        if (table) {
-            if (l.empty()) {
-                table = false;
+        // GHDL: "tb.vhd:12:5:@50ns:(psl assertion error): msg", "...:(assertion error): msg" (a report's is "(report error)")
+        if (const size_t a = l.find("assertion "); a != std::string_view::npos && l.find(":@") < a) {
+            const size_t open = l.rfind('(', a), close = l.find("):", a), when = l.find(":@");
+            if (open != std::string_view::npos && close != std::string_view::npos && open > when) {
+                const std::string_view what = l.substr(a + 10, close - a - 10);
+                const bool bad = what == "error" || what == "failure", warning = what == "warning";
+                if (!bad && !warning) continue;
+                log_place(l, &file, &line);
+                AssertRow& r = row({}, std::string(path_base(file)) + ":" + std::to_string(line), file, line);
+                const std::string_view msg = l.substr(close + 2);
+                if (bad) fail(r, std::string(l.substr(when + 2, open - when - 3)), std::string(msg.substr(std::min(msg.size(), msg.find_first_not_of(' ')))));
+                else ++r.warns;
                 continue;
             }
-            if (l.starts_with("/") && log_place(l, &file, &line)) {
-                const std::string_view name = l.substr(0, l.find(' '));
-                const size_t close = l.find(')', l.find(file));
-                std::vector<u32> nums;
-                for (size_t k = close + 1; k < l.size();) {
-                    while (k < l.size() && l[k] == ' ') ++k;
-                    u32 n = 0;
-                    size_t e = k;
-                    if (digits_at(l, k, &n, &e)) nums.push_back(n), k = e;
-                    else break;
-                }
-                std::string path(name.substr(1));
-                for (char& c : path)
-                    if (c == '/') c = '.';
-                AssertRow& r = row(path, {}, file, line);
-                if (nums.size() >= 2) {
-                    r.fails = std::max(r.fails, nums[0]);
-                    r.passes = std::max(r.passes, nums[1]);
-                }
-            }
-            continue;
         }
         // Questa's (and Icarus's) $error: "** Error: msg" / "ERROR: tb.sv:12: msg", then
         // "Time: 50 ns Started: 40 ns  Scope: tb.a_valid File: tb.sv Line: 12".
@@ -390,6 +398,7 @@ std::vector<AssertRow> assert_rows(std::string_view output) {
             }
             AssertRow& r = row(scope, scope.empty() ? f + ":" + std::to_string(n) : std::string(), f, n);
             if (!l.starts_with("** Warning") && !l.starts_with("WARNING")) fail(r, time_at(next, 5), msg);
+            else ++r.warns;
             ++i;
             continue;
         }

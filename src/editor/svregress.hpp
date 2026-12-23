@@ -75,7 +75,9 @@ std::vector<RegressJob> regress_jobs(const RegressSpec& s, const std::string& ac
 // error. Failed: a status other than 0, UVM_ERROR or UVM_FATAL reported
 // (UVM's summary's counts, else the lines), or a simulator's error or
 // fatal line (Questa's "** Error", Xcelium's "*E,", VCS's "Error-[",
-// Verilator's "%Error", "$fatal", "TEST FAILED", "Assertion failed").
+// Verilator's "%Error", "$fatal", "TEST FAILED", "Assertion failed", GHDL's
+// "(assertion error)"), or an alert of OSVVM's or UVVM's, unless their
+// report at its end says that the test passed (alerts it expected).
 struct LogVerdict {
     bool passed = true;
     std::string error;
