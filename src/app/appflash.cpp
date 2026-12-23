@@ -32,6 +32,7 @@
 #include "engine.hpp"
 #include "espparts.hpp"
 #include "flash.hpp"
+#include "flashfind.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -65,6 +66,7 @@ struct Prepared {
     bool burns_for_good = false;
     bool keep = false, force = false;  // a write that stays (not an SRAM load); run whatever was last flashed
     bool into_flash = false;           // an FPGA's configuration flash written ("Program the FPGA's flash": asked first)
+    std::string wrong;                 // what cannot work about what the flash will hold (flashlayout.hpp): asked first
     std::string shown;                 // (its command, as the question shows it)
     BuildTask task;
     // What the image puts into the flash (an ELF's loads, a .bin at its
@@ -287,7 +289,7 @@ void esp_burns(const std::string& root, const BuildTask& c, const std::string& d
 }
 
 Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool guessed, FlashMode mode, bool force, std::stop_token stop, const FlashRecords& records,
-                 const std::unordered_set<std::string>& asked, bool lent) {
+                 const std::unordered_set<std::string>& asked, bool lent, const std::vector<std::string>& commands) {
     Prepared p;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;  // (a finder's Flash task: its firmware's name)
     // A board with no probe and no flash tool (a USB serial bridge, or no
@@ -445,6 +447,8 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.shown = p.task.shown = p.note.empty() ? plan.shown : sectors.shown;
     p.task.cwd.clear();
     p.task.lasting = false;
+    // What the flash will hold, with all that goes into it: what cannot work asked about first (sync).
+    if (mode != FlashMode::kSram) p.wrong = flash_refused(flash_layouts({root, c.board, elf_of(root, c), commands, {}}, stop));
     if (p.stale) p.note = "all of it written: the chip no longer held what blit flashed last";
     return p;
 }
@@ -625,8 +629,11 @@ void FlashFeature::look(const std::string& root, const BuildTask& c, const std::
     u.busy = true;
     u.look_again = [this, root, c, tool, guessed, mode, force] { look(root, c, tool, guessed, mode, force); };
     u.looked_for = c;
-    u.worker = std::jthread([&u, root, c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0](std::stop_token stop) {
-        Prepared p = prepare(root, c, tool, guessed, mode, force, stop, records, asked, lent);
+    std::vector<std::string> commands;
+    for (const BuildTask& t : build_.build_tasks())
+        if (!t.config && !t.cmd.empty()) commands.push_back(t.cmd);
+    u.worker = std::jthread([&u, root, c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0, commands = std::move(commands)](std::stop_token stop) {
+        Prepared p = prepare(root, c, tool, guessed, mode, force, stop, records, asked, lent, commands);
         {
             std::lock_guard lock(u.mu);
             u.ready = std::move(p);
@@ -686,6 +693,26 @@ void FlashFeature::sync() {
             if (!q.note.empty()) build_.build_results(doc, q.note);
         });
     };
+    // A layout that cannot work (flashlayout.hpp): asked first, the safe answer first.
+    if (!p->wrong.empty()) {
+        if (u.may) {
+            over(false, "its flash layout cannot work: " + p->wrong);
+            return status_.notify("Not flashed: " + p->wrong, 1);
+        }
+        auto prepared = std::make_shared<Prepared>(std::move(*p));
+        status_.choose("What the flash would hold cannot work", {"Don't flash it (Show the flash layout draws it)", "Flash it all the same"}, [this, prepared](int i) {
+            if (!flashui_) return;
+            if (i != 1) return over(false, "not flashed: its flash layout cannot work");
+            prepared->wrong.clear();
+            {
+                std::lock_guard lock(flashui_->mu);
+                flashui_->ready = std::move(*prepared);
+            }
+            sync();
+        });
+        status_.find_ask_footer(prepared->wrong, true);
+        return;
+    }
     // An ESP-IDF build whose first boot burns eFuses (secure boot, flash
     // encryption, as its sdkconfig asks, and the chip has not yet): what
     // cannot be undone refused unless the board allows it, as Board actions

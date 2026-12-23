@@ -498,6 +498,12 @@ no percent there), ecpprog (whose IDCODE and status lines a pipe holds
 back until it ends), J-Link Commander, STM32CubeProgrammer and pgrcmd are
 given the terminal itself.
 
+### A layout that cannot work
+
+Before anything is written, blit looks at [what the flash will
+hold](#what-the-flash-will-hold). A bitstream over the firmware, or
+partitions over each other, is asked about first.
+
 ### Only if changed
 
 A flash that went well is remembered for the chip
@@ -1368,7 +1374,8 @@ set to. Completion offers the script's own regions, sections and symbols
 first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
 ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
 language server is needed. Cmd+Shift+V (Ctrl+Alt+V on Linux) draws the script's
-[memory map](#a-memory-map-drawn) beside it.
+[memory map](#a-memory-map-drawn) beside it. A region that is too small or
+nearly full is [said after a build](#memory-regions-after-a-build).
 
 ## A memory map drawn
 
@@ -1455,6 +1462,99 @@ its line. The script is written for GNU ld, and LLVM's lld reads it too.
 
 A Markdown file draws a map in a code block that starts with
 ` ```memmap `, as it draws Mermaid's diagrams.
+
+## What the flash will hold
+
+**Show the flash layout** (`\ h = f`) draws a flash as it will be once
+everything is written: the bitstream, the bootloader, the firmware and the
+partitions, to scale, with what is free. What cannot work is red, said
+under the picture, and in the Problems tab at the line that says so. Enter
+or a click goes from a box to that line. The page's tab is brought up to
+date after each build.
+
+It is put together from the first of these the project has:
+
+| Where it is said | What is read |
+|---|---|
+| `flash.parts` in the board of `run.json` | [below](#parts-said-in-runjson) |
+| An ESP-IDF build | `flasher_args.json`, the partition table as built, `sdkconfig`; the lines are the CSV's |
+| A Zephyr build | the partitions in `zephyr.dts` (`fixed-partitions` and `zephyr,mapped-partition`), or nRF Connect's `partitions.yml`; MCUboot and the signed program |
+| Commands that write a flash, in a Makefile, a shell script, a Tcl script or a task | `iceprog`, `ecpprog`, `openFPGALoader -f`, `esptool`, `st-flash`, `dfu-util` and Vivado's `write_cfgmem`, each with its offset; variables are worked out, nothing is run |
+| The board alone | its bitstream, or its program where it is linked |
+
+A bitstream is known by its first bytes: AMD (Xilinx) `.bit` and `.bin`,
+Lattice iCE40, and Lattice's others (ECP5 and the like).
+
+**What cannot work:** two files over each other (it says by how much, and
+the first free sector), partitions over each other or past the end of the
+flash, a file too big for its partition, or not at its start, a program
+over a bootloader's trailer, and a program linked to run from an address
+it is not written to. **What is warned of:** two files in one erase sector
+(writing one erases a part of the other), a partition nearly full, an
+update that does not fit the other slot, and a linker script that lets the
+program grow past its partition.
+
+Before **Flash the board** or **Program the FPGA's flash** writes
+anything, the same is looked at. If it cannot work, blit asks, with
+"Don't flash it" first. A script is refused.
+
+### Memory regions after a build
+
+After a build, a memory region that overflowed is an error in the Problems
+tab, with its line in the linker script. One that is nearly full is a
+warning. The numbers come from the program's linker map, from
+`-Wl,--print-memory-usage`, or from the linker's own error, by GNU ld or
+LLVM's lld (whose map does not list the regions, so the linker script is
+read for them). A `.heap` or `.stack` section is not counted: many scripts
+give those all that is left.
+
+`blit.opt.build.region_warn = 90` is how full, in percent, is nearly full,
+for a region and for a partition. `0` warns only of what does not fit.
+
+This is looked at when the project's run configuration has a board, or the
+linker says how full its regions are.
+
+### Parts said in run.json
+
+For a flash no build describes, name the parts:
+
+```json
+"board": {
+  "elf": "fw/build/fw.elf",
+  "bitstream": "impl/top.bit",
+  "flash": {
+    "tool": "openfpgaloader", "board": "arty",
+    "size": "16M",
+    "parts": [
+      { "name": "firmware", "file": "fw/build/fw.bin", "at": "0x400000", "room": "1M" },
+      { "name": "settings", "at": "0xFF0000", "room": "64K" }
+    ]
+  }
+}
+```
+
+- `file` is what is written. Without one, the room is only kept.
+- `at` is from the flash's start, or an address the processor reads it at.
+  An ELF, Intel HEX, S-record or UF2 file has its own addresses and needs none.
+- `room` is how much is kept for it.
+- `size` is the flash's own size. For a microcontroller blit knows, it is the chip's.
+- `mapped` is the address the processor reads the flash at (`"0x20000000"`),
+  so that the linker script's regions can be compared with the parts.
+
+The board's `bitstream` is at the start and its `elf` where it is linked,
+unless a part says otherwise.
+
+### Limits
+
+- A command whose offset comes from another program (`$(shell ...)`) is not
+  placed: the page says which. So is a file that is not built yet.
+- When two files go to one place, the page has the board's own, else the
+  newer one, and says so.
+- A bitstream that is compressed or encrypted has its real size only once it is built.
+- Not tried on a real board, nor with files from a real Vivado, ESP-IDF,
+  Zephyr or nRF Connect build: those were written in the layout their
+  documentation and sources give. The Lattice bitstreams and the linkers'
+  output and maps are the real tools'.
 
 ## Board actions
 

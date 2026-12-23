@@ -572,6 +572,13 @@ MemMap memmap_parse(std::string_view text) {
                 for (const MemTarget& t : memmap_targets()) names += (names.empty() ? "" : ", ") + std::string(t.name);
                 wrong("no target \"" + m.target + "\": " + names);
             }
+        } else if (word == "says") {
+            m.says_own = true;
+            if (l.s.empty()) continue;
+            const std::string severity = l.word();
+            std::string said;
+            if ((severity != "1" && severity != "2") || !l.quoted(&said)) wrong("says 1 \"an error\", or says 2 \"a warning\"");
+            else m.says.push_back({0, static_cast<u8>(severity[0] - '0'), std::move(said)});
         } else if (word == "linker" || word == "header" || word == "prefix") {
             std::string& to = word == "linker" ? m.linker : word == "header" ? m.header : m.prefix;
             if (!l.quoted(&to)) to = std::string(l.s);
@@ -628,6 +635,8 @@ std::string memmap_text(const MemMap& m) {
     if (!m.linker.empty()) out += "linker " + m.linker + "\n";
     if (!m.header.empty()) out += "header " + m.header + "\n";
     if (!m.prefix.empty()) out += "prefix " + m.prefix + "\n";
+    if (m.says_own && m.says.empty()) out += "says\n";
+    for (const MemProblem& s : m.says) out += "says " + std::to_string(s.severity) + " \"" + s.text + "\"\n";
     auto group = [](const MemItem& it) { return it.kind == MemItem::kDevice ? static_cast<int>(MemItem::kRegion) : it.kind == MemItem::kConst ? static_cast<int>(MemItem::kScript) : static_cast<int>(it.kind); };
     int last = -1;
     for (const MemItem& it : m.items) {  // (a blank line where the kind of line changes; a comment is with what follows it)
@@ -752,6 +761,10 @@ MemPlan memmap_plan(const MemMap& m) {
         if (s.kind == MemSpan::kOverlap)
             say(m.items[static_cast<size_t>(s.other)], 2, m.items[static_cast<size_t>(s.item)].name + " and " + m.items[static_cast<size_t>(s.other)].name + " overlap: " + mem_size(s.hi - s.lo) + " from " + mem_hex(s.lo));
     std::ranges::stable_sort(p.problems, [](const MemProblem& a, const MemProblem& b) { return a.line < b.line; });
+    if (m.says_own) {
+        p.problems = m.problems;
+        p.problems.insert(p.problems.end(), m.says.begin(), m.says.end());
+    }
     return p;
 }
 

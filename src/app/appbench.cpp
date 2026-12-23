@@ -37,6 +37,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
@@ -1014,6 +1015,7 @@ void App::run_script(const char* script) {
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
+        if (what == "flashlayout") return flash_layout().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
@@ -2800,6 +2802,8 @@ void App::run_script(const char* script) {
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
             if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
+        } else if (verb == "layoutwait") {  // the flash's layout and the regions' use, read after a build or for "Show the flash layout"
+            if (!settle_until([&] { return !flash_layout().busy(); }, 60'000)) std::fprintf(stderr, "layoutwait: still reading at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
