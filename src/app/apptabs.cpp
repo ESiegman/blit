@@ -840,7 +840,7 @@ int App::gutter_px() const {
     const int cw = text_cw();
     const bool signs = gutter_signs(*pane_->doc);
     // (The column of signs, or half a cell; the numbers; git's cell; with blame on, a column for it on the left.)
-    return static_cast<int>(std::max<u32>(digits, 3) + 1 + (signs ? 1 : 0) + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw + (signs ? 0 : cw / 4 * 2);  // (an even number of pixels: whole points on a Retina screen)
+    return static_cast<int>(std::max<u32>(digits, 3) + 1 + (signs ? 1 : 0) + (pane_->doc->gutter_debug ? 1 : 0) + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw + (signs ? 0 : cw / 4 * 2);  // (an even number of pixels: whole points on a Retina screen)
 }
 
 // The numbers are a grid one cell row taller than the text area, moved up by
@@ -973,6 +973,8 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                 pane_->doc->gutter_signs = true;
                 dirty_ = true;
             }
+            if (const u32 bug = testing().gutter_debug(doc, at); bug && doc.gutter_debug) row[signs ? 1 : 0] = bug;  // (its own column, made and kept as that of the signs is)
+            else if (bug) pane_->doc->gutter_debug = pane_->doc->gutter_signs = true, dirty_ = true;
             // Blame: who and when, on the first line of each run of lines
             // from one commit (and on the top row, whatever it is).
             if (blame && static_cast<u64>(line) < blame->lines.size() && cols > kBlameCols) {
@@ -994,7 +996,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                             cell.put(font, 0, start, age, kInkMuted);
                         }
                     }
-                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + (signs ? 1 : 0)));
+                    std::copy(cell.cells.begin(), cell.cells.end(), box.cells.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * cols + (signs ? 1 : 0) + (doc.gutter_debug ? 1 : 0)));
                 }
             }
         }

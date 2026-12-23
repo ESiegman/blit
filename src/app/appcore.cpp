@@ -785,10 +785,13 @@ struct App::Lent final : AppCore {
     void counterexample(const std::string& dump, const std::string& path, u32 line) override { app.sv().cex_property(dump, path, line); }
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name) override { return app.fpga_gen().hdl_bench_at(d, line, name); }
     void hdl_run_testbench(const std::string& which) override { app.fpga_gen().hdl_run_testbench(which); }
-    bool gutter_line(float x, float y, u64* line) override {
+    bool gutter_line(float x, float y, u64* line, bool second) override {
         const int px = static_cast<int>(x * app.density_), py = static_cast<int>(y * app.density_), ch = app.text_ch();
         const Pane& p = *app.pane_;
-        if (px < p.x0 || px >= p.x0 + app.text_cw() + app.look().edge || py < p.text_y || py >= p.y1) return false;
+        const int cw = app.text_cw();
+        const bool two = p.doc->gutter_debug && app.gutter_px();
+        const int x0 = p.x0 + (second ? cw : 0), x1 = second ? x0 + cw : p.x0 + cw + (two ? 0 : app.look().edge);
+        if ((second && !two) || px < x0 || px >= x1 || py < p.text_y || py >= p.y1) return false;
         const i64 r = py - p.text_y + std::llround(p.scroll_y);
         if (r < 0 || static_cast<u64>(r / ch) >= app.view_line_count()) return false;
         *line = app.line_of_row(static_cast<u64>(r / ch));

@@ -314,6 +314,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
+- `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`), for the Waves view (debugger.cpp)
@@ -908,6 +909,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
 - `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
+- `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)
 - `appteststress.cpp, appteststress.hpp`: "Stress the test" for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)

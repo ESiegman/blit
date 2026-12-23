@@ -1037,8 +1037,225 @@ std::vector<std::string> framework_args(std::string_view framework, const std::v
     return out;
 }
 
+namespace {
+
+// The macros that define a test, and how each says its name: `suite`, two
+// words, (Suite, Name); else the text at argument `at`.
+struct TestMacro {
+    std::string_view name;
+    bool suite = false;
+    u8 at = 0;
+    CppTestDef::Kind kind = CppTestDef::kName;
+    std::string_view lead = {};  // (what the library puts before the name)
+};
+constexpr TestMacro kTestMacros[] = {
+    {"TEST", true}, {"TEST_F", true}, {"TEST_P", true}, {"TYPED_TEST", true}, {"TYPED_TEST_P", true}, {"GTEST_TEST", true},
+    {"TEST_CASE"}, {"TEST_CASE_METHOD", false, 1}, {"TEST_CASE_FIXTURE", false, 1}, {"TEST_CASE_PERSISTENT_FIXTURE", false, 1}, {"METHOD_AS_TEST_CASE", false, 1},
+    {"SCENARIO", false, 0, CppTestDef::kName, "Scenario: "}, {"SCENARIO_METHOD", false, 1, CppTestDef::kName, "Scenario: "},
+    {"TEMPLATE_TEST_CASE", false, 0, CppTestDef::kTemplate}, {"TEMPLATE_TEST_CASE_SIG", false, 0, CppTestDef::kTemplate}, {"TEMPLATE_LIST_TEST_CASE", false, 0, CppTestDef::kTemplate},
+    {"TEMPLATE_PRODUCT_TEST_CASE", false, 0, CppTestDef::kTemplate}, {"TEMPLATE_PRODUCT_TEST_CASE_SIG", false, 0, CppTestDef::kTemplate},
+    {"TEMPLATE_TEST_CASE_METHOD", false, 1, CppTestDef::kTemplate}, {"TEMPLATE_TEST_CASE_METHOD_SIG", false, 1, CppTestDef::kTemplate}, {"TEMPLATE_LIST_TEST_CASE_METHOD", false, 1, CppTestDef::kTemplate},
+    {"TEMPLATE_PRODUCT_TEST_CASE_METHOD", false, 1, CppTestDef::kTemplate}, {"TEMPLATE_PRODUCT_TEST_CASE_METHOD_SIG", false, 1, CppTestDef::kTemplate},
+    {"TEST_CASE_TEMPLATE", false, 0, CppTestDef::kTemplate}, {"TEST_CASE_TEMPLATE_DEFINE", false, 0, CppTestDef::kTemplate},
+};
+
+// A C++ text's place moved past white space and comments.
+size_t past_blank(std::string_view t, size_t i) {
+    for (; i < t.size(); ++i) {
+        if (t.substr(i, 2) == "//") {
+            i = std::min(t.find('\n', i), t.size());
+        } else if (t.substr(i, 2) == "/*") {
+            const size_t end = t.find("*/", i + 2);
+            i = end == std::string_view::npos ? t.size() : end + 1;
+        } else if (t[i] != ' ' && t[i] != '\t' && t[i] != '\r' && t[i] != '\n' && t[i] != '\\') {
+            break;
+        }
+    }
+    return std::min(i, t.size());
+}
+
+// Past the literal at i (a string, a raw one from its R, a character);
+// *said: what a string says.
+size_t past_literal(std::string_view t, size_t i, std::string* said) {
+    if (t[i] == 'R') {
+        const size_t open = t.find('(', i);
+        if (open == std::string_view::npos) return t.size();
+        const std::string end = ")" + std::string(t.substr(i + 2, open - i - 2)) + "\"";
+        const size_t at = t.find(end, open);
+        if (said) *said += t.substr(open + 1, at == std::string_view::npos ? at : at - open - 1);
+        return at == std::string_view::npos ? t.size() : at + end.size();
+    }
+    const char q = t[i];
+    for (++i; i < t.size() && t[i] != q && t[i] != '\n'; ++i) {
+        if (t[i] == '\\' && i + 1 < t.size()) {
+            ++i;
+            if (said) *said += t[i] == 'n' ? '\n' : t[i] == 't' ? '\t' : t[i];
+        } else if (said) {
+            *said += t[i];
+        }
+    }
+    return i < t.size() && t[i] == q ? i + 1 : i;  // (never closed: to the line's end, as 1'000's)
+}
+bool literal_at(std::string_view t, size_t i) { return t[i] == '"' || t[i] == '\'' || t.substr(i, 2) == "R\""; }
+
+// Whether `suite`.`name` is what a GoogleTest test's name is made of: its
+// instantiation, its type and its parameter's apart ("Inst/Suite/0.Name/3",
+// CMake's "Suite.Name<int>").
+bool suite_test_is(std::string_view id, std::string_view suite, std::string_view name) {
+    for (size_t at = 0; (at = id.find(suite, at)) != std::string_view::npos; ++at) {
+        if (at && id[at - 1] != '/' && id[at - 1] != '.' && id[at - 1] != ':' && id[at - 1] != ' ') continue;
+        size_t p = at + suite.size();
+        if (p < id.size() && id[p] == '/') p = id.find('.', p);
+        if (p >= id.size() || id[p] != '.' || id.substr(p + 1, name.size()) != name) continue;
+        p += 1 + name.size();
+        if (p == id.size() || id[p] == '/' || id[p] == '<') return true;
+    }
+    return false;
+}
+
+// What a test is called by its own library: a program's own test's name;
+// for one CTest has, the name CTest gives its program to run it alone.
+std::string library_name(const TestCase& t) {
+    if (t.runner == TestCase::kFramework) return t.id;
+    if (t.command.size() < 2) return {};
+    std::string_view a = t.command[1];
+    for (const std::string_view lead : {"--gtest_filter=", "--test-case=", "-tc="})
+        if (a.starts_with(lead)) a.remove_prefix(lead.size());
+    if (a.starts_with('-')) return {};
+    std::string out;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i] == '\\' && i + 1 < a.size()) ++i;
+        out += a[i];
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<CppTestDef> find_cpp_tests(std::string_view text) {
+    std::vector<CppTestDef> out;
+    u32 line = 0;
+    size_t counted = 0;
+    bool fresh = true;  // (nothing but white space before it on its line)
+    for (size_t i = 0; i < text.size();) {
+        if (const size_t p = past_blank(text, i); p != i) {
+            fresh = fresh || text.substr(i, p - i).find('\n') != std::string_view::npos;
+            i = p;
+            continue;
+        }
+        if (literal_at(text, i)) {
+            i = past_literal(text, i, nullptr);
+            fresh = false;
+            continue;
+        }
+        if (!word_char(text[i])) {
+            fresh = text[i] == '}' || text[i] == '{' || text[i] == ';';  // (one after another on a line)
+            ++i;
+            continue;
+        }
+        const size_t from = i;
+        while (i < text.size() && word_char(text[i])) ++i;
+        if (!std::exchange(fresh, false)) continue;
+        std::string_view word = text.substr(from, i - from);
+        if (word.starts_with("CATCH_") || word.starts_with("DOCTEST_")) word.remove_prefix(word.find('_') + 1);  // (their macros with a prefix)
+        const auto m = std::ranges::find(kTestMacros, word, &TestMacro::name);
+        if (m == std::end(kTestMacros)) continue;
+        size_t p = past_blank(text, i);
+        if (p >= text.size() || text[p] != '(') continue;
+        auto ident = [&] {
+            p = past_blank(text, p);
+            const size_t b = p;
+            while (p < text.size() && word_char(text[p])) ++p;
+            return text.substr(b, p - b);
+        };
+        ++p;
+        CppTestDef d;
+        d.kind = m->suite ? CppTestDef::kSuite : m->kind;
+        if (m->suite) {
+            const std::string_view suite = ident();
+            p = past_blank(text, p);
+            if (suite.empty() || p >= text.size() || text[p] != ',') continue;
+            ++p;
+            const std::string_view name = ident();
+            if (name.empty()) continue;
+            d.name = std::string(suite) + "." + std::string(name);
+        } else {
+            // (Past the arguments before it, their own commas in brackets.)
+            int deep = 0;
+            u8 at = 0;
+            for (; p < text.size() && at < m->at; p = past_blank(text, p)) {
+                if (literal_at(text, p)) {
+                    p = past_literal(text, p, nullptr);
+                    continue;
+                }
+                const char c = text[p];
+                if (c == '(' || c == '{' || c == '[' || c == '<') ++deep;
+                else if (c == ')' || c == '}' || c == ']' || c == '>') --deep;
+                else if (c == ',' && deep == 0) ++at;
+                if (deep < 0) break;
+                ++p;
+            }
+            for (p = past_blank(text, p); p < text.size() && literal_at(text, p) && text[p] != '\''; p = past_blank(text, p)) p = past_literal(text, p, &d.name);  // ("two" "pieces")
+            if (d.name.empty()) continue;
+            d.name.insert(0, m->lead);
+        }
+        line += static_cast<u32>(std::count(text.begin() + static_cast<std::ptrdiff_t>(counted), text.begin() + static_cast<std::ptrdiff_t>(from), '\n'));
+        counted = from;
+        d.line = line;
+        out.push_back(std::move(d));
+        i = p;
+    }
+    return out;
+}
+
+bool cpp_test_is(const CppTestDef& d, const TestCase& t) {
+    if (t.runner != TestCase::kCTest && t.runner != TestCase::kFramework && t.runner != TestCase::kOutput) return false;
+    const std::string own = library_name(t);
+    for (const std::string_view id : {std::string_view(own), std::string_view(t.id)}) {
+        if (id.empty()) continue;
+        if (d.kind == CppTestDef::kSuite) {
+            const size_t dot = d.name.find('.');
+            if (suite_test_is(id, std::string_view(d.name).substr(0, dot), std::string_view(d.name).substr(dot + 1))) return true;
+        } else if (d.kind == CppTestDef::kTemplate) {
+            // ("name - int", Catch2's; "name<int>", doctest's)
+            if (id.starts_with(d.name) && (id.substr(d.name.size()).starts_with(" - ") || id.substr(d.name.size()).starts_with("<"))) return true;
+        } else if (id == d.name || id.ends_with("." + d.name) || id.ends_with("/" + d.name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> cases_command(const std::vector<const TestCase*>& cases) {
+    if (cases.empty() || cases[0]->command.size() < 2) return {};
+    std::vector<std::string> out = cases[0]->command;
+    std::string_view lead;
+    for (const std::string_view l : {"--gtest_filter=", "--test-case=", "-tc="})
+        if (out[1].starts_with(l)) lead = l;
+    if (lead.empty() && out[1].starts_with('-')) return {};
+    for (size_t i = 1; i < cases.size(); ++i) {
+        const std::vector<std::string>& c = cases[i]->command;
+        if (c.size() != out.size() || c[0] != out[0] || !c[1].starts_with(lead) || (lead.empty() && c[1].starts_with('-'))) return {};
+        out[1] += (lead == "--gtest_filter=" ? ":" : ",") + c[1].substr(lead.size());
+    }
+    return out;
+}
+
+std::string_view cpp_test_library(std::string_view text) {
+    for (size_t at = 0; (at = text.find("#include", at)) != std::string_view::npos; ++at) {
+        const std::string_view l = text.substr(at, text.find('\n', at) - at);
+        for (const auto& [word, library] : {std::pair<std::string_view, std::string_view>{"gtest/", "GoogleTest"}, {"gmock/", "GoogleTest"}, {"catch2/", "Catch2"}, {"catch.hpp", "Catch2"}, {"catch_", "Catch2"}, {"doctest", "doctest"}})
+            if (l.find(word) != std::string_view::npos) return library;
+    }
+    return {};
+}
+
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python) {
     std::vector<std::pair<u32, std::string>> out;
+    if (!python) {
+        for (CppTestDef& d : find_cpp_tests(text)) out.emplace_back(d.line, std::move(d.name));
+        return out;
+    }
     std::string cls;      // (Python: the Test class the lines are in)
     size_t cls_indent = 0;
     u32 line = 0;
@@ -1056,46 +1273,19 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
             while (*pos < from.size() && word_char(from[*pos])) ++*pos;
             return std::string(from.substr(b, *pos - b));
         };
-        if (python) {
-            if (!s.empty() && i <= cls_indent && !cls.empty() && !s.starts_with("#")) cls.clear();
-            if (s.starts_with("class ")) {
-                size_t p = 6;
-                const std::string name = ident(s, &p);
-                if (name.starts_with("Test")) cls = name, cls_indent = i;
-                continue;
-            }
-            std::string_view d = s;
-            if (d.starts_with("async ")) d.remove_prefix(6);
-            if (!d.starts_with("def ")) continue;
-            size_t p = 4;
-            const std::string name = ident(d, &p);
-            if (name.starts_with("test")) out.emplace_back(line, (!cls.empty() && i > cls_indent ? cls + "::" : "") + name);
+        if (!s.empty() && i <= cls_indent && !cls.empty() && !s.starts_with("#")) cls.clear();
+        if (s.starts_with("class ")) {
+            size_t p = 6;
+            const std::string name = ident(s, &p);
+            if (name.starts_with("Test")) cls = name, cls_indent = i;
             continue;
         }
-        auto macro = [&](std::string_view m) { return s.starts_with(m) && s.size() > m.size() && (s[m.size()] == '(' || s[m.size()] == ' '); };
-        auto quoted_after = [&](size_t from) -> std::string {  // the first string literal from there
-            const size_t q = s.find('"', from);
-            if (q == std::string_view::npos) return {};
-            std::string out_s;
-            for (size_t k = q + 1; k < s.size() && s[k] != '"'; ++k) {
-                if (s[k] == '\\' && k + 1 < s.size()) ++k;
-                out_s += s[k];
-            }
-            return out_s;
-        };
-        if (macro("TEST") || macro("TEST_F") || macro("TEST_P") || macro("TYPED_TEST")) {
-            size_t p = s.find('(') + 1;
-            const std::string a = ident(s, &p);
-            while (p < s.size() && (s[p] == ' ' || s[p] == ',')) ++p;
-            const std::string b = ident(s, &p);
-            if (!a.empty() && !b.empty()) out.emplace_back(line, a + "." + b);
-        } else if (macro("TEST_CASE") || macro("TEST_CASE_METHOD") || macro("TEST_CASE_FIXTURE")) {
-            const std::string name = quoted_after(s.find('('));
-            if (!name.empty()) out.emplace_back(line, name);
-        } else if (macro("SCENARIO")) {
-            const std::string name = quoted_after(s.find('('));
-            if (!name.empty()) out.emplace_back(line, "Scenario: " + name);
-        }
+        std::string_view d = s;
+        if (d.starts_with("async ")) d.remove_prefix(6);
+        if (!d.starts_with("def ")) continue;
+        size_t p = 4;
+        const std::string name = ident(d, &p);
+        if (name.starts_with("test")) out.emplace_back(line, (!cls.empty() && i > cls_indent ? cls + "::" : "") + name);
     }
     return out;
 }
