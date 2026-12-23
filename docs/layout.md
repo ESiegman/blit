@@ -283,8 +283,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `formal.cpp, formal.hpp`: Formal runs (SymbiYosys's .sby files)
 - `forward.cpp, forward.hpp`: A TCP port on another machine reached as one on this machine, as ssh -L reaches one, but over blit's own connection to that machine
 - `forwardspec.cpp, forwardspec.hpp`: What a forward's ports are, read (forward.cpp makes the forwards, appforward.cpp offers them)
+- `fpgahistory.cpp, fpgahistory.hpp`: An FPGA project's builds by commit
 - `fpgapareto.cpp, fpgapareto.hpp`: A sweep of FPGA builds as trade-offs (the research notes' A12)
 - `fpgaresults.cpp, fpgaresults.hpp`: What an FPGA build came to (native-fpga.md 6.2)
+- `fpgatrenddraw.cpp, fpgatrenddraw.hpp`: An FPGA design's trend by commit (fpgahistory.hpp) as a picture
 - `frame.hpp`: What a frame shows, as the painters fill it in
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
@@ -407,6 +409,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
 - `mlx.cpp, mlx.hpp`: MATLAB's live scripts (.mlx), shown read-only as a script
+- `moduleuse.cpp, moduleuse.hpp`: What each module of an FPGA design uses
+- `moduleusetext.cpp`: The modules' tree as a tab's text (moduleuse.hpp).
+- `moduleuseyosys.cpp`: Yosys's side of moduleuse.hpp
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
@@ -500,6 +505,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
+- `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
@@ -555,6 +561,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tracerocpd.cpp`: rocpd into a TraceIndex (tracereaders.hpp)
 - `traceview.cpp, traceview.hpp`: The Trace tab's view of a trace (docs/research/blit/native-gpu.md 4.2)
 - `tree.cpp, tree.hpp`: The file tree shown in the side panel
+- `treemapdraw.cpp, treemapdraw.hpp`: A drawing made into a picture tab's pixels, and a treemap as a drawing
 - `trigsamples.cpp, trigsamples.hpp`: The samples a trigger sequence (trigseq.hpp) is tried on, out of a dump already read (wave.hpp)
 - `trigseq.cpp, trigseq.hpp`: A trigger that waits for one event after another
 - `trigwrite.cpp, trigwrite.hpp`: A trigger sequence (trigseq.hpp) in the form an analyser takes
@@ -682,8 +689,10 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
 - `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)
+- `appfpgakeep.cpp, appfpgakeep.hpp`: An FPGA build kept at the commit of its sources (appfpgakeep.cpp)
 - `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
 - `appfpgaresults.cpp, appfpgaresults.hpp`: An FPGA build's results (appfpgaresults.cpp)
+- `appfpgause.cpp, appfpgause.hpp`: "Show utilization by module" and "Show utilization and timing by commit" (appfpgause.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
 - `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled

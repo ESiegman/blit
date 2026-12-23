@@ -1,0 +1,95 @@
+
+3. Printing statistics.
+
+=== buffer ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       35 wires
+      120 wire bits
+       35 public wires
+      120 public wire bits
+        6 ports
+       36 port bits
+       48 cells
+       27   SB_DFF
+       20   SB_LUT4
+        1   SB_RAM40_4K
+
+=== fir ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        5 wires
+       57 wire bits
+        5 public wires
+       57 public wire bits
+        3 ports
+       25 port bits
+       16 cells
+       16   SB_LUT4
+        2 submodules
+        2   mac
+
+=== mac ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      108 wires
+      333 wire bits
+      108 public wires
+      333 public wire bits
+        4 ports
+       33 port bits
+      207 cells
+       12   SB_CARRY
+       16   SB_DFF
+      179   SB_LUT4
+
+=== top ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       22 wires
+       59 wire bits
+       22 public wires
+       59 public wire bits
+        4 ports
+       18 port bits
+       25 cells
+        7   SB_CARRY
+        9   SB_DFF
+        9   SB_LUT4
+        2 submodules
+        1   buffer
+        1   fir
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+      503 top
+       48 buffer
+       16 fir
+      207   mac
+
+        +----------Count including submodules.
+        | 
+      278 wires
+      902 wire bits
+      278 public wires
+      902 public wire bits
+       21 ports
+      145 port bits
+        - memories
+        - memory bits
+        - processes
+      503 cells
+       31   SB_CARRY
+       68   SB_DFF
+      403   SB_LUT4
+        1   SB_RAM40_4K
+        2 submodules
+        1   buffer
+        1   fir
+

@@ -1,6 +1,6 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, and block designs.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, by module and by commit, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, and block designs.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
@@ -134,6 +134,85 @@ comments); and `.blit/tasks.json` with **Vivado build** (that script),
 -to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
 to open) and **Simulate TB** (its simulation's top in xsim). A file that
 is there already is kept, and said.
+
+## Utilization by module
+
+**Show utilization by module** (`\h%m`) shows what each module of the
+design uses, LUTs, registers, block RAM, URAM and DSPs, as a tree in the
+Utilization tab and as a treemap in a tab behind it. It reads, in this order:
+
+- the report or netlist in front;
+- a file a build wrote in the project since the last build kept (by `make`
+  in a terminal, or at the Tcl console), or, with none kept, the newest;
+- the last build blit kept (the Run button's task's first).
+
+| Tool | What it reads |
+|---|---|
+| yosys | A netlist, `write_json FILE` or `synth_* -json FILE`: each instance's cells, also in a flattened design. Or `stat`, its text or `-json`: counted by module, so a module held twice is one row, `×2` |
+| Vivado | `report_utilization -hierarchical -file FILE`, after synthesis, placing or routing. The project template and the generated `build.tcl` write it to `build/hierarchy.rpt` |
+
+Where a run wrote several, a netlist is taken before `stat`, and a later
+Vivado stage before an earlier one. A netlist's cells are known by their
+types' names: iCE40's, ECP5's, Xilinx's, Gowin's and Intel's.
+
+In the Utilization tab:
+
+- **Enter** opens or shuts a module, and the treemap shows what is in it.
+  On a module with none in it, it goes to its source.
+- **o** goes to any module's source: where yosys says it is, else where the
+  project's HDL sources declare it.
+- **Backspace** shows the module above in the treemap.
+- **r** counts and sorts by the next kind of resource (**R** the one before).
+- **/** filters by instance or module name.
+- **c**, or **Compare utilization by module with…** (`\h%=`), sets it against
+  an earlier build or another report. Each number then has its change, a
+  line names the modules that grew most, and the treemap is red where a
+  module grew and green where it shrank.
+- **t** shows the trend, below.
+
+`(itself)` is what a module uses beside the modules in it.
+
+## Utilization and timing by commit
+
+Each FPGA build that a task of the Build tab runs is kept with its numbers
+(LUTs, registers, block RAM, URAM, DSPs, worst setup and hold slack, each
+clock's frequency, power) and its modules. **Show utilization and timing by
+commit** (`\h%c`) follows them over the project's git history: the numbers in
+the Trend tab, a graph of each in a tab behind it.
+
+**What made it worse** comes first. For each number it names the worst step
+that no later build has undone, the commit that made it, and the modules
+that grew in it:
+
+```
+What made it worse
+  LUT  228 → 348  +120 (+52.6%)  by 3f1c2a90 Widen the MAC  Ada, 2026-12-18
+      grew: u_fir/u_mac0 (mac) +60, u_fir/u_mac1 (mac) +60
+  WNS  +6.720 ns → +5.520 ns  −1.200  by 3f1c2a90 Widen the MAC  Ada, 2026-12-18
+```
+
+- A build is put at the commit whose sources it read. Most builds run before
+  their change is committed: blit notes the changed files as the build
+  begins, and the build moves to the first later commit that holds just
+  those contents. Documents and pictures don't count as sources.
+- Where commits between two builds were not built, any of them may be the
+  one. Those that changed no design file (HDL, constraints, memory
+  contents, build scripts) are ruled out. If one is left, it is named; if
+  several are, they are listed, and a build of one between narrows it.
+- A change counts as worse from 2% (and at least one) of a resource, 2% of a
+  clock or the power, or 0.05 ns of slack, and always when timing was met
+  and no longer is.
+- Builds of commits on other branches are left out, and so are builds of
+  changes that were never committed as they were. The tab says how many.
+
+In the Trend tab, **Enter** on a commit shows its modules set against those
+before it, **o** shows the commit itself, and **t** changes to the next
+task's builds.
+
+The last 1,000 builds of a project are kept, on this machine, beside its
+other state. A project on another machine has no trend; its modules are
+shown from the files in it. (The Vivado reader follows the report's
+documented layout. Its test report is written by hand, not saved by Vivado.)
 
 ## High-level synthesis (Vitis HLS)
 

@@ -91,7 +91,9 @@ add_executable(blit
   appforward.cpp
   appfpgagen.cpp
   appfpgamsg.cpp
+  appfpgakeep.cpp
   appfpgaresults.cpp
+  appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
   appfwimage.cpp

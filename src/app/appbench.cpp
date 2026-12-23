@@ -94,6 +94,7 @@
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
+#include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appsize.hpp"
@@ -2536,6 +2537,14 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "usedump") {  // the Utilization tab's lines, joined by | (appfpgause.cpp)
+            std::fprintf(stderr, "%s\n", fpga_use().dump().c_str());
+        } else if (verb == "usemapdump") {  // its treemap's boxes
+            std::fprintf(stderr, "%s\n", fpga_use().map_dump().c_str());
+        } else if (verb == "usetrenddump") {  // the Trend tab's lines
+            std::fprintf(stderr, "%s\n", fpga_use().trend_dump().c_str());
+        } else if (verb == "usewait") {  // the builds that ended read and kept, the modules or the trend read and painted (30 s at most)
+            if (!settle_until([&] { return !fpga_runs().busy() && !fpga_use().busy(); }, 30'000)) std::fprintf(stderr, "usewait: still at it\n");
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
             settle_until([&] { return !fpga_runs().busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened

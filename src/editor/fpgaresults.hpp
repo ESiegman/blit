@@ -87,6 +87,10 @@ struct FpgaResults {
 // what is there from an earlier stage's; whether anything was taken.
 bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults* r);
 
+// What a resource or a cell is, by its name as a tool writes it (FpgaUse's
+// `kind`: "SB_LUT4" and "Slice LUTs" are "LUT", "FDRE" is "FF").
+std::string fpga_use_kind(std::string_view name);
+
 // Whether a file a run wrote may be one of those (by its name: .rpt, .twr,
 // .mrp, .json, .txt, .summary, .log, .stat).
 bool fpga_results_file(std::string_view name);

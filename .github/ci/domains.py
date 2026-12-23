@@ -87,7 +87,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw statemachine flowchart sequence gantt pie mindmap classdiagram
+    "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit numbuf""",
@@ -107,10 +107,10 @@ DOMAINS = {
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
         netlist regrtl cosim schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
-        fpgaresults hls ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
+        fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila apptrig appbusregs appcosim applintwaive appreport
+        appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appbusregs appcosim applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
@@ -145,7 +145,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabdap matlabsession mlx mltbx slx appmatlab appmatlabui matlabui
         appmex appmltbx appslx appplots""",
     "tests": "tests cargotests jstests checkfail littests dejagnutests testpick mutation hwtests apptest apptestchecks apptesthw appmutation",
-    "git": """git gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
+    "git": """git sourcestate gitpanel patchfiles syntaxdiff hexdiff workset todos secretscan redact vulnscan archmodel callorder configsync
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
@@ -189,7 +189,7 @@ DOMAINS = {
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices",
+    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",

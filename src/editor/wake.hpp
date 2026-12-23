@@ -69,6 +69,7 @@ enum class Wake : std::int32_t {
     kBoardAction = 138, // a board's option bytes or eFuses read, or one written (appactions.cpp)
     kStack = 137,       // the stack usage files have been read (appstack.cpp)
     kIoc = 136,         // a CubeMX project's package painted, or its pin data fetched (appioc.cpp)
+    kFpgaUse = 152,     // an FPGA design's modules or trend read, or painted (appfpgause.cpp)
     kResults = 141,     // what an FPGA build came to has been read from its reports
     kTcl = 142,         // a Tcl session has said something, or ended
     kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at

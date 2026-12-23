@@ -8,7 +8,11 @@
 // row ("WNS +0.412 ns (+0.100), ... · LUT 41% (+120), FF 18%"), and "Show
 // the run's results" shows them whole in the Docs tab. What each task's
 // last run came to is kept in blit's cache, so the first run after a start
-// is set against the last one before it.
+// is set against the last one before it; and each run's numbers, with what
+// each module used (the files that say it: moduleuse.hpp), are kept in the
+// project's state.db at the commit of the sources it read, as they were
+// when it began (appfpgakeep.hpp), for "Show utilization by module" and
+// "Show utilization and timing by commit" (appfpgause.cpp).
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -17,6 +21,7 @@
 #include <mutex>
 #include <thread>
 
+#include "appfpgakeep.hpp"
 #include "appfpgaresults.hpp"
 #include "doc.hpp"
 #include "fpgaresults.hpp"
@@ -43,6 +48,7 @@ struct FpgaLook {
     i64 started = 0;
     u32 errors = 0, warnings = 0;
     std::string output;
+    bool begins = false;  // (it has begun, not ended: its sources read as they are, and kept for its end)
 };
 
 struct FpgaRead {
@@ -50,6 +56,7 @@ struct FpgaRead {
     std::string key, name, dir, words, page;
     std::vector<TimingPath> paths;  // (the worst paths of the newest report that had them)
     std::string placed, routed;     // (nextpnr's pictures of the design placed and routed, as kept in blit's cache)
+    bool run_kept = false;       // (in the project's state.db)
 };
 
 bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
@@ -60,12 +67,14 @@ constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
 std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key)) + ".json"; }
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
-FpgaRead read_results(const FpgaLook& l) {
-    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}};
+FpgaRead read_results(const FpgaLook& l, SourceState sources) {
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}, false};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
     const bool said = !l.output.empty() && fpga_results_take({}, l.output, &r);
+    ModuleUse modules;
+    modules_take(l.output, &modules);
     const i64 ago = std::max<i64>(0, wall_now() - l.started);
     std::string host, there;
     std::vector<SimDump> found;
@@ -80,7 +89,9 @@ FpgaRead read_results(const FpgaLook& l) {
     // (oldest first: of two of the same stage, the newer's taken)
     for (auto it = found.rbegin(); it != found.rend(); ++it) {
         std::string text;
-        if (!fs_read(l.dir + "/" + it->path, &text)) continue;
+        if (!fs_read(l.dir + "/" + it->path, &text, kNetlistBytes)) continue;
+        if (modules_take(text, &modules) && it->path.ends_with(".json") && yosys_netlist_is(text)) continue;  // (a netlist: nothing else in it)
+        if (text.size() > (64u << 20)) continue;
         fpga_results_take(it->path, text, &r);
         if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) out.paths = std::move(p);
     }
@@ -104,6 +115,7 @@ FpgaRead read_results(const FpgaLook& l) {
             if (fs_mkdirs(cache_dir() + "/fpga", &err) && fs_write(kept, text, &err)) into = kept;
         }
     }
+    if (!is_remote(l.root)) out.run_kept = fpga_run_keep(l.root, l.name, std::move(sources), r, modules);
     if (r.empty() && out.placed.empty() && out.routed.empty()) return out;
     if (r.empty()) return out;
     if (said) r.from.insert(r.from.begin(), "the run's output");
@@ -141,10 +153,12 @@ struct FpgaResultsFeature::FpgaUi {
     };
     std::map<std::string, Pictures> pictures;  // each task's last placed and routed pictures (kept copies)
     std::string last;  // the task whose results came last
+    u64 kept = 0;  // (runs_kept)
     std::jthread worker;  // (last: it stops first)
 
     FpgaUi() {
         worker = std::jthread([this](std::stop_token st) {
+            std::map<u64, std::pair<i64, SourceState>> began;  // (by its terminal: when, and its sources then)
             for (;;) {
                 FpgaLook l;
                 {
@@ -155,7 +169,19 @@ struct FpgaResultsFeature::FpgaUi {
                     looks.pop_front();
                     busy = true;
                 }
-                FpgaRead r = read_results(l);
+                if (l.begins) {
+                    began[l.term] = {l.started, run_sources(l.dir, l.started, st)};
+                    std::lock_guard lock(mu);
+                    busy = false;
+                    continue;
+                }
+                // (Not seen as it began, as a make that turned out to be an
+                // FPGA build: its sources now, where nothing changed since.)
+                const auto b = began.find(l.term);
+                const bool seen = b != began.end() && b->second.first == l.started;
+                SourceState sources = seen ? std::move(b->second.second) : run_sources(l.dir, l.started, st);
+                if (b != began.end()) began.erase(b);
+                FpgaRead r = read_results(l, std::move(sources));
                 {
                     std::lock_guard lock(mu);
                     read.push_back(std::move(r));
@@ -177,6 +203,19 @@ struct FpgaResultsFeature::FpgaUi {
         cv.notify_all();
     }
 };
+
+// A task's run has begun: if it is an FPGA build (said, seen from its
+// command, or its last run's results are kept), its sources are noted.
+void FpgaResultsFeature::began(u64 term, const std::string& key, const std::string& kind, const std::string& cmd, const std::string& dir, i64 started) {
+    if (is_remote(dir) || !(kind == "synthesis" || kind.empty())) return;
+    FpgaLook l;
+    l.term = term, l.key = key, l.dir = dir, l.started = started, l.begins = true;
+    if (kind.empty() && fpga_tool(cmd).empty() && fs_kind(kept_path(l)) != 1) return;
+    if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
+    fpgaui_->ask(std::move(l));
+}
+
+u64 FpgaResultsFeature::runs_kept() const { return fpgaui_ ? fpgaui_->kept : 0; }
 
 // An FPGA build has ended (build_ended): read once what its terminal says
 // can be taken (fpga_sync, on the loop's next turn).
@@ -203,6 +242,7 @@ void FpgaResultsFeature::sync() {
         got.swap(fpgaui_->read);
     }
     for (FpgaRead& r : got) {
+        fpgaui_->kept += r.run_kept;
         if (!r.placed.empty() || !r.routed.empty()) {
             FpgaUi::Pictures& p = fpgaui_->pictures[r.key];
             p.name = r.name;

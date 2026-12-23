@@ -38,6 +38,8 @@ Each section of the old single page is on the page below.
 | The workbench | [files.md](files.md#the-workbench) |
 | FPGA reports | [fpga.md](fpga.md#fpga-reports) |
 | FPGA build results | [fpga.md](fpga.md#fpga-build-results) |
+| FPGA utilization by module | [fpga.md](fpga.md#utilization-by-module) |
+| FPGA utilization and timing by commit | [fpga.md](fpga.md#utilization-and-timing-by-commit) |
 | High-level synthesis (Vitis HLS) | [fpga.md](fpga.md#high-level-synthesis-vitis-hls) |
 | The Tcl console | [fpga.md](fpga.md#the-tcl-console) |
 | The Timing tab | [fpga.md](fpga.md#the-timing-tab) |

@@ -1095,6 +1095,8 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         // (A task that runs a simulator is a simulation, said or not: simrun.hpp.)
         if (task) r.key = task_key(*task), r.kind = task->kind.empty() && !sim_tool(cmd).empty() ? "simulation" : task->kind, r.cmd = cmd;
         const std::string kind = r.kind;
+        const i64 started_at = r.started_at;
+        const std::string key = r.key;
         // (In the Problems tab, in the place of the run it replaced, if that
         // has gone: a long task's last run, or the terminal's; else last.)
         r.order = u.take_order ? u.take_order : old && !u.run_of(old) ? old_order : 0;
@@ -1111,6 +1113,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         u.runs.push_back(std::move(r));
         if (!lasting) u.term = doc;
         if (task) host_.script_build_event(false, task->name, kind, cmd, 0, 0, 0, false, 0);
+        if (!key.empty()) host_.fpga_began(doc, key, kind, cmd, dir, started_at);
     }
     u.doc = doc;
     u.dir = dir;
