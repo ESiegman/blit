@@ -194,6 +194,6 @@ def test_every_command(t):
             bad += 1
         t.blits.remove(b)
     got = "%d commands, %d failed" % (len(commands), bad)
-    if re.fullmatch(r"([6-9][0-9]|[1-9][0-9][0-9]) commands, 0 failed", got):
+    if re.fullmatch(r"([6-9][0-9]|[1-9][0-9]{2,}) commands, 0 failed", got):
         got = "every command runs"
     t.check("every command runs from the search", got, "every command runs")

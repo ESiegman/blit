@@ -260,7 +260,10 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 return std::tuple(p.substr(0, stem), p.size(), p.substr(stem));
             });
         else
-            std::ranges::stable_sort(order, {}, [&](size_t k) { return pin_rank(c.conns[k].port); });
+            std::ranges::stable_sort(order, {}, [&](size_t k) {  // (a module's own clk or ena is where its ports have it)
+                const std::string_view p = c.conns[k].port;
+                return n.sym != SchNode::kFlop && !p.empty() && p[0] >= 'a' ? 0 : pin_rank(p);
+            });
         const int me = static_cast<int>(s.nodes.size());
         for (const size_t k : order) {
             const NlConn& conn = c.conns[k];
