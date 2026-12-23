@@ -286,7 +286,11 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
         // (-debug typical keeps the signals open_vcd logs; options that say a -debug of their own are left as they are)
         const std::string debug = c.waves && !mentions(c.options, "-debug") ? " -debug typical" : "";
         const std::string dpi = c.c_files.empty() ? std::string() : " && xsc" + words(c.c_files);
-        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + dpi + " && xelab " + (dpi.empty() ? "" : "-sv_lib dpi ") + (top.empty() ? std::string("tb") : sim_word(top)) + debug + " -s blit_snapshot";
+        // (the libraries xvlog reads from, -L uvm, are linked from too)
+        std::string libs;
+        for (size_t i = 0; i + 1 < c.options.size(); ++i)
+            if (c.options[i] == "-L") libs += " -L " + sim_word(c.options[i + 1]);
+        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + dpi + " && xelab " + (dpi.empty() ? "" : "-sv_lib dpi ") + (top.empty() ? std::string("tb") : sim_word(top)) + libs + debug + " -s blit_snapshot";
     }
     return {};
 }

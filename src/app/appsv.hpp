@@ -36,6 +36,7 @@ public:
     void config_pick();
     void config_edit();
     void run_ask();
+    void run_once(const std::string& test, const std::string& seed);  // (the active configuration)
     void run_ended(u64 doc, int status);  // (build_ended: a run's terminal has ended)
     void regress_pick();
     void regress_stop();
@@ -70,7 +71,6 @@ public:
 private:
     struct SvUi;
     SvUi& ui();
-    void run_once(const std::string& test, const std::string& seed);
     void regress_start(const std::string& file);
     void regress_launch(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
     void regress_next();

@@ -335,7 +335,7 @@ testbench: an open triangle in the gutter beside its `module` line runs
 it when clicked, as **Run this testbench** (`\ h v b`) does for the one
 the cursor is in. It is simulated in the Build tab's output terminal, in
 the working folder, with the design's sources: the file list's (and its
-include folders) where there is one, else the Verilog sources beside it
+include folders and macros) where there is one, else the Verilog sources beside it
 and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
 says by what: `"auto"` (the default: the project's own simulator, the one
 its `.blit/sim.json` configuration or its Makefile names, else Icarus
@@ -348,7 +348,9 @@ the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
 (`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
 A testbench that writes no dump of its own gets one, `build/TB.vcd` of the
-whole design, by a small module of blit's compiled beside it.
+whole design, by a small module of blit's compiled beside it. A UVM
+testbench the chosen [configuration](#simulation-configurations) is of
+runs as that configuration says.
 
 #### Rerun on save
 
@@ -393,6 +395,77 @@ ranges as written, the instance by name, a clock input (`clk`, `clock`,
 ends in `_n`) held for two clock edges then let go, its other inputs 0,
 its waves to `build/MODULE_tb.vcd`, and a place for its checks before
 `$finish`. It is added to the file list where there is one, and opened.
+
+#### cocotb testbenches
+
+**Write a cocotb testbench for a module…** (`\ h u B`) does it in Python,
+for a Verilog module or a VHDL entity, the one the cursor is in offered
+first. It writes a folder `cocotb_MODULE` in the project with two files:
+a `Makefile` naming the module's sources (those of the file list it needs,
+with the list's include folders and macros; else those beside it and in
+`rtl/`, `src/` and `hdl/`), and `test_MODULE.py`, for cocotb 2. Its clocks
+run, its reset is held for four cycles (a reset is told from its processes,
+else by its name), and two tests follow: one that says which outputs are
+still unknown after the reset, and one that gives every input random
+values for 200 cycles, an enumeration's only values it has. What the
+outputs should be is yours to write where it says so. The [Tests
+tab](#cocotb) lists and runs them, and `make` there does too. The simulator
+is the one `blit.opt.hdl.simulator` or the project's configuration names,
+else the first installed that cocotb drives (Icarus, Verilator, Questa,
+Xcelium, VCS; for VHDL GHDL, nvc, Questa); `make SIM=…` takes another.
+
+#### UVM testbenches
+
+**Write a UVM testbench for a module…** (`\ h u U`)
+writes `tb/MODULE_uvm/` for a Verilog module: the interface with its ports
+(`MODULE_if.sv`), a package with the item, a random sequence, the driver,
+monitor, scoreboard, agent, environment and `MODULE_test`
+(`MODULE_uvm_pkg.sv`), and the module that drives the clock and reset and
+starts the test (`MODULE_uvm_tb.sv`). It runs as written: 200 random
+items, each cycle seen by the scoreboard, whose checks go in its `write`.
+`MODULE_uvm.f` is its file list, and a [simulation
+configuration](#simulation-configurations) of that name is added and
+chosen, so that **Run the simulation…** (`\ h u r`) runs it; the file list
+the project had is kept as the configuration `design`, to go back to with
+**Choose the simulation configuration…** (`\ h u c`). The simulator is the
+chosen configuration's, else the first installed of Questa, Xcelium, VCS,
+xsim and Verilator, with the options each needs for UVM. Verilator comes
+without the library: `UVM_HOME` must name the folder of a UVM it can
+compile (`src/uvm_pkg.sv` in it). Icarus runs no UVM.
+
+Neither is written over: where a module's is there already, it is opened.
+A module with a SystemVerilog interface for a port is refused, as its
+bits cannot be driven from outside.
+
+#### Waves replayed as a testbench
+
+**Write a testbench that replays the waves…** (`\ h u Y`) turns the dump in
+the wave tab into a test of one module. It asks which instance (that of
+the row chosen is first, of those whose module is in the design and whose
+inputs are in the dump) and writes `MODULE_replay_tb` in SystemVerilog, or
+in VHDL for an entity: the module with the parameters that instance had,
+given the inputs the dump has at the times it has them, its outputs
+compared with the dump's. With a stretch chosen (`v` in the wave tab) the
+outputs are compared only there. The inputs are still given from the
+dump's start, since what the design holds by then comes from them; past
+two million steps, from the last reset before the stretch.
+
+**Run this testbench** runs it, in Icarus, Verilator, xsim, GHDL or nvc.
+It ends with `PASS`, or with each mismatch at its time in the dump (`at
+1250000 ps: count is 7, and was 8`; the first 20 of them) and a failure.
+The steps are read from a file beside it, `MODULE_replay_tb.sv.vec`
+(`+vectors=PATH`, or the generic `VECTORS` in VHDL, for one elsewhere).
+Bits the dump has as X or Z are not compared. An X from the design counts
+once the bit has been known, and an output that never was known fails. Two
+testbenches can change an input at a clock's edge, one just before it and
+one just after, and leave the same dump; so the design is run both ways
+side by side, and the way that first differs from the dump is dropped.
+
+It is refused, and why is said, where the dump cannot tell what went in:
+an input that is not in it, an `inout`, a stretch after a `$dumpoff`, an
+ILA's capture. A second replay of a module takes the next name
+(`MODULE_replay2_tb`), and each is added to the file list where there is
+one.
 
 #### Clocks and IP
 

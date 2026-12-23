@@ -1030,6 +1030,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
+    cmd("huB", "write cocotb testbench\xE2\x80\xA6", "Write a cocotb testbench for a module\xE2\x80\xA6");
+    cmd("huU", "write UVM testbench\xE2\x80\xA6", "Write a UVM testbench for a module\xE2\x80\xA6");
+    cmd("huY", "testbench from the waves\xE2\x80\xA6", "Write a testbench that replays the waves\xE2\x80\xA6");
     cmd("huW", "waive verilator warning\xE2\x80\xA6", "Waive the Verilator warning\xE2\x80\xA6");
 
     group("s", "search");

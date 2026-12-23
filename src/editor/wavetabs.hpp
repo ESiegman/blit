@@ -187,6 +187,9 @@ public:
     // and none was given to yet, as one typed is.
     void first_decoder(WaveView& v, const std::string& line);
     static std::pair<u64, u64> stretch(const WaveView& v);
+    // Lanes something else reads (a replay), had as those on show are, where
+    // they are not here yet (Wave::absent).
+    static void want(WaveView& v, std::vector<u32> lanes);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.

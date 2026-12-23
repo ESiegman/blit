@@ -1039,6 +1039,12 @@ if(BLIT_DEV)
   add_executable(blit_sv_test tests/sv_test.cpp src/editor/svconfig.cpp src/editor/svregress.cpp src/editor/svlog.cpp src/editor/svcov.cpp src/editor/svuvm.cpp src/editor/svreg.cpp src/editor/svxtrace.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_sv_test PRIVATE blit_lsp)
   add_test(NAME svparse COMMAND blit_sv_test)
+  # Testbenches written from a module's ports and from a dump (tests/tb_test.cpp), and run with the
+  # simulators there are (tests/tb_runs.py).
+  add_executable(blit_tb_test tests/tb_test.cpp src/editor/tbgen.cpp src/editor/tbreplay.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_tb_test PRIVATE blit_core)
+  add_test(NAME tbwrite COMMAND blit_tb_test)
+  add_test(NAME tbruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/tb_runs.py $<TARGET_FILE:blit_tb_test>)
   # Firmware against the simulated RTL: what blit writes for a run (tests/cosim_test.cpp), and the runs
   # themselves with the simulators and compilers there are (tests/cosim_runs.py).
   add_executable(blit_cosim_test tests/cosim_test.cpp src/editor/cosim.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -1231,6 +1237,7 @@ if(BLIT_DEV)
   blit_drive_test(toasts)
   blit_drive_test(surface)
   blit_drive_test(hdl)
+  blit_drive_test(testbench)
   blit_drive_test(busregs)
   blit_drive_test(agree)
   blit_drive_test(triggers)

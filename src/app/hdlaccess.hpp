@@ -97,6 +97,9 @@ public:
     // A folder's simulation configurations (.blit/sim.json; null: none).
     virtual const SimConfigs* sim_configs(const std::string& root) = 0;
 
+    // The active one compiled and run (no test named).
+    virtual void sim_run() = 0;
+
     // An HDL source's text: as it is in its tab, else as another machine's
     // design last read it, else from the disk here (false: none).
     virtual bool hdl_text(const std::string& file, std::string* text) = 0;

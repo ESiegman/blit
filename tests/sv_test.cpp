@@ -100,6 +100,10 @@ static void configs() {
     v.tool = "xsim";
     check("xsim compile: elaborated with -debug typical", sim_compile_command(v, fl, "/b/f.f", "/b"),
           "cd /b && xvlog -sv -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -debug typical -s blit_snapshot");
+    v.options = {"-L", "uvm"};
+    check("xsim compile: a library given to both", sim_compile_command(v, fl, "/b/f.f", "/b"),
+          "cd /b && xvlog -sv -L uvm -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -L uvm -debug typical -s blit_snapshot");
+    v.options.clear();
     check("xsim run: a Tcl script logs every signal into a VCD", sim_run_command(v, "/b/f.f", "/b", run),
           "cd /b && printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' waves.vcd > blit_waves.tcl && xsim blit_snapshot -tclbatch blit_waves.tcl -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
     v.waves = false;

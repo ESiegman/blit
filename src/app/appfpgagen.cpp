@@ -27,6 +27,7 @@
 
 #include "appfpgagen.hpp"
 #include "apphdlvhdl.hpp"
+#include "apptestbench.hpp"
 #include "build.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
@@ -406,10 +407,7 @@ void FpgaGenFeature::hdl_testbench() {
         const HdlModule& m = ix->modules.at(names[static_cast<size_t>(i)]);
         const bool sv = m.at.file.ends_with(".sv");
         const std::string* root = workspace_.open_folder();
-        const std::string src_dir = parent_of(m.at.file);
-        std::string dir = src_dir;
-        if (root && !is_remote(*root) && fs_kind(*root + "/tb") == 2) dir = *root + "/tb";
-        else if (fs_kind(parent_of(src_dir) + "/tb") == 2) dir = parent_of(src_dir) + "/tb";
+        const std::string src_dir = parent_of(m.at.file), dir = tb_folder(root, m.at.file);
         const std::string tb = m.name + "_tb", path = dir + "/" + tb + (m.vhdl ? ".vhd" : sv ? ".sv" : ".v");
         if (fs_kind(path) == 1) {
             docs_.open_file(path.c_str(), true);
@@ -474,18 +472,7 @@ void FpgaGenFeature::hdl_testbench() {
         }
         std::string err;
         if (!fs_mkdirs(dir, &err) || !fs_write(path, s, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
-        // (in the file list, where there is one: after the module's own source if it names it, else at the end)
-        std::string list;
-        hdl_tools_.hdl_project_list(&list);
-        if (!list.empty()) {
-            std::string text;
-            if (fs_read(list, &text, 1 << 20) && text.find(tb) == std::string::npos) {
-                const std::string entry = from_dir(path, parent_of(list));
-                if (!text.empty() && !text.ends_with('\n')) text += '\n';
-                text += entry + "\n";
-                if (!fs_write(list, text, &err)) status_.notify("Not added to " + list + ": " + err, 1);
-            }
-        }
+        if (const std::string why = tb_listed(hdl_tools_, path, tb); !why.empty()) status_.notify(why, 1);
         docs_.open_file(path.c_str(), true);
         status_.notify("Written: " + from_dir(path, root ? *root : src_dir));
     });
@@ -566,11 +553,16 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
     const std::string tb = full_path(d->ed.path);
     const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : parent_of(tb);
-    std::vector<std::string> files, incdirs;
+    // A UVM testbench the active configuration is of: run as it says, with the library and its options.
+    if (d->ed.buf.text(0, d->ed.buf.size()).find("uvm_pkg") != std::string::npos)
+        if (const SimConfigs* cs = is_remote(root) ? nullptr : hdl_tools_.sim_configs(root))
+            if (const SimConfig* c = sim_config_find(*cs); c && c->top == top) return hdl_tools_.sim_run();
+    std::vector<std::string> files, incdirs, defines;
     std::string list;
     if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(&list); fl && !fl->files.empty()) {
         files = fl->files;
         incdirs = fl->incdirs;
+        defines = fl->defines;
     } else {
         std::vector<std::string> dirs = {parent_of(tb)};
         for (const std::string& base : {parent_of(parent_of(tb)), root})
@@ -613,6 +605,7 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
     auto command = [&](const std::string& s) {
         std::string incs;
         for (const std::string& i : incdirs) incs += (s == "xsim" ? " -i " : " -I") + sh_word(from_dir(i, root));
+        for (const std::string& def : defines) incs += (s == "xsim" ? " -d " : " -D") + sh_word(def);
         if (s == "verilator") {
             std::string dump;
             if (!dumps)
