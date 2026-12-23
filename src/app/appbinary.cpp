@@ -10,6 +10,7 @@
 
 #include "bininspect.hpp"
 #include "build.hpp"
+#include "buildscan.hpp"
 #include "table.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
@@ -126,7 +127,11 @@ struct BinaryFeature::Tab : BinHost {
         if (fs_kind(p) != 1 && !path.empty() && !is_remote(path)) {
             if (const std::string beside = parent_of(path) + "/" + base; fs_kind(beside) == 1) p = beside;
             else if (!root.empty() && !is_remote(root))
-                if (const std::vector<std::string> found = files_under(root, {"/" + base}, 5, 1); !found.empty()) p = found.front();
+                for (const std::string& found : files_under(root, {base}, 5, 200))
+                    if (base_of(found) == base) {
+                        p = found;
+                        break;
+                    }
         }
         if (fs_kind(p) != 1 && !is_remote(p)) return false;
         if (!line && !symbol.empty() && !is_remote(p)) {  // (the symbol table says the file alone: where it is written, a definition's line first)
@@ -166,6 +171,9 @@ struct BinaryFeature::Tab : BinHost {
         (void)fs_mkdirs(dir, &why);  // (what is written in it says if this failed)
         return dir;
     }
+    std::string root() override { return f.workspace_.build_root(); }
+    void earlier() override { f.abi_commit(path); }
+    void problems(const std::string& title, std::vector<BuildProblem> found) override { f.panels_.problems(&f.abi_problems_[path], title, std::move(found)); }
 
 private:
     static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -237,6 +245,11 @@ bool BinaryFeature::open(const std::string& path, Then then) {
     }
     read(t, std::move(then));
     return true;
+}
+
+void BinaryFeature::open_behind(const std::string& path, Then then) {
+    if (const Tab* const have = tab_of(path)) return read(tabs_[have->doc], std::move(then));
+    open(path, std::move(then));
 }
 
 void BinaryFeature::open_read(const std::string& name, std::shared_ptr<const BinFile> file, Then then) {

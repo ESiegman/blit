@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "addrsrc.hpp"
+#include "binabi.hpp"
 #include "debuginfo.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
@@ -27,6 +28,7 @@ const std::vector<BinTabKind>& bin_tabs() {
         {"Size", [](const BinView& v) { return v.file->tree || v.file->loaded() > 0 || !v.file->extents.empty(); }, bin_tab_size},
         {"Instructions", sections, bin_tab_code},
         {"Compare", sections, bin_tab_compare},
+        {"ABI", [](const BinView& v) { return !v.path.empty() && abi_reads(*v.file); }, bin_tab_abi},
         {"Debug info", debug, bin_tab_debug},
     };
     return kTabs;

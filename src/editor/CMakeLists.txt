@@ -14,6 +14,11 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  binabi.cpp
+  binabicc.cpp
+  binabicommit.cpp
+  binabigail.cpp
+  binabitab.cpp
   binarchive.cpp
   binbreak.cpp
   bincode.cpp

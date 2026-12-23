@@ -1,0 +1,418 @@
+$VAR1 = {
+          'ABI_DUMPER_VERSION' => '1.2',
+          'ABI_DUMP_VERSION' => '3.5',
+          'Arch' => 'x86_64',
+          'GccVersion' => '13.3.0',
+          'Headers' => {
+                         'shape.h' => 1
+                       },
+          'Language' => 'C++',
+          'LibraryName' => 'lib.so',
+          'LibraryVersion' => '1',
+          'NameSpaces' => {},
+          'Needed' => {},
+          'Sources' => {
+                         'shape.cpp' => 1
+                       },
+          'SymbolInfo' => {
+                            '1075' => {
+                                        'Class' => '1009',
+                                        'Const' => 1,
+                                        'Header' => 'shape.h',
+                                        'MnglName' => '_ZNK5Shape4areaEv',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'this',
+                                                              'type' => '1205'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '899',
+                                        'ShortName' => 'area',
+                                        'Source' => 'shape.cpp',
+                                        'SourceLine' => '4',
+                                        'Virt' => 1,
+                                        'VirtPos' => '2'
+                                      },
+                            '1110' => {
+                                        'Class' => '1009',
+                                        'Const' => 1,
+                                        'Header' => 'shape.h',
+                                        'MnglName' => '_ZNK5Shape4edgeEv',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'this',
+                                                              'type' => '1205'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '899',
+                                        'ShortName' => 'edge',
+                                        'Source' => 'shape.cpp',
+                                        'SourceLine' => '5',
+                                        'Virt' => 1,
+                                        'VirtPos' => '3'
+                                      },
+                            '1210' => {
+                                        'Line' => '12',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'a',
+                                                              'type' => '148'
+                                                            },
+                                                     '1' => {
+                                                              'name' => 'b',
+                                                              'type' => '148'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi',
+                                                   '1' => 'rsi'
+                                                 },
+                                        'Return' => '148',
+                                        'ShortName' => 'c_api',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1267' => {
+                                        'Line' => '10',
+                                        'MnglName' => '_Z11removed_onei',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'x',
+                                                              'type' => '148'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '148',
+                                        'ShortName' => 'removed_one',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1316' => {
+                                        'Line' => '9',
+                                        'MnglName' => '_Z5scalei',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'by',
+                                                              'type' => '148'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '148',
+                                        'ShortName' => 'scale',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1366' => {
+                                        'Line' => '8',
+                                        'MnglName' => '_Z5paint6Colour',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'c',
+                                                              'type' => '942'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '148',
+                                        'ShortName' => 'paint',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1415' => {
+                                        'Line' => '7',
+                                        'MnglName' => '_Z6layout7Options',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'o',
+                                                              'type' => '906'
+                                                            }
+                                                   },
+                                        'Return' => '148',
+                                        'ShortName' => 'layout',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1471' => {
+                                        'Line' => '6',
+                                        'MnglName' => '_Z5weighPK5Point',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'p',
+                                                              'type' => '1520'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'Return' => '899',
+                                        'ShortName' => 'weigh',
+                                        'Source' => 'shape.cpp'
+                                      },
+                            '1644' => {
+                                        'Class' => '1009',
+                                        'Destructor' => 1,
+                                        'Header' => 'shape.h',
+                                        'MnglName' => '_ZN5ShapeD0Ev',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'this',
+                                                              'type' => '1195'
+                                                            }
+                                                   },
+                                        'ShortName' => 'Shape',
+                                        'Source' => 'shape.cpp',
+                                        'SourceLine' => '3',
+                                        'Virt' => 1
+                                      },
+                            '1645' => {
+                                        'Class' => '1009',
+                                        'Destructor' => 1,
+                                        'Header' => 'shape.h',
+                                        'MnglName' => '_ZN5ShapeD1Ev',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'this',
+                                                              'type' => '1195'
+                                                            }
+                                                   },
+                                        'ShortName' => 'Shape',
+                                        'Source' => 'shape.cpp',
+                                        'SourceLine' => '3',
+                                        'Virt' => 1
+                                      },
+                            '1738' => {
+                                        'Class' => '1009',
+                                        'Destructor' => 1,
+                                        'Header' => 'shape.h',
+                                        'MnglName' => '_ZN5ShapeD2Ev',
+                                        'Param' => {
+                                                     '0' => {
+                                                              'name' => 'this',
+                                                              'type' => '1195'
+                                                            }
+                                                   },
+                                        'Reg' => {
+                                                   '0' => 'rdi'
+                                                 },
+                                        'ShortName' => 'Shape',
+                                        'Source' => 'shape.cpp',
+                                        'SourceLine' => '3',
+                                        'Virt' => 1
+                                      },
+                            '979' => {
+                                       'Data' => 1,
+                                       'Header' => 'shape.h',
+                                       'Line' => '31',
+                                       'Return' => '148',
+                                       'ShortName' => 'g_count',
+                                       'Source' => 'shape.cpp',
+                                       'SourceLine' => '11'
+                                     }
+                          },
+          'SymbolVersion' => {},
+          'Symbols' => {
+                         'lib.so' => {
+                                       '_Z11removed_onei' => 1,
+                                       '_Z5paint6Colour' => 1,
+                                       '_Z5scalei' => 1,
+                                       '_Z5weighPK5Point' => 1,
+                                       '_Z6layout7Options' => 1,
+                                       '_ZN5ShapeD0Ev' => 1,
+                                       '_ZN5ShapeD1Ev' => 1,
+                                       '_ZN5ShapeD2Ev' => 1,
+                                       '_ZNK5Shape4areaEv' => 1,
+                                       '_ZNK5Shape4edgeEv' => 1,
+                                       '_ZTI5Shape' => -16,
+                                       '_ZTS5Shape' => -7,
+                                       '_ZTV5Shape' => -48,
+                                       'c_api' => 1,
+                                       'g_count' => -4
+                                     }
+                       },
+          'Target' => 'unix',
+          'TypeInfo' => {
+                          '-1' => {
+                                    'Name' => '...',
+                                    'Type' => 'Intrinsic'
+                                  },
+                          '1009' => {
+                                      'Copied' => 1,
+                                      'Header' => 'shape.h',
+                                      'Line' => '18',
+                                      'Memb' => {
+                                                  '0' => {
+                                                           'name' => '_vptr',
+                                                           'offset' => '0',
+                                                           'type' => '1175'
+                                                         },
+                                                  '1' => {
+                                                           'name' => 'id',
+                                                           'offset' => '8',
+                                                           'type' => '148'
+                                                         }
+                                                },
+                                      'Name' => 'Shape',
+                                      'Size' => '16',
+                                      'Type' => 'Class',
+                                      'VTable' => {
+                                                    '0' => '(int (*)(...)) 0',
+                                                    '16' => '(int (*)(...)) Shape::~Shape() [_ZN5ShapeD1Ev]',
+                                                    '24' => '(int (*)(...)) Shape::~Shape() [_ZN5ShapeD0Ev]',
+                                                    '32' => '(int (*)(...)) Shape::area() const [_ZNK5Shape4areaEv]',
+                                                    '40' => '(int (*)(...)) Shape::edge() const [_ZNK5Shape4edgeEv]',
+                                                    '8' => '(int (*)(...)) (& typeinfo for Shape) [_ZTI5Shape]'
+                                                  }
+                                    },
+                          '1159' => {
+                                      'BaseType' => '1009',
+                                      'Name' => 'Shape const',
+                                      'Size' => '16',
+                                      'Type' => 'Const'
+                                    },
+                          '1175' => {
+                                      'BaseType' => '1180',
+                                      'Name' => 'int(**)(...)',
+                                      'Size' => '8',
+                                      'Type' => 'Pointer'
+                                    },
+                          '1180' => {
+                                      'Name' => 'int(*)(...)',
+                                      'Param' => {
+                                                   '0' => {
+                                                            'type' => '-1'
+                                                          }
+                                                 },
+                                      'Return' => '148',
+                                      'Size' => '8',
+                                      'Type' => 'FuncPtr'
+                                    },
+                          '1190' => {
+                                      'BaseType' => '1009',
+                                      'Name' => 'Shape*',
+                                      'Size' => '8',
+                                      'Type' => 'Pointer'
+                                    },
+                          '1195' => {
+                                      'BaseType' => '1190',
+                                      'Name' => 'Shape*const',
+                                      'Size' => '8',
+                                      'Type' => 'Const'
+                                    },
+                          '1200' => {
+                                      'BaseType' => '1159',
+                                      'Name' => 'Shape const*',
+                                      'Size' => '8',
+                                      'Type' => 'Pointer'
+                                    },
+                          '1205' => {
+                                      'BaseType' => '1200',
+                                      'Name' => 'Shape const*const',
+                                      'Size' => '8',
+                                      'Type' => 'Const'
+                                    },
+                          '148' => {
+                                     'Name' => 'int',
+                                     'Size' => '4',
+                                     'Type' => 'Intrinsic'
+                                   },
+                          '1520' => {
+                                      'BaseType' => '894',
+                                      'Name' => 'struct Point const*',
+                                      'Size' => '8',
+                                      'Type' => 'Pointer'
+                                    },
+                          '323' => {
+                                     'Name' => 'char',
+                                     'Size' => '1',
+                                     'Type' => 'Intrinsic'
+                                   },
+                          '848' => {
+                                     'Header' => 'shape.h',
+                                     'Line' => '5',
+                                     'Memb' => {
+                                                 '0' => {
+                                                          'name' => 'x',
+                                                          'offset' => '0',
+                                                          'type' => '148'
+                                                        },
+                                                 '1' => {
+                                                          'name' => 'tag',
+                                                          'offset' => '4',
+                                                          'type' => '323'
+                                                        },
+                                                 '2' => {
+                                                          'name' => 'weight',
+                                                          'offset' => '8',
+                                                          'type' => '899'
+                                                        }
+                                               },
+                                     'Name' => 'struct Point',
+                                     'Size' => '16',
+                                     'Type' => 'Struct'
+                                   },
+                          '894' => {
+                                     'BaseType' => '848',
+                                     'Name' => 'struct Point const',
+                                     'Size' => '16',
+                                     'Type' => 'Const'
+                                   },
+                          '899' => {
+                                     'Name' => 'double',
+                                     'Size' => '8',
+                                     'Type' => 'Intrinsic'
+                                   },
+                          '906' => {
+                                     'Header' => 'shape.h',
+                                     'Line' => '11',
+                                     'Memb' => {
+                                                 '0' => {
+                                                          'name' => 'width',
+                                                          'offset' => '0',
+                                                          'type' => '148'
+                                                        },
+                                                 '1' => {
+                                                          'name' => 'height',
+                                                          'offset' => '4',
+                                                          'type' => '148'
+                                                        }
+                                               },
+                                     'Name' => 'struct Options',
+                                     'Size' => '8',
+                                     'Type' => 'Struct'
+                                   },
+                          '942' => {
+                                     'Header' => 'shape.h',
+                                     'Line' => '16',
+                                     'Memb' => {
+                                                 '0' => {
+                                                          'name' => 'kRed',
+                                                          'value' => '0'
+                                                        },
+                                                 '1' => {
+                                                          'name' => 'kGreen',
+                                                          'value' => '1'
+                                                        },
+                                                 '2' => {
+                                                          'name' => 'kBlue',
+                                                          'value' => '2'
+                                                        }
+                                               },
+                                     'Name' => 'enum Colour',
+                                     'Size' => '4',
+                                     'Type' => 'Enum'
+                                   }
+                        },
+          'UndefinedSymbols' => {
+                                  'lib.so' => {
+                                                '_ZTVN10__cxxabiv117__class_type_infoE' => 0,
+                                                '_ZdlPvm' => 0
+                                              }
+                                },
+          'WordSize' => '8'
+        };

@@ -3,7 +3,8 @@
 // each program, library, object file, archive, firmware image or linker
 // map (bininspect.hpp has what it shows), and the commands that lead to one
 // of its tabs: a board's sizes and those of its earlier builds
-// (appbinsize.cpp), two files compared, a file's bytes. A feature of its
+// (appbinsize.cpp), two files compared, a library's ABI against an earlier
+// build's (appbinabi.cpp), a file's bytes. A feature of its
 // own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
@@ -26,6 +27,7 @@ namespace blit {
 class BinView;
 class Font;
 class UiPaint;
+struct AbiCommitBuild;
 struct BinFile;
 struct FrameDesc;
 struct SizeTree;
@@ -54,6 +56,7 @@ public:
     void compare_builds();  // an older build and a newer one, both chosen
     void sizes(const std::string& before = {});  // where the board's bytes are; against a map kept from an earlier build
     void sizes_pick();                           // one of those maps chosen
+    void abi_ask(bool commit);                   // the ABI tab of a library, against a file or a commit, chosen
     bool hex();                                  // the file in front as bytes, if it is one of these
     bool hex_go();                               // the Hex tab's own "Go to an offset…"
     bool hex_lay();                              // and its struct
@@ -80,8 +83,13 @@ private:
     std::shared_ptr<Tab> make(const std::string& path, const std::string& name);
     void read(const std::shared_ptr<Tab>& t, Then then);
     void shown(Tab& t, std::shared_ptr<const BinFile> file, const Then& then);
+    void open_behind(const std::string& path, Then then);  // read again where its tab is, not brought to the front (none: opened)
     void job(std::function<std::function<void()>(std::stop_token)> work);
     std::string board_elf();  // the run configuration's ("": it has none)
+    void abi_file(const std::string& prompt, std::function<void(const std::string&)> go);  // the library a command is on
+    void abi_commit(const std::string& file);                                               // a commit chosen, and what builds it
+    void abi_build(const std::string& file, const std::string& top, const std::string& hash, const std::string& name);
+    void abi_run(const std::string& file, const AbiCommitBuild& b, const std::string& hash, const std::string& name, const std::string& command);
     void sizes_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
 
     BufferAccess& docs_;
@@ -94,6 +102,8 @@ private:
     FrameAccess& frame_;
     std::map<u64, std::shared_ptr<Tab>> tabs_;  // (by their documents' numbers)
     std::shared_ptr<const SizeTree> sizes_;  // (the board's, as last read)
+    std::map<std::string, u64> abi_problems_;  // (each library's set in the Problems list)
+    bool abi_building_ = false;              // (a commit, in the terminal)
     int busy_ = 0;
 };
 

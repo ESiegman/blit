@@ -510,6 +510,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
+    cmd("CE", "ABI vs a commit\xE2\x80\xA6", "Check the ABI against an earlier commit\xE2\x80\xA6");
+    cmd("CY", "ABI vs a build\xE2\x80\xA6", "Check the ABI against another build\xE2\x80\xA6");
     cmd("Ck", "CMake cache", "Show CMake's cache");
     cmd("Cv", "CMake variable", "Show the CMake variable's value");
     cmd("Cg", "generator expression", "Work out the generator expression");
