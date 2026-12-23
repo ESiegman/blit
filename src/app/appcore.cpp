@@ -1698,6 +1698,7 @@ struct App::Lent final : AppCore {
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
     bool script_ensure() override { return app.script_ensure(); }
     void script_run_dir(const std::string& dir) override { app.script_run_dir(dir); }
+    void script_tasks_cancel(const std::string& owner) override { app.script_tasks_cancel(&owner); }
     void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_event(event, doc, file, match); }
     void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) override { app.script_fire(event, doc, file, match); }
     void script_mask() override { app.script_mask(); }

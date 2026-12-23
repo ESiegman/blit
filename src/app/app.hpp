@@ -2768,6 +2768,10 @@ private:
     void script_expire();
     int script_wait_ms() const;
     void script_jobs();
+    void script_timers();  // those due
+    void script_lives();   // what is watched and connected to (ScriptUi::Live) has news
+    void script_tasks_cancel(const std::string* owner);
+    void script_finish();  // (no window: until every task of blit.async's has ended)
     void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
     void script_replace(Doc& d, u64 start, u64 end, std::string_view text);

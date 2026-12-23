@@ -265,6 +265,11 @@ struct ScriptApi::Area<BuildLua> : ScriptApi {
     // blit.build.run([name]): the task of that name ("Build", or "CMake: Build"), or the one the Run button runs.
     static int build_run(lua_State* L) {
         const std::string name = is_str(L, 1) ? std::string(str_at(L, 1)) : std::string();
+        if (!app(L).font_) {  // (init.lua still runs: once the window is there)
+            ui(L).later.emplace_back('b', name);
+            lua_pushboolean(L, !app(L).opt_.headless);
+            return 1;
+        }
         lua_pushboolean(L, app(L).builds().build_run_named(name, true));  // (a script's run is chosen, as Space chooses one)
         return 1;
     }

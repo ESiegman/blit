@@ -308,4 +308,20 @@ bool hardware_path(std::string_view path) {
     return false;
 }
 
+std::string hardware_port(int port) {
+    // (What listens there unless told otherwise: a new server goes in this list.)
+    static constexpr struct {
+        int port;
+        std::string_view what;
+    } kPorts[] = {
+        {3333, "a debug server (OpenOCD, pyOCD)"}, {4444, "OpenOCD"},           {6666, "OpenOCD"},
+        {2331, "J-Link's debug server"},           {2332, "J-Link's debug server"}, {19021, "J-Link's RTT"},
+        {61234, "ST-LINK's debug server"},         {1337, "probe-rs"},           {3121, "Xilinx's hardware server"},
+        {3240, "a USB device shared over the network"}, {5025, "a SCPI instrument"}, {5024, "a SCPI instrument"},
+    };
+    for (const auto& p : kPorts)
+        if (p.port == port) return std::string(p.what);
+    return {};
+}
+
 }  // namespace blit

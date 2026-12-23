@@ -183,6 +183,7 @@ Quick lookup for the most common targets:
 | Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
 | Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |
 | Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
+| Lua that waits (`blit.async`), `blit.http`, `blit.tcp`, `blit.fs.watch` | src/editor/luaapi_async.cpp: the tasks are Lua there (`kAsyncLua`), over callbacks; new things to wait for need only a function that takes a callback (its `wait`). What stays open for a script (a watch, a connection) is a `ScriptLive` (src/editor/scripthooks.hpp), ended with its plugin. pathwatch.* (files and folders), tcpclient.*, httpask.* (what curl is told, and its answer read) |
 | Text storage | src/agentcore/buffer.* (piece tree) |
 | Cursor, edits, undo | src/core/editor.*, src/app/appundo.cpp |
 | Text in columns: aligning, sequences, sums, tables and matrices by rows and columns | src/editor/aligntext.*, numbercol.*, tableedit.hpp (mdtable.cpp, matrixedit.cpp: how each language writes a matrix is its `MatrixSyntax`), src/app/appcolumns.cpp; the changes made at once: `BufferAccess::front_changes` |

@@ -31,6 +31,7 @@
 #include "appremote.hpp"
 #include "appupdate.hpp"
 #include "applua.hpp"
+#include "builds.hpp"
 #include "debugtext.hpp"
 #include "appdiag.hpp"
 #include "embcheck.hpp"
@@ -482,6 +483,8 @@ bool App::script_call(int nargs, int nres, const char* what, float budget_ms) {
     s.mem_limit = static_cast<size_t>(cfg_.script_memory_mb) << 20;  // (the setting as it is now)
     if (s.depth == 0) open_see();  // (what was open before it: not its doing)
     if (s.depth++ == 0) {
+        ++s.calls;
+        s.task = s.acting = nullptr;  // (a call that was stopped may have left them)
         // (The hook that keeps the time put back each time, whatever a
         // script did with its own: debug.sethook is blit's, but a hook set
         // from C by a library would take its place.)
@@ -874,6 +877,7 @@ void App::script_started(bool fresh) {
                 vim_after(Vim::kHandled);
                 break;
             case 'o': open_path(full_path(arg).c_str()); break;
+            case 'b': (void)builds().build_run_named(arg, true); break;
             default:
                 if (!script_feed(arg, what == 'F', &err)) notify("blit.feed: " + err, kError);
                 break;
@@ -990,6 +994,20 @@ std::string App::setting_from(const std::string& key) const {
     return {};
 }
 
+// The tasks of a plugin's ("": init.lua's; none: every one) cancelled: what
+// each waits for called off, its <close> variables closed.
+void App::script_tasks_cancel(const std::string* owner) {
+    if (!script_ || !script_->L || script_->tasks.empty() || script_->depth > 0) return;
+    lua_State* L = script_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, script_->api);
+    lua_getfield(L, -1, "async");
+    lua_getfield(L, -1, "_cancel");
+    lua_remove(L, -2);
+    lua_remove(L, -2);
+    if (owner) lua_pushlstring(L, owner->data(), owner->size());
+    script_call(owner ? 1 : 0, 0, "blit.async");
+}
+
 // Everything scripts set up goes (keys, commands, handlers, timers, jobs,
 // boxes), and the Lua state with it. Messages stay.
 void App::script_shutdown() {
@@ -997,6 +1015,7 @@ void App::script_shutdown() {
     ScriptUi& s = *script_;
     s.pick_fn = s.pick_items = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
+    script_tasks_cancel(nullptr);
     if (s.jobs) s.jobs->stop_all();
     s.jobs.reset();
     s.job_calls.clear();
@@ -1017,6 +1036,9 @@ void App::script_shutdown() {
     s.mask = 0;
     s.queue.clear();
     s.timers.clear();
+    s.lives.clear();
+    s.tasks.clear();
+    s.task = s.acting = nullptr;
     for (const auto& [ns, who] : s.diag_sets) build_forget(ScriptUi::kDiagIds | static_cast<u64>(ns));  // (blit.diagnostics.set's problems go with the scripts)
     s.diag_sets.clear();
     s.lsp_asks.clear();
@@ -1785,6 +1807,7 @@ void App::script_build_event(bool done, const std::string& name, const std::stri
                              bool stopped, double seconds) {
     if (done && errors + warnings > 0) qf_from_problems();  // (the build's problems: the quickfix list, for ]q and :cnext)
     const u32 ev = done ? kEvBuildDone : kEvBuildStart;
+    if (!done && script_) script_->build_begun = name, ++script_->builds_begun;
     if (!script_ || !(script_->mask & bit(ev))) return;
     using Field = ScriptUi::Queued::Field;
     ScriptUi::Queued q{ev, pane_->doc->id, pane_->doc->ed.path, name, {}};
@@ -2460,41 +2483,9 @@ void App::script_tick() {
     // (the scripts not ready for it then): told once for a run of events,
     // one missed would have kept every later one waiting, for good.
     if (!s.backlog.empty() || (s.jobs && s.jobs->waiting()) || s.there_said) script_jobs();
-    // Timers: each due one once, in the order they are due.
-    if (!s.timers.empty()) {
-        const u64 now = now_ns();
-        std::vector<std::pair<u64, u64>> when;
-        for (const ScriptUi::Timer& t : s.timers)
-            if (t.due <= now) when.push_back({t.due, t.id});
-        std::sort(when.begin(), when.end());
-        for (const auto& [at, id] : when) {
-            if (!script_ || !script_->L) return;
-            auto it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
-            if (it == s.timers.end()) continue;
-            const int fn = it->fn;
-            const bool every = it->every != 0;
-            const std::string owner = it->owner;
-            lua_rawgeti(s.L, LUA_REGISTRYINDEX, fn);
-            if (every) {
-                it->due += it->every;
-                if (it->due <= now) it->due = now + it->every;  // (late: on from now, not all the missed ones at once)
-            } else {
-                s.timers.erase(it);
-                luaL_unref(s.L, LUA_REGISTRYINDEX, fn);
-            }
-            const bool ok = script_call(0, 0, "timer");
-            if (!every || !script_ || !script_->L) continue;
-            // (A repeating one that keeps failing is stopped.)
-            it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
-            if (it != s.timers.end() && script_strike(ok, it->fails, owner, "a repeating timer (blit.every)")) {
-                it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
-                if (it != s.timers.end()) {
-                    luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
-                    s.timers.erase(it);
-                }
-            }
-        }
-    }
+    script_lives();
+    if (!script_ || !script_->L) return;
+    script_timers();
     if (!script_ || !script_->L) return;
     script_tick_queue();
     if (!script_ || !script_->L) return;
@@ -2502,6 +2493,88 @@ void App::script_tick() {
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();
+}
+
+// Timers: each due one once, in the order they are due.
+void App::script_timers() {
+    if (!script_ || !script_->L || script_->timers.empty()) return;
+    ScriptUi& s = *script_;
+    const u64 now = now_ns();
+    std::vector<std::pair<u64, u64>> when;
+    for (const ScriptUi::Timer& t : s.timers)
+        if (t.due <= now) when.push_back({t.due, t.id});
+    std::sort(when.begin(), when.end());
+    for (const auto& [at, id] : when) {
+        if (!script_ || !script_->L) return;
+        auto it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
+        if (it == s.timers.end()) continue;
+        const int fn = it->fn;
+        const bool every = it->every != 0;
+        const std::string owner = it->owner;
+        lua_rawgeti(s.L, LUA_REGISTRYINDEX, fn);
+        if (every) {
+            it->due += it->every;
+            if (it->due <= now) it->due = now + it->every;  // (late: on from now, not all the missed ones at once)
+        } else {
+            s.timers.erase(it);
+            luaL_unref(s.L, LUA_REGISTRYINDEX, fn);
+        }
+        const bool ok = script_call(0, 0, "timer");
+        if (!every || !script_ || !script_->L) continue;
+        // (A repeating one that keeps failing is stopped.)
+        it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
+        if (it != s.timers.end() && script_strike(ok, it->fails, owner, "a repeating timer (blit.every)")) {
+            it = std::find_if(s.timers.begin(), s.timers.end(), [&](const ScriptUi::Timer& t) { return t.id == id; });
+            if (it != s.timers.end()) {
+                luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
+                s.timers.erase(it);
+            }
+        }
+    }
+}
+
+// What scripts watch and are connected to (blit.fs.watch, blit.tcp): the
+// function of each that has news called, which asks what it is.
+void App::script_lives() {
+    if (!script_ || !script_->L || script_->lives.empty()) return;
+    ScriptUi& s = *script_;
+    std::vector<u64> ids;
+    for (const ScriptUi::Live& l : s.lives)
+        if (!l.stopped && l.it->news()) ids.push_back(l.id);
+    const auto at = [&](u64 id) { return std::find_if(s.lives.begin(), s.lives.end(), [&](const ScriptUi::Live& l) { return l.id == id && !l.stopped; }); };
+    for (const u64 id : ids) {
+        auto it = at(id);
+        if (it == s.lives.end()) continue;
+        const std::string owner = it->owner;
+        const char* what = it->what;
+        const AskedScope asked(user_asked_, it->asked);
+        lua_rawgeti(s.L, LUA_REGISTRYINDEX, it->fn);
+        const bool ok = script_call(0, 0, what);
+        if (!script_ || !script_->L) return;
+        if (it = at(id); it != s.lives.end() && script_strike(ok, it->fails, owner, what))
+            if (it = at(id); it != s.lives.end()) it->stopped = true;
+        if (!script_ || !script_->L) return;
+    }
+    std::erase_if(s.lives, [&](ScriptUi::Live& l) {
+        if (l.stopped) s.unref(l.fn);
+        return l.stopped;
+    });
+}
+
+// With no window (blit --lua): what the script's tasks wait for, until
+// every one has ended.
+void App::script_finish() {
+    if (!env_settled_) {  // (nothing here sets blit's environment)
+        env_settled_ = true;
+        if (script_ && script_->jobs) script_->jobs->release();
+    }
+    while (script_ && script_->L && !script_->tasks.empty()) {
+        script_jobs();
+        script_lives();
+        script_timers();
+        script_tick_queue();
+        SDL_Delay(1);
+    }
 }
 
 // Events that came in the middle of something.
@@ -2601,6 +2674,7 @@ void App::script_expire() {
 // How long the loop may sleep before something here is due (-1: as long as it likes).
 int App::script_wait_ms() const {
     const ScriptUi& s = *script_;
+    if (std::ranges::any_of(s.lives, &ScriptUi::Live::stopped)) return 0;
     if (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty()) return 0;
     u64 next = ~0ull;
     if (!s.pending.empty()) next = std::min(next, s.pending_until);
@@ -2655,11 +2729,15 @@ void App::script_jobs() {
         s.job_calls.erase(it);
         s.unref(calls.out);
         s.unref(calls.err);
-        script_system_done(calls.owner, calls.program, calls.show, e.code, e.out, e.err);
+        if (!calls.give) script_system_done(calls.owner, calls.program, calls.show, e.code, e.out, e.err);
         if (!script_ || !script_->L) return;
         if (calls.exit == LUA_NOREF) continue;
         lua_rawgeti(L, LUA_REGISTRYINDEX, calls.exit);
         luaL_unref(L, LUA_REGISTRYINDEX, calls.exit);
+        if (calls.give) {
+            script_call(calls.give(L, e), 0, "blit.http");
+            continue;
+        }
         lua_createtable(L, 0, 3);
         lua_pushinteger(L, e.code);
         lua_setfield(L, -2, "code");
@@ -3044,7 +3122,7 @@ bool App::programs_busy() const { return !host_runs_.empty() || (script_ && !scr
 bool App::script_busy() const {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;
-    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty() || !s.there_runs.empty() || s.there_said) return true;
+    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty() || !s.there_runs.empty() || s.there_said || !s.tasks.empty()) return true;
     for (const ScriptUi::Timer& t : s.timers)
         if (!t.every) return true;
     return false;
