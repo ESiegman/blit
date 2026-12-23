@@ -8454,6 +8454,25 @@ void git_test(int seeds) {
             std::string got;
             check(archive_read(z, "big.zip", &b, &why) && b.entries.size() == 1 && !archive_take(b, b.entries[0], &got, &why) && got.empty(),
                   "archives: a zip entry's size it cannot have, refused");
+            // A stored entry whose size is not what it is packed to: refused
+            // (what was counted before extracting is what is written).
+            std::string stored = zip({{"s.bin", "stored bytes"}});
+            const size_t cd2 = stored.find("PK\x01\x02");
+            for (int i = 0; i < 4; ++i) stored[cd2 + 24 + i] = 0;
+            Archive s;
+            check(archive_read(stored, "s.zip", &s, &why) && s.entries.size() == 1 && !archive_take(s, s.entries[0], &got, &why) && got.empty(),
+                  "archives: a stored entry's two sizes that differ, refused");
+            // A pax record whose length is near 2^64: read to an end.
+            for (const char* rec : {"18446744073709551615 path=x\n", "18446744073709551600 path=x\n", "27 path=x\n", "0 path=x\n"}) {
+                std::string x = tar({{"pax", rec}, {"after.txt", "after"}});
+                x[156] = 'x';
+                std::memset(x.data() + 148, ' ', 8);
+                unsigned total = 0;
+                for (size_t i = 0; i < 512; ++i) total += static_cast<unsigned char>(x[i]);
+                std::snprintf(x.data() + 148, 8, "%06o", total);
+                Archive p;
+                check(archive_read(x, "x.tar", &p, &why) && p.entries.size() == 1 && p.entries[0].path == "after.txt", ("archives: a pax record of no such length passed over: " + why).c_str());
+            }
             // Names that climb out of where they are taken out to: not listed.
             Archive c;
             check(archive_read(zip({{"a/../../../.bashrc", "x"}, {"../up.txt", "y"}, {"ok.txt", "z"}}), "up.zip", &c, &why), "archives: names with .. read");

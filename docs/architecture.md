@@ -179,6 +179,8 @@ Quick lookup for the most common targets:
 | Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; user docs: init.example.lua, docs/plugins.md |
 | Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
 | Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
+| Unsaved text kept for a crash, sessions | src/core/unsaved.* (the files, and which run they are of); `App::snap_save`, `App::snap_restore` (src/app/appsession.cpp) |
+| Which folders and which of their scripts are trusted | src/editor/trust.*; the box and the message: `App::trust_ask` (src/app/appsession.cpp) |
 | Command menu (the leader key) | src/app/appleader.cpp |
 | Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
 | Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |

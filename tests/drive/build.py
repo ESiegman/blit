@@ -950,13 +950,21 @@ def test_new_board_projects(t):
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
     if shutil.which("iverilog") and shutil.which("vvp"):
         t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
+    # A simulator that ends with an error, having printed no ERROR (a
+    # crash, an assertion of its own): make test fails with it.
+    t.write("fake/iverilog", "#!/bin/sh\n", 0o755)
+    make("Verilog", "plaini", ";project:hdl=Verilog;project:waves=false")
+    for d, status, want in (("counter", 3, False), ("counter", 0, True), ("plaini", 3, False), ("plaini", 0, True)):
+        t.write("fake/vvp", "#!/bin/sh\necho PASS\nexit %d\n" % status, 0o755)
+        got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True, env=dict(os.environ, PATH=t.path("fake") + os.pathsep + os.environ["PATH"]))
+        t.check("make test (%s), the simulator ending with %d" % (d, status), (got.returncode == 0, got.stdout), (want, "PASS\n"))
     if shutil.which("verilator"):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/counter", capture_output=True, text=True)
         t.check("Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     make("Verilog", "plainv", ";project:hdl=Verilog;project:sim=Verilator;project:waves=false")
     t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/sim.json ./.blit/sim/verilator/files.f ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
     t.check("built by verilator --binary, failures found in its output", [l.strip() for l in read(p + "/plainv/Makefile").splitlines() if l.startswith("\t")][:3],
-            ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "build/obj/counter_tb | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log"])
+            ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "{ build/obj/counter_tb; echo $$? > build/sim.status; } | tee build/sim.log; test \"$$(cat build/sim.status)\" = 0 && ! grep -q '^\\(ERROR\\|FAIL\\|FATAL\\|Fatal\\)' build/sim.log"])
 
     t.check("STM32: made, main.c open", make("STM32", "fw", ";project:configure=false;project:led=pe3"), "src/main.c")
     t.check("its files", files_in(p + "/fw"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./src/main.c ./src/startup.c ./stm32h743.ld ")

@@ -123,6 +123,7 @@ void RemoteFeature::save(Doc& d, bool over) {
     if (d.nb && !python_.nb_script(d)) s.text = notebooks_.nb_json(d);  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
+    s.keep = over || s.was;  // (the local history has what it is written over)
     remote_->files.save(std::move(s));
     session_.remote_news();  // (the status bar says "saving…")
     status_.redraw();
@@ -236,6 +237,7 @@ void RemoteFeature::saved() {
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
+        if (x.kept) session_.history_saved_over(*d, std::move(x.there_was), std::move(x.text));
         session_.doc_written(*d, x.path);  // (what a save here sets going: its server, git, the scripts, the run configurations)
     }
     // What waited for them, once they are all written.

@@ -1727,8 +1727,11 @@ in one takes it out to blit's cache and opens it there, read only (it is a
 copy: what is typed in it would not reach the archive). Extract to… on the
 right-click menu, or "Extract the archive chosen in Files to…", writes all
 of it, or the folder or file of it chosen, to a folder you pick, a new one
-by the archive's name beside it to begin with; a folder on another machine
-is written by blit's agent there. Nothing in it that would land outside
+by the archive's name beside it to begin with (`NAME 2` and on when that is
+there); a folder on another machine
+is written by blit's agent there. When files of the archive are in that
+folder already, it asks first: keep yours and extract the rest, or replace
+them. Nothing in it that would land outside
 that folder (`../`) is written. New, Rename, Trash and dragging leave what
 is inside an archive alone.
 

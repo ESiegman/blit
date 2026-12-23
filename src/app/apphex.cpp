@@ -23,6 +23,7 @@
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "hexrows.hpp"
+#include "remote.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
 
@@ -253,9 +254,40 @@ void App::hex_open(const std::string& want, i64 offset) {
     d->ed.move_to(hex_column(0), false);
     d->no_numbers = true;
     d->lang = "-";
+    d->disk_stamp = hex_stamp(path);
     tab_show(pane_->tab + 1);
     if (cfg_.modal) vim_attach();
     if (offset >= 0) hex_to(static_cast<u64>(offset));
+    dirty_ = true;
+}
+
+// (A hex view writes the file it was opened from.)
+const std::string& App::file_of(const Doc& d) { return d.hex ? d.hex->path : d.ed.path; }
+
+i64 App::hex_stamp(const std::string& path) {
+    if (is_remote(path)) {
+        std::string there;
+        RemoteStat st;
+        const std::shared_ptr<Remote> r = remote_for(path, &there);
+        return r && r->stat(there, &st) && st.kind == 1 ? st.modified_ns : 0;
+    }
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+}
+
+// Its rows made of the file as it is now (one step, to undo).
+void App::hex_reread(Doc& d) {
+    std::string bytes, why;
+    if (!fs_read_whole(d.hex->path, &bytes, &why, kHexOpenMost, {})) return notify("Cannot read " + d.hex->path + (why.empty() ? "" : ": " + why), 1);
+    std::string rows = hex_rows(bytes);
+    if (!rows.empty() && rows.back() == '\n') rows.pop_back();
+    const Editor::Caret was = d.ed.caret();
+    d.ed.begin_group();
+    d.ed.replace(0, d.ed.buf.size(), rows);
+    d.ed.end_group();
+    d.ed.set_caret(was);
+    d.ed.mark_saved();
+    d.disk_moved = false;
     dirty_ = true;
 }
 
@@ -278,10 +310,15 @@ bool App::hex_save(Doc& d, std::string* err) {
         d.ed.set_caret(was);
     }
     d.ed.mark_saved();
+    d.disk_stamp = hex_stamp(d.hex->path);
+    d.disk_moved = d.gone = false;
     // (A tab with the file's text open: read again, as a change on disk is.)
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& o : p->docs)
-            if (!o->hex && !o->ed.path.empty() && full_path(o->ed.path) == d.hex->path && !o->ed.modified()) reread(*p, *o, nullptr);
+            if (!o->hex && !o->ed.path.empty() && full_path(o->ed.path) == d.hex->path && !o->ed.modified()) {
+                reread(*p, *o, nullptr);
+                if (!is_remote(o->ed.path)) o->disk_stamp = d.disk_stamp;
+            }
     return true;
 }
 

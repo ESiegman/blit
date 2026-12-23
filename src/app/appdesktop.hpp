@@ -49,7 +49,7 @@ public:
     void save_sudo();
     void sudo_done();
     bool sudo_busy() const;
-    bool save_denied(const Doc& d);
+    bool save_denied(const Doc& d, bool over = false);  // (over: it was to be written whatever is on disk)
 
     // What the system's dialog is for (App's kFindOpen, kFindSave, kFindFolder).
     enum : int { kOpen = 2, kSave = 3, kFolder = 4 };

@@ -1310,15 +1310,17 @@ endmodule
     p.open = "rtl/counter" + ext;
     std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + std::string(sim == "Vivado xsim" ? kMakeVivado : "") + "RTL := $(wildcard rtl/*" + ext +
                     ")\nTB := tb/counter_tb" + ext + "\n\n";
+    // (Shown as it comes and kept in the log; it fails where the simulator
+    // does, or where the testbench said so.)
+    auto logged = [](const std::string& run, const std::string& dir) {
+        return "{ " + run + "; echo $$? > " + dir + "sim.status; } | tee " + dir + "sim.log; test \"$$(cat " + dir + "sim.status)\" = 0 && ! grep -q '^\\(ERROR\\|FAIL\\|FATAL\\|Fatal\\)' " + dir + "sim.log\n\n";
+    };
     if (icarus)
-        m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
-             (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+        m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\t" + logged("vvp -n build/counter_tb", "build/");
     else if (sim == "Vivado xsim")  // (in build/, so xsim's own files are there: the sources from it)
-        m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog" + std::string(sv ? " --sv" : "") + " $(addprefix ../,$(RTL) $(TB)) && xelab --nolog -debug typical counter_tb -s counter_tb && xsim --nolog counter_tb -R" +
-             (sv ? "" : " | tee sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' sim.log") + "\n\n";
+        m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog" + std::string(sv ? " --sv" : "") + " $(addprefix ../,$(RTL) $(TB)) && xelab --nolog -debug typical counter_tb -s counter_tb\n\tcd build && " + logged("xsim --nolog counter_tb -R", "");
     else
-        m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\tbuild/obj/counter_tb" +
-             (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+        m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\t" + logged("build/obj/counter_tb", "build/");
     if (v.on("lint")) m += "lint:\n\tverilator --lint-only -Wall --top-module counter $(RTL)\n\n";
     m += "clean:\n\trm -rf build\n\n.PHONY: test" + std::string(v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});

@@ -457,9 +457,8 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace or a binary is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || binary().opens(opt_.file));
+    // (A file on another machine, or one that is no text of its own (a picture, a table, a binary ...), is opened once the window is up.)
+    const bool later_file = opt_.file && (is_remote(opt_.file) || opens_as(full_path(opt_.file)) != OpensAs::kText);
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -640,6 +639,8 @@ bool App::init(std::string* err) {
             stop_syntax();
             start_syntax(0);
         }
+        vendor_note(*pane_->doc);  // (vendored, generated or binary: not typed in until allowed, and a binary's bytes kept as they are, as open_path has it)
+        binary_note(*pane_->doc);
         text_note(*pane_->doc);  // (a large file, invisible characters, mixed line ends: said)
         undo_restore(*pane_->doc);  // (and its undo history)
     }
@@ -648,12 +649,13 @@ bool App::init(std::string* err) {
     if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
     script_started(!file_ok && !folder);
-    if (later_file) open_path(opt_.file);
+    if (later_file) open_place({opt_.file, opt_.goto_line, 0});
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
+    snap_restore_loose();  // (and what a crash left of them, and of windows with no folder)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
@@ -1203,6 +1205,29 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
 
+// What a file opens as, by its name (and for some, what it starts with):
+// the one place that says so, for a file named on the command line too.
+App::OpensAs App::opens_as(const std::string& full) {
+    const bool here = !is_remote(full);
+    LfsPointer lfs;
+    if (here && lfs_pointer_here(full, &lfs)) return OpensAs::kLfsPointer;
+    if (!text_open_ && TableTabs::is_data_path(full)) return OpensAs::kTable;  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return OpensAs::kTable;  // an array that is not a picture's shape: its table
+    if (ImageTabs::is_data_path(full)) return OpensAs::kInspector;
+    if (ImageTabs::is_picture_path(full)) return OpensAs::kPicture;
+    if (PdfTabs::is_pdf_path(full)) return OpensAs::kPdf;
+    if (WaveTabs::is_wave_path(full)) return OpensAs::kWave;
+    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return OpensAs::kRecording;
+    if (!text_open_ && here && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return OpensAs::kTensorBoard;
+    if (TableTabs::is_db_path(full)) return OpensAs::kTable;   // a SQLite database: its tables (here or there)
+    if (TableTabs::is_mat_path(full)) return OpensAs::kTable;  // a MAT-file: its variables (here or there)
+    if (!text_open_ && here && binary().opens(full)) return OpensAs::kBinary;
+    if (!text_open_ && here && full.ends_with(".itrace")) return OpensAs::kInstructions;
+    if (!text_open_ && here && full.ends_with(".ioc")) return OpensAs::kCubeMx;
+    if (!text_open_ && here && TableTabs::is_table_path(full)) return OpensAs::kTable;  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    return OpensAs::kText;
+}
+
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
 // a PDF or the like is gone to where it is instead); else in a new tab next
@@ -1234,26 +1259,26 @@ bool App::open_path(const char* p, bool must_exist) {
     // (The keyboard in the terminals' split, its few rows: a file opens in
     // the split it came from, where it is read and edited.)
     if (Pane* to = open_target(); to != pane_) focus_pane(to);
-    // (A Git LFS pointer, the file not fetched: as text, whatever its name says it is, and said so.)
-    LfsPointer lfs;
-    const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
-    if (!pointer) {
-    if (!text_open_ && TableTabs::is_data_path(full)) return tables().open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
-    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
-    if (ImageTabs::is_data_path(full)) return images().open(full, true);  // a picture read as data: the inspector (inspect.hpp)
-    if (ImageTabs::is_picture_path(full)) return images().open(full);   // a picture: in a tab of its own (appimage.cpp)
-    if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
-    if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
-    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
-    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
-    if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
-    if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
-    if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
-    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    switch (opens_as(full)) {
+        case OpensAs::kText: break;
+        case OpensAs::kLfsPointer: {  // (the file not fetched: as text, whatever its name says it is, and said so)
+            LfsPointer lfs;
+            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
+            break;
+        }
+        case OpensAs::kTable: return tables().open(full);
+        case OpensAs::kInspector: return images().open(full, true);  // a picture read as data (inspect.hpp)
+        case OpensAs::kPicture: return images().open(full);          // in a tab of its own (appimage.cpp)
+        case OpensAs::kPdf: return pdfs().open(full);                // a PDF too (apppdf.cpp)
+        case OpensAs::kWave: return wave_open(full);                 // and a dump's waves (appwave.cpp)
+        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording: its timeline (sysview.hpp)
+        case OpensAs::kTensorBoard: return tables().tensorboard_open(parent_of(full)), true;  // its run's scalars, as a table
+        case OpensAs::kBinary: return binary().open(full);        // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
+        case OpensAs::kInstructions: return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
+        case OpensAs::kCubeMx:                                    // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
+            if (cubemx().open(full)) return true;
+            break;
     }
-    if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;
@@ -1428,6 +1453,34 @@ void App::open_setting(const std::string& key) {
     dirty_ = true;
 }
 
+// The file of the document in front looked at as it is about to be written:
+// one that changed on disk under its changes here is asked about first
+// (over: it has been), one with none here is read again. Looked at now,
+// whether the watcher heard of it or not: a file in a folder the tree has
+// not read, one outside the project, the panel closed. (Not for a Save as,
+// which asked about the file it writes over; another machine's is looked at
+// there, by its saver.) sudo: "Save over it" goes on as root.
+App::DiskLook App::disk_look(Doc& d, bool over, bool sudo) {
+    if (over) return DiskLook::kGo;
+    const std::string& path = file_of(d);
+    if (!d.disk_moved && (d.hex || !is_remote(path)) && (!d.renamed_from || *d.renamed_from == path)) {
+        if (const i64 now = d.hex ? hex_stamp(path) : file_stamp(path); now && now != d.disk_stamp) {
+            d.disk_stamp = now;
+            d.gone = false;
+            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
+                if (d.hex) hex_reread(d);
+                else reread(*pane_, d, nullptr);
+                notify(base_name(path) + " changed on disk: read again (it had no changes here to save)", 1);
+                return DiskLook::kRead;
+            }
+            disk_changed_under(d);
+        }
+    }
+    if (!d.disk_moved) return DiskLook::kGo;
+    save_ask(d.id, saving_all_, sudo);
+    return DiskLook::kAsked;
+}
+
 bool App::save() {
     if (sharing().save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
@@ -1437,8 +1490,10 @@ bool App::save() {
         if (const Doc* text = find_doc(diagram_tabs().follows(*pane_->doc)); text && !text->ed.path.empty() && !text->read_only) return save_docs({text->id}), !text->ed.modified();  // (a file's diagram: the file)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
+        Doc& d = *pane_->doc;
+        if (const DiskLook look = disk_look(d, std::exchange(d.save_over, false)); look != DiskLook::kGo) return look == DiskLook::kRead;
         std::string err;
-        if (!hex_save(*pane_->doc, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
+        if (!hex_save(d, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
         dirty_ = true;
         return true;
     }
@@ -1450,25 +1505,7 @@ bool App::save() {
     const u64 id = pane_->doc->id;
     // (Its file changed on disk under its changes here: asked about first, once.)
     const bool over = std::exchange(pane_->doc->save_over, false);
-    // (And looked at now, whether the watcher heard of it or not: a file in
-    // a folder the tree has not read, one outside the project, the panel
-    // closed. Not for a Save as, which asked about the file it writes over.)
-    if (Doc& d = *pane_->doc; !over && !d.disk_moved && !is_remote(d.ed.path) && (!d.renamed_from || *d.renamed_from == d.ed.path)) {
-        if (const i64 now = file_stamp(d.ed.path); now && now != d.disk_stamp) {
-            d.disk_stamp = now;
-            d.gone = false;
-            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
-                reread(*pane_, d, nullptr);
-                notify(base_name(d.ed.path) + " changed on disk: read again (it had no changes here to save)", 1);
-                return true;
-            }
-            disk_changed_under(d);
-        }
-    }
-    if (pane_->doc->disk_moved && !over) {
-        save_ask(id, saving_all_);
-        return false;
-    }
+    if (const DiskLook look = disk_look(*pane_->doc, over); look != DiskLook::kGo) return look == DiskLook::kRead;
     // (A file made read-only on purpose: asked first, as Vim's E45 is; :w!
     // and "Save anyway" write it, keeping its mode. One this user cannot
     // write even so, in a folder it cannot write in either: saving fails,
@@ -1489,12 +1526,15 @@ bool App::save() {
     lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
-        history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
-        history().saved(*pane_->doc);
+        // (Its local history, kept here from the text here: the text as read
+        // from there, then this. One written over a text there that was
+        // never read here: once it is written, with that text before it.)
+        history().before_save(*pane_->doc, over);
+        if (!over && !pane_->doc->renamed_from) history().saved(*pane_->doc);
         remote().save(*pane_->doc, over);
         return true;
     }
-    history().before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
+    history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)
     std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
@@ -1506,7 +1546,7 @@ bool App::save() {
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
-        if (!desktop().save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+        if (!desktop().save_denied(*pane_->doc, over)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_->attached()) {
         lsp_->did_save();
     } else {
@@ -1563,14 +1603,13 @@ void App::save_as_box() {
     find_save_for(d.id);
 }
 
-// Cmd+Option+S: every file with changes that has a name (a new one is left
-// alone: each would ask for its own). The tab in front of each split stays
-// in front.
+// Cmd+Option+S: every file with changes that has a name, in every window (a
+// new one is left alone: each would ask for its own). The tab in front of
+// each split stays in front.
 void App::save_all() {
     std::vector<u64> wanted;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->ed.modified() && !d->ed.path.empty() && !d->read_only && std::ranges::find(wanted, d->id) == wanted.end()) wanted.push_back(d->id);
+    for (const Doc* d : open_docs())
+        if (d->ed.modified() && has_file(*d) && !d->read_only) wanted.push_back(d->id);
     save_docs(wanted);
 }
 
@@ -1594,6 +1633,8 @@ std::string App::save_changed(const std::vector<u64>& clean, const std::vector<u
 // staying in front.
 void App::save_docs(const std::vector<u64>& wanted) {
     if (wanted.empty()) return;
+    // (One in another window than the one the key was pressed in.)
+    if (scope_ && std::ranges::any_of(wanted, [&](u64 id) { return !find_doc(id) && std::ranges::any_of(open_docs(), [id](const Doc* d) { return d->id == id; }); })) scope_->end();
     std::vector<u64> fronts;
     for (const std::unique_ptr<Pane>& p : panes_) fronts.push_back(p->doc ? p->doc->id : 0);
     const u64 focused = pane_->doc->id;
@@ -1706,6 +1747,7 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
+    if (scope_) scope_->end();  // (every window's files, not only those of the one the key was pressed in)
     if (!remote_quit_jobs()) return;
     size_t unsaved = 0, unnamed = 0;
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
@@ -1727,12 +1769,11 @@ void App::request_quit() {
     }
     for (Doc* d : open_docs()) {
             if (!unsaved_doc(*d)) continue;
-            if (d->ed.path.empty()) {
+            if (!has_file(*d)) {
                 ++unnamed;
                 continue;
             }
-            const size_t slash = d->ed.path.find_last_of('/');
-            names.push_back(d->ed.path.substr(slash == std::string::npos ? 0 : slash + 1));
+            names.push_back(base_name(file_of(*d)));
         }
     focus_pane(first_pane);
     tab_show(first);  // what the question is about
@@ -1777,7 +1818,7 @@ void App::request_quit() {
         quit_after_ask_ = false;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!unsaved_doc(*panes_[k]->docs[i]) || panes_[k]->docs[i]->ed.path.empty()) continue;
+                if (!unsaved_doc(*panes_[k]->docs[i]) || !has_file(*panes_[k]->docs[i])) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 saving_all_ = quit_after_ask_;
@@ -3594,7 +3635,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_C:
             case SDLK_X:
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
-                    clip_set(carets_text());
+                    std::string text;
+                    if (!carets_text(&text)) return;  // (nothing selected: the clipboard as it was)
+                    clip_set(text);
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
                     });

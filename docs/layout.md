@@ -128,6 +128,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `threads.cpp, threads.hpp`: Work spread over several threads at once, for code that would rather not take in <thread> (a costly header) for it.
 - `topology.cpp, topology.hpp`: A machine's CPUs as lstopo draws them
 - `undo.cpp`: The undo tree (editor.hpp)
+- `unsaved.cpp, unsaved.hpp`: The text of tabs with changes not saved, kept on disk while blit runs so that a crash, a kill or a power cut loses none of it (App::session_save writes them,...
 - `vcpkgstate.cpp, vcpkgstate.hpp`: vcpkg in a project (milestone 23)
 - `vim.cpp, vim.hpp`: Modal editing, the way Vim and Neovim do it
 - `vimpattern.hpp`: A pattern Vim looks for (/, ?, *, :s, and Find with Vim's patterns)

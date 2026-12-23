@@ -85,6 +85,7 @@ if(NOT WIN32)
     statedb.cpp
     term.cpp
     topology.cpp
+    unsaved.cpp
   )
   target_include_directories(blit_core PUBLIC ${CMAKE_SOURCE_DIR}/src/agent)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)

@@ -466,6 +466,16 @@ if(BLIT_DEV)
     add_executable(blit_safewrite_test tests/safewrite_test.cpp)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
+    # Unsaved text kept for a crash: two runs in one folder, one that ended
+    # (tests/unsaved_test.cpp); which folders and scripts are trusted
+    # (tests/trust_test.cpp).
+    add_executable(blit_unsaved_test tests/unsaved_test.cpp)
+    target_link_libraries(blit_unsaved_test PRIVATE blit_core)
+    add_test(NAME unsaved COMMAND blit_unsaved_test)
+    add_executable(blit_trust_test tests/trust_test.cpp src/editor/trust.cpp)
+    target_include_directories(blit_trust_test PRIVATE src/editor)
+    target_link_libraries(blit_trust_test PRIVATE blit_core blit_monocypher)
+    add_test(NAME trust COMMAND blit_trust_test)
     # blit's state in SQLite: WAL, migrations, caps, a damaged file moved
     # aside (tests/statedb_test.cpp); changes to many files as one
     # transaction, undone and redone (tests/filetx_test.cpp).

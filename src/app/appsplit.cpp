@@ -312,6 +312,10 @@ void App::split_close() {
     dirty_ = true;
 }
 
+void App::keys_back(Pane* was) {
+    if (std::ranges::any_of(panes_, [was](const std::unique_ptr<Pane>& p) { return p.get() == was; })) pane_ = was;
+}
+
 void App::remove_pane(Pane* p) {
     const bool window_goes = p && p->win && tree_of(p) && tree_of(p)->pane == p;  // (another window's only split: the window goes with it)
     if (!p || last_split(p) || (panes_.size() < 2 && !window_goes)) return;

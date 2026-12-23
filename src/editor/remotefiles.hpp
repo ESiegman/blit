@@ -53,6 +53,7 @@ public:
         std::optional<std::string> was;
         i64 known = 0;
         u64 revision = 0;  // (the document's, when it was asked for)
+        bool keep = false;  // (it goes over a text nobody read here: that is wanted, see Saved)
     };
     // A save written, or not (moved: the file there changed since it was read).
     struct Saved {
@@ -64,6 +65,8 @@ public:
         i64 modified = 0;
         std::optional<std::string> was;
         bool moved = false;
+        bool kept = false;  // (Save::keep) what was there before it, and what was written
+        std::string there_was, text;
         bool offline = false;  // (not written: its machine could not be reached, or the connection went as it was written)
     };
 

@@ -1952,7 +1952,8 @@ void App::project_created() {
         return;
     }
     if (c.git) then = "git init -q" + (then.empty() ? std::string() : "; " + then);
-    folder_trust(c.dir);  // (made here, by the user: its own files theirs, trust.hpp)
+    folder_trust(c.dir);
+    folder_scripts_approve(c.dir, folder_scripts(c.dir));  // (made here, by the user: its own files theirs, trust.hpp)
     s.made = c.dir;
     if (!project_open(c.dir) && !panel_px()) panel_toggle();  // (the window's session is the new project's from here)
     if (!open.empty()) open_path(open.c_str());

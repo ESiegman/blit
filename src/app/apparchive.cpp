@@ -5,8 +5,11 @@
 // archive is read on a worker (another machine's comes over the connection),
 // and what it comes to is done back on the main thread.
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "apparchive.hpp"
 #include "archive.hpp"
@@ -40,6 +43,47 @@ std::string archive_stem(std::string name) {
         }
     }
     return name + "-files";
+}
+
+// A folder's name nothing has yet: "x", or "x 2", "x 3".
+std::string folder_free(const std::string& folder) {
+    std::string out = folder;
+    for (int n = 2; fs_kind(out) != 0 && n < 1000; ++n) out = folder + " " + std::to_string(n);
+    return out;
+}
+
+// The files of that part of an archive which are in the folder already.
+// (Another machine's folders are listed, each once: asked of file by file,
+// each would be an answer to wait for.)
+std::vector<std::string> clashes(const Archive& a, const std::string& inner, const std::string& dir) {
+    std::vector<std::string> out;
+    std::map<std::string, std::map<std::string, bool>> listed;  // (what is in a folder, and whether each is a folder)
+    auto in = [&](const std::string& folder) -> const std::map<std::string, bool>& {
+        const auto [it, fresh] = listed.try_emplace(folder);
+        if (fresh)
+            for (const FsEntry& e : fs_list(folder)) it->second[e.name] = e.dir;
+        return it->second;
+    };
+    const bool far = is_remote(dir);
+    for (const auto& [e, rel] : archive_part(a, inner)) {
+        if (e->dir) continue;
+        bool there = !far && fs_kind(dir + "/" + rel) == 1;
+        if (far) {
+            std::string folder = dir;
+            for (size_t at = 0;;) {
+                const size_t slash = rel.find('/', at);
+                const std::string name = rel.substr(at, slash == std::string::npos ? slash : slash - at);
+                const auto& names = in(folder);
+                const auto it = names.find(name);
+                if (it == names.end()) break;
+                if (slash == std::string::npos) there = !it->second;
+                if (slash == std::string::npos || !it->second) break;
+                folder += "/" + name, at = slash + 1;
+            }
+        }
+        if (there) out.push_back(rel);
+    }
+    return out;
 }
 
 }  // namespace
@@ -91,25 +135,54 @@ void ArchiveFeature::extract_to(const std::string& path) {
     if (!in) file = path;
     const std::string base = parent_of(file);
     const std::string name = file.substr(file.find_last_of('/') + 1);
-    // (All of one: a folder by its name beside it. Part of one: beside the archive.)
-    const std::string typed = in ? base + "/" : base + "/" + archive_stem(name);
-    status_.ask_folder("Extract " + (in ? inner.substr(inner.find_last_of('/') + 1) : name) + " to", typed,
-                [this, file, inner](const std::string& chose) {
-                    if (!chose.empty()) extract_run(file, inner, chose);
-                });
+    // (All of one: a folder by its name beside it, a new one. Part of one: beside the archive.)
+    const std::string what = "Extract " + (in ? inner.substr(inner.find_last_of('/') + 1) : name) + " to";
+    auto ask = [this, file, inner, what](const std::string& typed) {
+        status_.ask_folder(what, typed, [this, file, inner](const std::string& chose) {
+            if (!chose.empty()) extract_run(file, inner, chose);
+        });
+    };
+    if (in) return ask(base + "/");
+    const std::string folder = base + "/" + archive_stem(name);
+    if (!is_remote(folder)) return ask(folder_free(folder));
+    errand([ask, folder](std::stop_token) -> std::function<void()> { return [ask, typed = folder_free(folder)] { ask(typed); }; });
 }
 
+// Into a folder that has files of the same names: asked first whether they
+// are to be replaced.
 void ArchiveFeature::extract_run(const std::string& file, const std::string& inner, std::string dir) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     status_.notify("Extracting to " + dir + "\xE2\x80\xA6");
-    errand([this, file, inner, dir](std::stop_token stop) -> std::function<void()> {
+    errand([this, file, inner, dir](std::stop_token) -> std::function<void()> {
+        std::string why;
+        const std::shared_ptr<const Archive> a = archive_open(file, &why);
+        const std::vector<std::string> there = a ? clashes(*a, inner, dir) : std::vector<std::string>();
+        return [this, a, inner, dir, there, why] {
+            if (there.empty() && a) return extract_go(a, inner, dir, {});
+            status_.unnotify("Extracting to " + dir + "\xE2\x80\xA6");
+            if (!a) return status_.notify("Could not extract to " + dir, 2, why);
+            const bool one = there.size() == 1;
+            std::string names;
+            for (size_t i = 0; i < there.size() && i < 3; ++i) names += (i ? ", " : "") + there[i];
+            if (there.size() > 3) names += " and " + std::to_string(there.size() - 3) + " more";
+            status_.choose(names + (one ? " is" : " are") + " in " + dir + " already", {one ? "Keep it, extract the rest" : "Keep those, extract the rest", one ? "Replace it" : "Replace them"},
+                           [this, a, inner, dir, there](int i) {
+                               if (i < 0) return;
+                               status_.notify("Extracting to " + dir + "\xE2\x80\xA6");
+                               extract_go(a, inner, dir, i == 0 ? std::set<std::string>(there.begin(), there.end()) : std::set<std::string>());
+                           });
+        };
+    });
+}
+
+void ArchiveFeature::extract_go(const std::shared_ptr<const Archive>& a, const std::string& inner, const std::string& dir, std::set<std::string> leave) {
+    errand([this, a, inner, dir, leave = std::move(leave)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         u32 n = 0;
         bool ok = false;
-        const std::shared_ptr<const Archive> a = archive_open(file, &why);
-        if (a && !is_remote(dir)) {
-            ok = archive_extract(*a, inner, dir, &n, &why);
-        } else if (a) {  // (another machine's folder: written there by its agent)
+        if (!is_remote(dir)) {
+            ok = archive_extract(*a, inner, dir, &n, &why, leave);
+        } else if (archive_fits(*a, inner, &why)) {  // (another machine's folder: written there by its agent)
             std::string there;
             const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
             ok = r != nullptr;
@@ -117,6 +190,7 @@ void ArchiveFeature::extract_run(const std::string& file, const std::string& inn
             if (ok) ok = r->make_dir(there, true, &why);
             for (const auto& [e, rel] : archive_part(*a, inner)) {
                 if (!ok || stop.stop_requested()) break;
+                if (leave.contains(rel)) continue;
                 const std::string to = there + "/" + rel;
                 if (e->dir) {
                     ok = r->make_dir(to, true, &why);
@@ -127,10 +201,10 @@ void ArchiveFeature::extract_run(const std::string& file, const std::string& inn
                 n += ok;
             }
         }
-        return [this, dir, ok, n, why] {
+        return [this, dir, ok, n, why, kept = leave.size()] {
             status_.unnotify("Extracting to " + dir + "\xE2\x80\xA6");
             if (!ok) return status_.notify("Could not extract to " + dir, 2, why);
-            status_.notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir);
+            status_.notify("Extracted " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (kept ? " (" + std::to_string(kept) + " there already kept)" : ""));
             panels_.panel_refresh();
         };
     });

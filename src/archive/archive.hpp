@@ -4,6 +4,7 @@
 // tar packed by gzip (.tar.gz, .tgz) or zstd (.tar.zst). What each holds,
 // listed; one file of it, or all of it, taken out. Nothing here knows about
 // windows or other machines: an archive is its bytes.
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,7 +53,14 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
 // would land outside that ("../", a drive's name).
 std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under);
 
-// That part written under `dir` (made where it is not). The files written count up in *n.
-bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why);
+// Whether that part is no more than blit writes out (by what the archive
+// says each file is, which archive_take holds it to): asked before any of
+// it is written.
+bool archive_fits(const Archive& a, std::string_view under, std::string* why);
+
+// That part written under `dir` (made where it is not), but what is in
+// `leave` (where each lands, as archive_part has it); a file already there is
+// written over. The files written count up in *n.
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave = {});
 
 }  // namespace blit
