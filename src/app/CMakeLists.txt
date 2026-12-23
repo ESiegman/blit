@@ -13,6 +13,7 @@ add_executable(blit
   apparraycmp.cpp
   appasm.cpp
   appbinary.cpp
+  appbinabi.cpp
   appbinsize.cpp
   appbitfields.cpp
   appble.cpp
