@@ -261,19 +261,25 @@ void HdlFeature::hdl_cdc_waive() {
         }
         return nullptr;
     };
-    const CdcFound* f = nullptr;
-    if (const size_t i = panels_.panel_problem(); i < all.size()) f = ours(all[i]);
+    // The one picked in Problems while its keys are there; else the cursor's
+    // line's (the picked one, where it has several); else the picked one.
+    const size_t i = panels_.panel_problem();
+    const CdcFound* const picked = i < all.size() ? ours(all[i]) : nullptr;
+    const CdcFound* f = panels_.panel_has_keyboard() ? picked : nullptr;
     if (!f && docs_.front_doc()) {
         const std::string path = full_path(docs_.front_doc()->ed.path);
         const u32 line = static_cast<u32>(docs_.front_cursor_line()) + 1;
         for (const BuildProblem& p : all)
-            if (!f && p.path == path && p.line == line) f = ours(p);
+            if (p.path == path && p.line == line)
+                if (const CdcFound* x = ours(p); x && (!f || x == picked)) f = x;
     }
+    if (!f) f = picked;
     if (!f) return status_.notify("No clock-domain problem here: pick one in Problems, or put the cursor on its line", 1);
     const std::string path = cdc_waivers_path();
     if (path.empty()) return status_.notify("Waivers are kept in the project's folder: open one on this machine", 1);
     const std::string what = f->reset ? f->from + " in " + f->to : f->from + " \xE2\x86\x92 " + f->to;
-    status_.ask("Why is " + what + " safe?", "", [this, path, what, w = CdcWaiver{f->reset, f->from, f->to, {}, 0}](const std::string& reason) mutable {
+    auto last = [](const std::string& name) { return name.substr(name.rfind('.') + 1); };  // (its name alone: the box is narrow)
+    status_.ask("Why is " + last(f->from) + (f->reset ? " in " + f->to : " \xE2\x86\x92 " + last(f->to)) + " safe?", "", [this, path, what, w = CdcWaiver{f->reset, f->from, f->to, {}, 0}](const std::string& reason) mutable {
         if (reason.find_first_not_of(" \t") == std::string::npos) return status_.notify("Not waived: a waiver needs its reason", 1);
         w.reason = reason.substr(reason.find_first_not_of(" \t"));
         std::string had, err;

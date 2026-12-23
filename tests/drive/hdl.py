@@ -1844,6 +1844,17 @@ def test_clock_domains_vhdl(t):
     for what in ("8: 8 bits, clk_b", "12: 8 bits, clk_a", "13: 1 bit, clk_a"):
         t.check("a signal's width and domain, line " + what, what in notes, True)
 
+    # Several problems: the cursor's line's is the one waived, not the first in
+    # the list; with the list's own keys, the one picked there.
+    t.write("w/top.vhd", CDC_VHDL)
+    p = t.path("w")
+    waive = "workdir:%s;problemswait:Clock domains;frame;%s;frame;command:Waive the clock-domain problem\u2026;frame;text:known;key:Return;messagewait:aived"
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    run(t, waive % (p, "vim:29G"), p + "/top.vhd", cwd=p)
+    t.check("the cursor's line's problem waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2], "crossing top.data -> top.dout: known")
+    run(t, waive % (p, "vim:29G;command:Show Problems"), p + "/top.vhd", cwd=p)
+    t.check("the one picked in Problems waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2][:6], "reset ")
+
 
 FAKE_VPP = r"""#!/bin/sh
 # v++ -c --mode hls and vitis-run --mode hls, as a stand-in: what it was
