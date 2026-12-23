@@ -198,6 +198,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
+- `bitlogic.cpp, bitlogic.hpp`: Logic of single bits, each function of them kept once (a binary decision diagram)
 - `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
 - `bitsliceverilog.cpp`: Verilog and SystemVerilog for bitslice.hpp
 - `bitslicevhdl.cpp`: VHDL for bitslice.hpp
@@ -239,6 +240,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
 - `compute.cpp, compute.hpp`: The Compute tab: a rocprof-compute analysis database (`rocprof-compute analyze --output-format db`, its tables prefixed compute_) shown as rocprof-compute's...
 - `configsync.cpp, configsync.hpp`: Whether blit's own configuration is committed and pushed, where it is kept in a git repository (dotfiles)
+- `conread.cpp`: Constraint files read into what constraints.hpp keeps
+- `constraints.cpp, constraints.hpp`: An FPGA design's constraints, linked to what they are of
 - `containers.cpp, containers.hpp`: What docker and podman say of their containers, read (appcontainers.cpp asks and shows it)
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
@@ -280,6 +283,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
 - `floorplannextpnr.cpp`: nextpnr's design (--write FILE.json), as a Floorplan (floorplan.hpp)
 - `flowchart.cpp`: Flowcharts (graph, flowchart) and state diagrams, laid out in layers (Sugiyama's way, as Mermaid's own dagre does)
+- `flowpage.cpp, flowpage.hpp`: Boxes and the lines between them as a diagram tab's page (diagrampage.hpp), left to right, for a graph of any size
 - `foldercmp.cpp, foldercmp.hpp`: Two folders compared, read (appcompare.cpp runs diff and shows it)
 - `folderopts.cpp, folderopts.hpp`: A folder's own language server settings, read from its .blit/init.lua or .blit/local.lua without running them as blit's scripts are
 - `folds.cpp, folds.hpp`: What is folded in a document
@@ -475,6 +479,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `redact.cpp, redact.hpp`: Secrets hidden on screen
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
+- `regagree.cpp, regagree.hpp`: Whether the register maps, the RTL and the firmware of a project say the same of its registers
+- `regagreefw.cpp`: The firmware held against the register maps (regagree.hpp)
+- `regagreertl.cpp`: The RTL held against the register maps (regagree.hpp).
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
@@ -485,6 +492,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
+- `rtleval.cpp, rtleval.hpp`: A module's logic worked out, bit by bit, from its source as rtlmodel.hpp reads it, whichever language wrote it
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator
 - `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
 - `rtlverilog.cpp`: Verilog and SystemVerilog read into rtlmodel.hpp's processes and assignments
@@ -524,6 +532,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `sqldb_postgres.cpp`: PostgreSQL as sqldb.hpp has databases, through its own psql
 - `sqldb_sqlite.cpp`: SQLite as sqldb.hpp has databases
 - `sqltext.cpp, sqltext.hpp`: SQL as text: a file cut into its statements, what one is (whether it writes, to every row), the database a file names on its first line, and what completes t...
+- `srcgraph.cpp, srcgraph.hpp`: What an HDL build reads, as a graph
+- `srcplan.cpp`: What a build reads, as the file that says so has it
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
@@ -545,6 +555,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
+- `tclread.cpp, tclread.hpp`: Tcl as FPGA projects write it, in constraint files (XDC, SDC, PDC) and build scripts
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
@@ -667,6 +678,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdebug.cpp, appdebug.hpp`: Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has the debugger's own state and logic)
 - `appdebugdata.cpp, appdebugdata.hpp`: The debugger's data views (appdebugdata.cpp)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
+- `appdesigngraph.cpp, appdesigngraph.hpp`: "Show what the build reads" and "Show what the constraints cover" (appdesigngraph.cpp)
 - `appdesktop.cpp, appdesktop.hpp`: Living on a desktop (appdesktopfeature.cpp)
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
@@ -801,6 +813,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
+- `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...
 - `appregs.cpp, appregs.hpp`: A board's registers in the source, why it last reset, and its memory kept and compared (appregs.cpp)
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)

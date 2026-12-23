@@ -1409,7 +1409,7 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
-            if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
+            if (!path.starts_with('/') && !is_remote(path)) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
             // (file#L12: at its line 12)
             const size_t hash = link.find("#L");
             if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) docs_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);

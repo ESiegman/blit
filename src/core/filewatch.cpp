@@ -152,12 +152,22 @@ std::vector<std::string> FileSnapshots::under(const std::string& dir) const {
     return out;
 }
 
+// The name of a save's new file: safewrite.cpp's .NAME.blit-XXXXXX, or NAME.blit-tmp.
+static bool of_a_save(std::string_view path) {
+    if (path.ends_with(".blit-tmp")) return true;
+    constexpr std::string_view kMark = ".blit-";
+    constexpr size_t kTail = 6;
+    const std::string_view name = path.substr(path.rfind('/') + 1);  // (no '/': all of it)
+    return name.starts_with('.') && name.size() > 1 + kMark.size() + kTail && name.substr(name.size() - kTail - kMark.size(), kMark.size()) == kMark;
+}
+
 std::vector<FileChange> FileSnapshots::look(const std::vector<std::string>& dirs) {
     if (!since_) since_ = wall_ns();
     std::vector<FileChange> out;
     std::vector<std::string> sorted = dirs;  // (a folder before those in it: what was made in it is seen as made)
     std::ranges::sort(sorted);
     for (const std::string& d : sorted) look_one(d, &out, 0);
+    std::erase_if(out, [](const FileChange& c) { return !c.dir && of_a_save(c.path); });
     return out;
 }
 

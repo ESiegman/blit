@@ -82,7 +82,7 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust hwgate loginpath engine watch pathmap shell raster scriptitems editorconfig perfhud
-        seqtrace timebus refslot diagrampage keyshow splittree layouthistory""",
+        seqtrace timebus refslot diagrampage flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
@@ -106,11 +106,11 @@ DOMAINS = {
         embcheck scpi loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
-        netlist regrtl cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist report fpgapareto
+        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist tclread srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfloorplan appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila apptrig appbusregs appcosim applintwaive appreport
+        appfloorplan appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila apptrig appdesigngraph appbusregs appregagree appcosim applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
@@ -120,7 +120,7 @@ DOMAINS = {
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
+    "embedded": """provlog can ble usbdesc espparts ulp mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi

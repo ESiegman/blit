@@ -175,6 +175,7 @@ add_executable(blit
   apppgo.cpp
   apppins.cpp
   apppio.cpp
+  appregagree.cpp
   appregs.cpp
   appplots.cpp
   appplugin.cpp
@@ -248,6 +249,7 @@ add_executable(blit
   apptrace.cpp
   appsystrace.cpp
   apptrig.cpp
+  appdesigngraph.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp

@@ -202,11 +202,16 @@ FileList sim_config_list(const SimConfig& c, const std::string& root, const File
         for (const std::string& f : fl.lists) add_once(all.lists, f);
         all.other.insert(all.other.end(), fl.other.begin(), fl.other.end());
         all.problems.insert(all.problems.end(), fl.problems.begin(), fl.problems.end());
+        all.reads.insert(all.reads.end(), fl.reads.begin(), fl.reads.end());
         if (all.top.empty()) all.top = fl.top;
     }
-    for (const std::string& d : c.incdirs) add_once(all.incdirs, whole(d, root));
-    for (const std::string& d : c.defines) add_once(all.defines, d);
-    for (const std::string& f : c.files) add_once(all.files, whole(f, root));
+    auto read = [&](FileListRead::Kind kind, const std::string& what) {
+        const bool path = kind != FileListRead::kDefine;
+        all.reads.push_back({kind, what, {}, 0, 0, !path || !io.exists || io.exists(what, kind == FileListRead::kIncDir)});
+    };
+    for (const std::string& d : c.incdirs) add_once(all.incdirs, whole(d, root)), read(FileListRead::kIncDir, whole(d, root));
+    for (const std::string& d : c.defines) add_once(all.defines, d), read(FileListRead::kDefine, d);
+    for (const std::string& f : c.files) add_once(all.files, whole(f, root)), read(FileListRead::kFile, whole(f, root));
     if (!c.top.empty()) all.top = c.top;
     return all;
 }

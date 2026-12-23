@@ -911,6 +911,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvn", "pins", "Show the pins");
     cmd("hvi", "ILA", "Show the ILA");
     cmd("hvv", "VIO", "Show the VIO probes");
+    cmd("hv<", "what the build reads", "Show what the build reads");
+    cmd("hv>", "what constraints cover", "Show what the constraints cover");
     cmd("hvS", "trigger sequence\xE2\x80\xA6", "Trigger on one event after another\xE2\x80\xA6");
     cmd("hvj", "HLS C simulation", "Run the HLS C simulation");
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
@@ -1001,6 +1003,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huH", "hardware register", "Go to the hardware register");
     cmd("huu", "firmware using register", "Go to the firmware that uses the register");
     cmd("hub", "registers over the bus", "Read and write registers over the bus");
+    cmd("huA", "registers agree", "Check the registers against the RTL and the firmware");
     cmd("huM", "register maps, bridge", "Edit the register maps and the bus bridge");
     cmd("h&r", "run", "Co-simulate the firmware and the design");
     cmd("h&d", "debug", "Debug the firmware against the simulated design");

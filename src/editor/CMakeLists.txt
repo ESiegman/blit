@@ -14,6 +14,7 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  bitlogic.cpp
   bitslice.cpp
   bitsliceverilog.cpp
   bitslicevhdl.cpp
@@ -53,6 +54,8 @@ target_sources(blit PRIVATE
   compute.cpp
   configsync.cpp
   containers.cpp
+  conread.cpp
+  constraints.cpp
   cosim.cpp
   coredumps.cpp
   corereg.cpp
@@ -91,6 +94,7 @@ target_sources(blit PRIVATE
   engine.cpp
   espparts.cpp
   filelist.cpp
+  flowpage.cpp
   flash.cpp
   floorplan.cpp
   floorplandraw.cpp
@@ -189,6 +193,9 @@ target_sources(blit PRIVATE
   numbuf.cpp
   refslot.cpp
   regsource.cpp
+  regagree.cpp
+  regagreefw.cpp
+  regagreertl.cpp
   regrtl.cpp
   regspace.cpp
   resetcause.cpp
@@ -293,6 +300,7 @@ target_sources(blit PRIVATE
   render.cpp
   report.cpp
   rtlcheck.cpp
+  rtleval.cpp
   rtlfuzz.cpp
   rtlmodel.cpp
   rtlverilog.cpp
@@ -327,6 +335,8 @@ target_sources(blit PRIVATE
   sqldb_postgres.cpp
   sqldb_sqlite.cpp
   sqltext.cpp
+  srcgraph.cpp
+  srcplan.cpp
   streamtab.cpp
   svconfig.cpp
   svcov.cpp
@@ -341,6 +351,7 @@ target_sources(blit PRIVATE
   syntaxtree.cpp
   systrace.cpp
   tabletabs.cpp
+  tclread.cpp
   tclsession.cpp
   tcpclient.cpp
   termtabs.cpp

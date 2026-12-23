@@ -1,0 +1,56 @@
+// A PWM channel with one register of each kind of access.
+addrmap pwm {
+    name = "PWM channel";
+    default regwidth = 32;
+    default sw = rw;
+    default hw = r;
+
+    reg {
+        desc = "What it does";
+        field { desc = "Runs while it is 1"; } en[0:0] = 0;
+        field { desc = "Output upside down"; } invert[1:1] = 0;
+        field { desc = "Clock divider"; } div[15:8] = 8'h10;
+    } ctrl @ 0x00;
+
+    reg {
+        desc = "Clock cycles of a period";
+        field { } cycles[15:0] = 16'd1000;
+    } period @ 0x04;
+
+    reg {
+        desc = "Clock cycles it is high";
+        field { } cycles[15:0] = 16'd500;
+    } duty @ 0x08;
+
+    reg {
+        desc = "Where it is";
+        field { sw = r; hw = w; } cycles[15:0] = 0;
+    } count @ 0x0c;
+
+    reg {
+        desc = "What has happened";
+        field { onwrite = woclr; hw = rw; desc = "A period ended"; } wrap[0:0] = 0;
+        field { onwrite = woclr; hw = rw; desc = "The duty was longer than the period"; } over[1:1] = 0;
+    } status @ 0x10;
+
+    reg {
+        desc = "The interrupts that are on: a 1 written adds one";
+        field { onwrite = woset; } wrap[0:0] = 0;
+        field { onwrite = woset; } over[1:1] = 0;
+    } irq_set @ 0x14;
+
+    reg {
+        desc = "Starts a period again";
+        field { sw = w; } code[7:0] = 0;
+    } trigger @ 0x18;
+
+    reg {
+        desc = "Periods since it was last read";
+        field { sw = r; hw = rw; onread = rclr; } periods[7:0] = 0;
+    } periods @ 0x1c;
+
+    reg {
+        desc = "What this is";
+        field { sw = r; hw = na; } value[31:0] = 32'h50574d31;
+    } id @ 0x20;
+};
