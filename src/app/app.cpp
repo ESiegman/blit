@@ -3937,6 +3937,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)

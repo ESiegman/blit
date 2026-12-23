@@ -346,10 +346,13 @@ void DeviceUpdateFeature::pump_link(u64 now) {
     u.notifying = false, u.tried_at = now;
 }
 
+void DeviceUpdateFeature::sync() {
+    if (ui_ && !panels_.tab_open(ui_->tab)) let_go();
+}
+
 void DeviceUpdateFeature::done() {
-    if (!ui_) return;
-    if (!panels_.tab_open(ui_->tab)) return let_go();  // (its tab closed)
-    pump();
+    sync();
+    if (ui_) pump();
 }
 
 void DeviceUpdateFeature::pump() {

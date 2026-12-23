@@ -33,6 +33,7 @@ public:
     void confirm();    // the one that runs kept
     void roll_back();  // back to the other
     void done();       // (Wake::kDeviceUpdate: the link brought something, or time has passed)
+    void sync();       // each frame: the device let go of once its tab is closed
     bool busy() const;
     bool key(const SDL_KeyboardEvent& k);
 
