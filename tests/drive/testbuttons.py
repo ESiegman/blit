@@ -5,10 +5,12 @@ debugger are stand-ins (the headers below; tests/fake_dap.cpp). Needs cmake
 and a C++ compiler.
 """
 
+import glob
 import json
 import os
 import re
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
 
@@ -191,6 +193,10 @@ def test_written_since_the_program_was_built(t):
     b("workdir:%s;frame;testdump" % P)
     t.check("before any build", buttons(b), "3 run debug, 7 run debug, 12 run debug")
     t.check("built, found and run", (b.last("breakclick:3;testdump").split(" | here: ")[1], ran(P)), ("3+ 7. 7. 12.", "Shapes.Square"))
+    # (What was built made older first: the Mac's make tells times by the second.)
+    old = time.time() - 10
+    for made in glob.glob(P + "/build/**/shapes_test*.o", recursive=True) + [P + "/build/shapes_test"]:
+        os.utime(made, (old, old))
     b("key:%s;text:TEST(Shapes, Ring) {}\n;command:Save;frame" % ("cmd+Down" if t.mac else "ctrl+End"))  # (the file's end)
     t.check("a new one", buttons(b), "3 run debug, 7 run debug, 12 run debug, 16 run debug")
     t.check("found once it is built, and run", (b.last("breakclick:16;testdump").split(" | here: ")[1].split(" ")[-1], ran(P)), ("16+", "Shapes.Ring"))

@@ -175,11 +175,11 @@ add_test(NAME sides COMMAND report_test sides)
 """
 
 
-def plain(t, init=""):
+def plain(t, source=GOLDEN_CPP):
     """A CMake project with three tests of plain golden files: one agrees, one changed, one has no file yet."""
-    t.init(INIT + init)
+    t.init(INIT)
     t.write("g/CMakeLists.txt", GOLDEN_CMAKE)
-    f = t.write("g/report_test.cpp", GOLDEN_CPP)
+    f = t.write("g/report_test.cpp", source)
     t.write("g/areas.now", "square 16\nstrip 12\nring 3\n")
     t.write("g/names.now", "square\n")
     t.write("g/sides.now", "4\n")
@@ -212,10 +212,8 @@ def test_plain_golden_files(t):
 
 def test_how_they_are_written_said_in_init_lua(t):
     # Not found by itself: said, naming the option; and the option.
-    P, f = plain(t)
-    text = GOLDEN_CPP.replace('"UPDATE_GOLDEN"', "kName").replace("int main(", 'constexpr const char* kName = "RENEW_FILES";\nint main(')
-    with open(f, "w") as out:
-        out.write(text)
+    # (Written before the first build: the Mac's make would not see a change made in the same second.)
+    P, f = plain(t, GOLDEN_CPP.replace('"UPDATE_GOLDEN"', "kName").replace("int main(", 'constexpr const char* kName = "RENEW_FILES";\nint main('))
     got = said(t.once(REVIEW % P, f))
     t.check("not found: how to say it", got[-1], 'How the failed tests write their expected files was not found: say it in blit.opt.test.golden_update ("UPDATE_GOLDEN=1", or pytest\'s option for it)')
     t.init(INIT + 'blit.opt.test.golden_update = "RENEW_FILES=yes"\n')
