@@ -376,6 +376,7 @@ const Plain kPlain[] = {
     {"remote.poll", &Config::remote_poll, 1, 600},
     {"remote.agent_keep", &Config::agent_keep, 1, 720},
     {"terminal.split_height", &Config::term_split_height, 0.1, 500},
+    {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
     {"serial.baud", &Config::serial_baud, 50, 20'000'000},
     {"timeline.max_mb", &Config::timeline_max_mb, 16, 1 << 20},
     {"wave.remote_fetch_mb", &Config::wave_remote_fetch_mb, 1, 1 << 20},

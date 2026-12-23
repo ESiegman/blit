@@ -101,6 +101,9 @@ public:
     // Whether scripts may write to hardware, for what is done for one later
     // or on another thread: asked again right before the write.
     virtual std::shared_ptr<const HwGate> hardware_gate() = 0;
+    // The gate for what is being done now, where that goes on for a while:
+    // scripts' when one is doing it, else (the user is) one always open.
+    virtual std::shared_ptr<const HwGate> hardware_gate_here() = 0;
 
     // A missing program offered in a message with Install on it (text: what it
     // says), or on the message that said it was missing already, if one did.
