@@ -24,6 +24,7 @@ add_executable(blit
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
+  appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
   appflashlayout.cpp
@@ -104,6 +105,7 @@ add_executable(blit
   appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
+  apptestbench.cpp
   appfwimage.cpp
   appfwlibs.cpp
   appfx.cpp

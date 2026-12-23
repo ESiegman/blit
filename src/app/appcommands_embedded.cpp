@@ -165,6 +165,13 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
+    cmds.own("Show the bits of the CAN messages (on or off)", {}, [this] { can_bus().bits(); });
+    cmds.own("Forget which CAN bits have changed", {}, [this] { can_bus().forget(); });
+    cmds.own("Read the CAN bus as J1939 (on or off)", {}, [this] { can_bus().j1939(); });
+    cmds.own("Replay a CAN log\xE2\x80\xA6", {}, [this] { can_bus().replay(); });
+    cmds.own("Pause the CAN replay, or go on", {}, [this] { can_bus().replay_pause(); });
+    cmds.own("Send the CAN replay's next frame", {}, [this] { can_bus().replay_step(); });
+    cmds.own("Stop the CAN replay", {}, [this] { can_bus().replay_stop(); });
     cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });

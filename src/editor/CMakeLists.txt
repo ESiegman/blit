@@ -45,6 +45,9 @@ target_sources(blit PRIVATE
   c4.cpp
   callorder.cpp
   can.cpp
+  canbits.cpp
+  cankcd.cpp
+  canreplay.cpp
   cargo.cpp
   cargotests.cpp
   cdc.cpp
@@ -202,6 +205,7 @@ target_sources(blit PRIVATE
   itracemtb.cpp
   itraceriscv.cpp
   itraceunit.cpp
+  j1939.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp
@@ -347,6 +351,8 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  tbgen.cpp
+  tbreplay.cpp
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp

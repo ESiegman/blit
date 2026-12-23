@@ -214,6 +214,9 @@ public:
     void timing_log(WaveView& v, const std::string& line, bool say);
     static bool has_line(const WaveView& v, const std::string& line);
     static std::pair<u64, u64> stretch(const WaveView& v);
+    // Lanes something else reads (a replay), had as those on show are, where
+    // they are not here yet (Wave::absent).
+    static void want(WaveView& v, std::vector<u32> lanes);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.

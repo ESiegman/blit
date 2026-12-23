@@ -914,6 +914,13 @@ std::vector<Leaf> leader_tree() {
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
     cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
+    cmd("hqb", "bits, those that change lit", "Show the bits of the CAN messages (on or off)");
+    cmd("hqc", "forget what changed", "Forget which CAN bits have changed");
+    cmd("hqj", "as J1939", "Read the CAN bus as J1939 (on or off)");
+    cmd("hqr", "replay a log\xE2\x80\xA6", "Replay a CAN log\xE2\x80\xA6");
+    cmd("hqp", "pause the replay", "Pause the CAN replay, or go on");
+    cmd("hqn", "replay's next frame", "Send the CAN replay's next frame");
+    cmd("hqX", "stop the replay", "Stop the CAN replay");
     group("h#", "block RAM");
     cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
     cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
@@ -1046,6 +1053,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
+    cmd("huB", "write cocotb testbench\xE2\x80\xA6", "Write a cocotb testbench for a module\xE2\x80\xA6");
+    cmd("huU", "write UVM testbench\xE2\x80\xA6", "Write a UVM testbench for a module\xE2\x80\xA6");
+    cmd("huY", "testbench from the waves\xE2\x80\xA6", "Write a testbench that replays the waves\xE2\x80\xA6");
     cmd("huW", "waive verilator warning\xE2\x80\xA6", "Waive the Verilator warning\xE2\x80\xA6");
 
     group("s", "search");

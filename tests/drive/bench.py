@@ -116,6 +116,95 @@ def test_can_bus(t):
         t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])
 
 
+KCD = """<NetworkDefinition xmlns="http://kayak.2codeornot2code.org/1.0">
+<Node id="1" name="ECU"/>
+<Bus name="Motor"><Message id="0x123" name="Engine"><Producer><NodeRef id="1"/></Producer>
+ <Signal name="Speed" offset="0" length="16"><Value slope="0.25" unit="rpm"/></Signal></Message></Bus>
+<Bus name="Truck"><Message id="0x18FECAFE" name="DM1" format="extended">
+ <Signal name="StopLamp" offset="4" length="2"/><Signal name="SPN1" offset="16" length="16"/><Signal name="SPN3" offset="80" length="16"/></Message></Bus>
+</NetworkDefinition>
+"""
+
+
+def test_can_kcd_and_j1939(t):
+    # A log read through one bus of a KCD file: a J1939 message of three
+    # trouble codes, 14 bytes in two frames, joined and decoded, each id's
+    # group said; then as plain extended ids.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/net.kcd", KCD)
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    t.write("proj/truck.log", "(1.00) can0 18ECFF00#200E0002FFCAFE00\n(1.05) can0 18EBFF00#0110FF6E00030164\n(1.10) can0 0CF00400#F1FFFF0019FFFFFF\n(1.10) can0 18EBFF00#020004019D000F01\n")
+    out = t.once("workdir:%s;command:Open a CAN log…;text:truck.log;key:Return;settle;finddump;text:Truck;key:Return;settle;frame;docdump:40;key:j;settle;frame;docdump:40" % p, p + "/main.c")
+    got = " / ".join(out)
+    t.check("the file's buses to choose from", "Motor: 1 message" in got and "Truck: 1 message" in got, True)
+    t.check("the header", "CAN: truck.log  · net.kcd: Truck  · J1939  · 4 frames, 4 ids" in got, True)
+    t.check("the message joined", re.search(r"18FECA00  DM1  ×     1    \[14\] 10 FF 6E 00 03 01 64 00 04 01 9D 00 0F 01 / +PGN 65226, from 00 to all, priority 6, in 2 frames / +StopLamp = 1 / +SPN1 = 110 / +SPN3 = 157", got) is not None, True)
+    t.check("the protocol's own frames named", "18ECFF00  Transport control" in got and "18EBFF00  Transport data" in got, True)
+    t.check("a group no database has", re.search(r"0CF00400  \?  .*? / +PGN 61444, from 00 to all, priority 3", got) is not None, True)
+    t.check("j: ids as they are", "4 ids" in got.rsplit("CAN: truck.log", 1)[1] and "PGN" not in got.rsplit("CAN: truck.log", 1)[1], True)
+
+
+def test_can_bits(t):
+    # The bits that change, beside the signals: a counter in byte 6 no signal
+    # has is found; forgotten, nothing is said to change.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/car.dbc", DBC)
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    t.write("proj/drive.log", "".join("(%.2f) can0 123#%04XF60000000%X%02X\n" % (i / 100, i, 3, i % 16 << 4) for i in range(33)))
+    out = t.once("workdir:%s;command:Open a CAN log…;text:drive.log;key:Return;settle;frame;docdump:40;key:b;frame;docdump:40;key:c;frame;docdump:40" % p, p + "/main.c")
+    shown = "\n".join(out).split("CAN: drive.log")
+    t.check("not shown until asked", " 11110110 " in shown[1], False)
+    t.check("a row of bits, the highest of each byte first", "    0   00000000 00100000 11110110 00000000 00000000 00000000 00000011 00000000" in shown[2], True)
+    t.check("those in no signal", "changes, in no signal: 60|4 (32 changes)" in shown[2], True)
+    t.check("forgotten", (" 11110110 " in shown[3], "changes, in no signal" in shown[3]), (True, False))
+
+
+def test_can_replay(t):
+    # A log sent through python-can (a stand-in that notes what it is sent):
+    # a frame at a time, then on at its speed; onto a bus that cannot be
+    # opened; from a script while hardware is not armed.
+    setup(t)
+    p, heard = t.path("proj"), t.path("heard")
+    t.write("proj/car.dbc", DBC)
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    t.write("proj/drive.log", "(100.00) can0 123#7017F60000000300\n(100.02) can1 7FF#01\n(100.04) can0 123#A00FF60000000000\n(100.06) can0 123#A00FF60000000300\n")
+    t.write("heard", "")
+    t.env["PYTHONPATH"] = os.path.join(t.here, "fake-can")
+    t.env["PYTHONDONTWRITEBYTECODE"] = "1"
+    t.env["FAKE_CAN_LOG"] = heard
+
+    def sent():
+        with open(heard) as f:
+            return [l.split(" ", 1)[1] for l in f.read().split("\n") if l]
+
+    def ask(bus, speed, log_bus="can0:"):
+        return "command:Replay a CAN log…;text:drive.log;key:Return;settle;finddump;text:%s;key:Return;key:cmd+a;text:%s;key:Return;finddump;text:%s;key:Return;" % (log_bus, bus, speed)
+
+    out = t.once("workdir:%s;" % p + ask("pcan:PCAN_USBBUS1", "One frame") + "settle;frame;docdump:40;key:n;filewait:%s|7017;settle;frame;docdump:40;key:p;filewait:%s|A00FF60000000300;settle;frame;docdump:40" % (heard, heard), p + "/main.c")
+    got = " / ".join(out)
+    t.check("which of the log's buses", "All of them: 4 frames" in got and "can0: 3 frames" in got and "can1: 1 frame" in got, True)
+    t.check("the speeds, with the bus they go onto", "At its own speed onto pcan:PCAN_USBBUS1" in got and "One frame at a time onto pcan:PCAN_USBBUS1" in got, True)
+    t.check("paused before the first", "CAN replay: drive.log onto pcan:PCAN_USBBUS1  · paused" in got and "0 of 3 frames, 0.000 of 0.060 s" in got, True)
+    t.check("a step", "1 of 3 frames" in got, True)
+    t.check("the next one, decoded", re.search(r">     0.040000  123       \[8\] A0 0F F6 00 00 00 00 00  Engine Speed=1000 rpm, Coolant=-50 degC, Gear=Park", got) is not None, True)
+    t.check("to its end", " · done" in got and "3 of 3 frames, 0.060 of 0.060 s  · late by " in got, True)
+    t.check("what the adapter was given, in order", sent(), ["pcan PCAN_USBBUS1 123#" + d for d in ("7017F60000000300", "A00FF60000000000", "A00FF60000000300")])
+    # Its tab closed an hour before the next frame: stopped, not left going.
+    t.write("heard", "")
+    t.write("proj/drive.log", "(0) can0 123#01\n(3600) can0 123#02\n")
+    got = " / ".join(t.once("workdir:%s;command:Replay a CAN log…;text:drive.log;key:Return;settle:500;key:cmd+a;text:pcan:x;key:Return;text:At its own;key:Return;filewait:%s|123;command:Close the tab;messagewait:Stopped the replay after 1 frame" % (p, heard), p + "/main.c"))
+    t.check("closed: stopped", "Stopped the replay after 1 frame onto pcan:x" in got, True)
+    t.write("proj/drive.log", "(0) can0 123#01\n(1) can1 123#02\n")
+    t.write("heard", "")
+    got = " / ".join(t.once("workdir:%s;" % p + ask("slcan:broken", "At its own", "All") + "settle;frame;docdump:40", p + "/main.c"))
+    t.check("a bus that does not open: said", "CAN replay: drive.log onto slcan:broken  · failed: no such adapter" in got, True)
+    got = " / ".join(t.once('workdir:%s;lua:blit.run("Replay a CAN log…");settle;messagewait:hardware is not armed for scripts' % p, p + "/main.c"))
+    t.check("a script's, not armed: refused", "A script tried to replay a CAN log onto a bus: hardware is not armed for scripts" in got, True)
+    t.check("and nothing sent", sent(), [])
+
+
 def mcuboot_image(version=(1, 2, 3, 0)):
     """An image as imgtool lays one out: a 0x200-byte header, a body, its
     SHA-256 and an ECDSA signature (not a real one) in its TLVs."""

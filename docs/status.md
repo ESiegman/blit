@@ -114,6 +114,7 @@ may differ from it in a way the stand-in does not show.
 | Vendors' netlists | 50 files Vivado (2015 to 2018) and Synplify wrote, from an open-source collection; yosys 0.66's for Xilinx and Lattice | Dec 2026 | They are read, and some cells' connections are as in the file. No Vivado, Radiant or Diamond was run: the netlists of `tests/vendornet` are yosys's logic in those tools' form |
 | Release signatures | SLH-DSA signatures made by OpenSSL 3.5 | Dec 2026 | Good signatures taken; changed files, comments, keys and cut-short signatures refused |
 | Several windows | Real SDL windows on Xvfb, in CI on Linux | Each change | Tabs moved out and back, windows closed each way, blit still running |
+| Testbenches blit writes | Icarus Verilog 13.0, Verilator 5.048, GHDL 6.0, cocotb 2, a UVM 2020-3.1 for Verilator | Dec 2026 | Run as written: cocotb's in all three, UVM's in Verilator, and waves replayed on the design they came from, in each simulator, which fail once it has a bug. The UVM options for Questa, Xcelium, VCS and xsim were not run |
 | cocotb tests | cocotb 2.1 with Icarus Verilog | Dec 2026 | Tests run, and a breakpoint in the testbench stopped at |
 | MEX debugging, MATLAB coverage | MATLAB R2026b on macOS | Dec 2026 | The MEX build, lldb stopping in `mexFunction`, coverage's Cobertura output, a figure's data |
 | Jupyter kernels | ipykernel and jupyter_server | Dec 2026 | A kernelspec and a token-protected server, with no kernel left behind |
