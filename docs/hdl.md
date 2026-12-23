@@ -1243,7 +1243,7 @@ same keys:
   none left, to the next one the simulator runs. **Step into** goes into a
   function or a task, or to whatever statement comes next in any
   process. **Step out** goes to the caller.
-- **"Step to the next clock edge"** (`\dg`, "Step a clock" in the Debug
+- **"Step to the next clock edge"** (`\d>`, "Step a clock" in the Debug
   tab) runs to the same process's next clock edge, in the same instance.
   From a testbench it is the next edge of any clocked process under it.
 - The **call stack** is the process or the function, then the instances

@@ -661,7 +661,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dn", "step over", "Step over");
     cmd("di", "step into", "Step into");
     cmd("do", "step out", "Step out");
-    cmd("dg", "step a clock (RTL)", "Step to the next clock edge");
+    cmd("d>", "step a clock (RTL)", "Step to the next clock edge");
     cmd("dc", "run to cursor", "Run to the cursor");
     cmd("dj", "jump to cursor", "Jump to the cursor's line");
     cmd("dx", "evaluate\xE2\x80\xA6", "Evaluate an expression while stopped\xE2\x80\xA6");
