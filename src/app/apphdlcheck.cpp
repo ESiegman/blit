@@ -8,6 +8,7 @@
 //   - the design's instances against their modules' ports as they are
 //     now (a port the module has that the instance leaves out, one the
 //     module has not got), under "Instances' ports";
+//   - the design's clock and reset crossings, under "Clock domains" (apphdlcdc.cpp);
 //   - a lint, run on a worker, under "Lint": Verilator's (--lint-only, the
 //     project's file list given it), else verible-verilog-lint's (the file
 //     alone, with the project's rules file: a heading of each file's own),
@@ -139,6 +140,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         build_.forget_problems(u.ports);
         if (!found.empty()) build_.build_crashes(u.ports, "Instances' ports", std::move(found));
     }
+    cdc_look(true, {});  // its clock domains (apphdlcdc.cpp)
     // The lint, on a worker (another machine's run there).
     std::string tool = workspace_.config().hdl_lint;
     if (tool == "none") return;

@@ -662,6 +662,10 @@ if(BLIT_DEV)
   add_executable(blit_rtlcheck_test tests/rtlcheck_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_rtlcheck_test PRIVATE blit_core)
   add_test(NAME rtlcheck COMMAND blit_rtlcheck_test)
+  # Clock and reset crossings from the sources, their waivers, each signal's width and domain (tests/cdcsource_test.cpp).
+  add_executable(blit_cdcsource_test tests/cdcsource_test.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_cdcsource_test PRIVATE blit_core)
+  add_test(NAME cdcsource COMMAND blit_cdcsource_test)
   # The cores systemd keeps, from coredumpctl's JSON (tests/coredumps_test.cpp).
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)

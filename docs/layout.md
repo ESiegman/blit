@@ -212,6 +212,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
+- `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
+- `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `citations.cpp, citations.hpp`: Citations in Markdown, as Pandoc writes them
@@ -435,6 +437,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
 - `rtlverilog.cpp`: Verilog and SystemVerilog read into rtlmodel.hpp's processes and assignments
 - `rtlvhdl.cpp`: VHDL read into rtlmodel.hpp's processes and assignments
+- `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
@@ -640,7 +643,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
-- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
+- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, appschematic.cpp)
+- `apphdlcdc.cpp`: The design's clock domains, read from its sources as they are now (cdcsource.hpp, on a worker; no synthesis and no vendor's tool)
 - `apphdlcheck.cpp`: A Verilog or VHDL source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)

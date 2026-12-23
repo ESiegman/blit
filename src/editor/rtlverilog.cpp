@@ -484,15 +484,24 @@ size_t past_block(const std::vector<Tok>& t, size_t i, size_t stop) {
     return i;
 }
 
+// A range as written, without its brackets: "W-1:0".
+std::string range_text(const Reader& r, size_t open) {
+    std::string out;
+    for (size_t k = open + 1; k + 1 < r.past(open); ++k) out += r.t[k].text;
+    return out;
+}
+
 // A declaration's names from t[k], after its type: each with its own ranges
-// (`packed` before the names), a net's value an assignment. Where it ends.
-size_t declared(const Reader& r, size_t k, u32 packed, bool header, bool input, Names* names, RtlModule* m, std::vector<std::pair<size_t, std::pair<size_t, size_t>>>* values) {
+// (`packed` before the names, written as `width`), a net's value an assignment. Where it ends.
+size_t declared(const Reader& r, size_t k, u32 packed, const RtlWidth& width, bool header, bool input, Names* names, RtlModule* m, std::vector<std::pair<size_t, std::pair<size_t, size_t>>>* values) {
     const std::vector<Tok>& t = r.t;
     while (k < r.stop && t[k].ident && !verilog_keyword(t[k].text)) {
         const size_t name = k++;
         u32 dims = packed;
-        while (r.is(k, "[")) ++dims, k = r.past(k);
+        RtlWidth own = width;
+        while (r.is(k, "[")) ++dims, own.array.push_back(range_text(r, k)), k = r.past(k);
         names->dims.try_emplace(t[name].text, dims);
+        if (RtlWidth& w = m->widths.try_emplace(t[name].text, own).first->second; w.type.empty() && w.packed.empty()) w = std::move(own);  // (output q; reg [3:0] q;)
         if (input) m->inputs.insert(t[name].text);
         if (r.is(k, "=")) {
             const size_t from = k + 1;
@@ -552,7 +561,7 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
                     if (t[q].ident && (r.is(q - 1, "{") || r.is(q - 1, ","))) names.consts.insert(t[q].text);
             k = close + 1;
             while (r.is(k, "[")) k = r.past(k);
-            if (!type) k = declared(r, k, 1, false, false, &names, &m, nullptr);
+            if (!type) k = declared(r, k, 1, {w, {}, {}, {}}, false, false, &names, &m, nullptr);
             else k = r.to(k, ";");
             i = k - 1;
             continue;
@@ -562,8 +571,13 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
         if (port || type_word(w)) {
             size_t k = i;
             bool net = false, number = false;
+            RtlWidth width;
             if (port) ++k;
-            while (k < stop && type_word(t[k].text)) net |= net_word(t[k].text), number |= number_word(t[k].text), ++k;
+            while (k < stop && type_word(t[k].text)) {
+                net |= net_word(t[k].text);
+                if (number_word(t[k].text)) number = true, width.type = t[k].text;
+                ++k;
+            }
             if (net && r.is(k, "#")) k = r.past(k + 1);  // (wire #1 a = b;)
             u32 packed = number ? 1 : 0;
             if (r.is(k, "enum") || r.is(k, "struct")) {
@@ -573,12 +587,13 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
             if (k + 1 < stop && t[k].ident && !verilog_keyword(t[k].text) && (t[k + 1].ident || r.is(k + 1, "["))) {  // (input state_t s, input pkg::t s)
                 size_t q = k + 1;
                 while (r.is(q, "[")) q = r.past(q);
-                if (q < stop && t[q].ident && !verilog_keyword(t[q].text)) k = q, packed = 1;
+                if (q < stop && t[q].ident && !verilog_keyword(t[q].text)) width.type = t[k].text, k = q, packed = 1;
             } else if (k + 4 < stop && r.is(k + 1, ":") && r.is(k + 2, ":")) {
+                width.type = t[k + 3].text;
                 k += 4, packed = 1;
             }
-            while (r.is(k, "[")) ++packed, k = r.past(k);
-            k = declared(r, k, packed, i < header, w == "input", &names, &m, net ? &nets : nullptr);
+            while (r.is(k, "[")) ++packed, width.packed.push_back(range_text(r, k)), k = r.past(k);
+            k = declared(r, k, packed, width, i < header, w == "input", &names, &m, net ? &nets : nullptr);
             i = std::max(k, i + 1) - 1;
             continue;
         }
@@ -586,10 +601,10 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
         // state_t state, next; pkg::state_t s;
         size_t k = i;
         if (k + 3 < stop && r.is(k + 1, ":") && r.is(k + 2, ":")) k += 3;
-        ++k;
+        const std::string& type = t[k++].text;
         while (r.is(k, "[")) k = r.past(k);
         if (k + 1 < stop && t[k].ident && !verilog_keyword(t[k].text) && (r.is(k + 1, ";") || r.is(k + 1, ",") || r.is(k + 1, "=") || r.is(k + 1, "[")))
-            i = declared(r, k, 1, false, false, &names, &m, nullptr) - 1;
+            i = declared(r, k, 1, {type, {}, {}, {}}, false, false, &names, &m, nullptr) - 1;
     }
     for (const auto& [n, d] : names.dims) m.signals.emplace(n, d > 0);
     // Then what it does.
@@ -638,6 +653,52 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
     return m;
 }
 
+// A type as a typedef or a struct's field writes it, from t[k]: a type
+// word or a name with its ranges, an enum's base, a struct's fields. *k: past it.
+RtlWidth type_at(const Reader& r, size_t* at) {
+    const std::vector<Tok>& t = r.t;
+    size_t k = *at;
+    RtlWidth w;
+    if (r.is(k, "enum") || r.is(k, "struct") || r.is(k, "union")) {
+        const std::string what = t[k++].text;
+        size_t open = k;
+        while (open < r.stop && !r.is(open, "{") && !r.is(open, ";")) open = r.past(open);
+        if (what == "enum") {
+            if (open > k) w = type_at(r, &k);
+            else w.type = "int";
+        } else if (what == "struct" && r.is(open, "{")) {
+            const size_t close = hdl_skip_group(t, open);
+            for (size_t q = open + 1; q < close;) {
+                const RtlWidth field = type_at(r, &q);
+                while (q < close && t[q].ident) {
+                    RtlWidth f = field;
+                    ++q;
+                    while (r.is(q, "[")) f.array.push_back(range_text(r, q)), q = r.past(q);
+                    w.fields.push_back(std::move(f));
+                    if (!r.is(q, ",")) break;
+                    ++q;
+                }
+                q = r.to(q, ";") + 1;
+            }
+        } else {
+            w.type = what;  // (a union: as wide as its widest, which nobody asks)
+        }
+        *at = r.is(open, "{") ? r.past(open) : open;
+        return w;
+    }
+    while (k < r.stop && type_word(t[k].text)) {
+        if (number_word(t[k].text)) w.type = t[k].text;
+        ++k;
+    }
+    if (k == *at && k < r.stop && t[k].ident) {
+        while (r.is(k + 1, ":") && r.is(k + 2, ":")) k += 3;  // (pkg::state_t)
+        w.type = t[k++].text;
+    }
+    while (r.is(k, "[")) w.packed.push_back(range_text(r, k)), k = r.past(k);
+    *at = std::max(k, *at + 1);
+    return w;
+}
+
 RtlExpr verilog_expr(const RtlModule& m, std::string_view text) {
     const std::vector<Tok> t = verilog_tokens(text);
     Names names;
@@ -653,6 +714,17 @@ RtlFile rtl_read_verilog(std::string_view text) {
     f.clocked = "block";
     f.expr = verilog_expr;
     const std::vector<Tok> t = verilog_tokens(text);
+    const Names none;
+    const Reader r{t, none, t.size()};
+    for (size_t i = 0; i + 1 < t.size(); ++i) {
+        if (t[i].text != "typedef" || r.is(i + 1, "class")) continue;
+        size_t k = i + 1;
+        RtlWidth w = type_at(r, &k);
+        while (r.is(k, "[")) w.packed.push_back(range_text(r, k)), k = r.past(k);
+        if (k >= t.size() || !t[k].ident) continue;
+        for (size_t q = k + 1; r.is(q, "["); q = r.past(q)) w.array.push_back(range_text(r, q));
+        f.types.try_emplace(t[k].text, std::move(w));
+    }
     for (size_t i = 0; i + 1 < t.size(); ++i) {
         if (t[i].text != "module" && t[i].text != "macromodule") continue;
         size_t name = i + 1;

@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -135,6 +135,73 @@ A clock or a reset is followed through names, and into the instances it is
 given to, so a gated clock is found where only another file's module uses
 it. blit says nothing where it cannot see what drives a signal, such as a
 clock gate cell the design's sources do not have.
+
+### Clock domains
+
+Each time a Verilog, SystemVerilog or VHDL source is opened or saved, blit
+reads the whole design's sources (the file list's, else those beside the
+file and in the folder's `src/`, `rtl/` and `hdl/`) and works out which
+clock each register runs on, through the instances and in either language.
+It needs no other tool. What it finds unsafe is in the Problems tab under
+**Clock domains**:
+
+- **A crossing with no synchronizer**: a register fed, straight or through
+  logic, from one on another clock.
+- **A synchronizer that isn't one**: logic before its first flip-flop, its
+  first flip-flop read by something besides the second, or a bus taken
+  through it a bit at a time.
+- **A memory of two clocks** read where nothing is synchronized to say what
+  has been written.
+- **An asynchronous reset** let go on another clock than its registers', or
+  an input of the design let go as it is into clocks that have nothing to
+  do with each other.
+- **A reset crossing**: a register fed from one on the same clock that an
+  asynchronous reset of its own can change between clock edges. A register
+  with no asynchronous reset at all isn't reported.
+
+These are taken as safe: one bit through two or more flip-flops in a row
+(two registers, or one shifted), a bus that way if it is Gray-coded (by a
+name with `gray` in it, or made as `b ^ (b >> 1)`), a value taken in under
+an enable that came through such flip-flops from the same clock, a FIFO's
+memory whose pointers did, and a reset let go through flip-flops of the
+clock that uses it. The shapes are recognized, not proved.
+
+Clocks made from one clock (divided, gated, inverted), or by one instance
+of a module the design has no source of (a PLL), count as one: a timing
+tool checks what goes between them. What goes into or comes out of such a
+module, and what an input of the design runs on, isn't known, and nothing
+is said of it.
+
+**Waive the clock-domain problem…** (`\ h v U`), on one picked in Problems
+or on its line, asks why it is safe and writes that to
+`.blit/cdc-waivers.txt` in the project's folder, to be committed with the
+sources:
+
+```
+crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
+crossing status.* -> leds.*: a person looks at them
+reset top.rst_n in clk_b: the board's supervisor lets it go in step
+```
+
+Names are `MODULE.SIGNAL`, as the problem says them, so a waiver holds
+while the lines around it change, and `*` stands for any run of characters.
+A waived problem is gone from Problems, and stays in the report below with
+its reason. A line with no reason waives nothing, and says so in Problems,
+as does one whose problem the design no longer has.
+
+Each signal's width and clock are shown, muted, after the line that
+declares it, and follow what you type: `8 bits, clk_a`, `1 bit, clock`,
+`1 bit, async reset`, `4 × 8 bits, clk_a` for an array, `clk_a + clk_b`
+for logic of two clocks. Widths written with parameters are worked out;
+where a module's instances differ, each is shown (`8 bits or 16 bits`). A
+clock goes by its name at the top of the design. A line that already has
+something after it (a problem, the values at the waves' cursor) keeps that
+instead. `blit.opt.hdl.signal_notes = false` turns them off, and
+`blit.opt.hdl.checks = false` the problems.
+
+**Show the clock domains and their crossings** (`\ h v K`) opens a report
+of all of them, the safe ones too
+([more](#schematics-and-state-machines)).
 
 ### Instances
 
@@ -538,7 +605,11 @@ the domains each one resets, and whether its release goes through a
 reset synchronizer there (flip-flops it resets that are fed a constant,
 whose output resets the rest). The shapes are recognized, not proved,
 and run from source before synthesis, so Vivado's `report_cdc` (see
-*Vivado's reports*) is still the word after it.
+*Vivado's reports*) is still the word after it. A crossing the project
+waives (see [Clock domains](#clock-domains)) is ticked, with its reason,
+and the report ends with everything waived. Where yosys isn't installed,
+or can't read the design, the report is made from the sources alone, and
+says so.
 
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state

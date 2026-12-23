@@ -132,6 +132,7 @@ void HdlFeature::hdl_list_check(const std::string& path) {
     if (path.ends_with(".sv") || path.ends_with(".v") || vhdl_source_name(path)) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
     if (path.ends_with(".pio")) return board_.pio_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
     if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return board_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
+    if (path.ends_with("/.blit/cdc-waivers.txt")) return cdc_look(true, {});  // (what clock-domain problems the project accepts)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);
@@ -432,6 +433,22 @@ std::vector<std::string> HdlFeature::hdl_far_files() {
     std::lock_guard l(hdl_->mu);
     if (hdl_->far.texts)
         for (const auto& [f, t] : *hdl_->far.texts) out.push_back(f);
+    return out;
+}
+
+bool HdlFeature::hdl_index_coming() const { return hdl_ && hdl_->index_busy; }
+
+std::vector<std::pair<std::string, std::shared_ptr<const HdlFileIndex>>> HdlFeature::hdl_design_files() {
+    std::vector<std::pair<std::string, std::shared_ptr<const HdlFileIndex>>> out;
+    if (!hdl_) return out;
+    const Doc* d = docs_.front_doc();
+    const std::string* root = workspace_.open_folder();
+    if ((root && is_remote(*root)) || (d && is_remote(d->ed.path))) {
+        for (std::string& f : hdl_far_files()) out.push_back({std::move(f), nullptr});
+        return out;
+    }
+    for (const std::string& f : hdl_->index_files)
+        if (const auto p = hdl_->parts.find(f); p != hdl_->parts.end() && p->second.part) out.push_back({f, p->second.part});
     return out;
 }
 

@@ -18,6 +18,7 @@ void FpgaMsgFeature::lint_waive() {
     const BuildProblem* p = problem_here();
     if (!p || p->code.empty() || p->path.empty()) return status_.notify("No Verilator warning here: pick one in Problems, or put the cursor on its line", 1);
     const std::string path = p->path, code = p->code;
+    if (code == "cdc") return status_.notify("\"Waive the clock-domain problem\xE2\x80\xA6\" waives this one", 1);
     const u32 line = p->line;
     if (is_remote(path)) return status_.notify("Waivers are written in this machine's files", 1);
     status_.choose("Waive " + code + " at " + path.substr(path.rfind('/') + 1) + ":" + std::to_string(line),

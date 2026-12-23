@@ -506,6 +506,74 @@ Names names_of(const HdlModule& m, const HdlIndex& ix, RtlModule* out) {
     return n;
 }
 
+// A range or an index's, as written: (W - 1 downto 0), from its bracket.
+std::string range_text(const std::vector<Tok>& t, size_t open) {
+    std::string out;
+    const size_t close = hdl_skip_group(t, open);
+    for (size_t q = open + 1; q < close; ++q) out += t[q].low == "downto" || t[q].low == "to" ? " " + t[q].low + " " : t[q].low;
+    return out;
+}
+
+// A type as it is used, from t[k]: unsigned(7 downto 0). *k: past it.
+RtlWidth type_at(const std::vector<Tok>& t, size_t* at) {
+    size_t k = *at;
+    RtlWidth w;
+    if (k >= t.size() || !t[k].ident) return w;
+    w.type = t[k].low;
+    while (k + 2 < t.size() && t[k + 1].low == ".") k += 2, w.type = t[k].low;  // (ieee.std_logic_1164.std_logic)
+    ++k;
+    if (k < t.size() && t[k].low == "(") w.packed.push_back(range_text(t, k)), k = hdl_skip_group(t, k) + 1;
+    *at = k;
+    return w;
+}
+
+// The types a source declares: arrays, records, subtypes (an enumeration's
+// bits are the synthesizer's to choose).
+void types_of(const std::vector<Tok>& t, std::map<std::string, RtlWidth>* out) {
+    for (size_t i = 0; i + 4 < t.size(); ++i) {
+        const bool sub = t[i].low == "subtype";
+        if ((!sub && t[i].low != "type") || !t[i + 1].ident || t[i + 2].low != "is") continue;
+        size_t k = i + 3;
+        RtlWidth w;
+        if (sub) {
+            w = type_at(t, &k);
+        } else if (t[k].low == "array" && t[k + 1].low == "(") {
+            const std::string range = range_text(t, k + 1);
+            k = hdl_skip_group(t, k + 1) + 2;  // (past `of`)
+            w = type_at(t, &k);
+            w.array.insert(w.array.begin(), range);
+        } else if (t[k].low == "record") {
+            for (++k; k < t.size() && t[k].low != "end"; k = vhdl_to_semi(t, k, t.size()) + 1) {
+                size_t names = 1, q = k;
+                while (q < t.size() && t[q].low != ":" && t[q].low != ";") names += t[q++].low == ",";
+                ++q;
+                const RtlWidth f = type_at(t, &q);
+                w.fields.insert(w.fields.end(), names, f);
+            }
+        } else {
+            continue;
+        }
+        out->try_emplace(t[i + 1].low, std::move(w));
+    }
+}
+
+// How wide each signal declared in this source is: its type and range, after
+// the : that follows its name (`signal a, b : unsigned(W - 1 downto 0);`).
+void widths_of(const HdlModule& m, const std::vector<Tok>& t, RtlModule* out) {
+    std::map<std::pair<u32, u32>, size_t> at;
+    for (size_t i = 0; i < t.size(); ++i) at.emplace(std::pair{t[i].line, t[i].col}, i);
+    for (const auto& [name, place] : m.signals) {
+        const auto it = at.find({place.line, place.col});
+        if (it == at.end() || t[it->second].low != name || !out->signals.contains(name)) continue;
+        size_t k = it->second + 1;
+        while (k + 1 < t.size() && t[k].low == "," && t[k + 1].ident) k += 2;
+        if (k >= t.size() || t[k].low != ":") continue;
+        ++k;
+        while (k < t.size() && (t[k].low == "in" || t[k].low == "out" || t[k].low == "inout" || t[k].low == "buffer")) ++k;
+        if (k < t.size() && t[k].ident) out->widths.emplace(name, type_at(t, &k));
+    }
+}
+
 RtlExpr vhdl_expr(const RtlModule& m, std::string_view text) {
     const std::vector<Tok> t = vhdl_tokens(text);
     Names names;
@@ -527,6 +595,7 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
         ix = &own;
     }
     const std::vector<Tok> t = vhdl_tokens(text);
+    types_of(t, &f.types);
     for (size_t i = 0; i + 4 < t.size(); ++i) {
         if (t[i].low != "architecture" || !t[i + 1].ident || t[i + 2].low != "of" || t[i + 4].low != "is") continue;
         const auto entity = ix->modules.find(t[i + 3].low);
@@ -534,6 +603,7 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
         RtlModule m;
         m.name = t[i + 3].low;
         Reader r{t, names_of(entity->second, *ix, &m), t.size()};
+        widths_of(entity->second, t, &m);
         i = r.concurrent(i + 5, &m) - 1;
         f.modules.push_back(std::move(m));
     }

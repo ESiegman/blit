@@ -1,6 +1,6 @@
 #pragma once
 // The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp,
-// apphdlcheck.cpp, appschematic.cpp): its index and file list (here or on
+// apphdlcheck.cpp, apphdlcdc.cpp, appschematic.cpp): its index and file list (here or on
 // another machine), the hierarchy, its signals in the waves, the netlist,
 // its blocks and clock domains, its checks and lint, instances put in, and
 // the schematic: a feature of its own, through the parts of AppCore it takes.
@@ -83,7 +83,12 @@ public:
     void hdl_wave_add_here();
     void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
     bool hdl_net_busy() const;
-    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
+    void hdl_cdc_show();   // "Show the clock domains and their crossings" (apphdlcdc.cpp)
+    void hdl_cdc_waive();  // "Waive the clock-domain problem…"
+    void cdc_marks(FrameDesc& fd, Font& font);  // each signal's width and clock domain, after the line that declares it
+    int cdc_wait_ms();     // until the design is to be read again for what was typed (-1: it is not)
+    bool cdc_busy() const;
+    std::string cdc_marks_dump();
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
     void hdl_wave_marks(FrameDesc& fd, Font& font);
@@ -103,6 +108,15 @@ public:
 
 private:
     struct HdlCheckUi;
+    struct HdlCdcUi;
+    void cdc_look(bool problems, std::function<void()> then);
+    void cdc_ready();
+    void cdc_problems();
+    std::string cdc_waivers_path();
+    struct CdcWaivers cdc_waivers_now();
+    void cdc_report_open(const Netlist* nl, const std::string& why, const std::string& root);
+    std::vector<std::pair<std::string, std::shared_ptr<const struct HdlFileIndex>>> hdl_design_files();  // the index's sources, each as it was read (null: another machine's)
+    bool hdl_index_coming() const;  // a worker is making the index again
     struct HdlWaves;
     struct SchUi;
     struct HdlUi;
@@ -138,6 +152,7 @@ private:
     InputAccess& input_;
     ViewAccess& views_;
     std::shared_ptr<HdlCheckUi> hdlcheck_;
+    std::shared_ptr<HdlCdcUi> cdc_;
     std::shared_ptr<HdlWaves> hdlw_;
     std::shared_ptr<SchUi> schui_;
     std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs
