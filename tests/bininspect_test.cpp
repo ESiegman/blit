@@ -6,6 +6,7 @@
 #include <string>
 
 #include "binfile.hpp"
+#include "buildscan.hpp"
 #include "bininspect.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
@@ -41,7 +42,8 @@ struct Window : BinHost {
     int choice = -1;
     u64 edited = ~0ull;
     size_t part = ~size_t{0};
-    int fills = 0;
+    int fills = 0, commits = 0;
+    std::string listed;
     void filled() override { ++fills; }
     void say(const std::string& text, int) override { said = text; }
     void ask(const std::string&, const std::string&, std::function<void(const std::string&)> answer) override { answer(typed); }
@@ -60,6 +62,9 @@ struct Window : BinHost {
         const char* tmp = std::getenv("TMPDIR");  // (the test's own: /tmp is every test's)
         return tmp ? tmp : "/tmp";
     }
+    std::string root() override { return dir; }
+    void earlier() override { ++commits; }
+    void problems(const std::string& title, std::vector<BuildProblem> found) override { listed = title + " " + std::to_string(found.size()); }
 };
 
 struct Seen {

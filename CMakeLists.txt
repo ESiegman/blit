@@ -326,13 +326,17 @@ if(BLIT_DEV)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/rawdisasm.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/rawdisasm.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   add_executable(blit_bininspect_test tests/bininspect_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view)
   add_test(NAME bininspect COMMAND blit_bininspect_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
+  add_executable(blit_binabi_test tests/binabi_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_binabi_test PRIVATE blit_core blit_view)
+  add_test(NAME binabi COMMAND blit_binabi_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -1413,6 +1417,8 @@ if(BLIT_DEV)
     blit_drive_test(fwimages)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
+    blit_drive_test(abi)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)

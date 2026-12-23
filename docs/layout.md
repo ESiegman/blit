@@ -197,6 +197,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
+- `binabi.cpp, binabi.hpp`: Two builds of a library compared as the programs built against it see them (its ABI)
+- `binabicc.cpp`: abi-compliance-checker as a checker (binabi.hpp)
+- `binabicommit.cpp`: An earlier commit built, to compare a library with (binabi.hpp)
+- `binabigail.cpp`: libabigail as a checker (binabi.hpp)
+- `binabitab.cpp`: The binary inspector's ABI tab (bininspect.hpp)
 - `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
 - `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
 - `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
@@ -704,6 +709,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
+- `appbinabi.cpp`: "Check the ABI against an earlier commit…" and "…against another build…"
 - `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
 - `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)

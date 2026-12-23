@@ -1,12 +1,13 @@
 # Binaries
 
-Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes and instructions, and two of them compared.
+Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes and instructions, two of them compared, and a library checked against an older build of it for what breaks the programs that use it.
 
 **Out of the box**: nothing to install to read a file, whatever it was
 built for. The Instructions tab uses the objdump of the file's processor
-(LLVM's reads most of them) and names it when it is missing.
+(LLVM's reads most of them) and names it when it is missing. The ABI tab
+uses [libabigail or abi-compliance-checker](#abi).
 
-On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [What it reads](#what-it-reads)
+On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [What it reads](#what-it-reads)
 
 ## Opening one
 
@@ -37,6 +38,8 @@ The commands there were before for each of these views lead to its tab:
 | **Compare two builds' sizes…** (`\CI`) | Compare |
 | **Compare the firmware image with another build…** | Compare |
 | **Read the flash back and compare** | Compare, with what the board holds |
+| **Check the ABI against another build…** (`\CY`) | ABI |
+| **Check the ABI against an earlier commit…** (`\CE`) | ABI, with that commit built |
 
 ## Overview
 
@@ -175,6 +178,69 @@ to be the same, whatever they are written as.
 the ones that differ in colour; on a section or a symbol it goes to it.
 **x** shows a difference's bytes, **d** its instructions, **o** opens the
 other file, and **T** gives the list as a table.
+
+## ABI
+
+Whether a program built against an older build of a library still runs
+with this one: the functions, variables and types that came, went or
+changed, and what each does to such a program. The tab is there for an ELF
+shared library or object file; build both sides with `-g`, or only names
+can be compared.
+
+| Key | What it does |
+|---|---|
+| **c** | compare with a file: the older build |
+| **g** | compare with a commit: it is built, then compared |
+| **m** | the checker |
+| Enter | the source line of the change; of something removed, where the older build had it |
+| **o** | its source line as it was |
+| **v** | only what breaks, or all |
+| **/** | filter by name |
+| **T** | the list as a table, with every detail |
+
+The changes are in three groups. **Breaks**: a function removed or given
+other parameters, a field that moved, a variable or an argument of another
+size, a virtual function's place, an enumerator's value. **May break**: a
+struct that only grew at its end (a program that makes one itself makes it
+too small), a type of the same size read otherwise. **Harmless**: what is
+only new. Under a type are the functions that use it. What breaks (an
+error) and what may (a warning) are put in the Problems list too, each at
+its line, in place of the library's last check.
+
+The line under the summary says whether the library's own name (its soname)
+changed with it: a break under the same name is one that programs already
+installed will meet.
+
+Two checkers can do the comparing; the first that is installed does,
+until **m** chooses the other:
+
+| Checker | Programs | Installed by |
+|---|---|---|
+| [libabigail](https://sourceware.org/libabigail/) | `abidw`, `abidiff` | `apt install abigail-tools`, `dnf install libabigail` |
+| [abi-compliance-checker](https://lvc.github.io/abi-compliance-checker/) | `abi-dumper`, `abi-compliance-checker` | `apt install abi-dumper abi-compliance-checker` |
+
+abi-compliance-checker judges each change itself. libabigail says what
+changed and blit judges it, so the two can differ on a borderline one.
+Neither reads a macOS dylib, and neither takes a static library: open one
+of its objects as a file of its own.
+
+### Against a commit
+
+**Check the ABI against an earlier commit…** (`\CE`, or **g** in the tab)
+builds the project as it is, lists the last 300 commits (a tag, a branch or
+any commit can be typed), then asks for the command that builds it. blit
+proposes one:
+
+- for a library in a CMake build folder, a build folder set up the same way
+  (its `CMakeCache.txt`, with the paths changed);
+- in a Meson one, `meson setup` with the same options;
+- else the project's own build command.
+
+A command you change is remembered for the repository. The commit is
+checked out in a clone kept in blit's cache folder, which borrows the
+repository's objects: your files, branches and index are not touched, and
+the next commit builds only what differs. The build runs in a terminal tab,
+where it can be watched or stopped.
 
 ## What it reads
 
