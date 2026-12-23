@@ -50,6 +50,7 @@ struct HdlParam {
     std::string name, value;
     bool local = false;  // localparam (not one an instance can set)
     HdlPlace at;
+    bool type = false;   // `parameter type T`: its value is a type
 };
 
 // An enumeration's names by their values, as SystemVerilog numbers them.
@@ -61,6 +62,7 @@ struct HdlPort {
     bool ranged = false;
     i32 msb = 0, lsb = 0;
     std::string range, type;  // its packed range as written ("[W-1:0]"), and its type by name (state_t), where it has them
+    std::string written, array;  // (Verilog's) all that is between its direction and its name ("logic signed [3:0][7:0]", "pkg::state_t"), and an array's ranges after the name ("[0:3]")
 };
 
 struct HdlModule {
@@ -125,7 +127,8 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
 // The module a hierarchical name's last part is declared in, and that
 // part as the source names it (top.u_rx.state_reg[1]: uart_rx, "state").
 // Null if the path leads to no module.
-const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std::string* signal);
+// (`down`: each instance passed on the way there, with the module it is in)
+const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std::string* signal, std::vector<std::pair<const HdlModule*, const HdlInstance*>>* down = nullptr);
 
 // A signal's names for its values: its enum type's (its module's typedef,
 // else a package's), else the localparams a `case` on it is written with.

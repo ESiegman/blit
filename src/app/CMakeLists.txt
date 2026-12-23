@@ -104,6 +104,7 @@ add_executable(blit
   appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
+  apptestbench.cpp
   appfwimage.cpp
   appfwlibs.cpp
   appfx.cpp

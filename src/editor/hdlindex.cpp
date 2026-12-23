@@ -90,9 +90,13 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
         i32 msb = 0, lsb = 0;
         std::string range;     // (that range as written, numbers or not: [W-1:0])
         std::string type;      // (a type by name before the names)
+        const size_t begins = i + 1;
+        std::string written;   // (all that is from there to the first of the names)
+        bool is_type = false;  // (parameter type)
         std::string last;      // (the name last declared: a parameter's, for its value)
         for (size_t k = i + 1; k < to; ++k) {
             const std::string& w = t[k].text;
+            if (param && w == "type") is_type = true;
             // (a type after a port's direction or `parameter` is its type: `parameter int W`, `input integer n`)
             const bool its_type = (param || !dir.empty()) && w != "input" && w != "output" && w != "inout" && w != "parameter" && w != "localparam" && w != "genvar";
             if (w == ";" || w == ")" || (t[k].ident && decl_word(w) && w != "logic" && w != "reg" && w != "wire" && w != "bit" && w != "var" && !its_type)) {
@@ -129,10 +133,15 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 const std::string& next = k + 1 < to ? t[k + 1].text : std::string();
                 if (next == "," || next == ";" || next == "=" || next == "[" || next == ")") {
                     m->signals.try_emplace(w, HdlPlace{file, t[k].line, t[k].col});
-                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) m->ports.push_back({w, dir, ranged, msb, lsb, range, type});
+                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) {
+                        if (last.empty() && k > begins) written = text_of(src, t, begins, k - 1);
+                        size_t dims = k;  // (the last bracket after the name)
+                        while (dims + 1 < to && t[dims + 1].text == "[") dims = skip_group(t, dims + 1);
+                        m->ports.push_back({w, dir, ranged, msb, lsb, range, type, written, dims > k ? text_of(src, t, k + 1, dims) : std::string()});
+                    }
                     if (!type.empty()) m->signal_types.try_emplace(w, type);
                     if (param && std::ranges::none_of(m->params, [&](const HdlParam& p) { return p.name == w; }))
-                        m->params.push_back({w, {}, local, HdlPlace{file, t[k].line, t[k].col}});
+                        m->params.push_back({w, {}, local, HdlPlace{file, t[k].line, t[k].col}, is_type});
                     last = w;
                     want = false;
                 } else if (next != ":") {
@@ -544,7 +553,7 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
     return true;
 }
 
-const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std::string* signal) {
+const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std::string* signal, std::vector<std::pair<const HdlModule*, const HdlInstance*>>* down) {
     std::vector<std::string> parts;
     size_t from = 0;
     for (size_t i = 0; i <= path.size(); ++i)
@@ -577,6 +586,7 @@ const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std:
         if (inst != m->instances.end()) {
             const auto next = ix.modules.find(inst->module);
             if (next == ix.modules.end()) return nullptr;
+            if (down) down->emplace_back(m, &*inst);
             m = &next->second;
         } else if (std::ranges::find(m->labels, p) == m->labels.end()) {
             return nullptr;  // (neither an instance nor a generate block of it)
