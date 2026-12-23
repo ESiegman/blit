@@ -290,6 +290,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hdllint.cpp, hdllint.hpp`: What an HDL's lint said, read as the Problems tab lists it (apphdlcheck.cpp runs the lint)
 - `hdlnet.cpp, hdlnet.hpp`: A signal's drivers and loads through the elaborated design
 - `hdlpkg.cpp, hdlpkg.hpp`: HDL package managers' files
+- `hdltokens.cpp, hdltokens.hpp`: The words and marks of a Verilog or VHDL source, each with its place
 - `hdlyosys.cpp, hdlyosys.hpp`: How yosys reads a design's sources, for the schematic, the state machines and the drivers and loads through the design
 - `headermove.cpp, headermove.hpp`: Files moved or renamed
 - `heaptrace.cpp, heaptrace.hpp`: ESP-IDF's heap tracing, read (appheaptrace.cpp)
@@ -429,7 +430,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
+- `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator
+- `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
+- `rtlverilog.cpp`: Verilog and SystemVerilog read into rtlmodel.hpp's processes and assignments
+- `rtlvhdl.cpp`: VHDL read into rtlmodel.hpp's processes and assignments
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
@@ -636,7 +641,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
 - `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
-- `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
+- `apphdlcheck.cpp`: A Verilog or VHDL source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)

@@ -11,17 +11,11 @@
 #include <set>
 
 #include "hdlindex.hpp"
+#include "hdltokens.hpp"
 
 namespace blit {
 
 namespace {
-
-struct VTok {
-    std::string text, low;  // as written, and in lower case
-    bool ident = false;
-    u32 line = 0, col = 0;
-    u32 off = 0, end = 0;
-};
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -29,124 +23,14 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-bool word_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
-bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using VTok = HdlTok;
 
-// The text as words and marks: comments (-- and /* */) left out, a string,
-// a bit string (x"FF") and a character literal ('0') each one mark, an
-// attribute's tick (a'range) a mark of its own.
-std::vector<VTok> vtokens(std::string_view s) {
-    std::vector<VTok> out;
-    u32 line = 1, col = 1;
-    size_t i = 0;
-    auto step = [&] {
-        if (s[i] == '\n') ++line, col = 1;
-        else ++col;
-        ++i;
-    };
-    while (i < s.size()) {
-        const char c = s[i];
-        if (std::isspace(static_cast<unsigned char>(c))) {
-            step();
-            continue;
-        }
-        if (c == '-' && i + 1 < s.size() && s[i + 1] == '-') {
-            while (i < s.size() && s[i] != '\n') step();
-            continue;
-        }
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            step(), step();
-            while (i < s.size() && !(s[i] == '*' && i + 1 < s.size() && s[i + 1] == '/')) step();
-            if (i < s.size()) step(), step();
-            continue;
-        }
-        VTok t;
-        t.line = line, t.col = col, t.off = static_cast<u32>(i);
-        if (c == '"') {
-            step();
-            while (i < s.size()) {
-                if (s[i] == '"' && i + 1 < s.size() && s[i + 1] == '"') {
-                    step(), step();
-                    continue;
-                }
-                if (s[i] == '"' || s[i] == '\n') break;
-                step();
-            }
-            if (i < s.size() && s[i] == '"') step();
-            // (a bit string: the word just before it, x"FF", 8ux"0F", is part of it)
-            if (!out.empty() && out.back().end == t.off && (out.back().ident || std::isdigit(static_cast<unsigned char>(out.back().text[0])))) {
-                t.line = out.back().line, t.col = out.back().col, t.off = out.back().off;
-                out.pop_back();
-            }
-        } else if (c == '\'') {
-            const bool tick = !out.empty() && (out.back().ident || out.back().text == ")" || out.back().text == "]");
-            if (!tick && i + 2 < s.size() && s[i + 2] == '\'') step(), step(), step();
-            else step();
-        } else if (c == '\\') {  // (an extended identifier: \a b\)
-            step();
-            while (i < s.size() && s[i] != '\\' && s[i] != '\n') step();
-            if (i < s.size() && s[i] == '\\') step();
-            t.ident = true;
-        } else if (word_start(c)) {
-            while (i < s.size() && word_char(s[i])) step();
-            t.ident = true;
-        } else if (std::isdigit(static_cast<unsigned char>(c))) {  // (16#FF#, 1_000, 2.5e-3)
-            while (i < s.size() && (word_char(s[i]) || s[i] == '#' || (s[i] == '.' && i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1])))))
-                step();
-        } else {
-            static constexpr std::string_view kTwo[] = {"=>", ":=", "<=", ">=", "/=", "**", "<>", "?=", "??"};
-            bool two = false;
-            for (std::string_view w : kTwo)
-                if (s.substr(i, 2) == w) two = true;
-            step();
-            if (two) step();
-        }
-        t.end = static_cast<u32>(i);
-        t.text = std::string(s.substr(t.off, t.end - t.off));
-        t.low = lower(t.text);
-        out.push_back(std::move(t));
-    }
-    return out;
-}
-
-bool reserved(std::string_view w) {
-    static const std::set<std::string_view> kWords = {
-        "abs",      "access",  "after",     "alias",     "all",      "and",       "architecture", "array",     "assert",   "attribute", "begin",
-        "block",    "body",    "buffer",    "bus",       "case",     "component", "configuration", "constant", "context",  "disconnect", "downto",
-        "else",     "elsif",   "end",       "entity",    "exit",     "file",      "for",          "function",  "generate", "generic",   "group",
-        "guarded",  "if",      "impure",    "in",        "inertial", "inout",     "is",           "label",     "library",  "linkage",   "literal",
-        "loop",     "map",     "mod",       "nand",      "new",      "next",      "nor",          "not",       "null",     "of",        "on",
-        "open",     "or",      "others",    "out",       "package",  "port",      "postponed",    "procedure", "process",  "protected", "pure",
-        "range",    "record",  "register",  "reject",    "rem",      "report",    "return",       "rol",       "ror",      "select",    "severity",
-        "shared",   "signal",  "sla",       "sll",       "sra",      "srl",       "subtype",      "then",      "to",       "transport", "type",
-        "unaffected", "units", "until",     "use",       "variable", "wait",      "when",         "while",     "with",     "xnor",      "xor",
-        "force",    "release", "default",   "parameter", "sequence", "property",  "vunit",        "assume",    "cover",    "fairness",  "restrict"};
-    return kWords.contains(w);
-}
-
-// The ) that closes the ( at t[open] (the last token if none).
-size_t skip_group(const std::vector<VTok>& t, size_t open) {
-    int depth = 0;
-    for (size_t k = open; k < t.size(); ++k) {
-        if (t[k].text == "(") ++depth;
-        else if (t[k].text == ")" && --depth == 0) return k;
-    }
-    return t.empty() ? 0 : t.size() - 1;
-}
-
-// The ; that ends the statement from t[k] (outside parentheses).
-size_t to_semi(const std::vector<VTok>& t, size_t k, size_t stop) {
-    while (k < stop && t[k].text != ";") {
-        if (t[k].text == "(") k = skip_group(t, k);
-        ++k;
-    }
-    return std::min(k, stop);
-}
-
-std::string text_of(std::string_view src, const std::vector<VTok>& t, size_t from, size_t to) {
-    if (from > to || to >= t.size()) return {};
-    return std::string(src.substr(t[from].off, t[to].end - t[from].off));
-}
+std::vector<VTok> vtokens(std::string_view s) { return vhdl_tokens(s); }
+bool reserved(std::string_view w) { return vhdl_reserved(w); }
+size_t skip_group(const std::vector<VTok>& t, size_t open) { return hdl_skip_group(t, open); }
+std::string text_of(std::string_view src, const std::vector<VTok>& t, size_t from, size_t to) { return hdl_text_of(src, t, from, to); }
+size_t to_semi(const std::vector<VTok>& t, size_t k, size_t stop) { return vhdl_to_semi(t, k, stop); }
+size_t skip_subprogram(const std::vector<VTok>& t, size_t k, size_t stop) { return vhdl_skip_subprogram(t, k, stop); }
 
 // A parenthesized list's items, at depth 0, split by `sep`: each its first and last token.
 std::vector<std::pair<size_t, size_t>> items_of(const std::vector<VTok>& t, size_t open, std::string_view sep) {
@@ -162,38 +46,6 @@ std::vector<std::pair<size_t, size_t>> items_of(const std::vector<VTok>& t, size
         if (t[k].text == "(") k = skip_group(t, k);
     }
     return out;
-}
-
-// A subprogram's end, from its `function` or `procedure` (or `pure`,
-// `impure`): its declaration's ;, or its body's last ;.
-size_t skip_subprogram(const std::vector<VTok>& t, size_t k, size_t stop) {
-    while (k < stop && t[k].low != ";" && t[k].low != "is") {
-        if (t[k].text == "(") k = skip_group(t, k);
-        ++k;
-    }
-    if (k >= stop || t[k].low == ";") return k;
-    if (k + 1 < stop && t[k + 1].low == "new") return to_semi(t, k, stop);  // (an instance of a generic one)
-    // Its declarations (others nested), then its statements to the end that closes it.
-    ++k;
-    while (k < stop && t[k].low != "begin") {
-        if (t[k].low == "function" || t[k].low == "procedure" || t[k].low == "pure" || t[k].low == "impure") k = skip_subprogram(t, k, stop);
-        else if (t[k].low == "record" || t[k].low == "protected") {
-            const std::string what = t[k].low;
-            while (k + 1 < stop && !(t[k].low == "end" && t[k + 1].low == what)) ++k;
-        }
-        ++k;
-    }
-    int depth = 1;
-    for (++k; k < stop; ++k) {
-        const std::string& w = t[k].low;
-        if (w == "end") {
-            if (--depth == 0) return to_semi(t, k, stop);
-            if (k + 1 < stop && (t[k + 1].low == "if" || t[k + 1].low == "case" || t[k + 1].low == "loop")) ++k;
-        } else if (w == "if" || w == "case" || w == "loop") {
-            ++depth;
-        }
-    }
-    return stop;
 }
 
 // A subtype's range as written (`(7 downto 0)`), and its bounds where they are numbers.

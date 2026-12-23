@@ -336,7 +336,7 @@ struct Config {
     std::string hdl_lint = "auto";   // the lint run on a saved Verilog source: "auto" (Verilator, else verible), "verilator", "verible", "none"
     std::string docstring_style = "google";  // a Python docstring written from a def's signature (/** and """ then Enter): "google", "numpy" or "sphinx"
     std::string hdl_drivers = "design";  // gD's drivers and loads: "design" through the elaborated design (yosys), "text" the lines of its module that name it
-    bool hdl_checks = true;          // blit's own checks of always blocks (latches, = and <= in the wrong kind)
+    bool hdl_checks = true;          // blit's own checks of HDL sources (latches, = and <= in the wrong kind of block, sensitivity lists, resets, clocks)
     std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (the project's own, from .blit/sim.json or its Makefile, else Icarus, else Verilator, else xsim; a VHDL one GHDL, else nvc, else xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it

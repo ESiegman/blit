@@ -102,7 +102,8 @@ DOMAINS = {
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch
         embcheck scpi loopback devicedesk devicelist holders""",
-    "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
+    "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
+        rtlcheck rtlmodel rtlverilog rtlvhdl
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs

@@ -216,7 +216,7 @@
 ---------------------------------------------------------------- HDL and FPGAs
 -- blit.opt.hdl.filelist = ""         -- the design's file list, by name or path in the working folder; "": files.f, rtl.f, ... found there
 -- blit.opt.hdl.lint = "auto"         -- the lint run on a saved Verilog file: "auto" (Verilator, else verible), "verilator", "verible", "none"
--- blit.opt.hdl.checks = true         -- blit's own checks of always blocks: latches, and = or <= in the wrong kind of block
+-- blit.opt.hdl.checks = true         -- blit's own checks of HDL sources: latches, = or <= in the wrong kind of block, sensitivity lists, unsafe resets, clocks that can glitch
 -- blit.opt.hdl.drivers = "design"    -- gD's drivers and loads: "design" (through the elaborated design, by yosys) or "text" (the module's lines that name it)
 -- blit.opt.hdl.simulator = "auto"    -- what runs a testbench from its gutter mark: "auto" (the project's own, else Icarus, Verilator, xsim; for VHDL GHDL, nvc, xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
 -- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"

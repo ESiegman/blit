@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of Verilog sources](#checks-of-verilog-sources) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -61,9 +61,9 @@ A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
 
-### Checks of Verilog sources
+### Checks of HDL sources
 
-A `.sv` or `.v` file is checked as it is
+A `.sv`, `.v`, `.vhd` or `.vhdl` file is checked as it is
 opened and each time it is saved, its problems in the Problems tab (and
 at their lines) under three headings:
 
@@ -75,8 +75,10 @@ at their lines) under three headings:
   before them. A blocking assignment (`=`) in a clocked block
   (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
   combinational block are said too; a variable the block declares itself
-  is left alone. `blit.opt.hdl.checks = false` turns them off.
-- **Instances' ports**: each instance of a module the design has, against
+  is left alone. The checks of [the design's
+  logic](#sensitivity-lists-resets-and-clocks), for Verilog and VHDL, are
+  under this heading too. `blit.opt.hdl.checks = false` turns them all off.
+- **Instances' ports** (Verilog): each instance of a module the design has, against
   that module's ports as they are now: a port the instance leaves out
   (one added to the module since, say), and one it connects that the
   module has not got. An instance connected by position is only checked
@@ -85,7 +87,9 @@ at their lines) under three headings:
 - **Lint**: Verilator's `--lint-only -Wall` on the project's file list
   (`-f`, in the list's folder), else on the file, with the modules beside
   it found by `-y`; where Verilator is not installed, verible's
-  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
+  (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
+  runs on a worker; a file saved
   while it runs is linted once it ends. Each line is a problem with
   Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
   waiver files (`.vlt`, Verilator's configuration, in its folder or one
@@ -100,6 +104,37 @@ at their lines) under three headings:
   `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.
+
+### Sensitivity lists, resets and clocks
+
+These checks read a design's processes and assignments the same way in
+Verilog and in VHDL, with no tool to install:
+
+- **A sensitivity list that leaves out a signal** the block reads
+  (`always @(a) q = a & b;`, `process (a)`): a simulation does not see it
+  change, and the hardware does. For a clocked VHDL process, that is its
+  clock and its asynchronous reset. In Verilog, a signal with no
+  `posedge` or `negedge` in a list that has some is said too.
+- **An asynchronous reset that is decoded** by logic that can glitch, such
+  as a counter's comparison or a mask. Several resets put together so that
+  any of them resets (`rst | ~rst_n`) are fine, and so is one that comes
+  straight from a register.
+- **An asynchronous reset taken both ways**: when high in one block and when
+  low in another, or tested for the level its edge does not start it at.
+- **An asynchronous reset that loads a signal** rather than a constant.
+- **An asynchronous reset that leaves out a register** which the same block
+  sets: the register keeps its value while the reset is held, so the reset
+  becomes its clock enable. A block of its own, with no reset, is fine.
+- **A clock that comes from logic** which can glitch: `clk & en`, a choice
+  between two clocks, a counter decoded. A gate that holds its enable while
+  the clock is active is fine (the enable from a latch open in the other
+  half of the clock, or from a register on its other edge), and so are an
+  inverted clock and one bit of a counter.
+
+A clock or a reset is followed through names, and into the instances it is
+given to, so a gated clock is found where only another file's module uses
+it. blit says nothing where it cannot see what drives a signal, such as a
+clock gate cell the design's sources do not have.
 
 ### Instances
 
