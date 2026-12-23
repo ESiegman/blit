@@ -1664,6 +1664,131 @@ to measure and compare there (a supply's current next to the firmware's
 own trace); `x` stops. Each instrument's link runs on its own thread, so a
 slow one never holds up the window. Closing its tab closes the link.
 
+### An oscilloscope's traces
+
+**Capture an oscilloscope's traces…** (`\ h h o`) reads what a scope has
+into a wave tab. Type its address, as above; each channel that is on is a
+plot in volts, by the label the scope has for it, and `trigger` marks the
+trigger. After the address you can say more:
+
+- `192.168.1.60 single`: arm it, wait for its trigger, then read that. A
+  message says it is waiting, with **Stop** on it (**Stop the oscilloscope's
+  capture**, `\ h h O`);
+- `192.168.1.60 1,3`: those channels, whether they are on or not;
+- `192.168.1.60 points=50000`: how many samples to keep of each channel, a
+  million unless you say. Of a longer record the lowest and the highest of each stretch are
+  kept, so a glitch one sample wide is still there.
+
+A scope that was running is stopped, read, and set running again. Its trace
+is on the [shared time cursor](#one-time-cursor-across-tabs), so an edge on
+the scope marks the line the board printed then. A scope does not say when
+it triggered: blit takes the time from when the scope says it stopped,
+and the message says how far off that may be ("give or take 6 ms"). A
+scope that had stopped before you asked cannot be placed; **Align this
+tab's time with the shared cursor** (`\Ta`) does it by hand.
+
+### Supply rails
+
+**Show the supply rails** (`\ h h r`) shows the project's rails in a tab:
+what each is set to, whether it is on, and the volts, amps and watts it
+measures. The rails are in a table, `.blit/rails.csv`, which blit offers to
+make. A row is a step, made from the top down:
+
+```csv
+rail,instrument,channel,volts,amps,wait ms
+3V3,192.168.1.50,1,3.3,0.5,
+1V2,192.168.1.50,2,1.2,1,10
+VBAT,/dev/usbtmc0,1,4.2,,
+3V3,,,2.7,,500
+VBAT,,,off,,
+```
+
+A rail's first row names its supply and channel, sets its volts and the most
+amps (left as they are when empty), and turns it on. A later row for the same
+rail sets it again, or turns it `off`. `wait ms` is how long to wait before
+the step. Opening the tab only asks the supplies how they are: nothing is
+set or turned on until you say so.
+
+- `t` runs the table. A step the supply refuses ends the run there, and
+  the message names the table's line; the rails before it stay on.
+- `0` turns every rail off (**Turn every supply rail off**, `\ h h 0`,
+  from anywhere): the last one first, before anything else that is waiting.
+- `o` turns the rail on the cursor's line on or off, `v` sets its volts and
+  `a` its most amps (`250 mA`).
+- `l` logs every rail's volts, amps and watts into a wave tab, on the
+  shared time cursor. `x` stops the log, or the table's run.
+- `m` measures again; `e` opens the table.
+
+What a supply answers with an error is said as it words it. Closing the tab
+leaves the supplies as they are. Scripts reach the same rails: see
+[Supplies and rails](hardware-tests.md#supplies-and-rails).
+
+### Describing an instrument
+
+Each make says these things in commands of its own. blit has descriptions
+of these, chosen by the answer to `*IDN?`:
+
+| | |
+| --- | --- |
+| Oscilloscopes | Keysight InfiniiVision (2000 to 6000 X, 1000 X, EDUX), Rigol DS1000Z and MSO1000Z, Tektronix MDO3000, MDO4000, DPO and MSO 2000 to 4000, Tektronix 2 to 6 Series, Siglent SDS1000X-E and SDS2000X-E |
+| Supplies | Keysight E36311A to E36313A, Rigol DP800, Siglent SPD3303X |
+
+They follow the makers' programming guides and were tried on simulated
+instruments only, none yet on a real one.
+
+Another make needs no change to blit: put its commands in a file in the
+project, `.blit/instruments/NAME.json`. A supply that takes the usual SCPI
+commands needs four lines:
+
+```json
+{ "name": "ACME PSU",
+  "like": "SCPI supply",
+  "makers": ["ACME"],
+  "models": ["PSU3*"] }
+```
+
+`like` takes everything not said here from another description, one of
+blit's (by the names in the table's rows: `Rigol DS1000Z`, `Rigol DP800`,
+`Siglent SPD3303X`, `Keysight E36300`, `Keysight InfiniiVision`,
+`Tektronix MDO and DPO`) or one of yours read before it. `makers` and `models` are matched with the first two
+fields of the `*IDN?` answer (`*` is any letters, `?` one). A project's file comes
+before blit's own, so it can also correct one. A file holds one
+description or a list of them. A file that is wrong is left out, and blit says why.
+
+| Key | |
+| --- | --- |
+| `kind` | `scope` or `supply` |
+| `channels` | their names, as the commands write them in `{ch}` |
+| `pause_ms` | a rest between two commands, for one that loses them otherwise |
+
+Every command is a text or a list of them, sent in order. A supply's:
+
+| Key | |
+| --- | --- |
+| `volts`, `amps`, `on`, `off` | set `{v}` volts, set the most amps to `{a}`, turn channel `{ch}` on and off |
+| `measured volts?`, `measured amps?` | what it measures |
+| `volts?`, `amps?`, `on?` | how it is set (left out: not shown) |
+| `is_on` | when `on?` answers with more than on or off, a formula of its number `x` and of `ch`: `(x >> 4) & 1` |
+| `error?` | its next error, 0 when there is none |
+
+A scope's:
+
+| Key | |
+| --- | --- |
+| `was` | queries asked first; their answers can go into later commands as `{name}` |
+| `begin`, `end` | sent before and after everything else |
+| `shown`, `label` | whether channel `{ch}` is on, and its label |
+| `state` | whether it is running: `stopped` is the word it answers with when it is not, or `running` a formula of its number `x` |
+| `stop`, `run`, `single` | stop it, run it again, arm it for one trigger |
+| `setup` | choose channel `{ch}` and the format its samples come in |
+| `values` | numbers for the formulas, each a name with its query, or `[query, field]` for one field of an answer with commas |
+| `count` | how many samples there are, a formula |
+| `chunk`, `part` | the most samples in one read, and the commands that choose samples `{first}` to `{last}` |
+| `scale` | like `values`, for those asked again once a part is chosen |
+| `read` | the query that answers with the samples, as a block (`#9000001200…`) |
+| `bytes`, `signed`, `big_endian` | a sample is 1 or 2 bytes, signed or not, the high byte first or not |
+| `to_volts`, `to_seconds` | formulas of the values: a sample's number `x` to volts, its place `i` (from 0) to seconds from the trigger |
+
 ## A USB device's descriptors
 
 **Show a USB device's descriptors…** (`\ h h u`) lists the USB devices
@@ -2734,7 +2859,8 @@ The bus's time is the host's wall clock. A tab whose clock blit knows by
 it is linked as it opens: a monitor, by its lines' times, and a PPK2
 recording, whose VCD says when its first sample was (a `$comment` with
 `unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
-too). So the current and the board's log line up with no setting. So
+too). So are an instrument's logged readings, a scope's traces and the supply
+rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So
 does a trace of system calls (strace's or fs_usage's, whose times are the
 wall clock's) and a bpftrace program's plot (see
 [system calls on a timeline](debug-and-profile.md#system-calls-on-a-timeline)).
