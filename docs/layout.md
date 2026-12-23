@@ -555,8 +555,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
-- `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
 - `simbuild.cpp, simbuild.hpp`: A simulation configuration (svconfig.hpp) made one to be debugged
+- `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
 - `simdap.cpp, simdap.hpp`: blit --sim-dap: a simulation's debugger as a debug adapter (simdap.cpp).
 - `simdrive.cpp, simdrive.hpp`: A simulation held at a statement by whichever simulator runs it, through one interface
 - `simprobe.cpp, simprobe.hpp`: A SystemVerilog design made one that can be stopped at a line, by any simulator
@@ -914,7 +914,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
 - `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
-- `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
