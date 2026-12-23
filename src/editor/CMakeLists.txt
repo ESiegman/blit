@@ -92,6 +92,9 @@ target_sources(blit PRIVATE
   espparts.cpp
   filelist.cpp
   flash.cpp
+  floorplan.cpp
+  floorplandraw.cpp
+  floorplannextpnr.cpp
   flowchart.cpp
   foldercmp.cpp
   folderopts.cpp
