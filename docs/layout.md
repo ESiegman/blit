@@ -206,6 +206,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
+- `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
 - `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
@@ -404,6 +405,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `memmapdraw.cpp`: A memory map drawn (memmap.hpp has the map, diagram.hpp the drawing)
 - `memmapld.cpp`: An existing GNU ld script read as a memory map (memmap.hpp)
 - `memsnap.cpp, memsnap.hpp`: Snapshots of a chip's memory, and two of them compared byte by byte
+- `memtext.cpp, memtext.hpp`: A memory's contents as text, the files an HDL design's block RAM starts with
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
@@ -460,6 +462,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
+- `rawdisasm.cpp, rawdisasm.hpp`: Instructions with no program file around them
 - `redact.cpp, redact.hpp`: Secrets hidden on screen
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
@@ -608,6 +611,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
+- `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git

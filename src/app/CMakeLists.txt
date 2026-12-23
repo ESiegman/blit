@@ -22,6 +22,7 @@ add_executable(blit
   appcallorder.cpp
   appcan.cpp
   appcapture.cpp
+  appbram.cpp
   appchip.cpp
   appci.cpp
   appcite.cpp

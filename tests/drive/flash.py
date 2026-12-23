@@ -1142,7 +1142,7 @@ def test_the_keys(t):
     for k in ("vim:gB", "key:" + chord):
         t.check("%s flashes the board" % k, flash(t, "probe-rs", "open:%s/notes.txt;%s;flashwait;go:a;buildwait;progressdump" % (P, k)), FLASHED + "\n" + PROBE_RS)
     got = flash(t, "probe-rs", "open:%s/notes.txt;key:cmd+shift+p;text:program the fpga;finddump;key:Escape" % P)
-    t.check("the command search: programming the FPGA, both ways, first", search(got, (r" Record .*", "")), "Program the FPGA (SRAM) Program the FPGA's flash Program the FPGA, load the program and debug it")
+    t.check("the command search: programming the FPGA, both ways, first", search(got, (r" (Record|Put the program) .*", "")), "Program the FPGA (SRAM) Program the FPGA's flash Program the FPGA, load the program and debug it")
 
 
 # ---------------------------------------------------------------- the Boards view

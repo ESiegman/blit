@@ -153,6 +153,7 @@ class RtosFeature;
 class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
+class BramFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
@@ -2038,6 +2039,7 @@ private:
     RegsFeature& regs();
     ItraceFeature& itrace();
     ChipFeature& chip();
+    BramFeature& bram();
     DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
