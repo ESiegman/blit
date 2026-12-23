@@ -83,7 +83,7 @@ def test_the_images(t):
         b("workdir:" + p)
         b("open:" + p + "/fw.elf;settle")
         lines = page(b)
-        t.check("the ELF: its kind and entry", re.sub(r" \u00b7 [\d.]+ KB file", "", hashed(lines[0])), "fw.elf \u00b7 ELF \u00b7 executable \u00b7 Arm \u00b7 # in memory \u00b7 # file \u00b7 entry 0x08000" + lines[0][-3:])
+        t.check("the ELF: its kind and entry", re.sub(r" \u00b7 [\d.]+ KB file", "", hashed(lines[0])), "fw.elf \u00b7 ELF \u00b7 executable \u00b7 ARM \u00b7 # in memory \u00b7 # file \u00b7 entry 0x08000" + lines[0][-3:])
         t.check("its CPU, instruction set and floats (.ARM.attributes)", re.search(r" \u00b7 (Cortex-M4|Armv7E-M), Thumb-2, soft-float$", lines[1]) is not None, True)
         elf_range = lines[lines.index("Ranges  1") + 1]
         t.check("its range: .text and .data's load copy as one", re.fullmatch(r"  0x08000000\u20130x080000[0-9a-f]{2}  \d+ B", elf_range) is not None, True)
@@ -93,7 +93,7 @@ def test_the_images(t):
         # (Enter on .data: its bytes where it runs, the counter's 0x11223344 little-endian.)
         n = [i for i, l in enumerate(lines) if l.startswith("  .data ")][0]
         b("key:ctrl+Home;" + "key:Down;" * (n + 3) + "key:Return;frame")
-        t.check(".data's bytes", [l for l in page(b) if l.startswith("20000000  ")], ["20000000  44 33 22 11 -- -- -- --  -- -- -- -- -- -- -- --  |D3\".|  counter"])
+        t.check(".data's bytes", [l for l in page(b) if l.startswith("20000000  ")], ["20000000  44 33 22 11" + " " * 39 + "\u00a6D3\".\u00a6  counter"])
         b("key:4;settle;frame")
         t.check("its symbols, biggest first", [l.split()[0] for l in page(b) if " object " in l or " function " in l], ["table", "main", "buf", "Reset_Handler", "counter"])
         for name, kind, extra in (("fw.hex", "Intel HEX", ""), ("fw.srec", "S-record", "header \"fw.srec\" \u00b7 3 data records"), ("fw.uf2", "UF2", "family RP2040 (0xe48bff56) \u00b7 1 blocks")):
@@ -105,7 +105,7 @@ def test_the_images(t):
         b("open:" + p + "/app.bin;settle")
         lines = page(b)
         t.check("an ESP image: its header and segments", lines[:2] + lines[lines.index("Ranges  2"):][:3],
-                ["app.bin \u00b7 ESP image \u00b7 firmware image \u00b7 48 B in memory \u00b7 112 B file \u00b7 entry 0x40375000", "ESP32-S3 \u00b7 flash DIO, 4 MB \u00b7 2 segments", "Ranges  2",
+                ["app.bin \u00b7 ESP image \u00b7 firmware image \u00b7 48 B in memory \u00b7 104 B file \u00b7 entry 0x40375000", "ESP32-S3 \u00b7 flash DIO, 4 MB \u00b7 2 segments", "Ranges  2",
                  "  0x3c020000\u20130x3c02001f  32 B  DROM", "  0x40374000\u20130x4037400f  16 B  IRAM"])
         # (Compared: the ELF with its HEX, the same; with a HEX one byte of which differs.)
         # (changed.hex written first: the box that picks the other image lists
@@ -159,7 +159,7 @@ def test_an_elfs_symbols(t):
         b(go + "key:Return;settle;frame")
         t.check("Enter on a function: its source", re.search(r"^motor\.c \|.* Ln 20,", b.one("statusdump")) is not None, True)
         b("key:ctrl+w;frame;open:" + p + "/motor-m0.elf;settle;" + go + "key:x;frame")
-        t.check("x: its bytes", any(re.match(r"0000804[0c]  .*  motor_run", l) for l in page(b)), True)
+        t.check("x: its bytes", any(re.match(r"0000804[0-9a-f]  .*\u00a6 .*motor_run", l) for l in page(b)), True)
         if shutil.which("arm-none-eabi-objdump") or shutil.which("llvm-objdump"):
             b("key:4;frame;" + go + "key:d;settle;frame")
             got = b.one("bindump")

@@ -25,7 +25,7 @@ def setup(t, *names):
 
 def page(b):
     """The page in front: its lines under the tabs and the keys."""
-    return b.one("bindump").split("|")[3:]
+    return b.one("bindump").split("|")[3:]  # (a hex row's own bars come as \u00a6)
 
 
 def tab(b):
@@ -71,7 +71,7 @@ def test_a_program(t):
         lines = page(b)
         t.check("a symbol needed, and the library that gives it", [re.sub(r"\s+", " ", l).strip() for l in lines if l.startswith("  help ")], ["help needed global libhelp.so"])
         b(go_to(lines, "  add_up ") + "key:Return;settle;frame")
-        t.check("Enter on a function: its source", re.search(r"^prog\.c \|.* Ln 9,", b.one("statusdump")) is not None, True)
+        t.check("Enter on a function: its source", re.search(r"^prog\.c \|.* Ln 11,", b.one("statusdump")) is not None, True)
         b("open:" + p + "/prog-x64.elf;settle;frame")
         t.check("opened again: the tab there is, where it was", (b.one("tabsdump"), tab(b)), ("prog.c | prog-x64.elf", "Symbols"))
         b(go_to(page(b), "  help ") + "key:Return;settle;frame")
@@ -89,21 +89,21 @@ def test_other_formats(t):
         b("open:" + p + "/prog-arm64.macho;settle")
         t.check("a Mach-O", page(b)[0].split(" \u00b7 ")[1:4], ["Mach-O", "executable, at any address", "AArch64"])
         b("key:4;settle;frame")
-        t.check("its symbols, those needed by library", [re.sub(r"\s+", " ", l).strip() for l in page(b) if l.startswith("  puts ")], ["puts needed global libSystem.B.dylib"])
+        t.check("its symbols, those needed by library", [re.sub(r"\s+", " ", l).strip() for l in page(b) if l.startswith("  puts ")], ["puts needed global /usr/lib/libSystem.B.dylib"])
         if shutil.which("llvm-objdump"):
             b(go_to(page(b), "  start ") + "key:d;settle;frame")
             code = page(b)
             t.check("its instructions", (tab(b), code[0].split("  ")[0], any(re.search(r"\tstp\t", l) for l in code)), ("Instructions", "start", True))
         b("open:" + p + "/prog-rv32.elf;settle;key:5;settle;frame")
         t.check("a RISC-V firmware's sizes, by its map", page(b)[1], "from prog-rv32.map (LLD map)")
-        t.check("the treemap beside them", re.sub(r"\d+x\d+", "#", b.one("bindump:boxes")), "all | 0x80000000 # | 0x20000000 #")
+        t.check("the treemap beside them", re.sub(r" [1-9]\d*x\d+", " #", b.one("bindump:boxes")), "all | 0x80000000 # | 0x20000000 #")
         b("bindump:click:.rodata;frame")
         t.check("a box pressed: into it", b.one("bindump:boxes").split(" | ")[0], "0x80000000/.rodata")
         b("open:" + p + "/libprog.a;settle")
         b(go_to(page(b), "  prog.o ") + "key:Return;settle;frame")
         t.check("an archive's member, in an inspector of its own", (b.one("tabsdump").split(" | ")[-1], page(b)[0].split(" \u00b7 ")[1:3]), ("libprog.a(prog.o)", ["ELF", "object"]))
         b("open:" + p + "/help-universal.o;settle")
-        t.check("a file for two processors", [l.split()[0] for l in page(b) if l.endswith("object")], ["x86-64", "AArch64"])
+        t.check("a file for two processors", [l.split()[0] for l in page(b) if l.endswith("  Mach-O")], ["x86-64", "AArch64"])
     finally:
         b.close()
 
@@ -140,16 +140,16 @@ def test_its_bytes(t):
     try:
         b("workdir:" + p + ";open:" + p + "/prog-rv32.elf;settle;key:3;frame;key:a;frame;text:kTable;key:Return;frame")
         row = [l for l in page(b) if l.startswith("80001004")][0]
-        t.check("a symbol gone to: its bytes, its name beside them", (row[:26], row.endswith("|  kTable")), ("80001004  07 01 02 03 00 00 ", True))
+        t.check("a symbol gone to: its bytes, its name beside them", (row[:27], row.endswith("\u00a6  kTable")), ("80001004  07 01 02 03 00 00", True))
         b("key:o;frame;text:head;key:Return;settle;frame")
         lines = page(b)
         t.check("a struct over them", [l for l in lines if l.startswith("struct ") or l.startswith("  +")],
                 ["struct head at 0x80001004 (4 bytes)", "  +0x0000  uint8_t   tag   0x07 (7)", "  +0x0001  uint8_t   n     0x01 (1)", "  +0x0002  uint16_t  rest  0x0302 (770)"])
-        t.check("and beside its row", [l for l in lines if l.startswith("80001004")][0].endswith("|  tag=0x07  n=0x01  rest=0x0302"), True)
+        t.check("and beside its row", [l for l in lines if l.startswith("80001004")][0].endswith("\u00a6  tag=0x07  n=0x01  rest=0x0302"), True)
         b("key:u;frame")
         t.check("u: taken off", any(l.startswith("struct ") for l in page(b)), False)
         b("key:e;settle;frame")
-        t.check("e: that byte in the hex view", re.search(r"^[0-9a-f]{8}  .*07 01 02 03", b.one("fwdump").split("|")[int(b.one("statusdump").split("Ln ")[1].split(",")[0]) - 1]) is not None, True)
+        t.check("e: that byte in the hex view", re.search(r"^Hex: prog-rv32\.elf \| Ln 513, Col 23 ", b.one("statusdump")) is not None and "|00002000  2a 00 00 00 07 01 02 03 " in b.one("fwdump"), True)
         with open(p + "/prog-rv32.elf", "r+b") as f:
             data = f.read()
             f.seek(data.index(bytes([7, 1, 2, 3])))

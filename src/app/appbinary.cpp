@@ -120,8 +120,9 @@ struct BinaryFeature::Tab : BinHost {
     // A path as the build had it, moved since or mapped: the file of that
     // name beside this one, else in the folder.
     bool source(const std::string& want, u32 line, const std::string& symbol) override {
-        std::string p = want;
         const std::string root = f.workspace_.build_root(), base = base_of(want);
+        // (A relative path is from where it was compiled: looked for from the folder.)
+        std::string p = want.starts_with('/') ? want : (root.empty() ? parent_of(path) : root) + "/" + std::string(want.starts_with("./") ? want.substr(2) : want);
         if (fs_kind(p) != 1 && !path.empty() && !is_remote(path)) {
             if (const std::string beside = parent_of(path) + "/" + base; fs_kind(beside) == 1) p = beside;
             else if (!root.empty() && !is_remote(root))
@@ -214,7 +215,8 @@ std::shared_ptr<BinaryFeature::Tab> BinaryFeature::make(const std::string& path,
     d->title = name;
     d->read_only = d->no_numbers = d->no_minimap = true;
     d->ed.path.clear();
-    d->code_styles = {"type", "string", "markup.heading"};  // (BinStyle's from kBinFieldA on)
+    d->ed.tab_width = 8;  // (an objdump's columns)
+    d->code_styles = {"type", "string", "keyword"};  // (BinStyle's from kBinFieldA on)
     auto t = std::make_shared<Tab>(*this);
     t->self = t, t->doc = d->id, t->path = path, t->name = name;
     tabs_[d->id] = t;
@@ -612,9 +614,7 @@ std::string BinaryFeature::dump(const std::string& arg) {
                 if (p.tree->nodes[b.node].name == want) return keep->view->node(b.node), "clicked " + want;
         return "no " + want;
     }
-    out = panels_.tab_text(t->doc);
-    for (char& c : out)
-        if (c == '\n') c = '|';
+    for (const char c : panels_.tab_text(t->doc)) out += c == '\n' ? "|" : c == '|' ? "\xC2\xA6" : std::string(1, c);  // (a hex row's own bars: broken ones)
     return out;
 }
 

@@ -1689,7 +1689,7 @@ private:
     // and decision records with the code that cites them.
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
-    // generator expressions and targets; a compiler cache's hits; ELF files;
+    // generator expressions and targets; a compiler cache's hits;
     // undefined references; two compilers' assembly.
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).

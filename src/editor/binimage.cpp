@@ -64,8 +64,9 @@ FwImage bin_image(const BinFile& f) {
         if (s.loaded && !s.bytes.empty()) in.push_back(&s);
     std::ranges::stable_sort(in, {}, &BinSection::addr);
     for (const BinSection* s : in) {
-        if (!img.ranges.empty() && img.ranges.back().addr + img.ranges.back().bytes.size() == s->addr) img.ranges.back().bytes += s->bytes;
-        else img.ranges.push_back({s->addr, std::string(s->bytes), {}});
+        // (An image's ranges stay as they are, with the names it has for them.)
+        if (!f.ranges && !img.ranges.empty() && img.ranges.back().addr + img.ranges.back().bytes.size() == s->addr) img.ranges.back().bytes += s->bytes;
+        else img.ranges.push_back({s->addr, std::string(s->bytes), f.ranges && !s->name.starts_with("range ") ? s->name : std::string()});
     }
     return img;
 }

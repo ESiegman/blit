@@ -152,10 +152,12 @@ public:
                 if (c.changes[i].kind == kind && bin_has(c.changes[i].name, filter_)) in.push_back(i);
             if (in.empty()) continue;
             p.end();
-            p.add(kTitles[kind], kBinName), p.add("  " + std::to_string(in.size()) + (filter_.empty() ? "" : " \xC2\xB7 \"" + filter_ + "\"") + (in.size() > kMost ? ", the first " + std::to_string(kMost) : ""), kBinMuted), p.end();
+            const std::string count = "  " + std::to_string(in.size()) + (filter_.empty() ? "" : " \xC2\xB7 \"" + filter_ + "\"") + (in.size() > kMost ? ", the first " + std::to_string(kMost) : "");
             size_t w = 8;
             if (in.size() > kMost) in.resize(kMost);
             for (const u32 i : in) w = std::max(w, std::min<size_t>(c.changes[i].name.size(), 56));
+            const std::string_view title = kTitles[kind];
+            p.add(title, kBinName), p.add(kind == Change::kLibrary ? count : bin_pad(count, std::max(w + 4 - title.size(), count.size() + 1)) + bin_right("Before", 10) + "  " + bin_right("Now", 10) + "  " + bin_right("Change", 11), kBinMuted), p.end();
             for (const u32 i : in) {
                 const Change& x = c.changes[i];
                 const bool more = x.now > x.before;

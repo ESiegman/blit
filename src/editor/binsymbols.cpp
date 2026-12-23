@@ -133,6 +133,7 @@ private:
     }
     // A path by its last two names: "drivers/uart.o", "libc_nano.a(lib_a-puts.o)".
     static std::string short_of(std::string_view path) {
+        if (path.starts_with("./")) path.remove_prefix(2);
         const size_t last = path.substr(0, path.find('(')).rfind('/');
         const size_t before = last == std::string_view::npos || !last ? last : path.rfind('/', last - 1);
         return std::string(before == std::string_view::npos ? path : path.substr(path.find('(') != std::string_view::npos ? last + 1 : before + 1));

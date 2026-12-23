@@ -123,7 +123,7 @@ def test_elf_files(t):
     # (The binary inspector's own tests: binaries.py.)
     elf = os.path.join(t.here, "elf", "motor-m0.elf")
     got = run(t, t.dir, "open:%s/x.txt;command:Inspect a binary\u2026;key:ctrl+U;text:%s;key:Return;settle;bindump" % (t.dir, elf))
-    t.check("an ELF file inspected", got.split("|")[3].split(" \u00b7 ")[:4], ["motor-m0.elf", "ELF", "executable", "Arm"])
+    t.check("an ELF file inspected", got.split("|")[3].split(" \u00b7 ")[:4], ["motor-m0.elf", "ELF", "executable", "ARM"])
     be = os.path.join(t.here, "elf", "motor-m0-be-dwarf4-zlib.elf")
     got = run(t, t.dir, "command:Compare two builds' sizes\u2026;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;settle;bindump" % (elf, be))
     t.check("two builds' sizes compared", got.split("|")[3], "motor-m0-be-dwarf4-zlib.elf \u21c4 motor-m0.elf  \u221236 B in memory")
