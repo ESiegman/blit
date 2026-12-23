@@ -1,4 +1,4 @@
-// A diagram saved as a picture (diagramsave.hpp): a PNG's bytes read back
+// A diagram saved as a picture (diagramsave.hpp, pngwrite.hpp): a PNG's bytes read back
 // as the pixels that went in, its parts' sums right; an SVG's shapes.
 #include <zlib.h>
 
@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "diagramsave.hpp"
+#include "pngwrite.hpp"
 
 using namespace blit;
 
@@ -24,7 +25,7 @@ static u32 be32(const std::string& s, size_t at) {
     return v;
 }
 
-// A PNG of ours read back (rows of filter 2 only): "WxH channels ok", or what is wrong.
+// A PNG of ours read back (rows as they are, or what they differ by from the left or from above): "WxH channels ok", or what is wrong.
 static std::string back(const std::string& png, const std::vector<u8>& rgba) {
     if (!png.starts_with("\x89PNG\r\n\x1a\n")) return "no signature";
     std::string kinds, data;
@@ -45,9 +46,10 @@ static std::string back(const std::string& png, const std::vector<u8>& rgba) {
     if (uncompress(reinterpret_cast<Bytef*>(raw.data()), &size, reinterpret_cast<const Bytef*>(data.data()), static_cast<uLong>(data.size())) != Z_OK || size != raw.size()) return "does not unpack";
     std::vector<u8> above(w * channels, 0);
     for (size_t y = 0; y < h; ++y) {
-        if (raw[y * (w * channels + 1)] != 2) return "another filter";
+        const char filter = raw[y * (w * channels + 1)];
+        if (filter < 0 || filter > 2) return "another filter";
         for (size_t x = 0; x < w * channels; ++x) {
-            above[x] = static_cast<u8>(above[x] + static_cast<u8>(raw[y * (w * channels + 1) + 1 + x]));
+            above[x] = static_cast<u8>((filter == 2 ? above[x] : filter == 1 && x >= channels ? above[x - channels] : 0) + static_cast<u8>(raw[y * (w * channels + 1) + 1 + x]));
             if (above[x] != rgba[(y * w + x / channels) * 4 + x % channels]) return "another pixel";
         }
     }
@@ -57,10 +59,13 @@ static std::string back(const std::string& png, const std::vector<u8>& rgba) {
 int main() {
     std::vector<u8> px(31 * 17 * 4);
     for (size_t k = 0; k < px.size(); ++k) px[k] = k % 4 == 3 ? u8{255} : static_cast<u8>(k * 37 % 251);
-    check("opaque", back(png_bytes(px.data(), 31, 17), px), "31x17 3 IHDR IDAT IEND ");
-    px[7] = 40;
-    check("with alpha", back(png_bytes(px.data(), 31, 17), px), "31x17 4 IHDR IDAT IEND ");
-    check("nothing", png_bytes(px.data(), 0, 5), "");
+    check("opaque", back(png_write(px.data(), 31, 17), px), "31x17 3 IHDR IDAT IEND ");
+    // Pixels have their colours multiplied by their alpha; a PNG's have not.
+    std::vector<u8> plain = px;
+    px[4] = 40, px[5] = 20, px[6] = 0, px[7] = 40;
+    plain[4] = 255, plain[5] = 128, plain[6] = 0, plain[7] = 40;
+    check("with alpha", back(png_write(px.data(), 31, 17), plain), "31x17 4 IHDR IDAT IEND ");
+    check("nothing", png_write(px.data(), 0, 5), "");
 
     Drawing d;
     d.w = 20.5f, d.h = 10;

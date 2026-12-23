@@ -1,7 +1,5 @@
 #include "diagramsave.hpp"
 
-#include <zlib.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -9,18 +7,6 @@
 namespace blit {
 
 namespace {
-
-void be32(std::string* out, u32 v) {
-    for (int k = 24; k >= 0; k -= 8) *out += static_cast<char>((v >> k) & 0xFF);
-}
-
-void chunk(std::string* out, const char* kind, const std::string& data) {
-    be32(out, static_cast<u32>(data.size()));
-    const size_t from = out->size();
-    *out += kind;
-    *out += data;
-    be32(out, static_cast<u32>(crc32(0, reinterpret_cast<const Bytef*>(out->data() + from), static_cast<uInt>(out->size() - from))));
-}
 
 // Two decimals, and none it does not need.
 std::string num(float v) {
@@ -56,39 +42,6 @@ std::string paint(const char* what, DiagramColour c) {
 }
 
 }  // namespace
-
-std::string png_bytes(const u8* rgba, int w, int h) {
-    if (w <= 0 || h <= 0) return {};
-    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-    bool opaque = true;
-    for (size_t k = 0; k < n && opaque; ++k) opaque = rgba[k * 4 + 3] == 255;
-    const size_t channels = opaque ? 3 : 4, row = static_cast<size_t>(w) * channels;
-    // Each row as what it differs from the one above by: a diagram's rows are mostly the same.
-    std::string raw((row + 1) * static_cast<size_t>(h), '\0');
-    for (size_t y = 0; y < static_cast<size_t>(h); ++y) {
-        raw[y * (row + 1)] = 2;
-        for (size_t x = 0; x < static_cast<size_t>(w); ++x)
-            for (size_t c = 0; c < channels; ++c) {
-                const size_t at = (y * static_cast<size_t>(w) + x) * 4 + c;
-                const u8 up = y ? rgba[at - static_cast<size_t>(w) * 4] : u8{0};
-                raw[y * (row + 1) + 1 + x * channels + c] = static_cast<char>(static_cast<u8>(rgba[at] - up));
-            }
-    }
-    uLongf size = compressBound(static_cast<uLong>(raw.size()));
-    std::string packed(size, '\0');
-    if (compress2(reinterpret_cast<Bytef*>(packed.data()), &size, reinterpret_cast<const Bytef*>(raw.data()), static_cast<uLong>(raw.size()), 6) != Z_OK) return {};
-    packed.resize(size);
-    std::string out = "\x89PNG\r\n\x1a\n";
-    std::string head;
-    be32(&head, static_cast<u32>(w)), be32(&head, static_cast<u32>(h));
-    head += '\x08';
-    head += static_cast<char>(opaque ? 2 : 6);
-    head.append(3, '\0');
-    chunk(&out, "IHDR", head);
-    chunk(&out, "IDAT", packed);
-    chunk(&out, "IEND", {});
-    return out;
-}
 
 std::string svg_text(const Drawing& d, const DiagramFont& font, const DiagramPalette& pal) {
     std::string out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + num(d.w) + "\" height=\"" + num(d.h) + "\" viewBox=\"0 0 " + num(d.w) + " " + num(d.h) + "\">\n";

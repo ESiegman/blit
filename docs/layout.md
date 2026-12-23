@@ -404,7 +404,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `plantumlplan.cpp`: PlantUML's plans (plantuml.hpp)
 - `plantumlsequence.cpp`: PlantUML's sequence and state diagrams, as Mermaid's (plantuml.hpp).
 - `plotfiles.cpp, plotfiles.hpp`: A live figure's files read (blit_mpl and blit_session write them beside its picture; appplots.cpp draws and brushes it)
-- `pngwrite.cpp, pngwrite.hpp`: Pixels written as a PNG (a pasted picture that came as a TIFF or a BMP), and packed the way a PNG packs them, which a PDF's pictures are too (pdfwrite.cpp).
+- `pngwrite.cpp, pngwrite.hpp`: Pixels written as a PNG (a pasted picture that came as a TIFF or a BMP, a diagram saved), and packed the way a PNG packs them, which a PDF's pictures are too...
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)

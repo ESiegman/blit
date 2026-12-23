@@ -27,15 +27,18 @@ bool picture_file(std::string_view path) { return ImageTabs::is_picture_path(pat
 bool bmp_as_png(std::string* bytes) {
     SDL_Surface* const read = SDL_LoadBMP_IO(SDL_IOFromConstMem(bytes->data(), bytes->size()), true);
     SDL_Surface* const s = read ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32) : nullptr;
-    if (s) {
+    std::string png;
+    if (s && SDL_PremultiplySurfaceAlpha(s, false)) {  // (as png_write has them)
         const size_t row = static_cast<size_t>(s->w) * 4;
         std::string px;
         for (int y = 0; y < s->h; ++y) px.append(static_cast<const char*>(s->pixels) + static_cast<size_t>(y) * static_cast<size_t>(s->pitch), row);
-        *bytes = png_write(reinterpret_cast<const u8*>(px.data()), s->w, s->h);
+        png = png_write(reinterpret_cast<const u8*>(px.data()), s->w, s->h);
     }
     SDL_DestroySurface(s);
     SDL_DestroySurface(read);
-    return s != nullptr;
+    if (png.empty()) return false;
+    *bytes = std::move(png);
+    return true;
 }
 
 // The bytes as the file they are to be: a TIFF (a Mac's screenshots and
