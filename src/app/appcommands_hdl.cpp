@@ -15,6 +15,7 @@
 #include "appfpgamsg.hpp"
 #include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
+#include "appfpgause.hpp"
 #include "appfuzz.hpp"
 #include "apphdl.hpp"
 #include "apphdlpkg.hpp"
@@ -126,6 +127,10 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); }).needs |= kNeedFpga;
     cmds.own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); }).needs |= kNeedFpga | kNeedReady;
     cmds.own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); }).needs |= kNeedFpga | kNeedReady;
+    // What an FPGA design's modules use, and since which commit (appfpgause.cpp).
+    cmds.own("Show utilization by module", {}, [this] { fpga_use().modules(); }).needs |= kNeedFpga;
+    cmds.own("Compare utilization by module with\xE2\x80\xA6", {}, [this] { fpga_use().compare_pick(); }).needs |= kNeedFpga;
+    cmds.own("Show utilization and timing by commit", {}, [this] { fpga_use().trend(); }).needs |= kNeedFpga;
     // An FPGA's block RAM (appbram.cpp).
     cmds.own("Put the program in the bitstream's block RAM and load it", {}, [this] { bram().replace(BramFeature::Then::kLoad); }).needs |= kNeedFpga;
     cmds.own("Put the program in the bitstream's block RAM and write the FPGA's flash", {}, [this] { bram().replace(BramFeature::Then::kFlash); }).needs |= kNeedFpga;
