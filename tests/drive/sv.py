@@ -8,8 +8,10 @@ again, two kept runs compared), a simulation's log (coloured, filtered by
 severity and UVM component, a file(line) gone to, two logs compared with
 their times and seeds masked), assertions (listed, and their failures over
 the waves; across a regression's seeds, or a folder of results', as a grid
-whose cells run again), functional coverage (a report read, a coverpoint's coverage
-after its line, a cross as a matrix), UVM's classes, factory and
+whose cells run again), functional coverage (a report read, or a simulator's
+database through a stand-in of its tool; several runs merged, with who
+reached each bin; a coverpoint's coverage after its line, a cross as a
+matrix), UVM's classes, factory and
 config_db, a class's constraints (and their preview), register maps, and
 an X in the waves traced back to where it starts, why a signal has its
 value (the assignment, its conditions, what it read), valid/ready
@@ -505,12 +507,147 @@ def test_coverage(t):
     t.write("p/tb/cov.sv", COV_SV)
     t.write("p/tb/files.f", "")
     t.write("p/cov_report.txt", COV_TXT)
-    got = run(t, "command:Load functional coverage…;frame;key:return;frame;svdump")
+    got = run(t, "command:Load functional coverage…;frame;key:return;svwait;frame;svdump")
     t.check("read", got[-1].split(" | ")[:5], ["Coverage: cov_report.txt", "Functional coverage 71.4% · 5 of 7 bins · cov_report.txt", "Enter the coverpoint in the source · x a cross as a matrix", "", " 71.4% cg_alu 5/7"])
-    got = run(t, "command:Load functional coverage…;frame;key:return;frame;vim:G;key:x;frame;svdump")
+    got = run(t, "command:Load functional coverage…;frame;key:return;svwait;frame;vim:G;key:x;frame;svdump")
     t.check("a cross", got[-1].split(" | ")[4:], [" small big", "add 3 0", "sub 1 ·"])
-    got = run(t, "command:Load functional coverage…;frame;key:return;frame;key:cmd+1;frame;frame;svdump", t.path("p/tb/cov.sv"))
+    got = run(t, "command:Load functional coverage…;frame;key:return;svwait;frame;key:cmd+1;frame;frame;svdump", t.path("p/tb/cov.sv"))
     t.check("after the lines", got[-1], "notes | 3: 50% 1/2 · sub 0 | 4: 100% 2/2 | 5: 67% 2/3 · <add,big> 0")
+
+
+LOAD = "command:Load functional coverage…;frame;"
+VCOVER = """#!/bin/sh
+# vcover's stand-in: a database BASE.ucdb is what FAKE/BASE.* say of it.
+cmd=$1; shift
+while [ $# -gt 0 ]; do case "$1" in
+    -output) out=$2; shift ;;
+    -testextract) test=.$2; shift ;;
+    -code) shift ;;
+    -xml) xml=1 ;;
+    -*) ;;
+    *) db=$1 ;;
+esac; shift; done
+b=$FAKE_SIM/$(basename "$db" .ucdb)
+[ -f "$b.txt" ] || { echo "** Error: (vcover-6821) Unable to checkout a license."; exit 1; }
+case "$cmd" in
+    testnames) echo "QuestaSim-64 vcover 2024.1 Coverage Utility"; cat "$b.tests" ;;
+    report) if [ -n "$xml" ]; then cp "$b.xml" "$out"; else cp "$b$test.txt" "$out"; fi ;;
+esac
+"""
+NVC = """#!/bin/sh
+# nvc's stand-in.
+for a in "$@"; do case "$a" in --format=*) f=${a#--format=} ;; -*) ;; *) out=$db; db=$a ;; esac; done
+cp "$FAKE_SIM/$(basename "$db" .ncdb).$f" "$out"
+"""
+
+
+def questa_text(bins):
+    """vcover's report of cg_alu: each bin's hits ("hit": of one test, which does not say how often)."""
+    out = "COVERGROUP COVERAGE:\n----\n TYPE /cov_pkg/cov_c/cg_alu   50.00%  100  -  Uncovered\n"
+    for point, names in (("Coverpoint op", ("add", "sub")), ("Coverpoint size", ("small", "big")), ("Cross op_x_size", ("<add,small>", "<add,big>", "<sub,small>"))):
+        out += "    %s   50.00%%  100  -  Uncovered\n" % point
+        for n in names:
+            h = bins.get(n, 0)
+            out += "        bin %s   %s   1   -   %s\n" % (n, h, "Covered" if h else "ZERO")
+    return out + "\nTOTAL COVERGROUP COVERAGE: 50.00%  COVERGROUP TYPES: 1\n"
+
+
+ALU = {"add": 4, "small": 3, "big": 2, "<add,small>": 3, "<sub,small>": 1}
+
+
+def databases(t):
+    setup(t)
+    configs(t, "v")
+    t.write("p/rtl.f", "")
+    t.write("p/tb/tb.f", "tb/cov.sv\n")
+    t.write("p/tb/cov.sv", COV_SV)
+    t.write("bin/vcover", VCOVER, 0o755)
+    t.write("bin/nvc", NVC, 0o755)
+
+
+def bins(dump):
+    """The bins of a coverage tab: name and hits, with who reached each."""
+    return [l.strip() for l in dump.split(" | ") if re.match(r" *(<?\w+(,\w+>)?) \d+( |$)", l) and "%" not in l and " bin" not in l]
+
+
+def test_a_ucdb_has_its_reports_bins(t):
+    # The database, read through the vendor's export, shows the bins its text
+    # report does, with the tests in it that reached each, and its lines.
+    databases(t)
+    t.write("fake/alu.txt", questa_text(ALU))
+    t.write("fake/alu.tests", "smoke_1\nrandom_2\n")
+    t.write("fake/alu.smoke_1.txt", questa_text({"add": "hit", "small": "hit", "<add,small>": "hit"}))
+    t.write("fake/alu.random_2.txt", questa_text({"add": "hit", "big": "hit", "<sub,small>": "hit"}))
+    t.write("fake/alu.xml", '<coverage_report><sourceTable files="1"><fileMap fn="0" path="/farm/work/tb/cov.sv"/></sourceTable><instanceData path="/top"><stmt fn="0" ln="3" st="1" hits="4"/><stmt fn="0" ln="4" st="1" hits="0"/></instanceData></coverage_report>')
+    t.write("p/alu.ucdb", "a database")
+    t.write("text/alu_cov.txt", questa_text(ALU))
+    got = run(t, LOAD + "key:return;svwait;frame;svdump;vim:gg;vim:/add <CR>;key:t;frame;key:down;key:return;frame;svdump")
+    said = got[0]
+    t.check("its total", said.split(" | ")[1], "Functional coverage 71.4% · 5 of 7 bins · alu.ucdb · 2 runs merged")
+    t.check("its lines", "Lines run 50.0% · 1 of 2 · in the gutter of 1 file" in said, True)
+    t.check("its tests", said.split(" | Runs | ")[1].split(" | ")[:2], [" smoke_1 3 bins, 2 by it alone", " random_2 3 bins, 2 by it alone"])
+    t.check("who reached each", bins(said), ["add 4 smoke_1, random_2", "sub 0", "small 3 smoke_1", "big 2 random_2", "<add,small> 3 smoke_1", "<add,big> 0", "<sub,small> 1 random_2"])
+    one = got[-1]
+    t.check("one test alone", (one.split(" | ")[1].split(" · ")[-1], bins(one)), ("only random_2", ["add 1", "sub 0", "small 0", "big 1", "<add,small> 0", "<add,big> 0", "<sub,small> 1"]))
+    t.check("nothing of the tool's left", [f for d, _, fs in os.walk(t.dir) for f in fs if f in ("bins.txt", "lines.xml")], [])
+    # The same database's text report.
+    shutil.move(t.path("text/alu_cov.txt"), t.path("p/alu_cov.txt"))
+    os.remove(t.path("p/alu.ucdb"))
+    got = run(t, LOAD + "key:return;svwait;frame;svdump")
+    t.check("the text report's are the same", bins(got[-1]), [" ".join(b.split()[:2]) for b in bins(said)])
+
+
+def test_another_simulators_database(t):
+    # nvc's (what a real one exported of a small design), beside its report.
+    databases(t)
+    t.write("p/tb/tb.vhd", "\n" * 60)
+    xml = '<?xml version="1.0"?>\n<scope name="WORK"><scope name="TB" block_name="TB-SIM" file="tb.vhd" line="35"><scope name="C_FULL" line="52"><functional hier="WORK.TB.C_FULL" data="0"/></scope><scope name="C_UP3" line="54"><functional hier="WORK.TB.C_UP3" data="2"/></scope></scope></scope>\n'
+    t.write("fake/cnt.xml", xml)
+    t.write("fake/cnt.cobertura", '<?xml version="1.0"?>\n<coverage version="nvc 1.24"><sources><source>.</source></sources><packages><package name="WORK"><classes><class name="TB" filename="tb.vhd"><lines><line number="40" hits="1"/><line number="41" hits="0"/></lines></class></classes></package></packages></coverage>\n')
+    t.write("p/cnt.ncdb", "a database")
+    got = run(t, LOAD + "key:return;svwait;frame;svdump;key:return;frame;tabsdump")
+    want = ["100.0% WORK.TB 1/2", "0.0% C_FULL 0% 0/1", "hit 0", "100.0% C_UP3 100% 1/1", "hit 2"]
+    want[0] = "50.0% WORK.TB 1/2"
+    shown = lambda d: [l.strip().split(" · ")[0] for l in d.split(" | ") if re.match(r" *([\d.]+% |hit )", l)]
+    t.check("its covers", shown(got[0]), want)
+    t.check("its lines", "Lines run 50.0% · 1 of 2 · in the gutter of 1 file" in got[0], True)
+    os.remove(t.path("p/cnt.ncdb"))
+    t.write("p/cnt_cov.xml", xml)
+    got = run(t, LOAD + "key:return;svwait;frame;svdump")
+    t.check("its report's are the same", shown(got[-1]), want)
+
+
+def test_runs_merged(t):
+    # A folder of runs, a database each and one whose tool is not there: that
+    # is named, once, and the rest is merged, each bin with the run that reached it.
+    databases(t)
+    t.write("fake/a.txt", questa_text({"add": 2, "small": 1}))
+    t.write("fake/b.txt", questa_text({"add": 1, "sub": 5, "big": 3}))
+    for n in ("a", "b"):
+        t.write("fake/%s.tests" % n, "test\n")
+    t.write("p/runs/a.ucdb", "")
+    t.write("p/runs/b.ucdb", "")
+    t.write("p/runs/broken.ucdb", "")
+    got = run(t, LOAD + "text:3 runs merged;key:return;svwait;frame;svdump;vim:gg;vim:/ a  <CR>;key:return;frame;svdump")
+    t.check("what is merged", got[0].split(" | ")[1], "Functional coverage 57.1% · 4 of 7 bins · runs/ · 2 runs merged")
+    t.check("each run's part", got[0].split(" | Runs | ")[1].split(" | ")[:2], [" a 2 bins, 1 by it alone", " b 3 bins, 2 by it alone"])
+    t.check("who reached each", bins(got[0])[:4], ["add 3 a (2), b (1)", "sub 5 b", "small 1 a", "big 3 b"])
+    t.check("what a tool said", "Not read: broken.ucdb: ** Error: (vcover-6821) Unable to checkout a license." in got[0], True)
+    t.check("a run's line shows it alone", (got[-1].split(" | ")[1].split(" · ")[-1], bins(got[-1])[:4]), ("only a", ["add 2", "sub 0", "small 1", "big 0"]))
+    os.makedirs(t.path("p/simv.vdb/snps"))
+    os.makedirs(t.path("p/sim2.vdb/snps"))
+    got = run(t, LOAD + "text:2 runs merged (.vdb;key:return;svwait;frame;svdump")
+    t.check("a missing tool named", re.search(r"Not read: sim2?v?.vdb and 1 other: (urg is not installed on this \w+)\. \|  ?It reads VCS's VDB; without it, load a text or XML report", got[-1]) is not None, True)
+
+
+def test_a_regressions_coverage(t):
+    # v in a regression's tab: its jobs' coverage merged, by test and seed.
+    grid_setup(t)
+    for seed, hits in (("1", 0), ("2", 5)):
+        t.write("fake/cov." + seed, covers([(2, "blit_t_a_over", "tb.dut", 1), (4, "c_err", "tb.dut", hits), (5, "c_ok", "tb.dut", 3)]))
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:v;svwait;frame;svdump")
+    t.check("its runs", got[-1].split(" | Runs | ")[1].split(" | ")[:2], [" smoke seed 1 1 bin", " smoke seed 2 2 bins, 1 by it alone"])
+    t.check("who reached a cover", "hit 5 smoke seed 2" in got[-1] and "hit 6 smoke seed 1 (3), smoke seed 2 (3)" in got[-1] and "blit_t" not in got[-1], True)
 
 
 UVM_TB = """package env_pkg;
