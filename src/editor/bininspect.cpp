@@ -101,8 +101,7 @@ void BinView::refresh(i64 line) {
         const std::string word = " " + std::to_string(n + 1) + " " + bin_tabs()[tabs_[n]].name + " ";
         words_.emplace_back(col, col + static_cast<u32>(word.size()));
         page_.add(word, tabs_[n] == at_ ? kBinAccent : kBinMuted);
-        page_.add(" ");
-        col += static_cast<u32>(word.size()) + 1;
+        col += static_cast<u32>(word.size());
     }
     page_.end();
     page_.line_of(" " + front_tab().keys(), kBinMuted);
