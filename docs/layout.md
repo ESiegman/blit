@@ -245,6 +245,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
+- `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
 - `chipdesc.cpp, chipdesc.hpp`: What a chip's interrupt controller, its memory protection and its DMA's descriptor rings are set to, read from the chip as a description of it says.
 - `chipexpr.cpp, chipexpr.hpp`: The arithmetic a chip's description is written in (chipdesc.hpp)
 - `chiprules.cpp`: The chips' descriptions chipdesc.hpp works from
@@ -267,6 +268,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
 - `cosim.cpp, cosim.hpp`: Firmware run against the RTL before there is a bitstream
+- `covdb.cpp, covdb.hpp`: Simulators' coverage databases that only their vendor's own tool opens, each a row of `cov_db_kinds`
+- `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
@@ -560,6 +563,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
+- `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
 - `simprof.cpp, simprof.hpp`: Where a Verilator simulation's time goes
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
@@ -588,7 +592,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
 - `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
-- `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsv.cpp shows it after the sources' coverpoints a...
+- `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsvcov.cpp shows it, appsv.cpp puts it after the...
+- `svcovreport.cpp`: The coverage reports of the vendors' own tools, and the UCIS standard's, read into svcov.hpp's form
 - `svd.cpp, svd.hpp`: A chip's peripherals from its CMSIS-SVD file
 - `svlog.cpp, svlog.hpp`: A simulation's log read (appsv.cpp shows it)
 - `svmatrix.cpp, svmatrix.hpp`: Assertions against seeds in one grid (appsvmatrix.cpp shows it)
@@ -650,6 +655,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
 - `valgrind.cpp, valgrind.hpp`: Valgrind's report read (apppytools.cpp runs it, the Problems tab lists it)
 - `variants.cpp, variants.hpp`: Code variants for experiments (Variolite: Kery, Horvath and Myers, CHI 2017)
+- `vcdsplice.cpp, vcdsplice.hpp`: Two dumps of a simulation (VCD) made one
 - `vecregs.cpp, vecregs.hpp`: A CPU's vector registers as lanes of a chosen type.
 - `vendornet.cpp, vendornet.hpp`: The netlist a vendor's tool made of an FPGA design (after synthesis, or after routing), read into the one form blit has for a netlist (netlist.hpp), whatever...
 - `vendornetedif.cpp`: An EDIF 2 0 0 netlist as a Netlist (vendornet.hpp)
@@ -705,6 +711,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
+- `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
 - `appci.cpp, appci.hpp`: CI runs through gh, with their jobs, logs and artefacts, run again or cancelled (appci.cpp)
@@ -922,8 +929,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstreamhealth.cpp, appstreamhealth.hpp`: "Show the streams' health" (appstreamhealth.cpp)
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
+- `appsvcov.cpp`: Coverage loaded into the editor
 - `appsvmatrix.cpp`: Assertions across seeds
-- `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, and appsvmatrix.cpp: the assertions across seeds)
+- `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, appsvmatrix.cpp: the assertions across seeds, and appsvcov.cpp: coverage)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)

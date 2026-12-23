@@ -1052,6 +1052,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
+    group("huK", "checkpoints");
+    cmd("huKr", "run, saving them\xE2\x80\xA6", "Run the simulation with checkpoints\xE2\x80\xA6");
+    cmd("huKb", "back to before the cursor", "Restart the simulation from the checkpoint before the cursor");
+    cmd("huKp", "pick one\xE2\x80\xA6", "Restart the simulation from a checkpoint\xE2\x80\xA6");
+    cmd("huKf", "check with a full run", "Check the restarted simulation against a full run");
+    cmd("huKs", "show", "Show the simulation's checkpoints");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
     cmd("huB", "write cocotb testbench\xE2\x80\xA6", "Write a cocotb testbench for a module\xE2\x80\xA6");
     cmd("huU", "write UVM testbench\xE2\x80\xA6", "Write a UVM testbench for a module\xE2\x80\xA6");

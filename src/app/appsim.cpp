@@ -151,6 +151,7 @@ struct SimFeature::SimUi {
     // run again as an HDL source is saved, its waves kept first to compare.
     bool on_save = false;
     std::string last_dir, last_cmd;
+    std::function<void()> again;  // (the last run was a feature's own: this runs it again)
     u32 reruns = 0;
     std::vector<std::pair<u64, Seek>> ended;  // runs ended, by their terminals, their output still to be read
     std::jthread worker;       // (last: it stops first)
@@ -200,9 +201,16 @@ void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd,
     l.dir = dir;
     sim_named(cmd, &l.named, &l.sources);
     l.started = started;
-    simui_->last_dir = dir, simui_->last_cmd = cmd;
+    simui_->last_dir = dir, simui_->last_cmd = cmd, simui_->again = nullptr;
     simui_->ended.emplace_back(term, std::move(l));
     wake();
+}
+
+// A run of a feature's own (one with checkpoints) is the last one now.
+void SimFeature::again_by(std::function<void()> again, const std::string& waves) {
+    if (!simui_) simui_ = std::make_shared<SimUi>();
+    simui_->again = std::move(again);
+    simui_->last = waves;
 }
 
 // What the worker found: a run's dump opened, or read again; the chord's
@@ -261,7 +269,7 @@ void SimFeature::on_save_toggle() {
         u.on_save = false;
         return status_.notify("No longer rerunning the simulation on each save");
     }
-    if (u.last_cmd.empty()) return status_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
+    if (u.last_cmd.empty() && !u.again) return status_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
     u.on_save = true;
     status_.notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
 }
@@ -269,9 +277,10 @@ void SimFeature::on_save_toggle() {
 // A file saved: a Verilog source, with rerunning on: the last run's waves
 // kept to compare with (their tab's "keep this run"), and the run again.
 void SimFeature::saved(const std::string& path) {
-    if (!simui_ || !simui_->on_save || simui_->last_cmd.empty()) return;
+    if (!simui_ || !simui_->on_save || (simui_->last_cmd.empty() && !simui_->again)) return;
     if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"))) return;
     SimUi& u = *simui_;
+    if (u.again) return ++u.reruns, u.again();
     for (WaveView* v : hdl_tools_.wave_views(false))
         if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
     ++u.reruns;
