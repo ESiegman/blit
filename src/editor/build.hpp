@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "common.hpp"
 #include "fsio.hpp"
 #include "shell.hpp"
 
@@ -127,6 +128,19 @@ inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-
 // And for its debug preset (boarddebug.hpp).
 inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server"};
 
+// How a service (a task that goes on running while others use it) is known
+// to answer: every one of these that is given, else as soon as it has
+// started.
+struct ServiceReady {
+    int port = 0;         // something listens on it, on the machine the service runs on
+    std::string url;      // it answers (with less than 400)
+    std::string command;  // it exits with 0 (a line for sh, in the folder)
+    std::string output;   // a line of what the service prints matches (match.hpp's Regex)
+    std::string file;     // it is there (a socket, a pid file), from the folder
+    u32 timeout_s = 60;   // the longest that a task waits for it
+    bool any() const { return port || !url.empty() || !command.empty() || !output.empty() || !file.empty(); }
+};
+
 struct BuildTask {
     std::string system;  // "CMake", "Make", ...
     std::string name;    // "Build", "Test (build)", "make install"
@@ -143,6 +157,18 @@ struct BuildTask {
     std::vector<std::string> env;  // "NAME=value" (a run configuration's: its own, then the environment chosen's)
     std::vector<std::string> own_env;  // (a run configuration's own, before the environment chosen)
     std::string before;           // a task of the Build tab's to run first (its name)
+    // What else it needs first, by name (taskplan.hpp): a service among them
+    // is started, unless it runs already, and waited for until it answers;
+    // any other is run, and has to go well.
+    std::vector<std::string> needs;
+    bool service = false;  // it is one (always `lasting` too)
+    ServiceReady ready;
+    // The files it is run again for as they change ("Rerun a task when files
+    // change…"), as globs from the folder; those after a ! are left out.
+    std::vector<std::string> watch;
+    // What is asked for as it is run, and put after its command: a just
+    // recipe's parameters, as they are to be typed ("TARGET MODE=debug").
+    std::string asks;
     // init.lua's patterns its output is read with (blit.build.matcher): those
     // named; empty, all of them; {"none"}, nothing in it is a problem.
     std::vector<std::string> problems;
@@ -208,6 +234,13 @@ inline constexpr const char* kTaskKinds[] = {"flash", "program", "synthesis", "s
 // or "none"), "long" (true or false), "kind" (one of kTaskKinds) } ] } (or
 // that list alone). `problem` says what is wrong with the file, if anything is.
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem);
+// What the project says a build in a clean environment has besides the
+// system's own (tasks.json's "clean"): folders on its PATH, and variables
+// kept from the shell's by name.
+struct CleanNeeds {
+    std::vector<std::string> path, keep;
+};
+CleanNeeds read_clean_needs(const std::string& root);
 // What a task's command may name, as ${file}, ${line}, ${word},
 // ${selection} and ${workdir} (and ${fileDirname}, ${fileBasename} and
 // ${fileBasenameNoExtension}, from the file): the file in front and its
@@ -230,7 +263,7 @@ bool json_list_add(std::string* text, std::string_view list, const std::string& 
 // The run configurations in root's .blit/run.json: { "configurations": [ {
 // "name", "program", "matlab" (in place of "program": a statement for
 // `matlab -batch`, matlab.hpp), "args" (a list, or one line), "env" (an object),
-// "cwd" (from the folder), "build" (a task to run first), "problems" (as
+// "cwd" (from the folder), "build" (a task to run first), "needs" (as a task's), "problems" (as
 // BuildTask's: a list, or "none"), "debug" (as BuildTask::Debug: "adapter"
 // a name or a command line, or a list of its words; "request"; "arguments",
 // an object; "after", a list; "console"), "board" (as Board), "crash" (a
@@ -289,6 +322,15 @@ const std::vector<std::string>& build_systems();
 // (files may be read; on another machine that is a round trip each).
 // Systems named in `hidden` are not looked for.
 std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<FsEntry>& files, const std::vector<std::string>& hidden = {});
+
+// A task's command where nothing has been built or configured yet (a copy of
+// the project for a build in a clean environment): what its build folder
+// is configured with first, which the task as it was found left out.
+std::string build_from_nothing(const std::string& root, const BuildTask& t);
+
+// just's and pixi's finders (taskfiles.cpp).
+bool find_just(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+bool find_pixi(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 
 // ESP-IDF's and PlatformIO's finders (buildsdk.cpp): root's tasks added to
 // `out` if it is such a project (true). A worker's calls: the SDK is

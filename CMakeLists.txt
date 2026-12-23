@@ -514,6 +514,14 @@ if(BLIT_DEV)
     add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
     target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
     add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
+    # just's recipes and pixi's tasks, and TOML (tests/taskfiles_test.cpp); what
+    # a task needs in order, watched files, clean runs (tests/projecttasks_test.cpp).
+    add_executable(blit_taskfiles_test tests/taskfiles_test.cpp src/editor/taskfiles.cpp)
+    target_link_libraries(blit_taskfiles_test PRIVATE blit_core)
+    add_test(NAME taskfiles COMMAND blit_taskfiles_test)
+    add_executable(blit_projecttasks_test tests/projecttasks_test.cpp src/editor/taskplan.cpp src/editor/taskwatch.cpp src/editor/pathwatch.cpp src/editor/watch.cpp src/editor/cleanenv.cpp src/editor/servicewait.cpp src/editor/engine.cpp)
+    target_link_libraries(blit_projecttasks_test PRIVATE blit_core blit_lsp)
+    add_test(NAME projecttasks_parse COMMAND blit_projecttasks_test)
     # Commands: how often each is run and the order that gives, the old
     # recent-commands file moved in (tests/commandcounts_test.cpp); the answers
     # kept for questions, and those that never are (tests/askhistory_test.cpp).
@@ -1283,6 +1291,8 @@ if(BLIT_DEV)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
+    # just and pixi's tasks, services others wait for, tasks run again as files change, clean environments.
+    blit_drive_test(projecttasks)
     # blit asked from outside (--remote-*, `blit -`), cloned folders held back until trusted, messages muted, blit's own state.
     blit_drive_test(control)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.

@@ -108,6 +108,11 @@ struct App::BuildUi final : Builds::Host {
         return d && d->term && app.terms().lines(*d, out);
     }
     void term_sync() override { app.term_sync(); }
+    bool file_open(const std::string& path) override {
+        Pane* p = nullptr;
+        size_t i = 0;
+        return app.find_open(path, &p, &i);
+    }
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) override { app.script_build(root, files, tasks); }
     std::vector<std::string> script_hidden_builds() override { return app.script_hidden_builds(); }
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) override {
@@ -487,6 +492,11 @@ BLIT_COMMANDS(Build, 1200) {
     cmds.own("Build the project", {}, [this] { builds().build_default(); });
     cmds.own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     cmds.own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { builds().build_stop(); });
+    cmds.own("Stop a running task\xE2\x80\xA6", {}, [this] { builds().build_stop_pick(); });
+    cmds.own("Rerun a task when files change\xE2\x80\xA6", {}, [this] { builds().build_watch_pick(); });
+    cmds.own("Stop rerunning a task when files change\xE2\x80\xA6", {}, [this] { builds().build_watch_end_pick(); });
+    cmds.own("Build in a clean environment", {}, [this] { builds().build_clean(); });
+    cmds.own("Run a task in a clean environment\xE2\x80\xA6", {}, [this] { builds().build_clean_pick(); });
     cmds.tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
     cmds.own("Look for build systems again", {}, [this] { build_changed(); });
     cmds.own("Edit the run configurations", {}, [this] { builds().run_config_edit(); });

@@ -22,6 +22,7 @@ struct PathWatchSpec {
     bool recursive = false;  // a folder's folders too (100,000 files and folders at most; not .git)
     bool ready = false;      // told once: that it is there, and has not changed for quiet_ms
     u32 quiet_ms = 50;
+    std::vector<std::string> skip;  // (recursive) folders left out by their names, wherever they are (node_modules)
     std::function<void()> notify;  // something is new (on the watch's thread)
 };
 
@@ -36,6 +37,8 @@ public:
     std::vector<FileChange> take();
     // Something new since this last said so.
     bool news();
+    // It has seen what is there: what changes from now on is told of.
+    bool watching() const;
 
 private:
     struct Shared;

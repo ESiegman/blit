@@ -540,7 +540,12 @@ std::vector<Leaf> leader_tree() {
     cmd("rb", "build", "Build the project");
     cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
+    cmd("rq", "stop a running task\xE2\x80\xA6", "Stop a running task\xE2\x80\xA6");
     cmd("rl", "build log", "Show Build");
+    cmd("rA", "rerun when files change\xE2\x80\xA6", "Rerun a task when files change\xE2\x80\xA6");
+    cmd("rX", "stop rerunning\xE2\x80\xA6", "Stop rerunning a task when files change\xE2\x80\xA6");
+    cmd("rk", "build in a clean environment", "Build in a clean environment");
+    cmd("rK", "task in a clean environment\xE2\x80\xA6", "Run a task in a clean environment\xE2\x80\xA6");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
     cmd("re", "run configs", "Edit the run configurations");
     cmd("ra", "run with arguments\xE2\x80\xA6", "Run with arguments\xE2\x80\xA6");

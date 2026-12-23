@@ -20,6 +20,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `spawn.hpp`: What every program blit starts is given, as a shell would give it
 - `squarify.cpp, squarify.hpp`: The squarified treemap (Bruls, Huizing and van Wijk)
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
+- `toml.cpp, toml.hpp`: TOML read (pixi.toml, a pyproject.toml's tables), given back as JSON, to be picked apart as json.hpp does
 - `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
 
 ## src/agentcore
@@ -254,6 +255,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `chipviews.cpp, chipviews.hpp`: A chip's interrupts, memory protection and DMA rings (chipdesc.hpp) as a tab's text
 - `citations.cpp, citations.hpp`: Citations in Markdown, as Pandoc writes them
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
+- `cleanenv.cpp, cleanenv.hpp`: A build in a clean environment
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
@@ -560,6 +562,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `seqtrace.cpp, seqtrace.hpp`: Traces as sequence diagrams
 - `sequence.cpp`: Sequence diagrams (sequenceDiagram), laid out as Mermaid lays them out
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
+- `servicewait.cpp, servicewait.hpp`: Whether a service a task started answers yet (BuildTask::ready)
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
@@ -620,6 +623,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
+- `taskfiles.cpp, taskfiles.hpp`: Task runners' files read for the Build tab
+- `taskplan.cpp, taskplan.hpp`: What a task needs before it runs (BuildTask's `before` and `needs`), put in order
+- `taskwatch.cpp, taskwatch.hpp`: The files a task is run again for as they change (BuildTask::watch, "Rerun a task when files change…")
 - `tbgen.cpp, tbgen.hpp`: Testbenches written from a module's ports, in the two frameworks that have a shape of their own (tbgen.cpp)
 - `tbreplay.cpp, tbreplay.hpp`: A stretch of a waveform as a testbench (tbreplay.cpp)
 - `tclread.cpp, tclread.hpp`: Tcl as FPGA projects write it, in constraint files (XDC, SDC, PDC) and build scripts
