@@ -1506,6 +1506,7 @@ struct App::Lent final : AppCore {
     u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent) override {
         return app.term_open_serial(id, cfg, ret, crash, lent);
     }
+    std::function<std::vector<std::string>()> crash_elfs() override { return app.crash_decode().elfs(); }
     CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
     const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
     void term_send(const Doc& d, std::string_view bytes) override { app.terms().send(d, bytes); }
@@ -1537,6 +1538,7 @@ struct App::Lent final : AppCore {
     void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
     DeviceDesk& devices() override { return desk; }
     void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
+    void probe_match(const Board& board, std::function<void(const Board*)> go) override { app.probe_picker().match(board, std::move(go)); }
     void serial_monitor(const SerialPortId& id) override { app.serial_mon().monitor(id); }
     void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
     void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }
@@ -2218,7 +2220,7 @@ struct App::Features {
     PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
-    CrashFeature crash_decode{core, core};
+    CrashFeature crash_decode{core, core, core, core, core};
     RtosFeature rtos{core, core, core, core};
     StreamHealthFeature stream_health{core, core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};

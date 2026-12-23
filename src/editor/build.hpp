@@ -120,12 +120,27 @@ struct Board {
     // "ppk2", "can": "can0", "usb_power": "uhubctl:1-1.4:2", "instruments":
     // { "supply": "192.168.1.50" }, "values": {...} }, as JSON, for Lua.
     std::string bench;
+    // A Zephyr build's (zephyrproj.hpp), flashed and debugged with west
+    // ("flash": "west", "debug": "west"): "west": { "build": "build" (its
+    // build folder), "flash": "jlink", "debug": "openocd" (the runner for
+    // each; else the build's own that goes with the probe) }.
+    struct West {
+        std::string build, flash, debug;
+        // (What the build says, not written in run.json: its runners and the
+        // two it uses, and ZEPHYR_BASE where the folder is in no workspace.)
+        std::vector<std::string> runners;
+        std::string usual_flash, usual_debug, base;
+    } west;
+    // The gdbs of the project's own SDK, looked for before the PATH's (a
+    // finder's; never written in run.json): NAME or NAME:py, taken only
+    // when it has the Python blit debugs through.
+    std::vector<std::string> sdk_gdbs;
 };
 
 // The flash tools' names the board object takes (flash.cpp's table).
-inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd", "xsdb"};
+inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd", "xsdb", "west"};
 // And for its debug preset (boarddebug.hpp).
-inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server"};
+inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server", "west"};
 
 struct BuildTask {
     std::string system;  // "CMake", "Make", ...
@@ -186,6 +201,12 @@ struct BuildTask {
     // A task that asks first which (idf.py set-target): each choice's name
     // and the command it runs.
     std::vector<std::pair<std::string, std::string>> choices;
+    // Or its choices are what a command prints, a line each, run when the
+    // task is (west's boards: half a second, never spent on opening the
+    // folder): `choices_from` that command, and `cmd` what is run for the
+    // one chosen, its name in place of ${choice}, and of ${choice_dir} with
+    // "_" for each "/".
+    std::string choices_from;
     // Its program is typed into (menuconfig): its tab has the keyboard.
     bool keys = false;
     // What it needs that the folder's machine does not have ("ESP-IDF is
@@ -220,6 +241,12 @@ struct TaskVars {
 // in needs (bare, in '...' or in "..."); \${file} and names not among
 // them (${HOME}) are left for sh.
 std::string with_vars(std::string_view cmd, const TaskVars& vars);
+
+// The names a BuildTask::choices_from printed (a line each, sorted, each
+// once; a line with a space or a colon in it is something else it said),
+// and its command for the one chosen.
+std::vector<std::string> choices_listed(std::string_view out);
+std::string with_choice(std::string_view cmd, std::string_view choice);
 
 // Where a folder's run configurations are, from the folder.
 inline constexpr const char* kRunConfigs = ".blit/run.json";
@@ -295,6 +322,8 @@ std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<
 // looked for on the folder's machine (once there, then kept).
 bool find_esp_idf(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 bool find_platformio(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+// Zephyr's applications (buildzephyr.cpp): west's build, flash and debug.
+bool find_zephyr(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 // An Arduino sketch's (a folder with its own NAME.ino: arduino-cli's) and a
 // MicroPython board's files (main.py or boot.py that use machine, or a
 // MicroPico or Pymakr project: mpremote's).

@@ -33,6 +33,7 @@ class Editor;
 class Syntax;
 struct BoardDebug;
 struct BoardStreams;
+struct DumpImage;
 class DeviceDesk;  // (devicedesk.hpp)
 struct DeviceClaim;
 struct DeviceLeft;
@@ -157,6 +158,8 @@ public:
         virtual bool flash_busy() = 0;
         virtual void flash_forget() = 0;  // (the chip written by gdb's load: what blit flashed last is not known to be there)
         virtual void probe_choose() = 0;
+        virtual void probe_match(const Board& board, std::function<void(const Board*)> go) = 0;  // (null: none for it)
+        virtual std::function<std::vector<std::string>()> dump_elfs() { return [] { return std::vector<std::string>{}; }; }  // (the ELFs a board's dump may be of, likeliest first: asked on a worker)
         virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
         virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
@@ -296,6 +299,7 @@ public:
     void debug_fault_look();
     void debug_fault_cm(u64 gen);
     void debug_fault_done(u64 gen);
+    void debug_fault_names(const std::vector<u64>& addrs);
     void debug_fault_task(u64 gen, size_t i);  // (the RTOS task that was running, by its kernel's current-task pointer)
     void debug_fault_take();
     void debug_fault_open();  // "Show the fault report"
@@ -430,7 +434,11 @@ public:
     std::string debug_signals_dump();
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
-    void debug_core(const std::string& program, const std::string& core);
+    void debug_core(const std::string& program, const std::string& core);  // (a program's core, or a board's dump: program "" for the one it is of)
+    void debug_core_open(const std::string& program, const std::string& core);
+    void debug_core_look(const std::string& file, std::function<void(bool dump)> then);
+    void debug_dump(const std::string& program, const std::string& file);
+    void debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump);
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);

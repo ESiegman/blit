@@ -29,6 +29,8 @@
 #include "strutil.hpp"
 #include "json.hpp"
 #include "shell.hpp"
+#include "boarddebug.hpp"
+#include "boardfind.hpp"
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
 #include "trust.hpp"
@@ -450,6 +452,13 @@ struct Builds::State {
         std::vector<std::string> targets;
     };
     std::optional<Listed> listed;  // (mu)
+    // A task's choices, printed by a command (BuildTask::choices_from).
+    struct Choices {
+        std::string root, key, why;  // (why: it could not list them)
+        std::vector<std::string> list;
+    };
+    std::optional<Choices> choices;  // (mu)
+    bool choosing = false;
     bool listing = false;
     bool said_no_notifier = false;  // (that the system could not be told how a run went: said once)
     // The Build tab: a row for each system and for each task, and the one chosen.
@@ -572,6 +581,61 @@ std::string with_setup(const BuildTask& t, const std::string& cmd) { return t.se
 
 }  // namespace
 
+namespace {
+
+// The board the folder's own tools name (boardfind.hpp), given to what has
+// none: a run.json board's chip where it says none; else the CMake (or
+// Cargo) configurations whose program is firmware; else a Flash task of its
+// own, for the ELF the build made. (Nothing here where a build system of
+// its own named the board: ESP-IDF's, PlatformIO's, Zephyr's.)
+void boards_found(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& tasks) {
+    const FoundBoard f = board_find(root, files);
+    if (!f.board.set) return;
+    bool any = false;
+    for (BuildTask& t : tasks)
+        if (t.board.set) {
+            any = true;
+            if (t.config && t.system == "Run" && !board_simulated(board_preset(t.board))) board_fill(&t.board, f.board);
+        }
+    if (any) return;
+    std::string build;
+    for (const BuildTask& t : tasks)
+        if (!t.config && t.action.empty() && (build.empty() || t.def) && (t.def || t.name.starts_with("Build"))) build = t.system + ": " + t.name;
+    for (BuildTask& t : tasks) {
+        if (!t.config || t.program.empty() || !t.debug.adapter.empty() || t.foreign) continue;
+        const std::string elf = fs_kind(t.program) == 1 ? t.program : t.program + ".elf";
+        // (A configuration of the same project for this machine, its tests, is none of the board's.)
+        if (is_remote(elf) ? !elf.ends_with(".elf") : foreign_elf(elf).empty()) continue;
+        t.board = f.board;
+        t.board.elf = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
+        any = true;
+    }
+    if (any) return;
+    // (The newest .elf of the build's folders.)
+    std::string elf;
+    i64 newest = 0;
+    if (!is_remote(root))
+        for (const FsEntry& e : files)
+            if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out" || e.name == "Debug" || e.name == "Release" || e.name == "target" || e.name == "Objects"))
+                for (const std::string& p : files_under(root + "/" + e.name, {".elf", ".axf"}, 4, 200))
+                    if (struct stat st {}; ::stat(p.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest && !foreign_elf(p).empty()) newest = st.st_mtime, elf = p;
+    if (elf.empty()) return;
+    BuildTask t;
+    t.system = "Board";
+    t.name = "Flash";
+    t.kind = t.action = "flash";
+    t.cmd = f.board.chip.empty() ? f.from : f.board.chip + " (" + f.from + ")";
+    t.program = elf;
+    t.firmware = elf.substr(elf.rfind('/') + 1);
+    if (const size_t dot = t.firmware.rfind('.'); dot != std::string::npos) t.firmware.resize(dot);
+    t.board = f.board;
+    t.board.elf = elf.substr(root.size() + 1);
+    t.before = build;
+    tasks.push_back(std::move(t));
+}
+
+}  // namespace
+
 // After each frame: the working folder is looked at when it changed (or
 // when what it builds with may have).
 void Builds::build_follow() {
@@ -643,6 +707,7 @@ void Builds::build_follow() {
                 }
             }
         }
+        boards_found(root, f.files, f.tasks);
         {
             std::lock_guard lock(u.mu);
             u.found = std::move(f);
@@ -659,8 +724,10 @@ void Builds::build_sync() {
     std::optional<State::Found> f;
     std::optional<State::Listed> l;
     std::optional<State::Read> r;
+    std::optional<State::Choices> pick;
     {
         std::lock_guard lock(u.mu);
+        pick.swap(u.choices);
         f.swap(u.found);
         l.swap(u.listed);
         r.swap(u.read);
@@ -683,6 +750,24 @@ void Builds::build_sync() {
             if (n) {
                 if (!host_.panel_px()) host_.panel_toggle();
                 host_.panel_show_problems();
+            }
+        }
+    }
+    if (pick) {
+        u.choosing = false;
+        if (pick->root != u.root) {  // (the folder left since)
+        } else if (!pick->why.empty()) {
+            build_note(pick->key, pick->why);
+            host_.notify(pick->why, 1);
+        } else {
+            const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == pick->key; });
+            if (it != u.tasks.end()) {
+                std::vector<std::string> names = pick->list;
+                host_.choose_item(it->name, std::move(names), [this, pick = *pick](int i) {
+                    if (i < 0 || static_cast<size_t>(i) >= pick.list.size()) return;
+                    for (size_t k = 0; k < s_->tasks.size(); ++k)
+                        if (task_key(s_->tasks[k]) == pick.key) return build_run(static_cast<int>(k), with_choice(s_->tasks[k].cmd, pick.list[static_cast<size_t>(i)]));
+                });
             }
         }
     }
@@ -1260,7 +1345,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     // (A configuration with a board runs on the board: run, it is flashed
     // (not again when its image has not changed) and its console opened. A
     // program for another machine is never run here.)
-    if (t.config && t.board.set && t.before.empty() && t.board.debug != "qemu" && t.board.debug != "renode") {
+    if (t.config && t.board.set && (t.before.empty() || t.system != "Run") && t.board.debug != "qemu" && t.board.debug != "renode" && board_preset(t.board) != "west-qemu") {
         ++c_.gen;
         host_.redraw();
         run_config_take();
@@ -1268,12 +1353,39 @@ void Builds::build_run(int index, const std::string& chosen) {
         if (!t.board.port.empty()) host_.firmware_monitor(t);
         return;
     }
-    if (t.config)
+    if (t.config && board_preset(t.board) != "west-qemu")  // (that one's command runs it in its QEMU)
         if (const std::string m = foreign_elf(t.program); !m.empty()) {
             build_note(key, "a program for " + m);
             return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
                                     " cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger", 1);
         }
+    // (One whose choices a command lists: asked for off this thread, then as below.)
+    if (!t.choices_from.empty() && chosen.empty()) {
+        if (u.choosing) return;
+        u.choosing = true;
+        host_.notify("Listing what " + t.name + " can be given\xE2\x80\xA6");
+        std::thread([wp = std::weak_ptr<State>(s_), root = u.root, key, name = t.name, sh = with_setup(t, t.choices_from)] {
+            State::Choices c{root, key, {}, {}};
+            std::string out;
+            constexpr int kListMs = 60'000;
+            const bool ok = fs_run(root, sh, &out, kListMs);
+            c.list = choices_listed(out);
+            if (!ok || c.list.empty()) {
+                // (Its last words: what a tool that fails says of it.)
+                std::string_view said = str_trim(out);
+                if (const size_t nl = said.rfind('\n'); nl != std::string_view::npos) said.remove_prefix(nl + 1);
+                c.why = "Nothing to choose for " + name + (said.empty() ? std::string() : ": " + std::string(said.substr(0, 200)));
+            }
+            const std::shared_ptr<State> sp = wp.lock();
+            if (!sp) return;
+            {
+                std::lock_guard lock(sp->mu);
+                sp->choices = std::move(c);
+            }
+            wake();
+        }).detach();
+        return;
+    }
     // (One that asks which first: the command of the one chosen.)
     if (!t.choices.empty() && chosen.empty()) {
         std::vector<std::string> names;

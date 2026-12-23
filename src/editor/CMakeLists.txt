@@ -26,7 +26,10 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildlist.cpp
+  boardfind.cpp
   buildsdk.cpp
+  buildzephyr.cpp
+  zephyrproj.cpp
   busbridge.cpp
   c4.cpp
   callorder.cpp

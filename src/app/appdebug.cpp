@@ -147,6 +147,8 @@ struct DebugFeature::Host final : Debugger::Host {
     bool flash_busy() override { return f.board_.flash_busy(); }
     void flash_forget() override { f.board_.flash_forget(); }
     void probe_choose() override { f.board_.probe_choose({}); }
+    void probe_match(const Board& board, std::function<void(const Board*)> go) override { f.board_.probe_match(board, std::move(go)); }
+    std::function<std::vector<std::string>()> dump_elfs() override { return f.board_.crash_elfs(); }
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return f.board_.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { f.board_.rtt_session(c, elf, attach, plan); }
     bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return f.board_.rtt_session_ready(c, elf, preset, std::move(go)); }

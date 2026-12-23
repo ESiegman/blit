@@ -196,6 +196,7 @@ public:
         std::string title;  // what to name its tab ("": as it is)
         bool found_new = false;
         std::vector<BuildProblem> found;
+        std::vector<std::string> cores;  // core dumps a board wrote into it (CrashScan::cores)
         std::vector<BuildScan::TestResult> results;
         std::optional<BuildScan::Outcome> outcome;
         std::optional<BuildScan::Progress> progress;
