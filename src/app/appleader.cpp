@@ -929,6 +929,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
     group("hu", "simulation / uvm");
+    group("h&", "firmware + design");
     cmd("hT", "targets panel", "Show Targets");
     cmd("hN", "look for targets again", "Look for targets again");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
@@ -973,6 +974,12 @@ std::vector<Leaf> leader_tree() {
     cmd("huu", "firmware using register", "Go to the firmware that uses the register");
     cmd("hub", "registers over the bus", "Read and write registers over the bus");
     cmd("huM", "register maps, bridge", "Edit the register maps and the bus bridge");
+    cmd("h&r", "run", "Co-simulate the firmware and the design");
+    cmd("h&d", "debug", "Debug the firmware against the simulated design");
+    cmd("h&n", "new, for a module", "Set up a co-simulation for a module\xE2\x80\xA6");
+    cmd("h&c", "choose", "Choose the co-simulation\xE2\x80\xA6");
+    cmd("h&e", "edit", "Edit the co-simulations");
+    cmd("h&s", "stop when the design does", "Stop the firmware when the design does\xE2\x80\xA6");
     cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
     cmd("huP", "regs as C header", "Write the register map as a C header");
     cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");

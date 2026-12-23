@@ -14,7 +14,7 @@ On this page:
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
-- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
+- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
 
@@ -1482,6 +1482,111 @@ answered (`DECERR`). A script needs hardware armed to write.
 A project on another machine has its commands run there, and Vivado; a
 server's `host` is as this machine sees it (`localhost` with its port
 [forwarded](remote.md#ports-on-that-machine)).
+
+### Firmware against the simulated design
+
+Firmware can drive a module before there is a bitstream: it is built for
+this machine, unchanged, and each volatile read and write at one of the
+design's registers is a transfer on the module's bus in a simulator. The
+design's interrupts call the firmware's handlers.
+
+"Set up a co-simulation for a module…" (`\h&n`) takes a Verilog or
+SystemVerilog module with an AXI (AXI4 or AXI4-Lite), Wishbone (classic
+or pipelined) or APB slave port, found by its ports' names, and a C or
+C++ source with a `main`. It writes two files, both yours to change:
+
+- `cosim/MODULE_cosim.sv`, a bench: the clock, the reset, the module,
+  and blit's bus master in the firmware's place. Inputs it knows nothing
+  of are held at 0. Other modules can go beside yours there.
+- an entry in `.blit/cosim.json`:
+
+```json
+{
+  "active": "timer",
+  "configs": [
+    { "name": "timer",
+      "design": { "simulator": "verilator", "top": "timer_cosim",
+                  "files": ["rtl/timer.sv", "cosim/timer_cosim.sv"], "stop": "dut.count == 3" },
+      "firmware": { "sources": ["fw/main.c", "fw/timer.c"], "incdirs": ["fw"], "defines": ["__WFI=cosim_wait"] },
+      "registers": [{ "base": "0x40000000", "size": "0x1000" }],
+      "interrupts": [{ "line": 0, "handler": "timer_isr" }] }
+  ]
+}
+```
+
+| Command | Keys | What it does |
+|---|---|---|
+| Co-simulate the firmware and the design | `\h&r` | builds both sides, runs them, and opens the waves |
+| Debug the firmware against the simulated design | `\h&d` | the same with the firmware in the debugger |
+| Set up a co-simulation for a module… | `\h&n` | above |
+| Choose the co-simulation… | `\h&c` | which one the others mean, where there are several |
+| Edit the co-simulations | `\h&e` | opens `.blit/cosim.json` |
+| Stop the firmware when the design does… | `\h&s` | a condition on the design's signals, in SystemVerilog, that stops the firmware in its debugger |
+
+**Both stopped at the same moment.** The design's clock runs only for
+what the firmware does: one clock a volatile access and one a branch of
+its code, and as many as a transfer takes. So where the debugger stops the firmware (a
+breakpoint, a step, a handler's first line), the design is stopped too.
+The waves open beside the source, read up to there, with their cursor
+at that time, and the bus said by its registers where the project has a
+[register map](#registers-on-the-bus) (AXI and Wishbone). A write stepped
+over is in the waves already. With a stop condition
+(`dut.count == 3`, names as the bench sees them), the firmware stops at
+the first access after the design met it, and says when that was.
+
+**The simulator** is Verilator (through DPI) or Icarus (through VPI);
+Questa, Xcelium, VCS and xsim are run as their manuals say, but have not
+been tried. It is `blit.opt.hdl.simulator`'s, or the first installed,
+and `"simulator"` changes it. `"design"` also takes a
+[simulation configuration's](#simulation-configurations) `filelists`,
+`defines`, `incdirs`, `options`, `plusargs` and `bin`. GHDL and nvc read
+VHDL alone, and the bench is SystemVerilog.
+
+**The firmware** is built by `compiler` (`cc`; `cxx` for C++), GCC or
+Clang, with `cflags`, `defines`, `incdirs` and `ldflags`. For a project
+with a build of its own, `"build"` is its command, with `{cflags}` and
+`{libs}` where the compile and the link are to have what blit adds, and
+`"program"` is what it makes:
+
+```json
+"firmware": { "build": "make sim CFLAGS_EXTRA=\"{cflags}\" LIBS_EXTRA=\"{libs}\"", "program": "out/fw_sim" }
+```
+
+With no `"registers"`, they are where the project's register maps say.
+An interrupt's `line` is its place in the bench's `irq`; its handler is
+called between two accesses for as long as the line is high, or once each
+time it rises with `"edge": true`. Handlers do not interrupt each other.
+
+What the firmware asks a processor for, and this machine has not, is
+given by functions of `blit_cosim.h`, which is beside the run's files:
+`cosim_wait()` runs the design until an interrupt (`__WFI=cosim_wait`
+above), `cosim_run(n)` runs it n clocks, `cosim_irq_enable(0)` holds
+interrupts back and returns what it was, `cosim_time()` is the design's
+time in picoseconds, and `cosim_read32(address)`, `cosim_write32(address,
+value)` and the others of 8, 16 and 64 bits make a transfer by hand.
+
+A bus error, a read with unknown bits, a bus that never answers (100,000
+clocks) and an interrupt no handler clears are each said in the
+terminal, with the address and the time.
+
+What it cannot do:
+
+- A design that reads or writes the firmware's memory (DMA) finds
+  nothing there: the bench has only the slave port. A pointer given to a
+  register is this machine's, cut to the register's width.
+- Accesses that are not volatile may be made in another order than on the
+  chip, or not at all, as the compiler likes. `memcpy` to registers is
+  carried out with Clang; GCC calls the C library's, which blit does not
+  see: use `cosim_write32`, or a loop.
+- Registers are used by one thread, the one that starts `main`.
+- Time is counted by the firmware's branches, not its instructions: how
+  long the design waits between two accesses is not how long it will on
+  the chip.
+- The project is on this machine, in a folder whose path has no space.
+
+What blit makes for a run is in `.blit/cosim/NAME`, which git is told to
+leave out: `build.sh` and `run.sh` there build and run it with no blit
+(a CI job's).
 
 ### Questions the waves answer: X sources, why this value, virtual signals, pipelines
 

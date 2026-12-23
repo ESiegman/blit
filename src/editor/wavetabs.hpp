@@ -178,6 +178,9 @@ public:
     // stretch of time a question is asked over: the one chosen with v,
     // else the whole run.
     static std::shared_ptr<const Wave> dump(const WaveView& v);
+    // A decoder's line (wavedecode.hpp) given to a dump no view is kept for
+    // and none was given to yet, as one typed is.
+    void first_decoder(WaveView& v, const std::string& line);
     static std::pair<u64, u64> stretch(const WaveView& v);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them

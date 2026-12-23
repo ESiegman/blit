@@ -101,6 +101,7 @@ class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
 class BusRegsFeature;
+class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -1698,6 +1699,7 @@ private:
     // of tab `at` there (another machine's .csv found to be an ILA capture).
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
     void wave_sync();
+    void wave_first_decoder(WaveView& v, const std::string& line);
     void wave_layout(FrameDesc& fd);
     bool wave_hit(int px, int py, Pane** pane);
     bool wave_key(const SDL_KeyboardEvent& k);
@@ -1981,6 +1983,7 @@ private:
     JsonTreeFeature& json_trees();
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
+    CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();

@@ -82,6 +82,14 @@ std::string_view sim_tool_name(std::string_view tool) {
     return "a command";
 }
 
+std::string_view sim_tool_program(std::string_view tool) {
+    if (tool == "icarus") return "iverilog";
+    if (tool == "questa") return "vlog";
+    if (tool == "xcelium") return "xrun";
+    if (tool == "xsim") return "xvlog";
+    return tool;  // (verilator, vcs, ghdl, nvc)
+}
+
 bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) {
     *out = {};
     json::Doc doc;
@@ -245,10 +253,12 @@ std::string sim_compile_command(const SimConfig& c, const FileList& fl, const st
 
 std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir) {
     if (!c.command.empty()) return {};
-    const std::string f = " -f " + sim_word(flat);
-    const std::string opts = words(c.options);
+    const std::string f = " -f " + sim_word(flat) + (c.tool == "icarus" || c.tool == "xsim" ? std::string() : words(c.c_files));
+    std::string opts = words(c.options);
     const std::string& t = c.tool;
     const std::string top = c.top;
+    if (t == "icarus")
+        for (const std::string& m : c.c_files) opts += " -m " + sim_word(m);
     if (t == "verilator")
         return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sim_word(top)) + " --Mdir " + sim_word(dir + "/obj_dir") + opts + f;
     if (t == "icarus") return "iverilog -g2012" + (top.empty() ? std::string() : " -s " + sim_word(top)) + " -o " + sim_word(dir + "/sim.vvp") + opts + f;
@@ -270,7 +280,8 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
         for (const std::string& d : fl.defines) inc += " -d " + sim_word(d);
         // (-debug typical keeps the signals open_vcd logs; options that say a -debug of their own are left as they are)
         const std::string debug = c.waves && !mentions(c.options, "-debug") ? " -debug typical" : "";
-        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sim_word(top)) + debug + " -s blit_snapshot";
+        const std::string dpi = c.c_files.empty() ? std::string() : " && xsc" + words(c.c_files);
+        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + dpi + " && xelab " + (dpi.empty() ? "" : "-sv_lib dpi ") + (top.empty() ? std::string("tb") : sim_word(top)) + debug + " -s blit_snapshot";
     }
     return {};
 }
