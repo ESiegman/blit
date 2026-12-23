@@ -102,6 +102,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;
     cmds.own("Run the HLS C/RTL co-simulation", {}, [this] { hls().step(2); }).needs |= kNeedHls;
     cmds.own("Show the HLS report", {}, [this] { hls().show(); }).needs |= kNeedHls;
+    cmds.own("Show the HLS schedule", {}, [this] { hls().schedule(); });  // (of any tool's run: no project file says there is one)
     cmds.own("Read the part's pins from Vivado", {}, [this] { pins().from_vivado(); }).needs |= kNeedFpga;
     cmds.own("Show the placed design", {}, [this] { fpga_runs().picture(false); }).needs |= kNeedFpga;
     cmds.own("Show the routed design", {}, [this] { fpga_runs().picture(true); }).needs |= kNeedFpga;

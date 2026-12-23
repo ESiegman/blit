@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -975,6 +975,10 @@ if(BLIT_DEV)
   add_executable(blit_hls_test tests/hls_test.cpp src/editor/hls.cpp)
   target_link_libraries(blit_hls_test PRIVATE blit_core)
   add_test(NAME hls COMMAND blit_hls_test ${CMAKE_SOURCE_DIR}/tests/hls)
+  # HLS schedules, Vitis HLS's and Bambu's: read, their loops, what holds each operation, drawn (tests/hlsschedule_test.cpp).
+  add_executable(blit_hlsschedule_test tests/hlsschedule_test.cpp src/editor/hlsschedule.cpp src/editor/hlsschedvitis.cpp src/editor/hlsschedbambu.cpp src/editor/hlsschedguess.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
   add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
@@ -1087,6 +1091,8 @@ if(BLIT_DEV)
     blit_drive_test(irlink)
     # The IR drawn: control flow, dominators and calls, a chosen block's lines, a function of 500 blocks in groups (appirgraph.cpp).
     blit_drive_test(irgraph_view)
+    # An HLS schedule drawn, Vitis HLS's and Bambu's: a line's operation, its loop, what holds each back (apphls.cpp).
+    blit_drive_test(hlsschedule)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

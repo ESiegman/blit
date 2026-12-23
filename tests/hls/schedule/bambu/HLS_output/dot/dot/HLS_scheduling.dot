@@ -1,0 +1,69 @@
+digraph G {
+//Scheduling solution
+splines=ortho;
+//Control Step: 0
+CS0 [style=plaintext]
+{rank=same; CS0 0 2 3  ;}
+//Control Step: 1
+CS1 [style=plaintext]
+{rank=same; CS1 4 5 6 7 8 12 13 14  ;}
+//Control Step: 2
+CS2 [style=plaintext]
+{rank=same; CS2 9  ;}
+//Control Step: 3
+CS3 [style=plaintext]
+{rank=same; CS3 10  ;}
+//Control Step: 4
+CS4 [style=plaintext]
+{rank=same; CS4 11  ;}
+//Control Step: 5
+CS5 [style=plaintext]
+{rank=same; CS5 15 16  ;}
+CS0 -> CS1;
+CS1 -> CS2;
+CS2 -> CS3;
+CS3 -> CS4;
+CS4 -> CS5;
+CS0 -> 0 [style=invis weight=1000 color=dimgrey];
+CS1 -> 4 [style=invis weight=1000 color=dimgrey];
+CS2 -> 9 [style=invis weight=1000 color=dimgrey];
+CS3 -> 10 [style=invis weight=1000 color=dimgrey];
+CS4 -> 11 [style=invis weight=1000 color=dimgrey];
+CS5 -> 15 [style=invis weight=1000 color=dimgrey];
+0[color=blue,shape=Msquare,label="ENTRY - ENTRY"];
+1[color=blue,shape=Msquare,label="EXIT - EXIT"];
+2[color=burlywood,shape=box,label="dot_33500_33601 - gt_node\n_33601 = n > (0);\n"];
+3[color=red,shape=diamond,label="dot_33500_33602 - multi_way_if_stmt\nif(_33601)\n"];
+4[color=burlywood,shape=box,label="dot_33500_33610 - phi_stmt\n/* i_33610 = gimple_phi(<0, BB2>, <i_33618, BB3>) */\n"];
+5[color=burlywood,shape=box,label="dot_33500_33611 - phi_stmt\n/* sum_33611 = gimple_phi(<0, BB2>, <sum_33617, BB3>) */\n"];
+6[color=burlywood,shape=box,label="dot_33500_33612 - gep_node\n_33612 = a + i_33610;\n"];
+7[color=green,shape=box,label="dot_33500_33613 - LOAD\n_33613 = *((int*)(_33612));\n"];
+8[color=burlywood,shape=box,label="dot_33500_33614 - gep_node\n_33614 = b + i_33610;\n"];
+9[color=green,shape=box,label="dot_33500_33615 - LOAD\n_33615 = *((int*)(_33614));\n"];
+10[color=burlywood,shape=box,label="dot_33500_33616 - mul_node\n_33616 = (int)(_33613 * _33615);\n"];
+11[color=burlywood,shape=box,label="dot_33500_33617 - add_node\nsum_33617 = (int)(sum_33611 + _33616);\n"];
+12[color=burlywood,shape=box,label="dot_33500_33618 - add_node\ni_33618 = (int)(i_33610 + (1));\n"];
+13[color=burlywood,shape=box,label="dot_33500_33619 - ne_node\n_33619 = i_33618 != n;\n"];
+14[color=red,shape=diamond,label="dot_33500_33620 - multi_way_if_stmt\nif(_33619)\n"];
+15[color=burlywood,shape=box,label="dot_33500_33630 - phi_stmt\n/* sum_33630 = gimple_phi(<0, BB2>, <sum_33617, BB3>) */\n"];
+16[color=burlywood,shape=box,label="dot_33500_33631 - return_stmt\nreturn sum_33630;\n"];
+2->3 [color=blue,label=""];
+3->4 [color=red3,label=""];
+3->15 [color=red3,label=""];
+4->6 [color=blue,label=""];
+6->7 [color=blue,label=""];
+4->8 [color=blue,label=""];
+8->9 [color=blue,label=""];
+7->10 [color=blue,label=""];
+9->10 [color=blue,label=""];
+10->11 [color=blue,label=""];
+5->11 [color=blue,label=""];
+11->5 [color=lightblue,label=""];
+4->12 [color=blue,label=""];
+12->4 [color=lightblue,label=""];
+12->13 [color=blue,label=""];
+13->14 [color=blue,label=""];
+14->7 [color=gold,label=""];
+11->15 [color=blue,label=""];
+15->16 [color=blue,label=""];
+}

@@ -2221,7 +2221,7 @@ struct App::Features {
     VulnsFeature vulns{core, core, core, core};
     ArrayCmpFeature array_cmp{core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
-    HlsFeature hls{core, core, core, core, core};
+    HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
     CxxModulesFeature cxx_modules{core, core, core, core};

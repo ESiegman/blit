@@ -1103,6 +1103,7 @@ u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out
     *out = Drawing{};
     if (wavedrom_source(source)) return wavedrom_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;
     if (source.starts_with("%%blocks")) return sysblocks_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;
+    if (hls_schedule_source(source)) return hls_schedule_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;
     if (memmap_source(source)) return memmap_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;
     std::string title;
     const std::vector<std::string> st = diagram_statements(source, false, &title);

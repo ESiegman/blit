@@ -916,6 +916,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
     cmd("hvz", "HLS co-simulation", "Run the HLS C/RTL co-simulation");
     cmd("hvx", "HLS report", "Show the HLS report");
+    cmd("hvJ", "HLS schedule", "Show the HLS schedule");
     cmd("hvq", "clangd for HLS headers", "Point clangd at Vitis HLS's headers");
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
