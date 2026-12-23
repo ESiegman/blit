@@ -168,6 +168,7 @@ using Said = std::map<std::pair<std::string, std::string>, std::pair<std::vector
 struct Modules {
     std::map<std::string, std::vector<std::pair<const CdcSourceFile*, const RtlModule*>>> of;
     std::map<std::string, RtlWidth> types;
+    std::map<std::string, u64> constants;  // (the packages')
 };
 
 // The design from one of its tops down.
@@ -224,7 +225,7 @@ struct Design {
             HdlExpr e;
             std::string why;
             u64 x = 0;
-            if (!text.empty() && e.parse(m.vhdl ? lower(text) : text, &why) && e.eval([&](const std::string& n, u64* y) { return known.contains(n) && (*y = known.at(n), true); }, &x)) known[p.name] = x;
+            if (!text.empty() && e.parse(rtl_unscoped(m.vhdl ? lower(text) : text), &why) && e.eval([&](const std::string& n, u64* y) { return known.contains(n) ? (*y = known.at(n), true) : rtl_constant(sources.constants, n, y); }, &x)) known[p.name] = x;
         }
         return known;
     }
@@ -597,7 +598,7 @@ struct Design {
         }
         return rtl_bits(w, sources.types, [&](const std::string& n, u64* v) {
             const auto it = in.values.find(in.hdl->vhdl ? lower(n) : n);
-            if (it == in.values.end()) return false;
+            if (it == in.values.end()) return rtl_constant(sources.constants, in.hdl->vhdl ? lower(n) : n, v);
             *v = it->second;
             return true;
         });
@@ -1023,6 +1024,10 @@ CdcSources cdc_sources(const HdlIndex& ix, const std::vector<CdcSourceFile>& fil
         for (const RtlModule& m : f.rtl->modules) sources.of[m.name].push_back({&f, &m});
         for (const auto& [n, w] : f.rtl->types) sources.types.try_emplace(n, w);
     }
+    std::vector<const RtlFile*> read;
+    for (const CdcSourceFile& f : files)
+        if (f.rtl) read.push_back(f.rtl.get());
+    out.constants = sources.constants = rtl_constants(read);
     Said said;
     std::set<std::string> clocks;
     std::map<std::tuple<bool, std::string, std::string>, CdcFound> each;
@@ -1039,6 +1044,8 @@ CdcSources cdc_sources(const HdlIndex& ix, const std::vector<CdcSourceFile>& fil
             if (!fresh && f.flagged && !it->second.flagged) it->second = std::move(f);
         });
         d.describe(&said);
+        for (const Inst& in : d.insts)
+            if (auto& all = out.params[in.hdl->name]; std::ranges::find(all, in.values) == all.end()) all.push_back(in.values);
         for (const Domain& x : d.domains) clocks.insert(x.name);
         out.cut |= d.cut;
     }

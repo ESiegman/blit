@@ -1928,6 +1928,80 @@ def test_clock_domains_vhdl(t):
     t.check("the one picked in Problems waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2][:6], "reset ")
 
 
+BITS = """typedef struct packed {
+  logic       valid;
+  logic [1:0] op;
+  logic [7:0] len;
+} req_t;
+
+module top #(parameter W = 32) (
+  input  logic [W-1:0] data,
+  input  logic         on,
+  output req_t         req
+);
+  localparam READ = 2'b10;
+  logic [31:0] ctrl_q;
+  logic [3:0]  a, b;
+  assign req = {on, READ, data[W-1 -: 8]};
+  assign a = ctrl_q[7:4];
+  assign b = data[K+3:K];
+endmodule
+"""
+
+BITS_RDL = """addrmap uart {
+  reg { field { sw=rw; } en[0:0] = 1'b0; field { sw=rw; } mode[5:3] = 3'b0; } ctrl @0x0;
+};
+"""
+
+BITS_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+entity v is
+  generic (W : integer := 16);
+  port (d : in std_logic_vector(W - 1 downto 0); q : out std_logic_vector(7 downto 0));
+end entity;
+architecture rtl of v is
+begin
+  q <= d(W - 1 downto W - 4) & "1010";
+end architecture;
+"""
+
+
+def test_bits_of_a_slice(t):
+    # The hover on a slice, a concatenation, a register's part, with no
+    # server: its width, place and fields; what is not known said; typed in,
+    # said anew; the mouse's too; VHDL's.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    t.write("b/top.sv", BITS)
+    t.write("b/regs/uart.rdl", BITS_RDL)
+    t.write("b/v.vhd", BITS_VHDL)
+    p = t.path("b")
+
+    def hover(keys, name="top.sv"):
+        got = run(t, "workdir:%s;frame;vim:%s;vim:K;hoverwait;frame;hoverdump:text" % (p, keys), p + "/" + name, cwd=p)
+        return got.split(" ;; ")[-1]
+
+    got = hover("15Gf-")
+    t.check("a part-select: its width and place", got.split(" / ")[:2], ["data[W-1 -: 8] \u00b7 8 bits", "Bits 31:24 of data, which has 32 (31:0)."])
+    got = hover("15Gf{")
+    t.check("a concatenation: its width, the fields it is given to", got.split(" / ")[:2],
+            ["{on, READ, data[W-1 -: 8]} \u00b7 11 bits", "Given to req's valid (its one bit), op (all 2 bits), len (all 8 bits)."])
+    t.check("its constant's bits, under their field", ("\u2192 op" in got, "\u250210  " in got), (True, True))
+    got = hover("16Gf7")
+    t.check("a register's fields, from the project's map", got.split(" / ")[1:4],
+            ["Bits 7:4 of ctrl_q, which has 32 (31:0).", "Register ctrl in uart.rdl.", "Its fields: mode (bits 2:1 of its 3)."])
+    got = hover("17GfK")
+    t.check("one that can't be worked out says so", got, "data[K+3:K] \u00b7 width not known / Because the value of K isn't known here.")
+    got = hover("16Gf7r5")
+    t.check("typed in: as it is now", got.split(" / ")[0], "ctrl_q[5:4] \u00b7 2 bits")
+    # The mouse resting there, with no server: the same.
+    got = run(t, "workdir:%s;frame;mouse:@15,20;wait:900;hoverwait;frame;hoverdump:text" % p, p + "/top.sv", cwd=p)
+    t.check("the mouse's", got.split(" ;; ")[-1].split(" / ")[0], "ctrl_q[7:4] \u00b7 4 bits")
+    got = hover("9Gfd", "v.vhd")
+    t.check("VHDL's downto, a generic", got.split(" / ")[:2], ["d(W - 1 downto W - 4) \u00b7 4 bits", "Bits 15 downto 12 of d, which has 16 (15 downto 0)."])
+    got = hover("9Gf&", "v.vhd")
+    t.check("VHDL's concatenation", got.split(" / ")[0], 'd(W - 1 downto W - 4) & "1010" \u00b7 8 bits')
+
+
 FAKE_VPP = r"""#!/bin/sh
 # v++ -c --mode hls and vitis-run --mode hls, as a stand-in: what it was
 # given said, and the reports (tests/hls's) written where Vitis HLS writes

@@ -658,6 +658,10 @@ if(BLIT_DEV)
   add_executable(blit_cdcsource_test tests/cdcsource_test.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdcsource_test PRIVATE blit_core)
   add_test(NAME cdcsource COMMAND blit_cdcsource_test)
+  # What a slice or a concatenation in an HDL source stands for: its bits, fields and constants (tests/bitslice_test.cpp).
+  add_executable(blit_bitslice_test tests/bitslice_test.cpp src/editor/bitslice.cpp src/editor/bitsliceverilog.cpp src/editor/bitslicevhdl.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_bitslice_test PRIVATE blit_core)
+  add_test(NAME bitslice COMMAND blit_bitslice_test)
   # The cores systemd keeps, from coredumpctl's JSON (tests/coredumps_test.cpp).
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)

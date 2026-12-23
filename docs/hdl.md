@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -202,6 +202,38 @@ instead. `blit.opt.hdl.signal_notes = false` turns them off, and
 **Show the clock domains and their crossings** (`\ h v K`) opens a report
 of all of them, the safe ones too
 ([more](#schematics-and-state-machines)).
+
+### The bits of a slice
+
+The hover (Vim's `K`, Cmd+I, or the mouse resting) on a slice, a
+part-select or a concatenation says which bits it stands for, in Verilog,
+SystemVerilog and VHDL, with no language server or other tool:
+
+- **Its width, and its place in the whole signal**: `data[W-1 -: 8]` is 8
+  bits, bits 31:24 of `data`, which has 32. Parameters, generics and
+  packages' constants are worked out. Where the module's instances give a
+  parameter different values, each is said. A range that goes up
+  (`[0:7]`, `0 to 7`) or doesn't end at 0 is also counted from its lowest
+  bit.
+- **The fields it covers**: a packed struct's, or one element of several
+  packed ranges, whole or in part ("len (bits 3:0 of its 8)"). A signal
+  named for a register in one of the project's
+  [register maps](#register-maps) (`ctrl`, `ctrl_q`, `r_ctrl` for CTRL) and
+  as wide as it has that register's fields.
+- **The same bits in a row**, with their numbers and names, and a line
+  under those the slice takes. A constant in a concatenation, one the slice
+  is compared with or given, or the value of a `localparam` is shown bit by
+  bit under the fields it falls in.
+
+In a concatenation, the cursor on one of its items marks that item's bits.
+One that is all of what a signal is given (`req = {on, READ, len};`) shows
+which of the signal's fields each item lands in, and says when the widths
+differ.
+
+What can't be worked out is said to be so, with the reason: an index that
+a signal chooses has a width but no known place, and a range with a
+parameter whose value isn't known has neither. A slice outside its signal,
+or written the other way round, is said too.
 
 ### Instances
 

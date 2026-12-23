@@ -1,6 +1,6 @@
 #pragma once
 // The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp,
-// apphdlcheck.cpp, apphdlcdc.cpp, appschematic.cpp): its index and file list (here or on
+// apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp): its index and file list (here or on
 // another machine), the hierarchy, its signals in the waves, the netlist,
 // its blocks and clock domains, its checks and lint, instances put in, and
 // the schematic: a feature of its own, through the parts of AppCore it takes.
@@ -89,6 +89,7 @@ public:
     int cdc_wait_ms();     // until the design is to be read again for what was typed (-1: it is not)
     bool cdc_busy() const;
     std::string cdc_marks_dump();
+    bool hdl_bits_hover(u64 off, std::function<void(const std::vector<struct BitsLine>&)> then);  // (HdlAccess; apphdlbits.cpp)
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
     void hdl_wave_marks(FrameDesc& fd, Font& font);
@@ -109,6 +110,14 @@ public:
 private:
     struct HdlCheckUi;
     struct HdlCdcUi;
+    struct HdlBitsUi;
+    // The design as last read (cdc_look), for what asks of its signals.
+    struct HdlRead {
+        std::shared_ptr<const HdlIndex> ix;
+        std::shared_ptr<const struct CdcSources> now;
+        std::vector<struct CdcSourceFile> files;
+    };
+    HdlRead cdc_read() const;
     void cdc_look(bool problems, std::function<void()> then);
     void cdc_ready();
     void cdc_problems();
@@ -153,6 +162,7 @@ private:
     ViewAccess& views_;
     std::shared_ptr<HdlCheckUi> hdlcheck_;
     std::shared_ptr<HdlCdcUi> cdc_;
+    std::shared_ptr<HdlBitsUi> bits_;
     std::shared_ptr<HdlWaves> hdlw_;
     std::shared_ptr<SchUi> schui_;
     std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs

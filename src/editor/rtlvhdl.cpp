@@ -544,11 +544,13 @@ void types_of(const std::vector<Tok>& t, std::map<std::string, RtlWidth>* out) {
             w.array.insert(w.array.begin(), range);
         } else if (t[k].low == "record") {
             for (++k; k < t.size() && t[k].low != "end"; k = vhdl_to_semi(t, k, t.size()) + 1) {
-                size_t names = 1, q = k;
-                while (q < t.size() && t[q].low != ":" && t[q].low != ";") names += t[q++].low == ",";
+                std::vector<std::string> names;
+                size_t q = k;
+                for (; q < t.size() && t[q].low != ":" && t[q].low != ";"; ++q)
+                    if (t[q].ident) names.push_back(t[q].low);
                 ++q;
-                const RtlWidth f = type_at(t, &q);
-                w.fields.insert(w.fields.end(), names, f);
+                RtlWidth f = type_at(t, &q);
+                for (std::string& n : names) f.name = std::move(n), w.fields.push_back(f);
             }
         } else {
             continue;
@@ -574,6 +576,27 @@ void widths_of(const HdlModule& m, const std::vector<Tok>& t, RtlModule* out) {
     }
 }
 
+// The constants and variables declared in [k, end): `constant a, b : T := v;`.
+template <class F>
+void constants_in(std::string_view src, const std::vector<Tok>& t, size_t k, size_t end, F each) {
+    for (; k + 3 < end; ++k) {
+        if ((t[k].low != "constant" && t[k].low != "variable") || !t[k + 1].ident) continue;
+        std::vector<size_t> names;
+        for (++k; k < end && t[k].low != ":" && t[k].low != ";"; ++k)
+            if (t[k].ident) names.push_back(k);
+        if (k >= end || t[k].low != ":") continue;
+        ++k;
+        while (k < end && (t[k].low == "in" || t[k].low == "out" || t[k].low == "inout")) ++k;
+        const RtlWidth w = type_at(t, &k);
+        std::string value;
+        if (k + 1 < end && t[k].low == ":=") {
+            const size_t semi = vhdl_to_semi(t, k, end);
+            if (semi > k + 1 && semi < end) value = hdl_text_of(src, t, k + 1, semi - 1);
+        }
+        for (const size_t n : names) each(t[n].low, w, value);
+    }
+}
+
 RtlExpr vhdl_expr(const RtlModule& m, std::string_view text) {
     const std::vector<Tok> t = vhdl_tokens(text);
     Names names;
@@ -596,6 +619,15 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
     }
     const std::vector<Tok> t = vhdl_tokens(text);
     types_of(t, &f.types);
+    for (size_t i = 0; i + 2 < t.size(); ++i) {
+        if (t[i].low != "package" || t[i + 1].low == "body" || !t[i + 1].ident || t[i + 2].low != "is" || (i > 0 && t[i - 1].low == "end")) continue;
+        size_t stop = i + 3;
+        while (stop < t.size() && !(t[stop].low == "end" && (t[stop + 1 < t.size() ? stop + 1 : stop].low == "package" || t[stop + 1 < t.size() ? stop + 1 : stop].low == t[i + 1].low || t[stop + 1 < t.size() ? stop + 1 : stop].low == ";"))) ++stop;
+        constants_in(text, t, i + 3, stop, [&](const std::string& name, const RtlWidth& w, const std::string& value) {
+            if (!value.empty()) f.constants.try_emplace(name, RtlConst{w, value});
+        });
+        i = stop;
+    }
     for (size_t i = 0; i + 4 < t.size(); ++i) {
         if (t[i].low != "architecture" || !t[i + 1].ident || t[i + 2].low != "of" || t[i + 4].low != "is") continue;
         const auto entity = ix->modules.find(t[i + 3].low);
@@ -604,7 +636,12 @@ RtlFile rtl_read_vhdl(std::string_view text, const HdlIndex* ix) {
         m.name = t[i + 3].low;
         Reader r{t, names_of(entity->second, *ix, &m), t.size()};
         widths_of(entity->second, t, &m);
+        const size_t from = i;
         i = r.concurrent(i + 5, &m) - 1;
+        constants_in(text, t, from, std::min(i + 1, t.size()), [&](const std::string& name, const RtlWidth& w, const std::string&) {
+            const auto [it, fresh] = m.locals.try_emplace(name, w);
+            if (!fresh && (it->second.type != w.type || it->second.packed != w.packed)) it->second = {"?", {}, {}, {}};
+        });
         f.modules.push_back(std::move(m));
     }
     return f;

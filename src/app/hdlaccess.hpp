@@ -16,6 +16,7 @@
 namespace blit {
 
 struct HdlPlace;
+struct BitsLine;  // (bitslice.hpp)
 struct Doc;
 struct TclEvent;
 struct HdlIndex;
@@ -118,6 +119,11 @@ public:
     // An XDC file's names; the FPGA reports' outline; HDL's server arguments.
     virtual void xdc_items(std::vector<CompletionItem>* out) = 0;
     virtual bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) = 0;
+    // The bits a slice, a part-select or a concatenation at `off` of the
+    // source in front stands for (false: none is there; `then` null: only
+    // whether one is), given to `then` once the design is read (nothing
+    // given: it is none after all).
+    virtual bool hdl_bits_hover(u64 off, std::function<void(const std::vector<BitsLine>&)> then) = 0;
     virtual bool xdc_goto_port(bool beside) = 0;
     virtual bool fpga_outline() = 0;
     virtual void hdl_server_args(LspServer* s, const std::string& folder) = 0;  // (folder: a session folder's, "" the folder open's)

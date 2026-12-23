@@ -26,6 +26,7 @@
 #include <SDL3/SDL.h>
 
 #include "applsp.hpp"
+#include "bitslice.hpp"
 #include "keymods.hpp"
 #include "postfix.hpp"
 #include "config.hpp"
@@ -507,6 +508,7 @@ struct LspFeature::Assist {
 
     // The hover popup: problems at a spot, then what the server says about it.
     bool hover_open = false, hover_pending = false, hover_at_cursor = false;
+    bool hover_bits = false;  // an HDL slice's bits are still to come (bits_said)
     u64 hover_off = 0, hover_w0 = 0, hover_w1 = 0;
     std::vector<Line> hover_lines;
     MathHover hover_math;  // the formula over its rows (picture "": none)
@@ -932,8 +934,8 @@ void LspFeature::lsp_close(u32 what) {
         a.own = a.asked = false;
         status_.redraw();
     }
-    if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_due_ns)) {
-        a.hover_open = a.hover_pending = false;
+    if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_bits || a.hover_due_ns)) {
+        a.hover_open = a.hover_pending = a.hover_bits = false;
         a.hover_due_ns = 0;
         status_.redraw();
     }
@@ -1128,7 +1130,7 @@ void LspFeature::sync_lsp() {
             }
             a.hover_open = true;
             status_.redraw();
-        } else if (a.hover_at_cursor && !a.hover_open && docs_.front_doc()->ed.cursor() == a.hover_off) {
+        } else if (a.hover_at_cursor && !a.hover_open && !a.hover_bits && docs_.front_doc()->ed.cursor() == a.hover_off) {
             pages_.docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
         }
     }
@@ -2742,6 +2744,8 @@ std::string LspFeature::lsp_dump() {
 
 // The hover box as last laid out: its rows, its top and bottom, and the
 // window's height; or none.
+bool LspFeature::hover_waits() const { return assist_ && assist_->hover_bits; }
+
 std::string LspFeature::hover_dump(bool text) {
     const Assist& a = *assist_;
     if (!a.hover_open || a.hover_rect.h <= 0) return "no hover";
@@ -3179,13 +3183,34 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
     }
 }
 
+// The bits of an HDL source's slice or concatenation (apphdlbits.cpp), above
+// what else the hover says.
+void LspFeature::bits_said(u64 off, const std::vector<BitsLine>& said) {
+    Assist& h = *assist_;
+    if (h.hover_off != off || !std::exchange(h.hover_bits, false) || said.empty()) return;
+    std::vector<Line> lines;
+    for (const BitsLine& s : said) {
+        Line l;
+        l.text = s.text;
+        if (s.kind == BitsLine::Kind::kTitle) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+        if (s.kind == BitsLine::Kind::kMuted) l.ink = kInkMuted;
+        if (s.kind == BitsLine::Kind::kMark) l.ink = ink::kAccent.ink;
+        l.mark0 = s.from, l.mark1 = s.to, l.mark_ink = ink::kStrong.ink, l.mark_style = ink::kStrong.style;
+        lines.push_back(std::move(l));
+    }
+    if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+    h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+    h.hover_open = true;
+    status_.redraw();
+}
+
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    const std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
+    std::vector<std::string> number = code_.number_hover(off);  // (a number literal: its value in every base)
     // Math in Markdown: it drawn, no taller than the rows a hover has.
     const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
     if (!math) a.hover_math = {};
-    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         status_.notify(why_none(*docs_.front_doc()));
         return;
@@ -3194,8 +3219,10 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     char b;
     while (w0 > 0 && off - w0 < 200 && docs_.front_doc()->ed.buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
     while (w1 < docs_.front_doc()->ed.buf.size() && w1 - off < 200 && docs_.front_doc()->ed.buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
+    const bool bits = hdl_tools_.hdl_bits_hover(off, nullptr);
+    if (bits && std::ranges::all_of(docs_.front_doc()->ed.buf.text(w0, w1 - w0), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) number.clear();  // (an HDL slice's 7 in [7:0]: a place, no value)
     a.hover_lines.clear();
-    a.hover_open = a.hover_pending = false;
+    a.hover_open = a.hover_pending = a.hover_bits = false;
     if (math) {
         w0 = a.hover_math.from, w1 = a.hover_math.to;
         for (u32 r = 0; r < a.hover_math.rows; ++r) {
@@ -3273,6 +3300,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     }
     a.hover_open = !a.hover_lines.empty();
     if (periph_hover(off)) a.hover_pending = true;
+    if (bits && hdl_tools_.hdl_bits_hover(off, [this, off](const std::vector<BitsLine>& said) { bits_said(off, said); })) a.hover_bits = true;
     // Stopped in the debugger: the value of what the name is (with the
     // members before it: p->pos.x), first, as the debugger has it now.
     if (w1 > w0 && debug_.debug_stopped()) {
@@ -3383,7 +3411,7 @@ void LspFeature::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown") || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
+    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown" && !hdl_source_name(docs_.front_doc()->ed.path)) || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= docs_.front_doc()->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = docs_.front_doc()->ed.buf.line_start(line), end = docs_.front_doc()->ed.line_end(line);
@@ -3428,7 +3456,7 @@ void LspFeature::lsp_mouse(float x, float y) {
         if (!in_popup && !on_word) lsp_close(kPopHover);
         else return;
     }
-    a.hover_pending = false;
+    a.hover_pending = a.hover_bits = false;
     a.hover_due_ns = line >= 0 && col >= 0 ? now_ns() + static_cast<u64>(workspace_.config().lsp_hover_ms * 1e6f) : 0;
 }
 
@@ -3703,7 +3731,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr)) {  // (or a plugin's words: blit.hover; or math)
+            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math)
                 show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }

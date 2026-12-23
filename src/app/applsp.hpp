@@ -178,6 +178,7 @@ public:
     void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
     static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
     std::string lsp_dump();  // (tests) the servers, and each tab's place on one
+    bool hover_waits() const;  // (tests) an HDL slice's bits are still to come
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
@@ -198,6 +199,7 @@ public:
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
     bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
+    void bits_said(u64 off, const std::vector<struct BitsLine>& said);
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)

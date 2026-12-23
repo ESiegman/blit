@@ -12,6 +12,9 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  bitslice.cpp
+  bitsliceverilog.cpp
+  bitslicevhdl.cpp
   ble.cpp
   blockdesign.cpp
   boarddebug.cpp
