@@ -145,11 +145,11 @@ void RttRingWatch::take(const RttRing& r, u64 ns, std::vector<StreamLoss>* out) 
             StreamLoss l;
             l.ns = from_, l.for_ns = to_ - from_;
             l.much = static_cast<u64>(std::llround(pace() * static_cast<double>(stood_)));
-            l.sure = StreamLoss::kAbout;
+            l.sure = 2 * leap_ >= was.size ? StreamLoss::kAtLeast : StreamLoss::kAbout;
             l.why = "the RTT buffer (" + size_words(last_.size ? last_.size : was.size) + ") was full";
             out->push_back(std::move(l));
         }
-        from_ = to_ = stood_ = 0, under_ = {}, quiet_ = 0;
+        from_ = to_ = stood_ = leap_ = 0, under_ = {}, quiet_ = 0;
     };
     if (from_ && (ns > to_ + 500'000'000 || ns > from_ + 5'000'000'000)) finish();
     if (!r.size || !before || was.size != r.size || ns <= before) {  // (the first reading, or another program's ring)
@@ -161,6 +161,7 @@ void RttRingWatch::take(const RttRing& r, u64 ns, std::vector<StreamLoss>* out) 
     most_ = std::max(most_, r.used());
     const u64 wrote = (r.wr + r.size - was.wr) % r.size;
     const bool drained = r.rd != was.rd;
+    leap_ = from_ || still_since_ || read_at_ ? std::max(leap_, wrote) : wrote;
     if ((wrote || drained) && 2 * std::max(was.used(), r.used()) >= r.size) close_until_ = ns + kClose;  // (it may fill before the next look)
     // It stood that long, and went on as soon as some had been read: the
     // firmware had something to write, and no room. (One that had nothing to
