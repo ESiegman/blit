@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "debugaccess.hpp"
@@ -35,6 +36,9 @@ public:
     void tick();          // (once a turn of the loop: each filled anew as what it shows changes)
     int wait_ms() const;  // (until a tab held back is filled; -1: none is)
     bool key(const SDL_KeyboardEvent& k);
+    // The log points' tab, their plot and the locks' page, each in front of its
+    // split: still to be read once the program has ended (layout_debug_follow).
+    std::vector<u64> on_show() const;
     std::string dump(const std::string& what);  // (the tests: "vectors", "logs", "logplot" or "locks")
 
 private:

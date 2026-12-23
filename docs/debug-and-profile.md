@@ -529,13 +529,15 @@ that is one, along the count of hits; it is drawn on, four times a second,
 as the program runs. (`{i}` and `{total}` in the message *i {i} total
 {total}* are two curves.) It is a table's plot, so all that a table can do
 is there: the values as rows, other columns, a stretch of it, its data
-copied. Asked for before any number was said, it opens with the first.
+copied. Asked for before any number was said, it opens with the first. It
+stays beside the source when the program has ended.
 
 ### The order threads take locks
 
 "Record the order threads take locks (on or off)" (`\ d , r`) notes each
 lock the program's threads take and let go of, from the next session on (or
-from the next stop of the one that runs). At each stop blit then looks for
+from the next stop of the one that runs). lldb begins at the program's
+`main`, past what the system's libraries lock before it. At each stop blit then looks for
 locks that two threads or more take in orders that do not agree: one takes
 `accounts` and then `journal`, another `journal` and then `accounts`. If
 both run at the wrong moment each waits for the other for ever, whether or

@@ -1856,9 +1856,9 @@ def test_vector_registers(t):
         t.check(a + "whose they are", "f32" in tabs[0].split("|")[0] and "grow" in tabs[0].split("|")[0], True)
         t.check(a + "as hex", bool(re.search(r"0 3f800000 40000000 40400000 40800000[ |]", tabs[1])), True)
         t.check(a + "the next call's", bool(re.search(r"\|(?:[xyz]mm|v|z)0 1\.5 2\.5 9 36[ |]", tabs[2])), True)
-        marked = re.split(r"[ ;]+", tabs[2].split("in the accent: ")[-1])
+        marked = re.split(r"[ ;|]+", tabs[2].split("in the accent: ")[-1])
         t.check(a + "what changed since the last, in the accent", [x for x in ("1.5", "2.5", "9", "36") if x in marked], ["1.5", "2.5", "9", "36"])
-        t.check(a + "and nothing at the first stop", [x for x in ("1", "2", "0.5", "0.25") if x in re.split(r"[ ;]+", tabs[0].split("in the accent: ")[-1])], [])
+        t.check(a + "and nothing at the first stop", [x for x in ("1", "2", "0.5", "0.25") if x in re.split(r"[ ;|]+", tabs[0].split("in the accent: ")[-1])], [])
         t.check(a + "kept once the program has ended", tabs[3].split("|")[4:6], tabs[2].split("|")[4:6])
     got = t.once("command:Show the vector registers;embdump:vectors", t.path("here/lanes.c"), size="900x600")
     t.check("nothing being debugged: said", "They are read when a native program stops" in " ".join(got), True)
@@ -1888,10 +1888,14 @@ def test_log_points_shown_and_plotted(t):
         t.check(a + "which they are", "cols hit. i (lanes.c:13). total." in plot, True)
         # Asked for before there is a number: opened beside the source with the
         # first, the keyboard left where it was, and drawn on to the last.
-        got = t.once(a + "debug:program=" + t.path("here/lanes") + ";" + goto(13) + logpoint % "total {total}" + "command:Plot the log points' numbers;key:F5;debugwait:idle;"
-                     "embwait:logplot=20 hits;embdump:logplot;windowdump", t.path("here/lanes.c"), size="1600x900")
+        got = t.once(a + "debug:program=" + t.path("here/lanes") + ";" + goto(13) + logpoint % "total {total}" + "command:Plot the log points' numbers;" + goto(16) + "key:F9;key:F5;debugwait:stopped;"
+                     "embwait:logplot=20 hits;embdump:logplot;windowdump;key:F5;debugwait:idle;frame;windowdump", t.path("here/lanes.c"), size="1600x900")
+        # The tab of what they say, in the split along the bottom, stays too.
+        ended = t.once(a + "debug:program=" + t.path("here/lanes") + ";" + goto(13) + logpoint % "total {total}" + goto(16) + "key:F9;key:F5;debugwait:stopped;"
+                       "command:Show what the log points say;command:Plot the log points' numbers;frame;windowdump;key:F5;debugwait:idle;frame;windowdump", t.path("here/lanes.c"), size="1600x900")
+        t.check(a + "both, as they were once the program has ended", [sorted(re.findall(r"\[[^\]]*\]", l)) for l in ended if l.startswith("windows:")], [["[*Log points' plot]", "[*Log points]", "[*lanes.c]"]] * 2)
         t.check(a + "nothing to plot yet: said", any("No log point has said a number yet" in l for l in got), True)
-        t.check(a + "the plot, beside the source", [l for l in got if l.startswith("windows:")], ["windows: >0: [*lanes.c] [*Log points' plot]"])
+        t.check(a + "the plot, beside the source, and still there once the program has ended", [l for l in got if l.startswith("windows:")], ["windows: >0: [*lanes.c] [*Log points' plot]"] * 2)
         t.check(a + "all of them in it", [l for l in got if l.startswith("emb:")], ["emb: 20 hits plotted"])
 
 
@@ -1905,7 +1909,7 @@ def test_lock_order(t):
     for a in adapters():
         got = t.once(a + "debug:program=" + t.path("here/lockorder") + ";command:Record the order threads take locks (on or off);break:26;key:F5;debugwait:stopped;"
                      "messagewait:A deadlock is possible;embdump:locks;command:Show the order threads take locks;settle;mdwait;windowdump;"
-                     "command:Record the order threads take locks (on or off);key:F5;debugwait:idle;debugdump;embdump:locks", t.path("here/lockorder.cpp"), size="1600x900")
+                     "command:Record the order threads take locks (on or off);key:F5;debugwait:idle;debugdump;embdump:locks;frame;windowdump", t.path("here/lockorder.cpp"), size="1600x900")
         said = " / ".join(got)
         page = next((l for l in got if l.startswith("emb: # Lock order")), "")
         t.check(a + "a deadlock is possible: said", "A deadlock is possible: threads take the same locks in different orders" in said, True)
@@ -1914,6 +1918,6 @@ def test_lock_order(t):
             "took `journal` at [lockorder.cpp:12](", "while it held `accounts`, taken at [lockorder.cpp:11](",
             "took `accounts` at [lockorder.cpp:18](", "while it held `journal`, taken at [lockorder.cpp:17](")), True)
         t.check(a + "drawn, the two in red", "linkStyle 0,1 stroke:" in page, True)
-        t.check(a + "its page, drawn beside the source", any("Preview: lock-order.md" in l for l in got), True)
+        t.check(a + "its page, drawn beside the source, and still there once the program has ended", [l.endswith(" [*Preview: lock-order.md]") for l in got if l.startswith("windows:")], [True, True])
         t.check(a + "the debugger's own words for it not among the program's output", "thread backtrace" in said or "register read" in said, False)
         t.check(a + "turned off, the program runs to its end", "2 entries" in said, True)

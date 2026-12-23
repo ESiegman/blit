@@ -693,6 +693,7 @@ struct DebugSession {
     std::shared_ptr<LockRecord> locks;
     LockFeed lock_feed;
     std::string locks_why;
+    bool locks_wait = false;  // (lldb's begin at main: lock_enable_command, where the first stop finds none was reached)
     // Run to the cursor: a breakpoint there until the next stop.
     std::string run_to_path;
     u32 run_to_line = 0;
@@ -4780,7 +4781,9 @@ void Debugger::debug_locks_begin() {
     if (!u.lock_record || u.locks || !u.locks_why.empty() || !u.dap || !u.compiled() || u.board || u.core || u.rr) return;
     u.lock_feed = {};
     u.locks_shown = u.locks = std::make_shared<LockRecord>();
-    for (const std::string& c : lock_start_commands(u.gdb))
+    const bool launched = u.how == "launch" && u.state != State::kStopped;
+    u.locks_wait = launched && !u.gdb;
+    for (const std::string& c : lock_start_commands(u.gdb, launched))
         u.dap->request("evaluate", "{\"expression\":" + json::quoted(c) + ",\"context\":\"repl\"}", [this, of = std::weak_ptr<LockRecord>(u.locks)](const Dap::Message& m) {
             State& v = *s_;
             if (m.success || of.expired() || v.locks != of.lock()) return;
@@ -6863,6 +6866,8 @@ void Debugger::debug_sync_session(bool* stopped) {
     }
     if (u.locks && (u.state == State::kStopped || u.end_soon))  // (the last lock before it stopped)
         if (const auto e = u.lock_feed.last()) u.locks->add(*e);
+    if (u.state == State::kStopped && u.locks && std::exchange(u.locks_wait, false))
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted(lock_enable_command()) + ",\"context\":\"repl\"}");
     if (u.state == State::kStopped) u.lock_record ? debug_locks_begin() : debug_locks_end();  // (turned on or off as it ran)
     if (u.fault_names && u.fault_names->done) debug_fault_take();  // (a fault's addresses named)
     for (auto& [text, style] : u.said) {  // (to the debug console: every session's)

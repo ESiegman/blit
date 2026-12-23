@@ -140,10 +140,19 @@ int main() {
     LockEvent e;
     std::string why;
     check("it says why", std::to_string(d.parse("{\"why\": \"which register has the lock is not known for vax\"}") && feed.take_event(d.root(), &e, &why)) + why, "0which register has the lock is not known for vax");
+    // lldb's begin at main (what its system's libraries lock before it is left
+    // alone); that said in its console is ours, and the program's words are not.
+    const std::vector<std::string> main = lock_start_commands(false, true);
+    has("held back until main", main[1], " --disable ");
+    has("begun there", main.back(), "--one-shot true --auto-continue true --breakpoint-name blitlocks -n main -C \"" + lock_enable_command() + "\"");
+    LockFeed begun;
+    std::string words = "(lldb)  breakpoint enable blitlocks\n2 breakpoints enabled.\nhello\n";
+    begun.take_console(&words);
+    check("its word for it taken out", words, "hello\n");
     // Each debugger is told of every function, and each processor's registers are gdb's data.
     for (const bool gdb : {true, false}) {
         std::string all;
-        for (const std::string& c : lock_start_commands(gdb)) all += c + "\n";
+        for (const std::string& c : lock_start_commands(gdb, false)) all += c + "\n";
         for (const LockFunction& f : lock_functions()) has(gdb ? "gdb is told" : "lldb is told", all, f.name);
         if (gdb)
             for (const char* reg : {"$rdi", "$x0", "$a0"}) has("a processor's argument", all, reg);

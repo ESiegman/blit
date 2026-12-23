@@ -55,9 +55,14 @@ struct LockEvent {
 
 // What the debugger is given to begin recording, and to end it: commands for
 // its console. gdb's says each event as a DAP event of its own (kLockEvent,
-// its body for LockFeed::take_event); lldb's as lines of its console.
+// its body for LockFeed::take_event); lldb's as lines of its console. The
+// program not begun yet (launched): lldb's begin at its main, as each lock its
+// system's libraries take before that would stop it too (macOS's take many).
+// Begun without one (it has no main lldb knows): at its first stop,
+// lock_enable_command.
 inline constexpr const char* kLockEvent = "blitLock";
-std::vector<std::string> lock_start_commands(bool gdb);
+std::vector<std::string> lock_start_commands(bool gdb, bool launched);
+std::string lock_enable_command();  // (lldb's)
 std::vector<std::string> lock_stop_commands(bool gdb);
 
 // One session's events, read from what its debugger says.
@@ -75,7 +80,7 @@ private:
     bool line(std::string_view l, std::vector<LockEvent>* out);
     std::map<i64, std::vector<LockFrame>> stacks_;  // (gdb says each stack once)
     std::map<u64, std::string> symbols_;
-    enum Next : u8 { kAny, kRegister, kThread, kFrames } next_ = kAny;
+    enum Next : u8 { kAny, kRegister, kThread, kFrames, kEnabled } next_ = kAny;
     std::optional<LockEvent> open_;
     std::string partial_;
 };

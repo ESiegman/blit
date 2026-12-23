@@ -61,6 +61,7 @@ constexpr std::string_view kThreadWord = ", thread ";
 constexpr std::string_view kLldbFrames = "thread backtrace -c 9";
 constexpr std::string_view kLldbFirst = "register read arg1", kLldbSecond = "register read arg2";
 constexpr std::string_view kEcho = "(lldb) ";
+constexpr std::string_view kLldbEnable = "breakpoint enable blitlocks", kLldbEnabled = " breakpoints enabled.";
 
 const LockFunction* function_named(std::string_view name) {
     // (A system's own spelling of the same function, "__pthread_mutex_unlock": glibc's other name for its address.)
@@ -100,7 +101,9 @@ std::span<const LockFunction> lock_functions() { return kFunctions; }
 
 // ---------------------------------------------------------------- what the debuggers are told
 
-std::vector<std::string> lock_start_commands(bool gdb) {
+std::string lock_enable_command() { return std::string(kLldbEnable); }
+
+std::vector<std::string> lock_start_commands(bool gdb, bool launched) {
     std::vector<std::string> out;
     if (!gdb) {
         // (Its own names for the first arguments' registers, on any processor;
@@ -108,11 +111,12 @@ std::vector<std::string> lock_start_commands(bool gdb) {
         out.push_back("settings set frame-format 'frame #${frame.index}: ${frame.pc}{ ${module.file.basename}{`${function.name}}}{ at ${line.file.fullpath}:${line.number}}" +
                       std::string(kThreadWord) + "${thread.index}\\n'");
         for (int arg : {0, 1}) {
-            std::string c = "breakpoint set --auto-continue true --breakpoint-name blitlocks";
+            std::string c = "breakpoint set --auto-continue true --breakpoint-name blitlocks" + std::string(launched ? " --disable" : "");
             for (const LockFunction& f : kFunctions)
                 if (f.arg == arg) c += " -n " + std::string(f.name);
             out.push_back(c + " -C \"" + std::string(arg ? kLldbSecond : kLldbFirst) + "\" -C \"" + std::string(kLldbFrames) + "\"");
         }
+        if (launched) out.push_back("breakpoint set --one-shot true --auto-continue true --breakpoint-name blitlocks -n main -C \"" + std::string(kLldbEnable) + "\"");
         return out;
     }
     std::string table, arguments;
@@ -218,8 +222,13 @@ bool LockFeed::line(std::string_view l, std::vector<LockEvent>* out) {
             return true;
         }
         if (command == kLldbFrames && open_) return next_ = kThread, true;
+        if (command == kLldbEnable) {
+            if (auto e = last()) out->push_back(std::move(*e));
+            return next_ = kEnabled, true;
+        }
         return false;
     }
+    if (next_ == kEnabled) return next_ = kAny, l.ends_with(kLldbEnabled);
     if (next_ == kRegister) {  // "     rdi = 0x0000555555558040  locks`accounts"
         const size_t eq = l.find(" = ");
         if (eq == std::string_view::npos) return false;

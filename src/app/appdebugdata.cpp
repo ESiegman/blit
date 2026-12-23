@@ -18,6 +18,7 @@
 #include "appdebugdata.hpp"
 #include "apptable.hpp"
 #include "debugger.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "lockorder.hpp"
 #include "logpoints.hpp"
@@ -322,12 +323,24 @@ bool DebugDataFeature::key(const SDL_KeyboardEvent& k) {
     if (log && k.key == SDLK_C) go = [this] { debugging_.dbg().debug_logs_clear(), logs_fill(); };
     if (log && k.key == SDLK_O && (d.only || point)) go = [&] { d.only = d.only ? 0 : point, d.line_hit.clear(), logs_fill(); };
     if (log && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && point)
-        if (const LogBook::Point* p = debugging_.dbg().debug_logs().of(point)) go = [this, path = p->path, at = p->line] { debug_.debug_open_at(path, at - 1, true, true, 0); };
+        if (const LogBook::Point* p = debugging_.dbg().debug_logs().of(point)) go = [this, path = p->path, at = p->line] {
+                debug_.debug_open_at(path, at - 1, true, true, 0);
+                layout_.focus_split_where([&](const Doc& front) { return front.ed.path == path; });
+            };
     if (!go) return false;
     panels_.key_taken();
     go();
     status_.redraw();
     return true;
+}
+
+std::vector<u64> DebugDataFeature::on_show() const {
+    const Data& d = *d_;
+    const std::string page = d.locks_path.empty() ? std::string() : "Preview: " + d.locks_path.substr(d.locks_path.rfind('/') + 1);
+    std::vector<u64> ids;
+    for (const auto& [split, front] : layout_.front_splits())
+        if (front->id == d.log_tab || front->id == d.plot_tab || (!page.empty() && front->title == page)) ids.push_back(front->id);
+    return ids;
 }
 
 std::string DebugDataFeature::dump(const std::string& what) {
