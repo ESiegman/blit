@@ -183,6 +183,11 @@ def row(lines, word, dev=None):
     return " · ".join(parts)
 
 
+def python(l):
+    """The row, Python's process by one name (python3 on Linux, Python on macOS)."""
+    return re.sub(r"[Pp]ython[0-9.]* \(pid", "python (pid", l)
+
+
 def test_the_list(t):
     # Everything plugged in, named, by kind, with whose board it is; a port in
     # use by a monitor of blit's and by a program outside it; the machine
@@ -211,6 +216,7 @@ def test_the_list(t):
         "BLIT_USB_DEV": dev.dev,
         "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"),
         "BLIT_FAKE_HOME": t.path("there"),
+        "BLIT_FAKE_PORTS": "1",  # (the machine's own lsof there: who holds the port is asked of it)
     }
     holder = None
     try:
@@ -232,7 +238,7 @@ def test_the_list(t):
         holder = subprocess.Popen([sys.executable, "-c", "import os, sys, time; f = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY); print('open', flush=True); time.sleep(600)", dev.port], stdout=subprocess.PIPE, text=True)
         holder.stdout.readline()
         got = page(t, b, "key:r")
-        t.check("held by a program outside blit", row(got, "ST-LINK", dev).endswith(" · python3 (pid %d) · fw (STM32F411CEUx)" % holder.pid), True)
+        t.check("held by a program outside blit", python(row(got, "ST-LINK", dev)), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · python (pid %d) · fw (STM32F411CEUx)" % holder.pid)
         holder.kill()
         holder.wait()
         # Plugged out: gone from the list by itself, the board said to be away.
@@ -241,7 +247,7 @@ def test_the_list(t):
         # Another machine's, added by name: its devices are read by blit's agent there.
         got = page(t, b, "key:a;frame;text:box;key:Return;frame")
         at = got.index("box") if "box" in got else 0
-        t.check("another machine's devices", at > 0 and row(got[at:], "Probe"), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · free")
+        t.check("another machine's devices, and who holds them there", at > 0 and python(row(got[at:], "Probe")), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · python (pid %d)" % dev.proc.pid)
         b.close()
     finally:
         if holder:
