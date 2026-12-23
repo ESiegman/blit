@@ -119,6 +119,7 @@
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
+#include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
 #include "appfpgamsg.hpp"
@@ -159,7 +160,6 @@
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
-#include "appsize.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appflashwear.hpp"
@@ -349,7 +349,7 @@ struct App::Lent final : AppCore {
     void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
-        return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
+        return d && !d->file().empty() ? full_path(d->file()) : std::string();
     }
     std::string front_file() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
@@ -659,6 +659,8 @@ struct App::Lent final : AppCore {
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     void flash_forget() override { app.flashing().forget(); }
+    void hex_edit(const std::string& path, u64 offset) override { app.hex_open(path, static_cast<i64>(offset)); }
+    bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) override { return app.struct_layout(spec, near, out, why); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
@@ -2163,7 +2165,7 @@ struct App::Features {
     IocFeature cubemx{core, core, core, core, core};
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
-    SizeFeature size_view{core, core, core, core, core};
+    BinaryFeature binary{core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
@@ -2205,7 +2207,7 @@ struct App::Features {
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};
-    FwImageFeature fwimage{core, core, core, core, core, core, core, core};
+    FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
@@ -2358,7 +2360,7 @@ IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
-SizeFeature& App::size_view() { return features().size_view; }
+BinaryFeature& App::binary() { return features().binary; }
 ContainersFeature& App::container_tabs() { return features().container_tabs; }
 SlurmFeature& App::slurm() { return features().slurm; }
 GitLabFeature& App::gitlab() { return features().gitlab; }
@@ -2581,7 +2583,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "simulations") return features_->sim_runs.busy();
     if (which == "json") return features_->json_trees.busy();
     if (which == "containers") return features_->container_tabs.busy();
-    if (which == "sizes") return features_->size_view.busy();
+    if (which == "binary") return features_->binary.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();

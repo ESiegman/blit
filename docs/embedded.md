@@ -1318,8 +1318,8 @@ other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
 **Show where the bytes are** reads the board's firmware (the run
 configuration's `board.elf`, else its program) and the map the linker
 wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
-folder; GNU ld's and LLD's are both read), and shows them in a **Sizes**
-tab as a tree, with a **Treemap** tab beside it:
+folder; GNU ld's and LLD's are both read), and shows them in the Size tab
+of the [binary inspector](binaries.md) as a tree, with a treemap beside it:
 
 ![where the bytes are: a Cortex-M firmware as a tree of region, section, object and symbol, with a treemap](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/sizes.png)
 
@@ -1346,11 +1346,13 @@ section copied from flash to RAM at startup is in both: where it runs,
 and as its load copy where it is stored. With no map, the ELF's sections
 and symbols are shown.
 
-In the Sizes tab, **Enter** opens or shuts a node, and the treemap shows
-the children of the one opened, two levels deep; on a symbol or input
-section it opens the source the ELF says it is from. **Backspace** shows
-the treemap's parent, **s** sorts by name or by size, and **/** shows only
-the nodes whose names have what is typed, with those above them.
+**Enter** opens or shuts a node, and the treemap shows the children of the
+one opened, two levels deep; on a symbol or input section it opens the
+source the ELF says it is from. **Backspace** shows the treemap's parent,
+**t** puts the treemap over the whole page or away, **s** sorts by name or
+by size, and **/** shows only the nodes whose names have what is typed,
+with those above them. The other tabs have the firmware's
+[sections, bytes, symbols and instructions](binaries.md).
 
 Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
 (the last ten that differ). **Compare the sizes with an earlier build…**
@@ -2278,27 +2280,25 @@ reads wrongly is worth a report with the `.SVDat`.
 
 ## Firmware images
 
-An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,
-`.s28`, `.s37`, `.mot`), a UF2 or a `.bin` opens as what it is: a tab of
-the address ranges it puts bytes into, with its size and entry, and what
-its header says (a UF2's family and blocks, an S-record's header; an
-ESP32 app image, a `.bin` starting with 0xE9, its chip, flash mode and
-size, and each segment's load address and where that is). An ELF's tab
-also lists its loadable segments, its sections (code, data, read-only,
-zeroed) and its symbols, biggest first (**s** sorts them by address).
-**Enter** on a range, a section or a symbol shows its bytes in a hex tab;
-a section's as it is where it runs. A `.hex` or `.srec` that is not one
-opens as text.
+An ELF, Intel HEX (`.hex`), S-records (`.srec`, `.s19`, `.s28`, `.s37`,
+`.mot`), a UF2 or a `.bin` opens in the [binary inspector](binaries.md): the
+address ranges it puts bytes into, its size and entry, and what its header
+says (a UF2's family and blocks, an S-record's header; an ESP32 app image, a
+`.bin` starting with 0xE9, its chip, flash mode and size, and each segment's
+load address and where that is). **Enter** on a range shows its bytes, a
+section's as it is where it runs. A `.hex` or `.srec` that is not one opens
+as text.
 
-![a firmware image by its address ranges: flash and RAM, its sections and biggest symbols](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
+![a firmware image in the binary inspector: its flash and RAM, its sections and their bytes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
 
 **Compare the firmware image with another build…** compares the image in front (else the
-board's firmware) with one chosen: a tab says they are the same, or lists
+board's firmware) with one chosen, in the inspector's
+[Compare tab](binaries.md#compare): it says they are the same, or lists
 the address ranges where bytes differ and those only one of them has.
 Enter on one shows both images' bytes there.
 
 **Read the flash back and compare** reads what the board holds where its
-firmware goes, and compares the two: through the board's session while it
+firmware goes, and compares the two there: through the board's session while it
 is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
 running on), with the probe and target its flash settings name. It
 answers "is what is on the chip what I built".

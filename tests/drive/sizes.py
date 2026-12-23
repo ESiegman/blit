@@ -1,8 +1,9 @@
-"""Where the bytes are (src/core/sizemap.*, src/app/appsize.cpp): "Show where the
+"""Where the bytes are (src/core/sizemap.*, src/app/appbinsize.cpp): "Show where the
 bytes are" reads the board's firmware (its run configuration's ELF) and the
-map the linker wrote beside it, and shows them as a tree, memory region,
-output section, object or archive member, input section, symbol, with a
-treemap of the open node's children beside it; Enter opens a node (a leaf:
+map the linker wrote beside it, and shows them in the binary inspector's
+Size tab as a tree, memory region, output section, object or archive
+member, input section, symbol, with a treemap of the open node's children
+beside it; Enter opens a node (a leaf:
 its source), Backspace shows the treemap's parent, s sorts by name, /
 filters. Each showing keeps the map in the sizes/<configuration>/ blit
 keeps for the project (in its state folder, not the project's .blit), and
@@ -17,8 +18,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+# The page's first line, by the machine's key for it.
+TOP = "key:cmd+Up;" if sys.platform == "darwin" else "key:ctrl+Home;"
 
 LD = """MEMORY {
   FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 512K
@@ -73,6 +77,11 @@ def setup(t):
     return build
 
 
+def sizes(b):
+    """The Size tab's lines, under the inspector's tabs and keys."""
+    return b.one("bindump").split("|")[3:]
+
+
 def hashed(s):
     """Sizes and shares written #."""
     s = re.sub(r"\d+(\.\d+)? (KB|MB|B)\b", "#", s)
@@ -101,37 +110,37 @@ def test_the_tree_and_treemap(t):
     try:
         b("workdir:" + p + ";buildsettle")
         b("command:Show where the bytes are;settle;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("its heading: the regions used, of their length", hashed(lines[0]) if lines else "", "FLASH # of # (#%) · RAM # of # (#%)")
         t.check("from the map", lines[1] if len(lines) > 1 else "", "from fw.map (GNU ld map)")
         tree = [hashed(l) for l in lines[2:]]
         t.check("the regions open, their sections shown, .data's load copy in FLASH", tree,
                 ["▾ FLASH  #", "  ▸ .text  #  #%", "    .data (its load copy)  #  #%",
                  "  ▸ .ARM.exidx  #  #%", "▾ RAM  #", "  ▸ .bss  #  #%", "  ▸ .data  #  #%", "▸ Discarded input sections  #"])
-        t.check("the tabs", b.one("tabsdump"), "main.c | Sizes | Treemap")
-        t.check("the treemap: the regions", re.sub(r" \d+x\d+", " #", b.one("treemapdump")), "all | FLASH # | RAM #")
+        t.check("one tab for them", b.one("tabsdump"), "main.c | fw.elf")
+        t.check("the treemap: the regions", re.sub(r" \d+x\d+", " #", b.one("bindump:boxes")), "all | FLASH # | RAM #")
         # (.text opened: its objects, the biggest first, each archive member saying what pulled it in.)
-        b("key:ctrl+Home;key:Down;key:Down;key:Down;key:Return;settle;frame")
-        lines = b.one("sizedump").split("|")
+        b(TOP + "key:Down;" * 6 + "key:Return;settle;frame")
+        lines = sizes(b)
         t.check(".text opened", hashed(lines[3]), "  ▾ .text  #  #%")
         # (Which of newlib-nano's printf members is the biggest is the toolchain build's: svfprintf's in Arm's for the Mac, vfprintf_i's for Linux.)
         t.check("the biggest first: printf's", bool(re.match(r"    ▸ libg_nano\.a\(libc_a-nano-\w*printf\w*\.o\)  ", lines[4])), True)
         b("key:Down;key:Return;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("an archive member opened: what pulled it in, its input sections", bool(len(lines) > 6 and re.fullmatch(r"        pulled in by libg_nano\.a\(libc_a-[\w-]+\.o\) \(_\w+\)", lines[5]) and re.match(r" +(▸ )?\.text", lines[6])), True)
         b("key:Return;frame")
         t.check("main.c's object in it", any(re.fullmatch(r"    ▸ main\.o  .*", l) for l in lines), True)
-        t.check("the treemap: .text's children", b.one("treemapdump").startswith("FLASH/.text | "), True)
+        t.check("the treemap: .text's children", b.one("bindump:boxes").startswith("FLASH/.text | "), True)
         # (Backspace: the treemap back to the regions.)
         b("key:BackSpace;settle")
-        t.check("Backspace: the treemap's parent", b.one("treemapdump").startswith("FLASH | "), True)
+        t.check("Backspace: the treemap's parent", b.one("bindump:boxes").startswith("FLASH | "), True)
         # (s: by name.)
         b("key:s;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("s: by name", "by name" in lines[1] and hashed(lines[2]) == "▾ FLASH  #" and lines[3].startswith("  ▸ .ARM.exidx") and lines[5].startswith("  ▾ .text"), True)
         # (/ main: the nodes named so, and those above them; Enter on main's symbol: its source.)
         b("key:/;text:Reset_Handler;key:Return;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("/Reset_Handler", [hashed(l) for l in lines[2:]],
                 ["▾ FLASH  #", "  ▾ .text  #  #%", "    ▾ main.o  #  #%", "        .text.Reset_Handler  #  #%"])
         b("key:" + ("cmd+Down" if t.mac else "ctrl+End") + ";key:Return;frame")
@@ -154,14 +163,14 @@ def test_compared_with_an_earlier_build(t):
         b("command:Show where the bytes are;settle;frame")
         t.check("two kept", len(os.listdir(t.state(t.path("fw"), "sizes", "fw"))), 2)
         b("command:Compare the sizes with an earlier build…;frame;key:Return;settle;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("compared", "compared with the build of " in lines[1], True)
         t.check("FLASH grown by the table", re.fullmatch(r"▾ FLASH  [0-9.]+ (B|KB)  \+(10[0-9][0-9] B|1\.0 KB)", lines[2]) is not None, True)
-        b("key:ctrl+Home;key:Down;key:Down;key:Down;key:Return;settle;frame")
-        lines = b.one("sizedump").split("|")
+        b(TOP + "key:Down;" * 6 + "key:Return;settle;frame")
+        lines = sizes(b)
         t.check("in .text, the biggest mover first: main.o, its table new", lines[4].startswith("    ▸ main.o  ") and "+" in lines[4], True)
         b("key:Down;key:Return;frame")
-        lines = b.one("sizedump").split("|")
+        lines = sizes(b)
         t.check("main.o's table: new", any(re.fullmatch(r"        \.rodata\.table  .*  \+1000 B \(new\)", l) for l in lines), True)
     finally:
         b.close()

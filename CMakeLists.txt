@@ -325,6 +325,14 @@ if(BLIT_DEV)
   add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
+  # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
+  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/rawdisasm.cpp)
+  add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view)
+  add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  add_executable(blit_bininspect_test tests/bininspect_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view)
+  add_test(NAME bininspect COMMAND blit_bininspect_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -1345,6 +1353,8 @@ if(BLIT_DEV)
     # What each module of an FPGA design uses, and the commit that made it more (stand-ins for yosys and Vivado).
     blit_drive_test(utilization)
     blit_drive_test(fwimages)
+    # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
+    blit_drive_test(binaries)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)

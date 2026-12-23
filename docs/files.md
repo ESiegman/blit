@@ -1298,7 +1298,8 @@ above; on one that is only on one side, opens it. r compares them again.
 ### The hex view
 
 "Open the file as hex" (`\fX`, `:Hex`, `:Hex PATH`) shows a file's bytes
-in a tab of their own, a row of 16 to a line: the offset, the bytes in hex
+in a tab of their own (a program's, a library's or a firmware image's in
+the [binary inspector](binaries.md#hex), where `e` opens them here), a row of 16 to a line: the offset, the bytes in hex
 and the same bytes as text (a `.` for one that is not printable). The hex
 digits can be typed over, with every key of the editor and Vim (`r`, `R`,
 `.`); Cmd+S writes the bytes back, the file's text tab, if open, reading

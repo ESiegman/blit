@@ -59,8 +59,6 @@ enum class Wake : std::int32_t {
     kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
-    kSizes = 132,       // a firmware's sizes have been read, or their treemap painted (appsize.cpp)
-    kImage = 133,       // a firmware image has been read, two compared, or the flash read back (appfwimage.cpp)
     kBle = 148,         // the BLE helper said something, or ended (appble.cpp)
     kDeviceUpdate = 186, // a device's images: its link brought something, or time has passed (appdeviceupdate.cpp)
     kScpi = 147,        // an instrument has answered, logged a reading, or its link ended (appscpi.cpp)
