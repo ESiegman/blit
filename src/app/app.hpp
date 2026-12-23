@@ -230,6 +230,7 @@ class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
+class DebugDataFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2033,6 +2034,7 @@ private:
     RegsFeature& regs();
     ItraceFeature& itrace();
     ChipFeature& chip();
+    DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
@@ -2406,6 +2408,7 @@ private:
     Pane* pane_right_of(std::unique_ptr<SplitNode>& node);  // a new pane with no files yet, along the right of all of node (the first window's)
     Pane* pane_under_all(std::unique_ptr<Pane>* away);  // a pane along the window's bottom, under every split (away's, put back, else a new one)
     void split_room(Pane* p, float room);       // the share of the room it and its other half have that it gets
+    void tab_beside(u64 id, bool dock);
     void move_doc(Pane* from, size_t index, Pane* to, size_t at);
     void focus_towards(Edge edge);
     bool splits_key(const SDL_KeyboardEvent& k);

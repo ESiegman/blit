@@ -12,6 +12,7 @@
 #include "apppanel.hpp"
 #include "debugger.hpp"
 #include "appdebug.hpp"
+#include "appdebugdata.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
 
@@ -25,6 +26,11 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show the value at the cursor in its own view", {}, [this] { debug().value_view(false); });
     cmds.own("Show the value at the cursor as a graph of its links", {}, [this] { debug().value_view(true); });
     cmds.own("Show the threads by stack and their locks", {}, [this] { debug().threads_show(); });
+    cmds.own("Record the order threads take locks (on or off)", {}, [this] { debug_data().locks_record(); });
+    cmds.own("Show the order threads take locks", {}, [this] { debug_data().locks_show(); });
+    cmds.own("Show the vector registers", {}, [this] { debug_data().vectors_show(); });
+    cmds.own("Show what the log points say", {}, [this] { debug_data().logs_show(); });
+    cmds.own("Plot the log points' numbers", {}, [this] { debug_data().logs_plot(); });
     cmds.own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug().start(); });
     cmds.own("Stop debugging", {key(SDLK_F5, kS)}, [this] { dbg().debug_command("stop"); });
     cmds.own("Restart debugging", {key(SDLK_F5, kP | kS)}, [this] { dbg().debug_restart(); });

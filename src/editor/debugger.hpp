@@ -39,6 +39,9 @@ struct DeviceLeft;
 struct ScriptDebugger;
 struct GridSpec;
 struct TextBox;
+struct VecRegs;     // (vecregs.hpp)
+class LogBook;      // (logpoints.hpp)
+class LockRecord;   // (lockorder.hpp)
 namespace json {
 class Value;
 }
@@ -355,6 +358,23 @@ public:
     void debug_write_bytes(u64 addr, const std::string& bytes, std::function<void(bool ok)> then);
     // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
     void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
+    // The data views' (appdebugdata.cpp). The vector registers of the frame
+    // chosen, or why not; the thread and function chosen while stopped, in
+    // words ("main, worker 2"), and that thread and frame's number as a key.
+    void debug_vector_registers(std::function<void(VecRegs, std::string why)> then);
+    std::string debug_where() const;
+    std::string debug_where_key() const;
+    // What the logpoints have said, and that let go of.
+    const LogBook& debug_logs() const;
+    void debug_logs_clear();
+    // The order threads take locks in: recorded or not (from the next stop,
+    // where a program is running), and the record of the session in front, or
+    // the last there was (null: none), with what is to be said of it.
+    void debug_locks_record(bool on);
+    bool debug_locks_recording() const;
+    std::shared_ptr<const LockRecord> debug_locks(std::string* state) const;
+    void debug_locks_begin();
+    void debug_locks_end();
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
