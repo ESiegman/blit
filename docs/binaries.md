@@ -244,7 +244,8 @@ the program; a `.dwo` can be opened by itself too.
 | Linker maps | GNU ld's and LLD's |
 
 Debug information is DWARF 2 to 5, from any compiler, in ELF and Mach-O
-files, objects not yet linked too; packed with zlib, not with zstd.
+files, objects not yet linked too; packed with zlib, not with zstd. `.dwo`
+files are read one by one, not from a `.dwp` package.
 
 A file on [another machine](remote.md) is not read there:
 copy it to this one first.
