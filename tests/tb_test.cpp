@@ -151,7 +151,7 @@ static void steps() {
     const std::string sv = replay_bench(r, "inv_replay_tb", "");
     has("the timescale", sv, "`timescale 10ps / 10ps");
     has("the first values", sv, "logic [5:0] d = 6'b000000;");
-    has("the clocks, and the rest", sv, "clk <= tb_step[7];\n        end else begin\n            rst <= tb_step[6];\n");
+    has("the clocks, and the rest", sv, "clk <= tb_step[7];\n    end\n\n    wire tb_inputs = INPUTS_FIRST ? tb_first : tb_second;\n    always @(posedge tb_inputs or negedge tb_inputs) begin\n        rst <= tb_step[6];\n");
     has("times as the dump's", sv, "%0h\", ($time + 64'd0) * 10, port");
     has("both orders", sv, "inv_replay_tb_run #(.INPUTS_FIRST(1)) inputs_first (");
     has("what is not in the dump", sv, ".gone ()");

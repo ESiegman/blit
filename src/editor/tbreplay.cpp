@@ -240,11 +240,11 @@ bool replay_make(const Wave& w, const HdlIndex& ix, const ReplayInstance& in, co
         std::map<std::string, std::string> values;
         for (const HdlParamValue& v : hdl_param_values(self->second, nullptr, {})) values[v.name] = v.value;
         for (const auto& [n, v] : r.params) values[n] = v;
-        auto number = [&](const std::string& text, i64* out) {
+        auto number = [&](const std::string& text, i64* n_out) {
             HdlExpr e;
             u64 x = 0;
             const bool ok = e.parse(text, nullptr) && e.eval([&](const std::string& n, u64* y) { const auto it = values.find(n); return it != values.end() && HdlExpr::literal(it->second, y); }, &x);
-            *out = static_cast<i32>(x);
+            *n_out = static_cast<i32>(x);
             return ok;
         };
         for (const auto* ports : {&r.in, &r.out})
@@ -435,7 +435,7 @@ module @NAME@;
     initial begin
         for (tb_k = 0; tb_k <= @LAST@; tb_k = tb_k + 1) tb_seen[tb_k] = 0;
         $dumpfile("build/@NAME@.vcd");
-        $dumpvars(0, @NAME@);
+        $dumpvars(0, edge_first@DUMPED@);
         if (!$value$plusargs("vectors=%s", tb_path)) tb_path = {`__FILE__, ".vec"};
         tb_file = $fopen(tb_path, "r");
         if (tb_file == 0) $fatal(1, "cannot open %s", tb_path);
@@ -472,15 +472,10 @@ module @NAME@_run #(
 
     assign tb_is = {@OUTS@};
 
-    // (What comes second waits until the first has taken effect. An always
-    // block: Verilator makes an initial's nonblocking assignments blocking.)
-    always @(tb_step or tb_second) begin
-        if ((tb_step[@TOP@] != tb_second) != INPUTS_FIRST) begin
-@CLOCKS@        end else begin
-@DATA@        end
-        tb_second <= tb_step[@TOP@];
-    end
-endmodule
+    // (Each step turns tb_first over, and tb_second once what is done first has taken effect.)
+    wire tb_first = tb_step[@TOP@];
+    always @(posedge tb_first or negedge tb_first) tb_second <= tb_first;
+@BLOCKS@endmodule
 )SV";
 
 // A list of "a", "b", one a line, with commas between.
@@ -524,7 +519,7 @@ std::string bench_sv(const Replay& r, const std::string& name) {
     for (const ReplayPort& p : r.in) {
         const std::string& n = p.port.name;
         signals += "    " + padded(p.width > 1 ? "logic " + range(p.width) : "logic", w) + " " + n + " = " + std::to_string(p.width) + "'b" + p.start + ";\n";
-        (p.clock ? clocks : data) += "            " + n + " <= tb_step" + slice(p) + ";\n";
+        (p.clock ? clocks : data) += "        " + n + " <= tb_step" + slice(p) + ";\n";
         // (a type by name: an enumeration takes no plain bits)
         const std::string type = tb_type(p.port);
         const bool named = !p.port.type.empty() && p.port.range.empty() && std::ranges::all_of(type, [](unsigned char c) { return std::isalnum(c) || c == '_' || c == ':'; });
@@ -546,6 +541,10 @@ std::string bench_sv(const Replay& r, const std::string& name) {
         for (const auto& [n, value] : r.params) v.push_back("." + n + "(" + value + ")");
         params = " #(\n" + lines(v, "        ") + "    )";
     }
+    auto block = [](const std::string& what, const std::string& when, const std::string& body) {
+        const std::string at = "tb_" + what;
+        return body.empty() ? std::string() : "\n    wire " + at + " = " + when + ";\n    always @(posedge " + at + " or negedge " + at + ") begin\n" + body + "    end\n";
+    };
     std::string runs = "    " + name + "_run edge_first (.tb_step(tb_step), .tb_is(tb_is[0]));\n";
     std::string choose;
     if (both) {
@@ -563,6 +562,7 @@ std::string bench_sv(const Replay& r, const std::string& name) {
                                                  {"LAST", both ? "1" : "0"},
                                                  {"FIRST", std::to_string(r.in_bits + 1) + "'b0" + first_bits(r)},
                                                  {"RUNS", runs},
+                                                 {"DUMPED", both ? ", inputs_first" : ""},
                                                  {"SCALE", spaced.substr(spaced.find(' ') + 1)},
                                                  {"TIME", "($time + 64'd" + std::to_string(r.begin) + ")" + (many == "1" ? "" : " * " + many)},
                                                  {"CHOOSE", choose},
@@ -574,8 +574,7 @@ std::string bench_sv(const Replay& r, const std::string& name) {
                                                  {"PARAMS", params},
                                                  {"CONNS", lines(conns, "        ")},
                                                  {"OUTS", outs},
-                                                 {"CLOCKS", clocks},
-                                                 {"DATA", data}});
+                                                 {"BLOCKS", block("clocks", "INPUTS_FIRST ? tb_second : tb_first", clocks) + block("inputs", "INPUTS_FIRST ? tb_first : tb_second", data)}});
 }
 
 constexpr std::string_view kBenchVhdl = R"VHDL(library ieee;
