@@ -513,6 +513,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CN", "look inside\xE2\x80\xA6", "Look inside the file\xE2\x80\xA6");
     cmd("CW", "parts list (SBOM)\xE2\x80\xA6", "List the parts (SBOM)\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
+    cmd("CE", "ABI vs a commit\xE2\x80\xA6", "Check the ABI against an earlier commit\xE2\x80\xA6");
+    cmd("CY", "ABI vs a build\xE2\x80\xA6", "Check the ABI against another build\xE2\x80\xA6");
     cmd("Ck", "CMake cache", "Show CMake's cache");
     cmd("Cv", "CMake variable", "Show the CMake variable's value");
     cmd("Cg", "generator expression", "Work out the generator expression");
@@ -924,6 +926,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hqp", "pause the replay", "Pause the CAN replay, or go on");
     cmd("hqn", "replay's next frame", "Send the CAN replay's next frame");
     cmd("hqX", "stop the replay", "Stop the CAN replay");
+    group("h*", "packets, bus timing");
+    cmd("h*b", "build and send", "Build and send packets");
+    cmd("h*s", "send a packet\xE2\x80\xA6", "Send a packet\xE2\x80\xA6");
+    cmd("h*r", "run a sequence\xE2\x80\xA6", "Run a packet sequence\xE2\x80\xA6");
+    cmd("h*x", "stop the sequence", "Stop the packet sequence");
+    cmd("h*t", "a bus's timing\xE2\x80\xA6", "Work out a bus's timing\xE2\x80\xA6");
     group("h#", "block RAM");
     cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
     cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");

@@ -107,6 +107,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("List the parts (SBOM)\xE2\x80\xA6", {}, [this] { binary().parts(); });
     cmds.renamed("Inspect an ELF file", "Inspect a binary\xE2\x80\xA6");
     cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { binary().compare_builds(); });
+    cmds.own("Check the ABI against an earlier commit\xE2\x80\xA6", {}, [this] { binary().abi_ask(true); });
+    cmds.own("Check the ABI against another build\xE2\x80\xA6", {}, [this] { binary().abi_ask(false); });
     cmds.own("Find the library that defines the undefined symbol", {}, [this] { cxx_tools().link_symbol_find(); });
     cmds.own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { assembly().compilers_compare(); });
     cmds.own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { assembly().compilers_add(); });

@@ -1,0 +1,81 @@
+Leaf changes summary: 14 artifacts changed
+Changed leaf types summary: 4 leaf types changed
+Removed/Changed/Added functions summary: 2 Removed, 4 Changed, 3 Added functions
+Removed/Changed/Added variables summary: 0 Removed, 1 Changed, 0 Added variable
+
+2 Removed functions:
+
+  [D] 'function int removed_one(int)'    {_Z11removed_onei}
+  [D] 'function int scale(int)'    {_Z5scalei}
+
+3 Added functions:
+
+  [A] 'method virtual double Shape::volume() const'    {_ZNK5Shape6volumeEv}
+    note that this adds a new entry to the vtable of class Shape
+  [A] 'function int added_one(int)'    {_Z9added_onei}
+  [A] 'function long int scale(int, int)'    {_Z5scaleii}
+
+4 functions with some sub-type change:
+
+  [C] 'method virtual double Shape::area() const' at shape.cpp:5:1 has some sub-type changes:
+    the vtable offset of method virtual double Shape::area() const changed from 2 to 3
+      note that this is an ABI incompatible change to the vtable of class Shape
+
+  [C] 'method virtual double Shape::edge() const' at shape.cpp:6:1 has some sub-type changes:
+    the vtable offset of method virtual double Shape::edge() const changed from 3 to 4
+      note that this is an ABI incompatible change to the vtable of class Shape
+
+  [C] 'function int c_api(int, int)' at shape.cpp:12:1 has some sub-type changes:
+    parameter 2 of type 'int' changed:
+      type name changed from 'int' to 'long int'
+      type size changed from 32 to 64 (in bits)
+
+  [C] 'function int layout(Options)' at shape.cpp:8:1 has some sub-type changes:
+    parameter 1 of type 'struct Options' changed:
+      type size changed from 64 to 96 (in bits)
+      1 data member insertion:
+        'int depth', at offset 64 (in bits) at shape.h:14:1
+      one impacted interface:
+        function int layout(Options)
+
+1 Changed variable:
+
+  [C] 'int g_count' was changed to 'long int g_count' at shape.h:32:1:
+    size of symbol changed from 4 to 8
+    type of variable changed:
+      type name changed from 'int' to 'long int'
+      type size changed from 32 to 64 (in bits)
+
+'enum Colour at shape.h:16:1' changed:
+  1 enumerator insertion:
+    'Colour::kAmber' value '1'
+  2 enumerator changes:
+    'Colour::kGreen' from value '1' to '2' at shape.h:17:1
+    'Colour::kBlue' from value '2' to '3' at shape.h:17:1
+  one impacted interface:
+    function int paint(Colour)
+'struct Options at shape.h:11:1' changed:
+  details were reported earlier
+
+'struct Point at shape.h:5:1' changed:
+  there are data member changes:
+    'int x' offset changed from 0 to 64 (in bits)
+    'char tag' offset changed from 32 to 96 (in bits)
+    'double weight' offset changed from 64 to 0 (in bits)
+  one impacted interface:
+    function double weigh(const Point*)
+
+'class Shape at shape.h:18:1' changed:
+  1 member function insertion:
+    'method virtual double Shape::volume() const' at shape.cpp:4:1, virtual at voffset 2/4    {_ZNK5Shape6volumeEv}
+  there are member function changes:
+    'method virtual double Shape::area() const' has some changes:
+      the vtable offset of method virtual double Shape::area() const changed from 2 to 3
+        note that this is an ABI incompatible change to the vtable of class Shape
+    'method virtual double Shape::edge() const' has some changes:
+      the vtable offset of method virtual double Shape::edge() const changed from 3 to 4
+        note that this is an ABI incompatible change to the vtable of class Shape
+  3 impacted interfaces:
+    method virtual double Shape::area() const
+    method virtual double Shape::edge() const
+    method virtual Shape::~Shape(int)

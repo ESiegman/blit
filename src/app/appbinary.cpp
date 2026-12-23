@@ -11,6 +11,7 @@
 #include "archive.hpp"
 #include "bininspect.hpp"
 #include "build.hpp"
+#include "buildscan.hpp"
 #include "table.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
@@ -127,7 +128,11 @@ struct BinaryFeature::Tab : BinHost {
         if (fs_kind(p) != 1 && !path.empty() && !is_remote(path)) {
             if (const std::string beside = parent_of(path) + "/" + base; fs_kind(beside) == 1) p = beside;
             else if (!root.empty() && !is_remote(root))
-                if (const std::vector<std::string> found = files_under(root, {"/" + base}, 5, 1); !found.empty()) p = found.front();
+                for (const std::string& found : files_under(root, {base}, 5, 200))
+                    if (base_of(found) == base) {
+                        p = found;
+                        break;
+                    }
         }
         if (fs_kind(p) != 1 && !is_remote(p)) return false;
         if (!line && !symbol.empty() && !is_remote(p)) {  // (the symbol table says the file alone: where it is written, a definition's line first)
@@ -167,6 +172,9 @@ struct BinaryFeature::Tab : BinHost {
         (void)fs_mkdirs(dir, &why);  // (what is written in it says if this failed)
         return dir;
     }
+    std::string root() override { return f.workspace_.build_root(); }
+    void earlier() override { f.abi_commit(path); }
+    void problems(const std::string& title, std::vector<BuildProblem> found) override { f.panels_.problems(&f.abi_problems_[path], title, std::move(found)); }
 
     void open_bytes(const std::string& part, std::shared_ptr<const std::string> bytes, const std::string& tab) override {
         const std::string full = name + "/" + part;
@@ -308,6 +316,11 @@ bool BinaryFeature::open(const std::string& path, Then then) {
     }
     read(t, std::move(then));
     return true;
+}
+
+void BinaryFeature::open_behind(const std::string& path, Then then) {
+    if (const Tab* const have = tab_of(path)) return read(tabs_[have->doc], std::move(then));
+    open(path, std::move(then));
 }
 
 void BinaryFeature::open_read(const std::string& name, std::shared_ptr<const BinFile> file, Then then) {
@@ -664,7 +677,8 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
             // (It stays in the window as the tree scrolls, under the tabs and the totals while they are seen.)
             const i64 r = v.grid.row_of(BinView::kHead + 2);
             const int top = r >= 0 ? y0 + static_cast<int>(r) * ch : v.y, h = v.y + v.h - top - ch / 2;
-            const bool beside = static_cast<u32>(w / cw) >= kBeside;
+            const u32 columns = static_cast<u32>(w / cw);
+            const bool beside = columns >= kBeside && columns * 52 / 100 >= page.tree_from;
             if ((beside || page.tree_whole) && h > 6 * ch) {
                 const int mw = page.tree_whole ? w : w * 48 / 100, mx = x0 + w - mw;
                 ui.rect(mx - cw, top, mw + 2 * cw, v.y + v.h - top, theme.bg);
