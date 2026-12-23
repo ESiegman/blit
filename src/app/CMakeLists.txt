@@ -21,7 +21,6 @@ add_executable(blit
   appblocks.cpp
   appbuild.cpp
   appbusregs.cpp
-  appbustiming.cpp
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
@@ -264,7 +263,7 @@ add_executable(blit
   appsystrace.cpp
   apptrig.cpp
   appdesigngraph.cpp
-  apppackets.cpp
+  apppackets.cpp appbustiming.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp
