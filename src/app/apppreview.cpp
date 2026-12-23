@@ -15,6 +15,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdiagramrun.hpp"
+#include "appsyscanvas.hpp"
 #include "appdiagramview.hpp"
 #include "appdocsets.hpp"
 #include "appimage.hpp"
@@ -123,6 +124,7 @@ bool App::preview_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_ESCAPE || !pane_->doc || !pane_->doc->over || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     if (cfg_.modal && (vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty())) return false;
     if (pane_->doc->table && tables().key(k)) return true;  // (a cell being edited, a filter typed)
+    if (pane_->doc->diagram && sys_canvas().key(k)) return true;  // (a block chosen: let go of first)
     preview_back();
     return true;
 }
@@ -132,6 +134,8 @@ BLIT_COMMANDS(Preview, 1545) {
     cmds.own("Preview beside the file (Markdown, a notebook, or an SVG's picture)", {key(SDLK_V, kCtrlShared ? kP | kA : kP | kS)}, [this] { preview_beside(); });
     cmds.own("Run the state machine", {}, [this] { diagram_runs().run(); });
     cmds.own("Check the timing diagram", {}, [this] { diagram_runs().check(); });
+    cmds.own("Open the block canvas", {}, [this] { sys_canvas().open(); });
+    cmds.own("Save the diagram as a picture\xE2\x80\xA6", {}, [this] { diagram_tabs().save(); });
     cmds.own("Preview in place of the file (on or off)", {key(SDLK_V, kCtrlShared ? kP | kA | kS : kP | kA)}, [this] { preview_in_place(); }).state = [this] { return pane_->doc && pane_->doc->over ? 1 : 0; };
 }
 

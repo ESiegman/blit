@@ -85,6 +85,7 @@
 #include "appkconfig.hpp"
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
+#include "appsyscanvas.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -442,7 +443,9 @@ struct App::Lent final : AppCore {
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
     void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
-    bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
+    bool diagram_click(Doc& d, float px, float py, int clicks) override { return app.sys_canvas().down(d, px, py, clicks) || (!app.sys_canvas().canvas(d) && app.diagram_tabs().click(d, px, py)); }
+    bool diagram_drag(float px, float py) override { return app.sys_canvas().motion(px, py); }
+    bool diagram_drop() override { return app.sys_canvas().up(); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
@@ -2208,7 +2211,8 @@ struct App::Features {
     RttFeature rtt{core, core, core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
-    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
+    SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2374,6 +2378,7 @@ RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
+SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

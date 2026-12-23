@@ -243,6 +243,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagramlang.cpp, diagramlang.hpp`: Diagrams written in other languages than Mermaid's (PlantUML, D2, C4's macros), said again as Mermaid sources, which blit lays out and draws itself (diagram....
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
+- `diagramsave.cpp, diagramsave.hpp`: A diagram saved as a picture of its own
 - `diagramsay.hpp`: What the readers of other diagram languages (diagramlang.hpp) share
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
@@ -462,6 +463,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
 - `syntaxdiff.cpp, syntaxdiff.hpp`: A diff by syntax (after GumTree: Falleri et al., ASE 2014)
 - `syntaxtree.cpp, syntaxtree.hpp`: Compilers' syntax trees, as the tab beside a file shows them
+- `sysblocks.cpp, sysblocks.hpp`: A system of blocks: blocks with typed ports, wired to each other, drawn on a canvas and kept as text in the repository (a .blocks file, or a ```blocks fence...
+- `sysblocksdraw.cpp`: A system of blocks (sysblocks.hpp) drawn
 - `systrace.cpp, systrace.hpp`: System calls on a timeline (G7)
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
@@ -739,6 +742,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
+- `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)
 - `appsysview.cpp, appsysview.hpp`: "Show the RTOS timeline (SystemView)" and "Restart the SystemView recording" (appsysview.cpp)
 - `apptable.cpp, apptable.hpp`: Tables (apptable.cpp; tabletabs.hpp)

@@ -30,6 +30,7 @@ struct DiagramNode {
     u32 line = 0;        // (1 the first)
     int into = -1;       // a diagram of the page Enter goes into (Backspace back out), or -1; s then goes to its source
     std::vector<DiagramPlace> lines{};  // its lines in open tabs: lit and brought into view as it is chosen; Enter goes to the first, s to its source
+    std::vector<std::pair<std::string, std::string>> keys{};  // the tab's bottom row's while it is chosen, on a page of own_keys
 };
 
 struct DiagramPart {
@@ -59,6 +60,7 @@ struct DiagramPage {
     std::vector<Badge> badges;
     std::string said;
     std::vector<std::pair<std::string, std::string>> keys;
+    bool own_keys = false;  // (those are all of them: a canvas's, appsyscanvas.cpp)
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };

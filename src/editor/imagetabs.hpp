@@ -85,6 +85,9 @@ public:
     // as it takes), the rest of a wide one a drag or a key away; its top left
     // shown first (the first time).
     static void drawn(ImageView& v, double per, double least);
+    // The picture is another size from now (was w by h, its pixels), what was
+    // at a point of it now dx, dy further: what the view shows stays there.
+    static void resized(ImageView& v, int was_w, int was_h, int w, int h, double dx, double dy);
     // A point of the picture (0 to 1 across it) in view from when it is next
     // drawn, at the scale it then has: the picture centred on it if it is not.
     static void reveal(ImageView& v, double fx, double fy);

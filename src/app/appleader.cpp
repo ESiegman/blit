@@ -1253,6 +1253,8 @@ std::vector<Leaf> leader_tree() {
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");
     cmd("um", "run state machine", "Run the state machine");
     cmd("uT", "check timing diagram", "Check the timing diagram");
+    cmd("uB", "block canvas", "Open the block canvas");
+    cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture\xE2\x80\xA6");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");

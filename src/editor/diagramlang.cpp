@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "diagramsay.hpp"
+#include "sysblocks.hpp"
 
 namespace blit {
 
@@ -28,6 +29,7 @@ constexpr DiagramLanguage kLanguages[] = {
     {"PlantUML", "plantuml puml", ".puml .plantuml .pu .iuml .wsd", plantuml_read},
     {"D2", "d2", ".d2", d2_read},
     {"C4", "c4", ".c4", c4_read},
+    {"blocks", "blocks", ".blocks", sys_said},  // (blit's own: sysblocks.hpp)
     {"Memory map", "memmap", ".memmap .ld .lds", as_it_is},  // (a linker script's made of it by its tab: memmap_from_ld)
 };
 

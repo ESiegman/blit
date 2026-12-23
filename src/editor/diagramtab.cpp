@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "diagramlang.hpp"
+#include "sysblocks.hpp"
 
 namespace blit {
 
@@ -21,8 +22,9 @@ void shift(Drawing* d, float dx, float dy) {
     }
 }
 
-// The kinds a node can be lit in: those with style lines.
+// The kinds a node can be lit in: those with style lines, and the canvas's.
 bool styled(std::string_view source) {
+    if (sys_is_source(source)) return true;
     for (const std::string& s : diagram_statements(source, true)) {
         const std::string first = diagram_lower(diagram_trim(s));
         return first.starts_with("graph") || first.starts_with("flowchart") || first.starts_with("statediagram") || first.starts_with("classdiagram");
@@ -54,6 +56,7 @@ std::string diagram_lit(std::string_view source, const std::string& id, const st
     if (!id.empty() && memmap_source(source)) return s + "\nlit " + id + "\n";  // (in the accent, as these colours are)
     if (id.empty() || !styled(source)) return s;
     if (!s.empty() && s.back() != '\n') s += '\n';
+    if (sys_is_source(source)) return s + "%%chosen " + id + "\n";
     return s + "    style " + id + " fill:" + fill + ",stroke:" + stroke + ",stroke-width:3px\n";
 }
 
@@ -121,6 +124,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         if (err) *err = why;
         return false;
     }
+    if (geo_out) geo_out->off_x = margin, geo_out->off_y = y;
     shift(&chart, margin, y);
     for (DiagramItem& it : chart.items) out->items.push_back(std::move(it));
     out->w = std::max(wide, chart.w) + 2 * margin, out->h = y + chart.h + margin;
@@ -166,7 +170,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
             const DiagramNode& n = page.nodes[k];
             if (n.diagram != part) continue;
             for (const DiagramGeometry::Box& b : geo.boxes)
-                if (b.kind == "node" && b.name == n.id) {
+                if ((b.kind == "node" || b.kind == "port" || b.kind == "wire") && b.name == n.id) {
                     placed->push_back({static_cast<int>(k), b.x + margin, b.y + y, b.w, b.h});
                     break;
                 }
@@ -190,9 +194,11 @@ int diagram_tab_step(const std::vector<DiagramPlaced>& placed, int chosen, int b
 }
 
 int diagram_tab_at(const std::vector<DiagramPlaced>& placed, float x, float y) {
+    int best = -1;  // (the smallest there: a port in its block)
+    float least = 0;
     for (const DiagramPlaced& p : placed)
-        if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return p.node;
-    return -1;
+        if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h && (best < 0 || p.w * p.h < least)) best = p.node, least = p.w * p.h;
+    return best;
 }
 
 
