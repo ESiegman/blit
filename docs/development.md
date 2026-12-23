@@ -130,7 +130,7 @@ src/editor/git.*            git: running it on a thread of its own, reading what
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel
 src/syntax/grammars.*       fetching and building tree-sitter grammars
-src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions), with their queries
+src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions; sql/: SQL), with their queries
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua-pattern and regex matchers for query predicates
@@ -207,6 +207,7 @@ src/editor/notefiles.*      the notes blit makes and writes in: a new note's fil
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due; a task ticked in its note
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
+src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to

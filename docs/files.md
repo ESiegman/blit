@@ -933,16 +933,65 @@ is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
 
-`Q` in a database's tab opens its query buffer: a `.sql` file in blit's
-cache whose first line, `-- blit: query PATH`, names the database (any
-`.sql` file whose first line says so is one). Cmd+Enter (Ctrl+Enter off
-a Mac) runs the statement the cursor is in, its answer in the database's
-tab in a split under it, the keyboard left in the buffer. Statements end
-at a `;` outside quotes and comments; on a blank line between two, the
-one before it runs, and so does the one a `;` ends when the cursor is
-after it on its line. "Query this database in a buffer" does the same from
-the command list. The database is still opened read only: a statement
-that would write is answered "only what reads".
+`Q` in a database's tab (or "Query this database in a buffer") opens its
+query buffer, a `.sql` file kept in blit's cache for that database.
+
+### SQL files
+
+A `.sql` file whose first line names a database is run on it, checked
+against it and completed from it:
+
+```sql
+-- blit: query people.db
+-- blit: query postgresql://ada@db.example:5432/shop
+```
+
+| Database | Its address | What it needs |
+|---|---|---|
+| SQLite | the file's path, from the `.sql` file's folder (`~/` and `ssh://host/path` too) | nothing; another machine's is only read |
+| PostgreSQL | `postgresql://user@host:port/database`, or `host=... dbname=...` as psql takes it | `psql`, which blit offers to install |
+
+"Query a database…" (`\fQd`) writes that line for you, or opens a query
+buffer when no `.sql` file is in front. A password in the address you give
+there is kept until blit quits and written nowhere; `~/.pgpass` keeps one
+for good, and is read by psql itself.
+
+| | |
+|---|---|
+| Run the statement at the cursor | Cmd+Enter, Ctrl+Enter off a Mac (`\fQs`) |
+| Run the SQL file, every statement in order | `\fQf` |
+| Stop what is running | `\fQx` |
+
+Statements end at a `;` outside quotes and comments; on a blank line
+between two, the one before it runs, and so does the one a `;` ends when
+the cursor is after it on its line. A SQLite statement's rows open in the
+database's own tab, in a split under the file, and PostgreSQL's in a table
+tab there, with all that tables have above; the keyboard stays in the
+file. A file's run lists its statements with what each gave (rows, rows
+changed, or why it failed), and Enter on one opens its rows. It stops at the
+first that fails; what was written before that stays, unless the file has
+its own `BEGIN` and `COMMIT`.
+
+A statement runs read only unless you say otherwise. One that writes is
+asked about first: which database, what will run, and whether it changes
+every row for want of a `WHERE`. A `SELECT` that calls a function that
+writes is refused by the database, and asked about then. Open tabs of the
+database are read again after a write.
+
+As you type, the database checks the file's statements without running
+them. A wrong column, a table that isn't there or a mistake in the syntax is
+underlined, with the database's own words after the line. Tables the file
+itself makes further up count as there. `blit.opt.sql.check = false` turns
+this off. A database on another machine is asked by itself only for files in a
+[folder you trust](plugins.md#trusting-a-folder), or once you have run something on it.
+
+Completion offers tables after `FROM` and `JOIN`, the columns of the tables
+a statement names (after an alias's dot, only that one's), functions and
+SQL's words, each table and column with its type. Return ends the line unless
+you went to one in the list; Tab takes it.
+
+A new kind of database is one file beside `src/editor/sqldb_sqlite.cpp`
+and `sqldb_postgres.cpp`.
 
 ### Arrays and data files
 
