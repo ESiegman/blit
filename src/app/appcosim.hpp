@@ -16,10 +16,11 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
-#include "wavefollow.hpp"
 #include "workspace.hpp"
 
 namespace blit {
+
+class WaveFollow;
 
 class CosimFeature {
 public:
@@ -54,8 +55,6 @@ private:
     void set_up_registers(std::shared_ptr<SetUp> s);
     void set_up_done(const SetUp& s);
     BufferAccess& docs_;
-    LayoutAccess& layout_;
-    PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
@@ -63,7 +62,7 @@ private:
     HdlAccess& hdl_tools_;
     TermAccess& terms_;
     DebugAccess& debug_;
-    WaveFollow follow_;
+    std::unique_ptr<WaveFollow> follow_;
     std::unique_ptr<CosimUi> ui_;
 };
 

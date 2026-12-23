@@ -14,6 +14,7 @@
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "svconfig.hpp"
+#include "wavefollow.hpp"
 
 namespace blit {
 
@@ -22,7 +23,8 @@ constexpr double kBeforeNs = 400;  // of the waves shown before the first stop: 
 }
 
 SimDebugFeature::SimDebugFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DebugAccess& debug)
-    : debug_(debug), docs_(docs), status_(status), workspace_(workspace), follow_(docs, layout, panels, hdl_tools, kBeforeNs) {}
+    : debug_(debug), docs_(docs), status_(status), workspace_(workspace), follow_(std::make_unique<WaveFollow>(docs, layout, panels, hdl_tools, kBeforeNs)) {}
+SimDebugFeature::~SimDebugFeature() = default;
 
 void SimDebugFeature::ask() {
     const std::string* root = workspace_.open_folder();
@@ -50,7 +52,7 @@ bool SimDebugFeature::start_here() {
 }
 
 void SimDebugFeature::start(const std::string& root, const std::string& test, const std::string& seed) {
-    follow_.fresh({});
+    follow_->fresh({});
     debug_.debug_sim(root, "{\"root\":" + json::quoted(root) + ",\"test\":" + json::quoted(test) + ",\"seed\":" + json::quoted(seed) + "}",
                      [this](u64 ps, const std::string& waves) { stopped(ps, waves); });
 }
@@ -63,18 +65,20 @@ void SimDebugFeature::step_clock() {
 // Told before each of its stops, and again once waves made apart are there.
 void SimDebugFeature::stopped(u64 ps, const std::string& waves) {
     if (waves.empty()) return;
-    if (follow_.path() != waves) follow_.fresh(waves);
-    follow_.stopped(ps);
+    if (follow_->path() != waves) follow_->fresh(waves);
+    follow_->stopped(ps);
     waves_read();
 }
 
 void SimDebugFeature::waves_read() {
-    if (follow_.read()) status_.redraw();
+    if (follow_->read()) status_.redraw();
 }
 
+bool SimDebugFeature::busy() const { return follow_->placing(); }
+
 std::string SimDebugFeature::dump() const {
-    const std::string& p = follow_.path();
-    return "simulation debugged: waves " + (p.empty() ? std::string("none") : p.substr(p.rfind('/') + 1)) + (follow_.ps() ? " at " + cosim_time_text(follow_.ps()) : std::string());
+    const std::string& p = follow_->path();
+    return "simulation debugged: waves " + (p.empty() ? std::string("none") : p.substr(p.rfind('/') + 1)) + (follow_->ps() ? " at " + cosim_time_text(follow_->ps()) : std::string());
 }
 
 }  // namespace blit

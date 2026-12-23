@@ -33,6 +33,7 @@
 #include "strutil.hpp"
 #include "wavedecode.hpp"
 #include "wavetabs.hpp"
+#include "wavefollow.hpp"
 #include "waveview.hpp"
 
 namespace blit {
@@ -92,8 +93,8 @@ struct CosimFeature::SetUp {
 
 CosimFeature::CosimFeature(BufferAccess& docs, LayoutAccess& layout, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            HdlAccess& hdl_tools, TermAccess& terms, DebugAccess& debug)
-    : docs_(docs), layout_(layout), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), terms_(terms),
-      debug_(debug), follow_(docs, layout, panels, hdl_tools, kBeforeNs), ui_(std::make_unique<CosimUi>()) {}
+    : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), terms_(terms),
+      debug_(debug), follow_(std::make_unique<WaveFollow>(docs, layout, panels, hdl_tools, kBeforeNs)), ui_(std::make_unique<CosimUi>()) {}
 CosimFeature::~CosimFeature() = default;
 
 // ---- the project's co-simulations ----
@@ -216,7 +217,7 @@ void CosimFeature::fresh(const Ready& r) {
     CosimUi& u = *ui_;
     if (u.term) terms_.term_stop(std::exchange(u.term, 0), true);
     u.name = r.config.name, u.bench = r.config.design.top, u.base = r.base;
-    follow_.fresh(r.run.waves);
+    follow_->fresh(r.run.waves);
     u.decode = true;
 }
 
@@ -258,14 +259,14 @@ void CosimFeature::start(const Ready& r) {
 // waves beside the source, and their cursor to that moment once the dump is
 // read up to it.
 void CosimFeature::stopped(const std::string& answer) {
-    follow_.stopped(cosim_time_read(answer));
+    follow_->stopped(cosim_time_read(answer));
     waves_read();
 }
 
 void CosimFeature::waves_read() {
     CosimUi& u = *ui_;
-    if (!follow_.placing() && !u.decode) return;
-    WaveView* v = follow_.view();
+    if (!follow_->placing() && !u.decode) return;
+    WaveView* v = follow_->view();
     // The bus as its registers, in a dump blit has not shown before.
     if (v && u.decode && WaveTabs::shown(*v)) {
         u.decode = false;
@@ -283,16 +284,16 @@ void CosimFeature::waves_read() {
             hdl_tools_.wave_first_decoder(*v, std::string(word) + " clk=" + u.bench + ".clk prefix=" + u.bench + ". regs=" + regs);
         }
     }
-    if (follow_.read()) status_.redraw();
+    if (follow_->read()) status_.redraw();
 }
 
-bool CosimFeature::busy() const { return ui_->working > 0 || follow_.placing(); }
+bool CosimFeature::busy() const { return ui_->working > 0 || follow_->placing(); }
 bool CosimFeature::simulating() const { return ui_->term != 0; }
 
 std::string CosimFeature::dump() const {
     const CosimUi& u = *ui_;
     if (u.name.empty()) return "co-simulation: none debugged";
-    return "co-simulation: " + u.name + ", the design at " + (follow_.ps() ? cosim_time_text(follow_.ps()) : std::string("no time yet")) + (u.term ? "" : ", its simulator ended");
+    return "co-simulation: " + u.name + ", the design at " + (follow_->ps() ? cosim_time_text(follow_->ps()) : std::string("no time yet")) + (u.term ? "" : ", its simulator ended");
 }
 
 // ---- a setup ----
