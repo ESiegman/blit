@@ -152,7 +152,7 @@ void SvFeature::CovLoad::read_db(const CovDbKind& k, const CovRun& src, std::sto
     const bool ran = fs_run(root, cov_db_script(k, there_of(src.from), at, bin), &said, kToolMs, stop);
     if (stop.stop_requested()) return;
     if (said.find(kCovNoTool) != std::string::npos) {
-        return void(unread.push_back({name, not_installed(k.program, host_of(src.from)) + ". It reads " + std::string(k.name) + "; without it, load a text or XML report made where it is"}));
+        return void(unread.push_back({name, not_installed(k.program, host_of(src.from)) + ".\nIt reads " + std::string(k.name) + "; without it, load a text or XML report made where it is"}));
     }
     (void)fs_read(out + "/log", &log);
     FuncCov c;
@@ -284,7 +284,11 @@ void SvFeature::cov_done() {
         const size_t more = std::erase_if(load->unread, [&](const auto& x) { return x.second == why; }) - 1;
         u.cov_said.push_back({name + (more ? " and " + count_of(more, "other") : std::string()) + ": " + why, true});
     }
-    if (u.cov_all.groups.empty() && load->lines.empty() && !u.cov_said.empty()) status_.notify(u.cov_said.back().first, 1);
+    if (u.cov_all.groups.empty() && load->lines.empty() && !u.cov_said.empty()) {
+        std::string said = u.cov_said.back().first;
+        std::ranges::replace(said, '\n', ' ');
+        status_.notify(said, 1);
+    }
 
     // Each coverpoint's place: "NAME: coverpoint" / "NAME: cross" in a covergroup of the sources.
     u.cov_places.clear();
@@ -391,14 +395,19 @@ void SvFeature::cov_fill(Doc& d) {
     const u32 cov = u.cov.covered(), cnt = u.cov.counted();
     std::snprintf(pct, sizeof pct, "%.1f%%", cnt ? 100.0 * cov / cnt : 100.0);
     o.put(cnt ? "Functional coverage " + std::string(pct) : std::string("No covergroups"), kStAccent);
-    o.put((cnt ? kDot + std::to_string(cov) + " of " + std::to_string(cnt) + " bins " : std::string()) + kDot + u.cov_from, kStMuted);
+    o.put((cnt ? kDot + std::to_string(cov) + " of " + std::to_string(cnt) + " bins" : std::string()) + kDot + u.cov_from, kStMuted);
     if (u.cov_run >= 0) o.put(kDot + "only " + u.cov_all.runs[static_cast<size_t>(u.cov_run)].name, kStWarn);
     else if (many) o.put(kDot + std::to_string(u.cov_all.runs.size()) + " runs merged", kStMuted);
     o.end();
-    o.put("Enter the coverpoint in the source" + kDot + "x a cross as a matrix" + (many ? kDot + "t the runs that reached a bin, and one alone" : std::string()), kStMuted);
+    o.put("Enter the coverpoint in the source" + kDot + "x a cross as a matrix" + (many ? kDot + "t the runs that reached it" : std::string()), kStMuted);
     o.end();
     if (!u.cov_lines.empty()) o.put(u.cov_lines), o.end();
-    for (const auto& [said, bad] : u.cov_said) o.put(bad ? "Not read: " + said : said, bad ? kStError : kStWarn), o.end();
+    for (const auto& [said, bad] : u.cov_said) {
+        const size_t nl = said.find('\n');  // (what to do about it, on a line of its own)
+        o.put((bad ? "Not read: " : "") + said.substr(0, nl), bad ? kStError : kStWarn);
+        o.end();
+        if (nl != std::string::npos) o.put("  " + said.substr(nl + 1), kStMuted), o.end();
+    }
 
     if (many) {
         o.end();

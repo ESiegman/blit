@@ -226,7 +226,7 @@ std::vector<CovChoice> cov_choices(const std::vector<std::string>& paths) {
         if (inner) continue;
         std::vector<size_t> runs = have;
         std::ranges::sort(runs, [&](size_t x, size_t y) { return in_order(paths[x], paths[y]); });
-        out.push_back({(dir.empty() ? std::string("The project") : dir + "/") + " \xC2\xB7 " + std::to_string(have.size()) + " " + end + " merged", std::move(runs)});
+        out.push_back({(dir.empty() ? std::string("The project") : dir + "/") + " \xC2\xB7 " + std::to_string(have.size()) + " runs merged (" + end + ")", std::move(runs)});
     }
     for (size_t i = 0; i < paths.size(); ++i) out.push_back({paths[i], {i}});
     return out;

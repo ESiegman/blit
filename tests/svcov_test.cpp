@@ -399,7 +399,7 @@ static void naming() {
     check("else what differs", names({"r/a/x/coverage.dat", "r/b/x/coverage.dat"}), "a | b");
     std::string s;
     for (const CovChoice& c : cov_choices({"runs/a/coverage.dat", "runs/b/coverage.dat", "runs/merged.dat", "cov.ucdb"})) s += (s.empty() ? "" : " | ") + c.label;
-    check("a folder of runs, then each", s, "runs/ \xC2\xB7 2 .dat merged | runs/a/coverage.dat | runs/b/coverage.dat | runs/merged.dat | cov.ucdb");
+    check("a folder of runs, then each", s, "runs/ \xC2\xB7 2 runs merged (.dat) | runs/a/coverage.dat | runs/b/coverage.dat | runs/merged.dat | cov.ucdb");
     std::string at;
     for (const size_t i : cov_choices({"r/s_10/c.dat", "r/s_9/c.dat", "r/s_2/c.dat"})[0].paths) at += std::to_string(i);
     check("runs in the order of their numbers", at, "210");

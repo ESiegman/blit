@@ -628,7 +628,7 @@ def test_runs_merged(t):
     t.write("p/runs/a.ucdb", "")
     t.write("p/runs/b.ucdb", "")
     t.write("p/runs/broken.ucdb", "")
-    got = run(t, LOAD + "text:ucdb merged;key:return;svwait;frame;svdump;vim:gg;vim:/ a  <CR>;key:return;frame;svdump")
+    got = run(t, LOAD + "text:3 runs merged;key:return;svwait;frame;svdump;vim:gg;vim:/ a  <CR>;key:return;frame;svdump")
     t.check("what is merged", got[0].split(" | ")[1], "Functional coverage 57.1% · 4 of 7 bins · runs/ · 2 runs merged")
     t.check("each run's part", got[0].split(" | Runs | ")[1].split(" | ")[:2], [" a 2 bins, 1 by it alone", " b 3 bins, 2 by it alone"])
     t.check("who reached each", bins(got[0])[:4], ["add 3 a (2), b (1)", "sub 5 b", "small 1 a", "big 3 b"])
@@ -636,8 +636,8 @@ def test_runs_merged(t):
     t.check("a run's line shows it alone", (got[-1].split(" | ")[1].split(" · ")[-1], bins(got[-1])[:4]), ("only a", ["add 2", "sub 0", "small 1", "big 0"]))
     os.makedirs(t.path("p/simv.vdb/snps"))
     os.makedirs(t.path("p/sim2.vdb/snps"))
-    got = run(t, LOAD + "text:vdb merged;key:return;svwait;frame;svdump")
-    t.check("a missing tool named", re.search(r"Not read: sim2?v?.vdb and 1 other: (urg is not installed on this \w+)\. It reads VCS's VDB; without it, load a text or XML report", got[-1]) is not None, True)
+    got = run(t, LOAD + "text:2 runs merged (.vdb;key:return;svwait;frame;svdump")
+    t.check("a missing tool named", re.search(r"Not read: sim2?v?.vdb and 1 other: (urg is not installed on this \w+)\. \|  ?It reads VCS's VDB; without it, load a text or XML report", got[-1]) is not None, True)
 
 
 def test_a_regressions_coverage(t):
