@@ -1,0 +1,133 @@
+
+
+================================================================
+== Vitis HLS Report for 'fir_Pipeline_MAC'
+================================================================
+* Date:           Mon Dec 21 10:00:00 2026
+
+* Version:        2026.2 (Build 6000000 on Dec 01 2026)
+* Project:        hls
+* Solution:       hls (Vivado IP Flow Target)
+* Product family: zynquplus
+* Target device:  xczu7ev-ffvc1156-2-e
+
+
+================================================================
+== Performance Estimates
+================================================================
++ Timing: 
+    * Summary: 
+    +--------+---------+----------+------------+
+    |  Clock |  Target | Estimated| Uncertainty|
+    +--------+---------+----------+------------+
+    |ap_clk  |  5.00 ns|  2.722 ns|     1.35 ns|
+    +--------+---------+----------+------------+
+
++ Latency: 
+    + Detail: 
+        * Instance: 
+        N/A
+
+        * Loop: 
+        +----------+---------+---------+----------+-----------+-----------+------+----------+
+        |          |  Latency (cycles) | Iteration|  Initiation Interval  | Trip |          |
+        | Loop Name|   min   |   max   |  Latency |  achieved |   target  | Count| Pipelined|
+        +----------+---------+---------+----------+-----------+-----------+------+----------+
+        |- MAC     |      516|      516|         9|          4|          1|   128|       yes|
+        +----------+---------+---------+----------+-----------+-----------+------+----------+
+
+============================================================
++ Verbose Summary: Synthesis Manager
+============================================================
+InlineROM: 1
+ExposeGlobal: 0
+============================================================
++ Verbose Summary: CDFG Model
+============================================================
+IsTopModel: 0
+HasMFsm: 1
+IsPipeline: 0
+
++ Individual pipeline summary: 
+  * Pipeline-0: initiation interval (II) = 4, depth = 9
+
+
+============================================================
++ Verbose Summary: Schedule
+============================================================
+* Number of FSM states : 9
+* Pipeline : 1
+  Pipeline-0 : II = 4, D = 9, States = { 1 2 3 4 5 6 7 8 9 }
+* Dataflow Pipeline: 0
+
+* FSM state transitions: 
+1 --> 2 
+2 --> 3 
+3 --> 4 
+4 --> 5 1 
+5 --> 6 
+6 --> 7 
+7 --> 8 
+8 --> 9 
+9 --> 
+
+* FSM state operations: 
+
+State 1 <SV = 0> <Delay = 1.24>
+ST_1 : Operation 3 [1/1] (0.00ns)   --->   "%i_1 = alloca i32 1" [src/fir.cpp:6]   --->   Operation 3 'alloca' 'i_1' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 4 [1/1] (0.00ns)   --->   "%acc = alloca i32 1" [src/fir.cpp:4]   --->   Operation 4 'alloca' 'acc' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 5 [1/1] (0.38ns)   --->   "%store_ln4 = store float 0, float %acc" [src/fir.cpp:4]   --->   Operation 5 'store' 'store_ln4' <Predicate = true> <Delay = 0.38>
+ST_1 : Operation 6 [1/1] (0.38ns)   --->   "%store_ln6 = store i8 0, i8 %i_1" [src/fir.cpp:6]   --->   Operation 6 'store' 'store_ln6' <Predicate = true> <Delay = 0.38>
+ST_1 : Operation 7 [1/1] (0.00ns)   --->   "%br_ln6 = br void %for.body" [src/fir.cpp:6]   --->   Operation 7 'br' 'br_ln6' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 8 [1/1] (0.00ns)   --->   "%i = load i8 %i_1" [src/fir.cpp:6]   --->   Operation 8 'load' 'i' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 9 [1/1] (0.58ns)   --->   "%icmp_ln6 = icmp_eq  i8 %i, i8 128" [src/fir.cpp:6]   --->   Operation 9 'icmp' 'icmp_ln6' <Predicate = true> <Delay = 0.58> <Core = "Cmp">
+ST_1 : Operation 10 [1/1] (0.70ns)   --->   "%add_ln6 = add i8 %i, i8 1" [src/fir.cpp:6]   --->   Operation 10 'add' 'add_ln6' <Predicate = true> <Delay = 0.70> <Core = "Adder">
+ST_1 : Operation 11 [1/1] (0.00ns)   --->   "%br_ln6 = br i1 %icmp_ln6, void %for.body.split, void %for.end" [src/fir.cpp:6]   --->   Operation 11 'br' 'br_ln6' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 12 [1/1] (0.00ns)   --->   "%zext_ln6 = zext i8 %i" [src/fir.cpp:6]   --->   Operation 12 'zext' 'zext_ln6' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 13 [1/1] (0.00ns)   --->   "%x_addr = getelementptr i32 %x, i64 0, i64 %zext_ln6" [src/fir.cpp:8]   --->   Operation 13 'getelementptr' 'x_addr' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 14 [1/1] (0.00ns)   --->   "%c_addr = getelementptr i32 %c, i64 0, i64 %zext_ln6" [src/fir.cpp:8]   --->   Operation 14 'getelementptr' 'c_addr' <Predicate = true> <Delay = 0.00>
+ST_1 : Operation 15 [2/2] (1.24ns)   --->   "%x_load = load i7 %x_addr" [src/fir.cpp:8]   --->   Operation 15 'load' 'x_load' <Predicate = true> <Delay = 1.24> <CoreInst = "RAM">   --->   Core 77 'RAM' <Latency = 1> <II = 1> <Delay = 1.23> <Storage> <Opcode : 'load' 'store'> <Ports = 2> <Width = 32> <Depth = 128> <RAM>
+ST_1 : Operation 16 [2/2] (1.24ns)   --->   "%c_load = load i7 %c_addr" [src/fir.cpp:8]   --->   Operation 16 'load' 'c_load' <Predicate = true> <Delay = 1.24> <CoreInst = "RAM">   --->   Core 78 'RAM' <Latency = 1> <II = 1> <Delay = 1.23> <Storage> <Opcode : 'load' 'store'> <Ports = 2> <Width = 32> <Depth = 128> <RAM>
+ST_1 : Operation 17 [1/1] (0.38ns)   --->   "%store_ln6 = store i8 %add_ln6, i8 %i_1" [src/fir.cpp:6]   --->   Operation 17 'store' 'store_ln6' <Predicate = true> <Delay = 0.38>
+
+State 2 <SV = 1> <Delay = 1.24>
+ST_2 : Operation 15 [1/2] (1.24ns)   --->   "%x_load = load i7 %x_addr" [src/fir.cpp:8]   --->   Operation 15 'load' 'x_load' <Predicate = true> <Delay = 1.24> <CoreInst = "RAM">   --->   Core 77 'RAM' <Latency = 1> <II = 1> <Delay = 1.23> <Storage> <Opcode : 'load' 'store'> <Ports = 2> <Width = 32> <Depth = 128> <RAM>
+ST_2 : Operation 16 [1/2] (1.24ns)   --->   "%c_load = load i7 %c_addr" [src/fir.cpp:8]   --->   Operation 16 'load' 'c_load' <Predicate = true> <Delay = 1.24> <CoreInst = "RAM">   --->   Core 78 'RAM' <Latency = 1> <II = 1> <Delay = 1.23> <Storage> <Opcode : 'load' 'store'> <Ports = 2> <Width = 32> <Depth = 128> <RAM>
+ST_2 : Operation 18 [1/1] (0.00ns)   --->   "%specpipeline_ln7 = specpipeline void @_ssdm_op_SpecPipeline, i32 1, i32 0, i32 0, i32 0, void @p_str" [src/fir.cpp:7]   --->   Operation 18 'specpipeline' 'specpipeline_ln7' <Predicate = true> <Delay = 0.00>
+ST_2 : Operation 19 [1/1] (0.00ns)   --->   "%specloopname_ln6 = specloopname void @_ssdm_op_SpecLoopName, void @.str.2" [src/fir.cpp:6]   --->   Operation 19 'specloopname' 'specloopname_ln6' <Predicate = true> <Delay = 0.00>
+ST_2 : Operation 20 [1/1] (0.00ns)   --->   "%bitcast_ln8 = bitcast i32 %x_load" [src/fir.cpp:8]   --->   Operation 20 'bitcast' 'bitcast_ln8' <Predicate = true> <Delay = 0.00>
+ST_2 : Operation 21 [1/1] (0.00ns)   --->   "%bitcast_ln8_1 = bitcast i32 %c_load" [src/fir.cpp:8]   --->   Operation 21 'bitcast' 'bitcast_ln8_1' <Predicate = true> <Delay = 0.00>
+
+State 3 <SV = 2> <Delay = 2.32>
+ST_3 : Operation 22 [3/3] (2.32ns)   --->   "%mul = fmul i32 %bitcast_ln8, i32 %bitcast_ln8_1" [src/fir.cpp:8]   --->   Operation 22 'fmul' 'mul' <Predicate = true> <Delay = 2.32> <CoreInst = "FMul_fulldsp">   --->   Core 25 'FMul_fulldsp' <Latency = 2> <II = 1> <Delay = 2.32> <FuncUnit> <Opcode : 'fmul'> <InPorts = 2> <OutPorts = 1>
+
+State 4 <SV = 3> <Delay = 2.32>
+ST_4 : Operation 22 [2/3] (2.32ns)   --->   "%mul = fmul i32 %bitcast_ln8, i32 %bitcast_ln8_1" [src/fir.cpp:8]   --->   Operation 22 'fmul' 'mul' <Predicate = true> <Delay = 2.32> <CoreInst = "FMul_fulldsp">   --->   Core 25 'FMul_fulldsp' <Latency = 2> <II = 1> <Delay = 2.32> <FuncUnit> <Opcode : 'fmul'> <InPorts = 2> <OutPorts = 1>
+
+State 5 <SV = 4> <Delay = 2.32>
+ST_5 : Operation 22 [1/3] (2.32ns)   --->   "%mul = fmul i32 %bitcast_ln8, i32 %bitcast_ln8_1" [src/fir.cpp:8]   --->   Operation 22 'fmul' 'mul' <Predicate = true> <Delay = 2.32> <CoreInst = "FMul_fulldsp">   --->   Core 25 'FMul_fulldsp' <Latency = 2> <II = 1> <Delay = 2.32> <FuncUnit> <Opcode : 'fmul'> <InPorts = 2> <OutPorts = 1>
+
+State 6 <SV = 5> <Delay = 2.34>
+ST_6 : Operation 23 [1/1] (0.00ns)   --->   "%acc_load = load i32 %acc" [src/fir.cpp:8]   --->   Operation 23 'load' 'acc_load' <Predicate = true> <Delay = 0.00>
+ST_6 : Operation 24 [4/4] (2.34ns)   --->   "%add = fadd i32 %acc_load, i32 %mul" [src/fir.cpp:8]   --->   Operation 24 'fadd' 'add' <Predicate = true> <Delay = 2.34> <CoreInst = "FAddSub_fulldsp">   --->   Core 22 'FAddSub_fulldsp' <Latency = 3> <II = 1> <Delay = 2.34> <FuncUnit> <Opcode : 'fadd' 'fsub'> <InPorts = 2> <OutPorts = 1>
+
+State 7 <SV = 6> <Delay = 2.34>
+ST_7 : Operation 24 [3/4] (2.34ns)   --->   "%add = fadd i32 %acc_load, i32 %mul" [src/fir.cpp:8]   --->   Operation 24 'fadd' 'add' <Predicate = true> <Delay = 2.34> <CoreInst = "FAddSub_fulldsp">   --->   Core 22 'FAddSub_fulldsp' <Latency = 3> <II = 1> <Delay = 2.34> <FuncUnit> <Opcode : 'fadd' 'fsub'> <InPorts = 2> <OutPorts = 1>
+
+State 8 <SV = 7> <Delay = 2.34>
+ST_8 : Operation 24 [2/4] (2.34ns)   --->   "%add = fadd i32 %acc_load, i32 %mul" [src/fir.cpp:8]   --->   Operation 24 'fadd' 'add' <Predicate = true> <Delay = 2.34> <CoreInst = "FAddSub_fulldsp">   --->   Core 22 'FAddSub_fulldsp' <Latency = 3> <II = 1> <Delay = 2.34> <FuncUnit> <Opcode : 'fadd' 'fsub'> <InPorts = 2> <OutPorts = 1>
+
+State 9 <SV = 8> <Delay = 2.34>
+ST_9 : Operation 24 [1/4] (2.34ns)   --->   "%add = fadd i32 %acc_load, i32 %mul" [src/fir.cpp:8]   --->   Operation 24 'fadd' 'add' <Predicate = true> <Delay = 2.34> <CoreInst = "FAddSub_fulldsp">   --->   Core 22 'FAddSub_fulldsp' <Latency = 3> <II = 1> <Delay = 2.34> <FuncUnit> <Opcode : 'fadd' 'fsub'> <InPorts = 2> <OutPorts = 1>
+ST_9 : Operation 25 [1/1] (0.38ns)   --->   "%store_ln8 = store i32 %add, i32 %acc" [src/fir.cpp:8]   --->   Operation 25 'store' 'store_ln8' <Predicate = true> <Delay = 0.38>
+ST_9 : Operation 26 [1/1] (0.00ns)   --->   "%br_ln6 = br void %for.body" [src/fir.cpp:6]   --->   Operation 26 'br' 'br_ln6' <Predicate = true> <Delay = 0.00>
+
+
+============================================================
++ Verbose Summary: Timing violations
+============================================================
+Target clock period: 5ns, clock uncertainty: 1.35ns.
+
+ <State 1>: 1.24ns
+The critical path consists of the following:
+	'load' operation ('i') on local variable 'i' [9]  (0 ns)

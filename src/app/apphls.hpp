@@ -1,7 +1,9 @@
 #pragma once
 // "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL
-// co-simulation" (apphls.cpp): a feature of its own, through the parts of
-// AppCore it takes.
+// co-simulation" (apphls.cpp), and "Show the HLS schedule", of whichever
+// HLS tool ran last: a feature of its own, through the parts of AppCore it
+// takes.
+#include "bufferaccess.hpp"
 #include "lspaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -12,11 +14,13 @@ namespace blit {
 
 class HlsFeature {
 public:
-    HlsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, LspAccess& code)
-        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), code_(code) {}
+    HlsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, LspAccess& code, BufferAccess& docs)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), code_(code), docs_(docs) {}
     void clangd();              // a .clangd for an HLS project, with Vitis's include folder
     void step(int which);  // (HlsStep: 0 C simulation, 1 synthesis, 2 co-simulation)
     void show();
+    void schedule();  // (hlsschedule.hpp) opened on the operation of the cursor's line, if it has one
+    bool reading() const { return reading_; }
 
 private:
     void show_in(const std::string& dir);
@@ -25,6 +29,8 @@ private:
     Status& status_;
     Workspace& workspace_;
     LspAccess& code_;
+    BufferAccess& docs_;
+    bool reading_ = false;  // (a schedule, on a worker)
 };
 
 }  // namespace blit

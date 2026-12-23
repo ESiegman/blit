@@ -63,6 +63,7 @@
 #include "apppyimports.hpp"
 #include "appstack.hpp"
 #include "apphls.hpp"
+#include "hlsschedule.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
 #include "builds.hpp"
@@ -316,6 +317,7 @@ struct LabSeen {
     bool mcu = false;     // a microcontroller's sources blit has no target card for: an RP2040's, an nRF's, a Cortex-M's
     bool matlab = false;  // MATLAB code
     bool hls = false;     // a Vitis HLS project (hls_config.cfg, hls.app): its C++ is an FPGA's
+    bool hls_run = false;  // a run of an HLS tool that left its schedule (hlsschedule.hpp), Vitis HLS's or another's
 };
 
 std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts) {
@@ -333,6 +335,8 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             const fs::path& p = it->path();
             const std::string name = p.filename().string();
             if (it->is_directory(ec)) {
+                for (const HlsScheduleTool& h : hls_schedule_tools())  // (its folder: "/HLS_output/dot")
+                    if (h.folder.substr(1, h.folder.find('/', 1) - 1) == name) seen->hls_run = true;
                 const bool build = name == "build" || name.starts_with("build-") || name.starts_with("cmake-build") || name == "out";
                 if (build) builds.push_back(p);
                 if (it.depth() >= 4 || (name.starts_with(".") && name != ".") || build || not_targets(name)) it.disable_recursion_pending();
@@ -653,6 +657,7 @@ struct LabShared {
     std::string root;
     std::vector<LabTarget> targets;
     bool hdl = false, hls = false;
+    bool hls_run = false;
     bool mcu = false;     // another microcontroller's sources: an RP2040's (the Pico SDK), an nRF's, a Cortex-M's (CMSIS)
     bool matlab = false;  // MATLAB code: .m (not Objective-C), .mlx, .slx
     bool usb_done = false;
@@ -829,6 +834,7 @@ struct App::LabUi {
     bool scanning = false, scanned = false;
     bool hdl = false;  // the folder has HDL sources
     bool hls = false;  // the folder is a Vitis HLS project (hls_config.cfg, hls.app)
+    bool hls_run = false;  // (and one with an HLS tool's schedule)
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
     bool mcu = false;     // (LabShared's: another microcontroller's sources)
     bool matlab = false;  // (and MATLAB code)
@@ -1001,6 +1007,7 @@ void App::lab_follow() {
                         sh->mcu = seen.mcu;
                         sh->matlab = seen.matlab;
                         sh->hls = seen.hls;
+                        sh->hls_run = seen.hls_run;
                         sh->scanned = true;
                         sh->root = job.first;
                         sh->targets = std::move(t);
@@ -1036,6 +1043,7 @@ void App::lab_sync() {
                 u.mcu = sh.mcu;
                 u.matlab = sh.matlab;
                 u.hls = sh.hls;
+                u.hls_run = sh.hls_run;
                 // (An HLS project with no .clangd: clangd finds no ap_int.h and
                 // marks every HLS type an error. Offered once a folder.)
                 if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
@@ -1316,7 +1324,7 @@ const char* command_family_of(std::string_view title) {
 // open count too (an .xdc or HDL file open is an FPGA's).
 u32 App::lab_have(bool ready) const {
     // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
-    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
+    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
                                                          {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu}, {&cfg_.cmd_matlab, kNeedMatlab}};
     auto force = [&](u32 have) {
         for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
@@ -1346,6 +1354,7 @@ u32 App::lab_have(bool ready) const {
     }
     u32 have = 0;
     if (fpga) have |= kNeedFpga;
+    if (fpga || lab_->hls || lab_->hls_run) have |= kNeedHlsRun;
     if (fpga || lab_->hls) have |= kNeedHls;  // (an HLS project's C++ is an FPGA's, with no .xdc or HDL beside it)
     if (fpga || lab_->hdl || waves) have |= kNeedHdl;
     if (stm || esp || mcu) have |= kNeedMcu;
