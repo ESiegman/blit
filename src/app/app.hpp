@@ -103,6 +103,7 @@ class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
 class BusRegsFeature;
+class TrigFeature;
 class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
@@ -1990,6 +1991,7 @@ private:
     JsonTreeFeature& json_trees();
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
+    TrigFeature& triggers();
     CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
@@ -2948,6 +2950,8 @@ private:
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     // Registers on the bus (appbusregs.cpp, regspace.hpp, busbridge.hpp): from
     // a C macro to the hardware and back, and read and written over JTAG.
+    // Trigger sequences (apptrig.cpp, trigseq.hpp, trigwrite.hpp): edited as
+    // rows, tried on a capture or a simulation, and given to an analyser.
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)

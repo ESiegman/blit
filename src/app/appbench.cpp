@@ -103,6 +103,7 @@
 #include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "apptrig.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -2520,6 +2521,10 @@ void App::run_script(const char* script) {
             settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
+        } else if (verb == "trigdump") {  // the trigger sequence's tab: its lines
+            std::fprintf(stderr, "%s\n", triggers().dump().c_str());
+        } else if (verb == "trigwait") {  // a sequence tried, or its analyser's capture come (60 s at most)
+            settle_until([&] { return !triggers().busy(); }, 60'000);
         } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped

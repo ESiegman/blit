@@ -73,6 +73,7 @@
 #include "appgpu.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "apptrig.hpp"
 #include "appila.hpp"
 #include "appci.hpp"
 #include "appcompare.hpp"
@@ -3381,6 +3382,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
+        if (triggers().key(k)) return;  // a trigger sequence: its rows, t, w, r (apptrig.cpp)
         if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
@@ -3897,6 +3899,7 @@ bool App::loop_once(int block_ms) {
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
+        triggers().tick();  // (a place in the waves gone to, once they are read)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
         if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
