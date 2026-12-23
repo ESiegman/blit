@@ -1,0 +1,6 @@
+# The third wrap, and the count at 0x40 after it
+state wraps
+  if wrap rising && $n == 2 then goto after
+  if wrap rising then count $n
+state after
+  if count == 0x40 then trigger

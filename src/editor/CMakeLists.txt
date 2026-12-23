@@ -350,6 +350,9 @@ target_sources(blit PRIVATE
   traceview.cpp
   textscan.cpp
   tree.cpp
+  trigsamples.cpp
+  trigseq.cpp
+  trigwrite.cpp
   triton.cpp
   trust.cpp
   trustzone.cpp

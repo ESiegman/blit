@@ -555,6 +555,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tracerocpd.cpp`: rocpd into a TraceIndex (tracereaders.hpp)
 - `traceview.cpp, traceview.hpp`: The Trace tab's view of a trace (docs/research/blit/native-gpu.md 4.2)
 - `tree.cpp, tree.hpp`: The file tree shown in the side panel
+- `trigsamples.cpp, trigsamples.hpp`: The samples a trigger sequence (trigseq.hpp) is tried on, out of a dump already read (wave.hpp)
+- `trigseq.cpp, trigseq.hpp`: A trigger that waits for one event after another
+- `trigwrite.cpp, trigwrite.hpp`: A trigger sequence (trigseq.hpp) in the form an analyser takes
 - `triton.cpp, triton.hpp`: Triton's compiled kernels, as its cache keeps them ($TRITON_CACHE_DIR, else ~/.triton/cache)
 - `trust.cpp, trust.hpp`: Folders trusted to run their own files
 - `trustzone.cpp, trustzone.hpp`: Armv8-M TrustZone's two images (STM32L5, U5, H5; RP2350's Arm cores), checked against each other
@@ -838,6 +841,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptodos.cpp, apptodos.hpp`: "Show the TODOs" (apptodos.cpp)
 - `apptrace.cpp`: The Trace tab (docs/research/blit/native-gpu.md 4)
 - `apptransform.cpp, apptransform.hpp`: The names' cases cycled and "Transform the text…" (apptransform.cpp, over texttransform.hpp)
+- `apptrig.cpp, apptrig.hpp`: "Trigger on one event after another…" (apptrig.cpp)
 - `apptrustzone.cpp, apptrustzone.hpp`: "Check the TrustZone images (secure and non-secure)…" (apptrustzone.cpp)
 - `appulp.cpp, appulp.hpp`: "Show the ULP programs (ESP-IDF)" and "Watch the ULP's variables live" (appulp.cpp, over ulp.hpp)
 - `appundo.cpp`: Persistent undo and the undo tree's list (editor.hpp's undo tree).
