@@ -46,6 +46,10 @@ struct SimConfig {
     // run ends (sim_waves_file). Verilator, Icarus, Xcelium and VCS dump
     // what the testbench's $dumpfile and $dumpvars say.
     bool waves = true;
+    // How often each assertion was triggered, counted in a regression's jobs
+    // ("triggers": false in the file: not): the design compiled and run with
+    // what its simulator needs for it (sim_count_options).
+    bool triggers = true;
     // C sources the design imports through DPI (blit's own, for a
     // co-simulation: cosim.hpp; not in the file), whole paths. Icarus has
     // no DPI: there these are VPI modules, already built.
@@ -83,11 +87,27 @@ FileList sim_config_list(const SimConfig& c, const std::string& root, const File
 std::string sim_flat_list(const FileList& fl, bool files_only = false);
 
 // A run of a configuration: its test (+UVM_TESTNAME), its seed, plusargs
-// of its own.
+// of its own. {test}, {seed} and {job} in the configuration's plusargs and
+// run_options are these ("-gSEED={seed}", a VHDL testbench's generic).
 struct SimRun {
     std::string test, seed;
     std::vector<std::string> plusargs;
+    // A regression's job: the folder what it leaves goes in ({job}; "" none),
+    // and whether how often each assertion held is asked of the simulator
+    // too (sim_count_options), in a report there or at the log's end.
+    std::string job{};
+    bool count = false;
 };
+// What the compile is given for a run that counts ("" a simulator that
+// counts by itself, or not at all). Verilator counts the covers that
+// svtrigger.hpp puts beside the assertions.
+std::vector<std::string> sim_count_options(std::string_view tool);
+// The command that writes the design as the simulator's preprocessor has it
+// into `out` (what sva_with_triggers is given: "" for a simulator that needs
+// no covers put in), and the list to compile that instead: the sources left
+// out, for `counted` in their place.
+std::string sim_preprocess_command(const SimConfig& c, const std::string& flat, const std::string& out);
+std::string sim_counted_list(const FileList& fl, const std::string& counted);
 // The seed as the simulator takes it ("-sv_seed 7", "+ntb_random_seed=7").
 std::vector<std::string> sim_seed_args(std::string_view tool, std::string_view seed);
 // The shell commands that compile the design (`flat`: the flat list's
