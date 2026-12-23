@@ -477,6 +477,15 @@ if(BLIT_DEV)
     add_executable(blit_runfeed_test tests/runfeed_test.cpp src/editor/fpgaresults.cpp)
     target_link_libraries(blit_runfeed_test PRIVATE blit_core)
     add_test(NAME runfeed COMMAND blit_runfeed_test)
+    # What each module of an FPGA design uses, read from yosys and Vivado
+    # (tests/moduleuse_test.cpp); its builds by commit, a planted regression
+    # found in a git repository made there (tests/fpgahistory_test.cpp).
+    add_executable(blit_moduleuse_test tests/moduleuse_test.cpp src/editor/moduleuse.cpp src/editor/moduleusetext.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp)
+    target_link_libraries(blit_moduleuse_test PRIVATE blit_core)
+    add_test(NAME moduleuse COMMAND blit_moduleuse_test ${CMAKE_SOURCE_DIR}/tests/moduleuse)
+    add_executable(blit_fpgahistory_test tests/fpgahistory_test.cpp src/editor/fpgahistory.cpp src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp)
+    target_link_libraries(blit_fpgahistory_test PRIVATE blit_core)
+    add_test(NAME fpgahistory COMMAND blit_fpgahistory_test)
     # Each file's compile time at each commit, and what has grown (tests/compiletimes_test.cpp).
     add_executable(blit_compiletimes_test tests/compiletimes_test.cpp)
     target_link_libraries(blit_compiletimes_test PRIVATE blit_core)
@@ -1275,6 +1284,8 @@ if(BLIT_DEV)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
     blit_drive_test(sizes)
+    # What each module of an FPGA design uses, and the commit that made it more (stand-ins for yosys and Vivado).
+    blit_drive_test(utilization)
     blit_drive_test(fwimages)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.

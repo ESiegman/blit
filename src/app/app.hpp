@@ -96,6 +96,7 @@ class FpgaResultsFeature;
 class FloorplanFeature;
 class IocFeature;
 class SizeFeature;
+class FpgaUseFeature;
 class ContainersFeature;
 class SlurmFeature;
 class GitLabFeature;
@@ -1987,6 +1988,7 @@ private:
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
     SizeFeature& size_view();
+    FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
     GitLabFeature& gitlab();
