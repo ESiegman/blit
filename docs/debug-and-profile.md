@@ -126,7 +126,8 @@ it, Delete takes it away), and what the program printed.
 - **Logpoints.** Shift+F9's third question is a message: a breakpoint
   with one does not stop, it says the message (each `{expression}` in it
   filled in with its value) in what the program printed. A diamond in a
-  diamond in the gutter.
+  diamond in the gutter. A tab of what they say, and a plot of it, are
+  under [What the log points say](#what-the-log-points-say).
 - **A function's breakpoint.** *Break at a function…* stops where the
   function named starts, wherever it is; the Debug tab lists them under
   *Function breakpoints* (Enter changes the name, Delete takes one away).
@@ -489,6 +490,82 @@ there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the
 debugger to end. Build what is debugged with `-g` (and `-O0` to step
 through it as written).
+
+### Vector registers
+
+"Show the vector registers" (`\ d , v`) opens a tab below the source with
+the CPU's vector registers, as lanes: a register a row, a lane a column. It
+is read again at each stop, and as another thread or frame is chosen; a
+lane that is not what it was when that thread stopped before is in the
+accent.
+
+- **t** chooses what a lane is: floats of 16, 32 or 64 bits (`f16`, `bf16`,
+  `f32`, `f64`), whole numbers with a sign or without (`i8` to `i64`, `u8`
+  to `u64`), or hex (`x8` to `x128`).
+- **b** chooses other registers, where there are several: the same ones by
+  a narrower name (`xmm0` for the low half of `ymm0`), or a wide one's low
+  bits alone.
+
+Which registers there are and how wide is what the program's own machine
+says (the debugger's *target description*), not something blit knows of
+each processor: SSE, AVX and AVX-512, Arm's NEON and SVE and RISC-V's V are
+shown by the same code, on this machine, on another, or under QEMU. It
+works with gdb and with lldb-dap. gdb names an AVX-512 machine's registers
+`zmm0` to `zmm31` alone; lldb may name only `ymm` ones there.
+
+### What the log points say
+
+A log point (Shift+F9's third question) prints its message among the rest
+of the program's output. "Show what the log points say" (`\ d , l`) gives
+them a tab of their own below the source, a line for each time one was
+reached: when (seconds since the first), where, and the message. It
+follows the program as it runs. **Enter** goes to the log point's line,
+**o** shows the one at the cursor alone (and all again), **c** clears
+them. The last 100,000 are kept, the last 5,000 shown.
+
+"Plot the log points' numbers" (`\ d , p`, or **p** in that tab) draws the
+numbers in the messages beside the source, a curve for each `{expression}`
+that is one, along the count of hits; it is drawn on, four times a second,
+as the program runs. (`{i}` and `{total}` in the message *i {i} total
+{total}* are two curves.) It is a table's plot, so all that a table can do
+is there: the values as rows, other columns, a stretch of it, its data
+copied. Asked for before any number was said, it opens with the first. It
+stays beside the source when the program has ended.
+
+### The order threads take locks
+
+"Record the order threads take locks (on or off)" (`\ d , r`) notes each
+lock the program's threads take and let go of, from the next session on (or
+from the next stop of the one that runs). lldb begins at the program's
+`main`, past what the system's libraries lock before it. At each stop blit then looks for
+locks that two threads or more take in orders that do not agree: one takes
+`accounts` and then `journal`, another `journal` and then `accounts`. If
+both run at the wrong moment each waits for the other for ever, whether or
+not they did this time, and blit says *A deadlock is possible*.
+
+"Show the order threads take locks" (`\ d , o`) opens a page of it beside
+the source: each possible deadlock, with which thread took which lock on
+which line while it held which other (or that they wait for each other
+right now); the order drawn, an arrow from a lock that was held to the one
+taken then, those of a possible deadlock in red; what each thread took; and
+every lock, how often it was taken and by how many threads. It is made
+again at each stop, and stays when the program has ended.
+
+What is not said to be a deadlock: two orders in one thread alone, orders
+that a third lock always held around them keeps apart, locks only shared by
+both (a read lock), and one only tried for (`try_lock`). Code that has not
+run is not known.
+
+The locks are the system's: pthread mutexes, read-write locks and spin
+locks, and macOS's `os_unfair_lock`, so what is built on them is too
+(`std::mutex`, `std::shared_mutex`). A lock a
+program makes of its own atomics is not seen, and neither is Rust's
+`std::sync::Mutex` on Linux, which is one. It works with gdb and with
+lldb-dap, by breakpoints blit puts on those functions and goes on from: a
+lock taken costs about half a millisecond under gdb and three under
+lldb-dap, so record a part of a program that takes locks thousands of
+times, not millions. Off, it costs nothing. A board's program and a core
+file have none to record.
 
 ### The project's own debugger commands
 

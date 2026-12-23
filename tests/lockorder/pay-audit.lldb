@@ -1,0 +1,181 @@
+Executable binary set to '/p/locks' (x86_64-pc-linux-gnu).
+Attached to process 25618.
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd758  _rtld_global + 1880
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.1
+  * frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 1
+    frame #1: 0x00007ffff7fd4d4d ld-linux-x86-64.so.2`_dl_allocate_tls, thread 1
+    frame #2: 0x00007ffff78a4932 libc.so.6`pthread_create, thread 1
+    frame #3: 0x00007ffff7cf81b1 libstdc++.so.6`std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State>>, void (*)()), thread 1
+    frame #4: 0x0000555555555753 locks`std::thread::thread<void (&)(), void>(void (&)()) at /usr/include/c++/16/bits/std_thread.h:175, thread 1
+    frame #5: 0x0000555555555455 locks`main at /p/locks.cpp:9, thread 1
+    frame #6: 0x00007ffff782a641 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #7: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #8: 0x00005555555551e5 locks`_start, thread 1
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd758  _rtld_global + 1880
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.5
+  * frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 1
+    frame #1: 0x00007ffff7fd4e93 ld-linux-x86-64.so.2`_dl_allocate_tls, thread 1
+    frame #2: 0x00007ffff78a4932 libc.so.6`pthread_create, thread 1
+    frame #3: 0x00007ffff7cf81b1 libstdc++.so.6`std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State>>, void (*)()), thread 1
+    frame #4: 0x0000555555555753 locks`std::thread::thread<void (&)(), void>(void (&)()) at /usr/include/c++/16/bits/std_thread.h:175, thread 1
+    frame #5: 0x0000555555555455 locks`main at /p/locks.cpp:9, thread 1
+    frame #6: 0x00007ffff782a641 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #7: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #8: 0x00005555555551e5 locks`_start, thread 1
+(lldb)  register read arg1
+     rdi = 0x0000555555558040  locks`accounts
+(lldb)  thread backtrace -c 9
+  thread #2, name = 'locks', stop reason = breakpoint 1.1
+    frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 2
+    frame #1: 0x0000555555555554 locks`__gthread_mutex_lock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:795, thread 2
+    frame #2: 0x000055555555553a locks`std::mutex::lock() at /usr/include/c++/16/bits/std_mutex.h:116, thread 2
+    frame #3: 0x00005555555556a0 locks`std::lock_guard<std::mutex>::lock_guard(std::mutex&) at /usr/include/c++/16/bits/std_mutex.h:276, thread 2
+    frame #4: 0x00005555555552db locks`pay() at /p/locks.cpp:6, thread 2
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 2
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 2
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 2
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 2
+(lldb)  register read arg1
+     rdi = 0x0000555555558080  locks`journal
+(lldb)  thread backtrace -c 9
+  thread #2, name = 'locks', stop reason = breakpoint 1.1
+    frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 2
+    frame #1: 0x0000555555555554 locks`__gthread_mutex_lock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:795, thread 2
+    frame #2: 0x000055555555553a locks`std::mutex::lock() at /usr/include/c++/16/bits/std_mutex.h:116, thread 2
+    frame #3: 0x00005555555556a0 locks`std::lock_guard<std::mutex>::lock_guard(std::mutex&) at /usr/include/c++/16/bits/std_mutex.h:276, thread 2
+    frame #4: 0x00005555555552f1 locks`pay() at /p/locks.cpp:6, thread 2
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 2
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 2
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 2
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 2
+(lldb)  register read arg1
+     rdi = 0x0000555555558080  locks`journal
+(lldb)  thread backtrace -c 9
+  thread #2, name = 'locks', stop reason = breakpoint 1.5
+    frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 2
+    frame #1: 0x00005555555555a4 locks`__gthread_mutex_unlock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:825, thread 2
+    frame #2: 0x000055555555558a locks`std::mutex::unlock() at /usr/include/c++/16/bits/std_mutex.h:135, thread 2
+    frame #3: 0x00005555555556c3 locks`std::lock_guard<std::mutex>::~lock_guard() at /usr/include/c++/16/bits/std_mutex.h:283, thread 2
+    frame #4: 0x000055555555530c locks`pay() at /p/locks.cpp:6, thread 2
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 2
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 2
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 2
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 2
+(lldb)  register read arg1
+     rdi = 0x0000555555558040  locks`accounts
+(lldb)  thread backtrace -c 9
+  thread #2, name = 'locks', stop reason = breakpoint 1.5
+    frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 2
+    frame #1: 0x00005555555555a4 locks`__gthread_mutex_unlock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:825, thread 2
+    frame #2: 0x000055555555558a locks`std::mutex::unlock() at /usr/include/c++/16/bits/std_mutex.h:135, thread 2
+    frame #3: 0x00005555555556c3 locks`std::lock_guard<std::mutex>::~lock_guard() at /usr/include/c++/16/bits/std_mutex.h:283, thread 2
+    frame #4: 0x0000555555555318 locks`pay() at /p/locks.cpp:6, thread 2
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 2
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 2
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 2
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 2
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd758  _rtld_global + 1880
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.1
+  * frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 1
+    frame #1: 0x00007ffff7fd49ac ld-linux-x86-64.so.2`_dl_allocate_tls_init, thread 1
+    frame #2: 0x00007ffff78a40ca libc.so.6`pthread_create, thread 1
+    frame #3: 0x00007ffff7cf81b1 libstdc++.so.6`std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State>>, void (*)()), thread 1
+    frame #4: 0x0000555555555753 locks`std::thread::thread<void (&)(), void>(void (&)()) at /usr/include/c++/16/bits/std_thread.h:175, thread 1
+    frame #5: 0x0000555555555477 locks`main at /p/locks.cpp:10, thread 1
+    frame #6: 0x00007ffff782a641 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #7: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #8: 0x00005555555551e5 locks`_start, thread 1
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd758  _rtld_global + 1880
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.5
+  * frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 1
+    frame #1: 0x00007ffff7fd4af9 ld-linux-x86-64.so.2`_dl_allocate_tls_init, thread 1
+    frame #2: 0x00007ffff78a40ca libc.so.6`pthread_create, thread 1
+    frame #3: 0x00007ffff7cf81b1 libstdc++.so.6`std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State>>, void (*)()), thread 1
+    frame #4: 0x0000555555555753 locks`std::thread::thread<void (&)(), void>(void (&)()) at /usr/include/c++/16/bits/std_thread.h:175, thread 1
+    frame #5: 0x0000555555555477 locks`main at /p/locks.cpp:10, thread 1
+    frame #6: 0x00007ffff782a641 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #7: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #8: 0x00005555555551e5 locks`_start, thread 1
+(lldb)  register read arg1
+     rdi = 0x0000555555558080  locks`journal
+(lldb)  thread backtrace -c 9
+  thread #3, name = 'locks', stop reason = breakpoint 1.1
+    frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 3
+    frame #1: 0x0000555555555554 locks`__gthread_mutex_lock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:795, thread 3
+    frame #2: 0x000055555555553a locks`std::mutex::lock() at /usr/include/c++/16/bits/std_mutex.h:116, thread 3
+    frame #3: 0x00005555555556a0 locks`std::lock_guard<std::mutex>::lock_guard(std::mutex&) at /usr/include/c++/16/bits/std_mutex.h:276, thread 3
+    frame #4: 0x0000555555555398 locks`audit() at /p/locks.cpp:7, thread 3
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 3
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 3
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 3
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 3
+(lldb)  register read arg1
+     rdi = 0x0000555555558040  locks`accounts
+(lldb)  thread backtrace -c 9
+  thread #3, name = 'locks', stop reason = breakpoint 1.1
+    frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 3
+    frame #1: 0x0000555555555554 locks`__gthread_mutex_lock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:795, thread 3
+    frame #2: 0x000055555555553a locks`std::mutex::lock() at /usr/include/c++/16/bits/std_mutex.h:116, thread 3
+    frame #3: 0x00005555555556a0 locks`std::lock_guard<std::mutex>::lock_guard(std::mutex&) at /usr/include/c++/16/bits/std_mutex.h:276, thread 3
+    frame #4: 0x00005555555553ae locks`audit() at /p/locks.cpp:7, thread 3
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 3
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 3
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 3
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 3
+(lldb)  register read arg1
+     rdi = 0x0000555555558040  locks`accounts
+(lldb)  thread backtrace -c 9
+  thread #3, name = 'locks', stop reason = breakpoint 1.5
+    frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 3
+    frame #1: 0x00005555555555a4 locks`__gthread_mutex_unlock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:825, thread 3
+    frame #2: 0x000055555555558a locks`std::mutex::unlock() at /usr/include/c++/16/bits/std_mutex.h:135, thread 3
+    frame #3: 0x00005555555556c3 locks`std::lock_guard<std::mutex>::~lock_guard() at /usr/include/c++/16/bits/std_mutex.h:283, thread 3
+    frame #4: 0x00005555555553c9 locks`audit() at /p/locks.cpp:7, thread 3
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 3
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 3
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 3
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 3
+(lldb)  register read arg1
+     rdi = 0x0000555555558080  locks`journal
+(lldb)  thread backtrace -c 9
+  thread #3, name = 'locks', stop reason = breakpoint 1.5
+    frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 3
+    frame #1: 0x00005555555555a4 locks`__gthread_mutex_unlock(pthread_mutex_t*) at /usr/include/x86_64-linux-gnu/c++/16/bits/gthr-default.h:825, thread 3
+    frame #2: 0x000055555555558a locks`std::mutex::unlock() at /usr/include/c++/16/bits/std_mutex.h:135, thread 3
+    frame #3: 0x00005555555556c3 locks`std::lock_guard<std::mutex>::~lock_guard() at /usr/include/c++/16/bits/std_mutex.h:283, thread 3
+    frame #4: 0x00005555555553d5 locks`audit() at /p/locks.cpp:7, thread 3
+    frame #5: 0x0000555555555d6b locks`void std::__invoke_impl<void, void (*)()>(std::__invoke_other, void (*&&)()) at /usr/include/c++/16/bits/invoke.h:63, thread 3
+    frame #6: 0x0000555555555d29 locks`std::__invoke_result<void (*)()>::type std::__invoke<void (*)()>(void (*&&)()) at /usr/include/c++/16/bits/invoke.h:98, thread 3
+    frame #7: 0x0000555555555cdc locks`void std::thread::_Invoker<std::tuple<void (*)()>>::_M_invoke<0ul>(std::_Index_tuple<0ul>) at /usr/include/c++/16/bits/std_thread.h:303, thread 3
+    frame #8: 0x0000555555555cac locks`std::thread::_Invoker<std::tuple<void (*)()>>::operator()() at /usr/include/c++/16/bits/std_thread.h:310, thread 3
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd708  _rtld_global + 1800
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.1
+  * frame #0: 0x00007ffff78a7350 libc.so.6`pthread_mutex_lock, thread 1
+    frame #1: 0x00007ffff7fc248d ld-linux-x86-64.so.2`___lldb_unnamed_symbol_6440, thread 1
+    frame #2: 0x00007ffff784875f libc.so.6`___lldb_unnamed_symbol_48570, thread 1
+    frame #3: 0x00007ffff784883e libc.so.6`exit, thread 1
+    frame #4: 0x00007ffff782a648 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #5: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #6: 0x00005555555551e5 locks`_start, thread 1
+(lldb)  register read arg1
+     rdi = 0x00007ffff7ffd708  _rtld_global + 1800
+(lldb)  thread backtrace -c 9
+* thread #1, name = 'locks', stop reason = breakpoint 1.5
+  * frame #0: 0x00007ffff78a8d20 libc.so.6`__pthread_mutex_unlock, thread 1
+    frame #1: 0x00007ffff7fc2648 ld-linux-x86-64.so.2`___lldb_unnamed_symbol_6440, thread 1
+    frame #2: 0x00007ffff784875f libc.so.6`___lldb_unnamed_symbol_48570, thread 1
+    frame #3: 0x00007ffff784883e libc.so.6`exit, thread 1
+    frame #4: 0x00007ffff782a648 libc.so.6`___lldb_unnamed_symbol_2a5c0, thread 1
+    frame #5: 0x00007ffff782a758 libc.so.6`__libc_start_main, thread 1
+    frame #6: 0x00005555555551e5 locks`_start, thread 1
+Process 25618 exited with status = 0 (0x00000000) 

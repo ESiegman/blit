@@ -125,8 +125,8 @@ DOMAINS = {
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appchip appregs apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
         appprov appstreamhealth""",
-    "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
-        appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
+    "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields
+        appdebug appdebugdata appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
@@ -195,9 +195,9 @@ LOGIC_USES = {
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
-    "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
+    "embedded": "python", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "docs": "python notebook git", "notes": "", "pages": "docs notes", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
+    "docs": "python notebook git", "notes": "", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
     "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }
