@@ -1042,7 +1042,7 @@ def test_every_area_s_table_and_tab(t):
     fresh(t)
     init(t, "")
     tables = ["ui", "fs", "build", "project", "tests", "panel", "toolbar", "status", "menu", "theme", "plugin", "tree", "doc",
-              "complete", "hover", "layout", "quickfix", "secret", "serial", "debug", "vivado", "pane", "share", "git", "lsp", "diagnostics", "async", "http", "tcp"]
+              "complete", "hover", "layout", "quickfix", "secret", "serial", "debug", "vivado", "pane", "share", "git", "lsp", "diagnostics", "async", "http", "tcp", "store", "db", "buffer", "pipe"]
     names = ", ".join("'%s'" % n for n in tables)
     got = run(t, "lua:local gone = {} for _, n in ipairs({%s}) do local k = 0 for _, f in pairs(type(blit[n]) == 'table' and blit[n] or {}) do if type(f) == 'function' then k = k + 1 end end if k == 0 then gone[#gone + 1] = n end end print('missing:' .. table.concat(gone, ' '))" % names)
     t.check("every area's table, with its functions", got, "missing:")

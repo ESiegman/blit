@@ -1,6 +1,7 @@
 // blit's own state in SQLite (statedb.hpp).
 #include "statedb.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
@@ -169,24 +170,51 @@ bool StateDb::restart(const std::string& reason) {
         std::remove((path_ + "-shm").c_str());
     }
     ++restarts_;
-    return start(&why, &note) && migrate(&why);
+    if (!start(&why, &note)) return false;
+    put_cap();
+    return migrate(&why);
+}
+
+static int bind_one(sqlite3_stmt* st, int at, const StateValue& v) {
+    switch (v.kind) {
+        case StateValue::kNull: return sqlite3_bind_null(st, at);
+        case StateValue::kInt: return sqlite3_bind_int64(st, at, v.i);
+        case StateValue::kReal: return sqlite3_bind_double(st, at, v.r);
+        case StateValue::kText: return sqlite3_bind_text64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
+        case StateValue::kBlob: return sqlite3_bind_blob64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT);
+    }
+    return SQLITE_MISUSE;
 }
 
 // A statement's ?s bound to these in turn: SQLite's answer.
 static int bind_all(sqlite3_stmt* st, const std::vector<StateValue>& args) {
     int rc = SQLITE_OK;
-    for (size_t k = 0; k < args.size() && rc == SQLITE_OK; ++k) {
-        const StateValue& v = args[k];
-        const int at = static_cast<int>(k + 1);
-        switch (v.kind) {
-            case StateValue::kNull: rc = sqlite3_bind_null(st, at); break;
-            case StateValue::kInt: rc = sqlite3_bind_int64(st, at, v.i); break;
-            case StateValue::kReal: rc = sqlite3_bind_double(st, at, v.r); break;
-            case StateValue::kText: rc = sqlite3_bind_text64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT, SQLITE_UTF8); break;
-            case StateValue::kBlob: rc = sqlite3_bind_blob64(st, at, v.s.data(), v.s.size(), SQLITE_TRANSIENT); break;
+    for (size_t k = 0; k < args.size() && rc == SQLITE_OK; ++k) rc = bind_one(st, static_cast<int>(k + 1), args[k]);
+    return rc;
+}
+
+// The row a statement is at.
+static void read_row(sqlite3_stmt* st, StateRow& out) {
+    const int n = sqlite3_column_count(st);
+    out.assign(static_cast<size_t>(n), StateValue());
+    for (int c = 0; c < n; ++c) {
+        StateValue& v = out[static_cast<size_t>(c)];
+        switch (sqlite3_column_type(st, c)) {
+            case SQLITE_INTEGER: v = StateValue(static_cast<i64>(sqlite3_column_int64(st, c))); break;
+            case SQLITE_FLOAT: v = StateValue(sqlite3_column_double(st, c)); break;
+            case SQLITE_TEXT: {
+                const unsigned char* p = sqlite3_column_text(st, c);
+                v = StateValue(std::string_view(reinterpret_cast<const char*>(p), static_cast<size_t>(sqlite3_column_bytes(st, c))));
+                break;
+            }
+            case SQLITE_BLOB: {
+                const void* p = sqlite3_column_blob(st, c);
+                v = StateValue::blob(std::string_view(static_cast<const char*>(p), static_cast<size_t>(sqlite3_column_bytes(st, c))));
+                break;
+            }
+            default: break;
         }
     }
-    return rc;
 }
 
 bool StateDb::exec_each(std::string_view sql, const std::vector<StateRow>& rows, std::string* why) {
@@ -211,12 +239,21 @@ bool StateDb::exec_each(std::string_view sql, const std::vector<StateRow>& rows,
     return rc == SQLITE_OK;
 }
 
+// SQLite undoes a whole transaction by itself where it must (a full disk, a
+// file at its cap): what follows in it must not be written on its own.
+bool StateDb::undone(std::string* why) const {
+    if (depth_ == 0 || !sqlite3_get_autocommit(db_)) return false;
+    if (why) *why = "the transaction was undone by what failed in it";
+    return true;
+}
+
 bool StateDb::run(std::string_view sql, const std::vector<StateValue>& args, const std::function<bool(const StateRow&)>* row, std::string* why) {
     std::lock_guard lock(mu_);
     if (!db_) {
         if (why) *why = "the database is not open";
         return false;
     }
+    if (undone(why)) return false;
     sqlite3_stmt* st = nullptr;
     int rc = sqlite3_prepare_v2(db_, sql.data(), static_cast<int>(sql.size()), &st, nullptr);
     auto fail = [&](int code) {
@@ -234,26 +271,7 @@ bool StateDb::run(std::string_view sql, const std::vector<StateValue>& args, con
         if (rc == SQLITE_DONE) break;
         if (rc != SQLITE_ROW) return fail(rc);
         if (!row) continue;
-        const int n = sqlite3_column_count(st);
-        out.assign(static_cast<size_t>(n), StateValue());
-        for (int c = 0; c < n; ++c) {
-            StateValue& v = out[static_cast<size_t>(c)];
-            switch (sqlite3_column_type(st, c)) {
-                case SQLITE_INTEGER: v = StateValue(static_cast<i64>(sqlite3_column_int64(st, c))); break;
-                case SQLITE_FLOAT: v = StateValue(sqlite3_column_double(st, c)); break;
-                case SQLITE_TEXT: {
-                    const unsigned char* p = sqlite3_column_text(st, c);
-                    v = StateValue(std::string_view(reinterpret_cast<const char*>(p), static_cast<size_t>(sqlite3_column_bytes(st, c))));
-                    break;
-                }
-                case SQLITE_BLOB: {
-                    const void* p = sqlite3_column_blob(st, c);
-                    v = StateValue::blob(std::string_view(static_cast<const char*>(p), static_cast<size_t>(sqlite3_column_bytes(st, c))));
-                    break;
-                }
-                default: break;
-            }
-        }
+        read_row(st, out);
         if (!(*row)(out)) break;
     }
     sqlite3_finalize(st);
@@ -281,23 +299,155 @@ i64 StateDb::last_id() {
     return db_ ? static_cast<i64>(sqlite3_last_insert_rowid(db_)) : 0;
 }
 
+bool StateDb::begin(std::string* why) {
+    std::lock_guard lock(mu_);
+    if (!exec(depth_ == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT s" + std::to_string(depth_), {}, why)) return false;
+    ++depth_;
+    return true;
+}
+
+bool StateDb::end(bool keep, std::string* why) {
+    std::lock_guard lock(mu_);
+    if (depth_ == 0) {
+        if (why) *why = "no transaction is open";
+        return false;
+    }
+    --depth_;
+    const std::string point = "s" + std::to_string(depth_);
+    bool kept = false;
+    if (keep) {
+        std::string err;
+        kept = exec(depth_ == 0 ? "COMMIT" : "RELEASE " + point, {}, &err);
+        if (!kept && why) *why = err;
+    }
+    if (!kept) {
+        if (depth_ == 0) (void)exec("ROLLBACK");
+        else (void)exec("ROLLBACK TO " + point), (void)exec("RELEASE " + point);
+    }
+    return kept == keep;
+}
+
 bool StateDb::transaction(const std::function<bool()>& fn, std::string* why) {
     std::lock_guard lock(mu_);
-    const int depth = depth_;
-    const std::string point = "s" + std::to_string(depth);
-    if (!exec(depth == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT " + point, {}, why)) return false;
-    ++depth_;
+    if (!begin(why)) return false;
     const bool ok = fn();
     if (depth_ == 0) return false;  // (found damaged inside: started again, nothing of it kept)
-    --depth_;
-    if (ok) {
-        std::string err;
-        if (exec(depth == 0 ? "COMMIT" : "RELEASE " + point, {}, &err)) return true;
-        if (why) *why = err;
+    return end(ok, why) && ok;
+}
+
+// ---------------------------------------------------------------- a guest's
+
+namespace {
+
+bool same_name(const char* a, const std::string& b) { return a && !b.empty() && sqlite3_stricmp(a, b.c_str()) == 0; }
+
+// What a guest's statement may do, asked by SQLite as it reads it.
+int guest_may(void* of, int action, const char* a, const char* b, const char*, const char*) {
+    const StateGuest& g = *static_cast<const StateGuest*>(of);
+    switch (action) {
+        // (Other files; the transaction, which is begun and ended by begin
+        // and end alone; tables beside the database, which no cap holds.)
+        case SQLITE_ATTACH: case SQLITE_DETACH: case SQLITE_TRANSACTION: case SQLITE_SAVEPOINT:
+        case SQLITE_CREATE_TEMP_INDEX: case SQLITE_CREATE_TEMP_TABLE: case SQLITE_CREATE_TEMP_TRIGGER: case SQLITE_CREATE_TEMP_VIEW:
+            return SQLITE_DENY;
+        case SQLITE_PRAGMA:  // (those that only say what is there)
+            for (const char* fine : {"table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo", "foreign_key_list", "foreign_key_check", "quick_check", "integrity_check", "data_version"})
+                if (sqlite3_stricmp(a, fine) == 0) return SQLITE_OK;
+            return SQLITE_DENY;
+        case SQLITE_INSERT: case SQLITE_UPDATE: case SQLITE_DELETE: case SQLITE_DROP_TABLE:
+            return same_name(a, g.keep) ? SQLITE_DENY : SQLITE_OK;
+        case SQLITE_ALTER_TABLE: case SQLITE_CREATE_INDEX: case SQLITE_CREATE_TRIGGER: case SQLITE_DROP_INDEX: case SQLITE_DROP_TRIGGER:
+            return same_name(b, g.keep) ? SQLITE_DENY : SQLITE_OK;
+        default: return SQLITE_OK;
     }
-    if (depth == 0) (void)exec("ROLLBACK");
-    else (void)exec("ROLLBACK TO " + point), (void)exec("RELEASE " + point);
-    return false;
+}
+
+int guest_late(void* of) { return now_ns() > static_cast<const StateGuest*>(of)->until; }
+
+}  // namespace
+
+StateGuest::End StateDb::ask(StateGuest& g, std::string* why) {
+    std::lock_guard lock(mu_);
+    if (!db_) return *why = "the database is not open", StateGuest::kFailed;
+    if (undone(why)) return StateGuest::kFailed;
+    sqlite3_set_authorizer(db_, guest_may, &g);
+    if (g.until) sqlite3_progress_handler(db_, 1000, guest_late, &g);
+    const i64 before = sqlite3_total_changes64(db_);
+    sqlite3_stmt* st = nullptr;
+    int rc = SQLITE_OK;
+    std::string wrong;
+    const bool bound = !g.args.empty() || !g.named.empty();
+    const char* at = g.sql.c_str();
+    const char* const end = at + g.sql.size();
+    bool any = false;
+    while (at < end && rc == SQLITE_OK && wrong.empty()) {
+        const char* next = nullptr;
+        rc = sqlite3_prepare_v2(db_, at, static_cast<int>(end - at), &st, &next);
+        if (rc != SQLITE_OK) break;
+        at = next;
+        if (!st) continue;  // (a comment, or nothing)
+        if (any && bound) {
+            wrong = "one statement at a time where values are given";
+            break;
+        }
+        any = true;
+        const int wants = sqlite3_bind_parameter_count(st);
+        if (g.named.empty()) {
+            if (static_cast<size_t>(wants) != g.args.size()) wrong = "it has " + std::to_string(wants) + (wants == 1 ? " value" : " values") + " to fill in, and " + std::to_string(g.args.size()) + " given";
+            else rc = bind_all(st, g.args);
+        } else {
+            for (int k = 1; k <= wants && rc == SQLITE_OK && wrong.empty(); ++k) {
+                const char* name = sqlite3_bind_parameter_name(st, k);
+                const auto it = std::ranges::find_if(g.named, [&](const auto& v) { return name && v.first == name + 1; });
+                if (!name) wrong = "a ? among named values";
+                else if (it != g.named.end()) rc = bind_one(st, k, it->second);  // (one not given: null)
+            }
+        }
+        if (rc != SQLITE_OK || !wrong.empty()) break;
+        const int cols = sqlite3_column_count(st);
+        if (cols > 0 && g.columns) {
+            std::vector<std::string> names;
+            for (int c = 0; c < cols; ++c) {
+                const char* n = sqlite3_column_name(st, c);
+                names.emplace_back(n ? n : "");
+            }
+            g.columns(names);
+        }
+        StateRow row;
+        while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+            if (!g.row) continue;
+            read_row(st, row);
+            if (!g.row(row)) break;
+        }
+        if (rc == SQLITE_ROW || rc == SQLITE_DONE) rc = SQLITE_OK;
+        if (rc == SQLITE_OK) sqlite3_finalize(st), st = nullptr;
+    }
+    if (rc != SQLITE_OK) wrong = sqlite3_errmsg(db_);
+    sqlite3_finalize(st);
+    sqlite3_set_authorizer(db_, nullptr, nullptr);
+    sqlite3_progress_handler(db_, 0, nullptr, nullptr);
+    g.changes = sqlite3_total_changes64(db_) - before;
+    g.last_id = static_cast<i64>(sqlite3_last_insert_rowid(db_));
+    if (rc == SQLITE_OK && wrong.empty()) return StateGuest::kDone;
+    *why = wrong;
+    if (damaged(rc)) restart(wrong);
+    const int primary = rc & 0xff;
+    return primary == SQLITE_FULL ? StateGuest::kFull : primary == SQLITE_INTERRUPT ? StateGuest::kStopped : StateGuest::kFailed;
+}
+
+void StateDb::cap(u64 bytes) {
+    std::lock_guard lock(mu_);
+    if (bytes == cap_) return;
+    cap_ = bytes;
+    put_cap();
+}
+
+void StateDb::put_cap() {
+    if (!db_) return;
+    const std::optional<StateValue> size = one("PRAGMA page_size");
+    const u64 page = size && size->integer() > 0 ? static_cast<u64>(size->integer()) : 4096;
+    const u64 most = cap_ ? std::max<u64>(1, cap_ / page) : 0xfffffffeull;
+    (void)exec("PRAGMA max_page_count = " + std::to_string(most));
 }
 
 u64 StateDb::trim_table(const StateCap& c) {

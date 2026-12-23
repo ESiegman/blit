@@ -417,7 +417,11 @@ front):
 | `blit.fs.watch(path, opts, fn)` | a file or a folder watched for changes; see [Watching files and folders](#watching-files-and-folders) |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`, `show` (true: what it printed is kept for `:messages`, and a failure is a toast saying so); on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned. One that fails is kept for `:messages` (which plugin ran it, its code, its error output) whether `show` is set or not |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
-| `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =}` in bytes (`limit` is `blit.opt.script.memory_mb`); see [Limits and hardware](#limits-and-hardware) |
+| `blit.store.get(key, default)`, `blit.store.set(key, value)`, `blit.store.delete(key)`, `blit.store.keys()`, `blit.store.clear()`, `blit.store.usage()` | values kept between runs, each plugin's its own; see [Values and tables that are kept](#values-and-tables-that-are-kept) |
+| `blit.db.exec(sql, ...)`, `blit.db.query(sql, ...)`, `blit.db.row(sql, ...)`, `blit.db.columns(sql, ...)`, `blit.db.transaction(fn, ...)` | SQLite tables of the plugin's own, kept the same way; see [Values and tables that are kept](#values-and-tables-that-are-kept) |
+| `blit.buffer.new(type, of)`, `blit.buffer.read(path, type, opts)`, `blit.plot(buffer, opts)` | many numbers in little memory, and a plot that reads them where they are; see [Buffers of numbers and plots](#buffers-of-numbers-and-plots) |
+| `blit.pipe(value, step, ...)`, `blit.pipe.add(pipe, step, opts)`, `blit.pipe.remove(id)`, `blit.pipe.run(pipe, value, ctx)`, `blit.pipe.list(pipe)`, `blit.pipe.offer(pipe, title, opts)` | text or data through a chain of functions and programs, what is saved and pasted too; see [Pipes](#pipes) |
+| `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =, buffers =}` in bytes (`limit` is `blit.opt.script.memory_mb`, `buffers` what `blit.buffer`'s numbers take beside `used`); see [Limits and hardware](#limits-and-hardware) |
 | `blit.hardware.armed()` | whether scripts may write to boards and instruments now, and the seconds left: `true, 540`; only you arm it; see [Limits and hardware](#limits-and-hardware) |
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
@@ -627,11 +631,144 @@ end)
 for some if there are none; `w:stop()` ends it. A plugin's watches and
 connections end with it, and scripts may have 256 of them at once.
 
+### Values and tables that are kept
+
+`blit.store` keeps values between runs of blit, by name:
+
+```lua
+blit.store.set("seen", { count = 3, last = os.time() })
+local seen = blit.store.get("seen", { count = 0 })   -- the default when there is none
+```
+
+A value is a number, text (any bytes), a boolean, a buffer of numbers, or a
+table of those (its keys may be of any kind); it comes back as it was, a
+copy each time. A function, or a table that holds itself, is refused.
+Setting nil takes the value away, as `blit.store.delete(key)` does (true if
+there was one); `blit.store.keys()` lists them.
+
+`blit.db` is a SQLite database of the plugin's own, for what is better as
+tables:
+
+```lua
+blit.db.exec("CREATE TABLE IF NOT EXISTS runs(at INTEGER, name TEXT, ms REAL)")
+blit.db.exec("INSERT INTO runs VALUES (?, ?, ?)", os.time(), "tests", 41.5)
+for _, r in ipairs(blit.db.query("SELECT name, avg(ms) AS mean FROM runs GROUP BY name")) do
+  print(r.name, r.mean)
+end
+blit.plot(blit.db.columns("SELECT ms FROM runs ORDER BY at").ms)
+```
+
+| | gives |
+|-|-|
+| `blit.db.exec(sql, ...)` | the number of rows changed, and the id of the last one put in |
+| `blit.db.query(sql, ...)` | every row, each a table by the columns' names (a null is no field) |
+| `blit.db.row(sql, ...)` | the first row alone, or nil |
+| `blit.db.columns(sql, ...)` | each column as a buffer of `f64`, by name: for many rows of numbers (a null is not a number) |
+| `blit.db.transaction(fn, ...)` | what `fn(...)` gives, with all it wrote kept, or none of it if it fails (the error goes on). One may be inside another. A task cannot wait inside one |
+
+The values after the SQL fill its `?`s in turn, or, given as one table,
+its `:names`: `blit.db.row("SELECT * FROM runs WHERE name = :name", { name =
+"tests" })`. Write values that way, never into the SQL's own text. A failure is
+an error, with SQLite's words. The SQL reaches this database alone: `ATTACH`
+is refused, and so are `BEGIN` and `COMMIT` (use `blit.db.transaction`),
+temporary tables and the PRAGMAs that change settings. It is stopped when
+the script's time is up (`blit.opt.script.timeout_ms`).
+
+Each plugin's values and tables are its own: a file of the plugin's in
+`lua/plugins/` in blit's state folder. init.lua has its own too, and so has
+each project's `.blit/init.lua` (with what blit keeps for that project).
+Reloading or removing a plugin leaves them; `blit.store.clear()` lets go of
+all of it, the tables too. The values and the tables of one plugin together
+may take `blit.opt.script.storage_mb` (64 MB): a write past that fails with
+"the plugin demo's storage is full" and changes nothing, and
+`blit.store.usage()` gives `{ used =, limit = }` in bytes. With no window
+(`blit --lua`, `--lua-test`) they are in memory, gone at the end. Secrets go
+in `blit.secret`, not here.
+
+### Buffers of numbers and plots
+
+A buffer holds numbers of one type one after another, as a file or a device
+has them: a million `i16` take 2 MB, and blit reads them where they are.
+
+```lua
+local v = blit.buffer.read("capture.i16", "i16")      -- or blit.buffer.new("i16", bytes)
+local volts = v:copy("f64"):scale(3.3 / 32768)
+blit.plot({ { "volts", volts }, x = { start = 0, step = 1e-6, name = "s" }, title = "capture" })
+```
+
+The types are `f64`, `f32`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`
+and `u64`, in this machine's byte order. `blit.buffer.new(type, of)` makes
+one of a number of zeros, a list, text (the bytes) or another buffer.
+`blit.buffer.read(path, type, { offset = bytes, count = numbers })` reads a
+file, another machine's too, and gives nil and why when it cannot.
+
+| | |
+|-|-|
+| `b[i]`, `b[i] = x`, `#b` | one number, from 1 (nil past the end), and how many. A number that does not fit the type is an error, never cut |
+| `b:push(...)` | numbers, lists or buffers put at the end |
+| `b:slice(from, to)` | those places of `b`, not a copy: what is written to one is in the other. Places are as `string.sub`'s, -1 the last |
+| `b:copy(type)` | one of its own, in another type if one is given |
+| `b:fill(x, from, to)`, `b:scale(by, add)` | every number set, or multiplied by `by` with `add` added |
+| `b:stats()` | `count`, `min`, `max`, `mean`, `sd`, `sum`, what is not a number left out |
+| `b:bytes()`, `b:table(from, to)`, `b:type()` | as text, as a list, its type's name |
+
+`blit.plot(buffer, opts)` plots one in a tab, and
+`blit.plot({ { "name", buffer }, ..., x = ... })` several (32 at most). `x`
+is a buffer, or `{ start =, step = }` for even places; without it they are
+the rows' places. `title` names the tab, and `markers = true` draws points
+and no line. It gives the tab's number: given back as `doc`, the plot is
+drawn there again, for data that is still coming. The tab is a
+[table](files.md) with its plot open, so its keys work on it. The
+plot reads the buffers' own memory; writing to a buffer that is plotted
+makes the script a copy first, so the plot stays as it was.
+
+Buffers count toward `blit.opt.script.memory_mb` beside Lua's own memory.
+
+### Pipes
+
+A pipe is a name with steps, and text or data goes through them in order.
+A step is a function, given the value and `ctx`, which gives back the new
+value (nothing: unchanged), or a program and its arguments, which reads the
+value and prints the new one:
+
+```lua
+blit.pipe.add("save", function(text, ctx)
+  if ctx.filetype == "Python" then return (text:gsub("[ \t]+\n", "\n")) end
+end)
+blit.pipe.add("tidy", { "sort", "-u" })
+blit.pipe.add("tidy", function(text) return text:upper() end, { order = 10 })
+blit.pipe.offer("tidy", "Sorted, in capitals")
+```
+
+Two pipes are blit's own. **`save`** is given a file's text just before it
+is written, and what comes out is what is saved (a step to undo).
+**`paste`** is given text about to be pasted. For both, `ctx` has `buf`,
+`file` and `filetype`, and if a step fails the text is left as it was, blit
+says why, and the save or the paste goes on; a step that fails three times
+in a row is taken out.
+
+Any other name is a pipe of the scripts' own. `blit.pipe.run(pipe, value,
+ctx)` runs one, and `blit.pipe(value, step, ...)` runs steps given there and
+then (a pipe's name can be one). `blit.pipe.offer(pipe, title, { to = ... })`
+adds it to [Pipe the selection to…](editing.md#piping-the-selection-to-another-tool),
+where what comes out is put in place of the selection (`"replace"`), in a
+tab (`"tab"`) or plotted (`"plot"`: a buffer, or numbers in text); a title
+of false takes it out.
+
+Steps run by `order` (0; the lowest first), then as they were added.
+`ctx.stop = true` makes a step the last. `ctx` is one table for the whole
+run, so steps can leave things in it for later ones. A buffer goes to a
+program as its bytes. A program that ends with an error, or is not there, is
+an error that names it. In a [task](#waiting-without-callbacks) a program is
+waited for without holding blit up. `blit.pipe.add` gives a number for
+`blit.pipe.remove`; `opts.name` is what `blit.pipe.list()` calls the step.
+A plugin's steps and offers go with it.
+
 ### Reloading a plugin
 
 Everything a plugin makes is its own: mappings, commands, snippets,
 handlers of events, timers, programs it started, its tasks (with the
-builds, requests and files they wait for), connections, watches, boxes, its picker, marks
+builds, requests and files they wait for), connections, watches, its steps in pipes, boxes, its picker, marks
 of its namespaces, settings it set, build systems, test runners and kinds
 of project, its panels, buttons, status items and menu keys, its items of
 the right-click menus, completion and hover sources, the tree's words it
@@ -658,6 +795,9 @@ connection got to) goes in `blit.plugin.state()`:
 local st = blit.plugin.state({ seen = {} })  -- the same table on every run
 st.seen[#st.seen + 1] = os.time()
 ```
+
+What should outlive blit itself goes in
+[`blit.store`](#values-and-tables-that-are-kept).
 
 A reload asked for from inside the plugin's own Lua waits until that Lua
 has finished.
@@ -858,7 +998,11 @@ once the window is there.
 plugin ("stopped: the plugin demo used more than script.memory_mb (256
 MB)"); what it held is let go of and blit carries on. A script's own
 `pcall` round the work sees Lua's "not enough memory". `blit.memory()`
-says what Lua holds now, the most it has held, and the limit.
+says what Lua holds now, the most it has held, and the limit. What the
+numbers of `blit.buffer` take counts toward the limit too.
+
+**Storage.** `blit.opt.script.storage_mb` (64 MB) is the most each plugin may
+keep on disk with `blit.store` and `blit.db`.
 
 **Hardware.** A script cannot flash, erase, reset or debug a board, burn
 an eFuse, write option bytes, program an FPGA, or send to a serial port,

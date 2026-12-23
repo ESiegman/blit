@@ -54,10 +54,10 @@ appdesktop.cpp main""".split()
 APP_IN_EDITOR = {
     # The Lua API (ScriptApi, App's friend): each area's tables reach App
     # and its features as App's own code does (luaapi.hpp).
-    "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
+    "luaapi": "ScriptApi is App's friend", "luaapi_async": "ScriptApi's", "luaapi_buffer": "ScriptApi's", "luaapi_build": "ScriptApi's", "luaapi_debug": "ScriptApi's",
     "luaapi_embedded": "ScriptApi's", "luaapi_fs": "ScriptApi's", "luaapi_git": "ScriptApi's",
-    "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's",
-    "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's",
+    "luaapi_layout": "ScriptApi's", "luaapi_lsp": "ScriptApi's", "luaapi_panel": "ScriptApi's", "luaapi_pipe": "ScriptApi's",
+    "luaapi_plugin": "ScriptApi's", "luaapi_share": "ScriptApi's", "luaapi_store": "ScriptApi's",
 }
 
 # A feature's insides, in a header of their own that only its own files
@@ -90,7 +90,7 @@ DOMAINS = {
     "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
-        aligntext numbercol mdtable matrixedit tableedit""",
+        aligntext numbercol mdtable matrixedit tableedit numbuf""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -163,7 +163,7 @@ DOMAINS = {
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
     "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
-    "scripts": "luavalues scripthooks folderopts httpask pathwatch tcpclient appplugin appplugins",
+    "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
@@ -185,7 +185,7 @@ LOGIC_USES = {
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
-    "lsp": "", "scripts": "build tests setup lsp", "editor": "terminal",
+    "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",

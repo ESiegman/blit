@@ -451,6 +451,7 @@ struct Config {
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
     float script_input_timeout_ms = 200;  // and a handler on the way of typing (CursorMoved, TextChanged, completion and hover sources), sooner
     int script_memory_mb = 256;       // the most memory the scripts' Lua may hold: a script that needs more is stopped
+    int script_storage_mb = 64;       // the most each plugin may keep on disk (blit.store and blit.db)
     int script_hardware_arm_minutes = 10;  // how long "Arm hardware for scripts" lets scripts flash, reset or write to boards and instruments
 
     // [notify], [layout], [trust], [diag] (applua.cpp, appsession.cpp, appdiag.cpp).

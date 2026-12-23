@@ -39,14 +39,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
     static bool secret_key(lua_State* L, std::string* key) {
         const std::string who = owner(L);
         if (!who.empty()) return *key = "plugin:" + who + ":" + *key, true;
-        lua_Debug ar;
-        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
-            lua_getinfo(L, "S", &ar);
-            if (!ar.source || ar.source[0] != '@') continue;
-            const std::string_view src = ar.source + 1;
-            if (src.ends_with("/.blit/init.lua")) return *key = "project:" + std::string(src.substr(0, src.size() - 15)) + ":" + *key, true;
-            break;
-        }
+        if (const std::string project = project_of(L); !project.empty()) return *key = "project:" + project + ":" + *key, true;
         for (const char* own : {"ssh ", "askpass ", "plugin:", "project:"})
             if (key->starts_with(own)) return false;
         return true;

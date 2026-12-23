@@ -412,7 +412,7 @@ bool App::init(std::string* err) {
     plots().start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     {  // blit's own state (blitstate.hpp): kept as sessions are, by a blit with a window of its own
-        const bool keeps = !(opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0 || opt_.info);
+        const bool keeps = keeps_state();
         blit_state_use(keeps ? blit_state_dir() + "/state.db" : std::string(), keeps && !cache_dir().empty() ? cache_dir() + "/undo" : std::string(),
                        command_uses_old_file(keeps));
         if (keeps || std::getenv("BLIT_STATE_DB")) (void)blit_state();

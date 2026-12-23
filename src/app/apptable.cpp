@@ -20,6 +20,7 @@
 #include "engine.hpp"
 #include "install.hpp"
 #include "missing.hpp"
+#include "numbuf.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "table.hpp"
@@ -217,6 +218,24 @@ void TableFeature::show_source(const std::string& title, std::unique_ptr<TableSo
         d.title = title;
         d.table = t.tabs.open_source(title, std::move(src), d.id);
     });
+}
+
+u64 TableFeature::plot_numbers(const std::string& title, std::unique_ptr<NumTable> numbers, i64 x, bool markers, u64 in_doc) {
+    Tables& t = made();
+    std::vector<u32> ys;
+    for (u32 c = 0; c < numbers->columns().size(); ++c)
+        if (static_cast<i64>(c) != x) ys.push_back(c);
+    auto fill = [&](Doc& d) {
+        d.title = title;
+        d.table = t.tabs.open_numbers(title, std::move(numbers), d.id);
+        TableTabs::plot_when_read(*d.table, x, std::move(ys), markers);
+    };
+    if (Doc* there = in_doc ? docs_.find_doc(in_doc) : nullptr; there && there->table) {
+        fill(*there);
+        status_.redraw();
+        return in_doc;
+    }
+    return layout_.view_tab_add(fill)->id;
 }
 
 void TableFeature::cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {

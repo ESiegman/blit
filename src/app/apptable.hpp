@@ -22,6 +22,7 @@
 
 namespace blit {
 
+class NumTable;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
@@ -46,6 +47,10 @@ public:
     void tensorboard_pick();
     void tensorboard_open(const std::string& chosen);
     bool open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter = {}, u64 in_doc = 0);  // rows from elsewhere (a kernel's frame); enter: Enter on a row, given its first cell; in_doc: in that tab, in place of what it had
+    // Numbers in buffers (a script's: blit.plot) in a table tab of their own,
+    // or in the tab `in_doc` in place of what it had, plotted: column x along
+    // (-1: the rows' places), every other up. Its tab's number.
+    u64 plot_numbers(const std::string& title, std::unique_ptr<NumTable> numbers, i64 x, bool markers, u64 in_doc);
     void toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void sync();
     void gone();  // (the tabs let go: before the renderer goes)
