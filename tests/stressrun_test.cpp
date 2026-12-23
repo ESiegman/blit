@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -151,12 +152,16 @@ static StressPlan plan(const std::string& name, const std::string& command) {
     return p;
 }
 
+static const char* shell = "sh";
+static bool no_proc = false;  // (a process's environment read by ps, as where there is no /proc)
+
 static void write(const StressPlan& p) {
     fs::create_directories(p.dir);
-    for (const auto& [name, text] : stress_files(p)) std::ofstream(p.dir + "/" + name) << text;
+    for (auto [name, text] : stress_files(p)) {
+        if (const size_t at = text.find("/proc/self/environ"); no_proc && at != std::string::npos) text.replace(at, 5, "/none");
+        std::ofstream(p.dir + "/" + name) << text;
+    }
 }
-
-static const char* shell = "sh";
 
 static int run(const StressPlan& p, std::string* out) {
     write(p);
@@ -231,7 +236,10 @@ static void test_runs() {
     check("one seed once more: what it says in the terminal, and that it failed", run(p, &out) == 1 && out.find("seed 77 again") != std::string::npos);
     p = plan("pass", "echo fine");
     p.ask.runs = 3, p.ask.per_core = true;
+    const auto began = std::chrono::steady_clock::now();
     check("none fails", run(p, &out) == 0);
+    // (Looking for what is left finds nothing, itself neither: it does not go on looking.)
+    check("and it ends at once", std::chrono::steady_clock::now() - began < std::chrono::seconds(4));
     check("no more at once than there are", sum(p).starts_with("d 3 0 "));
     p = plan("show", "echo \"with $BLIT_TEST_SEED\"");
     p.ask.runs = 2, p.show = p.same = true, p.seed = 77;
@@ -324,6 +332,12 @@ int main() {
                 for (const char* t : {"bash", "env", "ps", "awk", "sed", "grep", "sort", "cat", "sleep", "nproc", "date", "mkdir", "mkfifo", "rm", "chmod", "head", "tail", "wc", "tr", "ls", "sysctl", "getconf"})
                     if (std::error_code no; fs::exists(d + "/" + t, no) && !fs::exists(tools + "/" + t, no)) fs::create_symlink(d + "/" + t, tools + "/" + t, no);
             if (std::error_code no; !fs::exists(tools + "/sh", no)) fs::create_symlink("bash", tools + "/sh", no);
+#if !defined(__APPLE__)
+            fs::remove(tools + "/ps");  // (a Mac's ps -E is this one's e)
+            std::ofstream(tools + "/ps") << "#!/bin/sh\ncase $1 in -axEww) shift; exec /usr/bin/ps axeww \"$@\" ;; esac\nexec /usr/bin/ps \"$@\"\n";
+            fs::permissions(tools + "/ps", fs::perms::owner_all);
+#endif
+            no_proc = true;
             ::setenv("PATH", tools.c_str(), 1);
         }
         const int before = failed;

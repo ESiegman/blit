@@ -242,7 +242,8 @@ marked() {
     if [ -r /proc/self/environ ]; then
         grep -lsF "BLIT_STRESS=$1" /proc/[0-9]*/environ | sed 's|^/proc/||; s|/environ$||'
     else
-        ps -axEww -o pid= -o command= | awk -v m="BLIT_STRESS=$1" 'index($0, m) { print $1 }'
+        # (The two halves apart: awk's own command line, which ps lists too, is not to match.)
+        ps -axEww -o pid= -o command= | awk -v m="$1" 'index($0, "BLIT_STRESS" "=" m) { print $1 }'
     fi 2>/dev/null
 }
 # Of the processes given, those there are, those in the groups they lead, and all that these started.
