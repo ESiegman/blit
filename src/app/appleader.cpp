@@ -879,6 +879,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hVr", "read the slots\xE2\x80\xA6", "Read the MCUboot slots from the board\xE2\x80\xA6");
     cmd("hVt", "trustzone images\xE2\x80\xA6", "Check the TrustZone images (secure and non-secure)\xE2\x80\xA6");
     group("h=", "memory map");
+    cmd("h=f", "flash layout", "Show the flash layout");
     cmd("h=n", "new\xE2\x80\xA6", "New memory map\xE2\x80\xA6");
     cmd("h=d", "draw", "Draw the memory map");
     cmd("h=i", "from a linker script\xE2\x80\xA6", "Read a linker script into a memory map\xE2\x80\xA6");

@@ -293,6 +293,7 @@ struct Config {
     int bench_warmup = 3;            // "Benchmark commands": each command's runs that are not timed, first (cmdbench.hpp)
     int bench_runs = 10;             // the fewest runs timed of each
     double bench_seconds = 3;        // and more of them, until they took this long
+    int region_warn = 90;            // after a build: a memory region, or a flash partition, this full (%) is warned of (0: only one that is too small) (appflashlayout.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)

@@ -95,6 +95,9 @@ target_sources(blit PRIVATE
   filelist.cpp
   flowpage.cpp
   flash.cpp
+  flashfind.cpp
+  flashlayout.cpp
+  flashparts.cpp
   floorplan.cpp
   floorplandraw.cpp
   floorplannextpnr.cpp
@@ -230,6 +233,7 @@ target_sources(blit PRIVATE
   memmap.cpp
   memmapdraw.cpp
   memmapld.cpp
+  regionuse.cpp
   mindmap.cpp
   misra.cpp
   mltbx.cpp

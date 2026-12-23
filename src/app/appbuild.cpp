@@ -31,6 +31,7 @@
 #include "appslurm.hpp"
 #include "appsim.hpp"
 #include "appfuzz.hpp"
+#include "appflashlayout.hpp"
 #include "appruns.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
@@ -153,7 +154,10 @@ struct App::BuildUi final : Builds::Host {
         app.coz().ended(dir, name, status);
         app.omniprobe().ended(dir, name, status);
     }
-    void run_over(const RunOver& o) override { app.runs().over(o); }
+    void run_over(const RunOver& o) override {
+        app.runs().over(o);
+        if (!o.stopped) app.flash_layout().built(o.kind, o.log, o.status, o.started_at);
+    }
     void test_ended(u64 doc) override { app.testing().ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }

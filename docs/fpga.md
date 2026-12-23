@@ -416,6 +416,14 @@ that file's tab, unsaved: one undo, and in the diff. The line under the
 package says what the ball at the cursor is: its name, function, bank and
 port.
 
+## Bitstream and firmware in one flash
+
+When the FPGA's flash holds a bitstream with firmware behind it, **Show the
+flash layout** (`\h=f`) draws both, and says when the bitstream has grown
+over the firmware. It reads the offsets in a Makefile, a script, Vivado's
+`write_cfgmem` or `run.json`: see [What the flash will
+hold](embedded.md#what-the-flash-will-hold).
+
 ## A new program without place and route
 
 A soft processor's program lives in the FPGA's block RAM, whose contents
