@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "boarddebug.hpp"
 #include "boardfind.hpp"
 #include "build.hpp"
 #include "probes.hpp"

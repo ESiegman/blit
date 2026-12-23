@@ -21,6 +21,7 @@
 #include <unordered_map>
 
 #include "appprobe.hpp"
+#include "boarddebug.hpp"
 #include "boards.hpp"
 #include "build.hpp"
 #include "flash.hpp"

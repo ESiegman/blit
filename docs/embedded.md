@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -193,6 +193,67 @@ library for Adafruit_BME280.h to the project…" among its fixes (Option+Enter).
 For ESP-IDF, a name typed whole (`espressif/led_strip`) is added as typed
 if the registry cannot be reached.
 
+## Zephyr
+
+A folder whose `CMakeLists.txt` finds the package Zephyr
+(`find_package(Zephyr ...)`) is an application, and its tasks are in the
+Build tab under **Zephyr**. A west workspace, or a repository with a
+`west.yml` or a `zephyr/module.yml`, has those of each application up to
+two folders down, each task named after its own.
+
+blit reads what is already built (`build`, `build-NAME` or
+`build/NAME`): the `CMakeCache.txt`, the `runners.yaml` and, under
+sysbuild, the `domains.yaml` there say the board, the ELF and the ways it
+can be flashed. Each build folder has its tasks, named after its board
+when there are several:
+
+| Task | What runs |
+|---|---|
+| Build | `west build -d build` |
+| Flash | "Flash the board" (below): `west flash` with the runner that drives the probe |
+| Monitor | the board's serial port in a serial tab, at 115200 baud |
+| Run | a `native_sim` build: `build/zephyr/zephyr.exe`, built first, on this machine; F5 debugs it as any program here |
+| Run in QEMU | a build for one of QEMU's boards: `west build -d build -t run` (Ctrl+A, then X, ends it); F5 debugs it in QEMU |
+| Simulate | where the board has a simulator of its own (Renode): `west simulate -d build` |
+| Menuconfig, Clean, Build from scratch | `west build -d build -t menuconfig`, `-t clean`, and `west build -d build -p always` |
+| Build for a board (Build for another board, once there is one) | asks for the board, from every board `west boards` lists in the workspace (its modules' too), and builds for it in `build/BOARD` |
+
+A folder with no build yet has only the last (and Build, where
+`west config build.board` names the board). west is the workspace's own
+(`.venv/bin/west`, as Zephyr's Getting Started guide installs it), else the
+one on the PATH, `~/zephyrproject`'s or `~/.local/bin`'s. An application
+outside a workspace builds with `ZEPHYR_BASE`'s Zephyr, else
+`~/zephyrproject`'s. What is missing is said under the heading: `west is
+not installed on this Mac (not on the PATH, nor in ~/zephyrproject/.venv)`.
+Zephyr finds its compiler itself (the Zephyr SDK, or
+`ZEPHYR_TOOLCHAIN_VARIANT`), as it does in a terminal.
+
+**Flash and debug go through west**, so that a board is flashed as its
+makers set it up: with one of the runners it lists. When the board names
+no probe, blit looks at those plugged in and takes the one a runner of the
+board's can drive; it says which, and asks when there are several (and
+remembers the answer for the folder while it runs). The runner is then
+the board's usual one if that drives the probe, else the first that does.
+Debugging needs a runner that serves gdb: jlink, openocd, pyocd,
+probe-rs, stlink_gdbserver, or linkserver. With sysbuild, the images it makes (MCUboot and
+the application) are flashed together, and debugging is on the
+application's.
+
+A run configuration can say it all instead:
+
+```json
+{ "name": "motor", "program": "build/zephyr/zephyr.elf",
+  "board": {
+    "flash": "west", "debug": "west",
+    "west": { "build": "build", "flash": "pyocd", "debug": "openocd" } } }
+```
+
+`west.build` is the build folder; `west.flash` and `west.debug` name
+runners, and are left out to have blit choose. Twister's test reports are
+read in the Tests tab ([test reports](build-and-test.md)), Zephyr's
+threads in the [Kernel tab](#rtos-tasks-and-queues), and its core dumps
+[at their fault](#core-dumps-from-a-board).
+
 ## The board: probe and port
 
 "Choose the probe…" (Command search, or Enter on **Board** in the Debug
@@ -220,6 +281,31 @@ Magic Probe's GDB server port follows. Hubs never show, and other
 devices (a keyboard, a camera) only when nothing else is plugged in. In
 a project on another machine the devices are that machine's, listed by
 blit's agent there (`blit-agent --usb`), each row ending `on HOST`.
+
+**The board a project is for** is read from its own files when no run
+configuration says it, so that Flash, F5 and the Peripherals tab have a chip
+to go by. A run configuration with a board but no chip has the chip filled
+in, for as long as blit runs: nothing is written.
+
+| Project | Where its chip is |
+|---|---|
+| Rust with probe-rs | `--chip` of the runner in `.cargo/config.toml`, `chip` in `Embed.toml` |
+| Pico SDK | `pico_sdk_init` in `CMakeLists.txt`, with `PICO_BOARD` or `PICO_PLATFORM` |
+| STM32CubeMX | `Mcu.UserName` in the `.ioc` |
+| CMSIS solutions | `device:` in `*.csolution.yml` or `*.cproject.yml` |
+| Keil µVision | `<Device>` in the `.uvprojx` |
+| SEGGER Embedded Studio | the target device in the `.emProject` |
+| OpenOCD | the interface and target scripts an `openocd.cfg` sources |
+
+(ESP-IDF, PlatformIO, Arduino and Zephyr projects say it themselves, as
+above.)
+
+**The matching probe is found** when the board names none: before a flash
+or a debug session, the probe plugged in that goes with the chip (an ST-LINK
+for an STM32, a J-Link for a Nordic, an ESP32's own USB) is used, and
+blit says which. When several fit, it asks, and remembers the answer for
+the folder while it runs. When none does, the tool is run as before and says
+what it needs.
 
 Enter writes the one chosen into the `board` of the run configuration
 the Run button runs (else the file's first; a folder with no
@@ -254,8 +340,8 @@ it:
 - `chip`, `elf`, `svd` (paths from the folder), `flash` (the tool:
   `"esptool"`, `"openocd"`, `"probe-rs"`, `"jlink"`, `"picotool"`,
   `"uf2"`, `"dfu-util"`, `"pyocd"`, `"stm32cubeprogrammer"`,
-  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"`, `"pgrcmd"` or
-  `"xsdb"`;
+  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"`, `"pgrcmd"`,
+  `"xsdb"` or `"west"`;
   `{ "tool": ... }` too) and `debug` (a preset's
   name; `{ "preset": ... }` too) are yours to write; choosing a probe
   leaves them as they are.
@@ -445,6 +531,7 @@ from it from then on.
 | iceprog, ecpprog | `iceprog -d s:0x0403:0x6010:SERIAL -S build/top.bin` into SRAM; without `-S` the flash, read back after (ecpprog the same, for an ECP5 or a CrossLink-NX) |
 | pgrcmd (`"flash": "pgrcmd"`) | `pgrcmd -infile impl/top.xcf`: what it does (the device, the bitstream, the cable, SRAM or flash) is the chain file's to say, so it is run every time |
 | xsdb (`"flash": { "tool": "xsdb", "script": "software/hw/program.tcl" }`) | `xsdb software/hw/program.tcl`, AMD's debugger with a script of its commands, as [software from a hardware handoff](fpga.md#software-from-a-hardware-handoff) has one: it does what the script says, so it is run every time |
+| west (`"flash": "west"`, and every [Zephyr](#zephyr) build) | `west flash -d build --skip-rebuild -r RUNNER --dev-id SERIAL`: the runner is the board's `west.flash`, else the one that drives the probe; `--serial SERIAL` for openocd, `--esp-device PORT` for esp32. What the runner then prints is its own tool's |
 
 What is written is the board's `elf` (else the configuration's
 `program`); for an ESP-IDF project (esptool, or OpenOCD for an ESP32),
@@ -708,6 +795,7 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
 | `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
 | `hw_server` | AMD's `hw_server -s tcp:127.0.0.1:3121`, gdb attached to its port for the kind of processor (`port`: 3000 for a 32-bit Arm, which is the default, 3001 for a 64-bit one, 3002 for a MicroBlaze, 3004 for a 32-bit RISC-V); one that is running already is used as it is. No reset: the tool that programmed the FPGA left the processor stopped |
+| `west` | a [Zephyr](#zephyr) build's: `west debugserver -d build --skip-rebuild -r RUNNER --gdb-port PORT`, the runner the board's `west.debug`, else one that serves gdb and drives the probe; for a board of QEMU's, `west build -d build -t debugserver_qemu` (port 1234). The gdb is the Zephyr SDK's where the build names it |
 
 The `debug` object's other members: `gdb`, the gdb to use (else the one
 for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
@@ -2570,6 +2658,9 @@ Cmd+click on one opens its place. The dumps read:
   RISC-V (-C3, -C6, -H2, -P4), and `abort() was called at PC 0x...`. A
   backtrace with no crash (the task watchdog's, `esp_backtrace_print`'s)
   is decoded too, and is no problem.
+- **Zephyr**'s fatal errors, on Arm (`***** BUS FAULT *****`, the
+  `Faulting instruction address (r15/pc)` and `r14/lr`) and on RISC-V
+  (`mcause: 7, Store/AMO access fault`, `mepc`, `ra` and the `call trace`).
 - **Your own format**: `crash` in a run configuration, a Lua pattern
   (as `blit.build.matcher` takes them) or a list of them. A line one of
   them takes is a dump's, and the hexadecimal numbers in its first
@@ -2602,6 +2693,44 @@ esp-idf-monitor), which decodes its own, has no lines added, and a
 program whose own decoded lines are seen after a dump has none added to
 the dumps after; the problems are still added.
 
+## Core dumps from a board
+
+Firmware can save its own memory and registers when it crashes. blit opens
+such a dump in the debugger at the fault: the source line, the call
+stack of every thread, the variables and memory, with the [fault
+report](#debugging-the-board) saying what happened.
+
+- **From a terminal.** When a task, a run or a serial tab prints a dump,
+  blit keeps it and says `The board crashed and wrote a core dump, kept`,
+  with **Debug the core**. The newest 20 of a project are kept in blit's own
+  state, not in the project.
+- **From a file.** *Debug a core file…* (`\ d k`) takes a saved log with
+  the dump somewhere in it, or the dump's bytes.
+
+The dumps read are **Zephyr's** (`CONFIG_DEBUG_COREDUMP=y`), as its
+logging backend prints them (`#CD:BEGIN#` to `#CD:END#`) and as bytes, on
+Cortex-M, 32 and 64-bit RISC-V, 64-bit Arm, x86 and Xtensa. With
+`CONFIG_DEBUG_COREDUMP_MEMORY_DUMP_THREADS` or
+`CONFIG_DEBUG_COREDUMP_MEMORY_DUMP_LINKER_RAM` the other threads are listed
+too, by name. **ESP-IDF's** are read too, as a log has them (base64 between
+`CORE DUMP START` and `CORE DUMP END`) and as bytes.
+
+The ELF is found for you: the board's, else the newest in the project
+that the dump can be of. One for another processor, or with no code where
+the board stopped, is passed over, and when none fits blit says why and
+asks. A dump of Zephyr's does not say which build it came from, so an ELF rebuilt
+since may still be taken: check that the source line makes sense. One of
+ESP-IDF's does say, and another build's ELF is not taken.
+
+Nothing runs in a dump: stepping and calling functions are not there. What the
+dump left out (a minimal one has little besides the stack) reads as not
+available, but code and constants come from the ELF. The debugger is
+gdb, for the processor as [Debugging the board](#debugging-the-board) finds
+it; blit serves the dump to it (`blit --dump-server DUMP ELF`, which
+any gdb can use: `target remote | blit --dump-server crash.log
+zephyr.elf`). A project on another machine has its dump and ELF copied here
+for the session.
+
 ## Crash dumps kept in flash
 
 A firmware can write the dump of its crash into a partition of its own
@@ -2615,9 +2744,8 @@ on: it is the moment of the crash. The dumps read:
   v6), of the Xtensa chips (ESP32, -S2, -S3) and the RISC-V ones (-C2,
   -C3, -C5, -C6, -C61, -H2, -P4, -S31), in either of its forms: an ELF
   core, or each task's stack (`CONFIG_ESP_COREDUMP_DATA_FORMAT_BIN`).
-  One written to the serial port instead, in base64, is read from a log.
 - **Zephyr's** (`CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION`), of the
-  chips whose dumps blit reads from a log.
+  processors in "Core dumps from a board" above.
 
 Where it is comes from the project: the partition of ESP-IDF's table
 whose subtype is `coredump`, the devicetree's partition labelled
