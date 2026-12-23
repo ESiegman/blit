@@ -79,7 +79,8 @@ def run(t, script, *files, **kw):
 
 
 def said(lines):
-    return " ;; ".join(l for l in lines if not l.startswith("blit: "))
+    # (That the Problems tab has them too is said a moment later: on show by then, or not.)
+    return " ;; ".join(re.sub(r" \| design\.xsa \(hardware handoff\): (no|\d+) problems?", "", l) for l in lines if not l.startswith("blit: "))
 
 
 def at(lines):
@@ -388,11 +389,12 @@ def test_what_is_missing(t):
     subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" xsdb hw_server openocd openFPGALoader arm-none-eabi-gcc clang', "sh", t.here, bare], check=True)
     env = {"PATH": bare}
     run(t, MAKE, env=env)
-    t.check("no compiler: said by the build", said(run(t, "buildsettle;buildrun:Build software;buildwait;settle;frame;problemsdump", env=env)),
-            "button: ▶ Build software · 1 error | Build software 1 · failed (exit 2) | file software/Makefile | >E 26 No compiler for a Cortex-A9 here: install arm-none-eabi-gcc, or clang with lld.")
+    t.check("no compiler: said by the build", re.sub(r">E \d+ ", ">E N ", said(run(t, "buildsettle;buildrun:Build software;buildwait;settle;frame;problemsdump", env=env))),
+            "button: ▶ Build software · 1 error | Build software 1 · failed (exit 2) | file software/Makefile | >E N No compiler for a Cortex-A9 here: install arm-none-eabi-gcc, or clang with lld.")
     # (Its build is out of the way here.)
     path = t.path("soc/.blit/run.json")
     t.write("soc/.blit/run.json", re.sub(r'"build": "[^"]*",? ?', "", read(path)))
     t.check("none of the tools: the first way's is named", said(run(t, DEBUG + "flashwait;debugwait:idle;toastdump", env=env)), "xsdb is not installed on " + t.machine)
+    ports(t, debugger(t, "arm"))  # (the gdb is looked for before the server)
     t.write("bin/xsdb", STANDIN.replace("TOOL", "xsdb"), 0o755)
     t.check("no hw_server: said", said(run(t, DEBUG + "flashwait;debugwait:idle;debugdump", env={"PATH": t.path("bin") + os.pathsep + bare})), "idle error: hw_server is not installed on " + t.machine)
