@@ -241,6 +241,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
+- `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
 - `chipdesc.cpp, chipdesc.hpp`: What a chip's interrupt controller, its memory protection and its DMA's descriptor rings are set to, read from the chip as a description of it says.
 - `chipexpr.cpp, chipexpr.hpp`: The arithmetic a chip's description is written in (chipdesc.hpp)
 - `chiprules.cpp`: The chips' descriptions chipdesc.hpp works from
@@ -552,6 +553,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
+- `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
 - `simprof.cpp, simprof.hpp`: Where a Verilator simulation's time goes
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
@@ -642,6 +644,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `usekind.cpp, usekind.hpp`: What a use of a name does with it, read from its line (writes it, calls it, reads it, only declares it), and the next use of a kind from a place.
 - `valgrind.cpp, valgrind.hpp`: Valgrind's report read (apppytools.cpp runs it, the Problems tab lists it)
 - `variants.cpp, variants.hpp`: Code variants for experiments (Variolite: Kery, Horvath and Myers, CHI 2017)
+- `vcdsplice.cpp, vcdsplice.hpp`: Two dumps of a simulation (VCD) made one
 - `vecregs.cpp, vecregs.hpp`: A CPU's vector registers as lanes of a chosen type.
 - `vendornet.cpp, vendornet.hpp`: The netlist a vendor's tool made of an FPGA design (after synthesis, or after routing), read into the one form blit has for a netlist (netlist.hpp), whatever...
 - `vendornetedif.cpp`: An EDIF 2 0 0 netlist as a Netlist (vendornet.hpp)
@@ -697,6 +700,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
+- `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
 - `appci.cpp, appci.hpp`: CI runs through gh, with their jobs, logs and artefacts, run again or cancelled (appci.cpp)

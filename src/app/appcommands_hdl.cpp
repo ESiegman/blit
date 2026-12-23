@@ -25,6 +25,7 @@
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
+#include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
@@ -97,6 +98,11 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_ila_setup(); }).needs |= kNeedFpga;
     cmds.own("Run this testbench", {}, [this] { fpga_gen().hdl_run_testbench(); }).needs |= kNeedHdl;
     cmds.own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
+    cmds.own("Run the simulation with checkpoints\xE2\x80\xA6", {}, [this] { checkpoints().run(); }).needs |= kNeedHdl;
+    cmds.own("Restart the simulation from the checkpoint before the cursor", {}, [this] { checkpoints().restart(); }).needs |= kNeedHdl;
+    cmds.own("Restart the simulation from a checkpoint\xE2\x80\xA6", {}, [this] { checkpoints().choose(); }).needs |= kNeedHdl;
+    cmds.own("Check the restarted simulation against a full run", {}, [this] { checkpoints().check(); }).needs |= kNeedHdl;
+    cmds.own("Show the simulation's checkpoints", {}, [this] { checkpoints().show(); }).needs |= kNeedHdl;
     cmds.own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); }).needs |= kNeedHdl;
     cmds.own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); }).needs |= kNeedHdl;
     cmds.own("Write a cocotb testbench for a module\xE2\x80\xA6", {}, [this] { testbenches().cocotb(); }).needs |= kNeedHdl;

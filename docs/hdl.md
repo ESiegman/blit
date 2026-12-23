@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Simulations with checkpoints](#simulations-with-checkpoints) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -362,7 +362,67 @@ keep this run to compare** keeps it), so as the new dump is read in the
 same tab, with its view, cursor and markers, each signal that changed is
 marked `differs`, its old value beside the new one at the cursor, and
 `]c` and `[c` go to the differences. Each run is a whole run from the
-start: there are no checkpoints to start from near the cursor.
+start, unless the last one was run [with checkpoints](#simulations-with-checkpoints):
+then the design goes on from the last checkpoint before the waves' cursor.
+
+### Simulations with checkpoints
+
+A long simulation can be run again from the middle after a change to the
+design. **Run the simulation with checkpoints…** (`\ h u K r`) asks when to
+save them (`every 10us`, or at times: `1us 2.5us`; a number alone is in ns)
+and runs the active [simulation configuration](#simulation-configurations),
+or with none the testbench in front, from the start. Change the RTL, put
+the waves' cursor where the trouble is, and **Restart the simulation from
+the checkpoint before the cursor** (`\ h u K b`) builds the design as it is
+now and starts it from the last checkpoint before that time.
+
+| Command | Keys | What it does |
+|---|---|---|
+| Run the simulation with checkpoints… | `\ h u K r` | runs from the start and saves the design's registers and memories at the times asked for |
+| Restart the simulation from the checkpoint before the cursor | `\ h u K b` | runs the changed design from there; with no cursor in its waves, asks from which |
+| Restart the simulation from a checkpoint… | `\ h u K p` | the same from one you pick |
+| Check the restarted simulation against a full run | `\ h u K f` | runs the same sources from the start, and says whether the waves are the same from the checkpoint on, or where they first differ |
+| Show the simulation's checkpoints | `\ h u K s` | a page: what changed, which registers are new and what each goes on from, which are gone, and the checkpoints |
+
+The waves shown are the kept run's up to the checkpoint and the new run's
+after it, in the same tab, compared with those shown before: what the change
+changed is marked `differs`, and `]c` goes to the first difference. A
+register the checkpoint knows nothing of starts with what its reset or its
+declaration gives it, and is named. With **Rerun the simulation on each
+save** on, each save restarts the simulation this way.
+
+**Verilator and Icarus Verilog** can do it, each with a part of blit's
+built in: a main program for Verilator, a VPI module for Icarus (it needs a
+C compiler). Other simulators are told so, and VHDL is not read for this.
+The project has to be on this machine.
+
+**Only the design is restarted.** The testbench runs from the start each
+time, as its place in its code cannot be saved; until the checkpoint the
+design sleeps, and the testbench is given what the design gave it in the
+kept run. So a restart saves the time the design's logic takes, not the
+testbench's. The design is what the testbench makes instances of, as long
+as it is worked out from its inputs and its registers alone. A module with a
+delay, a wait, a random number, a file it reads, a call of C, an `inout` or an
+interface port runs with the testbench, and the page says why.
+
+**A full run instead**, with the reason said, when the change leaves the
+saved state no good:
+
+- the testbench changed, or a package, macro or included file it uses, the
+  configuration, or the design's ports;
+- a register has another width, reset value or initial value, or a state's
+  name another number;
+- the logic of a latch changed, an `initial` block of the design, or a file
+  `$readmemh` reads;
+- or, found as it runs, the testbench did something else before the
+  checkpoint than it did in the kept run, or changed the design from outside.
+
+A change whose effect shows before the checkpoint is not one blit can see
+without a full run: the check above finds it, and an earlier checkpoint is
+the answer. An assertion on earlier cycles (`$past`, `|=>`) sees none from before
+the checkpoint; the page names it. At most 100 checkpoints are kept: with
+`every`, a longer run saves them half as often from there on. All of it is in
+`.blit/checkpoints/NAME`, which git ignores.
 
 ### Fuzzing a design (Verilator)
 

@@ -23,6 +23,7 @@ public:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
+    bool testbench_in_front(SimConfig* out, std::string* folder);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
     void fpga_clock_wizard();
@@ -31,6 +32,8 @@ public:
 
 private:
     struct FpgaGenUi;
+    std::string testbench_simulator(const std::string& root, std::vector<std::string>* options);
+    std::string testbench_at_cursor(const Doc& d);
     BufferAccess& docs_;
     Status& status_;
     Workspace& workspace_;
