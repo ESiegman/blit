@@ -83,6 +83,10 @@ ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, 
                 for (const auto& [id, u] : tabs_) {
                     std::lock_guard l(u->mu);
                     if (u->over) continue;
+                    if (!panels_.tab_open(id) && !u->stop) {  // (its tab closed: the link ends too)
+                        u->stop = true;
+                        u->cv.notify_all();
+                    }
                     DeviceClaim& c = out.emplace_back();
                     c.device = u->device;
                     c.part = u->addr.kind == ScpiAddress::kSerial ? DevicePart::kPort : DevicePart::kWhole;
