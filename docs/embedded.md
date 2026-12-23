@@ -906,7 +906,8 @@ read through a second connection to the board's server, which gdb cannot
 give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
 serves gdb and this at once, and a Cortex-M reads its memory while it
 runs), or QEMU's QMP (`xp`). A session started while the tab has
-expressions (or registers are shown in the source) opens that connection;
+expressions (or registers are shown in the source, or the program has an
+RTOS the [Kernel tab](#while-the-board-runs) reads) opens that connection;
 one started with none reads from the next session on. probe-rs's gdb server holds the probe alone, so for an
 ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
 `board`; J-Link and pyOCD are not had yet. Values are read only while the
@@ -972,7 +973,8 @@ They are off at first, since a chip's SVD may not say that reading one of
 its registers changes something: `"svd": { "no_read": [...] }` names more
 of those. `blit.opt.debug.registers = true` in `init.lua` shows them in every
 session. The connection that reads them live is opened as a session starts,
-if they are shown (or the live watch has expressions) by then.
+if they are shown (or the live watch has expressions, or the program has
+an RTOS) by then.
 
 #### The live watch as a scope
 
@@ -1768,7 +1770,8 @@ local is told from a global only by being declared in the function.
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which
 reads FreeRTOS's state (or Zephyr's or ThreadX's, below) each time a
-board's session stops. gdb is asked
+board's session stops, and four times a second [while the board
+runs](#while-the-board-runs). gdb is asked
 for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
@@ -1825,12 +1828,50 @@ each thread's name (`CONFIG_THREAD_NAME`; else its address), priority
 (below 0 a cooperative thread), state (running, ready, blocked on a wait
 queue, sleeping, suspended, dead) and stack (free now from its saved
 stack pointer, and the least it has had free from the 0xAA fill of
-`CONFIG_INIT_STACKS`). For ThreadX, the ring of created threads from
+`CONFIG_INIT_STACKS`). Under them come Zephyr's message queues,
+semaphores, mutexes, queues, FIFOs and LIFOs that are variables of the
+firmware (as `K_MSGQ_DEFINE` and its kind make them): what each holds,
+who waits on it, and which thread holds a mutex. Those made at run time
+are not found. For ThreadX, the ring of created threads from
 `_tx_thread_created_ptr`, each with its priority, state, the queue,
 semaphore, mutex, event flags or pool it waits on by name, and its stack
 (the 0xEF fill of ThreadX's stack checking). Both are sorted with the
-most urgent first, the lowest number. Their queues and heaps are not
-read.
+most urgent first, the lowest number. ThreadX's queues, and either
+one's heaps, are not read.
+
+### While the board runs
+
+With the tab on show, tasks, stacks, queues and the heap's sums are read
+as the program runs, the core never halted, and the tab's first line
+says so: `FreeRTOS live, through OpenOCD's Tcl port · tick 48210 · 6
+tasks · 3 queues · CPU 37% busy`. It needs what the live watch needs:
+OpenOCD 0.12 or newer, or QEMU ([the live watch](#live-watch)). Where the
+board can't be read as it runs, the tab says why, and is read at each
+stop as before. The kernel's layouts are asked of gdb at the session's
+first stop, so a session that attached to a running board shows its tasks
+once it has been paused once.
+
+Each task then has its **share of the CPU**, in percent, over the last two
+seconds, and the first line how busy the CPU was, which is all but the
+idle task:
+
+- counted by the kernel, where it is built to: FreeRTOS with
+  `configGENERATE_RUN_TIME_STATS` 1 (and its timer), Zephyr with
+  `CONFIG_THREAD_RUNTIME_STATS=y`. A task's time is added up as it is switched out, so one that runs
+  for long without a switch shows it late.
+- else sampled: which task is running is looked at up to forty times a
+  second, over the last five seconds. That is a rough figure, and one
+  that can be wrong when a task runs in step with the looks.
+
+The lists change as they are read. A task caught between two of them is
+looked at by itself and stays in the tab; a queue whose items can't be
+counted that moment shows no count. The heap's free blocks and where each
+blocked task is (its call path) are read at a stop only. On a chip with a
+data cache (Cortex-M7), a debugger reads past the cache: what the core
+has written and not yet flushed is seen late.
+
+**r** has nothing to do while the tab is live. At the next stop
+everything is read again.
 
 ## RTOS timeline (SystemView)
 
@@ -2532,6 +2573,42 @@ server" ends it. A debug session or a flash that needs the probe has the
 server stop, and it starts again afterwards. A tool that is not installed is said, naming it and the
 machine (`openocd is not installed on this Mac`).
 
+### What a stream lost
+
+A firmware that writes faster than its probe reads loses some of it: RTT's
+ring is full and what doesn't fit is skipped, the ITM makes more than the
+SWO pin carries, a logger's own buffer runs over. blit says so when it
+happens, with how much and for how long (`RTT 0: Terminal lost about 2.1
+KB over 240 ms: the RTT buffer (1.0 KB) was full`), notes it in the stream's tab
+where it is missing (`[lost here: ...]`) and in the tab's title, and
+lists it in the **Stream health** tab. It is said once a minute at most
+for each stream; the notes and the tab have them all.
+
+**Show the streams' health** (`\hoh`) opens that tab. For each open stream
+of a board's (RTT channels, SWO, semihosting) it shows what has come and
+how fast, how full its ring is and has been at most, what the firmware
+does when it is full (skip, cut off, or wait, and then how long it has
+waited), and each loss with the time it began. **Enter** on a loss goes to
+its place in the stream's tab. **c** forgets the losses so far.
+
+How a loss is known, and how well:
+
+| Stream | From | How much |
+|---|---|---|
+| an RTT channel through OpenOCD 0.12 or newer | its ring in the control block, read beside OpenOCD while the board runs, twenty times a second and more often as it fills | about: nothing on the chip counts what was skipped, so it is worked out from how long the ring stood full and how fast the firmware had been writing |
+| SystemView's channel | the target's own overflow packets | exact |
+| SWO | the ITM's overflow packets | at least: a packet says that some were lost, not how many |
+| defmt | a frame cut short, passed over by `defmt-print` | at least |
+| a text log | Zephyr's `--- 12 messages dropped ---` and Linux's `** 3 printk messages dropped **` | exact, as the logger says |
+
+With pyOCD, J-Link and probe-rs the ring can't be read beside the stream,
+so a plain RTT channel's skipped bytes are not known there; the tab says
+so for each stream. OpenOCD reads at most 1 KB of each channel ten times a
+second, about 10 KB/s: a larger ring takes longer bursts, and
+`SEGGER_RTT_MODE_BLOCK_IF_FIFO_FULL` makes the firmware wait instead.
+Bursts shorter than a tenth of a second or so are found, but how much
+they lost is then a rough figure, and usually too low.
+
 ### Settings
 
 `blit.opt.rtt.line_end` (`"lf"`: what Return sends down an
@@ -2587,7 +2664,9 @@ PC samples** opens a tab of what the DWT has said since the session
 began: each exception by its entries (`SysTick`, `HardFault`, `IRQ 37`)
 and, where timestamps came, the ticks spent inside it; and where the PC
 samples fell, by the ELF's functions, the most first (`(asleep)`: the
-core in WFI or WFE). Ask again to see it brought up to date.
+core in WFI or WFE). Ask again to see it brought up to date. When the
+trace overflows, that is said and counted as the RTT channels' losses are
+([What a stream lost](#what-a-stream-lost)).
 
 ### Limits
 

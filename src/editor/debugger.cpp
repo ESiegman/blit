@@ -75,7 +75,9 @@
 #include "remote.hpp"
 #include "trust.hpp"
 #include "render.hpp"
+#include "elf.hpp"
 #include "livewatch.hpp"
+#include "rtos.hpp"
 #include "streamplot.hpp"
 #include "rtt.hpp"
 #include "syntax.hpp"
@@ -1097,6 +1099,7 @@ struct Debugger::State : DebugSession {
     std::string live_kind, live_why;
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
+    std::map<std::string, std::shared_ptr<const LiveJob>> live_jobs;
     std::vector<LiveSpan> regs_want;  // (the registers read with it, those the sources in view name)
     LiveRegs regs;
     std::optional<bool> regs_on;  // (as its command left it; none: debug.registers)
@@ -4209,9 +4212,15 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     const bool remote = split_remote(*elf, &host, &there);
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
     if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
-    // (Live watch's second connection, where it has expressions: livewatch.hpp.)
+    // (Live watch's second connection, where it has expressions, or the
+    // firmware an RTOS whose tasks are read through it: livewatch.hpp.)
+    auto has_rtos = [&] {
+        std::string unread;
+        const auto e = remote ? nullptr : Elf::read_file(*elf, &unread);
+        return e && rtos_in([&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); });
+    };
     s_->live_why.clear();
-    if (!s_->live.empty() || s_->regs_on.value_or(host_.registers())) {
+    if (!s_->live.empty() || s_->regs_on.value_or(host_.registers()) || has_rtos()) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
     } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
@@ -4301,11 +4310,19 @@ void Debugger::debug_board(bool attach) {
     u.error.clear();
     if (!host_.panel_px()) host_.panel_toggle();
     host_.panel_show_debug();
-    auto go = [this, c, plan, elf](bool well) {
+    const bool built = is_remote(elf) || ::access(elf.c_str(), R_OK) == 0;
+    auto go = [this, c, plan, elf, built](bool well) {
         s_->board_waiting = false;
         ++gen_;
         host_.redraw();
-        if (well) debug_board_begin(c, plan, elf, {});
+        if (!well) return;
+        if (built) return debug_board_begin(c, plan, elf, {});
+        // (Its first build: planned again, now that the ELF says whether it has an RTOS.)
+        BuildTask task = c;
+        std::string made;
+        BoardDebug again;
+        debug_board_plan_of(false, &task, &made, &again);
+        debug_board_begin(task, again, made, {});
     };
     if (plan.flash && !load) host_.flash_board(go);
     else host_.build_first("Debug", [go] { go(true); });
@@ -10030,6 +10047,7 @@ struct LivePoller {
     std::vector<LiveSpan> regs;  // (registers: read whole, whether or not `want`)
     std::map<u64, std::string> regs_got;
     std::string regs_why;
+    std::map<std::string, std::shared_ptr<const LiveJob>> jobs;  // (by name: livewatch.hpp)
     bool news = false;
     std::atomic<bool> want{true};
     std::atomic<bool> scope{false};  // (every read kept as a sample, changed or not: the scope's)
@@ -10046,18 +10064,46 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
     auto nap = [&](u64 ms) {
         for (const u64 until = now_ns() + ms * 1'000'000ull; !stop.stop_requested() && now_ns() < until;) SDL_Delay(5);
     };
+    std::map<std::string, u64> due;  // (each job's next turn)
+    u64 spans_due = 0;               // (and the spans')
     while (!stop.stop_requested()) {
         const bool want = p->want;
         const u64 began = now_ns();
         std::vector<LiveSpan> spans, regs;
+        std::vector<std::shared_ptr<const LiveJob>> jobs;
         {
             std::lock_guard l(p->mu);
             if (want) spans = p->spans;
             regs = p->regs;
+            for (const auto& [name, job] : p->jobs) jobs.push_back(job);
         }
-        if (!want && regs.empty()) {
+        if (!want && regs.empty() && jobs.empty()) {
             nap(500);
             wake();
+            continue;
+        }
+        const u64 period = 1'000'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000));
+        u64 next = began + period;
+        for (const std::shared_ptr<const LiveJob>& j : jobs) {
+            u64& at = due[j->name];
+            if (began >= at) {
+                at = began + j->every_ms * 1'000'000ull;
+                if (j->run(link)) wake();
+                if (stop.stop_requested()) return;
+            }
+            next = std::min(next, at);
+        }
+        // (The jobs may come round more often than the spans are read.)
+        const bool spans_now = jobs.empty() || began >= spans_due;
+        if (spans_now) spans_due = began + period;
+        else next = std::min(next, spans_due);
+        auto rest = [&] {
+            const u64 now = now_ns(), left_us = now < next ? (next - now) / 1000 : 0;
+            if (left_us >= 1000) nap(left_us / 1000);
+            else if (left_us) SDL_DelayPrecise(left_us * 1000);
+        };
+        if (!spans_now) {
+            rest();
             continue;
         }
         std::map<u64, std::string> got;
@@ -10086,10 +10132,7 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
             if (want) ++p->reads;  // (with what it read, under the lock: debug_live_take takes the two together)
         }
         if (news) wake();
-        const u64 period = 1'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000)), took = (now_ns() - began) / 1000ull;
-        const u64 left_us = took < period ? period - took : 0;
-        if (left_us >= 1000) nap(left_us / 1000);
-        else if (left_us) SDL_DelayPrecise(left_us * 1000);
+        rest();
     }
 }
 
@@ -10108,6 +10151,7 @@ void Debugger::debug_live_start(const BoardStreams& s) {
         p->hz = u.live_hz;
         p->scope = u.live_plot != nullptr;
         p->regs = u.regs_want;
+        p->jobs = u.live_jobs;
         LivePoller* raw = p.get();
         p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
         u.live_poller = std::move(p);
@@ -10444,6 +10488,16 @@ void Debugger::debug_regs_want(const std::vector<LiveSpan>& spans) {
     if (!u.live_poller) return;
     std::lock_guard lock(u.live_poller->mu);
     u.live_poller->regs = u.regs_want;
+}
+
+void Debugger::debug_live_job(LiveJob job) {
+    State& u = *s_;
+    const std::string name = job.name;
+    if (job.run) u.live_jobs[name] = std::make_shared<const LiveJob>(std::move(job));
+    else if (!u.live_jobs.erase(name)) return;
+    if (!u.live_poller) return;
+    std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->jobs = u.live_jobs;
 }
 
 const LiveRegs& Debugger::debug_regs() {

@@ -97,6 +97,7 @@
 #include "apppio.hpp"
 #include "appregs.hpp"
 #include "apprtos.hpp"
+#include "appstreamhealth.hpp"
 #include "appcrash.hpp"
 #include "appblitcrash.hpp"
 #include "appdevdocs.hpp"
@@ -185,6 +186,7 @@
 #include "hexdiff.hpp"
 #include "inspect.hpp"
 #include "git.hpp"
+#include "livewatch.hpp"
 #include "lsp.hpp"
 #include "matlabui.hpp"
 #include "missing.hpp"
@@ -302,6 +304,7 @@ struct App::Lent final : AppCore {
     const Svd* svd() override { return app.debug().svd_now(); }
     void board_regs_want(const std::vector<LiveSpan>& spans) override { app.dbg().debug_regs_want(spans); }
     void board_regs_on(bool on) override { app.dbg().debug_regs_on(on); }
+    void board_live_job(LiveJob job) override { app.dbg().debug_live_job(std::move(job)); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
@@ -2158,6 +2161,7 @@ struct App::Features {
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core};
     RtosFeature rtos{core, core, core, core};
+    StreamHealthFeature stream_health{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
     RegsFeature regs{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
@@ -2334,6 +2338,7 @@ DevDocsFeature& App::dev_docs() { return features().dev_docs; }
 OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
 CrashFeature& App::crash_decode() { return features().crash_decode; }
 RtosFeature& App::rtos() { return features().rtos; }
+StreamHealthFeature& App::stream_health() { return features().stream_health; }
 PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

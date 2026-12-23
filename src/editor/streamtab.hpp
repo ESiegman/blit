@@ -31,6 +31,9 @@
 
 namespace blit {
 
+// "14:02:03.120", by the clock here; with the date first, "2026-11-23 14:02:03.120".
+std::string clock_text(u64 ns, bool date);
+
 class Term;
 class StreamPlot;  // (streamplot.hpp)
 class FrameDecoder;  // (embcheck.hpp)

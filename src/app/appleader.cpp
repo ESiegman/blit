@@ -823,6 +823,7 @@ std::vector<Leaf> leader_tree() {
     cmd("h,c", "compare snapshots\xE2\x80\xA6", "Compare two memory snapshots\xE2\x80\xA6");
     group("ho", "rtos");
     cmd("hoo", "tasks and queues", "Show the RTOS's tasks and queues");
+    cmd("hoh", "streams' health", "Show the streams' health");
     cmd("hog", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");

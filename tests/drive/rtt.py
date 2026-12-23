@@ -464,6 +464,65 @@ def test_swo(t):
         s.end()
 
 
+def test_an_overrun(t):
+    # The firmware writes faster than OpenOCD reads its ring, for two
+    # seconds: its lines that found no room are missing, and how many, about,
+    # and when is said, noted where they are missing, and listed in the
+    # Stream health tab with how full the ring got; Enter there goes to the
+    # note; c forgets it. (How many: the stand-in counts them.)
+    s = Suite(t)
+    try:
+        firmware(s)
+        board(s, STLINK + ', "debug": "openocd", "rtt": true')
+        HEALTH = "command:Show the streams' health"
+        got = s.run("command:Open the board's RTT;rttwait:RTT 0: Terminal: open;%s;healthwait:ring \u2591;healthdump" % HEALTH,
+                    "healthwait:was full;wait:3000;healthdump;rttdump", "key:Down;" * 6 + "key:Return;frame;termdump",
+                    HEALTH + ";key:C;frame;healthdump", path=s.path, lines=200, env={"FAKE_RTT_RING": "40000 2 1024", "FAKE_RTT_UP": "1"}).split(" ~ ")
+        tabs = [l for l in got if l.startswith("Enter goes to where")]
+        t.check("before it: nothing lost, its ring all but empty", [w in tabs[0] for w in ("RTT 0: Terminal \u00b7 fw", "when full, what does not fit is skipped", "nothing lost that can be known", "Losses known from its ring, read while the board runs")], [True] * 4)
+        said_ = next((l for l in got if l.startswith("blit: RTT 0: Terminal lost")), "")
+        t.check("said, with how much and why", re.sub(r"[0-9.]+ K?B", "N", re.sub(r" over [0-9]+ ms| over N s", " over T", said_)), "blit: RTT 0: Terminal lost about N over T: the RTT buffer (N) was full (\"Show the streams' health\")")
+        m = re.search(r"\|  lost about ([0-9.]+) KB", tabs[1])
+        true = int(re.search(r"ring skipped (\d+) bytes", s.logged_text()).group(1))
+        lost = float(m.group(1)) * 1024 if m else 0
+        t.check("listed, about as much as was", "about right" if true and 0.6 * true < lost < 1.4 * true else "%d lost, %d said: %s" % (true, lost, tabs[1]), "about right")
+        t.check("when it was", re.search(r"\|    (HH:MM:SS.mmm)  about", tabs[1]) is not None, True)
+        t.check("the ring was full", re.search(r"(\d+) B at most|1.0 KB at most", tabs[1]) is not None, True)
+        t.check("in the stream's dump", re.search(r"lost about [0-9.]+ KB", next(l for l in got if l.startswith("RTT 0: Terminal (lost"))) is not None, True)
+        t.check("noted in the stream, where Enter goes", any("[lost here: about" in l for l in got[got.index(tabs[1]) + 1:]), True)
+        t.check("forgotten", "nothing lost that can be known" in tabs[-1], True)
+    finally:
+        s.end()
+
+
+def test_no_ring_to_look_at(t):
+    # An OpenOCD too old for read_memory: the streams go on, and the Stream
+    # health tab says what is not known.
+    s = Suite(t)
+    try:
+        firmware(s)
+        board(s, STLINK + ', "debug": "openocd", "rtt": true')
+        got = s.run("command:Show the streams' health;frame;healthdump;command:Open the board's RTT;rttwait:kept 60;command:Show the streams' health;wait:600;healthwait:60 B came;healthdump", path=s.path, lines=2).split(" ~ ")
+        t.check("none open", got[0], "No stream of a board's is open: its RTT channels, SWO or semihosting (\"Open the board's RTT\")")
+        t.check("what cannot be known, said", got[1].count("Losses known from a logger's own \"messages dropped\" line (its ring can be read through OpenOCD's Tcl port, 0.12 or newer, not here)"), 2)
+    finally:
+        s.end()
+
+
+def test_swo_overflow(t):
+    # The ITM's overflow packets: at least so many of its packets lost.
+    s = Suite(t)
+    try:
+        firmware(s)
+        board(s, STLINK + ', "debug": "openocd", "rtt": true, "swo": { "cpu_hz": 16000000 }')
+        got = s.run("command:Open the board's RTT;rttwait:SWO: open;command:Show the streams' health;healthwait:at least 5 packets;healthdump", path=s.path, lines=40, env={"FAKE_SWO_OVERFLOWS": "5"}).split(" ~ ")
+        t.check("said once", [re.sub(r"\d+ packets?", "N packets", l) for l in got if "SWO lost" in l],
+                ["blit: SWO lost at least N packets: the ITM had no room for them (it makes more than the SWO pin carries) (\"Show the streams' health\")"])
+        t.check("summed", "SWO \u00b7 fw" in got[-1] and "|  lost at least 5 packets" in got[-1] and "the trace's overflow packets" in got[-1], True)
+    finally:
+        s.end()
+
+
 def test_crash_on_a_channel(t):
     # A crash in what a channel sends: decoded with the board's ELF, a problem
     # (once all it sends is kept: its three lines and the dump).

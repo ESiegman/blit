@@ -31,6 +31,7 @@
 #include "appprobe.hpp"
 #include "appqemu.hpp"
 #include "apprtos.hpp"
+#include "appstreamhealth.hpp"
 #include "apprtt.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
@@ -72,6 +73,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the CubeMX project's pins and clocks", {}, [this] { cubemx().show(); }).needs |= kNeedStm;
     cmds.own("Show the stack depth", {}, [this] { stack_depth().show(); }).needs |= kNeedMcu;
     cmds.own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); }).needs |= kNeedMcu;
+    cmds.own("Show the streams' health", {}, [this] { stream_health().show(); }).needs |= kNeedMcu;
     cmds.own("Board actions\xE2\x80\xA6", {}, [this] { board_tools().actions(); }).needs |= kNeedMcu;
     // Embedded tools (appemb.cpp).
     cmds.own("Flash the board, connecting under reset", {}, [this] { flashing().under_reset(); }).needs |= kNeedMcu | kNeedReady;

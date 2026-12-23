@@ -112,6 +112,7 @@
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
 #include "apprtos.hpp"
+#include "appstreamhealth.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "builds.hpp"
@@ -2403,6 +2404,10 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
+        } else if (verb == "healthdump") {  // the Stream health tab's lines, joined by | (appstreamhealth.cpp)
+            std::fprintf(stderr, "%s\n", stream_health().dump().c_str());
+        } else if (verb == "healthwait") {  // healthwait:TEXT, the Stream health tab has TEXT in it (30 s at most)
+            if (!settle_until([&] { return stream_health().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "healthwait: %s\n", stream_health().dump().c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
             if (!settle_until([&] { return !rtos().busy() && rtos().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos().dump().c_str());
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
