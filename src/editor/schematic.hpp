@@ -47,6 +47,7 @@ struct SchNode {
     i64 index = -1;       // its cell or port in the module
     std::vector<SchPin> ins, outs;
     float x = 0, y = 0, w = 0, h = 0;  // laid out: its top left and size (points)
+    i32 on_path = -1;     // its place on the path to be shown (set once built; a wire from one place to the next is lit)
 };
 
 struct SchWire {
@@ -116,6 +117,12 @@ void schematic_cone_behind(const NlModule& m, size_t cell, std::vector<bool>* co
 bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt, const DiagramStyle& style, Schematic* out, std::string* why);
 // Drawn, a node lit (-1: none).
 void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Drawing* out);
+// How its points are its picture's pixels: schematic_draw's margin around
+// it, at a display's density, no side of it over `side` pixels.
+struct SchPlace {
+    float margin = 0, scale = 1, density = 1;
+};
+SchPlace schematic_place(const Schematic& s, float size, float density, float side);
 // The node at a point (points), or -1.
 int schematic_hit(const Schematic& s, float x, float y);
 // The node nearest to `from` the way (dx, dy) points (h j k l), or -1.
