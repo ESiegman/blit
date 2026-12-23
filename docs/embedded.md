@@ -2754,7 +2754,7 @@ How a loss is known, and how well:
 
 | Stream | From | How much |
 |---|---|---|
-| an RTT channel through OpenOCD 0.12 or newer | its ring in the control block, read beside OpenOCD while the board runs, twenty times a second and more often as it fills | about: nothing on the chip counts what was skipped, so it is worked out from how long the ring stood full and how fast the firmware had been writing |
+| an RTT channel through OpenOCD 0.12 or newer | its ring in the control block, read beside OpenOCD while the board runs, twenty times a second and more often as it fills | about: nothing on the chip counts what was skipped, so it is worked out from how long the ring stood full and how fast the firmware had been writing. At least, where the ring fills faster than blit gets to look at it (a busy machine, a slow link) |
 | SystemView's channel | the target's own overflow packets | exact |
 | SWO | the ITM's overflow packets | at least: a packet says that some were lost, not how many |
 | defmt | a frame cut short, passed over by `defmt-print` | at least |
