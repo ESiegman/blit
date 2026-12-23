@@ -1,8 +1,8 @@
 #pragma once
 // Why a chip last reset, from the register it keeps the cause in. What each
 // chip family calls it is data, not code: kBuiltIn in resetcause.cpp, JSON
-// of the same form a project's own .blit/resets.json has (its rules are
-// looked at first), so another chip is another entry:
+// of the same form a project's own .blit/chip.json has (its rules are
+// looked at first; chipdesc.hpp's are in it too), so another chip is another entry:
 //
 //   { "resets": [ {
 //       "name": "My SoC",

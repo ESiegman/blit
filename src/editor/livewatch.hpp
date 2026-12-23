@@ -122,6 +122,9 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 m
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
 bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why, u32 width = 8);
 
+// Whose registers are read beside the debugger: each has a list of its own.
+enum class LiveFor : u8 { kSource, kUnits, kCount };  // (those the sources in view name; the chip's units' tabs)
+
 // The board's registers as last read beside the debugger while it runs.
 struct LiveRegs {
     bool session = false;  // (a board is being debugged; `running`: and it runs)

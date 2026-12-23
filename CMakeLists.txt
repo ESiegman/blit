@@ -560,6 +560,11 @@ if(BLIT_DEV)
   add_executable(blit_memsnap_test tests/memsnap_test.cpp src/editor/memsnap.cpp)
   target_link_libraries(blit_memsnap_test PRIVATE blit_core)
   add_test(NAME memsnap COMMAND blit_memsnap_test)
+  # A chip's interrupts, memory protection and DMA rings by descriptions that are data, on memory
+  # recorded from an Arm and a RISC-V chip (tests/chip_test.cpp, tests/chip/).
+  add_executable(blit_chip_test tests/chip_test.cpp src/editor/chipexpr.cpp src/editor/chipdesc.cpp src/editor/chiprules.cpp src/editor/chipviews.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_chip_test PRIVATE blit_core)
+  add_test(NAME chip COMMAND blit_chip_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # MCUboot's images and slots (tests/mcuboot_test.cpp).
   add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/editor/mcuboot.cpp)
   target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)
@@ -1168,6 +1173,8 @@ if(BLIT_DEV)
     blit_drive_test(faults)
     # Registers in the source, the reset cause and memory snapshots, on an Arm and a RISC-V chip on QEMU.
     blit_drive_test(registers)
+    # Its interrupts, memory protection and DMA rings, on the same two.
+    blit_drive_test(chip_units)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

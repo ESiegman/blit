@@ -24,6 +24,7 @@ struct CrashOptions;  // (crashscan.hpp)
 struct Doc;       // (doc.hpp)
 struct LiveSpan;  // (livewatch.hpp)
 struct LiveRegs;
+enum class LiveFor : u8;
 
 class DebugAccess {
 public:
@@ -36,20 +37,23 @@ public:
     // The board being debugged: whether it is stopped, what stopped it (a
     // fault's name, "" for none), its memory read (`then` given the bytes
     // and where they were read from), a line given to its debugger (`then`
-    // given whether it took it and what it said), its SVD (null: none).
+    // given whether it took it and what it said), its memory written before
+    // anything asked for later (`then` given whether it could be), its SVD
+    // (null: none).
     virtual bool board_stopped() = 0;
     virtual std::string fault_title() = 0;
     virtual void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) = 0;
+    virtual void write_memory(u64 addr, const std::string& bytes, std::function<void(bool)> then) = 0;
     virtual void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) = 0;
     virtual const Svd* svd() = 0;
 
-    // Its registers while it runs: the spans to read beside the debugger,
-    // exactly those (none: no more reading), and what was read last;
+    // Its registers while it runs: the spans `who` wants read beside the
+    // debugger, exactly those (none: no more reading), and what was read last;
     // whether a session is to open the connection that reads them; its
     // SVD whether it runs or not (null, with why, where it has none).
-    virtual void board_regs_want(const std::vector<LiveSpan>& spans) = 0;
+    virtual void board_regs_want(LiveFor who, const std::vector<LiveSpan>& spans) = 0;
     virtual const LiveRegs& board_regs() = 0;
-    virtual void board_regs_on(bool on) = 0;
+    virtual void board_regs_on(LiveFor who, bool on) = 0;
     virtual std::shared_ptr<const Svd> board_svd(std::string* why) = 0;
 
     // The lines the last run with coverage ran in a file (null: none).
