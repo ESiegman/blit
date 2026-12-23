@@ -1,6 +1,8 @@
 // What a script keeps between runs (src/editor/scriptstore.hpp): values and
 // tables still there when it is opened again, each script's apart, the one
 // cap over both, transactions in two halves, and all of it let go.
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
