@@ -695,6 +695,8 @@ stand-ins for it and for the programmers.)
 `$readmemh` or `$readmemb` reads, or a `.coe`) in a tab: each word with
 its number, its address, its value, its bytes as text, and its
 instruction. Gaps an `@` leaves are said, and so are `x` and `z` digits.
+To make one (a sine, a test pattern, random words), see
+[Generated tables and test data](code.md#generated-tables-and-test-data).
 
 | Key | |
 |---|---|

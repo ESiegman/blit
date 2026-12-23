@@ -3,9 +3,11 @@
 // a literal read in any base (0x1F, 0b1010, 0o17, 017 in C, 8'hFF in
 // Verilog, with ' or _ between digits and C's u and l after), written again
 // in another, shown in every base at once; and an expression worked out
-// (integers, or floating point once a number in it has a point).
+// (integers, or floating point once a number in it has a point), with the
+// usual functions and, for a table of its values, names given to it.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -40,9 +42,17 @@ struct CalcValue {
     i64 i = 0;
     double f = 0;
 };
+// Names an expression may have beside its own (datagen.hpp's i, n and x), and
+// how it divides.
+struct CalcScope {
+    std::vector<std::pair<std::string_view, CalcValue>> names;
+    bool exact_divide = false;  // 7 / 2 is 3.5, 8 / 2 still the integer 4 (else as C divides integers: 3)
+};
 // The expression worked out: + - * / % ** << >> & | ^ ~ and brackets, the
-// numbers in any base number_at reads; false with why if it cannot be.
-bool calc_eval(std::string_view expr, CalcValue* out, std::string* why);
+// numbers in any base number_at reads, pi, tau and e, and functions (sin,
+// sqrt, min, floor, popcount ... kFunctions, calc.cpp); false with why if it
+// cannot be.
+bool calc_eval(std::string_view expr, CalcValue* out, std::string* why, const CalcScope* scope = nullptr);
 // The answer as text: an integer in decimal, hexadecimal and binary (each a
 // row: what can be put in), a double as %.17g trimmed.
 std::vector<std::string> calc_rows(const CalcValue& v);
