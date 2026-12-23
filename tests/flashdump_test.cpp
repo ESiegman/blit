@@ -116,7 +116,7 @@ static void esp(const std::string& dir, const Want& w) {
     check(w.name + ": ?", s.answer("?", &done).substr(0, 1), "T");
     std::vector<std::string> regs;
     for (size_t i = 0; i < d->threads.size(); ++i) {
-        char h[16];
+        char h[24];
         std::snprintf(h, sizeof h, "Hg%zx", i + 1);
         check(w.name + ": " + h, s.answer(h, &done), "OK");
         regs.push_back(s.answer("g", &done));
