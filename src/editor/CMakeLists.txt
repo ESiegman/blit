@@ -369,13 +369,16 @@ target_sources(blit PRIVATE
   srcgraph.cpp
   srcplan.cpp
   streamtab.cpp
+  svchecks.cpp
   svconfig.cpp
   svcov.cpp
   svd.cpp
   svlog.cpp
+  svmatrix.cpp
   svpre.cpp
   svreg.cpp
   svregress.cpp
+  svtrigger.cpp
   svuvm.cpp
   svxtrace.cpp
   syntaxdiff.cpp

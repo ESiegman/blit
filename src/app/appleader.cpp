@@ -1011,6 +1011,8 @@ std::vector<Leaf> leader_tree() {
     cmd("huk", "kept runs\xE2\x80\xA6", "Show a kept regression run\xE2\x80\xA6");
     cmd("hul", "log\xE2\x80\xA6", "Open a simulation log\xE2\x80\xA6");
     cmd("hua", "assertions", "Show the assertions");
+    cmd("huG", "assertions by seed", "Show the assertions across seeds");
+    cmd("huO", "folder of results\xE2\x80\xA6", "Open a folder of assertion results\xE2\x80\xA6");
     cmd("huv", "coverage\xE2\x80\xA6", "Load functional coverage\xE2\x80\xA6");
     cmd("huh", "class hierarchy", "Show the UVM class hierarchy");
     cmd("huf", "factory overrides", "Show the UVM factory overrides");

@@ -565,13 +565,16 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
+- `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
 - `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsv.cpp shows it after the sources' coverpoints a...
 - `svd.cpp, svd.hpp`: A chip's peripherals from its CMSIS-SVD file
 - `svlog.cpp, svlog.hpp`: A simulation's log read (appsv.cpp shows it)
+- `svmatrix.cpp, svmatrix.hpp`: Assertions against seeds in one grid (appsvmatrix.cpp shows it)
 - `svpre.cpp, svpre.hpp`: A Verilog source as a compiler sees it once its directives are done
 - `svreg.cpp, svreg.hpp`: Register maps (appsv.cpp shows them as a table)
 - `svregress.cpp, svregress.hpp`: Regressions (appsv.cpp runs them)
+- `svtrigger.cpp, svtrigger.hpp`: Counting what triggers a design's assertions, for a simulator that says only which failed (Verilator)
 - `svuvm.cpp, svuvm.hpp`: What a SystemVerilog testbench's sources say of UVM and of randomization, read from their text (no elaboration; appsv.cpp shows it)
 - `svxtrace.cpp, svxtrace.hpp`: Where an X came from (appsv.cpp asks it from a wave tab)
 - `symbolfilter.cpp, symbolfilter.hpp`: The outline filtered by kind and by visibility
@@ -892,6 +895,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstreamhealth.cpp, appstreamhealth.hpp`: "Show the streams' health" (appstreamhealth.cpp)
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
+- `appsvmatrix.cpp`: Assertions across seeds
+- `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, and appsvmatrix.cpp: the assertions across seeds)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)

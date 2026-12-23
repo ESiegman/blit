@@ -61,6 +61,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv().regress_runs(); }).needs |= kNeedHdl;
     cmds.own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv().log_pick(); }).needs |= kNeedHdl;
     cmds.own("Show the assertions", {}, [this] { sv().asserts_here(); }).needs |= kNeedHdl;
+    cmds.own("Show the assertions across seeds", {}, [this] { sv().matrix_show(); }).needs |= kNeedHdl;
+    cmds.own("Open a folder of assertion results\xE2\x80\xA6", {}, [this] { sv().matrix_folder(); }).needs |= kNeedHdl;
     cmds.own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv().cov_pick(); }).needs |= kNeedHdl;
     cmds.own("Show the UVM class hierarchy", {}, [this] { sv().uvm_classes(); }).needs |= kNeedHdl;
     cmds.own("Show the UVM factory overrides", {}, [this] { sv().uvm_factory(); }).needs |= kNeedHdl;
