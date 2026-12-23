@@ -95,6 +95,7 @@ target_sources(blit PRIVATE
   hdllint.cpp
   hdlnet.cpp
   hdlpkg.cpp
+  hdltokens.cpp
   hdlyosys.cpp
   headermove.cpp
   heaptrace.cpp
@@ -228,7 +229,11 @@ target_sources(blit PRIVATE
   remotetable.cpp
   render.cpp
   report.cpp
+  rtlcheck.cpp
   rtlfuzz.cpp
+  rtlmodel.cpp
+  rtlverilog.cpp
+  rtlvhdl.cpp
   redact.cpp
   rtt.cpp
   schematic.cpp

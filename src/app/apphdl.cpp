@@ -129,7 +129,7 @@ FileListIo local_io() {
 bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || path.ends_with("/verible.filelist") || path == "verible.filelist"; }
 
 void HdlFeature::hdl_list_check(const std::string& path) {
-    if (path.ends_with(".sv") || path.ends_with(".v")) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
+    if (path.ends_with(".sv") || path.ends_with(".v") || vhdl_source_name(path)) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
     if (path.ends_with(".pio")) return board_.pio_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
     if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return board_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
     if (!is_file_list_path(path)) return;
