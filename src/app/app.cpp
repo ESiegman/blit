@@ -64,12 +64,14 @@
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
+#include "appbusregs.hpp"
 #include "appila.hpp"
 #include "appci.hpp"
 #include "appcompare.hpp"
@@ -443,9 +445,9 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
+    // (A file on another machine, a picture, a PDF, a dump's waves, a table or an instruction trace is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents."));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace"));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1234,6 +1236,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
@@ -3372,6 +3375,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
+        if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -3438,6 +3442,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
+        if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
     }

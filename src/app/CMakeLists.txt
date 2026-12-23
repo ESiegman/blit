@@ -18,6 +18,7 @@ add_executable(blit
   appbigfile.cpp
   appblocks.cpp
   appbuild.cpp
+  appbusregs.cpp
   appcallorder.cpp
   appcan.cpp
   appcapture.cpp
@@ -118,6 +119,7 @@ add_executable(blit
   appinstall.cpp
   appinstance.cpp
   appioc.cpp
+  appitrace.cpp
   appirqshare.cpp
   appir.cpp
   appirgraph.cpp

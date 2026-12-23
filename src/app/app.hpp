@@ -100,6 +100,7 @@ class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
+class BusRegsFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -150,6 +151,7 @@ class RtosFeature;
 class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
+class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
@@ -1980,6 +1982,7 @@ private:
     GpuDumpFeature& gpu_dumps();
     JsonTreeFeature& json_trees();
     IlaFeature& ila();
+    BusRegsFeature& bus_regs();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();
@@ -2029,6 +2032,7 @@ private:
     StreamHealthFeature& stream_health();
     PioFeature& pio();
     RegsFeature& regs();
+    ItraceFeature& itrace();
     ChipFeature& chip();
     DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
@@ -2930,6 +2934,8 @@ private:
     // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
+    // Registers on the bus (appbusregs.cpp, regspace.hpp, busbridge.hpp): from
+    // a C macro to the hardware and back, and read and written over JTAG.
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)

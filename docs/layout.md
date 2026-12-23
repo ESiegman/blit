@@ -209,6 +209,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
@@ -331,6 +332,14 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
+- `itrace.cpp, itrace.hpp`: Instruction traces: what a chip's trace unit recorded while it ran (a buffer of a few KB), decoded back into the instructions that ran, the lines of source t...
+- `itraceetm.cpp`: Arm's Embedded Trace Macrocell, version 4 (the Cortex-M7's, M23's, M33's and later ones'), its instruction stream read (itrace.hpp).
+- `itraceinsn.cpp`: The instruction sets an instruction trace is followed through (itrace.hpp)
+- `itracelist.cpp`: An instruction trace as text (itrace.hpp's it_list)
+- `itracemtb.cpp`: Arm's Micro Trace Buffer (CoreSight MTB-M0+, MTB-M23, MTB-M33), read (itrace.hpp).
+- `itraceriscv.cpp`: RISC-V's standard trace encoder (Efficient Trace for RISC-V, "E-Trace"), its instruction packets read (itrace.hpp).
+- `itraceunit.cpp, itraceunit.hpp`: The trace units of chips (itrace.hpp)
+- `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
@@ -444,7 +453,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
+- `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
+- `regspace.cpp, regspace.hpp`: A system's registers in one address space, whatever described them
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
@@ -584,6 +595,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
+- `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
@@ -691,6 +703,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
+- `appitrace.cpp, appitrace.hpp`: What a board's chip ran, recorded by its own trace unit (appitrace.cpp)
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)

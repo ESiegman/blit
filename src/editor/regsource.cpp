@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace blit {
@@ -165,9 +166,30 @@ constexpr Spelling kSpellings[] = {
     {"LiteX", "P_R_write"},
     {"LiteX", "P_R_read"},
     {"LiteX", "CSR_P_R_ADDR"},
+    {"OpenTitan's and PULP's regtool", "P_R_REG_OFFSET"},
+    {"Vivado's IP drivers, PeakRDL's headers", "P_R_OFFSET"},
+    {"a header of addresses", "P_R_ADDR"},
     {"SiFive", "P_REG ( R )"},
     {"GigaDevice", "R ( P )"},
     {"a header of one name a register", "P_R", false, true},
+};
+
+// The functions a register is read or written through by its address, and
+// which of their arguments that is.
+struct Accessor {
+    std::string_view of, name;
+    size_t address = 0;
+};
+constexpr Accessor kAccessors[] = {
+    {"Xilinx", "Xil_Out8"}, {"Xilinx", "Xil_Out16"}, {"Xilinx", "Xil_Out32"}, {"Xilinx", "Xil_Out64"},
+    {"Xilinx", "Xil_In8"}, {"Xilinx", "Xil_In16"}, {"Xilinx", "Xil_In32"}, {"Xilinx", "Xil_In64"},
+    {"LiteX", "csr_write_simple", 1}, {"LiteX", "csr_read_simple"},
+    {"Linux, Zephyr", "writeb", 1}, {"Linux", "writew", 1}, {"Linux", "writel", 1}, {"Linux", "writeq", 1}, {"Linux", "writel_relaxed", 1},
+    {"Linux", "readb"}, {"Linux", "readw"}, {"Linux", "readl"}, {"Linux", "readq"}, {"Linux", "readl_relaxed"},
+    {"Linux", "iowrite8", 1}, {"Linux", "iowrite16", 1}, {"Linux", "iowrite32", 1}, {"Linux", "ioread8"}, {"Linux", "ioread16"}, {"Linux", "ioread32"},
+    {"Zephyr", "sys_write8", 1}, {"Zephyr", "sys_write16", 1}, {"Zephyr", "sys_write32", 1}, {"Zephyr", "sys_read8"}, {"Zephyr", "sys_read16"}, {"Zephyr", "sys_read32"},
+    {"Arm's Trusted Firmware", "mmio_write_32"}, {"Arm's Trusted Firmware", "mmio_read_32"},
+    {"Altera", "IOWR_32DIRECT"}, {"Altera", "IORD_32DIRECT"},
 };
 
 struct Pattern {
@@ -307,6 +329,33 @@ std::optional<u64> cast_address(const std::vector<Token>& t, size_t i, size_t* e
     return v;
 }
 
+// "Xil_Out32(0x40000000 + 0x4, 1)" from token i (the accessor's name): the
+// address it is given, `end` the token after its argument.
+std::optional<u64> accessor_address(const std::vector<Token>& t, size_t i, size_t* end) {
+    if (i + 2 >= t.size() || t[i + 1].text != "(") return {};
+    const auto row = std::ranges::find(kAccessors, t[i].text, &Accessor::name);
+    if (row == std::end(kAccessors)) return {};
+    size_t at = i + 2, arg = 0;
+    for (int deep = 0; arg < row->address && at < t.size(); ++at) {
+        const std::string& x = t[at].text;
+        if (x == "(") ++deep;
+        else if (x == ")" && deep-- == 0) return {};
+        else if (x == "," && deep == 0) ++arg;
+    }
+    Sum s{t, at};
+    std::optional<u64> v = s.sum();
+    if (!v || s.i >= t.size()) return {};
+    if (row->name.ends_with("DIRECT") && t[s.i].text == ",") {  // (a base, and an offset)
+        Sum o{t, s.i + 1};
+        const std::optional<u64> by = o.sum();
+        if (!by || o.i >= t.size()) return {};
+        v = *v + *by, s.i = o.i;
+    }
+    if (t[s.i].text != "," && t[s.i].text != ")") return {};
+    *end = s.i;
+    return v;
+}
+
 // A name with the digits it ends in taken off ("GPIO0", "UART1").
 std::string_view undigited(std::string_view s) {
     while (!s.empty() && std::isdigit(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
@@ -389,6 +438,7 @@ RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
         numbered[std::string(undigited(n))].push_back(&p);
     }
     for (const auto& [bare, those] : numbered) {
+        if (!bare.empty()) families_.emplace(bare, those[0]);
         if (bare.empty() || those.size() != 1) continue;  // ("GPIO" for the only GPIO0, and "GPIO0" for the only GPIO)
         peripherals_.emplace(bare, those[0]);
         peripherals_.emplace(bare + "0", those[0]);
@@ -420,8 +470,11 @@ RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
     }
 }
 
-RegIndex::At RegIndex::look(std::string_view peripheral, std::string_view reg, bool exact) const {
-    const auto p = peripherals_.find(upper(peripheral));
+RegIndex::At RegIndex::look(std::string_view peripheral, std::string_view reg, bool exact, bool family) const {
+    auto p = peripherals_.find(upper(peripheral));
+    if (p == peripherals_.end() && family) {
+        if (const auto f = families_.find(upper(peripheral)); f != families_.end()) p = peripherals_.find(upper(f->second->name)), exact = false;
+    }
     if (p == peripherals_.end()) return {};
     if (exact && peripheral != p->second->name && peripheral != upper(peripheral)) return {};
     const auto& regs = regs_.at(p->second);
@@ -431,10 +484,10 @@ RegIndex::At RegIndex::look(std::string_view peripheral, std::string_view reg, b
     // "UART_REG_TXCTRL" of UART0.)
     const std::string full = upper(p->second->name), group = upper(p->second->group);
     for (size_t u = name.find('_', 2); u != std::string::npos && u + 1 < name.size(); u = name.find('_', u + 1)) {
-        std::string_view family(name.data(), u);
-        const bool reg_word = family.ends_with("_REG");
-        if (reg_word) family.remove_suffix(4);
-        if (family == full || family == group || full.starts_with(family)) {
+        std::string_view before(name.data(), u);
+        const bool reg_word = before.ends_with("_REG");
+        if (reg_word) before.remove_suffix(4);
+        if (before == full || before == group || full.starts_with(before)) {
             if (const auto r = regs.find(name.substr(u + 1)); r != regs.end()) return {p->second, r->second};
         }
     }
@@ -494,7 +547,9 @@ bool field_named(const SvdRegister& r, const SvdField& f, const LineNames& on) {
 
 }  // namespace
 
-std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macros, std::string_view language) const {
+std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macros, std::string_view language) const { return find_in(line, macros, language, false); }
+
+std::vector<RegUse> RegIndex::find_in(std::string_view line, const RegMacros& macros, std::string_view language, bool family) const {
     std::vector<RegUse> out;
     if (line.find_first_not_of(" \t") == std::string_view::npos) return out;
     const bool rust = language == "rust";
@@ -514,6 +569,9 @@ std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macro
                 if (const auto it = by_address_.find(*a); it != by_address_.end()) add(t[i].begin, t[end - 1].end, it->second);
                 i = end;
                 continue;
+            }
+            if (size_t end = 0; const std::optional<u64> a = accessor_address(t, i, &end)) {
+                if (const auto it = by_address_.find(*a); it != by_address_.end()) add(t[i].begin, t[end - 1].end, it->second);
             }
             for (const Pattern& p : patterns()) {
                 if ((p.row->rust && !rust) || i + p.pieces.size() > t.size()) continue;
@@ -543,10 +601,10 @@ std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macro
                 for (const Cut& c : cuts) {
                     // (One of an array: "NVIC->ISER[1]", "ISER1" or "ISER[1]" in the SVD; one with no number known is not one register.)
                     if (last + 3 < t.size() && t[last + 1].text == "[" && t[last + 3].text == "]") {
-                        if (const std::optional<u64> n = t[last + 2].number() ? number_of(t[last + 2].text) : std::nullopt) a = look(c.p, std::string(c.r) + std::to_string(*n), p.row->exact);
+                        if (const std::optional<u64> n = t[last + 2].number() ? number_of(t[last + 2].text) : std::nullopt) a = look(c.p, std::string(c.r) + std::to_string(*n), p.row->exact, family);
                         if (a.reg) last += 3;
                     }
-                    if (!a.reg) a = look(c.p, c.r, p.row->exact);
+                    if (!a.reg) a = look(c.p, c.r, p.row->exact, family);
                     if (a.reg) break;
                 }
                 if (!a.reg) continue;
@@ -566,6 +624,145 @@ std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macro
         for (const SvdField& f : u.reg->fields)
             if (field_named(*u.reg, f, on)) u.fields.push_back(&f);
     return out;
+}
+
+std::optional<RegUse> RegIndex::at(std::string_view line, size_t col, const RegMacros& macros, std::string_view language) const {
+    // (A macro's definition: read as if its name were used.)
+    size_t from = line.find_first_not_of(" \t");
+    const bool defines = language != "rust" && from != std::string_view::npos && line[from] == '#';
+    const std::vector<RegUse> uses = find_in(line, macros, language, true);
+    for (const RegUse& u : uses)
+        if (col >= u.begin && col < u.end) return u;
+    const std::vector<Token> t = tokens_of(line);
+    const Token* here = nullptr;
+    for (const Token& x : t)
+        if (x.name() && col >= x.begin && col <= x.end) here = &x;
+    if (defines && (!here || here->text == "define")) here = t.size() > 2 && t[1].text == "define" ? &t[2] : nullptr;
+    if (here) {
+        const auto of = [&](At a) { return RegUse{here->begin, here->end, a.peripheral, a.reg, {}}; };
+        // Its value an address.
+        std::vector<Token> open;
+        expand({*here}, macros, 0, &open);
+        if (!(open.size() == 1 && open[0].name())) {
+            Sum s{open, 0};
+            if (const std::optional<u64> v = s.sum(); v && s.i == open.size())
+                if (const auto it = by_address_.find(*v); it != by_address_.end()) return of(it->second);
+        }
+        // Its name a register's, or one of its fields'.
+        for (const RegMacros& with : {macros, RegMacros{}})
+            if (const std::vector<RegUse> named = find_in(here->text, with, language, true); !named.empty()) return of({named[0].peripheral, named[0].reg});
+        std::string n = upper(here->text);
+        for (const std::string_view end : {"_MSK", "_POS", "_MASK", "_SHIFT", "_BIT", "_BITS", "_LSB", "_OFFSET", "_WIDTH", "_RESET", "_FIELD", "_BM", "_BP"})
+            if (n.size() > end.size() && n.ends_with(end)) {
+                n.resize(n.size() - end.size());
+                break;
+            }
+        for (size_t cut = n.rfind('_'); cut != std::string::npos && cut > 0; cut = n.rfind('_', cut - 1)) {
+            const std::string_view field = std::string_view(n).substr(cut + 1), head = std::string_view(n).substr(0, cut);
+            for (size_t u = head.find('_', 1); u != std::string_view::npos && u + 1 < head.size(); u = head.find('_', u + 1)) {
+                const At a = look(head.substr(0, u), head.substr(u + 1), false, true);
+                if (!a.reg) continue;
+                for (const SvdField& f : a.reg->fields)
+                    if (upper(f.name) == field) {
+                        RegUse r = of(a);
+                        r.fields.push_back(&f);
+                        return r;
+                    }
+            }
+        }
+    }
+    if (uses.size() == 1) return uses[0];
+    return {};
+}
+
+bool RegIndex::names(std::string_view line, const RegMacros& macros, std::string_view language, const std::vector<const SvdRegister*>& those, RegUse* use) const {
+    const size_t from = line.find_first_not_of(" \t");
+    if (from == std::string_view::npos) return false;
+    const auto wanted = [&](const RegUse& u) { return std::ranges::find(those, u.reg) != those.end(); };
+    // (One of a family the line does not say which of: the one of its name among those wanted.)
+    const auto alike = [&](const RegUse& u) {
+        return std::ranges::any_of(those, [&](const SvdRegister* r) {
+            if (r->name != u.reg->name) return false;
+            const auto it = by_address_.find(r->address);
+            return it != by_address_.end() && upper(undigited(it->second.peripheral->name)) == upper(undigited(u.peripheral->name));
+        });
+    };
+    if (language != "rust" && line[from] == '#') {
+        const std::vector<Token> t = tokens_of(line);
+        // (A peripheral's base is its first register's address too: not that register's name.)
+        if (t.size() < 3 || t[1].text != "define" || upper(t[2].text).ends_with("BASE")) return false;
+        const std::optional<RegUse> u = at(line, t[2].begin, macros, language);
+        if (!u || !(wanted(*u) || alike(*u))) return false;
+        return *use = *u, true;
+    }
+    const std::vector<RegUse> own = find_in(line, macros, language, false);
+    for (const RegUse& u : own)
+        if (wanted(u)) return *use = u, true;
+    if (!own.empty()) return false;
+    for (const RegUse& u : find_in(line, macros, language, true))
+        if (alike(u)) return *use = u, true;
+    return false;
+}
+
+std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& files, const std::vector<const SvdRegister*>& those, const std::function<bool()>& stop) {
+    // Each file's own macros and includes, and where a header's name leads.
+    struct Read {
+        RegMacros macros;
+        std::vector<std::string> includes;
+    };
+    std::vector<Read> read(files.size());
+    std::multimap<std::string, size_t, std::less<>> by_leaf;
+    const auto leaf = [](std::string_view p) { return p.substr(p.rfind('/') == std::string_view::npos ? 0 : p.rfind('/') + 1); };
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (files[i].language == "rust") continue;
+        reg_macros(files[i].text, &read[i].macros, &read[i].includes);
+        by_leaf.emplace(std::string(leaf(files[i].path)), i);
+    }
+    const auto resolve = [&](std::string_view name, const std::string& from) -> size_t {
+        const std::string_view dir = std::string_view(from).substr(0, from.size() - leaf(from).size());
+        size_t best = files.size(), shared = 0;
+        const auto [a, b] = by_leaf.equal_range(leaf(name));
+        for (auto it = a; it != b; ++it) {  // (of several of the name, the one nearest the file that includes it)
+            const std::string_view p = files[it->second].path;
+            if (p != name && !p.ends_with("/" + std::string(name)) && name.find("..") == std::string_view::npos) continue;
+            const size_t same = static_cast<size_t>(std::ranges::mismatch(p, dir).in1 - p.begin()) + 1;
+            if (same > shared) best = it->second, shared = same;
+        }
+        return best;
+    };
+    std::vector<RegHit> uses, defines;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (stop && stop()) return {};
+        RegMacros macros = read[i].macros;
+        std::set<size_t> seen{i};
+        std::vector<size_t> todo{i};
+        while (!todo.empty()) {
+            const size_t f = todo.back();
+            todo.pop_back();
+            for (const std::string& inc : read[f].includes)
+                if (const size_t h = resolve(inc, files[f].path); h < files.size() && seen.insert(h).second) {
+                    macros.insert(read[h].macros.begin(), read[h].macros.end());
+                    todo.push_back(h);
+                }
+        }
+        const std::string_view text = files[i].text;
+        u32 line = 0;
+        for (size_t at = 0; at < text.size(); ++line) {
+            const size_t nl = std::min(text.find('\n', at), text.size());
+            std::string_view l = text.substr(at, nl - at);
+            at = nl + 1;
+            while (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+            // (Nothing on it that could name one.)
+            if (l.size() > 2000 || (l.find('_') == l.npos && l.find("->") == l.npos && l.find('.') == l.npos && l.find('*') == l.npos && l.find('(') == l.npos)) continue;
+            if ((line & 1023) == 0 && stop && stop()) return {};
+            RegUse u;
+            if (!index.names(l, macros, files[i].language, those, &u)) continue;
+            const bool def = l[l.find_first_not_of(" \t")] == '#' && files[i].language != "rust";
+            (def ? defines : uses).push_back({files[i].path, std::string(l), line, u.begin, u.end - u.begin, def});
+        }
+    }
+    uses.insert(uses.end(), std::make_move_iterator(defines.begin()), std::make_move_iterator(defines.end()));
+    return uses;
 }
 
 std::string reg_name(const RegUse& use, bool full) { return full ? use.peripheral->name + "." + use.reg->name : use.reg->name; }

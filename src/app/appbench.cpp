@@ -94,11 +94,13 @@
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appjson.hpp"
+#include "appbusregs.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -997,6 +999,7 @@ void App::run_script(const char* script) {
     // An embedded tab's or view's text, by whose it is.
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
+        if (what == "itrace") return itrace().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
@@ -2410,7 +2413,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appdebugdata.cpp's: vectors, logs, logplot, locks; apppio.cpp's: pio
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
@@ -2513,6 +2516,10 @@ void App::run_script(const char* script) {
             settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
+        } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
+            std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
+        } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
+            settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines

@@ -1,0 +1,34 @@
+// A timer: counts down from LOAD while it is enabled, and says when it got to 0.
+addrmap timer {
+    name = "Timer";
+    default regwidth = 32;
+    default sw = rw;
+    default hw = r;
+
+    enum mode_e {
+        one_shot = 2'd0 { desc = "Stops at 0"; };
+        reload = 2'd1 { desc = "Starts again from LOAD"; };
+    };
+
+    reg {
+        desc = "What the timer does";
+        field { desc = "Counts while it is 1"; } en[0:0] = 0;
+        field { desc = "Raises the interrupt at 0"; } irq_en[1:1] = 0;
+        field { desc = "What it does at 0"; encode = mode_e; } mode[5:4] = 0;
+    } ctrl @ 0x0;
+
+    reg {
+        desc = "Where it counts down from";
+        field { desc = "Clock cycles"; } cycles[31:0] = 0;
+    } load @ 0x4;
+
+    reg {
+        desc = "What is left";
+        field { sw = r; hw = w; desc = "Clock cycles"; } cycles[31:0] = 0;
+    } value @ 0x8;
+
+    reg {
+        desc = "What has happened";
+        field { onwrite = woclr; hw = rw; desc = "It got to 0"; } expired[0:0] = 0;
+    } status @ 0xc;
+};
