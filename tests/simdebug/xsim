@@ -1,0 +1,106 @@
+#!/usr/bin/env tclsh
+# A stand-in for Vivado's simulator (UG900, UG835), its Tcl console alone:
+# counter_tb.sv's run told as lines passed, each at its time in its
+# instance, with what `r` holds then. run -all goes to a line with a
+# breakpoint, step to the next one.
+fconfigure stdout -buffering full  ;# (as through a pipe)
+set root [pwd]; foreach up {debug NAME sim .blit} { set root [file dirname $root] }
+
+set trace {}; set at -1; set bps {}; set dump ""
+proc pass {ps file line scope} { lappend ::trace [list $ps $file $line $scope $::r $::rst $::en [expr {$ps % 10000 >= 5000}]] }
+set r x; set rst 0; set en 0
+pass 0 counter_tb.sv 25 /counter_tb/Initial25_2
+for {set n 0} {$n < 9} {incr n} {
+    set t [expr {5000 + 10000 * $n}]
+    if {$n == 1} { set rst 1 }
+    if {$n == 3} { set en 1 }
+    foreach u {dut {lane[0]/u} {lane[1]/u}} {
+        set s /counter_tb/$u/Always19_1
+        pass $t counter.sv 20 $s
+        if {!$rst} { pass $t counter.sv 21 $s; pass $t counter.sv 22 $s; continue }
+        pass $t counter.sv 23 $s
+        if {$en} { foreach l {24 15 16 25 30} { pass $t counter.sv $l $s } }
+    }
+    if {!$rst} { set r 0 } elseif {$en} { incr r }
+}
+
+proc now {} { lindex $::trace $::at }
+proc stop {} {
+    lassign [now] ps file line
+    puts "Stopped at time : [expr {$ps / 1000}] ns : File \"$::root/$file\" Line $line"
+}
+proc over {} {
+    if {$::at < [llength $::trace]} { return 0 }
+    puts "\$finish called at time : 90 ns : File \"$::root/counter_tb.sv\" Line 31"
+    return 1
+}
+proc step {} { incr ::at; if {![over]} stop }
+proc run {what} {
+    while {1} {
+        incr ::at
+        if {[over]} return
+        lassign [now] ps file line
+        if {"$::root/$file:$line" in $::bps} { return [stop] }
+    }
+}
+proc add_bp {file line} { lappend ::bps $file:$line }
+proc remove_bps {args} { set ::bps {} }
+proc current_scope {} { lindex [now] 3 }
+proc current_time {} { return "[expr {[lindex [now] 0] / 1000}] ns" }
+proc bits {n w} { if {$n eq "x"} { return [string repeat X $w] }; set b [format %b $n]; return [string repeat 0 [expr {$w - [string length $b]}]]$b }
+proc get_objects {args} {
+    if {"-local" in $args} { return {} }
+    set which [lindex $args end]
+    set scope [string range $which 0 [string last / $which]-1]
+    set name [string range $which [string last / $which]+1 end]
+    set names [expr {$scope eq "/counter_tb" ? {clk rst_n en q} : $scope in {/counter_tb/dut {/counter_tb/lane[0]/u} {/counter_tb/lane[1]/u}} ? {clk rst_n en q r state} : {}}]
+    set out {}
+    foreach n $names { if {$name eq "*" || $n eq $name} { lappend out $scope/$n } }
+    return $out
+}
+proc get_scopes {args} {
+    switch [lindex $args end] {
+        /counter_tb/* { return [list /counter_tb/dut {/counter_tb/lane[0]} {/counter_tb/lane[1]} /counter_tb/Always17_1 /counter_tb/Initial25_2] }
+        {/counter_tb/lane[0]/*} { return [list {/counter_tb/lane[0]/u}] }
+        {/counter_tb/lane[1]/*} { return [list {/counter_tb/lane[1]/u}] }
+    }
+    return {}
+}
+proc get_value {args} {
+    if {[lrange $args 0 1] ne {-radix bin}} { error "only -radix bin here" }
+    lassign [now] ps file line scope r rst en clk
+    switch [file tail [lindex $args end]] {
+        clk { return $clk } rst_n { return $rst } en { return $en }
+        q - r { return [bits $r 8] }
+        state { return [expr {$r eq "x" || $r == 0 ? "IDLE" : "RUN"}] }
+    }
+    error "no such object"
+}
+proc open_vcd {file} { set ::dump $file }
+proc log_vcd {what} {}
+# (What has changed before the time it is stopped at.)
+proc flush_vcd {} {
+    set f [open $::dump w]
+    puts $f "\$timescale 1ps \$end\n\$scope module counter_tb \$end\n\$var reg 1 c clk \$end\n\$var wire 8 q q \$end\n\$upscope \$end\n\$enddefinitions \$end"
+    puts $f "#0\n0c\nbx q"
+    for {set t 5000; set n 0} {$t < [lindex [now] 0]} {incr t 5000; incr n} {
+        puts $f "#$t\n[expr {$n % 2 == 0}]c"
+        if {$n % 2 == 0} { puts $f "b[bits [expr {max(0, $n / 2 - 2)}] 8] q" }
+    }
+    close $f
+}
+proc quit {} { flush stdout; exit 0 }
+
+puts "****** xsim v2025.2 (64-bit)"
+set line ""
+puts -nonewline "xsim% "
+flush stdout
+while {[gets stdin more] >= 0} {
+    append line $more
+    if {[info complete $line]} {
+        if {[catch {uplevel #0 $line} said]} { puts "ERROR: \[Common 17-685\] $said" }
+        set line ""
+        puts -nonewline "xsim% "
+    } else { append line \n }
+    flush stdout
+}

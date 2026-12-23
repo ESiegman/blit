@@ -213,7 +213,7 @@ private:
             running_ = false;
             return;
         }
-        v_.host.work([this, asked, own, file = here ? std::string() : file, from, size, held = v_.file, bytes = std::move(bytes), kind = kind_, at = addr_, scratch, project = v_.host.project()](std::stop_token stop) -> std::function<void()> {
+        v_.host.work([this, asked, own, file = here ? std::string() : file, from, size, held = v_.file, bytes = std::move(bytes), kind = kind_, at = addr_, scratch, project = v_.host.root()](std::stop_token stop) -> std::function<void()> {
             std::string out, why;
             bool ok = false, raw = false;
             if (!own.empty()) {

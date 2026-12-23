@@ -2,7 +2,7 @@
 // The binary inspector: one tab of the window for a program, library,
 // object file, archive, firmware image or linker map (binfile.hpp reads
 // it), with tabs of its own: Overview, Sections, Hex, Symbols, Size,
-// Instructions, Compare. This is what each shows and does with a key, as
+// Instructions, Compare, ABI. This is what each shows and does with a key, as
 // text and what is painted over it; appbinary.cpp puts it in the window.
 //
 // To add a tab: a class of BinTab in a file of its own, and a row in
@@ -24,6 +24,7 @@
 namespace blit {
 
 class AddrSource;
+struct BuildProblem;
 struct StructLayout;
 
 // The runs a page's text is coloured in (appbinary.cpp gives each its ink).
@@ -94,7 +95,11 @@ public:
     virtual bool layout(const std::string& spec, StructLayout* out, std::string* why) = 0;  // a C struct by its name, or as typed
     virtual void table(const std::string& title, std::string tsv) = 0;                      // rows as a table tab
     virtual std::string scratch() = 0;                                                     // a folder to write in
-    virtual std::string project() { return {}; }                                           // the open folder, whose custom instructions are known ("": none)
+    virtual std::string root() = 0;                                                        // the project's folder ("": none)
+    // This file as an earlier commit builds it: the commit chosen, built in
+    // a copy of the repository, then given to the ABI tab (BinAbiTab::put_file).
+    virtual void earlier() = 0;
+    virtual void problems(const std::string& title, std::vector<BuildProblem> found) = 0;  // in the Problems list, in place of its last
 };
 
 // What one tab asks another to show.
@@ -241,6 +246,13 @@ public:
     virtual void put(std::string name, std::shared_ptr<const BinFile> other) = 0;
     virtual void put_file(const std::string& path) = 0;  // (read, on a worker)
 };
+class BinAbiTab : public BinTab {
+public:
+    using BinTab::BinTab;
+    // Compared with an older build: a file, what it is called and the
+    // folder its sources are in ("": the project's).
+    virtual void put_file(const std::string& path, const std::string& name = {}, const std::string& root = {}) = 0;
+};
 
 std::unique_ptr<BinTab> bin_tab_overview(BinView& v);
 std::unique_ptr<BinTab> bin_tab_sections(BinView& v);
@@ -249,5 +261,6 @@ std::unique_ptr<BinTab> bin_tab_symbols(BinView& v);
 std::unique_ptr<BinTab> bin_tab_size(BinView& v);
 std::unique_ptr<BinTab> bin_tab_code(BinView& v);
 std::unique_ptr<BinTab> bin_tab_compare(BinView& v);
+std::unique_ptr<BinTab> bin_tab_abi(BinView& v);
 
 }  // namespace blit

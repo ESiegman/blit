@@ -326,13 +326,17 @@ if(BLIT_DEV)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/rawdisasm.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/rawdisasm.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   add_executable(blit_bininspect_test tests/bininspect_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view)
   add_test(NAME bininspect COMMAND blit_bininspect_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
+  add_executable(blit_binabi_test tests/binabi_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_binabi_test PRIVATE blit_core blit_view)
+  add_test(NAME binabi COMMAND blit_binabi_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -1097,6 +1101,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_tb_test PRIVATE blit_core)
   add_test(NAME tbwrite COMMAND blit_tb_test)
   add_test(NAME tbruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/tb_runs.py $<TARGET_FILE:blit_tb_test>)
+  # RTL debugged line by line: a source as its compiler sees it (tests/svpre_test.cpp), where it can be
+  # stopped (tests/simprobe_test.cpp), what each simulator is built with and answers (tests/simstop_test.cpp),
+  # and tests/simdebug's design debugged through blit --sim-dap in each there is (tests/simdebug_runs.py).
+  add_executable(blit_svpre_test tests/svpre_test.cpp src/editor/svpre.cpp)
+  target_link_libraries(blit_svpre_test PRIVATE blit_lsp blit_core)
+  add_test(NAME svpre COMMAND blit_svpre_test)
+  add_executable(blit_simprobe_test tests/simprobe_test.cpp src/editor/simprobe.cpp src/editor/simprobevhdl.cpp src/editor/svpre.cpp src/editor/hdltokens.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_simprobe_test PRIVATE blit_lsp blit_core)
+  add_test(NAME simprobe COMMAND blit_simprobe_test)
+  add_executable(blit_simstop_test tests/simstop_test.cpp src/editor/simstop.cpp src/editor/simbuild.cpp src/editor/simprobe.cpp src/editor/simprobevhdl.cpp src/editor/svpre.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/hdltokens.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_simstop_test PRIVATE blit_lsp blit_core)
+  target_include_directories(blit_simstop_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_simstop_test blit_embed_lists)
+  add_test(NAME simstop COMMAND blit_simstop_test)
+  add_test(NAME simdebugruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/simdebug_runs.py $<TARGET_FILE:blit>)
   # Assertions across seeds: each tool's results, the covers that count triggers, the grid.
   add_executable(blit_svchecks_test tests/svchecks_test.cpp src/editor/svchecks.cpp src/editor/svmatrix.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_svchecks_test PRIVATE blit_lsp)
@@ -1317,6 +1336,8 @@ if(BLIT_DEV)
   blit_drive_test(triggers)
   blit_drive_test(custominsns)
   blit_drive_test(designgraph)
+  # RTL debugged line by line in blit: the Debug tab, the steps, the waves' cursor.
+  blit_drive_test(simdebug)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
   # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
@@ -1398,6 +1419,8 @@ if(BLIT_DEV)
     blit_drive_test(fwimages)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
+    blit_drive_test(abi)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)
@@ -1551,6 +1574,7 @@ if(BLIT_DEV)
     target_include_directories(blit_shared PRIVATE $<TARGET_PROPERTY:blit,INCLUDE_DIRECTORIES>)
     target_compile_options(blit_shared PRIVATE $<TARGET_PROPERTY:blit,COMPILE_OPTIONS>)
     target_link_libraries(blit_shared PRIVATE ${blit_libs})
+    add_dependencies(blit_shared blit_embed_lists)  # (some of them embed files)
     list(REMOVE_ITEM blit_full ${blit_shared_sources})
     set_property(TARGET blit PROPERTY SOURCES ${blit_full} $<TARGET_OBJECTS:blit_shared>)
     add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)

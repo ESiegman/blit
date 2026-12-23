@@ -510,6 +510,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
+    cmd("CE", "ABI vs a commit\xE2\x80\xA6", "Check the ABI against an earlier commit\xE2\x80\xA6");
+    cmd("CY", "ABI vs a build\xE2\x80\xA6", "Check the ABI against another build\xE2\x80\xA6");
     cmd("Ck", "CMake cache", "Show CMake's cache");
     cmd("Cv", "CMake variable", "Show the CMake variable's value");
     cmd("Cg", "generator expression", "Work out the generator expression");
@@ -669,6 +671,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dn", "step over", "Step over");
     cmd("di", "step into", "Step into");
     cmd("do", "step out", "Step out");
+    cmd("d>", "step a clock (RTL)", "Step to the next clock edge");
     cmd("dc", "run to cursor", "Run to the cursor");
     cmd("dj", "jump to cursor", "Jump to the cursor's line");
     cmd("dx", "evaluate\xE2\x80\xA6", "Evaluate an expression while stopped\xE2\x80\xA6");
@@ -1020,6 +1023,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
+    cmd("huL", "debug line by line\xE2\x80\xA6", "Debug the simulation line by line\xE2\x80\xA6");
     cmd("huo", "profile (Verilator)", "Profile the simulation (Verilator)");
     cmd("huF", "HDL cores (FuseSoC, Bender)", "Show the HDL cores (FuseSoC, Bender)");
     cmd("huj", "configuration from a core\xE2\x80\xA6", "Make a simulation configuration from a core\xE2\x80\xA6");
@@ -1057,7 +1061,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("huI", "custom instructions", "Show the custom instructions");
-    cmd("huL", "interrupt latency", "Show the interrupt latency");
+    cmd("huq", "interrupt latency", "Show the interrupt latency");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     group("huK", "checkpoints");
