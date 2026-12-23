@@ -465,13 +465,14 @@ struct Module {
                     for (const RtlExpr& r : s.reads) reads(r);
                 for (const RtlExpr& t : s.targets)
                     for (const RtlExpr& k : t.kids) reads(k);
+                const bool clocked_if = std::ranges::any_of(s.arms, [](const RtlArm& a) { return edge_in(a) != nullptr; });
                 for (const RtlArm& a : s.arms) {
                     if (const RtlExpr* edge = edge_in(a)) {  // (what is read at an edge need not be listed: its clock alone)
                         reads(edge->kids[0]);
                         break;
                     }
                     for (const RtlExpr& w : a.when) reads(w);
-                    down(a.body);
+                    if (!clocked_if) down(a.body);  // (what an asynchronous reset loads: check_clocked says so)
                 }
             }
         };

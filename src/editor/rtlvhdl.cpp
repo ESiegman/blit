@@ -302,6 +302,7 @@ struct Reader {
     }
 
     size_t stmt(size_t k, std::vector<RtlStmt>* out, bool* timed) {
+        if (k >= stop) return stop;
         RtlStmt s;
         s.line = t[k].line, s.col = t[k].col;
         if (is(k, "if")) {

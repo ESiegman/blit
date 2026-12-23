@@ -1315,6 +1315,78 @@ def test_checks_and_instances(t):
     t.check("an instance written on the blank line (its indent the line above's), its ports by name, lined up", "\n    );\n    chk u_chk_2 (\n        .clk(clk),\n        .a  (a),\n        .b  (b),\n        .y  (y),\n        .z  (z),\n        .w  (w)\n    );\nendmodule" in text, True)
 
 
+LEAF_SV = """module leaf(input logic c, r_n, d, output logic q);
+    always_ff @(posedge c or negedge r_n)
+        if (!r_n) q <= 1'b0;
+        else q <= d;
+endmodule
+"""
+
+LOGIC_SV = """module top(input logic clk, rst_n, en, a, b, output logic x, y, z);
+    logic gated;
+    logic [3:0] n;
+    assign gated = clk & en;
+    always @(a) x = a & b;
+    always_ff @(posedge clk or negedge rst_n)
+        if (!rst_n) n <= '0;
+        else begin n <= n + 1; y <= b; end
+    leaf u_leaf(.c(gated), .r_n(n != 4'd9), .d(a), .q(z));
+endmodule
+"""
+
+LOGIC_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+entity vtop is
+    port (clk, rst, en, a, b : in std_logic; x, y : out std_logic);
+end entity;
+architecture rtl of vtop is
+    signal gated : std_logic;
+begin
+    gated <= clk and en;
+    process (a) begin x <= a and b; end process;
+    process (gated, rst) begin
+        if rst = '1' then y <= a;
+        elsif rising_edge(gated) then y <= b; end if;
+    end process;
+end architecture;
+"""
+
+
+def test_logic_checks(t):
+    # A design's logic checked as its source is opened, in both languages
+    # (rtlcheck_test.cpp has every check, good and bad): a list that leaves
+    # a signal out, a register its reset leaves out, a clock and a reset
+    # made by logic that only another file's module uses as such; corrected
+    # and saved, the problem gone; off with the setting. A VHDL file's lint
+    # (a stand-in ghdl) too.
+    t.write("l/leaf.sv", LEAF_SV)
+    t.write("l/top.sv", LOGIC_SV)
+    t.write("l/vtop.vhd", LOGIC_VHDL)
+    t.write("l/files.f", "leaf.sv\ntop.sv\nvtop.vhd\n")
+    t.write("bin/ghdl", "#!/bin/sh\necho 'vtop.vhd:7:12:warning: a stand-in' >&2\n", 0o755)
+    t.write("bin/verilator", "#!/bin/sh\necho '%Warning-UNUSEDSIGNAL: top.sv:1:1: a stand-in'\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("l")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);scandump" % p, p + "/top.sv", cwd=p, env=env)
+    for what in ("W top.sv:4:12 [blit] Clock gated comes from logic of clk and en",
+                 "W top.sv:5:5 [blit] Sensitivity list leaves out b",
+                 "W top.sv:7:9 [blit] Asynchronous reset rst_n leaves out y",
+                 "W top.sv:9:28 [blit] Asynchronous reset u_leaf.r_n is decoded from n"):
+        t.check("Verilog: " + what, what in got, True)
+    got = run(t, "workdir:%s;problemswait:Lint (ghdl);scandump" % p, p + "/vtop.vhd", cwd=p, env=env)
+    for what in ("W vtop.vhd:9:5 [blit] Clock gated comes from logic of clk and en",
+                 "W vtop.vhd:10:5 [blit] Sensitivity list leaves out b",
+                 "W vtop.vhd:12:27 [blit] Asynchronous reset rst loads y from a",
+                 "W vtop.vhd:7:12 a stand-in"):
+        t.check("VHDL: " + what, what in got, True)
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);vim:5G;vim::s/@(a)/@*/<CR>;vim::w<CR>;frame;scandump" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("the list corrected and saved: no longer said, the others still", ("Sensitivity list" in got, "Clock gated" in got), (False, True))
+    t.init(INIT + "blit.opt.hdl.checks = false\n")
+    got = run(t, "workdir:%s;problemswait:Lint (ghdl);scandump" % p, p + "/vtop.vhd", cwd=p, env=env)
+    t.check("turned off", ("[blit]" in got, "a stand-in" in got), (False, True))
+
+
 def test_hierarchy_parameters(t):
     # Each row of the hierarchy has its instance's parameters: those the
     # instance sets as it writes them (.N(5), by name or by position), the
