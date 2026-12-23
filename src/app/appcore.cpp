@@ -85,6 +85,7 @@
 #include "appkconfig.hpp"
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
+#include "appsyscanvas.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -441,7 +442,9 @@ struct App::Lent final : AppCore {
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
     void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
-    bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
+    bool diagram_click(Doc& d, float px, float py, int clicks) override { return app.sys_canvas().down(d, px, py, clicks) || (!app.sys_canvas().canvas(d) && app.diagram_tabs().click(d, px, py)); }
+    bool diagram_drag(float px, float py) override { return app.sys_canvas().motion(px, py); }
+    bool diagram_drop() override { return app.sys_canvas().up(); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
@@ -1817,6 +1820,7 @@ struct App::Lent final : AppCore {
     double front_target_y() override { return app.pane_->target_y; }
     void front_target_y_set(double y) override { app.pane_->target_y = y; }
     u32 focus_view() override { return app.focus_view_; }
+    int window_w() override { return app.px_w_; }
     int window_h() override { return app.px_h_; }
     int text_cw() override { return app.text_cw(); }
     int text_ch() override { return app.text_ch(); }
@@ -1888,6 +1892,8 @@ struct App::Lent final : AppCore {
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
+    bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
+    u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
@@ -2202,7 +2208,8 @@ struct App::Features {
     RttFeature rtt{core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
-    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
+    SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2367,6 +2374,7 @@ RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
+SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

@@ -215,6 +215,7 @@ class EmbFeature;
 class ImagesFeature;
 class DiagramRunFeature;
 class DiagramViewFeature;
+class SysCanvasFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2081,6 +2082,7 @@ private:
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
     DiagramRunFeature& diagram_runs();   // (appdiagramrun.hpp: state machines stepped, timing diagrams checked)
+    SysCanvasFeature& sys_canvas();      // (appsyscanvas.hpp: a system of blocks edited in its diagram tab)
     DiagramViewFeature& diagram_tabs();  // (appdiagramview.hpp: a feature's diagrams in tabs of their own)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)

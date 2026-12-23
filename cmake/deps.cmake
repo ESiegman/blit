@@ -86,6 +86,19 @@ target_include_directories(blit_lexbor SYSTEM PUBLIC third_party/lexbor/source)
 target_compile_options(blit_lexbor PRIVATE -O2 -w)
 set_target_properties(blit_lexbor PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
+# MicroTeX (third_party/microtex: its openmath branch, MIT, with blit's
+# changes; VERSION says which and where from; its font, XITS Math, OFL):
+# TeX's math laid out, for the Markdown preview (src/editor/mathdraw.cpp,
+# the one file that uses it). C++ with exceptions and RTTI; its glyphs are
+# paths, so that it needs no font library; no multiply and add fused into
+# one, so that a formula is the same pixels on every system.
+file(GLOB_RECURSE BLIT_MICROTEX_SOURCES CONFIGURE_DEPENDS third_party/microtex/lib/*.cpp)
+add_library(blit_microtex STATIC ${BLIT_MICROTEX_SOURCES})
+target_compile_definitions(blit_microtex PUBLIC GLYPH_RENDER_TYPE=1)
+target_include_directories(blit_microtex SYSTEM PUBLIC third_party/microtex/lib)
+target_compile_options(blit_microtex PRIVATE -O2 -w -fexceptions -frtti -ffp-contract=off)
+set_target_properties(blit_microtex PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+
 # OpenEXR (third_party/openexr: 3.5.5, BSD-3-Clause; OpenEXRCore, its C
 # library, alone, with the libdeflate, zstd and OpenJPH it carries, and
 # third_party/imath: 3.2.3, BSD-3-Clause, for its half; config headers

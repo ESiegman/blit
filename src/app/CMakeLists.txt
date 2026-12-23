@@ -62,6 +62,7 @@ add_executable(blit
   appdired.cpp
   appdiagramrun.cpp
   appdiagramview.cpp
+  appsyscanvas.cpp
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp
@@ -284,7 +285,7 @@ endforeach()
 add_custom_target(blit_embed_lists DEPENDS ${BLIT_EMBED_LISTS})
 add_dependencies(blit blit_embed_lists)
 target_include_directories(blit PRIVATE ${CMAKE_BINARY_DIR})
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_microtex blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell (blit_hunspell) and its en_US dictionary.
 if(NOT APPLE)
   target_link_libraries(blit PRIVATE blit_hunspell)

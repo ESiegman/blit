@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -338,6 +338,10 @@ if(BLIT_DEV)
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
   add_test(NAME notemd COMMAND blit_notemd_test)
+  # TeX's math drawn: laid out by MicroTeX, painted, its place in the preview's rows (tests/mathdraw_test.cpp).
+  add_executable(blit_mathdraw_test tests/mathdraw_test.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_mathdraw_test PRIVATE blit_core blit_microtex)
+  add_test(NAME mathdraw COMMAND blit_mathdraw_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
@@ -518,6 +522,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_diagramlang_test PRIVATE blit_core blit_view blit_syntax)
   target_compile_definitions(blit_diagramlang_test PRIVATE BLIT_DIAGRAMS="${CMAKE_SOURCE_DIR}/tests/diagrams")
   add_test(NAME diagramlang COMMAND blit_diagramlang_test)
+
+  # Systems of blocks: their text, checks, edits, layout, wires and drawing (tests/sysblocks_test.cpp).
+  add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
+  target_compile_definitions(blit_sysblocks_test PRIVATE BLIT_SYSTEMS="${CMAKE_SOURCE_DIR}/tests/systems")
+  add_test(NAME sysblocks COMMAND blit_sysblocks_test)
+  # A diagram saved as a PNG or an SVG (tests/diagramsave_test.cpp).
+  add_executable(blit_diagramsave_test tests/diagramsave_test.cpp src/editor/diagramsave.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_diagramsave_test PRIVATE blit_core blit_view blit_syntax ZLIB::ZLIB)
+  add_test(NAME diagramsave COMMAND blit_diagramsave_test)
 
   # Traces as sequence diagrams: CAN, BLE, a serial port, the agent's messages (tests/seqtrace_test.cpp).
   add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/ble.cpp)
@@ -905,6 +919,7 @@ if(BLIT_DEV)
     blit_drive_test(reference)
     blit_drive_test(drawer)
     blit_drive_test(preview)
+    blit_drive_test(canvas)
     blit_drive_test(picking)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).

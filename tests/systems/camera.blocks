@@ -1,0 +1,34 @@
+# A camera on its way to memory, drawn by hand on blit's canvas.
+system "Camera pipeline"
+
+type pixels = axis[24]
+type regs   = axil[32]
+
+block cpu "Processor" at 0 0
+  out regs   regs
+  io  i2c    i2c
+
+block sensor "Image sensor" at 0 20
+  io  ctrl   i2c
+  out video  mipi[4]
+
+block rx "MIPI receiver" at 26 18
+  in  lanes  mipi[4]
+  in  cfg    regs
+  out video  pixels
+
+block isp "Image pipeline" at 56 18
+  in  raw    pixels
+  in  cfg    regs
+  out frame  axis[32]
+
+block dma "Frame writer" at 86 18
+  in  s_axis axis[64]
+  out mem    axi[128]
+
+wire cpu.regs -> rx.cfg "registers"
+wire cpu.regs -> isp.cfg
+wire cpu.i2c -> sensor.ctrl
+wire sensor.video -> rx.lanes
+wire rx.video -> isp.raw "frames"
+wire isp.frame -> dma.s_axis

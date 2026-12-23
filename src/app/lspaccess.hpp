@@ -38,6 +38,17 @@ struct EditHow {
     std::string moved_from, moved_to;
 };
 
+// A formula drawn for the hover over it (appmarkdown.cpp): its bytes in the
+// file (the dollars with it), the picture (its size and its place in pixels
+// from the first of the cells it takes); or why there is none ("" no: `why`).
+// `said`: it as text.
+struct MathHover {
+    u64 from = 0, to = 0;
+    std::string picture, said, why;
+    u32 cols = 0, rows = 0;
+    int dx = 0, dy = 0, w = 0, h = 0;
+};
+
 class LspAccess {
 public:
     virtual ~LspAccess() = default;
@@ -156,6 +167,11 @@ public:
     virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
     // The same of SQL (appsql.hpp), as it is typed or asked for: the tables, columns and words that go there.
     virtual bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // The math at a byte of the file in front, when that is Markdown, drawn
+    // at most so many columns and rows large (`out` null: only whether there
+    // is any there); and that picture on the GPU (0: gone).
+    virtual bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) = 0;
+    virtual u32 math_image(const std::string& picture) = 0;
     virtual void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) = 0;
 
     // The plugins' completion and hover sources: whether any; asked; their

@@ -5,6 +5,7 @@
 // room left for pictures. What blit's preview tab shows (appmarkdown.cpp);
 // nothing here knows about the window, or reads a picture.
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,13 +60,17 @@ enum MdTone : u8 { kMdNoTone, kMdCodeTone, kMdHeaderTone, kMdNodeTone, kMdErrorT
 // Styles, which the preview maps to the font's.
 enum : u8 { kMdBold = 1, kMdItalic = 2, kMdStrike = 4, kMdUnderline = 8 };
 
+struct MdPic;
 struct MdRun {
     std::string text;
     u8 ink = kMdText, style = 0, tone = kMdNoTone;
     std::string link;  // where a click on it goes ("" if nowhere)
+    std::shared_ptr<const MdPic> pic;  // a formula drawn over it: the text is blanks, as wide
     MdRun() = default;
     MdRun(std::string t, u8 i = kMdText, u8 s = 0, u8 tn = kMdNoTone, std::string l = {}) : text(std::move(t)), ink(i), style(s), tone(tn), link(std::move(l)) {}
 };
+// A picture made in memory (a diagram's, a formula's): its pixels.
+struct MdDiagramPicture;
 // A picture: the room it takes, in cells, and its size in pixels in that room.
 struct MdPic {
     std::string src;   // the file, as the text names it
@@ -73,6 +78,15 @@ struct MdPic {
     u32 col = 0;       // its first column
     u32 part = 0;      // which of its rows a row is (from 0)
     u32 cols = 0, rows = 0, w = 0, h = 0;
+    // A formula's: its pixels; where they start from its room's corner, in
+    // pixels (what it is drawn over is a little larger than its room); what
+    // it says as text (md_math_text); and in a line of text, that, and the
+    // one of its rows that the line is.
+    std::shared_ptr<const MdDiagramPicture> made;
+    i32 dx = 0, dy = 0;
+    std::string said;
+    bool in_text = false;
+    u32 text_row = 0;
 };
 struct MdRow {
     std::vector<MdRun> runs;
@@ -108,12 +122,20 @@ using MdCodeFn = std::function<bool(std::string_view lang, std::string_view code
 enum MdDiagram : u8 { kMdDiagramLater, kMdDiagramPicture, kMdDiagramError };
 using MdDiagramFn = std::function<u8(std::string_view source, u32 room, MdPic* out, std::string* note)>;
 
+// TeX's math (what is between the dollars) drawn as a picture in the colour
+// `ink`: `display` as a formula on lines of its own is, at most `room`
+// columns wide; else as in a line of text, which is on the picture's row
+// text_row (a line of text with a formula taller than it has rows above and
+// below it for that). False when it cannot be, or not yet: it is shown as
+// text then (md_math_text).
+using MdMathFn = std::function<bool(std::string_view tex, bool display, u32 room, u8 ink, MdPic* out)>;
+
 // The text drawn `width` columns wide. A footnote's mark is a link to
 // "#fn-N" (its number, by the order they are first referred to), the row
 // its text starts on at the end has that id, and the mark after that text
 // is a link back, to "#fnref-N": the first row with a link to "#fn-N".
 std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture = {}, const MdCodeFn& code = {}, const MdDiagramFn& diagram = {},
-                             u8 glyphs = kMdAllGlyphs);
+                             u8 glyphs = kMdAllGlyphs, const MdMathFn& math = {});
 // Code drawn as a fenced block of it in `lang` is (without the language's
 // name over it), and a table as one in Markdown is, its first row the
 // header; align, for each column: -1 left, 0 centre, 1 right. The table's
@@ -121,16 +143,17 @@ std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn
 std::vector<MdRow> md_code(std::string_view lang, std::string_view code, u32 width, const MdCodeFn& colour = {});
 std::vector<MdRow> md_table(const std::vector<std::vector<std::string>>& cells, const std::vector<int>& align, u32 width);
 std::string md_escape(std::string_view text);
-// TeX's math as text (what the preview draws of $...$ and $$...$$, and a
-// notebook of its math): Greek, operators, relations and arrows as
+// TeX's math as text (what the preview shows of $...$ and $$...$$ when it
+// is not drawn, and a notebook of its outputs' math): Greek, operators, relations and arrows as
 // Unicode's characters (\alpha α, \le ≤, \to →, \int ∫), a power or an
 // index raised or lowered where Unicode has every character of it and the
 // font draws them (x², a_{ij} aᵢⱼ; else x^(n+1)), \frac{a}{b} a/b (with
 // brackets round a part that needs them), \sqrt{x} √x, \mathbb{R} ℝ,
 // \text{} as it is, spacing as spaces, braces and sizing gone. What is not
-// known stays as its TeX.
+// known stays as its TeX. All on one line.
 std::string md_math_text(std::string_view tex, u8 glyphs = kMdAllGlyphs);
-// A row as plain text (for the tests): what its runs say.
+// A row as plain text (for the tests, and a heading's name): what its runs
+// say, and the formulas among them (as md_math_text has them).
 std::string md_row_text(const MdRow& r);
 
 }  // namespace blit

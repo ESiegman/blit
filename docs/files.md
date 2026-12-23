@@ -4,7 +4,7 @@ Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, t
 
 On this page:
 
-- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs)
+- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
@@ -31,7 +31,7 @@ cursor, its undo and its unsaved text as they were. A Markdown preview
 begins at the lines the file showed; read on in it, and the file comes back
 at the lines you got to. It is there for all that has a preview beside its
 file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
-`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`),
+`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
@@ -74,18 +74,41 @@ between the rows below the header keeps each row's lines apart; a table
 whose cells all fit on a line has none. Columns stay in line with wide
 characters and emoji (a family or a flag in one cell's width) in them.
 
-**Math** is drawn as text, in italics, by GitHub's rules: `$...$` and
-`` $`...`$ `` within a paragraph, not past a hard line break (not `$5
-and $6`, nor with a space just inside a `$`, nor in code), `\(...\)` too, and display math (`$$...$$` or
-`\[...\]`, on lines of their own) on rows of its own, each of its rows
-(TeX's `\\`) in the middle. Greek letters, operators, relations and
-arrows are Unicode's (`\alpha` α, `\le` ≤, `\to` →, `\int` ∫); a power or
-an index is raised or lowered where Unicode has a character for all of
-it and the font draws them (x², aᵢⱼ, ∑ₙ₌₁), else written `x^(n+1)`;
-`\frac{a}{b}` is a/b (in brackets where a part needs them), `\sqrt` √
-(∛, ∜), `\mathbb{R}` ℝ, `\binom{n}{k}` C(n,k), `\text{...}` its words, and
-accents go over one letter (x̂, v⃗). Sizing, `\left`/`\right` and
-environments' names go; what blit does not know stays as it was written.
+**Math** is drawn as TeX sets it (fractions, roots, matrices, integrals,
+`cases`, `align` and its kin, braces and accents over what they span),
+in the text's colour, in light and dark. blit has the parts of TeX that
+do this ([MicroTeX](https://github.com/NanoMichael/MicroTeX), with the
+font XITS Math) built in, so there is nothing to install. It is math by
+GitHub's rules: `$...$` and `` $`...`$ `` within a paragraph, not past a
+hard line break (not `$5 and $6`, nor with a space just inside a `$`,
+nor in code), `\(...\)` too, and display math (`$$...$$` or `\[...\]`,
+on lines of their own) on rows of its own, in the middle. A formula
+stands on the line's own baseline; one taller than a line of text (a
+fraction, a sum) has rows made for it above and below, in a list, a
+quote or a table's cell too, and one wider than the preview is made
+smaller, down to half its size. `\color` and `\textcolor` colour a part
+of it.
+
+In the file itself, resting the mouse on a formula, or `K` (Cmd+I,
+Ctrl+I on Linux) with the cursor in it, shows it drawn in a box, as it
+stands in the text, not yet saved too, with what is wrong with it where
+it can't be drawn.
+
+A formula is text, in italics, for the moment until it is drawn, and
+stays so where it can't be: a command MicroTeX has not got, a brace left
+open, a letter its font lacks, a definition (`\newcommand`, which would
+change the formulas after it). A notebook's Markdown cells draw theirs
+as well; the math in a cell's outputs is text. In that text, each of a
+display formula's rows (TeX's `\\`) is in the middle, and Greek letters,
+operators, relations and arrows are Unicode's (`\alpha` α, `\le` ≤,
+`\to` →, `\int` ∫); a power or an index is raised or lowered where
+Unicode has a character for all of it and the font draws them (x², aᵢⱼ,
+∑ₙ₌₁), else written `x^(n+1)`; `\frac{a}{b}` is a/b (in brackets where a
+part needs them), `\sqrt` √ (∛, ∜), `\mathbb{R}` ℝ, `\binom{n}{k}`
+C(n,k), `\text{...}` its words, and accents go over one letter (x̂, v⃗).
+Sizing, `\left`/`\right` and environments' names go; what blit does not
+know stays as it was written. (In the outline and in the links to
+headings a formula is this text too.)
 
 **HTML** in the text is drawn as GitHub draws it, in blit's own way:
 `<kbd>` is a key, on the code's tint; `<sub>` and `<sup>` are lowered and
@@ -407,6 +430,70 @@ first names one; what it has that is not drawn is said, with its line, over
 the diagram.
 Mermaid blocks in Markdown files stay in the Markdown preview, but for a
 state diagram that is run.
+
+**Save the diagram as a picture…** (command menu `u` `P`) writes the diagram
+on show, all of it, to a PNG (two pixels to a point) or an SVG, by the name
+you give it, in the theme's colours. An SVG's words are outlines, so it looks
+the same where the font is not installed.
+
+### A canvas for systems of blocks
+
+**Open the block canvas** (command menu `u` `B`) draws a system as blocks
+with typed ports, wired to each other. It asks for a file, a new one or one
+that is there, and opens the canvas beside its text; with a `.blocks` file in
+front it opens that one's (so does Cmd+Shift+V). The file is the drawing:
+every edit on the canvas is an edit of its text, one undo step, and an edit
+of the text is drawn at once. So a system is diffed, reviewed and merged as
+code is, and the same text always draws the same picture.
+
+```blocks
+# comments, order and spacing are left as they are
+system "Camera"
+
+type pixels = axis[24]
+
+block cam "Image sensor" at 0 0
+  out video  pixels
+  io  ctl    i2c
+
+block isp "Image pipeline" at 30 0
+  in  raw    axis[32]
+
+wire cam.video -> isp.raw "frames"
+```
+
+- `block NAME "label" at X Y`: its label and its place (in cells of the
+  grid) may be left out. Blocks with no place are laid out along their
+  wires, and are given one by the first edit on the canvas.
+- `in`, `out` and `io NAME TYPE`: the ports of the block above. A type is any
+  word, with its width in bits in brackets if it has one: `clock`,
+  `axis[32]`, `can`. blit knows no bus or vendor of its own.
+- `type NAME = TYPE`: a name for a type, so that a width is changed once.
+- `wire BLOCK.PORT -> BLOCK.PORT "label"`: from the port that drives.
+
+**What does not match is marked**: the wire is red and dashed, and says why
+on it (`24 ≠ 32 bits`, `axis ≠ i2c`). Checked are the two types, once their
+names are followed; their widths, where both ends say one; the directions
+(two inputs, two outputs, a wire that runs backwards); and inputs driven
+twice. A port with no type is not checked. A line that does not read is said
+over the drawing, with its number, and the rest is drawn.
+
+| | |
+|---|---|
+| Choose a block | `h` `j` `k` `l` or the arrows, `Tab`, a click |
+| Move it a cell | `H` `J` `K` `L`, Shift and the arrows, or drag it |
+| Into its ports, on to a port's wire, to the wire's other end | `Enter` (`Esc` back out) |
+| Add a block / a port to the one chosen | `a` (`cam "Image sensor"`), or a double click on nothing / `p` (`out video axis[24]`) |
+| Wire the port or block chosen | `w`, then what to: ports that match first. Or drag from a port's dot to another port |
+| Change what is chosen: a name, a label, a type | `e`, or a double click. Its wires follow a new name. With nothing chosen, the title |
+| Take it out, with its wires | `x` or Delete |
+| The next or previous wire that does not match | `]` `[` |
+| Lay all the blocks out again | `o` |
+| Undo / redo | `u` / `U` (or Ctrl+R), Cmd+Z / Cmd+Shift+Z |
+| Save the file | Cmd+S |
+| Its line in the text | `s` |
+
+A ` ```blocks ` block in a Markdown file is drawn in its preview.
 
 ### Running a state machine
 

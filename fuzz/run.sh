@@ -35,6 +35,7 @@ seed exr "$top"/tests/images/*.exr
 seed json "$top"/tests/*.json "$top"/tests/*/*.json "$top"/tests/*/*.ipynb "$top"/tests/*/*.sarif
 seed archive "$top"/tests/*/*.zip
 seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
+seed math
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
 seed wire
 seed fwimage "$top"/tests/elf/*.elf
