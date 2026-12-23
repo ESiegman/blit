@@ -41,6 +41,8 @@ seed wire
 seed fwimage "$top"/tests/elf/*.elf
 seed mcuboot
 seed fsimage
+seed smp
+seed flashwear
 seed kicad "$top"/tests/kicad/*.kicad_sch "$top"/tests/kicad/*.net
 seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.ioc
 seed can

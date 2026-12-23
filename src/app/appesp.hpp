@@ -29,6 +29,10 @@ public:
     void fs_flash();
     void fs_pick();
     void fs_read_board();
+    // A filesystem partition's bytes read off the board into a file (then
+    // fn), the partition picked where there are several.
+    void fs_save_then(std::function<void(const std::string& file, const EspPart&, FsKind)> fn);
+    bool here();  // the project is ESP-IDF's, or its board an ESP32
 
 private:
     bool parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);

@@ -14,9 +14,12 @@
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "appdevices.hpp"
+#include "appdeviceupdate.hpp"
 #include "appemb.hpp"
 #include "appesp.hpp"
 #include "appflash.hpp"
+#include "appflashwear.hpp"
+#include "appflashlayout.hpp"
 #include "appfwimage.hpp"
 #include "appfwlibs.hpp"
 #include "appioc.hpp"
@@ -144,18 +147,25 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
     cmds.own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); }).needs |= kNeedEsp;
+    cmds.own("Show the flash wear from the board", {}, [this] { flash_wear().from_board(); }).needs |= kNeedMcu;
+    cmds.own("Show the flash wear of an image\xE2\x80\xA6", {}, [this] { flash_wear().pick(); }).needs |= kNeedMcu;
     cmds.own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
     cmds.own("Show the BLE exchange as a sequence diagram", {}, [this] { ble().sequence(); });
     cmds.own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
     cmds.own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_sign(); }).needs |= kNeedMcu;
     cmds.own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_pick(); }).needs |= kNeedMcu;
     cmds.own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { fwimage().mcuboot_slots(); }).needs |= kNeedMcu;
+    cmds.own("Device images and updates\xE2\x80\xA6", {}, [this] { device_updates().open(); });
+    cmds.own("Update the device\xE2\x80\xA6", {}, [this] { device_updates().update(); });
+    cmds.own("Confirm the device's running image", {}, [this] { device_updates().confirm(); });
+    cmds.own("Roll the device back to its other image", {}, [this] { device_updates().roll_back(); });
     cmds.own("Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", {}, [this] { trustzone().check_show(); }).needs |= kNeedMcu;
     cmds.own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_bus().watch(); });
     cmds.own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
+    cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });
     cmds.own("Draw the memory map", {}, [this] { memory_maps().draw(); });

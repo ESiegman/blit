@@ -293,6 +293,7 @@ struct Config {
     int bench_warmup = 3;            // "Benchmark commands": each command's runs that are not timed, first (cmdbench.hpp)
     int bench_runs = 10;             // the fewest runs timed of each
     double bench_seconds = 3;        // and more of them, until they took this long
+    int region_warn = 90;            // after a build: a memory region, or a flash partition, this full (%) is warned of (0: only one that is too small) (appflashlayout.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
@@ -328,6 +329,7 @@ struct Config {
     bool term_env_run = true;
     bool term_env_file = true;
     std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
+    int flash_rated_erases = 100000;  // how many erases a sector of flash is rated for: what its wear is measured against (appflashwear.cpp)
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)

@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -497,6 +497,12 @@ not drawn at all when its output is not a terminal), pyOCD (whose bar has
 no percent there), ecpprog (whose IDCODE and status lines a pipe holds
 back until it ends), J-Link Commander, STM32CubeProgrammer and pgrcmd are
 given the terminal itself.
+
+### A layout that cannot work
+
+Before anything is written, blit looks at [what the flash will
+hold](#what-the-flash-will-hold). A bitstream over the firmware, or
+partitions over each other, is asked about first.
 
 ### Only if changed
 
@@ -1368,7 +1374,8 @@ set to. Completion offers the script's own regions, sections and symbols
 first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
 ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
 language server is needed. Cmd+Shift+V (Ctrl+Alt+V on Linux) draws the script's
-[memory map](#a-memory-map-drawn) beside it.
+[memory map](#a-memory-map-drawn) beside it. A region that is too small or
+nearly full is [said after a build](#memory-regions-after-a-build).
 
 ## A memory map drawn
 
@@ -1455,6 +1462,99 @@ its line. The script is written for GNU ld, and LLVM's lld reads it too.
 
 A Markdown file draws a map in a code block that starts with
 ` ```memmap `, as it draws Mermaid's diagrams.
+
+## What the flash will hold
+
+**Show the flash layout** (`\ h = f`) draws a flash as it will be once
+everything is written: the bitstream, the bootloader, the firmware and the
+partitions, to scale, with what is free. What cannot work is red, said
+under the picture, and in the Problems tab at the line that says so. Enter
+or a click goes from a box to that line. The page's tab is brought up to
+date after each build.
+
+It is put together from the first of these the project has:
+
+| Where it is said | What is read |
+|---|---|
+| `flash.parts` in the board of `run.json` | [below](#parts-said-in-runjson) |
+| An ESP-IDF build | `flasher_args.json`, the partition table as built, `sdkconfig`; the lines are the CSV's |
+| A Zephyr build | the partitions in `zephyr.dts` (`fixed-partitions` and `zephyr,mapped-partition`), or nRF Connect's `partitions.yml`; MCUboot and the signed program |
+| Commands that write a flash, in a Makefile, a shell script, a Tcl script or a task | `iceprog`, `ecpprog`, `openFPGALoader -f`, `esptool`, `st-flash`, `dfu-util` and Vivado's `write_cfgmem`, each with its offset; variables are worked out, nothing is run |
+| The board alone | its bitstream, or its program where it is linked |
+
+A bitstream is known by its first bytes: AMD (Xilinx) `.bit` and `.bin`,
+Lattice iCE40, and Lattice's others (ECP5 and the like).
+
+**What cannot work:** two files over each other (it says by how much, and
+the first free sector), partitions over each other or past the end of the
+flash, a file too big for its partition, or not at its start, a program
+over a bootloader's trailer, and a program linked to run from an address
+it is not written to. **What is warned of:** two files in one erase sector
+(writing one erases a part of the other), a partition nearly full, an
+update that does not fit the other slot, and a linker script that lets the
+program grow past its partition.
+
+Before **Flash the board** or **Program the FPGA's flash** writes
+anything, the same is looked at. If it cannot work, blit asks, with
+"Don't flash it" first. A script is refused.
+
+### Memory regions after a build
+
+After a build, a memory region that overflowed is an error in the Problems
+tab, with its line in the linker script. One that is nearly full is a
+warning. The numbers come from the program's linker map, from
+`-Wl,--print-memory-usage`, or from the linker's own error, by GNU ld or
+LLVM's lld (whose map does not list the regions, so the linker script is
+read for them). A `.heap` or `.stack` section is not counted: many scripts
+give those all that is left.
+
+`blit.opt.build.region_warn = 90` is how full, in percent, is nearly full,
+for a region and for a partition. `0` warns only of what does not fit.
+
+This is looked at when the project's run configuration has a board, or the
+linker says how full its regions are.
+
+### Parts said in run.json
+
+For a flash no build describes, name the parts:
+
+```json
+"board": {
+  "elf": "fw/build/fw.elf",
+  "bitstream": "impl/top.bit",
+  "flash": {
+    "tool": "openfpgaloader", "board": "arty",
+    "size": "16M",
+    "parts": [
+      { "name": "firmware", "file": "fw/build/fw.bin", "at": "0x400000", "room": "1M" },
+      { "name": "settings", "at": "0xFF0000", "room": "64K" }
+    ]
+  }
+}
+```
+
+- `file` is what is written. Without one, the room is only kept.
+- `at` is from the flash's start, or an address the processor reads it at.
+  An ELF, Intel HEX, S-record or UF2 file has its own addresses and needs none.
+- `room` is how much is kept for it.
+- `size` is the flash's own size. For a microcontroller blit knows, it is the chip's.
+- `mapped` is the address the processor reads the flash at (`"0x20000000"`),
+  so that the linker script's regions can be compared with the parts.
+
+The board's `bitstream` is at the start and its `elf` where it is linked,
+unless a part says otherwise.
+
+### Limits
+
+- A command whose offset comes from another program (`$(shell ...)`) is not
+  placed: the page says which. So is a file that is not built yet.
+- When two files go to one place, the page has the board's own, else the
+  newer one, and says so.
+- A bitstream that is compressed or encrypted has its real size only once it is built.
+- Not tried on a real board, nor with files from a real Vivado, ESP-IDF,
+  Zephyr or nRF Connect build: those were written in the layout their
+  documentation and sources give. The Lattice bitstreams and the linkers'
+  output and maps are the real tools'.
 
 ## Board actions
 
@@ -1644,6 +1744,41 @@ the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
 with esptool first. A FAT partition the board has written to may be
 shifted by wear levelling, and then can't be read as it is.
 
+## Flash wear
+
+**Show the flash wear from the board** (`\ h H w`) reads a filesystem's
+partition off the board and draws how often each of its sectors was
+erased, as a map: one square a sector, coloured by its erases, with what it
+is used for (file data, metadata, free, spare). In an ESP-IDF project it is
+a partition of the table, read by esptool; for any other board you type the
+flash address and size, and the tool the board is flashed with reads them
+(picotool, OpenOCD, pyOCD, STM32CubeProgrammer, J-Link; OpenOCD for a tool
+that reads nothing back). **Show the flash wear of an image…** (`\ h H i`)
+draws a file already read off a board. Only reading is done: the board's
+flash is not written.
+
+`h j k l`, the arrows or a click choose a sector, whose address, use and
+erases are said at the bottom; `w` the most worn; `c` colours by the most
+worn sector or by the erases a sector is rated for
+(`blit.opt.flash.rated_erases`, 100000: look it up in your flash's
+datasheet); `t` opens it as a table; `r` reads again; Esc chooses none.
+
+The numbers are the ones the filesystem keeps for itself, and none keeps
+them all, so each says what it is:
+
+- **LittleFS** numbers each erase of a metadata block, in the block. For
+  the two superblocks (0 and 1) that is their own count ("counted"). Any
+  other pair's count goes along when LittleFS moves a directory to fresh
+  blocks to spread the wear, so it is "its directory's count": some of
+  those erases were elsewhere. File data and free blocks have none.
+- **ESP-IDF's wear levelling** (under FAT) counts erases over the whole
+  partition and deals them out evenly, so its data sectors all have the
+  same number, an "average". Its own state sectors are counted. The count
+  starts over from time to time, and the table says after how many erases.
+- **SPIFFS** keeps no count for each sector, FAT without wear levelling
+  none at all, and an encrypted partition can't be read this way: blit
+  says which.
+
 ## Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`\ h V s`) runs MCUboot's `imgtool
@@ -1678,6 +1813,53 @@ esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
 confirms itself), a permanent one, or a revert of an unconfirmed test.
+
+## Device updates
+
+**Device images and updates…** (`\ h V d`) lists the images on a device
+that boots with MCUboot and answers SMP (Zephyr's MCUmgr, and the others
+that speak it), over its serial port or Bluetooth, with no other tool
+needed. Choose one of this machine's serial ports, or **Scan for Bluetooth
+devices…**, which puts those that say they answer SMP first; or type
+`/dev/ttyACM0 921600` (another speed) or `ble:ADDRESS`. The firmware needs
+SMP switched on: in Zephyr `CONFIG_MCUMGR`, its image and OS groups, and
+the UART, shell or Bluetooth transport.
+
+The tab has a row for each slot, with its image's version, hash and what
+it is (running, on test, confirmed, swapped in at the next reset), and says
+what the next reset does. Its keys:
+
+| Key | |
+|---|---|
+| `u` | send a signed image, have it tried at a reset, reset, and check what runs then (**Update the device…**, `\ h V u`) |
+| `c` | confirm the image that runs, so that it stays (**Confirm the device's running image**, `\ h V c`) |
+| `b` | go back to the other image (**Roll the device back to its other image**, `\ h V b`) |
+| `x` | reset the device |
+| `l` | send an image only |
+| `t` | try the image on the cursor's row at the next reset |
+| `e` | erase the slot on the cursor's row (asked first) |
+| `r` | read the images again, or connect again |
+| `o` | another device |
+| Esc | stop what is under way |
+
+An update is on test until you confirm it: if the new image does not
+start, hangs until its watchdog resets it, or is reset for any reason
+before then, MCUboot puts the old one back. `b` does that by hand: an
+image on test is undone by a reset, and from a confirmed one the other
+image is confirmed and swapped in. After each reset blit asks the device
+which image it runs, so one the bootloader refused (signed with another
+key, say) is told as that and not as an update.
+
+The signed images found in the project are offered, the newest first; a
+path can be typed. A file that is not a whole, signed MCUboot image is not
+sent, and one that is on the device already is not sent twice. An upload
+that was cut off goes on from where the device says it is.
+
+The port is shared as the others are ([Devices](#devices)): a serial
+monitor on it lets go while the tab is open and connected, and a flash
+borrows it from the tab. Scripts need [hardware armed](hardware-tests.md#only-while-armed) for all of
+this. The ports are this machine's; a board on a machine reached over ssh
+is not updated this way.
 
 ## Wokwi
 

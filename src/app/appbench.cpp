@@ -37,6 +37,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
@@ -94,6 +95,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -1017,6 +1019,7 @@ void App::run_script(const char* script) {
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
+        if (what == "flashlayout") return flash_layout().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
@@ -2557,6 +2560,8 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "flashweardump") {  // the Flash wear tab: each sector's erases and use, what is chosen
+            std::fprintf(stderr, "%s\n", flash_wear().dump().c_str());
         } else if (verb == "netlistdump") {  // a vendor's schematic: what is drawn, what is chosen, the path
             std::fprintf(stderr, "%s\n", netlist().dump().c_str());
         } else if (verb == "netlistwait") {  // the netlist read (or written by Vivado) and drawn (60 s at most)
@@ -2810,6 +2815,8 @@ void App::run_script(const char* script) {
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
             if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
+        } else if (verb == "layoutwait") {  // the flash's layout and the regions' use, read after a build or for "Show the flash layout"
+            if (!settle_until([&] { return !flash_layout().busy(); }, 60'000)) std::fprintf(stderr, "layoutwait: still reading at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median

@@ -45,6 +45,9 @@ struct BoardMemory {
 // `count` values of `bits` (8, 16 or 32) from `at` on.
 BoardMemory board_memory_read(const Board& b, u64 at, u32 count, int bits);
 BoardMemory board_memory_write(const Board& b, u64 at, const std::vector<u32>& values, int bits);
+// `size` bytes of the board's flash saved in `file`: from `at` on, where the
+// chip sees them (an ESP32's: from there in its flash). It may reset it.
+BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string& file);
 // What the read printed, as its values, whichever tool it was ("0x20000000:
 // 00000001 00000002", "20000000 = 01 02", a line of values alone). False
 // when not all of them are there.

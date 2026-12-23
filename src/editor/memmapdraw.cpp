@@ -260,7 +260,7 @@ bool memmap_layout(std::string_view src, const DiagramStyle& style, Drawing* out
     }
     // What is wrong, said under it.
     for (const MemProblem& p : plan.problems) {
-        for (const std::string& l : diagram_wrap({"line " + std::to_string(p.line) + ": " + p.text}, wide, size, font)) {
+        for (const std::string& l : diagram_wrap({(p.line ? "line " + std::to_string(p.line) + ": " : std::string()) + p.text}, wide, size, font)) {
             out->text(l, left, y + font.ascent(size), size, style.palette.of(p.severity == 1 ? kMdError : kMdMuted), font);
             y += line;
         }

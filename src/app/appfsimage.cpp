@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "appesp.hpp"
+#include "boardcmd.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "flash.hpp"
@@ -180,24 +181,35 @@ void EspFeature::fs_pick() {
     });
 }
 
-void EspFeature::fs_read_board() {
+bool EspFeature::here() {
     std::string chip, port;
-    if (!board(&chip, &port)) return status_.notify("Reading the filesystem off a board is for ESP-IDF projects (an RP2040's: picotool save -r, then Show a filesystem image…)", 1);
-    fs_partition_then([this, chip, port](const EspPart& p, FsKind kind) {
+    return board(&chip, &port);
+}
+
+void EspFeature::fs_save_then(std::function<void(const std::string&, const EspPart&, FsKind)> fn) {
+    fs_partition_then([this, fn](const EspPart& p, FsKind kind) {
         const std::string dir = cache_dir() + "/fsimage";
         std::string why;
         if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the image read", 1);
         const std::string out = dir + "/" + p.name + ".bin";
-        const std::string cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" +
-                                (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
-                                hexs(p.offset) + " " + hexs(p.size) + " " + sh_word(out);
-        device_run(devices_, tasks_, status_, claim(port, "reading its " + p.name + " partition"), workspace_.work_root(), cmd, "Read the " + p.name + " partition", DeviceAfter::kAsWas, [this, out, kind, size = p.size, name = p.name](int status) {
-            if (status != 0) return status_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
-            std::string head;
-            fs_read(out, &head, 64 * 1024);
-            const FsKind seen = fs_image_kind(head);
-            fs_unpack(out, seen != FsKind::kUnknown ? seen : kind, size);
+        Board b;
+        board(&b.chip, &b.port);
+        b.flash = "esptool";
+        device_run(devices_, tasks_, status_, claim(b.port, "reading its " + p.name + " partition"), workspace_.work_root(), board_flash_save(b, p.offset, p.size, out).command, "Read the " + p.name + " partition", DeviceAfter::kAsWas, [this, out, fn, p, kind](int status) {
+            if (status == 127) return status_.notify("esptool is not installed", 1);
+            if (status != 0) return status_.notify("esptool could not read the " + p.name + " partition: its output is in its tab", 1);
+            fn(out, p, kind);
         });
+    });
+}
+
+void EspFeature::fs_read_board() {
+    if (!here()) return status_.notify("Reading the filesystem off a board is for ESP-IDF projects (an RP2040's: picotool save -r, then Show a filesystem image\xE2\x80\xA6)", 1);
+    fs_save_then([this](const std::string& out, const EspPart& p, FsKind kind) {
+        std::string head;
+        fs_read(out, &head, 64 * 1024);
+        const FsKind seen = fs_image_kind(head);
+        fs_unpack(out, seen != FsKind::kUnknown ? seen : kind, p.size);
     });
 }
 

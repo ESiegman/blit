@@ -314,6 +314,10 @@ if(BLIT_DEV)
   add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
+  # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -639,6 +643,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
   target_include_directories(blit_termkeys_test PRIVATE src/editor)
   add_test(NAME termkeys COMMAND blit_termkeys_test)
+  # Device updates over SMP, against a simulated device (tests/smp_test.cpp).
+  add_executable(blit_smp_test tests/smp_test.cpp src/editor/smp.cpp src/editor/smpsession.cpp src/editor/cbor.cpp src/editor/mcuboot.cpp src/editor/embcheck.cpp)
+  target_link_libraries(blit_smp_test PRIVATE blit_core blit_sign)
+  add_test(NAME smp COMMAND blit_smp_test)
+  # A flash's wear, from images LittleFS and ESP-IDF wrote (tests/flashwear_test.cpp).
+  add_executable(blit_flashwear_test tests/flashwear_test.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/fsimage.cpp)
+  target_link_libraries(blit_flashwear_test PRIVATE blit_core)
+  add_test(NAME flashwear COMMAND blit_flashwear_test ${CMAKE_SOURCE_DIR}/tests/flashwear)
   # Filesystem images (tests/fsimage_test.cpp).
   add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)
@@ -1257,6 +1269,8 @@ if(BLIT_DEV)
     blit_drive_test(devices)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.
     blit_drive_test(hwtests)
+    # Device updates over SMP: a simulated MCUboot device on a serial port and over Bluetooth, an image rolled back when not confirmed; flash wear from a board and an image.
+    blit_drive_test(deviceupdate)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
@@ -1301,6 +1315,8 @@ if(BLIT_DEV)
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.
     blit_drive_test(blockram)
+    # What the flash will hold: a bitstream over the firmware, partitions over each other, memory regions full after a build.
+    blit_drive_test(flashlayout)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.

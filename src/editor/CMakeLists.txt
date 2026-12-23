@@ -101,6 +101,9 @@ target_sources(blit PRIVATE
   filelist.cpp
   flowpage.cpp
   flash.cpp
+  flashfind.cpp
+  flashlayout.cpp
+  flashparts.cpp
   floorplan.cpp
   floorplandraw.cpp
   floorplannextpnr.cpp
@@ -241,6 +244,15 @@ target_sources(blit PRIVATE
   matlabdap.cpp
   matlabsession.cpp
   mcuboot.cpp
+  blehelper.cpp
+  cbor.cpp
+  flashwear.cpp
+  flashweardraw.cpp
+  flashwearesp.cpp
+  flashwearlfs.cpp
+  portrows.cpp
+  smp.cpp
+  smpsession.cpp
   memchart.cpp
   handoff.cpp
   handofflitex.cpp
@@ -251,6 +263,7 @@ target_sources(blit PRIVATE
   memmap.cpp
   memmapdraw.cpp
   memmapld.cpp
+  regionuse.cpp
   mindmap.cpp
   misra.cpp
   mltbx.cpp

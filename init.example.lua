@@ -387,6 +387,7 @@
 -- blit.opt.terminal.env_file = true            -- and the folder's .env file
 
 ---------------------------------------------------------------- building
+-- blit.opt.build.region_warn = 90  -- after a build: a memory region or a flash partition this full, in %, is warned of (0: only one that is too small)
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
 -- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
 -- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
@@ -410,6 +411,7 @@
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
 -- blit.opt.serial.line_end = "cr"  -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)
+-- blit.opt.flash.rated_erases = 100000  -- the erases a sector of the board's flash is rated for, which flash wear is a share of
 -- blit.opt.rtt.line_end = "lf"  -- what Return sends down an RTT channel: "cr", "lf" or "crlf" (each tab can change it)
 
 ---------------------------------------------------------------- waves and timelines
