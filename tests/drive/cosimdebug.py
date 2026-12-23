@@ -85,6 +85,19 @@ def test_debug(t):
         t.check(what + "over", out[-1].endswith(", its simulator ended"), True)
 
 
+def test_waves_with_no_watch(t):
+    # The folder's watch silent, as a Mac's may be of a file its writer still
+    # has open: the waves are read up to each stop all the same.
+    p = with_bench(t, "wb", simulators(t)[0])
+    with open(t.path("init.lua"), "a") as f:
+        f.write('blit.opt.panel.watch_poll = "always"\n')  # (looked at, once an hour)
+    look = "debugwait:stopped;cosimwait;debugwait:answers;settle;cosimdump;frame;wavewait;wavedump;"
+    out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;%skey:F10;%s" % (p, line_of(p + "/fw/timer.c", "void timer_isr") + 1, look, look),
+              p + "/fw/timer.c", timeout=170, env={**debuggers(t)[0][1], "BLIT_WATCH_POLL_MS": "3600000"})
+    cursor, design = cursor_time(out), design_time(out)
+    t.check("two stops, the cursor at each (%s, %s)" % (cursor, design), len(design) == 2 and design[0] < design[1] and there(cursor, design), True)
+
+
 def test_stopped_by_the_design(t):
     simulator = simulators(t)[0]
     env = debuggers(t)[0][1]

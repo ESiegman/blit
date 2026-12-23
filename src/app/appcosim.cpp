@@ -81,6 +81,7 @@ struct CosimFeature::CosimUi {
     // up to there, and whether the waves' cursor is still to go there.
     u64 ps = 0, bytes = 0;
     bool placing = false;
+    bool asked = false;  // (the waves told to read on to there)
     bool first = false;  // (of the run's stops: the clocks before it shown)
 };
 
@@ -275,6 +276,7 @@ void CosimFeature::stopped(const std::string& answer) {
     u.ps = cosim_time_read(answer);
     u.bytes = size_of(u.waves);
     u.placing = u.ps != 0 && u.bytes != 0;
+    u.asked = false;
     if (!u.placing) return;
     if (!std::exchange(u.opened, true)) {
         u.first = true;
@@ -318,7 +320,10 @@ void CosimFeature::waves_read() {
         }
     }
     if (!u.placing) return;
-    hdl_tools_.wave_read_if_changed(*v);
+    // (Longer than what has been read of it: read on, once for each stop.)
+    const u64 read = WaveTabs::bytes_read(*v);
+    const bool longer = read && read < u.bytes && !std::exchange(u.asked, true);
+    hdl_tools_.wave_read_if_changed(*v, longer);
     double ns = 0;
     if (WaveTabs::bytes_read(*v) < u.bytes || !WaveTabs::unit_ns(*v, &ns) || ns <= 0) return;  // (more of it is still to be read)
     u64 last = 0;

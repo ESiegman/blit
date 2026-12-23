@@ -438,7 +438,7 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
         if (!d || d->loading || d->wave || d->sch || !hdl_source(d->ed.path)) continue;
         if (!looked) {
             looked = true;
-            hdl_tools_.wave_read_if_changed(*v);  // (a rerun's dump, its tab behind: the values are the new run's, not the last's)
+            hdl_tools_.wave_read_if_changed(*v, false);  // (a rerun's dump, its tab behind: the values are the new run's, not the last's)
             const u64 now = SDL_GetTicksNS();
             if (!hdlw_->ix || now - hdlw_->ix_ns > 1'000'000'000) hdlw_->ix = hdl_index_now(), hdlw_->ix_ns = now;
         }
