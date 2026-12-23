@@ -67,6 +67,13 @@ def test_hls_project(t):
     t.write("hls/fir.cpp", "void fir(int* y, int x) { *y = x; }\n")
     out = scan(t, d, "allows:Run HLS synthesis;allows:Point clangd at Vitis HLS's headers;allows:Show the pins")
     t.check("an HLS project: its HLS commands, not a board's pins", out[-3:], ["yes", "yes", "no"])
+    # Another HLS tool's run in a C project: its schedule can be shown, and
+    # Vitis HLS's own commands are not offered; a plain project has neither.
+    t.write("bambu/dot.c", "int dot(int a) { return a; }\n")
+    both = "allows:Show the HLS schedule;allows:Run HLS synthesis"
+    t.check("no run yet: no schedule", scan(t, t.path("bambu"), both)[-2:], ["no", "no"])
+    t.write("bambu/HLS_output/dot/dot/HLS_scheduling.dot", "digraph G {\n}\n")
+    t.check("a run of another tool: its schedule", scan(t, t.path("bambu"), both)[-2:], ["yes", "no"])
 
 
 def test_hip_kernels(t):

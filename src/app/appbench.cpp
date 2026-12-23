@@ -37,6 +37,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
@@ -107,6 +108,7 @@
 #include "appjson.hpp"
 #include "appbusregs.hpp"
 #include "apphandoff.hpp"
+#include "apphls.hpp"
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
 #include "appcosim.hpp"
@@ -1013,6 +1015,7 @@ void App::run_script(const char* script) {
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
+        if (what == "flashlayout") return flash_layout().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
@@ -2346,7 +2349,7 @@ void App::run_script(const char* script) {
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's or a design's graph asked for drawn (they are painted on a thread; 20 s at most)
-            if (!settle_until([&] { return !ir_graphs().busy() && !design_graphs().busy() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
+            if (!settle_until([&] { return !ir_graphs().busy() && !design_graphs().busy() && !hls().reading() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
         } else if (verb == "diagramtab") {  // the diagram tab in front: its diagram, its nodes placed (the chosen one >), its picture
             std::fputs(diagram_tabs().dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)
@@ -2799,6 +2802,8 @@ void App::run_script(const char* script) {
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
             if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
+        } else if (verb == "layoutwait") {  // the flash's layout and the regions' use, read after a build or for "Show the flash layout"
+            if (!settle_until([&] { return !flash_layout().busy(); }, 60'000)) std::fprintf(stderr, "layoutwait: still reading at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median

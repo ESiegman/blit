@@ -107,6 +107,7 @@
 #include "appstreamhealth.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"

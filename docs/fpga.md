@@ -250,6 +250,52 @@ tab, as **Show the HLS report** (`\hvx`) does for the last run:
 (Tested with stand-ins for `v++` and `vitis-run` and reports written by
 hand in Vitis HLS's layout, not with Vitis HLS itself.)
 
+### The HLS schedule
+
+**Show the HLS schedule** (`\hvJ`) draws why a loop takes the cycles it
+does, from what the project's newest run left, Vitis HLS's or Bambu's. The
+clock cycles go across. Each operation is a row: its name, its C++ line, a
+bar over the cycles it takes (from where in its first cycle it starts to
+where in its last it ends), and why it starts no sooner:
+
+- it waits for another operation's result, ready so far into the cycle;
+- that result came too late in its cycle for this one to fit before the
+  clock's edge, with the times;
+- its memory's ports are taken, or the unit it runs on, and by what;
+- it comes after a loop or a call;
+- nothing in the report holds it there.
+
+A loop is a box round its rows, with its interval (II), the one wanted, the
+cycles of a pass and how many passes, and a dashed line where each next
+pass starts. Under its name is what keeps the passes apart: what the tool
+said, a value one pass needs from the one before, or a memory used more
+often in a pass than it has ports. A loop that missed its interval is red.
+Operations that take no time (an address, a widened number) are left out
+and counted at the top.
+
+Asked for from a C or C++ file, it opens on the cursor's line, that line's
+first operation chosen. The command is offered in a Vitis HLS or FPGA
+project, and in any folder with a run in it; after a first run of Bambu,
+**Look for targets again** finds it. `j` and `k` choose another: lines go to it from what
+it needs, dashed from what it needs of the pass before. Enter goes to
+its C++ line, or into the function a call runs (Backspace goes back up). A
+long function's loops are diagrams of their own, gone into the same way.
+`t` opens it all as tables.
+
+- **Vitis HLS**: any synthesis leaves the schedule
+  (`.autopilot/db/NAME.verbose.sched.rpt` in the solution). Its log adds
+  what it said of each loop that missed its interval; without the log, that
+  is said and the reasons are the schedule's own.
+- **Bambu** (the open HLS tool of PandA): run it with its graphs and its
+  output kept, `bambu --print-dot -v4 ... 2> bambu.log`, for the
+  `HLS_output/dot` folder. Those graphs name no C++ line, so blit works the
+  lines out from the source and marks them `~`; they may be a line beside
+  the right one. A debug build of Bambu also writes `.raw` dumps with the
+  exact lines, and where one matches the schedule its lines are used.
+
+(Tested with reports written by hand in the layout each tool's reports
+have; neither Vitis HLS nor Bambu itself has been run.)
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
@@ -566,6 +612,14 @@ that file's tab, unsaved: one undo, and in the diff. The line under the
 package says what the ball at the cursor is: its name, function, bank and
 port.
 
+## Bitstream and firmware in one flash
+
+When the FPGA's flash holds a bitstream with firmware behind it, **Show the
+flash layout** (`\h=f`) draws both, and says when the bitstream has grown
+over the firmware. It reads the offsets in a Makefile, a script, Vivado's
+`write_cfgmem` or `run.json`: see [What the flash will
+hold](embedded.md#what-the-flash-will-hold).
+
 ## A new program without place and route
 
 A soft processor's program lives in the FPGA's block RAM, whose contents
@@ -649,6 +703,8 @@ stand-ins for it and for the programmers.)
 `$readmemh` or `$readmemb` reads, or a `.coe`) in a tab: each word with
 its number, its address, its value, its bytes as text, and its
 instruction. Gaps an `@` leaves are said, and so are `x` and `z` digits.
+To make one (a sine, a test pattern, random words), see
+[Generated tables and test data](code.md#generated-tables-and-test-data).
 
 | Key | |
 |---|---|

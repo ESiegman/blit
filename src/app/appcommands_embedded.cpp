@@ -19,6 +19,7 @@
 #include "appesp.hpp"
 #include "appflash.hpp"
 #include "appflashwear.hpp"
+#include "appflashlayout.hpp"
 #include "appfwimage.hpp"
 #include "appfwlibs.hpp"
 #include "appioc.hpp"
@@ -164,6 +165,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
+    cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });
     cmds.own("Draw the memory map", {}, [this] { memory_maps().draw(); });

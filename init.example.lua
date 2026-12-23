@@ -387,6 +387,7 @@
 -- blit.opt.terminal.env_file = true            -- and the folder's .env file
 
 ---------------------------------------------------------------- building
+-- blit.opt.build.region_warn = 90  -- after a build: a memory region or a flash partition this full, in %, is warned of (0: only one that is too small)
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
 -- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
 -- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)

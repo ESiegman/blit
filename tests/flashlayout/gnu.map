@@ -1,0 +1,70 @@
+
+Merging object attributes
+
+
+There are no discarded input sections
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x08000000         0x00001000         xr
+RAM              0x20000000         0x00000800         xrw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+
+.text           0x08000000      0xf5c
+ *(.text*)
+ .text          0x08000000       0x20 a3900.o
+                0x08000000                _start
+ *(.rodata*)
+ .rodata        0x08000020      0xf3c a3900.o
+                0x08000020                big
+
+.glue_7         0x08000f5c        0x0
+ .glue_7        0x08000f5c        0x0 linker stubs
+
+.glue_7t        0x08000f5c        0x0
+ .glue_7t       0x08000f5c        0x0 linker stubs
+
+.vfp11_veneer   0x08000f5c        0x0
+ .vfp11_veneer  0x08000f5c        0x0 linker stubs
+
+.v4_bx          0x08000f5c        0x0
+ .v4_bx         0x08000f5c        0x0 linker stubs
+
+.iplt           0x08000f5c        0x0
+ .iplt          0x08000f5c        0x0 a3900.o
+
+.rel.dyn        0x08000f5c        0x0
+ .rel.iplt      0x08000f5c        0x0 a3900.o
+
+.data           0x20000000        0x4 load address 0x08000f5c
+ *(.data*)
+ .data          0x20000000        0x4 a3900.o
+                0x20000000                counter
+
+.igot.plt       0x20000004        0x0 load address 0x08000f60
+ .igot.plt      0x20000004        0x0 a3900.o
+
+.bss            0x20000004      0x4b0 load address 0x08000f60
+ *(.bss*)
+ .bss           0x20000004      0x4b0 a3900.o
+                0x20000004                zero
+
+.heap           0x200004b4      0x34c load address 0x08000f60
+                0x20000800                        . = (ORIGIN (RAM) + LENGTH (RAM))
+ *fill*         0x200004b4      0x34c 
+LOAD a3900.o
+OUTPUT(program.elf elf32-littlearm)
+LOAD linker stubs
+
+.comment        0x00000000       0x26
+ .comment       0x00000000       0x26 a3900.o
+                                 0x27 (size before relaxing)
+
+.ARM.attributes
+                0x00000000       0x2e
+ .ARM.attributes
+                0x00000000       0x2e a3900.o

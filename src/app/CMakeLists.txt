@@ -24,6 +24,7 @@ add_executable(blit
   appcan.cpp
   appcapture.cpp
   appbram.cpp
+  appflashlayout.cpp
   appchip.cpp
   appci.cpp
   appcite.cpp
@@ -32,6 +33,7 @@ add_executable(blit
   appcmake.cpp
   appcmduse.cpp
   appcolumns.cpp
+  appdatagen.cpp
   appcommands.cpp
   appcommands_code.cpp
   appcommands_debug.cpp

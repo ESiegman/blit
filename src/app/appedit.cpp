@@ -8,6 +8,7 @@
 #include "appbitfields.hpp"
 #include "appdoccomment.hpp"
 #include "appcolumns.hpp"
+#include "appdatagen.hpp"
 #include "appnumber.hpp"
 #include "appsnippet.hpp"
 #include "apptransform.hpp"
@@ -828,6 +829,9 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Add to the numbers selected\xE2\x80\xA6", {}, [this] { column_tools().arithmetic(false); }).needs |= kNeedText;
     cmds.own("Multiply the numbers selected\xE2\x80\xA6", {}, [this] { column_tools().arithmetic(true); }).needs |= kNeedText;
     cmds.own("Sum the numbers selected", {}, [this] { column_tools().sum(); }).needs |= kNeedText;
+    // Lookup tables, bit sequences, random numbers and UUIDs (appdatagen.cpp).
+    cmds.own("Generate a table or test data\xE2\x80\xA6", {}, [this] { datagen().open(); });
+    cmds.own("Generate the file's data again", {}, [this] { datagen().again(); }).needs |= kNeedText;
     // The Markdown table or the matrix literal at the cursor.
     auto table = [&](const char* title, TableEdit edit) { cmds.own(title, {}, [this, edit] { column_tools().table(edit); }).needs |= kNeedText; };
     table("Move the table's column left", {TableOp::kMove, true, false});
