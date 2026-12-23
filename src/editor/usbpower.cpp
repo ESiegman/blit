@@ -17,11 +17,10 @@ struct Row {
 
 // Yepkit's boards, by ykushcmd: the first YKUSH is its default, the others a word of their own.
 std::vector<std::string> ykush(const char* model, const std::string& hub, const std::string& port, bool on) {
-    std::vector<std::string> a = {"ykushcmd"};
-    if (*model) a.emplace_back(model);
-    if (!hub.empty()) a.insert(a.end(), {"-s", hub});
-    a.insert(a.end(), {on ? "-u" : "-d"});
-    if (std::string_view(model) != "ykushxs") a.push_back(port);  // (it has the one)
+    std::vector<std::string> a;
+    a.reserve(6);
+    for (const std::string& word : {std::string("ykushcmd"), std::string(model), std::string(hub.empty() ? "" : "-s"), hub, std::string(on ? "-u" : "-d"), std::string_view(model) == "ykushxs" ? std::string() : port})  // (it has the one)
+        if (!word.empty()) a.push_back(word);
     return a;
 }
 
