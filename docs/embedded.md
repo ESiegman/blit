@@ -1926,21 +1926,85 @@ what goes by on it: a SocketCAN one (`can0`, `vcan0`) through can-utils'
 **Open a CAN log…** (`\ h q o`) reads a log instead: `candump -L`'s
 lines, candump's own layout, python-can's logger's, or a Vector ASC log.
 
-Either way the frames go through the project's DBC (the `.dbc` there is,
-or the one picked when there are several; with none they are shown raw)
-into the **CAN bus** tab: a row for each id, with its message's name, how
-many frames came, their period and the last one's bytes, and under it its
-signals decoded (Intel and Motorola byte orders, signed ones, factor,
-offset and unit, multiplexed signals by their multiplexer's value, and
-value tables' names: `Gear = Drive`). The same frames go into a VCD in a
-wave tab beside it, each message's signals a trace (with the bus's id,
-length and data), so a signal can be measured and compared there as any
-other. While watching, the tab and the wave read on as frames come.
+Either way the frames go through the project's CAN database, a DBC or a
+KCD file (Kayak's XML): the one there is, or the one picked when there are
+several (and, of a KCD file with several buses, the bus picked). With none
+they are shown raw. The **CAN bus** tab has a row for each id, with its
+message's name, how many frames came, their period and the last one's bytes,
+and under it its signals decoded (Intel and Motorola byte orders, signed and
+floating point ones, factor, offset and unit, multiplexed signals by their
+multiplexer's value, and value tables' names: `Gear = Drive`). The same
+frames go into a VCD in a wave tab beside it, each message's signals a trace
+(with the bus's id, length and data), so a signal can be measured and
+compared there as any other. While watching, the tab and the wave read on as
+frames come.
 
-In the tab, `s` (or **Send a CAN frame…**, `Space h q s`) sends one, typed
+In the tab, `s` (or **Send a CAN frame…**, `\ h q s`) sends one, typed
 as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
-**Stop watching the CAN bus**) stops watching.
+**Stop watching the CAN bus**, `\ h q x`) stops watching.
+
+### Finding unknown signals
+
+The bytes that have changed since the tab was opened are lit in each row:
+in one colour where one of the database's signals has them, in another where
+none does, on a lit background if they changed in the last half second. `b` (or
+**Show the bits of the CAN messages (on or off)**, `\ h q b`) puts each
+message's bits under it, highest first in each byte, lit the same way, and
+lists the changing ones that are in no signal as the fields they look to be,
+written `START|LENGTH` as a DBC does: `changes, in no signal: 60|4 (32
+changes)`. Bits side by side are taken for one field until one changes
+clearly more often than the bit below it, as the lowest bit of the next
+field does.
+
+`c` (or **Forget which CAN bits have changed**, `\ h q c`) starts over: press
+it, then a pedal or a switch, and what lights up is what that moved.
+
+### J1939
+
+On a J1939 bus (trucks, tractors, marine engines) a message is known by its
+parameter group, not its whole id, so the database's message is found
+whoever sends it and at whatever priority. Under each id the tab says what
+is in it: `PGN 65226, from 00 to all, priority 6`. Values J1939 keeps for
+"not available" and "error" are said as that, and left out of the wave.
+
+A message longer than 8 bytes comes in several frames (up to 1,785 bytes,
+announced to all or sent to one address). blit joins them and gives the whole
+message a row, a decode and a wave of its own; one whose frames stopped
+coming is counted in the header as cut short.
+
+blit reads a bus this way when the DBC says so (`VFrameFormat` or
+`ProtocolType`), or once a message has come in several frames. `j` (or **Read
+the CAN bus as J1939 (on or off)**, `\ h q j`) sets it by hand, as a KCD file
+has no way to say it. The names of parameter groups are the database's to
+give (SAE sells the list), so without a database only the
+protocol's own groups have a name.
+
+### Replaying a log
+
+**Replay a CAN log…** (`\ h q r`, or `r` in the tab of a log) sends a log's
+frames onto a bus again. It asks for the log, which of its buses if it has
+several, the bus to send onto (any that can be watched), and how: at the log's
+own speed, a multiple of it, as fast as the bus takes them, or one frame at a
+time. A SocketCAN bus (`can0`, or a virtual one, `vcan0`) is written to
+directly, any other through python-can.
+
+The **CAN replay** tab shows the frames just sent and those next, decoded,
+and how late after the log's times they went out, on average and at most.
+
+| Key | Command | |
+|---|---|---|
+| `p` | **Pause the CAN replay, or go on** (`\ h q p`) | |
+| `n` | **Send the CAN replay's next frame** (`\ h q n`) | and pauses after it |
+| `+`, `-` | | faster, slower |
+| `x` | **Stop the CAN replay** (`\ h q X`) | closing the tab does too |
+
+Error frames in a log are left out, as only a bus makes those. A log with no
+times (candump's without `-t` or `-L`) can be sent a frame at a time or all
+at once. A script can begin or drive a replay only while [hardware is armed for
+scripts](plugins.md#limits-and-hardware).
+
+### As a sequence diagram
 
 **Show the CAN bus as a sequence diagram** (`\ h q d`) opens a [diagram
 tab](files.md#diagram-tabs) of the last 2,000 frames, watched or from
