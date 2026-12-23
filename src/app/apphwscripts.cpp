@@ -11,6 +11,7 @@
 #include "boardactions.hpp"
 #include "boardcmd.hpp"
 #include "build.hpp"
+#include "config.hpp"
 #include "devicelist.hpp"
 #include "elf.hpp"
 #include "flash.hpp"

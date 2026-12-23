@@ -9,6 +9,7 @@
 #include "boardaccess.hpp"
 #include "build.hpp"
 #include "buildaccess.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"

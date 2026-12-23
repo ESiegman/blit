@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "buildscan.hpp"
 #include "hwgate.hpp"
 #include "hwtests.hpp"
 #include "tests.hpp"
