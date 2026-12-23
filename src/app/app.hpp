@@ -150,6 +150,7 @@ class RtosFeature;
 class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
+class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
@@ -2027,6 +2028,7 @@ private:
     StreamHealthFeature& stream_health();
     PioFeature& pio();
     RegsFeature& regs();
+    ChipFeature& chip();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)

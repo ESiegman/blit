@@ -31,6 +31,10 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   cdcsource.cpp
+  chipdesc.cpp
+  chipexpr.cpp
+  chiprules.cpp
+  chipviews.cpp
   cdcwaive.cpp
   chart.cpp
   checkfail.cpp

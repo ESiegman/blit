@@ -819,6 +819,9 @@ std::vector<Leaf> leader_tree() {
     group("h,", "registers / memory");
     cmd("h,s", "in the source", "Show registers in the source (or hide them)");
     cmd("h,r", "why it last reset", "Show why the chip last reset");
+    cmd("h,i", "interrupt priorities", "Show the interrupt priorities");
+    cmd("h,p", "memory protection", "Show the memory protection map");
+    cmd("h,d", "DMA rings", "Show the DMA rings");
     cmd("h,m", "memory snapshot\xE2\x80\xA6", "Take a memory snapshot\xE2\x80\xA6");
     cmd("h,c", "compare snapshots\xE2\x80\xA6", "Compare two memory snapshots\xE2\x80\xA6");
     group("ho", "rtos");

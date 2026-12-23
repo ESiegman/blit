@@ -97,6 +97,7 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "apppio.hpp"
+#include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
 #include "appscpi.hpp"
@@ -3433,6 +3434,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (stream_health().key(k)) return;  // what the board's streams lost (appstreamhealth.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
+        if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
@@ -3898,6 +3900,7 @@ bool App::loop_once(int block_ms) {
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
+    chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     device_list().tick();   // (the Devices tab on show: its machines looked at again)

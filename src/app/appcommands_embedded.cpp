@@ -26,6 +26,7 @@
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
 #include "apppio.hpp"
+#include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
 #include "appprobe.hpp"
@@ -91,6 +92,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the PIO state machines", {}, [this] { pio().show(); }).needs |= kNeedMcu;
     cmds.own("Show registers in the source (or hide them)", {}, [this] { regs().source_toggle(); }).needs |= kNeedMcu;
     cmds.own("Show why the chip last reset", {}, [this] { regs().reset_show(); }).needs |= kNeedMcu;
+    cmds.own("Show the interrupt priorities", {}, [this] { chip().interrupts_show(); }).needs |= kNeedMcu;
+    cmds.own("Show the memory protection map", {}, [this] { chip().protection_show(); }).needs |= kNeedMcu;
+    cmds.own("Show the DMA rings", {}, [this] { chip().rings_show(); }).needs |= kNeedMcu;
     cmds.own("Take a memory snapshot\xE2\x80\xA6", {}, [this] { regs().snapshot_take(); }).needs |= kNeedMcu;
     cmds.own("Compare two memory snapshots\xE2\x80\xA6", {}, [this] { regs().snapshot_compare(); }).needs |= kNeedMcu;
     cmds.own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); }).needs |= kNeedMcu;

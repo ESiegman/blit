@@ -133,6 +133,9 @@ struct LiveJob {
     std::function<bool(LiveLink& link)> run;
 };
 
+// Whose registers are read beside the debugger: each has a list of its own.
+enum class LiveFor : u8 { kSource, kUnits, kCount };  // (those the sources in view name; the chip's units' tabs)
+
 // The board's registers as last read beside the debugger while it runs.
 struct LiveRegs {
     bool session = false;  // (a board is being debugged; `running`: and it runs)
