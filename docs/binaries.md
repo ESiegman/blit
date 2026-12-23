@@ -39,7 +39,7 @@ The commands there were before for each of these views lead to its tab:
 | **Read the flash back and compare** | Compare, with what the board holds |
 | **Look inside the file…** (`\CN`) | Contents |
 | **Work out checksums…** (`\CK`) | Checksums |
-| **List the parts (SBOM)…** (`\CE`) | Parts |
+| **List the parts (SBOM)…** (`\CW`) | Parts |
 
 The last three take any file, not only a binary: the one in front, or, with
 none open, one chosen.

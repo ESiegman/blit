@@ -106,7 +106,8 @@ void BinView::refresh(i64 line) {
     words_.clear();
     u32 col = 0;
     for (size_t n = 0; n < tabs_.size(); ++n) {
-        const std::string word = " " + std::to_string((n + 1) % 10) + " " + bin_tabs()[tabs_[n]].name + " ";
+        // (Past the tenth there is no digit: Tab, a press or its command.)
+        const std::string word = " " + (n < 10 ? std::to_string((n + 1) % 10) + " " : "") + bin_tabs()[tabs_[n]].name + " ";
         words_.emplace_back(col, col + static_cast<u32>(word.size()));
         page_.add(word, tabs_[n] == at_ ? kBinAccent : kBinMuted);
         page_.add(" ");
