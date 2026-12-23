@@ -934,6 +934,7 @@ int App::run_bench() {
 //   projdump               print the projection boxes' values, line: what it set, once the run under way has ended
 //   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
+//   stressdump             print the stress test's tab, once its runs have ended
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
 //   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready ((blit's) once
@@ -2625,6 +2626,8 @@ void App::run_script(const char* script) {
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
+        } else if (verb == "stressdump") {  // the stress test's tab's text, once its runs have ended
+            std::fprintf(stderr, "%s\n", testing().stress_dump().c_str());
         } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
             builds().build_settle();
             if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());

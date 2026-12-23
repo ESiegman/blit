@@ -41,6 +41,10 @@ struct TestCase {
     std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY); kFormal: the .sby file's name, kHdl: its runner's name
     std::vector<std::string> env;          // CTest's ENVIRONMENT ("NAME=value"; kFramework: its CTest test's)
     std::vector<std::string> env_changes;  // and its ENVIRONMENT_MODIFICATION ("NAME=op:value": set, unset, path_list_prepend...)
+    // CTest's other properties, each with its values: those that say how the
+    // test is judged (WILL_FAIL, PASS_REGULAR_EXPRESSION, TIMEOUT...), and its
+    // fixtures and what it must not share (FIXTURES_REQUIRED, RUN_SERIAL...).
+    std::vector<std::pair<std::string, std::vector<std::string>>> ctest_judged, ctest_shared;
     std::string waves;                 // a counterexample's trace, as the last run wrote it (kFormal)
     std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
     std::string file;                  // kSuite: its test file, from dir

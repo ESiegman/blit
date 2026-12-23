@@ -896,6 +896,11 @@ if(BLIT_DEV)
   add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
   target_link_libraries(blit_hwtests_test PRIVATE blit_lsp blit_core)
   add_test(NAME hwtestfiles COMMAND blit_hwtests_test)
+
+  # A test run many times at once: what is asked, the scripts (run), the failures read, the page (tests/stressrun_test.cpp).
+  add_executable(blit_stressrun_test tests/stressrun_test.cpp src/editor/stressrun.cpp)
+  target_link_libraries(blit_stressrun_test PRIVATE blit_core)
+  add_test(NAME stressrun COMMAND blit_stressrun_test)
   add_executable(blit_hwlink_test tests/hwlink_test.cpp src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp)
   target_link_libraries(blit_hwlink_test PRIVATE blit_core)
   add_test(NAME hwlink COMMAND blit_hwlink_test)
@@ -1192,6 +1197,8 @@ if(BLIT_DEV)
     blit_drive_test(edit)
     blit_drive_test(columnedit)
     blit_drive_test(testing)
+    # One test run many times at once: seeds, folders of their own, stopping, one seed run again and debugged.
+    blit_drive_test(stress)
     blit_drive_test(lua)
     # Lua that waits (blit.async, blit.http, blit.tcp, blit.fs.watch), and what a plugin's end calls off.
     blit_drive_test(luaasync)

@@ -549,6 +549,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");
     cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
+    cmd("rU", "stress test\xE2\x80\xA6", "Stress the test\xE2\x80\xA6");
     cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
     cmd("rV", "show coverage", "Show or hide coverage");

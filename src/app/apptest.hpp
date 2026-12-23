@@ -36,6 +36,9 @@ class BoardAccess;
 class SessionAccess;
 class TestChecks;
 class TestHardware;
+class TestStress;
+struct StressHooks;
+struct TestSeed;
 
 class TestsFeature {
 public:
@@ -85,8 +88,12 @@ public:
     size_t take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
-    void until_fails(size_t times = 0);  // (0: as test.repeat says)
+    void until_fails(size_t times = 0, bool in_tab = false);  // (0: as test.repeat says; in_tab: the test chosen there)
     void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
+    void stress(bool in_tab = false);               // "Stress the test": many runs of it at once (appteststress.hpp)
+    bool stress_key(const SDL_KeyboardEvent& k);    // (its tab's)
+    void stressed(u64 doc, std::vector<BuildScan::TestResult>* results);  // (a terminal's results: how far such a run is, taken out of them)
+    std::string stress_dump();                      // (the tests: its tab's text, once it has ended)
     std::string failure_dump();  // (the tests: the failure tab's lines)
     void after_build(u64 doc, int status);
 
@@ -94,10 +101,10 @@ private:
     struct TestUi;
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
-    void debug(size_t i);
+    void debug(size_t i, const TestSeed* seed = nullptr);  // (seed: what gives it one)
     void debug_cocotb(size_t i);
-    void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
-    void debug_suite(size_t i);
+    void debug_adapted(size_t i, const TestSeed* seed);  // (a TestAdapter's: built, then debugged)
+    void debug_suite(size_t i, const TestSeed* seed);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
     void take_run(std::vector<std::string> texts);
     void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
@@ -106,9 +113,11 @@ private:
     void take_hypothesis(const std::string& jsonl);
     void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     std::vector<size_t> at_cursor();
+    StressHooks stress_hooks();
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
+    std::vector<size_t> meant(bool in_tab);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
     void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
@@ -128,6 +137,7 @@ private:
     ViewAccess& views_;
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::unique_ptr<TestHardware> hardware_;
+    std::unique_ptr<TestStress> stress_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

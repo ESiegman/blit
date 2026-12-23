@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -79,6 +80,9 @@ bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c
 }  // namespace
 
 std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string& dir) {
+    static constexpr std::string_view kJudged[] = {"FAIL_REGULAR_EXPRESSION", "PASS_REGULAR_EXPRESSION", "REQUIRED_FILES", "SKIP_REGULAR_EXPRESSION", "SKIP_RETURN_CODE",
+                                                   "TIMEOUT", "TIMEOUT_SIGNAL_GRACE_PERIOD", "TIMEOUT_SIGNAL_NAME", "WILL_FAIL"};
+    static constexpr std::string_view kShared[] = {"FIXTURES_CLEANUP", "FIXTURES_REQUIRED", "FIXTURES_SETUP", "RESOURCE_LOCK", "RUN_SERIAL"};
     std::vector<TestCase> out;
     json::Doc doc;
     if (!doc.parse(std::string(text))) return out;
@@ -101,6 +105,20 @@ std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string&
                 else if (p["value"].is_string())
                     to.emplace_back(p["value"].str());
                 std::erase_if(to, [](const std::string& e) { return e.find('=') == std::string::npos || e.front() == '='; });
+            } else if (const bool judged = std::ranges::find(kJudged, prop) != std::end(kJudged); judged || std::ranges::find(kShared, prop) != std::end(kShared)) {
+                std::vector<std::string> values;
+                const json::Value v = p["value"];
+                if (v.is_array())
+                    for (const json::Value e : v) values.emplace_back(e.str());
+                else if (v.is_string()) values.emplace_back(v.str());
+                else if (v.is_number()) {
+                    char b[32];
+                    std::snprintf(b, sizeof b, "%g", v.number());
+                    values.emplace_back(b);
+                } else {
+                    values.emplace_back(v.boolean() ? "TRUE" : "FALSE");
+                }
+                (judged ? c.ctest_judged : c.ctest_shared).emplace_back(prop, std::move(values));
             }
         }
         out.push_back(std::move(c));
