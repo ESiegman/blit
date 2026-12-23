@@ -443,7 +443,13 @@ MemRows mem_rows(const MemText& m, const MemRowsLook& look) {
     } else {
         wide_w = std::max<size_t>(4, mem_digits(m, {}).size());
     }
-    put(std::format("{:<{}}  {:<{}}  {:<{}}  {:<{}}{}", "word", wide_n, "address", wide_a, "value", std::max<size_t>(wide_w, 5), "text", std::max<size_t>(each, 4), look.code ? "  instruction" : ""), 4);
+    // (Columns padded here: a width that is itself an argument is a format string clang refuses with GCC's library.)
+    const auto left = [](std::string t, size_t wide) { return t.append(wide > t.size() ? wide - t.size() : 0, ' '); };
+    const auto hex = [](u64 v, size_t wide) {
+        const std::string t = std::format("{:x}", v);
+        return std::string(wide > t.size() ? wide - t.size() : 0, '0') + t;
+    };
+    put(left("word", wide_n) + "  " + left("address", wide_a) + "  " + left("value", std::max<size_t>(wide_w, 5)) + "  " + left("text", std::max<size_t>(each, 4)) + (look.code ? "  instruction" : ""), 4);
     end(-1);
     u64 next = m.words.empty() ? 0 : m.words[0].address;
     for (size_t i = 0; i < m.words.size(); ++i) {
@@ -459,7 +465,7 @@ MemRows mem_rows(const MemText& m, const MemRowsLook& look) {
         }
         next = w.address + 1;
         const u64 at = look.base + w.address * each;
-        put(std::format("{:0{}x}  {:0{}x}  ", w.address, wide_n, at, wide_a), 4);
+        put(hex(w.address, wide_n) + "  " + hex(at, wide_a) + "  ", 4);
         const std::string digits = mem_digits(m, w.value);
         put(digits, w.unknown ? 3 : 0);
         std::string text(std::max<size_t>(wide_w, 5) - digits.size() + 2, ' ');
