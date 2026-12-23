@@ -24,6 +24,7 @@ struct CrashOptions;  // (crashscan.hpp)
 struct Doc;       // (doc.hpp)
 struct LiveSpan;  // (livewatch.hpp)
 struct LiveRegs;
+struct LiveJob;
 enum class LiveFor : u8;
 
 class DebugAccess {
@@ -54,6 +55,10 @@ public:
     virtual void board_regs_want(LiveFor who, const std::vector<LiveSpan>& spans) = 0;
     virtual const LiveRegs& board_regs() = 0;
     virtual void board_regs_on(LiveFor who, bool on) = 0;
+    // Something read through that connection while there is one, on its
+    // thread (livewatch.hpp), in place of the last of its name; with no
+    // `run`, no more.
+    virtual void board_live_job(LiveJob job) = 0;
     virtual std::shared_ptr<const Svd> board_svd(std::string* why) = 0;
 
     // The lines the last run with coverage ran in a file (null: none).

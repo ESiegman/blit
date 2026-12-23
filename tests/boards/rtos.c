@@ -3,7 +3,11 @@
 // FreeRTOS 10's names and shapes, its lists and queue registry as tasks.c
 // and queue.c keep them, filled in by main as a running kernel would have
 // left them. Four tasks (blink running; uart waiting to receive from rx;
-// logger suspended; IDLE ready), a queue and a mutex blink holds.
+// logger suspended; IDLE ready), a queue and a mutex blink holds. Built with
+// LIVE (tests/drive/rtoslive.py) it goes on as a kernel would: a tick each
+// millisecond, of every ten of them six blink's, three uart's (sent a
+// message, then waiting for the next) and one IDLE's, their run time
+// counted. Built with UNCOUNTED too, it is not.
 typedef unsigned int u32;
 typedef u32 TickType_t, UBaseType_t, StackType_t;
 typedef int BaseType_t;
@@ -41,6 +45,9 @@ typedef struct tskTaskControlBlock {
     UBaseType_t uxMutexesHeld;
     volatile u32 ulNotifiedValue[1];
     volatile unsigned char ucNotifyState[1];
+#if defined LIVE && !defined UNCOUNTED
+    u32 ulRunTimeCounter;
+#endif
 } tskTCB;
 typedef tskTCB TCB_t;
 typedef struct QueuePointers {
@@ -121,6 +128,48 @@ static TCB_t *task(int n, const char *name, UBaseType_t prio, u32 used_words, Li
     return t;
 }
 
+#ifdef LIVE
+static volatile UBaseType_t uxCurrentNumberOfTasks = 4;
+
+static void list_remove(ListItem_t *i) {
+    i->pxNext->pxPrevious = i->pxPrevious;
+    i->pxPrevious->pxNext = i->pxNext;
+    --i->pxContainer->uxNumberOfItems;
+    i->pxContainer = 0;
+}
+
+static void run(TCB_t *t, u32 ticks) {
+    pxCurrentTCB = t;
+    for (u32 i = 0; i < ticks; ++i) {
+        while (!(*(volatile u32 *)0xE000E010 & 1u << 16)) {  // (SysTick's COUNTFLAG)
+        }
+        ++xTickCount;
+#ifndef UNCOUNTED
+        t->ulRunTimeCounter += 25;
+#endif
+    }
+}
+
+static void live(TCB_t *idle, TCB_t *blink, TCB_t *uart, Queue_t *rx) {
+    *(volatile u32 *)0xE000E014 = 25000 - 1;  // (SysTick, a millisecond at 25 MHz)
+    *(volatile u32 *)0xE000E010 = 5;
+    uxCurrentNumberOfTasks = 4;
+    for (;;) {
+        run(blink, 6);
+        rx->uxMessagesWaiting = 1;
+        list_remove(&uart->xEventListItem);
+        list_remove(&uart->xStateListItem);
+        list_insert_end(&pxReadyTasksLists[3], &uart->xStateListItem);
+        run(uart, 3);
+        rx->uxMessagesWaiting = 0;
+        list_insert_end(&rx->xTasksWaitingToReceive, &uart->xEventListItem);
+        list_remove(&uart->xStateListItem);
+        list_insert_end(&xDelayedTaskList1, &uart->xStateListItem);
+        run(idle, 1);
+    }
+}
+#endif
+
 static Queue_t *queue(int n, const char *name, char *head, UBaseType_t length, UBaseType_t item) {
     Queue_t *q = &queues[n];
     q->pcHead = q->pcWriteTo = head;
@@ -156,6 +205,9 @@ int main(void) {
     pxCurrentTCB = blink;
     xTickCount = 1234;
     xSchedulerRunning = 1;
+#ifdef LIVE
+    live(idle, blink, uart, rx);
+#endif
     (void)idle;
     for (;;) ++xTickCount;  // (the kernel's state is set: break here)
 }

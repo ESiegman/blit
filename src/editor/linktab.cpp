@@ -83,9 +83,9 @@ void LinkTab::start() {
     }
     if (spec_.plan.defmt) {
         std::string why;
-        defmt_ = spawn_piped({"defmt-print", "-e", spec_.elf, "--json", "stdin"}, spec_.dir, true, true, true, &why);
+        defmt_ = spawn_piped({"defmt-print", "-e", spec_.elf, "--json", "--show-skipped-frames", "stdin"}, spec_.dir, true, true, true, &why);
         if (const std::string cargo = defmt_.pid < 0 ? cargo_defmt_print() : std::string(); !cargo.empty())
-            defmt_ = spawn_piped({cargo, "-e", spec_.elf, "--json", "stdin"}, spec_.dir, true, true, true, &why);
+            defmt_ = spawn_piped({cargo, "-e", spec_.elf, "--json", "--show-skipped-frames", "stdin"}, spec_.dir, true, true, true, &why);
         if (defmt_.pid < 0) {
             if (why.find("is not installed") != std::string::npos) why += " (nor in ~/.cargo/bin: cargo install defmt-print)";
             std::lock_guard lock(mu_);
@@ -138,7 +138,7 @@ void LinkTab::tail_run(std::stop_token stop) {
 
 std::string LinkTab::title() {
     std::lock_guard lock(mu_);
-    return spec_.plan.name + (state_ == kOpen ? "" : " (waiting)");
+    return spec_.plan.name + (state_ == kOpen ? "" : " (waiting)") + (book_.any() ? " (lost " + book_.sum() + ")" : std::string());
 }
 
 std::string LinkTab::name() {
@@ -148,6 +148,7 @@ std::string LinkTab::name() {
 
 std::string LinkTab::dump() {
     std::lock_guard lock(mu_);
+    lose_due(true);
     static const char* const kState[] = {"waiting", "open", "gone"};
     std::string out = std::string(kState[state_]) + " " + spec_.plan.kind + (spec_.plan.channel >= 0 ? " " + std::to_string(spec_.plan.channel) : std::string()) +
                       (spec_.pushed               ? std::string(" events")
@@ -159,6 +160,7 @@ std::string LinkTab::dump() {
     if (stamps_on()) out += " times";
     if (hex_on()) out += " hex";
     if (sysview()) out += " sysview " + sysview_summary();
+    if (book_.any()) out += " lost " + book_.sum();
     return out;
 }
 
@@ -220,12 +222,19 @@ void LinkTab::push_back() { link_open(); }
 // ---------------------------------------------------------------- the link's thread
 
 void LinkTab::got(const char* p, size_t n) {
+    {
+        std::lock_guard lock(mu_);
+        came_ += n;
+        lose_due(false);
+    }
     if (sysview()) {
         // (Kept, 256 MB at most; the tab's one line says how much, written
         // over as each read comes: a line, however fast the target sends.)
         std::string line;
+        u64 dropped = 0;
         {
             std::lock_guard lock(sv_mu_);
+            dropped = sv_dec_.dropped();
             if (sv_bytes_.size() + n <= (256u << 20)) {
                 sv_bytes_.append(p, n);
                 sv_dec_.feed(std::string_view(p, n));
@@ -233,6 +242,11 @@ void LinkTab::got(const char* p, size_t n) {
                 sv_full_ = true;
             }
             line = "\r\x1b[2K" + sv_dec_.summary() + (sv_full_ ? " (256 MB kept: Restart the SystemView recording for more)" : " (Show the RTOS timeline)");
+            dropped = sv_dec_.dropped() - dropped;
+        }
+        if (dropped) {
+            std::lock_guard lock(mu_);
+            lose({wall_ns(), 0, dropped, StreamLoss::kPackets, StreamLoss::kExact, "the RTT buffer was full"}, true);
         }
         (void)take(line.data(), line.size(), wall_ns());
         if (told) told();
@@ -245,7 +259,7 @@ void LinkTab::got(const char* p, size_t n) {
     if (swo()) {
         // (The ITM's packets: the stimulus ports' writes the tab's text, what the DWT says counted.)
         std::string text;
-        u64 stamped = 0;
+        u64 stamped = 0, overflows = 0;
         {
             std::lock_guard lock(swo_mu_);
             swo_events_.clear();
@@ -254,6 +268,7 @@ void LinkTab::got(const char* p, size_t n) {
                 if (e.kind == ItmEvent::kStim) swo_text(e, &swo_pending_, &text);
                 else swo_stats_.take(e);
                 if (e.time) stamped = e.time;
+                if (e.kind == ItmEvent::kOverflow) ++overflows;
             }
         }
         if (stamped) {  // (the last local timestamp beside the host's time: the board's clock, for the time bus)
@@ -261,12 +276,75 @@ void LinkTab::got(const char* p, size_t n) {
             clock_.add(stamped, static_cast<i64>(wall_ns()));
         }
         if (!text.empty()) (void)take(text.data(), text.size(), wall_ns());
+        if (overflows) {  // (each says one packet was lost, or more)
+            std::lock_guard lock(mu_);
+            lose({wall_ns(), 0, overflows, StreamLoss::kPackets, StreamLoss::kAtLeast, "the ITM had no room for them (it makes more than the SWO pin carries)"}, false);
+        }
         if (told) told();
         return;
     }
     const std::string reply = take(p, n, wall_ns());
     if (!reply.empty() && link_ && spec_.plan.input) link_->send(reply);  // (the Term's answers: where the cursor is)
+    std::vector<StreamLoss> said;
+    loss_lines_.feed(std::string_view(p, n), wall_ns(), &said);
+    if (!said.empty()) {
+        std::lock_guard lock(mu_);
+        for (const StreamLoss& l : said) lose(l, true);
+    }
     if (told) told();
+}
+
+// ---------------------------------------------------------------- what it did not deliver
+
+// A loss, gathered with others that come at once; each second's noted in
+// the tab where it is missing (unless the stream's own text says so), and
+// said on the bottom line, once a minute at most.
+void LinkTab::lose(const StreamLoss& l, bool in_text) {
+    gather_.add(l);
+    gathered_noted_ = !in_text;
+    lose_due(false);
+}
+
+void LinkTab::lose_due(bool end) {
+    StreamLoss l;
+    const u64 now = wall_ns();
+    if (!gather_.take(now, &l, end)) return;
+    if (gathered_noted_) note("[lost here: " + loss_words(l) + "]", l.ns + l.for_ns);
+    if (!lost_said_ || now > lost_said_ + 60'000'000'000ull) say(spec_.plan.name + " lost " + loss_words(l) + " (\"Show the streams' health\")", 1), lost_said_ = now;
+    l.noted = now;
+    book_.add(std::move(l));
+}
+
+void LinkTab::lost(const std::vector<StreamLoss>& losses) {
+    if (losses.empty() || sysview()) return;  // (SystemView counts its own, exactly)
+    {
+        std::lock_guard lock(mu_);
+        for (const StreamLoss& l : losses) lose(l, false);
+    }
+    if (told) told();
+}
+
+void LinkTab::ring_is(const RttRing& ring, u64 most, u64 waited) {
+    std::lock_guard lock(mu_);
+    has_ring_ = true, ring_ = ring, ring_most_ = most, ring_waited_ = waited;
+}
+
+StreamHealth LinkTab::health() {
+    std::lock_guard lock(mu_);
+    lose_due(false);
+    StreamHealth h;
+    h.open = state_ == kOpen, h.came = came_;
+    h.has_ring = has_ring_, h.ring = ring_, h.most = ring_most_, h.waited = ring_waited_;
+    h.sum = book_.sum(), h.losses = book_.count();
+    h.last.assign(book_.losses().begin(), book_.losses().end());
+    return h;
+}
+
+void LinkTab::health_clear() {
+    std::lock_guard lock(mu_);
+    lose_due(true);
+    book_.clear();
+    lost_said_ = 0;
 }
 
 bool LinkTab::clock_pairs(u64* gen, std::vector<TimePair>* out) {
@@ -427,6 +505,10 @@ void LinkTab::defmt_run(std::stop_token stop) {
                     int schema = 0;
                     if (defmt_parse(std::string_view(out_line).substr(at, nl - at), &r, &schema)) {
                         defmt_record(r);
+                    } else if (std::string_view(out_line).substr(at, nl - at).starts_with("(HOST) malformed frame skipped")) {
+                        // (Cut short, as part of it was never written. Before the first whole one: joined in the middle of it.)
+                        std::lock_guard lock(mu_);
+                        if (!records_.empty()) lose({wall_ns(), 0, 1, StreamLoss::kFrames, StreamLoss::kAtLeast, "defmt-print met one cut short"}, false);
                     } else if (schema) {
                         schema_ = schema;
                         if (schema != 1) {

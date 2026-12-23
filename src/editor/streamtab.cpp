@@ -15,13 +15,6 @@
 
 namespace blit {
 
-namespace {
-
-constexpr size_t kKeepMost = 8u << 20, kKeepTrimmed = 6u << 20;  // what is kept of what came, at most; and after the oldest goes
-constexpr size_t kChunksMost = 1u << 18;                         // the times kept, at most
-constexpr u64 kViewLines = 10000;                                // (the Term's history: what drawing again starts from)
-
-// "14:02:03.120", by the clock here; with the date first, "2026-11-23 14:02:03.120".
 std::string clock_text(u64 ns, bool date) {
     const time_t s = static_cast<time_t>(ns / 1'000'000'000ull);
     tm t{};
@@ -34,6 +27,12 @@ std::string clock_text(u64 ns, bool date) {
         std::snprintf(buf, sizeof buf, "%02d:%02d:%02d.%03u", t.tm_hour, t.tm_min, t.tm_sec, ms);
     return buf;
 }
+
+namespace {
+
+constexpr size_t kKeepMost = 8u << 20, kKeepTrimmed = 6u << 20;  // what is kept of what came, at most; and after the oldest goes
+constexpr size_t kChunksMost = 1u << 18;                         // the times kept, at most
+constexpr u64 kViewLines = 10000;                                // (the Term's history: what drawing again starts from)
 
 std::string span_text(u64 ns) {
     char buf[48];

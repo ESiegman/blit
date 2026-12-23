@@ -222,6 +222,10 @@ if(BLIT_DEV)
   add_executable(blit_livewatch_test tests/livewatch_test.cpp src/editor/livewatch.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
   add_test(NAME livewatch COMMAND blit_livewatch_test)
+  # What a board's stream lost: RTT rings watched over simulated time (tests/streamloss_test.cpp).
+  add_executable(blit_streamloss_test tests/streamloss_test.cpp src/editor/streamloss.cpp)
+  target_link_libraries(blit_streamloss_test PRIVATE blit_core)
+  add_test(NAME streamloss COMMAND blit_streamloss_test)
   # Screen readers: the AT-SPI bridge against a D-Bus server of the test's own (tests/a11y_test.cpp).
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig QUIET)
@@ -1166,6 +1170,8 @@ if(BLIT_DEV)
     blit_drive_test(registers)
     # Instruction traces: an Arm and a RISC-V board on QEMU with a stand-in trace unit, recorded, shown, broken.
     blit_drive_test(itrace)
+    # The Kernel tab read while the board runs: FreeRTOS on an Arm and Zephyr on a RISC-V chip on QEMU.
+    blit_drive_test(rtoslive)
     # Its interrupts, memory protection and DMA rings, on the same two.
     blit_drive_test(chip_units)
     blit_drive_test(sizes)
