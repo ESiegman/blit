@@ -102,6 +102,7 @@
 #include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "apptrig.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -2519,12 +2520,16 @@ void App::run_script(const char* script) {
             settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
+        } else if (verb == "trigdump") {  // the trigger sequence's tab: its lines
+            std::fprintf(stderr, "%s\n", triggers().dump().c_str());
+        } else if (verb == "trigwait") {  // a sequence tried, or its analyser's capture come (60 s at most)
+            settle_until([&] { return !triggers().busy(); }, 60'000);
         } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
-        } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most)
-            settle_until([&] { return !cosim().busy(); }, 60'000);
+        } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most); cosimwait:over, its simulator ended too
+            settle_until([&] { return !cosim().busy() && (arg != "over" || !cosim().simulating()); }, 60'000);
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
             settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)

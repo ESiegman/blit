@@ -43,6 +43,12 @@ public:
     // has its cable (the ILA tab's), connected first where it is not; `then`
     // given its answer, or why there is none.
     virtual void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) = 0;
+    // The probes a trigger of the FPGA's ILA can compare, with their widths
+    // (none: it is not connected); and that ILA armed with a trigger state
+    // machine `make` writes for them (false, and why), for so many minutes,
+    // its capture opened (IlaFeature::run_program).
+    virtual std::vector<std::pair<std::string, u32>> ila_probes() = 0;
+    virtual void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<std::pair<std::string, u32>>& probes, std::string* text, std::string* why)> make) = 0;
 
     // The project's register maps in one address space, given once they are read.
     virtual void design_registers(std::function<void(std::shared_ptr<const RegSpace>)> then) = 0;
@@ -115,7 +121,7 @@ public:
     // disk read again (its tab behind or not); the waves' states named again
     // (a state machine is new).
     virtual void wave_add_var(WaveView& v, u32 var) = 0;
-    virtual void wave_read_if_changed(WaveView& v) = 0;
+    virtual void wave_read_if_changed(WaveView& v, bool known) = 0;
     virtual void wave_names_again() = 0;
     // A decoder's line given to a dump that has none and no view kept.
     virtual void wave_first_decoder(WaveView& v, const std::string& line) = 0;

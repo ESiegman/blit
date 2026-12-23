@@ -135,7 +135,7 @@ bool IlaFeature::taken() {
 }
 
 // "Show the ILA": the tab, the session, and the ILA read.
-void IlaFeature::show(bool vio) {
+void IlaFeature::show(bool vio, std::function<void(bool ok)> then) {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
     project(*root);
@@ -153,7 +153,34 @@ void IlaFeature::show(bool vio) {
     fill(-1);
     if (!hdl_tools_.tcl_vivado()) return;
     docs_.show_doc(u.doc);  // (the ILA tab in front again, with the keyboard)
-    read(true);
+    read(true, std::move(then));
+}
+
+std::vector<std::pair<std::string, u32>> IlaFeature::probes() const {
+    std::vector<std::pair<std::string, u32>> out;
+    const std::string* root = workspace_.open_folder();
+    if (ui_ && ui_->have && root && *root == ui_->root)
+        for (const IlaProbe& p : ui_->st.probes)
+            if (!p.compare.empty()) out.emplace_back(p.name, p.width);
+    return out;
+}
+
+void IlaFeature::run_program(const std::string& name, u32 minutes, Program make) {
+    if (!status_.hardware_armed("set the ILA's trigger on the FPGA")) return;
+    if (ui_ && taken()) return;
+    show(false, [this, name, minutes, make = std::move(make)](bool ok) {
+        if (!ok || !ui_) return;
+        IlaUi& u = *ui_;
+        if (u.st.ila.empty()) return;  // (said: there is none in the design)
+        std::string text, why;
+        const std::string dir = project_state(u.root, "ila"), path = dir + "/" + name + ".tsm";
+        if (!make(probes(), &text, &why) || !fs_mkdirs(dir, &why) || !fs_write(path, text, &why)) {
+            u.said = name + ": " + why, u.said_error = true;
+            return fill(-1);
+        }
+        u.wait_minutes = std::max(1u, minutes);
+        capture(false, path);
+    });
 }
 
 // The project it is for, and its probes file and bitstream as they are now.
@@ -253,7 +280,7 @@ void IlaFeature::send_set(const std::string& tcl) {
 }
 
 // Armed (r), or captured at once (t): the capture written and opened.
-void IlaFeature::capture(bool now) {
+void IlaFeature::capture(bool now, const std::string& program) {
     IlaUi& u = *ui_;
     if (taken()) return;
     if (!u.have || u.st.ila.empty()) return status_.notify("No ILA to capture with", 1);
@@ -272,7 +299,13 @@ void IlaFeature::capture(bool now) {
     u.shown_s = 0;
     u.said.clear(), u.said_error = false;
     fill(-1);
-    const std::string cmd = "set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; run_hw_ila " + std::string(now ? "-trigger_now " : "") +
+    // (Its basic trigger, the tab's own, unless a program is what it waits with.)
+    const std::string mode =
+        program.empty()
+            ? "if {![catch {get_property CONTROL.TRIGGER_MODE $::blit_i} ::blit_m] && $::blit_m eq \"ADVANCED_ONLY\"} {set_property CONTROL.TRIGGER_MODE BASIC_ONLY $::blit_i}; "
+            : "if {![catch {get_property STATIC.IS_ADVANCED_TRIGGER_MODE_SUPPORTED $::blit_i} ::blit_m] && !$::blit_m} {error {this ILA has no trigger state machine: build it with C_ADV_TRIGGER true (the IP's Advanced Trigger)}}; "
+              "set_property CONTROL.TRIGGER_MODE ADVANCED_ONLY $::blit_i; set_property CONTROL.TSM_FILE " + tcl_quote(there_of(program)) + " $::blit_i; ";
+    const std::string cmd = "set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; " + mode + "run_hw_ila " + std::string(now ? "-trigger_now " : "") +
                             "$::blit_i; if {[catch {wait_on_hw_ila -timeout " + std::to_string(u.wait_minutes) + " $::blit_i} ::blit_e]} {error \"no trigger: $::blit_e\"}; "
                             "set ::blit_d [upload_hw_ila_data $::blit_i]; write_hw_ila_data -force -csv_file " +
                             tcl_quote(there_of(path)) + " $::blit_d; set ::blit_d";

@@ -33,6 +33,7 @@ public:
     void stop_when();  // "Stop the firmware when the design does…"
     void waves_read();  // (more of a dump has been read: the cursor put where the firmware stopped, once it is there)
     bool busy() const;
+    bool simulating() const;  // (a debugged one's simulator still runs)
     std::string dump() const;
 
 private:

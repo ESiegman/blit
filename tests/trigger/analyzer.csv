@@ -1,0 +1,12 @@
+config,None,data_width,27
+config,None,storage_width,27
+config,None,depth,1024
+config,None,samplerate,100000000
+config,None,subsampler_width,16
+config,None,with_rle,0
+config,None,rle_length,256
+signal,0,count,8
+signal,0,wrap,1
+signal,0,phase,2
+signal,0,sum,12
+signal,0,sw_q,4
