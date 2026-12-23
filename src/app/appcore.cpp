@@ -92,6 +92,7 @@
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "appscpi.hpp"
+#include "appdevices.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "apprtos.hpp"
@@ -243,6 +244,7 @@ bool App::cpp_busy() const { return cpp_ && cpp_->running > 0; }
 
 struct App::Lent final : AppCore {
     App& app;
+    DeviceDesk desk;  // (here, so that a feature can say in its constructor what it holds)
     explicit Lent(App& a) : app(a) {}
 
     const Config& config() override { return app.cfg_; }
@@ -538,6 +540,7 @@ struct App::Lent final : AppCore {
     size_t panel_problem() override { return app.panel_problem(); }
     void reload_changed() override { app.reload_changed(); }
     bool tcl_vivado_running() override { return app.tcl().vivado_running(); }
+    bool tcl_vivado_there() override { return app.tcl().vivado_there(); }
     u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl().send(cmd, quiet); }
     bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
@@ -618,7 +621,6 @@ struct App::Lent final : AppCore {
     void outline_show(std::vector<LspSymbol> list, u64 pick) override { app.lsp().outline_show(std::move(list), pick); }
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
-    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) override { return app.debug().board_holding(what, again, std::move(go)); }
     void flash_forget() override { app.flashing().forget(); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
@@ -1450,8 +1452,8 @@ struct App::Lent final : AppCore {
     }
     bool vim_normal_bare() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->awaiting_char() && app.vim_->showcmd().empty(); }
     std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() override { return app.terms().serials(); }
-    u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) override {
-        return app.term_open_serial(id, cfg, ret, crash);
+    u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent) override {
+        return app.term_open_serial(id, cfg, ret, crash, lent);
     }
     CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
     const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
@@ -1482,9 +1484,12 @@ struct App::Lent final : AppCore {
         return b;
     }
     void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
-    void serial_reclaim() override { app.serial_mon().reclaim(); }
-    void serial_release(const Board& b) override { app.serial_mon().release(b); }
+    DeviceDesk& devices() override { return desk; }
     void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
+    void serial_monitor(const SerialPortId& id) override { app.serial_mon().monitor(id); }
+    void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
+    void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }
+    void instrument_connect(const std::string& address) override { app.scpi().connect_to(address); }
     BuildTask firmware_board(const BuildTask& task) override { return app.firmware().board(task); }
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) override { return app.builds().build_run_on(row, dir, task); }
     void build_note(const std::string& row, const std::string& words) override { app.builds().build_note(row, words); }
@@ -2092,7 +2097,7 @@ struct App::Features {
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core};
-    IlaFeature ila{core, core, core, core, core};
+    IlaFeature ila{core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2121,7 +2126,7 @@ struct App::Features {
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};
-    FwImageFeature fwimage{core, core, core, core, core, core, core};
+    FwImageFeature fwimage{core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
@@ -2139,15 +2144,16 @@ struct App::Features {
     CrashFeature crash_decode{core, core};
     RtosFeature rtos{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
-    Ppk2Feature ppk2{core, core, core, core};
-    ScpiFeature scpi{core, core, core};
-    CanFeature can_bus{core, core, core, core};
+    Ppk2Feature ppk2{core, core, core, core, core};
+    ScpiFeature scpi{core, core, core, core};
+    DevicesFeature device_list{core, core, core, core, core, core, core, core};
+    CanFeature can_bus{core, core, core, core, core};
     BleFeature ble{core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
     StackFeature stack_depth{core, core, core, core, core};
     FoldersFeature session_folders{core, core};
     LfsFeature lfs{core, core, core, core, core};
-    EspFeature esp{core, core, core, core, core, core};
+    EspFeature esp{core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
@@ -2203,10 +2209,10 @@ struct App::Features {
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
     DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
-    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core};
-    FirmwareFeature firmware{core, core, core, core, core, core};
-    FlashFeature flashing{core, core, core, core, core, core};
-    RttFeature rtt{core, core, core, core, core, core, core, core};
+    SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
+    FirmwareFeature firmware{core, core, core, core, core, core, core};
+    FlashFeature flashing{core, core, core, core, core, core, core};
+    RttFeature rtt{core, core, core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
@@ -2218,7 +2224,7 @@ struct App::Features {
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2311,6 +2317,8 @@ RtosFeature& App::rtos() { return features().rtos; }
 PioFeature& App::pio() { return features().pio; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
+DevicesFeature& App::device_list() { return features().device_list; }
+DeviceDesk& App::device_desk() { return features().core.desk; }
 CanFeature& App::can_bus() { return features().can_bus; }
 BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }
@@ -2446,6 +2454,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
+    if (which == "devices") return features_->device_list.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "fwimage") return features_->fwimage.busy();

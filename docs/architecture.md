@@ -124,7 +124,7 @@ Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
   - core: `BufferAccess`, `PanelHost`, `TaskRunner`, `Status`,
     `Workspace`, `BuildAccess`
   - one per domain: `GitAccess`, `ForgeAccess`, `DebugAccess`,
-    `BoardAccess`, `HdlAccess`, `LspAccess`, `RefactorAccess`,
+    `BoardAccess`, `DeviceAccess`, `HdlAccess`, `LspAccess`, `RefactorAccess`,
     `PythonAccess`, `NotebookAccess`, `MatlabAccess`, `ScriptAccess`,
     `DocsAccess`, `TestAccess`, `PerfAccess`, `TermAccess`
   - lent by App's core: `FrameAccess`, `LayoutAccess`, `InputAccess`,
@@ -234,6 +234,7 @@ Quick lookup for the most common targets:
 | Source, IR and assembly linked, line by line | src/editor/lineplaces.hpp (every place a line of a compiler's output is of, filled in by read_asm and the IRs' adapters), `AsmFeature::asm_marks` (what is lit) and `panes_open` (the three side by side, the assembly by the IR's compiler) in src/app/appasm.cpp |
 | An IR's control flow, dominator tree and calls, drawn | what each adapter says of its functions (`IrText::functions` in src/editor/ir.hpp); src/editor/irgraph.* (dominators, large graphs split into groups, the diagram tab's page); src/app/appirgraph.cpp (the commands, drawn again as the IR changes); src/app/appdiagramview.cpp (`marks`: the chosen box's lines lit in the other splits) |
 | Compilers' syntax trees (Clang's, GCC's) in a tab | src/editor/syntaxtree.* (the parts adapters share: the source in tokens, the tab's text), an adapter each in irclangast.cpp and irgcctree.cpp; shown and linked both ways by `AsmFeature::asm_marks` (src/app/appasm.cpp) |
+| Hardware shared, the Devices tab | src/editor/devicedesk.*, devicelist.*; src/app/deviceaccess.hpp, appdevices.cpp |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | A chip's memory map (.memmap): regions and sections laid out and drawn, its linker script and C header written, a script read back in | src/editor/memmap.* (its first comment says the text's lines; what differs by processor is a row of `memmap_targets`), memmapld.cpp (a script read), memmapdraw.cpp (the picture, a diagram kind); src/app/appmemmap.cpp (the commands, the picture's keys) |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
@@ -328,6 +329,17 @@ uses and graphs work from what it says. Give `tests/ir_test.cpp` a real dump of
 in place of `show`: it reads the compiler's dump into `SyntaxNode`s
 (src/editor/syntaxtree.hpp), each with its piece of the source, and is
 tested in `tests/syntaxtree_test.cpp`.
+
+**Something that uses a probe, a cable, a port or a meter.** Never stop
+another feature by name: take `DeviceAccess` and go through the desk
+(src/editor/devicedesk.hpp). A command in a terminal tab runs with
+`device_run()`; anything else calls `devices().borrow()` with a
+`DeviceClaim` (a run configuration's board: `board_claim()`), works once it
+has its loan, and `give_back()`s it, saying how the device was left. A
+feature that keeps hold of a device registers a `DeviceHolder` in its
+constructor: what it holds now, how it lets go, how it takes it back. It
+is then in the Devices tab too. A new kind of device is a row of the table
+in src/editor/devicelist.cpp (or, for a probe, probes.cpp).
 
 **Something that writes to hardware** (flashes, resets or programs a board,
 sends to a port, a bus or an instrument). Start its entry point with

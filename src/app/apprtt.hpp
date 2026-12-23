@@ -12,8 +12,10 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "termaccess.hpp"
 #include "workspace.hpp"
 
@@ -26,8 +28,7 @@ struct StreamPlan;
 class RttFeature {
 public:
     RttFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
-               BoardAccess& board, TermAccess& terms)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), terms_(terms) {}
+               BoardAccess& board, TermAccess& terms, TaskRunner& tasks, DeviceAccess& devices);
     // The streams a board's session (or its tool alone) serves, from its ELF.
     BoardStreams streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone);
     // The board's session's streams, as it starts: the plan made again, the
@@ -54,6 +55,11 @@ private:
     void make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then);
     std::string readable(const std::string& elf);
     void probe_rs(const BuildTask& c, const std::string& elf);
+    // Its server alone, for that configuration's board; a server's probe
+    // let go of, `gone` called once it has.
+    void begin(const BuildTask& c);
+    void probe_rs_stop(std::function<void(std::string why)> gone);
+    void let_go(u64 key, std::function<void(std::string why)> gone);
     void show(u64 doc);
     std::optional<BuildTask> config(const std::string& name);
     BufferAccess& docs_;
@@ -64,6 +70,8 @@ private:
     DebugAccess& debug_;
     BoardAccess& board_;
     TermAccess& terms_;
+    TaskRunner& tasks_;
+    DeviceAccess& devices_;
     std::shared_ptr<RttUi> rttui_;
     u64 swo_doc_ = 0;
 };

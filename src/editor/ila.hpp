@@ -29,7 +29,7 @@ struct VioProbe {
 };
 
 struct IlaState {
-    std::string part, device, ila, status, ltx;
+    std::string part, device, ila, status, ltx, target;
     u32 depth = 0, windows = 1, position = 0;
     std::vector<IlaProbe> probes;
     std::vector<VioProbe> vio;
@@ -38,6 +38,14 @@ struct IlaState {
 // The Tcl that connects (hw_server, the first target, its first FPGA, the
 // probes file when one is given) and answers the state; the state read.
 std::string ila_state_tcl(std::string_view ltx, bool connect);
+// The Tcl that lets go of the cable that connected to: its target closed,
+// the server left, and ended if connecting started it (so that another
+// tool can have the cable).
+std::string ila_release_tcl();
+// The cable's serial number as USB has it, from Vivado's name of its
+// target ("localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A": Digilent's
+// 210183A8F2C1 and the letter of its port), "" when it says none.
+std::string ila_target_serial(std::string_view target);
 bool ila_read_state(std::string_view text, IlaState* out, std::string* why);
 
 // The operators the tab offers, in its order: ==, !=, <, <=, >, >=,

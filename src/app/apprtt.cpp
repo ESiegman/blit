@@ -50,6 +50,7 @@
 #include "loopback.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
+#include "mainqueue.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
 #include "rtt.hpp"
@@ -207,6 +208,8 @@ struct RttDriver {
 // errors kept, for why it ended.
 struct RttServer {
     std::string board, preset;
+    BuildTask task;  // (its board, for the desk: devicedesk.hpp)
+    u64 key = 0;
     std::string host;  // ("" here) the machine it runs on: through the agent there
     Spawned proc;
     std::shared_ptr<Remote> conn;
@@ -262,7 +265,76 @@ struct RttFeature::RttUi {
     std::unique_ptr<Dap> prs;
     std::map<i64, u64> prs_tabs;  // channel → its tab (the Doc's id)
     std::string prs_said;
+    BuildTask prs_task;  // (its board, for the desk: devicedesk.hpp)
+    u64 prs_key = 0;
+    u64 next_key = 1;
+    std::map<u64, BuildTask> lent;  // servers ended for a flash or a debug session, to start again after it
 };
+
+// Its servers hold their boards' probes: a flash, a Board action or a
+// debug session has them end, and start again after it.
+RttFeature::RttFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
+                       BoardAccess& board, TermAccess& terms, TaskRunner& tasks, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), terms_(terms),
+      tasks_(tasks), devices_(devices) {
+    devices_.devices().holder({
+        .name = "rtt",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                if (!rttui_) return out;
+                auto add = [&](const BuildTask& c, u64 key) {
+                    out.push_back(board_claim(c.board, workspace_.build_root(), c.name + "'s RTT"));
+                    out.back().part = DevicePart::kDebug;
+                    out.back().key = key;
+                };
+                for (const std::shared_ptr<RttServer>& s : rttui_->servers)
+                    if (!s->ended) add(s->task, s->key);
+                if (rttui_->prs && !rttui_->prs->ended()) add(rttui_->prs_task, rttui_->prs_key);
+                return out;
+            },
+        .let_go = [this](const DeviceClaim& c, std::function<void(std::string)> gone) { let_go(c.key, std::move(gone)); },
+        .take_back =
+            [this](const DeviceClaim& c, const DeviceLeft& left) {
+                if (!rttui_) return;
+                const auto it = rttui_->lent.find(c.key);
+                if (it == rttui_->lent.end()) return;
+                const BuildTask task = std::move(it->second);
+                rttui_->lent.erase(it);
+                if (left.how == DeviceAfter::kUnknown) return status_.notify(c.what + " is not opened again: what is on the board now is not known", 1);
+                begin(task);
+            },
+    });
+}
+
+void RttFeature::let_go(u64 key, std::function<void(std::string why)> gone) {
+    if (!rttui_) return gone({});
+    RttUi& u = *rttui_;
+    if (u.prs && u.prs_key == key) {
+        u.lent[key] = u.prs_task;
+        return probe_rs_stop(std::move(gone));
+    }
+    const auto it = std::ranges::find_if(u.servers, [&](const std::shared_ptr<RttServer>& s) { return s->key == key; });
+    if (it != u.servers.end()) {
+        u.lent[key] = (*it)->task;
+        std::erase_if(u.drivers, [&](const std::shared_ptr<RttDriver>& d) { return d->board == (*it)->board; });
+        u.servers.erase(it);  // (ended as it goes)
+    }
+    gone({});
+}
+
+// probe-rs's server let go of the board; `gone` once its process has ended.
+void RttFeature::probe_rs_stop(std::function<void(std::string why)> gone) {
+    RttUi& u = *rttui_;
+    u.prs->request("disconnect", "{\"terminateDebuggee\":false}");
+    u.prs->stop(500, 3000, [q = tasks_.main_queue().handle(), gone = std::move(gone)] {
+        if (gone) q.post([gone] { gone({}); });
+    });
+    u.prs.reset();
+    for (const auto& [ch, doc] : u.prs_tabs)
+        for (const auto& [d, t] : terms_.term_links())
+            if (d->id == doc) t->push_gone("probe-rs stopped");
+}
 
 // ---------------------------------------------------------------- planning
 
@@ -534,7 +606,10 @@ void RttFeature::open() {
     if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { open(); });
     const BuildTask* found = build_.board_config();
     if (!found) return status_.notify("No run configuration has a board");
-    const BuildTask c = *found;
+    begin(BuildTask(*found));
+}
+
+void RttFeature::begin(const BuildTask& c) {
     const Board& b = c.board;
     const std::string root = workspace_.build_root();
     const std::string elf = b.elf.empty() ? c.program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
@@ -551,6 +626,10 @@ void RttFeature::open() {
         if (!any) status_.notify(c.name + "'s session serves no RTT: its board object has no \"rtt\"", 1);
         return;
     }
+    // (Another board's session, or a flash, on the same probe: not stopped for this.)
+    DeviceClaim want = board_claim(b, root, c.name + "'s RTT");
+    want.part = DevicePart::kDebug;
+    if (const std::string who = devices_.devices().in_the_way(want, "rtt"); !who.empty()) return status_.notify("The probe is in use: " + who, 1);
     Board rb = b;
     rb.rtt = true;
     BuildTask rc = c;
@@ -559,7 +638,7 @@ void RttFeature::open() {
     if (preset == "probe-rs") return probe_rs(rc, elf);
     if (preset == "qemu" || preset == "renode" || preset == "blackmagic") return status_.notify("The " + preset + " preset has no RTT blit reaches", 1);
     if (far) {  // (its ELF and files made ready on a worker first)
-        if (!u.far.contains(c.name)) return make_ready(rc, elf, preset, true, [this] { open(); });
+        if (!u.far.contains(c.name)) return make_ready(rc, elf, preset, true, [this, c] { begin(c); });
         const BoardStreams s = u.far[c.name].streams;
         u.far.erase(c.name);
         return start(rc, elf, preset, s);
@@ -613,6 +692,8 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
     srv->board = c.name;
     srv->preset = preset;
     srv->host = host;
+    srv->task = rc;
+    srv->key = u.next_key++;
     std::string why;
     if (far) {  // (there, through the agent: its errors read, its output too, so that it never waits to write)
         srv->conn = remote_for(root, &there, 0);
@@ -686,14 +767,9 @@ void RttFeature::stop() {
     RttUi& u = *rttui_;
     const bool any = !u.servers.empty() || u.prs;
     u.servers.clear();
-    if (u.prs) {
-        u.prs->request("disconnect", "{\"terminateDebuggee\":false}");
-        u.prs->stop(500);
-        u.prs.reset();
-        for (const auto& [ch, doc] : u.prs_tabs)
-            for (const auto& [d, t] : terms_.term_links())
-                if (d->id == doc) t->push_gone("probe-rs stopped");
-    }
+    if (u.prs) probe_rs_stop({});
+    u.lent.clear();
+    devices_.devices().forget("rtt");  // (one ended for a flash is not started again after it)
     u.drivers.clear();
     status_.notify(any ? "RTT server stopped" : "No RTT server is running");
 }
@@ -717,6 +793,8 @@ void RttFeature::probe_rs(const BuildTask& c, const std::string& elf) {
         return status_.notify(err.find("No such file") != std::string::npos || err.empty() ? not_installed("probe-rs", {}) : "Cannot start probe-rs: " + err, 1);
     }
     u.prs_board = c.name;
+    u.prs_task = c;
+    u.prs_key = u.next_key++;
     u.prs_said.clear();
     const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
     std::string args = "{\"chip\":" + json::quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + json::quoted(probe)) + ",\"cwd\":" + json::quoted(workspace_.build_root()) +

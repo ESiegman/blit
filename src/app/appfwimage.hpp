@@ -8,6 +8,7 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -18,8 +19,8 @@ namespace blit {
 class FwImageFeature {
 public:
     FwImageFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                   DebugAccess& debug)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug) {}
+                   DebugAccess& debug, DeviceAccess& devices)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), devices_(devices) {}
     bool path(const std::string& path);
     bool open(const std::string& path);
     void done();
@@ -48,6 +49,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     DebugAccess& debug_;
+    DeviceAccess& devices_;
     std::shared_ptr<FwUi> fwui_;
     std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
 };

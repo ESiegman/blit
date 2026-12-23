@@ -163,9 +163,9 @@ u64 App::term_put_monitor(std::shared_ptr<TermView> v, const std::string& title,
 // A serial monitor's tab (serialtab.hpp), in the terminals' split with the
 // keyboard on it: the device on the port, at that speed and framing, Return
 // sending `ret`; its crash dumps decoded as `crash` says.
-u64 App::term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) {
+u64 App::term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent) {
     const std::string* root = panel_root();
-    std::shared_ptr<TermView> v = terms().tabs().open_serial(root ? *root : default_workdir(), id, cfg, ret, crash);
+    std::shared_ptr<TermView> v = terms().tabs().open_serial(root ? *root : default_workdir(), id, cfg, ret, crash, lent);
     const std::string title = TermTabs::serial(*v)->title();
     return term_put_monitor(std::move(v), title, true);
 }

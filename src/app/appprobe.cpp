@@ -194,8 +194,7 @@ void ProbesFeature::choose(std::function<void()> after) {
     const BuildTask* c = build_.debug_board_config();
     if (!c) c = build_.run_config();
     const Board* b = c && c->board.set ? &c->board : nullptr;
-    const bool mcu = b && b->flash != "openfpgaloader" && b->flash != "vivado" && b->flash != "pgrcmd" &&
-                     (!b->chip.empty() || (!b->probe_kind.empty() && b->probe_kind != "ftdi") || !b->flash.empty());
+    const bool mcu = b && board_mcu(*b);
     u.worker = std::jthread([&u, root, fpga = !mcu] {
         Found f = list_for(root, fpga);
         if (fpga) rank_by_part(f, fpga_project_part(root));
@@ -205,6 +204,14 @@ void ProbesFeature::choose(std::function<void()> after) {
         }
         wake();
     });
+}
+
+void ProbesFeature::use(const ProbeRow& row) {
+    const std::string root = workspace_.build_root();
+    if (root.empty()) return status_.notify("Open a folder first");
+    if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
+    probeui_->after = {};
+    take(root, row);
 }
 
 void ProbesFeature::sync() {

@@ -126,6 +126,8 @@ std::string board_missing(std::string_view names, std::string_view host) {
     return not_installed(list.substr(0, bar), host) + " (nor " + others + ")";
 }
 
+bool board_simulated(std::string_view preset) { return preset == "qemu" || preset == "renode" || preset == "wokwi"; }
+
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams) {
     BoardDebug d;
     if (streams) d.streams = *streams;
@@ -134,7 +136,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     const std::string& p = d.preset;
     if (p.empty()) return d.why = "The board names no debug preset (board.debug), and its probe says none", d;
     const std::string key = key_of(b.chip);
-    const bool sim = p == "qemu" || p == "renode" || p == "wokwi";
+    const bool sim = board_simulated(p);
     d.simulator = sim && !attach;
     d.flash = !attach && !sim;
     const std::string port = !b.debug_port.empty()                                     ? b.debug_port

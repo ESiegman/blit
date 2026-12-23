@@ -27,9 +27,10 @@ std::string port_name(const std::string& path) {
 
 // ---------------------------------------------------------------- the tab
 
-SerialTab::SerialTab(SerialPortId id, SerialConfig cfg, SerialReturn ret, std::mutex& mu, Term& term)
+SerialTab::SerialTab(SerialPortId id, SerialConfig cfg, SerialReturn ret, std::mutex& mu, Term& term, bool lent)
     : StreamTab(ret, mu, term), id_(std::move(id)), cfg_(cfg) {
     shown_ = port_name(id_.path.empty() ? id_.serial : id_.path);
+    if (lent) want_release_ = true, state_ = kReleased;
 }
 
 // ---------------------------------------------------------------- asked by the main thread

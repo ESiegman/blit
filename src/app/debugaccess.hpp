@@ -60,11 +60,6 @@ public:
     // A recording QEMU made (its folder) replayed in the debugger.
     virtual void debug_qemu_replay(const std::string& dir) = 0;
 
-    // Whether a board session's gdb server holds the probe (true: the user
-    // asked to end it first, `go` called once it has; `what`: what is then
-    // done, as asked).
-    virtual bool debug_board_holding(const std::string& what, bool again, std::function<void()> go) = 0;
-
     // A test debugged: a pytest test, a program in an environment, debugpy
     // listened for.
     virtual void debug_pytest(const std::string& root, const std::string& id) = 0;
