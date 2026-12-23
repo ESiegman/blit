@@ -159,6 +159,11 @@ struct HdlCheck {
 };
 std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix = nullptr);
 
+// Each connection of an instance whose module is in the index, by its
+// port's name there: those given by position, those .* stands for (each to
+// the signal of its name) and VHDL's in another case too.
+std::vector<std::pair<std::string, HdlConn>> hdl_connections(const HdlIndex& ix, const HdlInstance& in);
+
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);

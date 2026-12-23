@@ -1740,6 +1740,111 @@ def test_clock_domain_crossings(t):
     t.check("said", [l for l in got.split(" ;; ") if "crossing" in l], ["blit: 2 clock domains, 5 crossings, 1 with no synchronizer recognized"])
 
 
+def test_clock_domains_from_the_sources(t):
+    # The same design with no yosys: its problems as it is opened (the raw
+    # count alone), each signal's width and domain after its declaration,
+    # the problem waived with a reason and gone, the waiver's own problems,
+    # and the report from the sources alone.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    t.write("c/top.sv", CDC)
+    t.write("c/files.f", "top.sv\n")
+    p = t.path("c")
+    env = {"PATH": "/usr/bin:/bin"}
+    if shutil.which("yosys", path=env["PATH"]):
+        t.write("bin/yosys", "#!/bin/sh\nexit 127\n", 0o755)
+        env["PATH"] = t.path("bin") + ":" + env["PATH"]
+    got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("one problem: the raw count, where clk_b's register reads it", re.findall(r"(top\.sv:\d+:\d+) \[cdc\] (.*?) with no", got), [("top.sv:34:30", "top.cnt_raw_a (clk_a) is read by top.cnt_b (clk_b)")])
+    notes = got.split(" ;; ")[-1].split(" | ")
+    for what in ("1: clk: 1 bit, clock clk_b; d: 1 bit, clk_a; q: 1 bit, clk_b", "2: 1 bit, clk_b", "11: 1 bit, clk_a", "12: 8 bits, clk_a", "28: 4 bits, clk_b"):
+        t.check("a signal's width and domain, line " + what, what in notes, True)
+
+    waive = "workdir:%s;problemswait:Clock domains;vim:34G;command:Waive the clock-domain problem\u2026;frame;text:%s;key:Return;messagewait:aived;settle;frame;problemsdump"
+    got = run(t, waive % (p, " "), p + "/top.sv", cwd=p, env=env)
+    t.check("no reason, no waiver", ("cnt_raw_a" in got.split(" ;; ")[-1] or "cnt_raw_a" in got, os.path.exists(p + "/.blit/cdc-waivers.txt")), (True, False))
+    got = run(t, waive % (p, "read once it has stopped"), p + "/top.sv", cwd=p, env=env)
+    kept = open(p + "/.blit/cdc-waivers.txt").read().split("\n")
+    t.check("the waiver, with its reason", kept[-2], "crossing top.cnt_raw_a -> top.cnt_b: read once it has stopped")
+    t.check("its problem gone", "[cdc]" in got, False)
+
+    got = run(t, "workdir:%s;settle;frame;command:Show the clock domains and their crossings;messagewait:crossing;frame;mdwait" % p, p + "/top.sv", cwd=p, env=env)
+    found = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
+    md = re.sub(r" \[[^]]*\]\([^)]*\)", "", open(found[0]).read()) if found else ""
+    t.check("the report, with no yosys: the sources' own", "From the design's sources alone" in md, True)
+    t.check("its crossings, the waived one's reason", md.split("## Crossings")[-1].split("## Resets")[0].strip().split("\n"), [
+        "- \u2713 top.cnt\\_raw\\_a (clk\\_a) \u2192 top.cnt\\_b (clk\\_b): no synchronizer. Waived: read once it has stopped.",
+        "- \u2713 top.flag\\_a (clk\\_a) \u2192 sync2.meta (clk\\_b): 2 flip-flops in a row.",
+        "- \u2713 top.req\\_a (clk\\_a) \u2192 top.req\\_s1 (clk\\_b): 3 flip-flops in a row.",
+        "- \u2713 top.data\\_a (clk\\_a) \u2192 top.dout (clk\\_b): taken in under an enable synchronized from clk\\_a.",
+        "- \u2713 top.cnt\\_gray\\_a (clk\\_a) \u2192 top.g1 (clk\\_b): 2 flip-flops in a row, Gray-coded."])
+    t.check("what is waived, listed", "## Waived" in md and "Waived: read once it has stopped." in md.split("## Waived")[-1], True)
+
+    # The waivers' own problems: one with no reason, one that waives nothing.
+    t.write("c/.blit/cdc-waivers.txt", "crossing top.cnt_raw_a -> top.cnt_b\ncrossing top.flag_a -> top.*: gone\ncrossing other.a -> other.b: another design's\n")
+    got = run(t, "workdir:%s;problemswait:Clock-domain waivers;problemsdump" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("no reason: said, and nothing waived", ("cdc-waivers.txt:1:1 [cdc] This waiver has no reason" in got, "top.sv:34:30 [cdc]" in got), (True, True))
+    t.check("one that waives nothing: said; another design's: not", ("cdc-waivers.txt:2:1 [cdc] This waives nothing" in got, "cdc-waivers.txt:3" in got), (True, False))
+
+    # Typed in: what the lines say follows, unsaved. Off: nothing.
+    got = run(t, "workdir:%s;problemswait:Clock domains;vim:12Gf7r3;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("a width typed: said anew", "12: 4 bits, clk_a" in got, True)
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.hdl.signal_notes = false\nblit.opt.hdl.checks = false\n')
+    got = run(t, "workdir:%s;settle;frame;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("both off: neither", ("[cdc]" in got, got.split(" ;; ")[-1]), (False, "none"))
+
+
+CDC_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+
+entity top is
+  generic (W : integer := 8);
+  port (clk_a, clk_b, rst_n : in std_logic;
+        din  : in std_logic_vector(W - 1 downto 0);
+        dout : out std_logic_vector(W - 1 downto 0));
+end entity;
+
+architecture rtl of top is
+  signal data : std_logic_vector(W - 1 downto 0);
+  signal go   : std_logic;
+begin
+  process (clk_a, rst_n) begin
+    if rst_n = '0' then
+      go <= '0';
+    elsif rising_edge(clk_a) then
+      go <= not go;
+    end if;
+  end process;
+  process (clk_a) begin
+    if rising_edge(clk_a) then data <= din; end if;
+  end process;
+  process (clk_b, rst_n) begin
+    if rst_n = '0' then
+      dout <= (others => '0');
+    elsif rising_edge(clk_b) then
+      if go = '1' then dout <= data; end if;
+    end if;
+  end process;
+end architecture;
+"""
+
+
+def test_clock_domains_vhdl(t):
+    # VHDL's the same: a bare enable and the bus under it, one reset let go
+    # into two clocks (waived in one of them), widths from a generic.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\n')
+    t.write("v/top.vhd", CDC_VHDL)
+    t.write("v/.blit/cdc-waivers.txt", "reset top.rst_n in clk_a: clk_a is stopped while it is held\n")
+    p = t.path("v")
+    got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.vhd", cwd=p)
+    for what in ("top.vhd:29:24 [cdc] top.data (clk_a) is read by top.dout (clk_b) with no synchronizer", "[cdc] top.go (clk_a) is read by top.dout (clk_b) with no synchronizer",
+                 "[cdc] Asynchronous reset top.rst_n goes to registers on clk_b and on clk_a as it is"):
+        t.check("a problem: " + what, what in got, True)
+    t.check("the reset waived in clk_a", "goes to registers on clk_a and" in got, False)
+    notes = got.split(" ;; ")[-1].split(" | ")
+    for what in ("8: 8 bits, clk_b", "12: 8 bits, clk_a", "13: 1 bit, clk_a"):
+        t.check("a signal's width and domain, line " + what, what in notes, True)
+
+
 FAKE_VPP = r"""#!/bin/sh
 # v++ -c --mode hls and vitis-run --mode hls, as a stand-in: what it was
 # given said, and the reports (tests/hls's) written where Vitis HLS writes

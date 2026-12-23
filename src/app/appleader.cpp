@@ -885,6 +885,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvh", "hierarchy", "Show the design hierarchy");
     cmd("hvf", "block diagram", "Show the block diagram (instances and the bundles between them)");
     cmd("hvK", "clock domain crossings", "Show the clock domains and their crossings");
+    cmd("hvU", "waive a crossing\xE2\x80\xA6", "Waive the clock-domain problem\xE2\x80\xA6");
     cmd("hvu", "block design", "Show the block design\xE2\x80\xA6");
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");

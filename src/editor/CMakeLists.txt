@@ -26,6 +26,8 @@ target_sources(blit PRIVATE
   cargo.cpp
   cargotests.cpp
   cdc.cpp
+  cdcsource.cpp
+  cdcwaive.cpp
   chart.cpp
   checkfail.cpp
   classdiagram.cpp
@@ -234,6 +236,7 @@ target_sources(blit PRIVATE
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp
+  rtlwidth.cpp
   redact.cpp
   rtt.cpp
   schematic.cpp

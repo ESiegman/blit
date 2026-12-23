@@ -88,16 +88,28 @@ struct RtlAssign {  // outside any process
     RtlExpr target, value;
 };
 
+// How wide a signal is declared, as written: its type where that says it
+// (int, state_t), its packed ranges ("7:0", "W-1 downto 0") and an array's
+// ("0:15"), each without its brackets. A struct's or a record's type: its fields.
+// (rtlwidth.hpp works out the bits.)
+struct RtlWidth {
+    std::string type;
+    std::vector<std::string> packed, array;
+    std::vector<RtlWidth> fields;
+};
+
 struct RtlModule {
     std::string name;
     std::set<std::string> inputs;
     std::map<std::string, bool> signals;  // each signal, and whether it is more than one bit
+    std::map<std::string, RtlWidth> widths;  // (those whose declaration is in this source)
     std::vector<RtlProcess> processes;
     std::vector<RtlAssign> assigns;
 };
 
 struct RtlFile {
     std::vector<RtlModule> modules;
+    std::map<std::string, RtlWidth> types;  // the types it declares, a package's and its modules' own, by name
     std::string list_all;    // how the language writes a list of all that is read: "always @*"
     std::string clocked;     // and what it calls a clocked process, "clocked block"
     // An expression of the language in a module (an instance's connection).

@@ -1800,6 +1800,10 @@ void App::run_script(const char* script) {
             hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
             std::fprintf(stderr, "%s\n", hdl().hdl_wave_marks_dump().c_str());
+        } else if (verb == "signalnotes") {  // each signal's width and clock domain after the lines of the file in front, as last drawn (once the design is read)
+            settle_until([&] { return !hdl().cdc_busy() && hdl().cdc_wait_ms() < 0; }, 20'000);
+            frame();
+            std::fprintf(stderr, "%s\n", hdl().cdc_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
             if (!settle_until([&] { return hdl().schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
         } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn

@@ -567,42 +567,17 @@ struct Ports {
             use = r->second ? Use::kResetHigh : Use::kResetLow;
         } else {
             for (const HdlInstance& in : m.instances) {
-                each(in, [&](const std::string& to, const HdlConn& c, const HdlModule& child) {
-                    if (use == Use::kNone && same_name(m, c.expr, port)) use = of(child, to);
-                });
+                const auto child = ix.modules.find(in.module);
+                for (const auto& [to, c] : hdl_connections(ix, in))
+                    if (use == Use::kNone && same_name(m, c.expr, port)) use = of(child->second, to);
                 if (use != Use::kNone) break;
             }
         }
         return known[{m.name, port}] = use;
     }
 
-    static std::string lower(std::string s) {
-        for (char& c : s) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-        return s;
-    }
-    static bool same_name(const HdlModule& m, const std::string& expr, const std::string& port) { return m.vhdl ? lower(expr) == port : expr == port; }
-
-    // Each connection of an instance whose module is in the index, by its port's name there.
-    template <class F>
-    void each(const HdlInstance& in, F&& f) {
-        const auto child = ix.modules.find(in.module);
-        if (child == ix.modules.end()) return;
-        const HdlModule& m = child->second;
-        auto port = [&](const std::string& name) {
-            return std::ranges::find_if(m.ports, [&](const HdlPort& p) { return p.name == name || lower(p.name) == name || (m.vhdl && p.name == lower(name)); });
-        };
-        for (size_t i = 0; i < in.conns.size(); ++i) {
-            const HdlConn& c = in.conns[i];
-            if (c.expr.empty()) continue;
-            if (c.port.empty()) {
-                if (i < m.ports.size()) f(m.ports[i].name, c, m);
-            } else if (const auto p = port(c.port); p != m.ports.end()) {
-                f(p->name, c, m);
-            }
-        }
-        if (in.wildcard)  // (.*: each port left out, to the signal of its name)
-            for (const HdlPort& p : m.ports)
-                if (std::ranges::none_of(in.conns, [&](const HdlConn& c) { return c.port == p.name; })) f(p.name, HdlConn{p.name, p.name, in.at, in.at}, m);
+    static bool same_name(const HdlModule& m, const std::string& expr, const std::string& port) {
+        return expr.size() == port.size() && std::ranges::equal(expr, port, [&](char a, char b) { return a == b || (m.vhdl && a >= 'A' && a <= 'Z' && a - 'A' + 'a' == b); });
     }
 };
 
@@ -610,14 +585,15 @@ void Module::check_instances(const std::string& path, const HdlIndex& ix, const 
     Ports ports{ix, {}};
     for (const HdlInstance& in : me.instances) {
         if (in.at.file != path) continue;
-        ports.each(in, [&](const std::string& to, const HdlConn& c, const HdlModule& child) {
-            const Ports::Use use = ports.of(child, to);
-            if (use == Ports::Use::kNone) return;
+        const auto child = ix.modules.find(in.module);
+        for (const auto& [to, c] : hdl_connections(ix, in)) {
+            const Ports::Use use = ports.of(child->second, to);
+            if (use == Ports::Use::kNone) continue;
             const RtlExpr e = file.expr(m, c.expr);
             const std::string shown = e.op == Op::kSignal ? e.shown : in.name + "." + to;
             if (use == Ports::Use::kClock) check_clock(e, c.at.line, c.at.col, shown);
             else check_reset(e, use == Ports::Use::kResetHigh, c.at.line, c.at.col, shown);
-        });
+        }
     }
 }
 

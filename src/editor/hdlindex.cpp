@@ -952,6 +952,29 @@ std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix) {
 
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.
+std::vector<std::pair<std::string, HdlConn>> hdl_connections(const HdlIndex& ix, const HdlInstance& in) {
+    std::vector<std::pair<std::string, HdlConn>> out;
+    const auto child = ix.modules.find(in.module);
+    if (child == ix.modules.end()) return out;
+    const std::vector<HdlPort>& ports = child->second.ports;
+    auto same = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+    for (size_t i = 0; i < in.conns.size(); ++i) {
+        const HdlConn& c = in.conns[i];
+        if (c.expr.empty()) continue;
+        if (c.port.empty()) {
+            if (i < ports.size()) out.push_back({ports[i].name, c});
+            continue;
+        }
+        auto p = std::ranges::find(ports, c.port, &HdlPort::name);
+        if (p == ports.end()) p = std::ranges::find_if(ports, [&](const HdlPort& x) { return std::ranges::equal(x.name, c.port, same); });
+        if (p != ports.end()) out.push_back({p->name, c});
+    }
+    if (in.wildcard)
+        for (const HdlPort& p : ports)
+            if (std::ranges::none_of(in.conns, [&](const HdlConn& c) { return c.port == p.name; })) out.push_back({p.name, HdlConn{p.name, p.name, in.at, in.at}});
+    return out;
+}
+
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind) {
     const std::string in = ind + (ind.find('\t') != std::string::npos ? "\t" : "    ");
     std::string s = ind + m.name;

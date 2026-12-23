@@ -344,6 +344,7 @@ const Plain kPlain[] = {
     {"notebook.reactive", &Config::notebook_reactive},
     {"python.autoreload", &Config::python_autoreload},
     {"hdl.checks", &Config::hdl_checks},
+    {"hdl.signal_notes", &Config::hdl_signal_notes},
     {"gpu.status", &Config::gpu_status},
     {"wave.source_values", &Config::wave_source_values},
     {"debug.inline_values", &Config::debug_inline_values},

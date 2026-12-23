@@ -105,9 +105,9 @@ DOMAINS = {
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
-        fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
+        fpgaresults hls ila tclsession cdc cdcsource cdcwaive rtlwidth vivadomsgs simprof svconfig svcov svlog svreg svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
-        wavetile waveview wavevirtual apphdl apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
+        wavetile waveview wavevirtual apphdl apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
