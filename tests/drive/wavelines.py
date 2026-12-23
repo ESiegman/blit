@@ -17,6 +17,7 @@ are the logs, in each simulator's words (tests/timinglog has whole ones).
 import os
 import re
 import shutil
+import sys
 
 PLAIN = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 OPEN = "frame;wavewait;settle;"
@@ -302,15 +303,16 @@ def test_model_matlab(t):
     t.write("proj/models/notes.m", "x = 1;\n")
     t.write("proj/models/bad.m", "function y = bad(x)\ny = taps;\nend\n")
     line = "model models/%s.m in=tb.x out=tb.y clk=tb.clk format=Q1.15"
-    env = {"BLIT_PROGRAM_DIRS": "", "FAKE_M_LOG": t.path("m.log")}
+    # (A PATH of the test's own, and no other folder looked in: a real MATLAB
+    # is never started.)
+    env = {"BLIT_PROGRAM_DIRS": "", "FAKE_M_LOG": t.path("m.log"), "PATH": t.path("bin")}
     def compare(name):
         lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", "fir.m", line % name) + "wavedump", env=env)
         shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
         return lines
     t.check("neither here", row(compare("fir"), r"model\.fir "), ">model.fir = ! fir.m needs MATLAB or Octave, and neither is installed here in keyword")
     for program, option in (("octave-cli", "--eval"), ("matlab", "-batch")):
-        t.write("bin/" + program, '#!/bin/sh\nexec python3 "%s" %s "$@"\n' % (os.path.join(t.here, "fake-m.py"), program), 0o755)
-        env["PATH"] = t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"])
+        t.write("bin/" + program, '#!/bin/sh\nexec "%s" "%s" %s "$@"\n' % (sys.executable, os.path.join(t.here, "fake-m.py"), program), 0o755)
         lines = compare("fir")
         t.check("by " + program, re.sub(r" at .*", "", " ".join(notes(lines))), "tb.y against fir.m: 63 samples, 2 samples behind it; largest error 2.67e-05 (0.875 LSB)")
         with open(t.path("m.log")) as f:
