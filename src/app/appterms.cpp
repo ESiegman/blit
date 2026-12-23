@@ -350,7 +350,7 @@ void TermsFeature::filter() {
     std::string why;
     if (!TermTabs::block(*v, &b, &why)) return status_.notify(why);
     if (b.text.empty()) return status_.notify("That command printed nothing");
-    status_.ask("Lines of " + title_of(b.line) + " to show: with this text, or /a pattern/ (nothing: all of them)", b.filter, [this, doc_id = TermTabs::doc(*v), id = b.id](const std::string& typed) {
+    status_.ask("Lines with (or /pattern/)", b.filter, [this, doc_id = TermTabs::doc(*v), id = b.id](const std::string& typed) {
         Doc* const d = doc(doc_id);
         std::string why_not;
         if (d && !TermTabs::filter(*d->term, id, typed, &why_not)) status_.notify(why_not, 1);
