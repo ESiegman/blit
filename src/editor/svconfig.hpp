@@ -46,6 +46,10 @@ struct SimConfig {
     // run ends (sim_waves_file). Verilator, Icarus, Xcelium and VCS dump
     // what the testbench's $dumpfile and $dumpvars say.
     bool waves = true;
+    // C sources the design imports through DPI (blit's own, for a
+    // co-simulation: cosim.hpp; not in the file), whole paths. Icarus has
+    // no DPI: there these are VPI modules, already built.
+    std::vector<std::string> c_files;
 };
 
 struct SimConfigs {
@@ -62,6 +66,7 @@ struct SimConfigs {
 // "xrun" and "ius" Xcelium; "iverilog" Icarus), "" for none known.
 std::string sim_tool_canon(std::string_view name);
 std::string_view sim_tool_name(std::string_view tool);  // "Questa", "Xcelium", ...
+std::string_view sim_tool_program(std::string_view tool);  // the first program it runs: "vlog", "xrun", ...
 
 // .blit/sim.json read (false, and why, when it is not one); written back.
 bool sim_configs_read(std::string_view json, SimConfigs* out, std::string* why);

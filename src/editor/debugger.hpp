@@ -352,6 +352,11 @@ public:
     // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
+    // An expression that calls a function of `program`, evaluated at each of
+    // its stops before its stack is asked for (a co-simulation's: its design
+    // brought to the same moment, cosim.hpp), `then` given what it returned
+    // ("": it could not be called).
+    void debug_call_at_stops(std::string program, std::string expression, std::function<void(const std::string&)> then);
     std::string debug_fault_title() const;  // (the fault stopped at, in a few words; "" for none)
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
     // Memory written as it is, asked for at once: nothing asked for later comes before it (false: it could not be).
@@ -504,6 +509,7 @@ public:
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);
     void debug_stack();
+    bool debug_stop_call();
     void debug_more_frames();  // more of the call stack, past the 64 frames read at a stop
     void debug_threads();
     void debug_refused(u64 stops, const std::string& what, const std::string& why);
