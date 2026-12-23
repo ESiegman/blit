@@ -880,7 +880,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
     cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
-    group("h#", "block ram");
+    group("h#", "block RAM");
     cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
     cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
     cmd("h#b", "program in the bitstream", "Put the program in the bitstream's block RAM");

@@ -223,7 +223,7 @@ def test_remote(t):
     """On another machine: its files, its tools."""
     setup(t)
     board(t, "iceprog", {"design": "build/top.asc"})
-    run(t, "iceprog-sram", LOAD, folder="ssh://board" + t.path("proj"))
+    run(t, "iceprog-sram", "remotewait;" + LOAD, folder="ssh://board" + t.path("proj"))
     t.check("run there", logged(t), ["icebram -v .blit/bram/placed.mem .blit/bram/program.mem", "icepack .blit/bram/top.asc .blit/bram/top.bin", "iceprog -S .blit/bram/top.bin"])
 
 

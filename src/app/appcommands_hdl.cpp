@@ -104,8 +104,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); }).needs |= kNeedFpga | kNeedReady;
     cmds.own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); }).needs |= kNeedFpga | kNeedReady;
     // An FPGA's block RAM (appbram.cpp).
-    cmds.own("Put the program in the bitstream's block RAM and load it", {}, [this] { bram().replace(BramFeature::Then::kLoad); }).needs |= kNeedFpga | kNeedReady;
-    cmds.own("Put the program in the bitstream's block RAM and write the FPGA's flash", {}, [this] { bram().replace(BramFeature::Then::kFlash); }).needs |= kNeedFpga | kNeedReady;
+    cmds.own("Put the program in the bitstream's block RAM and load it", {}, [this] { bram().replace(BramFeature::Then::kLoad); }).needs |= kNeedFpga;
+    cmds.own("Put the program in the bitstream's block RAM and write the FPGA's flash", {}, [this] { bram().replace(BramFeature::Then::kFlash); }).needs |= kNeedFpga;
     cmds.own("Put the program in the bitstream's block RAM", {}, [this] { bram().replace(BramFeature::Then::kNothing); }).needs |= kNeedFpga;
     cmds.own("Show the memory file as rows (.mem, .coe, $readmemh)", {}, [this] { bram().rows(); });
     cmds.own("Write a memory file to place a design with\xE2\x80\xA6", {}, [this] { bram().placeholder(); });
