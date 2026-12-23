@@ -103,6 +103,10 @@ target_sources(blit PRIVATE
   floorplan.cpp
   floorplandraw.cpp
   floorplannextpnr.cpp
+  vendornet.cpp
+  vendornetedif.cpp
+  vendornetverilog.cpp
+  netview.cpp
   flowchart.cpp
   foldercmp.cpp
   folderopts.cpp
