@@ -797,6 +797,10 @@ if(BLIT_DEV)
   add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_columns_test PRIVATE blit_core)
   add_test(NAME columns COMMAND blit_columns_test)
+  # Test data and lookup tables from a recipe, and the number formats (tests/datagen_test.cpp).
+  add_executable(blit_datagen_test tests/datagen_test.cpp src/editor/datagen.cpp src/editor/numformat.cpp src/editor/memtext.cpp)
+  target_link_libraries(blit_datagen_test PRIVATE blit_core)
+  add_test(NAME datagen COMMAND blit_datagen_test)
   # The keys shown while presenting (tests/keyshow_test.cpp).
   add_executable(blit_keyshow_test tests/keyshow_test.cpp src/editor/keyshow.cpp)
   target_link_libraries(blit_keyshow_test PRIVATE blit_core)

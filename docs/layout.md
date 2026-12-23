@@ -253,6 +253,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `d2parse.cpp`: D2's text read into its maps (d2.hpp).
 - `dap.cpp, dap.hpp`: A debugger, through the Debug Adapter Protocol
 - `datafile.cpp, datafile.hpp`: Data files shown in the table view (tabletabs.hpp) that are not text
+- `datagen.cpp, datagen.hpp`: Test data and lookup tables made from one line, a recipe
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
@@ -448,6 +449,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
+- `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
@@ -690,6 +692,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
+- `appdatagen.cpp, appdatagen.hpp`: Test data and lookup tables generated from a recipe (datagen.hpp)
 - `appdebug.cpp, appdebug.hpp`: Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has the debugger's own state and logic)
 - `appdebugdata.cpp, appdebugdata.hpp`: The debugger's data views (appdebugdata.cpp)
 - `appdebugview.cpp`: A debugged program's value in a view of its own

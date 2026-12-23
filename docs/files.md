@@ -1333,9 +1333,14 @@ next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
 C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
 `:Calc 1<<12`, or the command search) works out an expression: `+ - * / %`,
 `**`, `<< >> & | ^ ~` and brackets, numbers in any base, integers as 64
-bits, or floating point once one number has a point. The answer is listed
+bits, or floating point once one number has a point. It knows `pi`, `tau`
+and `e`, and `sin cos tan asin acos atan atan2 sinh cosh tanh exp ln log2
+log10 sqrt cbrt hypot pow` (`log` is `ln`); `floor`, `ceil`, `round` and
+`trunc` make an integer, and `min`, `max`, `abs`, `sign`, `popcount(x)` and
+`bitrev(x, bits)` keep one. The answer is listed
 in decimal, hexadecimal and binary; Enter puts the one chosen in at the
-cursor (after it, in Vim's Normal mode).
+cursor (after it, in Vim's Normal mode). A whole table of an expression's
+values: [Generated tables and test data](code.md#generated-tables-and-test-data).
 
 ### Scratch tabs
 

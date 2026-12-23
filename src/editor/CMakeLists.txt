@@ -64,6 +64,7 @@ target_sources(blit PRIVATE
   cython.cpp
   dap.cpp
   datafile.cpp
+  datagen.cpp
   debugformat.cpp
   debugger.cpp
   debugtext.cpp
@@ -204,6 +205,7 @@ target_sources(blit PRIVATE
   memtext.cpp
   numbercol.cpp
   numbuf.cpp
+  numformat.cpp
   refslot.cpp
   regsource.cpp
   regagree.cpp
