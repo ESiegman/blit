@@ -2,6 +2,7 @@
 // that is none: each page's text, its keys, what they ask for and where
 // they lead, on the files of tests/binaries.
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "binfile.hpp"
@@ -55,7 +56,10 @@ struct Window : BinHost {
     void edit_bytes(u64 offset) override { edited = offset; }
     bool layout(const std::string& spec, StructLayout* out, std::string* why) override { return struct_parse(spec, out, why); }
     void table(const std::string& title, std::string tsv) override { tabled = title + "\n" + tsv; }
-    std::string scratch() override { return "/tmp"; }
+    std::string scratch() override {
+        const char* tmp = std::getenv("TMPDIR");  // (the test's own: /tmp is every test's)
+        return tmp ? tmp : "/tmp";
+    }
 };
 
 struct Seen {
