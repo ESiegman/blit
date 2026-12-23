@@ -14,6 +14,7 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  bitlogic.cpp
   bitslice.cpp
   bitsliceverilog.cpp
   bitslicevhdl.cpp
@@ -177,6 +178,9 @@ target_sources(blit PRIVATE
   numbuf.cpp
   refslot.cpp
   regsource.cpp
+  regagree.cpp
+  regagreefw.cpp
+  regagreertl.cpp
   regrtl.cpp
   regspace.cpp
   resetcause.cpp
@@ -274,6 +278,7 @@ target_sources(blit PRIVATE
   render.cpp
   report.cpp
   rtlcheck.cpp
+  rtleval.cpp
   rtlfuzz.cpp
   rtlmodel.cpp
   rtlverilog.cpp

@@ -422,13 +422,16 @@ struct App::Lent final : AppCore {
     }
     bool open_file(const std::string& path, bool must_exist) override { return app.open_path(path.c_str(), must_exist); }
     bool open_report(const std::string& path, const std::string* written) override {
+        std::string now;
+        if (!written) app.reload_changed();
+        if (!written && fs_read(path, &now)) written = &now;  // (a report open from before is read only, which reload_changed leaves alone)
         if (written) app.reread_written(path, *written);
-        else app.reload_changed();
         if (!app.open_path(path.c_str())) return false;
         if (app.pane_->doc) app.pane_->doc->read_only = true;
         app.markdown().open();
         return true;
     }
+    void report_written(const std::string& path, const std::string& text) override { app.reread_written(path, text); }
     std::string front_chosen(u64 most, u64* first_line, bool* selected) override {
         *first_line = 0, *selected = false;
         if (!app.pane_ || !app.pane_->doc) return {};
@@ -2131,7 +2134,7 @@ struct App::Features {
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
-    BusRegsFeature bus_regs{core, core, core, core, core, core, core};
+    BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};

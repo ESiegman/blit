@@ -71,6 +71,7 @@ std::optional<RtlRange> range_of(std::string_view text, const RtlTypes& types, c
         const std::optional<i64> a = number(std::string_view(range).substr(0, cut), value), b = number(std::string_view(range).substr(cut + len), value);
         if (!a || !b) return std::nullopt;
         r.left = *a, r.right = *b;
+        if ((len == 8 && r.left < r.right) || (len == 4 && r.left > r.right)) return std::nullopt;  // (VHDL's -1 downto 0: nothing)
     }
     constexpr i64 kFar = static_cast<i64>(kMost);
     if (r.left > kFar || r.left < -kFar || r.right > kFar || r.right < -kFar || r.count() > kMost) return std::nullopt;

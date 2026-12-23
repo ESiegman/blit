@@ -984,6 +984,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huH", "hardware register", "Go to the hardware register");
     cmd("huu", "firmware using register", "Go to the firmware that uses the register");
     cmd("hub", "registers over the bus", "Read and write registers over the bus");
+    cmd("huA", "registers agree", "Check the registers against the RTL and the firmware");
     cmd("huM", "register maps, bridge", "Edit the register maps and the bus bridge");
     cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
     cmd("huP", "regs as C header", "Write the register map as a C header");

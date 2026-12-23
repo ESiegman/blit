@@ -1,8 +1,9 @@
 #pragma once
 // A design's registers and its bus (appbusregs.cpp): from a C macro to the
 // hardware register it names and back, and registers read and written over
-// a JTAG bus bridge: a feature of its own, through the parts of AppCore it
-// takes.
+// a JTAG bus bridge; and the maps, the RTL and the firmware held against
+// each other (appregagree.cpp): a feature of its own, through the parts of
+// AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -11,9 +12,11 @@
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "buildaccess.hpp"
 #include "busbridge.hpp"
 #include "deviceaccess.hpp"
 #include "hdlaccess.hpp"
+#include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "regspace.hpp"
 #include "status.hpp"
@@ -24,7 +27,8 @@ namespace blit {
 
 class BusRegsFeature {
 public:
-    BusRegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices);
+    BusRegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices, BuildAccess& build,
+                   LayoutAccess& layout);
     ~BusRegsFeature();
     void show();        // "Read and write registers over the bus"
     void hardware();    // "Go to the hardware register"
@@ -37,9 +41,26 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     bool busy() const;
     std::string dump() const;
+    // "Check the registers against the RTL and the firmware": what differs
+    // in Problems, and a report. A source, a header or a map opened or
+    // saved: the check made again, quietly, where the design has maps.
+    void agree();
+    void agree_file(const std::string& path, bool saved);
 
 private:
     struct BusUi;
+    struct AgreeUi;
+    // The maps as last read (their files' paths).
+    struct Maps {
+        std::string root;
+        std::shared_ptr<const RegSpace> space;
+        std::vector<std::string> files;
+    };
+    Maps maps() const;
+    bool agree_busy() const;
+    void agree_look(bool report);
+    void agree_problems();
+    bool agree_report(bool open);
     struct Found;
     void look(std::function<void()> then);
     void at_cursor(std::function<void(Found)> then);
@@ -63,7 +84,14 @@ private:
     Workspace& workspace_;
     HdlAccess& hdl_tools_;
     DeviceAccess& devices_;
+    BuildAccess& build_;
+    LayoutAccess& layout_;
     std::unique_ptr<BusUi> ui_;
+    std::shared_ptr<AgreeUi> agree_;  // (null: not looked at yet)
 };
+
+inline constexpr const char* kNoRegisterMaps = "No register map in the project: SystemRDL, IP-XACT, SVD, or LiteX's csr.json or csr.csv";
+// The project's files with one of these endings, here or on its machine.
+std::vector<std::string> register_files(const std::string& root, std::initializer_list<std::string_view> ends);
 
 }  // namespace blit

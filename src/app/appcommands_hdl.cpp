@@ -61,6 +61,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Go to the hardware register", {}, [this] { bus_regs().hardware(); });
     cmds.own("Go to the firmware that uses the register", {}, [this] { bus_regs().firmware(); });
     cmds.own("Read and write registers over the bus", {}, [this] { bus_regs().show(); });
+    cmds.own("Check the registers against the RTL and the firmware", {}, [this] { bus_regs().agree(); });
     cmds.own("Edit the register maps and the bus bridge", {}, [this] { bus_regs().edit_maps(); });
     cmds.own("Write the register map as a UVM package", {}, [this] { sv().regs_write(false); }).needs |= kNeedHdl;
     cmds.own("Write the register map as a C header", {}, [this] { sv().regs_write(true); }).needs |= kNeedHdl;

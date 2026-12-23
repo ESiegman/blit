@@ -63,8 +63,14 @@ Fit fit_of(const std::vector<std::string>& names, const Named& n, const SvdRegis
     Fit best;
     for (const std::string& s : names) {
         if (const Fit x = one(s, nullptr, n.reg); x.fit > best.fit) best = x;
-        for (const SvdField& f : r.fields)
-            if (const Fit x = one(s, &f, n.reg + "_" + lower(f.name)); x.fit > best.fit) best = x;
+        for (const SvdField& f : r.fields) {
+            // (Its own name, without the register's and the peripheral's: TWD_CTRL_EN is CTRL's EN.)
+            std::string field = lower(f.name);
+            for (const std::string& p : n.of)
+                if (field.size() > p.size() + 1 && field.starts_with(p + "_")) field.erase(0, p.size() + 1);
+            if (field.size() > n.reg.size() + 1 && field.starts_with(n.reg + "_")) field.erase(0, n.reg.size() + 1);
+            if (const Fit x = one(s, &f, n.reg + "_" + field); x.fit > best.fit) best = x;
+        }
     }
     return best;
 }
@@ -83,6 +89,19 @@ std::set<std::string> modules_of(const HdlIndex& ix, const Named& n) {
 }
 
 }  // namespace
+
+std::vector<std::string> reg_modules(const HdlIndex& ix, const SvdPeripheral& p) {
+    static const SvdRegister none{};
+    const std::set<std::string> all = modules_of(ix, named({&p, &none}));
+    return {all.begin(), all.end()};
+}
+
+int reg_named(const RegSpace::At& at, std::string_view signal, const SvdField** field) {
+    if (!at) return 0;
+    const Fit f = fit_of(reg_signal_names(signal), named(at), *at.reg);
+    *field = f.field;
+    return f.fit;
+}
 
 std::vector<RegSignal> reg_signals(const HdlIndex& ix, const RegSpace::At& at, size_t most) {
     std::vector<RegSignal> out;

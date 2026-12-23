@@ -32,8 +32,10 @@ struct SvdRegister {
     u32 size = 32;    // bits
     std::string access;   // "read-only", "read-write", ...
     bool read_clears = false;  // (its readAction, or known to: reading it changes it, so it is not read unasked)
+    bool read_changes = false;  // (the file itself says that a read changes it)
     std::string modified;  // modifiedWriteValues, for its fields that say none
     u64 reset = 0;  // resetValue
+    u64 reset_mask = ~u64{0};  // (the bits of it that are said: resetMask, or the fields that have one)
     u64 key = 0, key_mask = 0;  // (a key its writes carry in those bits, as AIRCR's VECTKEY: none in an SVD's)
     std::vector<SvdField> fields;
 };
