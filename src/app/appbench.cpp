@@ -42,6 +42,7 @@
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
@@ -2360,6 +2361,8 @@ void App::run_script(const char* script) {
             e.drop.x = static_cast<float>((pane_->text_x + (col + 0.2) * text_cw()) / density_);
             e.drop.y = static_cast<float>((pane_->text_y + (line + 0.5) * text_ch() - pane_->scroll_y) / density_);
             handle(e);
+        } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
+            if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
             if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
@@ -2711,7 +2714,8 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
         } else if (verb == "scpiwait") {  // scpiwait:N, the instruments' logs have taken N readings between them (10 s at most)
             const u64 n = static_cast<u64>(std::atoll(arg.c_str()));
-            if (!settle_until([&] { return scpi().readings() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(scpi().readings()), static_cast<unsigned long long>(n));
+            const auto got = [&] { return scpi().readings() + rails().readings(); };
+            if (!settle_until([&] { return got() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(got()), static_cast<unsigned long long>(n));
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows

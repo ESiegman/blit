@@ -128,6 +128,10 @@ struct HwLink::Shared {
         }
         tell();
     }
+    bool more() {
+        std::lock_guard l(mu);
+        return !ops.empty();
+    }
     void drain() const {
         char b[64];
         while (::read(wake[0], b, sizeof b) > 0) {}
@@ -241,17 +245,26 @@ void HwLink::Shared::program() {
     ProcessSpec ps;
     ps.argv = spec.argv;
     ps.out = ps.err = Stdio::kPipe;
+    if (spec.input) ps.in = Stdio::kPipe, ::signal(SIGPIPE, SIG_IGN);  // (one that has ended is no reason to)
     Process p;
     std::string no;
     if (!process_start(ps, &p, &no)) return fail(errno == ENOENT ? spec.argv.front() + " is not installed" : spec.argv.front() + ": " + no);
+    if (p.in >= 0) ::fcntl(p.in, F_SETFL, O_NONBLOCK);
     is(kOpen);
     std::string err;
     bool told = false;
     for (int open_ends = 2; open_ends > 0;) {
         if (!told && !wanted()) told = true, process_kill(p, SIGTERM);
-        pollfd f[3] = {{p.out, POLLIN, 0}, {p.err, POLLIN, 0}, {wake[0], POLLIN, 0}};
-        const int n = ::poll(f, 3, told ? 5000 : -1);
-        if (n == 0) {  // (told, and still there)
+        bool writing = false;
+        if (Op op; !told && next(&op)) {
+            const ssize_t n = op.kind == Op::kBytes && p.in >= 0 ? ::write(p.in, op.text.data(), op.text.size()) : 0;
+            if (n > 0) did(static_cast<size_t>(n));
+            else if (n < 0 && (errno == EAGAIN || errno == EINTR)) writing = true;
+            else did(op.size());  // (it reads no more: why, it says as it ends)
+        }
+        pollfd f[4] = {{p.out, POLLIN, 0}, {p.err, POLLIN, 0}, {wake[0], POLLIN, 0}, {writing ? p.in : -1, POLLOUT, 0}};
+        const int n = ::poll(f, 4, told ? 5000 : more() && !writing ? 0 : -1);
+        if (n == 0 && told) {  // (and still there)
             process_kill(p, SIGKILL);
             break;
         }
@@ -271,7 +284,7 @@ void HwLink::Shared::program() {
             }
         }
     }
-    for (const int fd : {p.out, p.err})
+    for (const int fd : {p.in, p.out, p.err})
         if (fd >= 0) ::close(fd);
     const int status = process_wait(p.pid);
     if (told) return;

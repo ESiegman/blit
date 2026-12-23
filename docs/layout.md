@@ -234,6 +234,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
 - `buildzephyr.cpp`: Zephyr's applications, found natively
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
+- `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
@@ -378,6 +379,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `install.cpp, install.hpp`: Installing what a feature needs, on the machine it runs on.
 - `instance.cpp, instance.hpp`: One blit takes the files
 - `instancefront.cpp`: The window of the blit that took what this one handed over, brought to the front (instance.hpp).
+- `instrument.cpp, instrument.hpp`: What blit knows of each make of bench instrument
 - `ir.cpp, ir.hpp`: Compilers' intermediate representations, behind one interface
 - `irclangast.cpp`: Clang's syntax tree (ir.hpp's adapter)
 - `ircompilers.cpp, ircompilers.hpp`: GCC and Clang as makers of IRs and syntax trees, for the adapters of what each writes (irgimple.cpp, irrtl.cpp and irgcctree.cpp; irllvm.cpp, irmlir.cpp and...
@@ -486,6 +488,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
 - `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
+- `packet.cpp, packet.hpp`: Packets built from named fields (apppackets.cpp)
+- `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
+- `packetrun.cpp, packetrun.hpp`: A sequence of packets run (packet.hpp)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
@@ -548,6 +553,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has and where each is, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
+- `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
@@ -591,6 +597,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
+- `supplyrails.cpp, supplyrails.hpp`: Power supply rails from a table
 - `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
 - `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsvcov.cpp shows it, appsv.cpp puts it after the...
@@ -709,6 +716,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
+- `appbustiming.cpp, appbustiming.hpp`: "Work out a bus's timing…" (appbustiming.cpp, bustiming.hpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
@@ -863,6 +871,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Numbers: a literal's value in every base, its base cycled, and the calculator (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
+- `apposcilloscope.cpp, apposcilloscope.hpp`: "Capture an oscilloscope's traces…" (apposcilloscope.cpp)
+- `apppackets.cpp, apppackets.hpp`: "Build and send packets", "Send a packet…", "Run a packet sequence…" (apppackets.cpp)
 - `apppacks.cpp, apppacks.hpp`: "Find the pack for this chip…" (apppacks.cpp)
 - `apppanel.cpp, apppanel.hpp`: The side panel's tabs (the panel itself: apppanel.cpp), and how each area adds its own
 - `apppasses.cpp, apppasses.hpp`: "Step through the compiler's passes" (apppasses.cpp)
@@ -893,6 +903,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppython.cpp, apppython.hpp`: The project's Python (apppython.cpp)
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
+- `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...

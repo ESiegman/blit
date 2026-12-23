@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -1752,6 +1752,131 @@ to measure and compare there (a supply's current next to the firmware's
 own trace); `x` stops. Each instrument's link runs on its own thread, so a
 slow one never holds up the window. Closing its tab closes the link.
 
+### An oscilloscope's traces
+
+**Capture an oscilloscope's traces…** (`\ h h o`) reads what a scope has
+into a wave tab. Type its address, as above; each channel that is on is a
+plot in volts, by the label the scope has for it, and `trigger` marks the
+trigger. After the address you can say more:
+
+- `192.168.1.60 single`: arm it, wait for its trigger, then read that. A
+  message says it is waiting, with **Stop** on it (**Stop the oscilloscope's
+  capture**, `\ h h O`);
+- `192.168.1.60 1,3`: those channels, whether they are on or not;
+- `192.168.1.60 points=50000`: how many samples to keep of each channel, a
+  million unless you say. Of a longer record the lowest and the highest of each stretch are
+  kept, so a glitch one sample wide is still there.
+
+A scope that was running is stopped, read, and set running again. Its trace
+is on the [shared time cursor](#one-time-cursor-across-tabs), so an edge on
+the scope marks the line the board printed then. A scope does not say when
+it triggered: blit takes the time from when the scope says it stopped,
+and the message says how far off that may be ("give or take 6 ms"). A
+scope that had stopped before you asked cannot be placed; **Align this
+tab's time with the shared cursor** (`\Ta`) does it by hand.
+
+### Supply rails
+
+**Show the supply rails** (`\ h h r`) shows the project's rails in a tab:
+what each is set to, whether it is on, and the volts, amps and watts it
+measures. The rails are in a table, `.blit/rails.csv`, which blit offers to
+make. A row is a step, made from the top down:
+
+```csv
+rail,instrument,channel,volts,amps,wait ms
+3V3,192.168.1.50,1,3.3,0.5,
+1V2,192.168.1.50,2,1.2,1,10
+VBAT,/dev/usbtmc0,1,4.2,,
+3V3,,,2.7,,500
+VBAT,,,off,,
+```
+
+A rail's first row names its supply and channel, sets its volts and the most
+amps (left as they are when empty), and turns it on. A later row for the same
+rail sets it again, or turns it `off`. `wait ms` is how long to wait before
+the step. Opening the tab only asks the supplies how they are: nothing is
+set or turned on until you say so.
+
+- `t` runs the table. A step the supply refuses ends the run there, and
+  the message names the table's line; the rails before it stay on.
+- `0` turns every rail off (**Turn every supply rail off**, `\ h h 0`,
+  from anywhere): the last one first, before anything else that is waiting.
+- `o` turns the rail on the cursor's line on or off, `v` sets its volts and
+  `a` its most amps (`250 mA`).
+- `l` logs every rail's volts, amps and watts into a wave tab, on the
+  shared time cursor. `x` stops the log, or the table's run.
+- `m` measures again; `e` opens the table.
+
+What a supply answers with an error is said as it words it. Closing the tab
+leaves the supplies as they are. Scripts reach the same rails: see
+[Supplies and rails](hardware-tests.md#supplies-and-rails).
+
+### Describing an instrument
+
+Each make says these things in commands of its own. blit has descriptions
+of these, chosen by the answer to `*IDN?`:
+
+| | |
+| --- | --- |
+| Oscilloscopes | Keysight InfiniiVision (2000 to 6000 X, 1000 X, EDUX), Rigol DS1000Z and MSO1000Z, Tektronix MDO3000, MDO4000, DPO and MSO 2000 to 4000, Tektronix 2 to 6 Series, Siglent SDS1000X-E and SDS2000X-E |
+| Supplies | Keysight E36311A to E36313A, Rigol DP800, Siglent SPD3303X |
+
+They follow the makers' programming guides and were tried on simulated
+instruments only, none yet on a real one.
+
+Another make needs no change to blit: put its commands in a file in the
+project, `.blit/instruments/NAME.json`. A supply that takes the usual SCPI
+commands needs four lines:
+
+```json
+{ "name": "ACME PSU",
+  "like": "SCPI supply",
+  "makers": ["ACME"],
+  "models": ["PSU3*"] }
+```
+
+`like` takes everything not said here from another description, one of
+blit's (by the names in the table's rows: `Rigol DS1000Z`, `Rigol DP800`,
+`Siglent SPD3303X`, `Keysight E36300`, `Keysight InfiniiVision`,
+`Tektronix MDO and DPO`) or one of yours read before it. `makers` and `models` are matched with the first two
+fields of the `*IDN?` answer (`*` is any letters, `?` one). A project's file comes
+before blit's own, so it can also correct one. A file holds one
+description or a list of them. A file that is wrong is left out, and blit says why.
+
+| Key | |
+| --- | --- |
+| `kind` | `scope` or `supply` |
+| `channels` | their names, as the commands write them in `{ch}` |
+| `pause_ms` | a rest between two commands, for one that loses them otherwise |
+
+Every command is a text or a list of them, sent in order. A supply's:
+
+| Key | |
+| --- | --- |
+| `volts`, `amps`, `on`, `off` | set `{v}` volts, set the most amps to `{a}`, turn channel `{ch}` on and off |
+| `measured volts?`, `measured amps?` | what it measures |
+| `volts?`, `amps?`, `on?` | how it is set (left out: not shown) |
+| `is_on` | when `on?` answers with more than on or off, a formula of its number `x` and of `ch`: `(x >> 4) & 1` |
+| `error?` | its next error, 0 when there is none |
+
+A scope's:
+
+| Key | |
+| --- | --- |
+| `was` | queries asked first; their answers can go into later commands as `{name}` |
+| `begin`, `end` | sent before and after everything else |
+| `shown`, `label` | whether channel `{ch}` is on, and its label |
+| `state` | whether it is running: `stopped` is the word it answers with when it is not, or `running` a formula of its number `x` |
+| `stop`, `run`, `single` | stop it, run it again, arm it for one trigger |
+| `setup` | choose channel `{ch}` and the format its samples come in |
+| `values` | numbers for the formulas, each a name with its query, or `[query, field]` for one field of an answer with commas |
+| `count` | how many samples there are, a formula |
+| `chunk`, `part` | the most samples in one read, and the commands that choose samples `{first}` to `{last}` |
+| `scale` | like `values`, for those asked again once a part is chosen |
+| `read` | the query that answers with the samples, as a block (`#9000001200…`) |
+| `bytes`, `signed`, `big_endian` | a sample is 1 or 2 bytes, signed or not, the high byte first or not |
+| `to_volts`, `to_seconds` | formulas of the values: a sample's number `x` to volts, its place `i` (from 0) to seconds from the trigger |
+
 ## A USB device's descriptors
 
 **Show a USB device's descriptors…** (`\ h h u`) lists the USB devices
@@ -2003,6 +2128,167 @@ A page says:
   callable region, and the non-secure image's memory in non-secure
   regions. Where the SAU is set up in code instead (the Pico SDK's
   RP2350), this part is left out.
+
+## Packets and bus timing
+
+### Packets built from their fields
+
+**Build and send packets** (`\ h * b`) opens the **Packets** tab: each
+packet the project's `.blit/packets.json` describes, with its fields,
+their values and the bytes they make, the length and the CRC worked out.
+With no such file yet, blit offers to write one to begin with. Enter on a
+field changes its value there (for the packets you send one at a time; the
+file, and the sequences in it, keep theirs), `s` sends the packet, `r`
+runs a sequence, `x` stops it, `d` lets go of the devices, `e` opens the
+file. **Send a packet…** (`\ h * s`) picks one from anywhere. What was sent
+and what came back is listed below, the newest first.
+
+```json
+{
+  "links": {
+    "mcu": {"serial": "board", "baud": 115200},
+    "car": {"can": "can0"},
+    "flash": {"spi": "/dev/spidev0.0", "hz": 1000000, "mode": 0}
+  },
+  "packets": {
+    "read": {
+      "link": "mcu",
+      "start": "AA 55",
+      "fields": [
+        {"name": "len", "type": "u8", "length": true},
+        {"name": "cmd", "type": "u8", "is": 1},
+        {"name": "sensor", "type": "u8", "value": "TEMP", "values": {"TEMP": 0, "VOLTS": 1}}
+      ],
+      "crc": "crc16-modbus"
+    },
+    "ask for the VIN": {
+      "link": "car",
+      "id": "0x7E0",
+      "fields": [
+        {"name": "len", "type": "u8", "is": 3},
+        {"name": "service", "type": "u8", "is": "0x22"},
+        {"name": "did", "type": "u16be", "value": "0xF190"}
+      ]
+    }
+  }
+}
+```
+
+A packet's layout is written as a serial decoder's is ([Binary
+frames](#binary-frames): start bytes, typed fields, a length, a CRC), but
+that it may have no start bytes. A field's `value` is what it is unless
+something else is said, `"is"` one that is always that (which is also how a
+reply is known for the packet it is), and `values` gives names to some of
+its numbers. A number may be an expression with those names (`READ | 0x80`,
+`2 * 60`); a field with a `scale` is given as it reads (`21.5`). A value
+that doesn't fit its field is refused, never cut short. On CAN a packet has
+an `id` (`"extended": true` for one of 29 bits that would fit 11) and up to
+8 bytes, or CAN FD's sizes up to 64.
+
+| Link | Reached by |
+|---|---|
+| `"serial": "/dev/ttyACM0"`, or `"board"` for the run configuration's; `baud`, `framing` (`"8E1"`) | blit itself |
+| `"can": "can0"` | can-utils' `candump` and `cansend` |
+| `"can": "slcan:/dev/ttyACM1"`, `bitrate` | python-can, any adapter it drives |
+| `"spi": "/dev/spidev0.0"`, `hz`, `mode` | Linux's spidev, by the Python package `spidev` |
+| `"spi": "ftdi://ftdi:232h/1"`, `hz`, `mode`, `cs` | an FTDI cable, by the Python package `pyftdi` |
+| `"spi": {"command": ["my-spi", "--bus", "2"]}` | a program of your own, run for each transfer: given the bytes in hex, it prints those it read in hex. Only in a folder you trust |
+
+A link is opened by the first packet sent on it and kept until the tab is
+closed. It is listed in the [Devices](#devices) tab, and a serial monitor,
+a flash or a debugger that needs the same port gets it. Opening a serial
+port resets some boards (an Arduino Uno, many an ESP32): what is sent while
+such a board boots is lost, so begin its sequences with a `wait`. The
+devices are this machine's, also in a remote project.
+
+### Sequences
+
+**Run a packet sequence…** (`\ h * r`) sends packets one after another and
+checks each reply; the first step that fails ends it, and says why (`both
+sensors failed at step 1: reading: status is BUSY, not OK`). **Stop the
+packet sequence** is `\ h * x`.
+
+```json
+"sequences": {
+  "both sensors": [
+    {"send": "read", "expect": "reading", "where": {"status": "OK", "value": "-40..85"},
+     "timeout": 500, "retries": 2, "keep": {"temp": "value"}},
+    {"wait": 100},
+    {"send": "read", "with": {"sensor": "VOLTS"}, "expect": "reading", "where": {"value": ">= 3.0"}}
+  ],
+  "soak": {"times": 1000, "steps": [{"send": "read", "expect": "reading"}]}
+}
+```
+
+- `send` a packet, `with` other values for some of its fields.
+- `expect` the packet that is to come within `timeout` ms (1000). What else
+  comes meanwhile is passed over: noise, another packet, one with a wrong
+  CRC (the last is named if nothing better comes). Bytes from before the
+  request don't count as its reply.
+- `where` says what its fields have to be: a value or its name, `!= 0`,
+  `>= 3.0`, `20..30`, or a list of which any will do.
+- `keep` a field for later steps, as `$seq` in `with` and `where`
+  (`"seq": "$seq + 1"`): `"keep": "seq"`, a list, or `{"name": "field"}`.
+- `retries`: the whole step again, up to so many times, when no reply came
+  or it wasn't what `where` says.
+- `wait` so many ms, after the step's reply or by itself.
+- `times`: the whole sequence again; what was kept stays.
+
+Over SPI a reply has to be of a fixed size, and is clocked out after what is
+sent, with the link's `fill` byte (0). `"overlap": true` takes it from the
+same clocks instead, for a device that answers while it is asked.
+
+Scripts can start neither command unless hardware is
+[armed](hardware-tests.md#only-while-armed).
+
+### A bus's timing
+
+**Work out a bus's timing…** (`\ h * t`) asks for the peripheral, its clock
+and the rate (`16MHz 115200`, `80M 500k 2M` for CAN FD), and lists the
+dividers that come nearest, each with the rate it really gives and the
+error. Enter on a row shows what goes in the registers, `r` asks for another
+clock or rate, `o` for another peripheral. The peripherals of the run
+configuration's chip come first, and where the project has an STM32CubeMX
+file the clock is the one it says.
+
+| Bus | Peripherals |
+|---|---|
+| UART | STM32, ATmega, RP2040 and RP2350 (Arm PL011), ESP32 |
+| SPI | STM32, ATmega, RP2040 and RP2350 (Arm PL022), ESP32 |
+| I2C | STM32 with `TIMINGR` or with `CCR`, ATmega, RP2040 and RP2350 (Synopsys DW_apb_i2c), ESP32 |
+| CAN | STM32 bxCAN, Bosch M_CAN with CAN FD (STM32 G0, G4, H5, H7, L5 and U5, ATSAM), ESP32 TWAI, MCP2515, NXP FlexCAN |
+
+A row marked `!` breaks a rule of the bus, which is said below it: a UART
+more than 2 % off, I2C's SCL low or high for less than its specification
+asks, a CAN bit of under 8 quanta. For CAN each row also has its sample point
+and how far off each node's clock may be. SPI and I2C are never faster than
+asked.
+
+More can be said after the rate: `sample=80` (CAN's sample point in percent;
+otherwise 87.5, 80 above 500 kbit/s and 75 above 800), `rise=250 fall=30`
+(I2C's edges in ns, which are part of each period), `mode=fast` (only a mode
+with that in its name). Dividers a project already has are checked by saying
+them: `n=8.6875` (a UART's or SPI's; with `pre=` where there are two),
+`pre=12 low=20 high=16` (I2C), `pre=5 seg1=9 seg2=6` (CAN, in quanta; `seg1`
+is everything from the first quantum to the sample point).
+
+A peripheral that is not listed is described in `.blit/bus-timing.json`:
+
+```json
+{"units": [{
+  "name": "my SoC's UART", "bus": "uart", "chips": ["mysoc"],
+  "clock": "sys_clk", "hz": 50000000,
+  "modes": [{"times": 1, "n": {"from": 1, "to": 65536}, "set": {"DIV": "n - 1"}}]
+}]}
+```
+
+A UART's or SPI's rate is clock / (`times` × `pre` × `n`), CAN's is clock /
+(`times` × `pre` × (1 + `seg1` + `seg2`)), each divider a range (`from`,
+`to`, `step`) or its `values`. I2C has either one count `n`, for a low time
+of `low_times` × `pre` × `n` + `low_plus` clocks and a high time likewise,
+or, with `"split": true`, a `low` and a `high` of its own, each times `pre`.
+`set` has the registers' expressions. CAN FD's faster dividers go in `data`,
+beside `modes`.
 
 ## A CAN bus
 
@@ -2661,7 +2947,8 @@ The bus's time is the host's wall clock. A tab whose clock blit knows by
 it is linked as it opens: a monitor, by its lines' times, and a PPK2
 recording, whose VCD says when its first sample was (a `$comment` with
 `unix_ns=` and the time in nanoseconds, which any tool's VCD may carry
-too). So the current and the board's log line up with no setting. So
+too). So are an instrument's logged readings, a scope's traces and the supply
+rails' log ([bench instruments](#bench-instruments-scpi)). So the current and the board's log line up with no setting. So
 does a trace of system calls (strace's or fs_usage's, whose times are the
 wall clock's) and a bpftrace program's plot (see
 [system calls on a timeline](debug-and-profile.md#system-calls-on-a-timeline)).
@@ -3014,9 +3301,12 @@ little-endian unless it ends in `be` (`le` may be written), or `bytes`
 (as hex), `text` or `skip` with a `size` in bytes or `"rest"` (what is
 left before the CRC); `scale` multiplies a number as shown. A field with
 `"length": true` counts the bytes after it up to the CRC (`"adjust"`
-added, for a count that includes itself or the CRC). `crc` is `crc8`
-(poly 0x07), `crc16-ccitt` (0x1021, from 0xFFFF), `crc16-xmodem`
-(0x1021, from 0), `crc16-modbus` or `crc32` (IEEE), over the bytes after
+added, for a count that includes itself or the CRC). `crc` is one of `crc8`
+(poly 0x07), `crc8-j1850`, `crc8-maxim`, `crc8-sensirion`, `crc16-ccitt`
+(0x1021, from 0xFFFF), `crc16-xmodem` (0x1021, from 0), `crc16-x25`,
+`crc16-modbus`, `crc32` (IEEE), `crc32c`, `sum8`, `lrc` and `xor8`, or one of
+your own (`{"width": 16, "poly": "0x1021", "init": "0x1D0F", "xorout": 0,
+"reflect": false}`), over the bytes after
 the start (`"start": true` in the crc object: from the start bytes), in
 the frame little-endian unless `"endian": "big"`. Bytes before a start
 are skipped; a frame with a wrong CRC is shown, and the search goes on

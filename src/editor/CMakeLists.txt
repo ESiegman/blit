@@ -44,6 +44,7 @@ target_sources(blit PRIVATE
   buildzephyr.cpp
   zephyrproj.cpp
   busbridge.cpp
+  bustiming.cpp
   c4.cpp
   callorder.cpp
   can.cpp
@@ -311,6 +312,9 @@ target_sources(blit PRIVATE
   packs.cpp
   patchfiles.cpp
   pathmap.cpp
+  packet.cpp
+  packetlink.cpp
+  packetrun.cpp
   pathwatch.cpp
   pdftabs.cpp
   pdfwrite.cpp
@@ -362,6 +366,9 @@ target_sources(blit PRIVATE
   rtt.cpp
   schematic.cpp
   scpi.cpp
+  instrument.cpp
+  scopetrace.cpp
+  supplyrails.cpp
   scriptstore.cpp
   secboot.cpp
   secret.cpp

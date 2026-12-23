@@ -203,7 +203,7 @@ def test_flashed_with_the_probe_that_fits(t):
     b = session(t, app, env={"BLIT_USB_ROOT": usb})
     try:
         b("command:Flash the board")
-        t.check("said", until(b, "toastdump", "Using"), "Using the J-Link 000801234567 for nRF52840_xxAA")
+        t.check("said", until(b, "toastdump", "Using").split(" | ")[0], "Using the J-Link 000801234567 for nRF52840_xxAA")
         t.check("built, then flashed through it", asked(t, app, "west flash"), ["west build -d build", "west flash -d build --skip-rebuild -r nrfutil --dev-id 000801234567"])
     finally:
         end(t, b)

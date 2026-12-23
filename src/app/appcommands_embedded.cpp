@@ -13,6 +13,8 @@
 #include "appactions.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
+#include "apppackets.hpp"
+#include "appbustiming.hpp"
 #include "appdevices.hpp"
 #include "appdeviceupdate.hpp"
 #include "appemb.hpp"
@@ -40,6 +42,8 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "apprtt.hpp"
+#include "apposcilloscope.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
 #include "appbinary.hpp"
@@ -144,6 +148,10 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); }).needs |= kNeedEsp;
     cmds.own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
     cmds.own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
+    cmds.own("Capture an oscilloscope's traces\xE2\x80\xA6", {}, [this] { oscilloscope().capture(); });
+    cmds.own("Stop the oscilloscope's capture", {}, [this] { oscilloscope().stop(); });
+    cmds.own("Show the supply rails", {}, [this] { rails().show(); });
+    cmds.own("Turn every supply rail off", {}, [this] { rails().all_off(); });
     cmds.own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); }).needs |= kNeedMcu;
     cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
@@ -174,6 +182,11 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Pause the CAN replay, or go on", {}, [this] { can_bus().replay_pause(); });
     cmds.own("Send the CAN replay's next frame", {}, [this] { can_bus().replay_step(); });
     cmds.own("Stop the CAN replay", {}, [this] { can_bus().replay_stop(); });
+    cmds.own("Build and send packets", {}, [this] { packets().show(); });
+    cmds.own("Send a packet\xE2\x80\xA6", {}, [this] { packets().send_pick(); });
+    cmds.own("Run a packet sequence\xE2\x80\xA6", {}, [this] { packets().sequence_pick(); });
+    cmds.own("Stop the packet sequence", {}, [this] { packets().stop(); });
+    cmds.own("Work out a bus's timing\xE2\x80\xA6", {}, [this] { bus_timing().pick(); });
     cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });
