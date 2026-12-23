@@ -397,6 +397,7 @@ const Plain kPlain[] = {
     {"script.timeout_ms", &Config::script_timeout_ms, 100, 600000},
     {"script.input_timeout_ms", &Config::script_input_timeout_ms, 10, 600000},
     {"script.memory_mb", &Config::script_memory_mb, 16, 16384},
+    {"script.storage_mb", &Config::script_storage_mb, 1, 16384},
     {"script.hardware_arm_minutes", &Config::script_hardware_arm_minutes, 1, 1440},
     {"bench.warmup", &Config::bench_warmup, 0, 1000},
     {"bench.runs", &Config::bench_runs, 5, 10000},

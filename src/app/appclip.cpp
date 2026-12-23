@@ -221,6 +221,7 @@ void App::clip_handoff() {
 }
 
 void App::paste_prepare(const Doc& d, std::string* text, u64 at) {
+    script_pipe("paste", d, text);  // (the scripts' "paste" pipe, blit.pipe: before what blit does to it)
     if (cfg_.paste_strip_prompts) {
         const std::string lang = d.lang.empty() ? Syntax::language_for(d.ed.path, {}, cfg_.grammars) : d.lang;
         paste_strip_prompts(text, lang == "python");

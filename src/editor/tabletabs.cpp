@@ -25,6 +25,7 @@
 #include "datafile.hpp"
 #include "fsio.hpp"
 #include "matfile.hpp"
+#include "numbuf.hpp"
 #include "raster.hpp"
 #include "remote.hpp"
 #include "remotetable.hpp"
@@ -128,6 +129,7 @@ std::string md_cell(const std::string& s) {
 // What a plot is made from, taken on the main thread.
 struct PlotJob {
     std::shared_ptr<TableSource> src;
+    const NumTable* nums = nullptr;  // (src, when it is numbers in buffers: read where they are)
     bool all = true;
     u64 r0 = 0, r1 = 0;     // (all: the source's rows from and to)
     std::vector<u32> rows;  // (else: those plotted, in the order shown)
@@ -164,9 +166,46 @@ bool chart_picture(const Chart& c, const PlotJob& j, std::stop_token stop, Chart
     return true;
 }
 
+// How a plot over an axis of numbers is drawn: a line where x never goes back.
+ChartSeries::Kind plot_kind(const PlotJob& j, const ChartValues& xs) {
+    if (j.markers) return ChartSeries::kMarkers;
+    if (j.x < 0) return ChartSeries::kLine;
+    double last = -INFINITY;
+    for (size_t i = 0; i < xs.size(); ++i) {
+        const double x = xs[i];
+        if (!std::isfinite(x)) continue;
+        if (x < last) return ChartSeries::kMarkers;
+        last = x;
+    }
+    return ChartSeries::kLine;
+}
+
+// The plot of numbers in buffers, each series the buffer itself (a million
+// samples are plotted from where they were put, not read into anything).
+void plot_buffers(const PlotJob& j, Chart& c) {
+    const size_t from = static_cast<size_t>(j.r0), n = static_cast<size_t>(j.r1 - j.r0 + 1);
+    ChartValues xs = ChartValues::even(static_cast<double>(j.first_place), 1, n);
+    if (j.x >= 0) {
+        const NumColumn& x = j.nums->column(static_cast<size_t>(j.x));
+        xs = x.even ? ChartValues::even(x.start + x.step * static_cast<double>(from), x.step, n) : ChartValues(x.span.part(from, n));
+    }
+    const ChartSeries::Kind kind = plot_kind(j, xs);
+    for (const u32 k : j.ys) {
+        const NumColumn& y = j.nums->column(k);
+        ChartSeries se;
+        se.kind = kind;
+        se.x = xs;
+        se.y = y.even ? ChartValues::even(y.start + y.step * static_cast<double>(from), y.step, n) : ChartValues(y.span.part(from, n));
+        se.name = y.name;
+        c.series.push_back(std::move(se));
+    }
+}
+
 // The plot's numbers from the rows, laid out and painted.
 void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& rows, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
-    if (j.all)
+    const bool buffers = j.nums && j.all && !j.counts;
+    if (buffers) plot_buffers(j, c);
+    else if (j.all)
         for (u64 r = j.r0; r <= j.r1; ++r) rows.push_back(static_cast<u32>(r));
     else rows = std::move(j.rows);
     std::vector<std::string> cells;
@@ -192,7 +231,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         c.x.title = ycol.name + (n.size() > kPlotCountsMost ? " (the " + std::to_string(kPlotCountsMost) + " commonest of " + commas(n.size()) + ")" : std::string());
         c.y.title = "rows";
         rows.clear();
-    } else {
+    } else if (!buffers) {
         const bool names = j.x >= 0 && j.cols[static_cast<size_t>(j.x)].type == ColType::kText;
         if (names && rows.size() > kPlotNamesMost) {
             *why = "Too many rows to name along the plot (" + commas(rows.size()) + "): plot a block of " + std::to_string(kPlotNamesMost) + " or fewer";
@@ -215,16 +254,15 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
             }
             for (size_t k = 0; k < j.ys.size(); ++k) c.series[k].y.push_back(j.ys[k] < cells.size() && cell_number(cells[j.ys[k]], &v) ? v : NAN);
         }
-        bool rising = true;
-        double last = -INFINITY;
-        for (const double x : xs)
-            if (std::isfinite(x)) rising = rising && x >= last, last = x;
-        const ChartSeries::Kind kind = names ? ChartSeries::kBars : j.markers ? ChartSeries::kMarkers : j.x < 0 || rising ? ChartSeries::kLine : ChartSeries::kMarkers;
+        const ChartValues along(std::move(xs));
+        const ChartSeries::Kind kind = names ? ChartSeries::kBars : plot_kind(j, along);
         for (size_t k = 0; k < j.ys.size(); ++k) {
             c.series[k].kind = kind;
-            c.series[k].x = xs;
+            c.series[k].x = along;
             c.series[k].name = j.cols[j.ys[k]].name;
         }
+    }
+    if (!j.counts) {
         c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
         if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
     }
@@ -397,7 +435,9 @@ struct TableView {
     u32 plot_image = 0;
     ChartFrame frame;
     Chart chart;  // (its numbers: what the pointer reads)
-    std::vector<u32> plot_rows;  // each point's row in the source
+    std::vector<u32> plot_rows;  // each point's row in the source (none kept where they are the source's own, one after another: plot_from on)
+    u64 plot_from = 0;
+    u64 plot_row(size_t point) const { return point < plot_rows.size() ? plot_rows[point] : plot_from + point; }
     int plot_iw = 0, plot_ih = 0;  // (its picture's size, pixels)
     float plot_density = 1;        // (its pixels to a point)
     int cx = 0, cy = 0, cw = 0, ch = 0;  // (the plot's place, pixels)
@@ -780,6 +820,7 @@ struct TableTabs::Impl {
         v.plotter = {};
         auto j = std::make_shared<PlotJob>();
         j->src = v.src;
+        if (v.src->kind() == NumTable::kKind) j->nums = static_cast<const NumTable*>(v.src.get());
         const u64 n = v.shown();
         const u64 r0 = std::min(v.plot_r0, n ? n - 1 : 0), r1 = std::min(v.plot_r1, n ? n - 1 : 0);
         j->first_place = r0 + 1;
@@ -881,13 +922,13 @@ struct TableTabs::Impl {
         }
         const u64 n = v.shown();
         const u64 r0 = std::min(v.plot_r0, n ? n - 1 : 0);
-        if (v.row < r0 || v.row - r0 >= v.plot_rows.size()) return false;
+        if (v.row < r0) return false;
         const size_t p = static_cast<size_t>(v.row - r0);
         size_t k = 0;
         for (size_t i = 0; i < v.plot_ys.size(); ++i)
             if (v.plot_ys[i] == v.col) k = i;
         const ChartSeries& se = v.chart.series[k];
-        if (p >= se.y.size() || !std::isfinite(se.y[p]) || !std::isfinite(se.x[p])) return false;
+        if (p >= se.x.size() || p >= se.y.size() || !std::isfinite(se.y[p]) || !std::isfinite(se.x[p])) return false;
         if (se.kind == ChartSeries::kBars) {
             for (const ChartFrame::Mark& m : v.frame.marks)
                 if (m.series == k && m.point == p) return *x = m.x, *y = m.y, true;
@@ -903,7 +944,7 @@ struct TableTabs::Impl {
         const ChartFrame::Mark& k = v.frame.marks[static_cast<size_t>(m)];
         const ChartSeries& se = v.chart.series[k.series];
         if (v.plot_counts) return (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : std::string()) + ": " + commas(static_cast<u64>(se.y[k.point])) + " rows";
-        std::string out = k.point < v.plot_rows.size() ? "row " + commas(v.plot_rows[k.point] + 1u) : std::string();
+        std::string out = "row " + commas(v.plot_row(k.point) + 1);
         if (v.plot_x >= 0) out += " \xC2\xB7 " + v.chart.x.title + " " + (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : figure(se.x[k.point]));
         out += " \xC2\xB7 " + v.cols[v.plot_ys[k.series]].name + " " + figure(se.y[k.point]);
         return out;
@@ -1658,6 +1699,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 v.frame = std::move(d.frame);
                 v.chart = std::move(d.chart);
                 v.plot_rows = std::move(d.rows);
+                v.plot_from = std::min(v.plot_r0, v.shown() ? v.shown() - 1 : 0);
                 v.plot_iw = d.w, v.plot_ih = d.h, v.plot_density = d.density;
                 continue;
             }
@@ -2418,6 +2460,7 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
         out += " " + chart_number(f.y0) + ".." + chart_number(f.y1);
         size_t points = 0;
         for (const ChartSeries& se : c.series) points += se.y.size();
+        if (std::ranges::all_of(c.series, [](const ChartSeries& se) { return se.y.shared(); })) out += " | in place";
         out += " | points " + std::to_string(points) + " marks " + std::to_string(f.marks.size());
         float x = 0, y = 0;
         if (impl_->cursor_point(*v, &x, &y)) {

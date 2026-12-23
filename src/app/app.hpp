@@ -2692,6 +2692,24 @@ private:
     // unloaded.
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
     bool script_file(const std::string& path);
+    // Whether this run keeps what blit does between runs (one with a window
+    // of its own); the file a script's store is in (blit.store, blit.db:
+    // `name` is "plugins/demo.db", or, for a project's own .blit/init.lua,
+    // `project` its folder), "" when it is kept in memory alone.
+    bool keeps_state() const;
+    std::string script_store_path(const std::string& name, const std::string& project) const;
+    void script_stores_leave(bool said);  // transactions a call left open, undone (a call ends with none), and said so
+    // A document's bytes [start, end) made `text` for a script: only what differs is changed.
+    void script_put(Doc& d, u64 start, u64 end, std::string_view text);
+    // Text on its way through one of blit's own pipes (blit.pipe: "save",
+    // "paste"), changed by its steps; as it was when one of them failed.
+    void script_pipe(std::string_view pipe, const Doc& d, std::string* text);
+    void script_pipe_about(const Doc& d);
+    // What a pipe picked in "Pipe the selection to…" was given and gave
+    // back: put in place of [lo, hi) if the text is still as it was (`to`
+    // "replace"), or in a tab, or plotted.
+    void pipe_offered(size_t which, const std::string& text, u64 lo, u64 hi);
+    void pipe_result(const std::string& to, const std::string& title, const std::string& text, u64 doc, u64 revision, u64 lo, u64 hi);
     int run_headless();  // blit --headless, --lua, --lua-test (appheadless.cpp): the exit code
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);

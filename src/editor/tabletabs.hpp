@@ -84,6 +84,7 @@ public:
     // `enter`: what Enter on a row does, given its first cell.
     std::shared_ptr<TableView> open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter = {});
     // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
+    // (Numbers in buffers, a NumTable of numbuf.hpp, are plotted from where they are.)
     std::shared_ptr<TableView> open_source(const std::string& name, std::shared_ptr<TableSource> src, u64 doc, std::function<void(const std::string&)> enter = {});
     // Plotted once its columns are read: column x along x (-1: the rows'
     // places), the ys up (a spectrum's levels against its frequencies).

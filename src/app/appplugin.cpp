@@ -216,6 +216,13 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         gone(l.fn);
         return true;
     });
+    // Its steps in pipes, and the pipes it offers. (What it keeps on disk stays.)
+    std::erase_if(s.pipe_steps, [&](ScriptUi::PipeStep& p) {
+        if (p.owner != owner) return false;
+        gone(p.step);
+        return true;
+    });
+    std::erase_if(s.pipe_offers, [&](const ScriptUi::PipeOffer& p) { return p.owner == owner; });
     // Boxes, a picker of its own, the status text, marks.
     std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.owner == owner; });
     if (s.pick_fn != LUA_NOREF && s.pick_owner == owner) {

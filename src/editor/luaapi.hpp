@@ -75,6 +75,8 @@ struct ScriptApi {
     static int on_events(lua_State* L);  // blit.on (blit.git.on is one)
     static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth = 0);  // a setting set as blit.opt sets it (blit.theme's)
 
+    static int plot(lua_State* L);  // blit.plot (luaapi_buffer.cpp)
+
     static App& app(lua_State* L) { return *app_of(L); }
 
     // Whether a script may write to this path: anything but hardware (a
@@ -111,7 +113,28 @@ struct ScriptApi {
             lua_getinfo(L, "S", &ar);
             if (ar.source && ar.source[0] == '@') return s.owner_of_source(ar.source);
         }
-        return s.task ? task(s.task) : std::string();  // (a task's last call, whose own frame has gone: return blit.system(...))
+        if (s.task) return task(s.task);  // (a task's last call, whose own frame has gone: return blit.system(...))
+        return s.called.starts_with('@') ? s.owner_of_source(s.called.c_str()) : std::string();
+    }
+
+    // The project whose own .blit/init.lua the call is from: its folder, or "".
+    static std::string project_of(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        const auto task = [&](lua_State* co) {
+            const auto it = s.task_projects.find(co);
+            return it == s.task_projects.end() ? std::string() : it->second;
+        };
+        if (s.acting) return task(s.acting);
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (ar.source && ar.source[0] == '@') return project_from(ar.source);
+        }
+        return s.task ? task(s.task) : project_from(s.called);
+    }
+    static std::string project_from(std::string_view source) {
+        constexpr std::string_view kOwn = "/.blit/init.lua";
+        return source.starts_with('@') && source.ends_with(kOwn) ? std::string(source.substr(1, source.size() - 1 - kOwn.size())) : std::string();
     }
 
     // Where the call is written: the first file of Lua on the stack and its
@@ -280,6 +303,9 @@ struct ScriptApi {
 
 namespace script {
 extern const char* const kAsyncLua;  // blit.async's tasks, in Lua (luaapi_async.cpp)
+extern const char* const kStoreLua;  // blit.db.transaction (luaapi_store.cpp)
+extern const char* const kPipeLua;   // blit.pipe (luaapi_pipe.cpp)
+void open_buffers(lua_State* L);     // what buffers can do, before the first is made (luaapi_buffer.cpp)
 }
 
 // An area's table of functions, as blit.NAME (BLIT_LUA): its number, its
