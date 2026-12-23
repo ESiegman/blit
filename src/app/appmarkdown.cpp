@@ -42,6 +42,7 @@
 #include <mutex>
 #include <thread>
 
+#include "appcite.hpp"
 #include "appmarkdown.hpp"
 #include "doc.hpp"
 #include "lspaccess.hpp"
@@ -59,6 +60,7 @@
 #include "diagramlang.hpp"
 #include "diagrampage.hpp"
 #include "markdown.hpp"
+#include "picturelink.hpp"
 #include "nbview.hpp"
 #include "mathdraw.hpp"
 #include "remote.hpp"
@@ -93,6 +95,8 @@ struct MdView {
     u64 asked_rev = ~0ull, asked_pictures = ~0ull, asked_look = 0;
     u32 asked_width = 0, asked_tall = 0;
     bool asked_web = false;
+    bool cites = false;    // its text may have citations; and the entries' generation it was last drawn with
+    u64 asked_cites = 0;
     u64 renders = 0;
     bool fresh = false;
     // The raised and lowered characters its font can draw (markdown.hpp),
@@ -128,34 +132,6 @@ namespace {
 
 constexpr u32 kMargin = 2;  // columns kept clear at either side
 constexpr u32 kTop = 1;     // rows kept clear above the text (it does not start against the tab bar)
-
-// The file a picture in the text is (relative to the folder of the file
-// the text is in, `base`), or "" if it is not one to read: on the web
-// (unless `web`: then its address), or in the text itself (data:).
-std::string picture_source(const std::string& base, std::string_view src, bool web) {
-    if (web && (src.starts_with("http://") || src.starts_with("https://"))) return std::string(src);
-    if (src.starts_with("http://") || src.starts_with("https://") || src.starts_with("data:") || src.starts_with("//")) return {};
-    if (src.starts_with("file://")) src.remove_prefix(7);
-    src = src.substr(0, src.find_first_of("?#"));
-    std::string path;
-    for (size_t k = 0; k < src.size(); ++k) {  // (%20 and the like)
-        if (src[k] == '%' && k + 2 < src.size() && std::isxdigit(static_cast<unsigned char>(src[k + 1])) && std::isxdigit(static_cast<unsigned char>(src[k + 2]))) {
-            path += static_cast<char>(std::stoi(std::string(src.substr(k + 1, 2)), nullptr, 16));
-            k += 2;
-        } else {
-            path += src[k];
-        }
-    }
-    if (path.empty()) return {};
-    static const std::string kept = cache_dir() + "/pictures/";
-    if (path.starts_with(kept)) return path;  // (a notebook's picture, kept here whatever machine it is on)
-    std::string host, there;
-    const bool remote = split_remote(base, &host, &there);
-    if (path.starts_with('/')) return remote ? remote_path(host, path) : path;
-    if (base.empty()) return {};
-    while (path.starts_with("./")) path.erase(0, 2);
-    return base + "/" + path;
-}
 
 // The theme's colour for the first of these captures it gives one to (else `otherwise`).
 Rgb pick(const ThemeColors& tc, std::initializer_list<const char*> captures, Rgb otherwise) {
@@ -263,6 +239,22 @@ u8 code_ink(std::string_view capture) {
     return kMdCodePlain;
 }
 
+}  // namespace
+
+bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks) {
+    const std::string lang = Syntax::language_named(word, grammars, opt);
+    std::vector<u8> styles;
+    std::vector<std::string> names;
+    if (lang.empty() || !Syntax::highlight_text(lang, code, opt, &styles, &names)) return false;
+    std::vector<u8> by_style(names.size(), kMdCodePlain);
+    for (size_t s = 1; s < names.size(); ++s) by_style[s] = code_ink(names[s]);
+    inks->resize(styles.size());
+    for (size_t k = 0; k < styles.size(); ++k) (*inks)[k] = styles[k] < by_style.size() ? by_style[styles[k]] : static_cast<u8>(kMdCodePlain);
+    return true;
+}
+
+namespace {
+
 // The size of a picture known to the worker: read (and its own size), or
 // not to be shown (being read, or it cannot be).
 struct PicSize {
@@ -335,6 +327,7 @@ struct MarkdownFeature::Worker {
         u32 width = 0, tall = 0;
         std::string text, base;
         bool web = false;  // pictures on the web fetched (markdown.web_pictures)
+        CiteLook cites;    // the entries its citations name (citations.hpp; no book: there are none yet)
         double density = 1;
         int cw = 1, ch = 1, baseline = 0;
         std::map<std::string, PicSize> known;  // pictures asked about before
@@ -553,13 +546,7 @@ struct MarkdownFeature::Worker {
                 *inks = it->second;
                 return true;
             }
-            std::vector<u8> styles;
-            std::vector<std::string> names;
-            if (!Syntax::highlight_text(lang, code, j.syntax, &styles, &names)) return false;
-            std::vector<u8> by_style(names.size(), kMdCodePlain);
-            for (size_t s = 1; s < names.size(); ++s) by_style[s] = code_ink(names[s]);
-            inks->resize(styles.size());
-            for (size_t k = 0; k < styles.size(); ++k) (*inks)[k] = styles[k] < by_style.size() ? by_style[styles[k]] : static_cast<u8>(kMdCodePlain);
+            if (!markdown_code_colours(word, code, j.grammars, j.syntax, inks)) return false;
             if (coloured->size() >= 1024) coloured->clear();  // (a notebook's cells each a block)
             coloured->emplace(std::move(key), *inks);
             return true;
@@ -607,6 +594,13 @@ struct MarkdownFeature::Worker {
             look.key = std::to_string(j.pictures) + " " + std::to_string(j.tall) + " " + std::to_string(j.cw) + "x" + std::to_string(j.ch) + " " + std::to_string(j.density) + (j.colour ? " c" : "") + " g" + std::to_string(j.glyphs) + " " + std::to_string(j.look);
             d.rows = nb_render(j.text, *j.notebook, look, nb);
             for (const CellLines& c : notebook_cell_lines(j.text)) d.heads.push_back(static_cast<u32>(c.head));
+            finish();
+            return d;
+        }
+        // Its citations written out first, and each row's line then the file's own again.
+        if (CitedText cited; j.cites.book && citations_write(j.text, *j.cites.book, j.cites.style, &cited)) {
+            d.rows = md_render(cited.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
+            for (MdRow& r : d.rows) r.line = cited.line_of(r.line);
             finish();
             return d;
         }
@@ -738,16 +732,18 @@ void MarkdownFeature::wait() {
     // (A preview drawn asks for its next rows, and for the pictures in
     // them, as it is drawn: until the worker has drawn all it was asked
     // for, the pictures asked for have come, and a frame asks for no more.)
-    tasks_.settle_until([&] { return !busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
+    tasks_.settle_until([&] { return !busy() && !cites_.busy() && !views_.pictures_busy() && !frame_.redraw_due(); }, 20'000);
     frame_.frame_now();  // (the rows that came, put in the cells: what a click lands on)
 }
 
-MarkdownFeature::MarkdownFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
+MarkdownFeature::MarkdownFeature(CiteFeature& cites, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace,
                                  NotebookAccess& notebooks, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                                  ViewAccess& views)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
+    : cites_(cites), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), perf_(perf), frame_(frame),
       layout_(layout), input_(input), views_(views) {}
 MarkdownFeature::~MarkdownFeature() = default;
+
+u64 MarkdownFeature::source_of(const Doc& view) const { return view.md && !view.md->notebook ? view.md->source : 0; }
 
 MarkdownFeature::Worker& MarkdownFeature::worker() {
     if (!worker_) worker_ = std::make_shared<Worker>();
@@ -904,7 +900,9 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             mix(&fallbacks, sizeof fallbacks);
         }
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
-        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
+        CiteLook cites;
+        if (src && v.cites) cites = cites_.look(*src);  // (its .bib files read again, when they change)
+        if (src && (src->ed.revision() != v.asked_rev || cites.gen != v.asked_cites || width != v.asked_width || rows != v.asked_tall || views_.pictures_gen() != v.asked_pictures || workspace_.config().markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
             worker();
             v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
@@ -912,6 +910,10 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             j.view = on.doc->id;
             j.rev = src->ed.revision(), j.pictures = views_.pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
+            const bool cited = v.cites;
+            v.cites = !v.notebook && !src->ed.path.empty() && j.text.contains('@');
+            if (v.cites != cited) cites = v.cites ? cites_.look(*src) : CiteLook{};
+            j.cites = cites, v.asked_cites = cites.gen;
             j.base = v.base;
             j.web = workspace_.config().markdown_web_pictures;
             j.density = frame_.density(), j.cw = cw, j.ch = ch, j.baseline = font.baseline();

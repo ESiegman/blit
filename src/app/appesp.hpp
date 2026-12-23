@@ -5,6 +5,7 @@
 // parts of AppCore it takes.
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
+#include "deviceaccess.hpp"
 #include "fsimage.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -17,8 +18,8 @@ struct EspPart;
 
 class EspFeature {
 public:
-    EspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
+    EspFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {}
     void parts_show();
     void nvs_pick();
     void nvs_read_board();
@@ -33,6 +34,7 @@ private:
     bool parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);
     void nvs_show_file(const std::string& path);
     bool board(std::string* chip, std::string* port);
+    DeviceClaim claim(const std::string& port, std::string what) const;  // the board, on that port
     void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
     void fs_unpack(const std::string& image, FsKind kind, u32 size);
     BufferAccess& docs_;
@@ -41,6 +43,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
+    DeviceAccess& devices_;
     struct FsLast {
         FsKind kind{};
         std::string out;

@@ -119,8 +119,13 @@ public:
         virtual void flash_task(const BuildTask& t) = 0;
         virtual void flash_ended(u64 doc, bool ok, const std::string& kind) = 0;
         virtual void firmware_monitor(const BuildTask& t) = 0;
-        virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
-        virtual void firmware_ended(u64 doc) = 0;
+        // A finder's task that uses its board through a tool of its own: the
+        // board borrowed for it (devicedesk.hpp), `go` run once it is had (not
+        // at all when it cannot be, which is said); the run it is for (0: it
+        // could not start); that run ended (well: with 0, not stopped).
+        virtual void board_borrow(const BuildTask& t, std::function<void()> go) = 0;
+        virtual void board_run(u64 doc) = 0;
+        virtual void board_run_ended(u64 doc, bool well) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
         virtual void debug_target(std::string*, std::string*, std::string*) {}  // (the Debug tab's program, arguments and folder)
         virtual void run_crashed(const std::string&, const std::string&, const std::string&, i64) {}  // (a run ended by a crash signal: its core or crash report offered)
@@ -186,6 +191,7 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
+    void build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board);
     void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
     bool run_with_args(const std::string& args);

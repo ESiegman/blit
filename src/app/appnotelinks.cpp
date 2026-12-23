@@ -43,18 +43,6 @@ bool names_file(std::string_view target) {
     return !ext.empty() && ext.size() <= 5 && letter(ext[0]) && std::ranges::all_of(ext, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
 }
 
-// A file of the notes folder by its name alone, wherever it is in it ("" none).
-std::string file_named(const std::string& folder, std::string_view name) {
-    std::vector<std::string> todo{folder};
-    for (size_t k = 0; k < todo.size() && k < 20'000; ++k)
-        for (const FsEntry& e : fs_list(todo[k])) {
-            if (e.name.starts_with('.')) continue;
-            if (e.dir) todo.push_back(todo[k] + "/" + e.name);
-            else if (e.name == name) return todo[k] + "/" + e.name;
-        }
-    return {};
-}
-
 LspFileEdit file_edit(const std::string& path, std::string_view text, const std::vector<NoteLinkEdit>& edits) {
     LspFileEdit f;
     f.path = path;
@@ -274,7 +262,7 @@ void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek
                     if (fs_kind(p) == 1) return [this, link, peek, p] { go_file(p, link, peek); };
                 const bool file = names_file(link.target) || link.target[0] == '/';
                 if (file && link.wiki)
-                    if (const std::string p = file_named(folder, path_base(link.target)); !p.empty()) return [this, link, peek, p] { go_file(p, link, peek); };
+                    if (const std::string p = notes_file_named(folder, path_base(link.target)); !p.empty()) return [this, link, peek, p] { go_file(p, link, peek); };
                 return [this, link, peek, file, beside] {
                     if (file) return status_.notify("No file " + link.target, 1);
                     std::string why;

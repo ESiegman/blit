@@ -342,6 +342,14 @@ if(BLIT_DEV)
   add_executable(blit_mathdraw_test tests/mathdraw_test.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_mathdraw_test PRIVATE blit_core blit_microtex)
   add_test(NAME mathdraw COMMAND blit_mathdraw_test)
+  # BibTeX read, citations written in two styles with their references, pictures put into a document (tests/citations_test.cpp).
+  add_executable(blit_citations_test tests/citations_test.cpp src/editor/bibtex.cpp src/editor/citations.cpp src/editor/picturelink.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_citations_test PRIVATE blit_core blit_microtex)
+  add_test(NAME citations COMMAND blit_citations_test)
+  # Markdown set on pages as a PDF: its text, links, outline, diagrams, formulas and pictures (tests/docpdf_test.cpp).
+  add_executable(blit_docpdf_test tests/docpdf_test.cpp src/editor/docpdf.cpp src/editor/pdfwrite.cpp src/editor/pngwrite.cpp src/editor/bibtex.cpp src/editor/citations.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp src/editor/look.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_docpdf_test PRIVATE blit_view blit_microtex)
+  add_test(NAME docpdf COMMAND blit_docpdf_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
@@ -742,6 +750,15 @@ if(BLIT_DEV)
   add_executable(blit_holders_test tests/holders_test.cpp src/editor/holders.cpp)
   target_link_libraries(blit_holders_test PRIVATE blit_core)
   add_test(NAME holders COMMAND blit_holders_test)
+  # Who has each device, one owner at a time (tests/devicedesk_test.cpp), and
+  # the Devices tab's rows and text (tests/devicelist_test.cpp).
+  set(DEVICE_SOURCES src/editor/devicedesk.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  add_executable(blit_devicedesk_test tests/devicedesk_test.cpp ${DEVICE_SOURCES})
+  target_link_libraries(blit_devicedesk_test PRIVATE blit_core)
+  add_test(NAME devicedesk COMMAND blit_devicedesk_test)
+  add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
+  target_link_libraries(blit_devicelist_test PRIVATE blit_core)
+  add_test(NAME devicelist COMMAND blit_devicelist_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
   add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
@@ -1079,6 +1096,8 @@ if(BLIT_DEV)
     blit_drive_test(slowbuild)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
+    # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
+    blit_drive_test(devices)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
@@ -1125,6 +1144,8 @@ if(BLIT_DEV)
     blit_drive_test(library)
     # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
     blit_drive_test(notes)
+    # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
+    blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
     blit_drive_test(owncrash)
     # The performance HUD: its command, option and leader key, its figures and box; the last commands in a crash report.

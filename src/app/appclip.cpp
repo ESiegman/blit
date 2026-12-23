@@ -22,8 +22,11 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "apppicturelink.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "paste.hpp"
+#include "picturelink.hpp"
 #include "process.hpp"
 #include "vim.hpp"
 
@@ -92,6 +95,41 @@ std::string App::clip_get() {
     std::string s = t ? t : "";
     SDL_free(t);
     return s;
+}
+
+std::string App::clip_picture() {
+    if (!win_) return clip_own_picture_;
+    // (As they are kept best: a PNG has every pixel, a Mac's TIFF is the
+    // same without its size; a browser gives several.)
+    for (const char* const kind : {"image/png", "image/jpeg", "image/gif", "image/webp", "image/tiff", "image/bmp"}) {
+        if (!SDL_HasClipboardData(kind)) continue;
+        size_t n = 0;
+        void* const data = SDL_GetClipboardData(kind, &n);
+        std::string s(static_cast<const char*>(data ? data : ""), data ? n : 0);
+        SDL_free(data);
+        if (!s.empty()) return s;
+    }
+    return {};
+}
+
+std::string App::clip_file() {
+    if (!win_) return clip_own_file_;
+    if (!SDL_HasClipboardData("text/uri-list")) return {};
+    size_t n = 0;
+    void* const data = SDL_GetClipboardData("text/uri-list", &n);
+    const std::string s(static_cast<const char*>(data ? data : ""), data ? n : 0);
+    SDL_free(data);
+    return uri_list_file(s);
+}
+
+bool App::picture_dropped(const std::string& file, float x, float y) {
+    const int px = static_cast<int>(x * density_), py = static_cast<int>(y * density_);
+    Pane* const p = pane_at(px, py);
+    if (!p || !p->doc || py < p->text_y || !picture_links().takes(*p->doc, file)) return false;
+    if (p != pane_) focus_pane(p);
+    picture_links().drop(file, offset_at_point(x, y));
+    dirty_ = true;
+    return true;
 }
 
 void App::clip_note(const std::string& text, bool linewise) {

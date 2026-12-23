@@ -110,7 +110,7 @@ void EspFeature::nvs_read_board() {
                             (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
                             range + " " + sh_word(out);
     ::unlink(out.c_str());
-    tasks_.run_command(root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")", [this, out, name = nvs->name](int status) {
+    device_run(devices_, tasks_, status_, claim(port, "reading its NVS"), root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")", DeviceAfter::kAsWas, [this, out, name = nvs->name](int status) {
         if (status != 0) return status_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
         nvs_show_file(out);
     });

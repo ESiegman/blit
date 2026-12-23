@@ -98,6 +98,8 @@
 #include "apppio.hpp"
 #include "appppk2.hpp"
 #include "appscpi.hpp"
+#include "appdevices.hpp"
+#include "devicedesk.hpp"
 #include "appcan.hpp"
 #include "appble.hpp"
 #include "appkconfig.hpp"
@@ -116,7 +118,9 @@
 #include "fsio.hpp"
 
 #include "doclib.hpp"
+#include "appcite.hpp"
 #include "appnotes.hpp"
+#include "apppicturelink.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
@@ -1505,6 +1509,7 @@ bool App::save() {
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
@@ -2981,6 +2986,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
             open_event(-1);
             if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
+            if (e.drop.data && picture_dropped(e.drop.data, e.drop.x, e.drop.y)) break;       // (a picture onto a Markdown file's text: linked there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -3356,6 +3362,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
+        if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
@@ -3543,6 +3550,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 }
                 return;
             case SDLK_V: {
+                if (picture_links().paste()) return;  // (a picture, into Markdown: its file made beside it, and linked)
                 std::string t = clip_get();
                 if (!t.empty()) {
                     if (pane_->doc->ed.multi()) {
@@ -3831,7 +3839,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3881,6 +3889,8 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    device_desk().look();   // (a probe or port free again: given back to those waiting for it)
+    device_list().tick();   // (the Devices tab on show: its machines looked at again)
     keys_tick();      // (presenting: the keys on show fade)
     hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
     if (script_) {
@@ -4007,6 +4017,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");
+    add(feature_busy("devices"), "devices");
     add(feature_busy("ble"), "ble");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");

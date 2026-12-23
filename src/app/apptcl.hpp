@@ -41,6 +41,7 @@ public:
     bool warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
     bool vivado();  // Vivado's Tcl session, started if it is not running: false if it could not be
     bool vivado_running() const;  // a Vivado session runs here
+    bool vivado_there() const;    // here or on another machine
 
     bool is_tab(const Doc& d) const;  // its console: what is typed goes to its program
 

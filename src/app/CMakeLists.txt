@@ -22,6 +22,7 @@ add_executable(blit
   appcan.cpp
   appcapture.cpp
   appci.cpp
+  appcite.cpp
   appclang.cpp
   appclip.cpp
   appcmake.cpp
@@ -60,12 +61,15 @@ add_executable(blit
   appdiag.cpp
   appdoctor.cpp
   appdired.cpp
+  appdevices.cpp
   appdiagramrun.cpp
   appdiagramview.cpp
   appsyscanvas.cpp
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp
+  appexport.cpp
+  apppicturelink.cpp
   appsigsync.cpp
   appdocs.cpp
   appdocsets.cpp

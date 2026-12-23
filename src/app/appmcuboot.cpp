@@ -269,7 +269,7 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
     for (const std::string& f : files) ::unlink(f.c_str());
     std::string root = workspace_.build_root();
     if (root.empty() && workspace_.open_folder()) root = *workspace_.open_folder();
-    tasks_.run_command(root.empty() ? dir : root, cmd, "Read the MCUboot slots", [this, files, show](int status) {
+    device_run(devices_, tasks_, status_, board_claim(bd, root, "reading the MCUboot slots"), root.empty() ? dir : root, cmd, "Read the MCUboot slots", DeviceAfter::kAsWas, [this, files, show](int status) {
         std::vector<std::string> got;
         for (const std::string& f : files) {
             std::string bytes;
