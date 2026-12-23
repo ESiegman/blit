@@ -18,6 +18,7 @@ struct SDL_MouseButtonEvent;  // (SDL_events.h)
 namespace blit {
 
 struct ResultHit;  // (panelhost.hpp)
+struct StructLayout;  // (hexrows.hpp)
 class TableSource;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
@@ -38,6 +39,11 @@ public:
     // Two files compared byte by byte in a tab (named as given), its number.
     virtual u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {}) = 0;
 
+    // A file in the hex editor (apphex.cpp), the cursor at a byte of it; and a
+    // C struct by its name (looked for in the tabs, then the project, else
+    // `near`'s folder) or as typed, for laying over bytes (false: why not).
+    virtual void hex_edit(const std::string& path, u64 offset) = 0;
+    virtual bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) = 0;
     // A JSON tree (appjson.cpp) of text `read` gives on a worker (false: why
     // not), in a tab named `name`, `key` its own.
     virtual void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) = 0;

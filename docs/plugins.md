@@ -5,7 +5,7 @@ Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5
 On this page:
 
 - [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
-- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover)
+- [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
 - [Example: a droplets panel](#example-a-droplets-panel)
 
 ## Settings
@@ -147,6 +147,8 @@ machine (which runs as your account there). What waits:
   `.blit/env`;
 - the tasks and run configurations of `.blit/tasks.json` and
   `.blit/run.json` (as with VS Code's);
+- the scripts and models its [wave tabs](hdl.md#scripts-models-and-timing-violations)
+  run, in Python and MATLAB;
 - its `.venv`'s Python (PATH's `python3` is used meanwhile, and no venv
   goes first on a terminal's PATH);
 - its `.gdbinit` or `.lldbinit`, and the compilers its
@@ -424,7 +426,7 @@ front):
 | `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =, buffers =}` in bytes (`limit` is `blit.opt.script.memory_mb`, `buffers` what `blit.buffer`'s numbers take beside `used`); see [Limits and hardware](#limits-and-hardware) |
 | `blit.hardware.armed()` | whether scripts may write to boards and instruments now, and the seconds left: `true, 540`; only you arm it; see [Limits and hardware](#limits-and-hardware) |
 | `blit.hardware.board(name)`, `blit.hardware.boards()`, `blit.hardware.devices()` | in a task: a run configuration's board, to flash, reset, read and write; every one; what is plugged in; see [Hardware from Lua](hardware-tests.md) |
-| `blit.hardware.serial(port, {baud})`, `blit.hardware.instrument(address)`, `blit.hardware.meter(spec)`, `blit.hardware.can(bus, {dbc})`, `blit.hardware.usb_power(port, on)` | in a task: a serial port, a SCPI instrument, a power meter, a CAN bus, a switched USB port |
+| `blit.hardware.serial(port, {baud})`, `blit.hardware.instrument(address)`, `blit.hardware.meter(spec)`, `blit.hardware.can(bus, {dbc, network})`, `blit.hardware.usb_power(port, on)` | in a task: a serial port, a SCPI instrument, a power meter, a CAN bus, a switched USB port |
 | `blit.hardware.test(name, {timeout, boards}, function(t) ... end)` | a hardware test, in a file named `*.hw.lua`; see [Writing a test](hardware-tests.md#writing-a-test) |
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
@@ -993,6 +995,33 @@ long enough to hold up typing (`blit.opt.diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
+
+### A wave tab's translators
+
+`blit.waves.translator(name, fn, [opts])` gives [a wave
+tab](hdl.md#translators-in-python-and-lua) a translator: `fn(value,
+signal)` is called once for each different value of the signal, and what
+it returns is shown in its place.
+
+```lua
+blit.waves.translator("temperature", function(value, signal)
+  if value == 0 then return nil end          -- nothing
+  return value / 16                          -- a number: the row can be a plot
+end)
+```
+
+- `value` is an integer (hex text, `"0x…"`, past 64 bits), a number for a
+  real, or a string. With several signals it is a list, and so is
+  `signal`.
+- `signal.name` is its path, `signal.width` its width in bits.
+- `opts.x = true` asks about values with an x or a z in them too, given as
+  text (`"10xz"`); without it they show `x`.
+- An error shows as `!error` in that value's place, and the first is said.
+- The same name given again replaces the function, and rows on show are
+  asked again. `blit.waves.translator(name, false)` takes it away.
+
+`blit.waves.translators()` lists the names. The name is one word, without
+`:`, `/`, `.` or `=`.
 
 ### Limits and hardware
 

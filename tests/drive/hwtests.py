@@ -296,6 +296,7 @@ def test_nothing_while_not_armed(t, h):
         ("Update the device…", "update the device"),
         ("Confirm the device's running image", "confirm the device's image"),
         ("Roll the device back to its other image", "roll the device back"),
+        ("Replay a CAN log…", "replay a CAN log onto a bus"),
         ("Send a packet…", "send a packet"),
         ("Run a packet sequence…", "run a packet sequence"),
     ):

@@ -721,7 +721,7 @@ void App::use_note() {
     const Doc& d = *pane_->doc;
     if (d.id == used_front_) return;
     used_front_ = d.id;
-    panel_front(d.ed.path.empty() || !d.title.empty() ? std::string() : full_path(d.ed.path));
+    panel_front(d.file().empty() || (!d.title.empty() && d.page_of.empty()) ? std::string() : full_path(d.file()));
     if (d.ed.path.empty() || !d.title.empty() || pane_->floating) return;
     FileUse& u = uses_[full_path(d.ed.path)];
     ++u.count;

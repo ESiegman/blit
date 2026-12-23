@@ -345,6 +345,7 @@ extern const char* const kAsyncLua;  // blit.async's tasks, in Lua (luaapi_async
 extern const char* const kStoreLua;  // blit.db.transaction (luaapi_store.cpp)
 extern const char* const kPipeLua;   // blit.pipe (luaapi_pipe.cpp)
 extern const char* const kHardwareLua;  // blit.hardware (luaapi_hardware.cpp)
+extern const char* const kWavesLua;  // blit.waves (luaapi_waves.cpp)
 void open_buffers(lua_State* L);     // what buffers can do, before the first is made (luaapi_buffer.cpp)
 }
 

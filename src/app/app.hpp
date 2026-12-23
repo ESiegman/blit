@@ -96,7 +96,6 @@ class FpgaResultsFeature;
 class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
-class SizeFeature;
 class FpgaUseFeature;
 class ContainersFeature;
 class SlurmFeature;
@@ -104,8 +103,10 @@ class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
+class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
+class WaveScriptFeature;
 class DesignGraphFeature;
 class CosimFeature;
 class CiFeature;
@@ -133,6 +134,7 @@ class PacksFeature;
 class CaptureFeature;
 class ValidUsageFeature;
 class FuzzFeature;
+class TestbenchFeature;
 class RunsFeature;
 class EncodingFeature;
 class FpgaMsgFeature;
@@ -676,8 +678,8 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
-    // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
+    // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
+    // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
@@ -1287,9 +1289,10 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     // The hex editor (apphex.cpp).
-    void hex_open(const std::string& path);
+    void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
+    void hex_to(u64 byte);  // the cursor put on it
     void hex_struct(const std::string& spec);
     bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
@@ -1690,7 +1693,7 @@ private:
     // and decision records with the code that cites them.
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
     // Around the build (appcxxtools.cpp): CMake's cache, variables,
-    // generator expressions and targets; a compiler cache's hits; ELF files;
+    // generator expressions and targets; a compiler cache's hits;
     // undefined references; two compilers' assembly.
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
@@ -1717,6 +1720,7 @@ private:
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
     void wave_sync();
     void wave_first_decoder(WaveView& v, const std::string& line);
+    void wave_timing_log(const std::string& dump, const std::string& text);  // a run's output: its timing violations marked on the dump it wrote
     void wave_layout(FrameDesc& fd);
     bool wave_hit(int px, int py, Pane** pane);
     bool wave_key(const SDL_KeyboardEvent& k);
@@ -1994,7 +1998,7 @@ private:
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
     NetlistFeature& netlist();
-    SizeFeature& size_view();
+    BinaryFeature& binary();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
@@ -2004,6 +2008,7 @@ private:
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
+    WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CosimFeature& cosim();
     CiFeature& ci();
@@ -2030,6 +2035,7 @@ private:
     CaptureFeature& frame_capture();
     ValidUsageFeature& valid_usage();
     FuzzFeature& fuzz();
+    TestbenchFeature& testbenches();
     RunsFeature& runs();  // (appruns.hpp: the Recent Runs feed, the Runs tab, what changed)
     EncodingFeature& encodings();
     FpgaMsgFeature& fpga_msgs();

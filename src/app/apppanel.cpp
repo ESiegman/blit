@@ -538,8 +538,8 @@ std::string App::default_workdir() const {
     const char* home_env = SDL_getenv("HOME");
     std::string home = home_env ? home_env : "";
     while (home.size() > 1 && home.back() == '/') home.pop_back();
-    if (pane_ && pane_->doc && !pane_->doc->ed.path.empty()) {  // (none while a split is being made: a terminal dock opening)
-        const std::string dir = parent_of(full_path(pane_->doc->ed.path));
+    if (pane_ && pane_->doc && !pane_->doc->file().empty()) {  // (none while a split is being made: a terminal dock opening)
+        const std::string dir = parent_of(full_path(pane_->doc->file()));
         if (is_remote(dir)) return dir;  // (another machine's: its own folder, without a round trip for each one above it)
         // (Asked every frame while no folder is open: the folders above are
         // looked at again for the same file once two seconds have passed.)
@@ -708,8 +708,8 @@ std::string App::front_folder() const {
     if (side_->tree.extras().empty()) return *root;
     if (pane_ && pane_->doc) {
         const Doc& d = *pane_->doc;
-        if (!d.ed.path.empty() && d.title.empty()) {
-            const std::string full = full_path(d.ed.path);
+        if (!d.file().empty() && (d.title.empty() || !d.page_of.empty())) {
+            const std::string full = full_path(d.file());
             if (!front_file_.empty() && full == front_file_ && !front_top_.empty() && side_->tree.top_of(front_top_) == front_top_) return front_top_;
             front_file_ = full;
             if (std::string top = side_->tree.top_of(full); !top.empty()) front_top_ = std::move(top);

@@ -12,6 +12,8 @@ add_executable(blit
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp
+  appbinary.cpp
+  appbinsize.cpp
   appbitfields.cpp
   appble.cpp
   appblitcrash.cpp
@@ -23,6 +25,7 @@ add_executable(blit
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
+  appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
   appflashlayout.cpp
@@ -103,6 +106,7 @@ add_executable(blit
   appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
+  apptestbench.cpp
   appfwimage.cpp
   appfwlibs.cpp
   appfx.cpp
@@ -221,7 +225,6 @@ add_executable(blit
   appshape.cpp
   appshare.cpp
   appsim.cpp
-  appsize.cpp
   appslurm.cpp
   appslx.cpp
   appsnippet.cpp
@@ -251,7 +254,9 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptestgolden.cpp
   apptesthw.cpp
+  appteststress.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp
@@ -270,6 +275,7 @@ add_executable(blit
   appvim.cpp
   appvulns.cpp
   appwave.cpp
+  appwavescript.cpp
   appwindows.cpp
   appwokwi.cpp
   appworkbench.cpp

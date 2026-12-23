@@ -15,6 +15,7 @@
 #include <map>
 
 #include "app.hpp"
+#include "appbinary.hpp"
 #include "appcommands.hpp"
 #include "apphexdiff.hpp"
 #include "scripthooks.hpp"
@@ -226,7 +227,7 @@ void App::hex_unlay() {
     dirty_ = true;
 }
 
-void App::hex_open(const std::string& want) {
+void App::hex_open(const std::string& want, i64 offset) {
     std::string path = want.empty() ? pane_->doc->ed.path : want;
     if (path.empty() && pane_->doc->hex) path = pane_->doc->hex->path;
     if (path.empty()) return notify("Open as hex: the tab in front has no file");
@@ -236,6 +237,7 @@ void App::hex_open(const std::string& want) {
             if (p->docs[i]->hex && p->docs[i]->hex->path == path) {
                 focus_pane(p.get());
                 tab_show(i);
+                if (offset >= 0) hex_to(static_cast<u64>(offset));
                 return;
             }
     std::string bytes, why;
@@ -253,6 +255,7 @@ void App::hex_open(const std::string& want) {
     d->lang = "-";
     tab_show(pane_->tab + 1);
     if (cfg_.modal) vim_attach();
+    if (offset >= 0) hex_to(static_cast<u64>(offset));
     dirty_ = true;
 }
 
@@ -291,24 +294,34 @@ void App::hex_goto() {
         CalcValue v;
         std::string why;
         if (!calc_eval(typed, &v, &why) || v.is_float || v.i < 0) return notify("Go to offset: " + (why.empty() ? "an offset is a whole number" : why), 1);
-        u64 want = static_cast<u64>(v.i), seen = 0;
-        Editor& ed = d->ed;
-        std::string row;
-        for (u64 l = 0; l < ed.buf.line_count(); ++l) {
-            row.clear();
-            const u64 ls = ed.buf.line_start(l);
-            if (!hex_parse_row(ed.buf.text(ls, ed.line_end(l) - ls), &row)) continue;
-            if (want < seen + row.size()) {
-                ed.move_to(ls + hex_column(static_cast<size_t>(want - seen)), false);
-                if (cfg_.modal) vim_attach();
-                scroll_to_cursor();
-                dirty_ = true;
-                return;
-            }
-            seen += row.size();
-        }
-        notify("Go to offset: the file has " + std::to_string(seen) + " bytes", 1);
+        Pane* where = nullptr;
+        size_t at = 0;
+        find_doc(id, &where, &at);
+        focus_pane(where);
+        tab_show(at);
+        hex_to(static_cast<u64>(v.i));
     });
+}
+
+// The cursor put on a byte of the hex view in front.
+void App::hex_to(u64 want) {
+    Editor& ed = pane_->doc->ed;
+    u64 seen = 0;
+    std::string row;
+    for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+        row.clear();
+        const u64 ls = ed.buf.line_start(l);
+        if (!hex_parse_row(ed.buf.text(ls, ed.line_end(l) - ls), &row)) continue;
+        if (want < seen + row.size()) {
+            ed.move_to(ls + hex_column(static_cast<size_t>(want - seen)), false);
+            if (cfg_.modal) vim_attach();
+            scroll_to_cursor();
+            dirty_ = true;
+            return;
+        }
+        seen += row.size();
+    }
+    notify("Go to offset: the file has " + std::to_string(seen) + " bytes", 1);
 }
 
 // A struct typed ("struct { u32 magic; u16 ver; }", or a name, "big" after
@@ -423,10 +436,18 @@ void App::hex_struct(const std::string& spec) {
 BLIT_COMMANDS(Hex, 560) {
     cmds.own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(true); });
     cmds.own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiffs().pick(false); });
-    cmds.own("Open the file as hex", {}, [this] { hex_open({}); });
-    cmds.own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); }).needs |= kNeedHex;
-    cmds.own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); }).needs |= kNeedHex;
-    cmds.own("Take the struct off the bytes", {}, [this] { hex_unlay(); }).needs |= kNeedHex;
+    cmds.own("Open the file as hex", {}, [this] {
+        if (!binary().hex()) hex_open({});  // (a program's, a library's: the binary inspector's Hex tab, whose e leads here)
+    });
+    cmds.own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] {
+        if (!binary().hex_go()) hex_goto();
+    }).needs |= kNeedHex;
+    cmds.own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] {
+        if (!binary().hex_lay()) hex_struct({});
+    }).needs |= kNeedHex;
+    cmds.own("Take the struct off the bytes", {}, [this] {
+        if (!binary().hex_unlay()) hex_unlay();
+    }).needs |= kNeedHex;
 }
 
 }  // namespace blit

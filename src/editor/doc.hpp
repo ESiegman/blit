@@ -130,6 +130,11 @@ struct Doc {
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
+    // The file a page like that is of (the binary inspector's), and the one
+    // the tab in front stands for: what is done with "the file in front"
+    // (compared, its history, shown in its folder) is done with it.
+    std::string page_of;
+    const std::string& file() const { return ed.path.empty() ? page_of : ed.path; }
     // The command-line window's (q: q/ q?, appvim.cpp): which history it
     // shows (':' or '/'; 0: it is not one), and the split it was opened from.
     char cmdwin = 0;
@@ -156,6 +161,8 @@ struct Doc {
     bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
+    bool no_minimap = false;  // drawn with no minimap (the binary inspector: its pages have a picture there)
+    bool gutter_debug = false;  // and beside it the column of the tests' debug buttons: one has been drawn (the same)
     bool gutter_signs = false;  // the gutter's column of signs is shown: one has been drawn beside a line of it (kept from then on, apptabs.cpp)
     bool report = false;      // a report blit wrote (a text tab, a .txt in its cache): read, not edited; no numbers, mode or Ln, Col
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
