@@ -234,7 +234,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
-- `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
+- `can.cpp, can.hpp`: CAN bus frames and the files that say what is in them (appcan.cpp)
+- `canbits.cpp, canbits.hpp`: Which bits of a CAN message change (appcan.cpp)
+- `cankcd.cpp`: A KCD file (Kayak's CAN database, XML) read into what a DBC is read into (can.hpp)
+- `canreplay.cpp, canreplay.hpp`: A CAN log sent onto a bus again (appcanreplay.cpp)
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
@@ -392,6 +395,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `itraceriscv.cpp`: RISC-V's standard trace encoder (Efficient Trace for RISC-V, "E-Trace"), its instruction packets read (itrace.hpp).
 - `itraceunit.cpp, itraceunit.hpp`: The trace units of chips (itrace.hpp)
 - `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
+- `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
@@ -696,7 +700,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
-- `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
+- `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
+- `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
