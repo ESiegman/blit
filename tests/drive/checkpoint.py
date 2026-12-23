@@ -37,9 +37,10 @@ def project(t, config=CONFIG, tools=True):
     return p
 
 
-def run(t, p, script, *files, config="count", path=None):
+def run(t, p, script, *files, config="count", bare=False):
     script = script.replace("@WAVES", p + "/.blit/checkpoints/" + config + "/waves.vcd")
-    env = {"PATH": t.path("bin") + ":" + (path or os.environ.get("PATH", ""))}
+    # (bare: no program at all is found, whatever this machine has beside its PATH)
+    env = {"PATH": t.path("bin"), "BLIT_PROGRAM_DIRS": ""} if bare else {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
     return [l.replace(t.dir, "@") for l in t.once("workdir:%s;panel;frame;%s" % (p, script), *(files or [p + "/rtl/counter.v"]), size="1600x900", env=env) if not l.startswith("[")]
 
 
@@ -148,10 +149,11 @@ def test_the_testbench_in_front(t):
 def test_what_is_missing(t):
     def told(script="command:Run the simulation with checkpoints…;checkpointwait;settle;", **how):
         p = project(t, **how)
-        return p, said(run(t, p, script, path="/usr/bin:/bin" if "tools" in how else None))
+        return p, said(run(t, p, script, bare="tools" in how))
 
-    if not os.path.exists("/usr/bin/iverilog"):
-        t.check("no simulator", told(tools=False)[1], ["count is simulated by Icarus, and iverilog is not on the PATH"])
+    folder = {"active": "count", "configs": [{**CONFIG["configs"][0], "bin": t.path("nothing")}]}
+    t.check("no simulator in its folder", told(config=folder)[1], ["count is simulated by Icarus, and iverilog is not in @/nothing"])
+    t.check("no simulator", told(tools=False)[1], ["count is simulated by Icarus, and iverilog is not on the PATH"])
     other = {"active": "q", "configs": [{**CONFIG["configs"][0], "name": "q", "simulator": "questa"}]}
     t.check("another simulator", told(config=other)[1], ["Checkpoints are saved in Verilator or Icarus, and q is simulated by Questa"])
     t.check("none saved yet", told(BACK)[1], ['No checkpoints of count yet: "Run the simulation with checkpoints…" saves them'])
