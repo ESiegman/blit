@@ -119,15 +119,21 @@ std::string look_for(const Seek& l) {
         if (fs_read(s.starts_with('/') ? prefix + s : l.dir + "/" + s, &text, 4u << 20))
             for (std::string& n : sim_dumpfiles(text)) named.push_back(std::move(n));
     }
+    // (A dump named outside the folder, or in a hidden one of it, by its
+    // whole path: here, if it was written during the run.)
+    const auto written = [&](const std::vector<std::string>& paths) -> std::string {
+        for (const std::string& s : paths) {
+            struct stat st{};
+            if (!remote && s.starts_with('/') && ::stat(s.c_str(), &st) == 0 && (l.started < 0 || st.st_mtime >= l.started - 2)) return s;
+        }
+        return {};
+    };
+    if (l.said.empty())
+        if (std::string p = written(l.named); !p.empty()) return p;
     const std::string chosen = sim_choose(found, l.said, named);
     if (!chosen.empty()) return l.dir + "/" + chosen;
-    // (A dump the output names outside the folder, by its whole path: here, if it was written during the run.)
-    if (!remote)
-        for (const std::string& s : l.said) {
-            struct stat st{};
-            if (s.starts_with('/') && ::stat(s.c_str(), &st) == 0 && (l.started < 0 || st.st_mtime >= l.started - 2)) return s;
-        }
-    return {};
+    if (std::string p = written(l.said); !p.empty()) return p;
+    return written(l.named);
 }
 
 }  // namespace

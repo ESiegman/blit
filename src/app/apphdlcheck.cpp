@@ -22,6 +22,7 @@
 //     the instance's missing ports" for the instance at the cursor.
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -62,6 +63,19 @@ struct HdlFeature::HdlCheckUi {
 };
 
 namespace {
+
+// The sources that a co-simulation's bench is run with (appcosim.cpp): the
+// file list naming it, in its run's folder (.blit/cosim/NAME, in the project
+// it is in); "": it is no bench of one.
+std::string cosim_list_of(const std::string& bench) {
+    std::error_code ec;
+    for (std::string dir = parent_of(bench); dir.size() > 1; dir = parent_of(dir))
+        for (std::filesystem::directory_iterator it(dir + "/.blit/cosim", ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string list = it->path().string() + "/files.f";
+            if (std::string text; fs_read(list, &text, 1u << 20) && ("\n" + text).find("\n" + bench + "\n") != std::string::npos) return list;
+        }
+    return {};
+}
 
 std::string base_name(const std::string& p) { return std::string(path_base(p)); }
 
@@ -155,6 +169,9 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     std::string list;
     if (!vhdl) hdl_project_list(&list);
     if (!list.empty() && is_remote(list) != remote) list.clear();
+    // (A co-simulation's bench: with what it is run with, blit's bus master among it.)
+    const std::string with = vhdl || remote ? std::string() : cosim_list_of(full);
+    if (!with.empty()) list = with;
     std::string host, there = full, list_there = list;
     if (remote) {
         split_remote(full, &host, &there);
@@ -162,16 +179,20 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     }
     const std::string prefix = remote ? remote_prefix(host) : std::string();
     const bool explicit_tool = tool != "auto";
-    u.worker = std::jthread([&u, full, there, list_there, host, prefix, tool, explicit_tool, vhdl](std::stop_token stop) {
+    u.worker = std::jthread([&u, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, bench = !with.empty()](std::stop_token stop) {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
             std::string line = "cd " + sh_word(dir) + " && ";
             if (prog == "verilator") {
                 // (The project's waivers, its .vlt files near it, given with the
                 // sources; --no-timing for Verilator 5, which otherwise wants a
-                // choice made for a testbench's delays.)
+                // choice made for a testbench's delays, and which a
+                // co-simulation's bench cannot do without; --bbox-sys for that
+                // one's own $ call, where its simulator has no DPI.)
                 line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); "
-                        "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--no-timing\"}'); "
+                        "nt=$(verilator --version 2>/dev/null | awk '{split($2, v, \".\"); if (v[1] + 0 >= 5) print \"--";
+                line += bench ? "timing --bbox-sys" : "no-timing";
+                line += "\"}'); "
                         "exec verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $nt $vlt ";
                 line += list_there.empty() ? sh_word(there) + " -y " + sh_word(dir) : "-f " + sh_word(list_there);
             } else if (prog == "verible") {
@@ -214,6 +235,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         if (vhdl && explicit_tool && used.empty() && tool != "ghdl" && tool != "nvc") why.clear();
         if (!used.empty()) {
             found = used == "verilator" || used == "verible" ? lint_lines(out, dir, used == "verilator") : lint_gcc_lines(out, used == "ghdl" || used == "nvc" ? there.substr(0, there.rfind('/')) : dir);
+            if (bench) std::erase_if(found, [&](const BuildProblem& b) { return b.path.starts_with(dir + "/"); });  // (blit's own, made again at each run)
             for (BuildProblem& b : found) b.path = prefix + b.path;
             why.clear();
         } else if (!explicit_tool) {

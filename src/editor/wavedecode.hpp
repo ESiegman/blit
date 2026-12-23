@@ -24,7 +24,7 @@
 //
 // A bus of registers (axi, wb) names them with regs=: `all`, the bus's
 // addresses are the system's; a peripheral's name, the bus is that
-// peripheral's own port.
+// peripheral's own port; an address (0x40000000), the bus starts there.
 //
 // Knows no window and nothing of the app, as wave.hpp.
 #include <span>

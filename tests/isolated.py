@@ -45,7 +45,7 @@ SOCKETS = ("/var/run/gitrunner.sock", "/run/gitrunner.sock")
 BUILD = "build-debug"
 # (macOS lets a program debug another only with a password or a user at the
 # screen, and the runner's account has neither: these run on GitHub's Macs, and on Linux.)
-DEBUGGER = r"^(build|rust|debug(:[0-9]+/[0-9]+)?)$"
+DEBUGGER = r"^(build|rust|cosimdebug|debug(:[0-9]+/[0-9]+)?)$"
 
 # Run on the other machine, as its owner: this end's input and output,
 # passed to and from the service's socket there.
@@ -419,7 +419,7 @@ def inside(args):
                 return code
         mine, extra = (rest[: rest.index("--")], rest[rest.index("--") + 1 :]) if "--" in rest else (rest, [])
         if mac:
-            print("(on a Mac the debugger suites, build, debug and rust, run only on GitHub's machines, or here with --on a Linux one)", flush=True)
+            print("(on a Mac the debugger suites, build, debug, cosimdebug and rust, run only on GitHub's machines, or here with --on a Linux one)", flush=True)
             extra = ["-E", DEBUGGER] + extra
         return subprocess.call([sys.executable, "tests/affected.py", BUILD] + mine + ["--"] + extra)
     code = build(verbose)
