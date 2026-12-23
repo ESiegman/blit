@@ -8,6 +8,7 @@
 // needs no more than these takes them, not the whole of AppCore. App lends
 // it (App::Lent, appcore.cpp); calls are from the main thread.
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,8 @@ struct FileCoverage;
 struct Svd;
 struct LinkSpec;  // (linktab.hpp)
 struct CrashOptions;  // (crashscan.hpp)
+struct LiveSpan;  // (livewatch.hpp)
+struct LiveRegs;
 
 class DebugAccess {
 public:
@@ -38,6 +41,15 @@ public:
     virtual void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) = 0;
     virtual void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) = 0;
     virtual const Svd* svd() = 0;
+
+    // Its registers while it runs: the spans to read beside the debugger,
+    // exactly those (none: no more reading), and what was read last;
+    // whether a session is to open the connection that reads them; its
+    // SVD whether it runs or not (null, with why, where it has none).
+    virtual void board_regs_want(const std::vector<LiveSpan>& spans) = 0;
+    virtual const LiveRegs& board_regs() = 0;
+    virtual void board_regs_on(bool on) = 0;
+    virtual std::shared_ptr<const Svd> board_svd(std::string* why) = 0;
 
     // The lines the last run with coverage ran in a file (null: none).
     virtual const FileCoverage* coverage_of(const std::string& path) = 0;
@@ -102,6 +114,9 @@ public:
     // stopped, a value or a peripheral's register under the pointer.
     virtual bool debug_stopped() = 0;
     virtual bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) = 0;
+    // The register named at a byte of a tab's line, whichever way its source
+    // spells it (appregs.cpp): its peripheral's name and its own.
+    virtual bool register_at(const Doc& d, u64 line, size_t at, std::string* periph, std::string* reg) = 0;
     virtual bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) = 0;
 
     // What the debugger asks (appdebug.hpp): the count that changes with its

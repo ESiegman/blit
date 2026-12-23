@@ -96,6 +96,7 @@
 #include "appblitcrash.hpp"
 #include "apprtos.hpp"
 #include "apppio.hpp"
+#include "appregs.hpp"
 #include "appppk2.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
@@ -2390,6 +2391,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
         plots().size();  // (the size a figure is drawn at: the Plots tab's)
     }
     debug().marks(fd);  // and where the program being debugged has stopped
+    regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
     if (keys) {
         plugins().context_layout(w, h, fd);
         leader().layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
@@ -3428,6 +3430,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
+        if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
@@ -3889,6 +3892,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     device_list().tick();   // (the Devices tab on show: its machines looked at again)
     keys_tick();      // (presenting: the keys on show fade)

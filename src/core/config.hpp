@@ -372,6 +372,7 @@ struct Config {
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones
 
     // [debug], [test], [python], [docs], [matlab]
+    bool debug_registers = false;     // a board's registers after the lines that name them (asked for: reading them is the board's business)
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most

@@ -308,7 +308,16 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap, u32 most) 
     return out;
 }
 
-bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why) {
+namespace {
+// A value of `width` bits into the bytes, little-endian; false: it is wider.
+bool live_put(unsigned long long v, u32 width, std::string* out) {
+    if (width < 64 && v >> width) return false;
+    for (u32 b = 0; b < width; b += 8) out->push_back(static_cast<char>(v >> b));
+    return true;
+}
+}  // namespace
+
+bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width) {
     out->clear();
     std::string_view a = trim(answer);
     while (!a.empty()) {
@@ -317,18 +326,17 @@ bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::strin
         a = sp == std::string_view::npos ? std::string_view() : trim(a.substr(sp));
         char* end = nullptr;
         const unsigned long long v = std::strtoull(w.c_str(), &end, 0);
-        if (w.empty() || !end || *end || v > 0xff) {
+        if (w.empty() || !end || *end || !live_put(v, width, out)) {
             *why = std::string(trim(answer));
             if (why->empty()) *why = "OpenOCD answered nothing";
             return false;
         }
-        out->push_back(static_cast<char>(v));
     }
     if (out->size() != n) return *why = "OpenOCD answered " + std::to_string(out->size()) + " bytes of " + std::to_string(n), false;
     return true;
 }
 
-bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why) {
+bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why, u32 width) {
     out->clear();
     for (size_t at = 0; at < answer.size();) {
         size_t nl = answer.find('\n', at);
@@ -347,8 +355,7 @@ bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, s
             const std::string w(rest.substr(0, sp));
             rest = sp == std::string_view::npos ? std::string_view() : trim(rest.substr(sp));
             const unsigned long long v = std::strtoull(w.c_str(), &end, 16);
-            if (w.empty() || !end || *end || v > 0xff) break;
-            out->push_back(static_cast<char>(v));
+            if (w.empty() || !end || *end || !live_put(v, width, out)) break;
         }
     }
     if (out->size() != n) {
@@ -453,18 +460,18 @@ bool LiveLink::ask(const std::string& request, std::string* answer, std::string*
     }
 }
 
-bool LiveLink::read(u64 addr, u32 n, std::string* out, std::string* why, int ms) {
+bool LiveLink::read(u64 addr, u32 n, std::string* out, std::string* why, int ms, u32 width) {
     if (!connect(why)) return false;
     char req[160];
     std::string answer;
     if (kind_ == "openocd") {
-        std::snprintf(req, sizeof req, "read_memory 0x%llx 8 %u", static_cast<unsigned long long>(addr), n);
+        std::snprintf(req, sizeof req, "read_memory 0x%llx %u %u", static_cast<unsigned long long>(addr), width, n / (width / 8));
         if (!ask(std::string(req) + '\x1a', &answer, why, ms)) return false;  // (rtt.hpp's tcl_command)
-        return live_tcl_bytes(answer, n, out, why);
+        return live_tcl_bytes(answer, n, out, why, width);
     }
-    std::snprintf(req, sizeof req, "{\"execute\":\"human-monitor-command\",\"arguments\":{\"command-line\":\"xp /%uxb 0x%llx\"}}\r\n", n, static_cast<unsigned long long>(addr));
+    std::snprintf(req, sizeof req, "{\"execute\":\"human-monitor-command\",\"arguments\":{\"command-line\":\"xp /%ux%c 0x%llx\"}}\r\n", n / (width / 8), width == 8 ? 'b' : width == 16 ? 'h' : 'w', static_cast<unsigned long long>(addr));
     if (!ask(req, &answer, why, ms)) return false;
-    return live_xp_bytes(answer, addr, n, out, why);
+    return live_xp_bytes(answer, addr, n, out, why, width);
 }
 
 }  // namespace blit

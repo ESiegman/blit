@@ -192,6 +192,7 @@
 
 ---------------------------------------------------------------- debugging
 -- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
+-- blit.opt.debug.registers = false     -- a board's registers after the lines that name them, live where they can be read as it runs
 -- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
 ---------------------------------------------------------------- Python

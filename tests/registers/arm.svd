@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The registers tests/registers/arm.c uses (tests/drive/registers.py). -->
+<device schemaVersion="1.3">
+  <name>ArmBoard</name>
+  <cpu><name>CM3</name><nvicPrioBits>3</nvicPrioBits></cpu>
+  <size>32</size>
+  <access>read-write</access>
+  <peripherals>
+    <peripheral>
+      <name>TIMER0</name><description>Timer</description><baseAddress>0x40000000</baseAddress>
+      <registers>
+        <register><name>CTRL</name><description>Control</description><addressOffset>0x0</addressOffset>
+          <fields>
+            <field><name>EN</name><description>Counts</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>EXTEN</name><description>Counts while the pin is high</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>EXTCLK</name><description>Counts the pin</description><bitOffset>2</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>IRQEN</name><description>Interrupts at 0</description><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register><name>VALUE</name><description>Counts down</description><addressOffset>0x4</addressOffset></register>
+        <register><name>RELOAD</name><description>Counts from</description><addressOffset>0x8</addressOffset></register>
+        <register><name>INTSTATUS</name><description>Interrupt</description><addressOffset>0xC</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>UART0</name><description>Serial port</description><baseAddress>0x40004000</baseAddress>
+      <registers>
+        <register><name>DATA</name><description>The byte received</description><addressOffset>0x0</addressOffset></register>
+        <register><name>STATE</name><description>State</description><addressOffset>0x4</addressOffset>
+          <fields>
+            <field><name>TXBF</name><description>Transmitter full</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>RXBF</name><description>A byte received</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register><name>CTRL</name><description>Control</description><addressOffset>0x8</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>FPGAIO</name><description>The board</description><baseAddress>0x40028000</baseAddress>
+      <registers>
+        <register><name>LED0</name><description>LEDs</description><addressOffset>0x0</addressOffset>
+          <fields>
+            <field><name>LED0</name><description>The first</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>LED1</name><description>The second</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>RCC</name><description>Reset and clock control</description><baseAddress>0x20100000</baseAddress>
+      <registers>
+        <register><name>CR</name><description>Clocks</description><addressOffset>0x0</addressOffset></register>
+        <register><name>CSR</name><description>Why it was reset</description><addressOffset>0x74</addressOffset>
+          <fields>
+            <field><name>RMVF</name><description>Clears the flags</description><bitOffset>23</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>PINRSTF</name><description>The pin</description><bitOffset>26</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>PORRSTF</name><description>Power</description><bitOffset>27</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>SFTRSTF</name><description>Software</description><bitOffset>28</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>IWDGRSTF</name><description>The watchdog</description><bitOffset>29</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

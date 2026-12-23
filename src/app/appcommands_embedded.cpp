@@ -26,6 +26,7 @@
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
 #include "apppio.hpp"
+#include "appregs.hpp"
 #include "appppk2.hpp"
 #include "appprobe.hpp"
 #include "appqemu.hpp"
@@ -86,6 +87,10 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Show the clock tree", {}, [this] { embedded().clock_tree_show(); }).needs |= kNeedMcu;
     cmds.own("Show the GPIO pins", {}, [this] { embedded().gpio_show(); }).needs |= kNeedMcu;
     cmds.own("Show the PIO state machines", {}, [this] { pio().show(); }).needs |= kNeedMcu;
+    cmds.own("Show registers in the source (or hide them)", {}, [this] { regs().source_toggle(); }).needs |= kNeedMcu;
+    cmds.own("Show why the chip last reset", {}, [this] { regs().reset_show(); }).needs |= kNeedMcu;
+    cmds.own("Take a memory snapshot\xE2\x80\xA6", {}, [this] { regs().snapshot_take(); }).needs |= kNeedMcu;
+    cmds.own("Compare two memory snapshots\xE2\x80\xA6", {}, [this] { regs().snapshot_compare(); }).needs |= kNeedMcu;
     cmds.own("Check the probe and serial port permissions", {}, [this] { embedded().perms_check(); }).needs |= kNeedMcu;
     cmds.own("Preview CubeMX's generation", {}, [this] { embedded().cubemx_preview(); }).needs |= kNeedStm;
     cmds.own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); }).needs |= kNeedStream;

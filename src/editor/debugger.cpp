@@ -1053,6 +1053,7 @@ struct Debugger::State : DebugSession {
     std::string svd_path, svd_why, board_chip;
     std::vector<std::string> svd_no_read;  // (the board's registers not read unasked: run.json's svd.no_read)
     std::shared_ptr<const Svd> svd;
+    u8 svd_arch = 0;    // (board_arch as the SVD was read)
     u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
     // (Also those pinned to the top, kept in the folder's session; the
     // filter by name; the values' base (16, 2 or 10); and those read at the
@@ -1096,6 +1097,9 @@ struct Debugger::State : DebugSession {
     std::string live_kind, live_why;
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
+    std::vector<LiveSpan> regs_want;  // (the registers read with it, those the sources in view name)
+    LiveRegs regs;
+    std::optional<bool> regs_on;  // (as its command left it; none: debug.registers)
     // Its scope (livewatch.hpp's LiveScope): the values plotted to a VCD a
     // wave tab follows, rolling or captured around the trigger.
     LiveTrigger live_trig;
@@ -4207,7 +4211,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
     // (Live watch's second connection, where it has expressions: livewatch.hpp.)
     s_->live_why.clear();
-    if (!s_->live.empty()) {
+    if (!s_->live.empty() || s_->regs_on.value_or(host_.registers())) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
     } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
@@ -9561,7 +9565,9 @@ bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); 
 // Cortex-M board with none still has its Core group.
 const Svd* Debugger::debug_svd() {
     State& u = *s_;
-    if (u.svd) return u.svd.get();
+    // (One read before a stop told the core, and which does not name it: read again once it is known, for the core's own peripherals.)
+    if (u.svd && !(u.svd_arch == FaultFacts::kUnknown && u.board_arch != FaultFacts::kUnknown && u.svd->cpu.empty())) return u.svd.get();
+    u.svd_arch = u.board_arch;
     if (!u.board) return u.svd_why = "No board is being debugged", nullptr;
     std::string path = u.svd_path;
     if (path.empty() && !u.board_chip.empty()) path = debug_pack_svd(u.board_chip);
@@ -10021,6 +10027,9 @@ struct LivePoller {
     std::vector<LiveSpan> spans;
     std::map<u64, std::string> got;  // (by a span's address)
     std::string why;
+    std::vector<LiveSpan> regs;  // (registers: read whole, whether or not `want`)
+    std::map<u64, std::string> regs_got;
+    std::string regs_why;
     bool news = false;
     std::atomic<bool> want{true};
     std::atomic<bool> scope{false};  // (every read kept as a sample, changed or not: the scope's)
@@ -10038,16 +10047,18 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
         for (const u64 until = now_ns() + ms * 1'000'000ull; !stop.stop_requested() && now_ns() < until;) SDL_Delay(5);
     };
     while (!stop.stop_requested()) {
-        if (!p->want) {
+        const bool want = p->want;
+        const u64 began = now_ns();
+        std::vector<LiveSpan> spans, regs;
+        {
+            std::lock_guard l(p->mu);
+            if (want) spans = p->spans;
+            regs = p->regs;
+        }
+        if (!want && regs.empty()) {
             nap(500);
             wake();
             continue;
-        }
-        const u64 began = now_ns();
-        std::vector<LiveSpan> spans;
-        {
-            std::lock_guard l(p->mu);
-            spans = p->spans;
         }
         std::map<u64, std::string> got;
         std::string why;
@@ -10057,13 +10068,22 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
             else if (why.empty()) why = std::move(w);
             if (stop.stop_requested()) return;
         }
+        std::map<u64, std::string> regs_got;
+        std::string regs_why;
+        for (const LiveSpan& s : regs) {
+            std::string bytes, w;
+            if (link.read(s.addr, s.len, &bytes, &w, 1000, s.width)) regs_got[s.addr] = std::move(bytes);
+            else if (regs_why.empty()) regs_why = std::move(w);
+            if (stop.stop_requested()) return;
+        }
         bool news;
         {
             std::lock_guard l(p->mu);
             if (p->scope && !got.empty() && p->samples.size() < 100000) p->samples.emplace_back(began, got);
-            news = got != p->got || why != p->why || (p->scope && !p->samples.empty());
-            if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
-            ++p->reads;  // (with what it read, under the lock: debug_live_take takes the two together)
+            news = (want && (got != p->got || why != p->why)) || regs_got != p->regs_got || regs_why != p->regs_why || (p->scope && !p->samples.empty());
+            if (news) p->regs_got = std::move(regs_got), p->regs_why = std::move(regs_why), p->news = true;
+            if (news && want) p->got = std::move(got), p->why = std::move(why);
+            if (want) ++p->reads;  // (with what it read, under the lock: debug_live_take takes the two together)
         }
         if (news) wake();
         const u64 period = 1'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000)), took = (now_ns() - began) / 1000ull;
@@ -10081,11 +10101,13 @@ void Debugger::debug_live_start(const BoardStreams& s) {
     State& u = *s_;
     u.live_poller.reset();
     u.live_kind = s.live_kind, u.live_port = s.live_port;
+    u.regs.bytes.clear(), u.regs.why.clear(), ++u.regs.gen;
     for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear(), l.seen = false, l.hist.clear();
     if (!u.live_kind.empty() && u.live_port) {
         auto p = std::make_shared<LivePoller>();
         p->hz = u.live_hz;
         p->scope = u.live_plot != nullptr;
+        p->regs = u.regs_want;
         LivePoller* raw = p.get();
         p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
         u.live_poller = std::move(p);
@@ -10413,6 +10435,35 @@ void Debugger::debug_live_spans() {
     u.live_poller->spans = live_spans(std::move(vars));
 }
 
+void Debugger::debug_regs_on(bool on) { s_->regs_on = on; }
+
+void Debugger::debug_regs_want(const std::vector<LiveSpan>& spans) {
+    State& u = *s_;
+    if (spans == u.regs_want) return;
+    u.regs_want = spans;
+    if (!u.live_poller) return;
+    std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->regs = u.regs_want;
+}
+
+const LiveRegs& Debugger::debug_regs() {
+    State& u = *s_;
+    u.regs.session = u.board && u.dap && u.state != State::kIdle;
+    u.regs.running = u.regs.session && u.state == State::kRunning;
+    u.regs.how = !u.live_poller ? "" : u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP";
+    u.regs.why_not = u.live_poller ? "" : !u.live_why.empty() ? u.live_why : "the connection that reads the board while it runs opens with the next session";
+    return u.regs;
+}
+
+// The board's SVD whether it runs or not, held (the next session has its own).
+std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
+    State& u = *s_;
+    if (!u.board || u.state == State::kIdle) return {};
+    debug_svd();
+    if (why) *why = !u.svd ? u.svd_why : u.svd->device.starts_with("Cortex-M core (") ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
+    return u.svd;
+}
+
 // What the reader has read since, taken in; the tab filled again when a
 // value changed (and read only while it is in front).
 void Debugger::debug_live_take() {
@@ -10435,6 +10486,10 @@ void Debugger::debug_live_take() {
         got = p.got;
         why = p.why;
         samples.swap(p.samples);
+        if (p.regs_got != u.regs.bytes || p.regs_why != u.regs.why) {
+            u.regs.bytes = p.regs_got, u.regs.why = p.regs_why, ++u.regs.gen;
+            host_.redraw();
+        }
     }
     if (!samples.empty()) debug_live_sampled(samples);
     bool changed = false;
