@@ -55,6 +55,7 @@ add_executable(blit
   appcxxtools.cpp
   appcython.cpp
   appdebug.cpp
+  appdebugdata.cpp
   appdebugview.cpp
   appdesktop.cpp
   appdesktopfeature.cpp

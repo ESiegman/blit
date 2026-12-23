@@ -228,6 +228,7 @@ class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
+class DebugDataFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2029,6 +2030,7 @@ private:
     PioFeature& pio();
     RegsFeature& regs();
     ChipFeature& chip();
+    DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)

@@ -670,6 +670,20 @@ if(BLIT_DEV)
   add_executable(blit_hungstacks_test tests/hungstacks_test.cpp src/editor/hungstacks.cpp)
   target_link_libraries(blit_hungstacks_test PRIVATE blit_core)
   add_test(NAME hungstacks COMMAND blit_hungstacks_test)
+  # The CPU's vector registers as lanes, from gdb's and lldb's words recorded on four architectures
+  # (tests/vecregs_test.cpp, tests/vecregs/).
+  add_executable(blit_vecregs_test tests/vecregs_test.cpp src/editor/vecregs.cpp)
+  target_link_libraries(blit_vecregs_test PRIVATE blit_core)
+  add_test(NAME vecregs COMMAND blit_vecregs_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # What log points say, as rows and as numbers to plot (tests/logpoints_test.cpp).
+  add_executable(blit_logpoints_test tests/logpoints_test.cpp src/editor/logpoints.cpp)
+  target_link_libraries(blit_logpoints_test PRIVATE blit_core)
+  add_test(NAME logpoints COMMAND blit_logpoints_test)
+  # The order threads take locks in, and the deadlocks it allows, from gdb's and lldb's words
+  # recorded (tests/lockorder_test.cpp, tests/lockorder/).
+  add_executable(blit_lockorder_test tests/lockorder_test.cpp src/editor/lockorder.cpp)
+  target_link_libraries(blit_lockorder_test PRIVATE blit_core)
+  add_test(NAME lockorder COMMAND blit_lockorder_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # A Verilator warning waived in the source or a .vlt (tests/lintwaive_test.cpp).
   add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)

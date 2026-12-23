@@ -15,6 +15,7 @@
 #include "appdesktop.hpp"
 #include "applsp.hpp"
 #include "appdebug.hpp"
+#include "appdebugdata.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "findbox.hpp"
@@ -2251,6 +2252,7 @@ struct App::Features {
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2347,6 +2349,7 @@ StreamHealthFeature& App::stream_health() { return features().stream_health; }
 PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
 ChipFeature& App::chip() { return features().chip; }
+DebugDataFeature& App::debug_data() { return features().debug_data; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }

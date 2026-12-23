@@ -37,6 +37,7 @@
 #include "appemb.hpp"
 #include "apppio.hpp"
 #include "appchip.hpp"
+#include "appdebugdata.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "appscpi.hpp"
@@ -997,6 +998,7 @@ void App::run_script(const char* script) {
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
+        if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         return embedded().dump(what);
     };
@@ -2408,7 +2410,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; apppio.cpp's: pio
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appdebugdata.cpp's: vectors, logs, logplot, locks; apppio.cpp's: pio
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
