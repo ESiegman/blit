@@ -101,14 +101,15 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap
+        svreg regspace busbridge
         embcheck scpi loopback devicedesk devicelist holders""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
-        netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
-        fpgaresults hls ila tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svreg svregress
+        netlist regrtl schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
+        fpgaresults hls ila tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila applintwaive appreport
+        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila appbusregs applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
@@ -187,7 +188,7 @@ DOMAINS = {
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
-    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
+    "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
     "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",

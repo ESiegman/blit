@@ -15,6 +15,7 @@
 #include "applsp.hpp"
 #include "apptable.hpp"
 #include "apphdl.hpp"
+#include "appbusregs.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
 #include "watch.hpp"
@@ -40,6 +41,8 @@ struct App::Waves final : WaveTabs::Host {
     void source_of(const std::string& path) override { app.hdl().hdl_go_path(path); }
     void source_at(const std::string& path, const std::string& file, u32 line) override { app.hdl().hdl_go_path(path, file, line); }
     void drivers_of(const std::string& path) override { app.hdl().hdl_drivers_path(path); }
+    bool registers(std::shared_ptr<const RegSpace>* space) override { return app.bus_regs().registers(space); }
+    void register_place(const std::string& name, bool firmware) override { app.bus_regs().go(name, firmware); }
     void why_of(const std::string& path) override { app.sv().why_failed(path); }
     WaveTabs::Settings settings() override {
         return {static_cast<u64>(app.cfg_.timeline_max_mb) << 20, static_cast<u64>(app.cfg_.wave_remote_fetch_mb) << 20, app.cfg_.scroll_lines};

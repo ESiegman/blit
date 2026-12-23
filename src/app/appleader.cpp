@@ -965,6 +965,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hun", "constraints", "Show the constraints of the class at the cursor");
     cmd("hum", "register map\xE2\x80\xA6", "Open a register map\xE2\x80\xA6");
     cmd("hux", "X back", "Trace the X at the waves' cursor back");
+    cmd("huH", "hardware register", "Go to the hardware register");
+    cmd("huu", "firmware using register", "Go to the firmware that uses the register");
+    cmd("hub", "registers over the bus", "Read and write registers over the bus");
+    cmd("huM", "register maps, bridge", "Edit the register maps and the bus bridge");
     cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
     cmd("huP", "regs as C header", "Write the register map as a C header");
     cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");

@@ -97,6 +97,7 @@
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
 #include "appjson.hpp"
+#include "appbusregs.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -2499,6 +2500,10 @@ void App::run_script(const char* script) {
             settle_until([&] { return !pins().busy(); }, 180'000);
         } else if (verb == "iladump") {  // the ILA tab: its title and its lines
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
+        } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
+            std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
+        } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
+            settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines

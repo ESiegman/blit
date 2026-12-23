@@ -1,0 +1,539 @@
+$date
+	Wed Dec 23 04:02:42 2026
+$end
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ps
+$end
+$scope module tb_axil $end
+$var wire 1 ! wready $end
+$var wire 1 " rvalid $end
+$var wire 2 # rresp [1:0] $end
+$var wire 32 $ rdata [31:0] $end
+$var wire 2 % irq [1:0] $end
+$var wire 1 & bvalid $end
+$var wire 2 ' bresp [1:0] $end
+$var wire 1 ( awready $end
+$var wire 1 ) arready $end
+$var reg 32 * araddr [31:0] $end
+$var reg 1 + arvalid $end
+$var reg 32 , awaddr [31:0] $end
+$var reg 1 - awvalid $end
+$var reg 1 . bready $end
+$var reg 1 / clk $end
+$var reg 1 0 rready $end
+$var reg 1 1 rst_n $end
+$var reg 32 2 wdata [31:0] $end
+$var reg 4 3 wstrb [3:0] $end
+$var reg 1 4 wvalid $end
+$scope module dut $end
+$var wire 1 / clk $end
+$var wire 1 5 read $end
+$var wire 1 1 rst_n $end
+$var wire 32 6 s_axi_araddr [31:0] $end
+$var wire 1 ) s_axi_arready $end
+$var wire 1 + s_axi_arvalid $end
+$var wire 32 7 s_axi_awaddr [31:0] $end
+$var wire 1 ( s_axi_awready $end
+$var wire 1 - s_axi_awvalid $end
+$var wire 1 . s_axi_bready $end
+$var wire 1 0 s_axi_rready $end
+$var wire 32 8 s_axi_wdata [31:0] $end
+$var wire 1 ! s_axi_wready $end
+$var wire 4 9 s_axi_wstrb [3:0] $end
+$var wire 1 4 s_axi_wvalid $end
+$var wire 1 : write $end
+$var wire 32 ; rdata1 [31:0] $end
+$var wire 32 < rdata0 [31:0] $end
+$var wire 2 = irq [1:0] $end
+$var wire 1 > here $end
+$var wire 32 ? addr [31:0] $end
+$var reg 2 @ s_axi_bresp [1:0] $end
+$var reg 1 & s_axi_bvalid $end
+$var reg 32 A s_axi_rdata [31:0] $end
+$var reg 2 B s_axi_rresp [1:0] $end
+$var reg 1 " s_axi_rvalid $end
+$scope module u_timer0 $end
+$var wire 4 C addr [3:0] $end
+$var wire 4 D be [3:0] $end
+$var wire 1 / clk $end
+$var wire 1 E irq $end
+$var wire 1 1 rst_n $end
+$var wire 32 F wdata [31:0] $end
+$var wire 1 G we $end
+$var wire 32 H mask [31:0] $end
+$var wire 1 I en $end
+$var reg 32 J ctrl_q [31:0] $end
+$var reg 32 K load_q [31:0] $end
+$var reg 32 L rdata [31:0] $end
+$var reg 1 M status_expired_q $end
+$var reg 32 N value_q [31:0] $end
+$upscope $end
+$scope module u_timer1 $end
+$var wire 4 O addr [3:0] $end
+$var wire 4 P be [3:0] $end
+$var wire 1 / clk $end
+$var wire 1 Q irq $end
+$var wire 1 1 rst_n $end
+$var wire 32 R wdata [31:0] $end
+$var wire 1 S we $end
+$var wire 32 T mask [31:0] $end
+$var wire 1 U en $end
+$var reg 32 V ctrl_q [31:0] $end
+$var reg 32 W load_q [31:0] $end
+$var reg 32 X rdata [31:0] $end
+$var reg 1 Y status_expired_q $end
+$var reg 32 Z value_q [31:0] $end
+$upscope $end
+$upscope $end
+$scope task read $end
+$var reg 32 [ a [31:0] $end
+$upscope $end
+$scope task write $end
+$var reg 32 \ a [31:0] $end
+$var reg 32 ] d [31:0] $end
+$var reg 4 ^ s [3:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+$end
+#0
+$dumpvars
+bx ^
+bx ]
+bx \
+bx [
+bx Z
+xY
+bx X
+bx W
+bx V
+xU
+b0 T
+0S
+b0 R
+xQ
+b0 P
+b0 O
+bx N
+xM
+bx L
+bx K
+bx J
+xI
+b0 H
+0G
+b0 F
+xE
+b0 D
+b0 C
+bx B
+bx A
+bx @
+b0 ?
+0>
+bx =
+bx <
+bx ;
+0:
+b0 9
+b0 8
+b0 7
+b0 6
+05
+04
+b0 3
+b0 2
+01
+10
+0/
+1.
+0-
+b0 ,
+0+
+b0 *
+0)
+0(
+bx '
+x&
+bx %
+bx $
+bx #
+x"
+0!
+$end
+#5000
+b0 %
+b0 =
+0E
+b0 <
+b0 L
+0I
+0Q
+b0 ;
+b0 X
+0U
+0M
+b0 N
+b0 K
+b0 J
+0Y
+b0 Z
+b0 W
+b0 V
+b0 $
+b0 A
+b0 #
+b0 B
+b0 '
+b0 @
+0"
+0&
+1/
+#10000
+0/
+#15000
+1/
+#20000
+b1111 ^
+b110 ]
+b1000000000000000000000000000100 \
+11
+0/
+#25000
+1/
+#30000
+1G
+1>
+b100 C
+b100 O
+b1000000000000000000000000000100 ?
+b11111111111111111111111111111111 H
+b11111111111111111111111111111111 T
+1(
+1!
+1:
+b1111 3
+b1111 9
+b1111 D
+b1111 P
+b110 2
+b110 8
+b110 F
+b110 R
+b1000000000000000000000000000100 ,
+b1000000000000000000000000000100 7
+14
+1-
+0/
+#35000
+0G
+0>
+b0 C
+b0 O
+b0 ?
+0(
+0!
+0:
+b0 <
+b0 L
+1&
+b110 N
+b110 K
+1/
+#40000
+04
+0-
+0/
+#45000
+0&
+1/
+#50000
+b10011 ]
+b1000000000000000000000000000000 \
+0/
+#55000
+1/
+#60000
+1G
+1>
+b1000000000000000000000000000000 ?
+1(
+1!
+1:
+b10011 2
+b10011 8
+b10011 F
+b10011 R
+b1000000000000000000000000000000 ,
+b1000000000000000000000000000000 7
+14
+1-
+0/
+#65000
+0G
+0>
+b0 ?
+b10011 <
+b10011 L
+1I
+0(
+0!
+0:
+b10011 J
+1&
+1/
+#70000
+04
+0-
+0/
+#75000
+0&
+b101 N
+1/
+#80000
+b1000000000000000000000000001000 [
+0/
+#85000
+b100 N
+1/
+#90000
+b100 <
+b100 L
+1>
+b1000 C
+b1000 O
+1)
+15
+b1000000000000000000000000001000 ?
+b1000000000000000000000000001000 *
+b1000000000000000000000000001000 6
+1+
+0/
+#95000
+0)
+05
+b11 <
+b11 L
+b100 $
+b100 A
+1"
+b11 N
+1/
+#100000
+0+
+0/
+#105000
+b10 <
+b10 L
+b10 N
+0"
+1/
+#110000
+b1 ^
+b10 ]
+b1000000000000000001000000000000 \
+0/
+#115000
+b1 <
+b1 L
+b1 N
+1/
+#120000
+b10011 <
+b10011 L
+1S
+b0 C
+b0 O
+b1000000000000000001000000000000 ?
+b11111111 H
+b11111111 T
+1(
+1!
+1:
+b1 3
+b1 9
+b1 D
+b1 P
+b10 2
+b10 8
+b10 F
+b10 R
+b1000000000000000001000000000000 ,
+b1000000000000000001000000000000 7
+14
+1-
+0/
+#125000
+b110 <
+b110 L
+0S
+b1000 C
+b1000 O
+b1 %
+b1 =
+b1000000000000000000000000001000 ?
+1E
+b0 ;
+b0 X
+0(
+0!
+0:
+1M
+b110 N
+b10 V
+1&
+1/
+#130000
+04
+0-
+0/
+#135000
+b101 <
+b101 L
+0&
+b101 N
+1/
+#140000
+b1000000000000000000000000001100 [
+0/
+#145000
+b100 <
+b100 L
+b100 N
+1/
+#150000
+b1 <
+b1 L
+b1100 C
+b1100 O
+1)
+15
+b1000000000000000000000000001100 ?
+b1000000000000000000000000001100 *
+b1000000000000000000000000001100 6
+1+
+0/
+#155000
+0)
+05
+b1 $
+b1 A
+1"
+b11 N
+1/
+#160000
+0+
+0/
+#165000
+b10 N
+0"
+1/
+#170000
+b1111 ^
+b1 ]
+b1000000000000000000000000001100 \
+0/
+#175000
+b1 N
+1/
+#180000
+1G
+b11111111111111111111111111111111 H
+b11111111111111111111111111111111 T
+1(
+1!
+1:
+b1111 3
+b1111 9
+b1111 D
+b1111 P
+b1 2
+b1 8
+b1 F
+b1 R
+b1000000000000000000000000001100 ,
+b1000000000000000000000000001100 7
+14
+1-
+0/
+#185000
+0G
+b0 %
+b0 =
+0E
+b0 <
+b0 L
+0(
+0!
+0:
+0M
+b110 N
+1&
+1/
+#190000
+04
+0-
+0/
+#195000
+0&
+b101 N
+1/
+#200000
+b1000000000000000010000000000000 [
+0/
+#205000
+b100 N
+1/
+#210000
+b10011 <
+b10011 L
+b10 ;
+b10 X
+0>
+b0 C
+b0 O
+1)
+15
+b1000000000000000010000000000000 ?
+b1000000000000000010000000000000 *
+b1000000000000000010000000000000 6
+1+
+0/
+#215000
+0)
+05
+b11 #
+b11 B
+b0 $
+b0 A
+1"
+b11 N
+1/
+#220000
+0+
+0/
+#225000
+b10 N
+0"
+1/
+#230000
+0/
+#235000
+b1 N
+1/
+#240000
+0/
+#245000
+b1 %
+b1 =
+1E
+1M
+b110 N
+1/
+#250000
+0/

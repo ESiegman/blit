@@ -907,7 +907,7 @@ transactions they carry and adds a row of them at the end of the list,
 in a scope `decoded` (`decoded.uart:tx`): a box for each byte, beat or
 transfer, labelled, and a line along the middle while the bus is idle.
 It asks which protocol (UART, SPI, I2C, AXI4-Stream, AXI4 or
-AXI4-Lite), then offers a line to change, its signals guessed from the
+AXI4-Lite, Wishbone), then offers a line to change, its signals guessed from the
 dump's names (the row chosen's scope first; the row chosen itself for
 UART's line, if it is one bit). The line is the protocol, then
 `key=value` words, a signal by its path in the dump or by the end of
@@ -920,7 +920,11 @@ bus):
 | SPI | `spi sclk=tb.sck mosi=tb.mosi miso=tb.miso cs=tb.cs_n mode=0` (`bits=8 order=msb\|lsb cs_active=0`; `cs` may be left out): a row for MOSI and one for MISO, each word in hex, a word cut short by the chip select let go dropped |
 | I2C | `i2c scl=tb.scl sda=tb.sda`: `S` and `Sr` (a repeated start), the address with `R` or `W`, each data byte, `ACK` or `NACK`, `P` |
 | AXI4-Stream | `axis prefix=tb.dut.m_axis_` (its `tvalid`, `tready`, `tdata`, `tlast`; or each given, `clk=`, `tvalid=`, ...): each beat's data, `last` on the last |
-| AXI4, AXI4-Lite | `axi prefix=tb.dut.s_axi_` (`awaddr` to `rresp`, each found by the prefix or given): a write row (`W 0x010 0xdeadbeef`, a burst's later beats `..`, a response other than OKAY) and a read row (`R 0x020 0x12345678`, with `SLVERR` or `DECERR`), each address paired with its data in order |
+| AXI4, AXI4-Lite | `axi prefix=tb.dut.s_axi_` (`awaddr` to `rresp`, each found by the prefix or given): a write row (`W 0x010 0xdeadbeef`, a burst's later beats `..`, a response other than OKAY) and a read row (`R 0x020 0x12345678`, with `SLVERR` or `DECERR`), each address paired with its data in order; read data by its ID where the bus has one |
+| Wishbone | `wb prefix=tb.dut.wb_` (`adr`, `stb`, `cyc`, `we`, `sel`, `dat_w` and `dat_r`, `ack`, `err`, `rty`, `stall`, as OpenCores, LiteX and SpinalHDL name them, or each given): a write and a read row as AXI's, `ERR` and `RTY` said; classic cycles, registered feedback, and pipelined ones where the bus has a `stall`. `addr=word` or `addr=byte` says what its address counts, where neither its width nor its transfers do |
+
+An AXI or Wishbone bus is said by its registers with `regs=` ([Registers
+on the bus](#registers-on-the-bus)).
 
 Signals are sampled as a flop clocked at the edge sees them (their
 values just before it), so data changed at the same time as the clock
@@ -1394,6 +1398,89 @@ its fields under it. Enter opens its place in the file, `s` writes a SV
 package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
 each register and a `uvm_reg_block` for the map) and `h` a C header of
 offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
+
+#### Registers on the bus
+
+blit puts the project's register maps into one address space, whatever
+wrote them: SystemRDL (`.rdl`), IP-XACT (`.xml`, `.ipxact`), CMSIS-SVD
+(`.svd`) and LiteX's `csr.json` and `csr.csv`. Each is where its own
+addresses say, one SoC described by two files taken from the one that
+says more. Where that is not so (a block's map starts at 0, or is used
+twice), "Edit the register maps and the bus bridge" (`\huM`) opens
+`.blit/registers.json`, made with the maps blit found:
+
+```json
+{
+  "maps": [
+    { "file": "timer.rdl", "name": "timer0", "base": "0x40000000" },
+    { "file": "timer.rdl", "name": "timer1", "base": "0x40001000" }
+  ],
+  "bridge": { "kind": "litex", "server": "litex_server --jtag" }
+}
+```
+
+`base` is added to the map's own addresses, `name` is what its registers
+go by. With no `maps`, all of them are used.
+
+**In the waves**, `regs=all` in an AXI or Wishbone decoder's line
+([above](#protocol-decoders); offered where the project has maps) says
+each transfer by the register and the fields it touches:
+`W timer0.ctrl = 0x00000013  mode=1  irq_en=1  en=1`. A write names the
+fields it changed since the bus last carried that register (all that are
+not 0 the first time), a read those that are not 0; a byte its strobes
+left alone is `--`; an address no register has is said as before.
+`regs=timer0` is for a bus that is that peripheral's own port, whose
+addresses are only offsets. `g` `d` on a transfer goes to its register
+in the hardware, `g` `D` to the firmware that uses it.
+
+**From the firmware to the hardware**, "Go to the hardware register"
+(`\huH`) with the cursor on a register in C, C++ or Rust goes to the
+signal of the design that holds it. It reads a register as
+[registers in the source](embedded.md#registers-in-the-source) does, and also a macro for its
+address or its offset, one of a field (`TIMER_CTRL_EN`), its `#define`
+itself, and an address given to an accessor (`Xil_Out32`, `writel`,
+`csr_write_simple`). The signal is found by its name: `ctrl_q`,
+`status_expired_q` (a field's own flip-flop), `timer0_ctrl` or LiteX's
+`main_timer0_en_storage`, in a module or an instance named for the
+peripheral before any other. Where several fit, they are listed with the
+line in the register map; where none does, it is that line.
+
+**And back**, "Go to the firmware that uses the register" (`\huu`), from
+a signal in the RTL or the waves, a register in its map, a transfer or a
+register anywhere above: the firmware's one line that uses it, or all of
+them in the quickfix list, the `#define`s last.
+
+**Read and written with no CPU running**, "Read and write registers over
+the bus" (`\hub`) lists the registers in a tab, over a bridge from JTAG
+to the design's bus:
+
+| Bridge | What it needs |
+|---|---|
+| `vivado` | Xilinx's JTAG to AXI Master in the design, through Vivado's session, which it shares with [the ILA tab](fpga.md#the-ila-tab) (`core`: its name, where there are several) |
+| `litex` | a LiteX SoC with a bridge (`JTAGbone`, UART, PCIe, Ethernet), through `litex_server`: `server` is the command `s` starts it with, `host` and `port` where it listens (localhost, 1234) |
+| `command` | any other: `read` and `write`, commands with `{addr}` and `{value}` in them; the last number `read` prints is the value |
+
+| Key | What it does |
+|---|---|
+| Enter | opens or closes a peripheral; reads a register; on a field, asks for a value and writes it |
+| `w` | asks for a value (`0x13`, `0b1`, `19`, or one of a field's names) and writes the register or the field |
+| `r`, `R` | reads the peripheral's registers; reads those of every peripheral open |
+| `b`, `s` | chooses the bridge (kept in `.blit/registers.json`); starts its server |
+| `o`, `u` | goes to the register in the hardware; to the firmware that uses it |
+
+A field is written by reading its register, changing it alone and
+writing it back, with the bits a write would clear left as they are; the
+register is read again after. A value that changed since it was last read
+is in the accent colour. Registers that a read changes are left out of
+`r` and `R`, and Enter asks before it reads one. The bus is asked 32 bits
+at a time: a register of 64 is two words, the low one first, and one
+that shares its word is written with the others as they are, or refused
+if that would change them. The address a bus refuses says what it
+answered (`DECERR`). A script needs hardware armed to write.
+
+A project on another machine has its commands run there, and Vivado; a
+server's `host` is as this machine sees it (`localhost` with its port
+[forwarded](remote.md#ports-on-that-machine)).
 
 ### Questions the waves answer: X sources, why this value, virtual signals, pipelines
 

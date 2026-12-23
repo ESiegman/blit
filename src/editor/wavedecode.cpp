@@ -1,12 +1,16 @@
 #include "wavedecode.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <complex>
 #include <deque>
+#include <map>
 #include <numbers>
 
+#include "regspace.hpp"
 #include "wave.hpp"
 
 namespace blit {
@@ -67,6 +71,16 @@ struct Sig {
         *v = lane->bits(n - 1, 0, k);
         return true;
     }
+    // The same, a byte a lane, as a bus's data (BusAccess::kUnknown: one with an x or z in it).
+    std::vector<i32> bytes_before(u64 t) const {
+        std::vector<i32> out((width + 7) / 8, BusAccess::kUnknown);
+        const u64 n = lane->count_before(t);
+        for (u32 b = 0; n && b < out.size(); ++b) {
+            const u32 k = std::min<u32>(8, width - b * 8);
+            if (!lane->xz(n - 1, b * 8, k)) out[b] = static_cast<i32>(lane->bits(n - 1, b * 8, k));
+        }
+        return out;
+    }
     std::string hex_before(u64 t) const {
         const u64 n = lane->count_before(t);
         if (n == 0) return "x";
@@ -94,6 +108,8 @@ bool resolve(const Wave& w, std::string_view key, std::string_view spec, bool on
         if (const i64 v = w.find(p); v >= 0) return v;
         i64 found = -1;
         for (u32 v = 0; v < w.vars.size(); ++v) {
+            // (Most are not it by their own name, without making the path.)
+            if (const std::string& own = w.vars[v].name; !p.ends_with(own) && !own.ends_with(p)) continue;
             const std::string full = w.path(v);
             if (full == p || (full.size() > p.size() && full.ends_with(p) && full[full.size() - p.size() - 1] == '.')) {
                 if (found >= 0 && w.vars[static_cast<size_t>(found)].lane != w.vars[v].lane) return -2;
@@ -460,86 +476,287 @@ bool axis(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std
     return true;
 }
 
-bool axi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std::string* why) {
+// The clock of a bus: clk=, one named with its prefix, else one of these in its scope.
+bool bus_clock(const Wave& w, const WaveDecode& d, std::initializer_list<std::string_view> names, Sig* clk, std::string* why) {
+    if (!by_prefix(w, d, "clk", {"aclk", "clk", "clk_i"}, true, false, clk, why)) return false;
+    if (clk->given()) return true;
+    const std::string prefix = d.get("prefix");
+    const std::string scope = prefix.substr(0, prefix.find_last_of('.') + 1);
+    std::string ignored;
+    for (std::string_view n : names)
+        if (resolve(w, "clk", scope + std::string(n), true, clk, &ignored)) return true;
+    return *why = d.protocol + " needs clk= (the bus's clock)", false;
+}
+
+// A transfer on a bus of registers, a beat each: what it is said as by its
+// address, and what it was, to be said by its registers.
+struct Beat {
+    u64 t = 0;
+    bool placed = false;  // (its address is known)
+    std::string plain, tail;  // ("W 0x010 0xdeadbeef"; " SLVERR")
+    BusAccess a;
+};
+
+// The peripheral regs= names (null: all of them), and whether it names any.
+bool bus_registers(const WaveDecode& d, const RegSpace* regs, const SvdPeripheral** port, bool* on, std::string* why) {
+    const std::string want = d.get("regs");
+    *on = !want.empty() && regs && !regs->empty();
+    if (!*on || lower(want) == "all") return true;
+    *port = regs->peripheral(want);
+    if (!*port) *why = "regs=" + want + ": no such peripheral in the project's register maps (regs=all: the bus has the system's addresses)";
+    return *port != nullptr;
+}
+
+// A bus's beats, in the order of time, as its two rows: each a box from its
+// clock edge to the next.
+bool bus_rows(const WaveDecode& d, const std::string& name, const std::vector<u64>& edge, std::vector<Beat> beats, bool writes, bool reads, const RegSpace* regs,
+              std::vector<WaveDecoded>* out, std::string* why) {
+    const SvdPeripheral* port = nullptr;
+    bool named = false;
+    if (!bus_registers(d, regs, &port, &named, why)) return false;
+    std::ranges::stable_sort(beats, {}, &Beat::t);
+    Out row[2];
+    row[0].d.name = name + (name.find(':') == std::string::npos ? ":write" : ".write");
+    row[1].d.name = name + (name.find(':') == std::string::npos ? ":read" : ".read");
+    std::map<const SvdRegister*, u64> seen;
+    u64 due[2] = {~0ull, ~0ull};  // (when the box on show ends)
+    for (const Beat& b : beats) {
+        Out& o = row[b.a.write ? 0 : 1];
+        u64& ends = due[b.a.write ? 0 : 1];
+        std::string text = b.plain;
+        if (named && b.placed)
+            if (const std::string words = bus_words(*regs, port, b.a, &seen); !words.empty()) text = std::string(b.a.write ? "W " : "R ") + words;
+        if (ends < b.t) o.end(ends);
+        o.put(b.t, text + b.tail);
+        const auto next = std::ranges::upper_bound(edge, b.t);
+        ends = next == edge.end() ? ~0ull : *next;
+    }
+    for (int k = 0; k < 2; ++k)
+        if (due[k] != ~0ull) row[k].end(due[k]);
+    if (writes) out->push_back(std::move(row[0].d));
+    if (reads) out->push_back(std::move(row[1].d));
+    return true;
+}
+
+std::string bus_name(const WaveDecode& d) {
+    const std::string prefix = d.get("prefix");
+    const std::string own = prefix.substr(0, prefix.find_last_not_of("_.") + 1);
+    return own.empty() ? d.protocol : d.protocol + ":" + leaf(own);
+}
+
+bool axi(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vector<WaveDecoded>* out, std::string* why) {
     if (d.get("prefix").empty() && d.get("awaddr").empty() && d.get("araddr").empty()) return *why = "axi needs prefix= (tb.dut.s_axi_: its signals' paths but for awaddr, wdata, ...)", false;
     Sig clk;
-    if (!by_prefix(w, d, "clk", {"aclk", "clk"}, true, false, &clk, why)) return false;
-    if (!clk.given()) {
-        const std::string prefix = d.get("prefix");
-        const std::string scope = prefix.substr(0, prefix.find_last_of('.') + 1);
-        std::string ignored;
-        for (std::string_view n : {"aclk", "clk", "ACLK", "CLK", "s_axi_aclk", "m_axi_aclk"})
-            if (resolve(w, "clk", scope + std::string(n), true, &clk, &ignored)) break;
-        if (!clk.given()) return *why = "axi needs clk= (the bus's clock)", false;
-    }
-    Sig awaddr, awvalid, awready, wdata, wvalid, wready, wlast, bvalid, bready, bresp, araddr, arvalid, arready, rdata, rvalid, rready, rresp, rlast;
-    for (auto [key, sig, bit] : {std::tuple{"awaddr", &awaddr, false}, {"awvalid", &awvalid, true}, {"awready", &awready, true}, {"wdata", &wdata, false},
+    if (!bus_clock(w, d, {"aclk", "clk", "ACLK", "CLK", "s_axi_aclk", "m_axi_aclk"}, &clk, why)) return false;
+    // An address channel: its burst's shape too, where the bus has one (AXI4-Lite has not).
+    struct Channel {
+        Sig addr, valid, ready, id, len, size, burst;
+    } aw, ar;
+    Sig wdata, wvalid, wready, wlast, wstrb, bvalid, bready, bresp, rdata, rvalid, rready, rresp, rlast, rid;
+    for (auto [key, sig, bit] : {std::tuple{"awaddr", &aw.addr, false}, {"awvalid", &aw.valid, true}, {"awready", &aw.ready, true}, {"awlen", &aw.len, false},
+                                 {"awsize", &aw.size, false}, {"awburst", &aw.burst, false}, {"wdata", &wdata, false}, {"wstrb", &wstrb, false},
                                  {"wvalid", &wvalid, true}, {"wready", &wready, true}, {"wlast", &wlast, true}, {"bvalid", &bvalid, true},
-                                 {"bready", &bready, true}, {"bresp", &bresp, false}, {"araddr", &araddr, false}, {"arvalid", &arvalid, true},
-                                 {"arready", &arready, true}, {"rdata", &rdata, false}, {"rvalid", &rvalid, true}, {"rready", &rready, true},
-                                 {"rresp", &rresp, false}, {"rlast", &rlast, true}})
+                                 {"bready", &bready, true}, {"bresp", &bresp, false}, {"araddr", &ar.addr, false}, {"arvalid", &ar.valid, true},
+                                 {"arready", &ar.ready, true}, {"arid", &ar.id, false}, {"arlen", &ar.len, false}, {"arsize", &ar.size, false},
+                                 {"arburst", &ar.burst, false}, {"rdata", &rdata, false}, {"rvalid", &rvalid, true}, {"rready", &rready, true},
+                                 {"rresp", &rresp, false}, {"rlast", &rlast, true}, {"rid", &rid, false}})
         if (!by_prefix(w, d, key, {key}, bit, false, sig, why)) return false;
-    const bool writes = awaddr.given() && awvalid.given() && wdata.given() && wvalid.given();
-    const bool reads = araddr.given() && arvalid.given() && rdata.given() && rvalid.given();
+    const bool writes = aw.addr.given() && aw.valid.given() && wdata.given() && wvalid.given();
+    const bool reads = ar.addr.given() && ar.valid.given() && rdata.given() && rvalid.given();
     if (!writes && !reads) return *why = "axi found neither a write channel (awaddr, awvalid, wdata, wvalid) nor a read one (araddr, arvalid, rdata, rvalid)", false;
     auto hs = [](const Sig& v, const Sig& r, u64 t) { return v.before(t) == 1 && (!r.given() || r.before(t) == 1); };
-    const std::string prefix = d.get("prefix");
-    const std::string base = prefix.empty() ? "axi" : "axi:" + leaf(prefix.back() == '_' ? prefix.substr(0, prefix.size() - 1) : prefix);
-    Out ow, orr;
-    ow.d.name = base + (base == "axi" ? ":write" : ".write");
-    orr.d.name = base + (base == "axi" ? ":read" : ".read");
-    std::deque<std::string> aw, ar;  // addresses whose data has not come
-    std::deque<std::string> wq;      // write data come before its address: its time and text
-    bool wfirst = true, rfirst = true;
-    std::string wburst, rburst;
-    const std::vector<u64> e = edges(clk, true);
-    // (Data come before its address is shown once the address comes: kept as text until then.)
-    std::vector<std::pair<u64, std::string>> waiting;
-    for (const u64 t : e) {
-        bool wb = false, rb = false;
-        if (writes) {
-            if (hs(awvalid, awready, t)) aw.push_back(awaddr.hex_before(t));
-            if (hs(wvalid, wready, t)) {
-                const bool lastbeat = !wlast.given() || wlast.before(t) == 1;
-                std::string addr;
-                if (wfirst) {
-                    if (!aw.empty()) addr = aw.front(), aw.pop_front();
-                    else addr = "?";
-                    wburst = addr;
-                }
-                ow.put(t, "W " + (wfirst ? wburst : std::string("..")) + " " + wdata.hex_before(t));
-                wb = true;
-                wfirst = lastbeat;
+    struct Burst {
+        std::string text = "?";
+        u64 addr = 0, size = 0, len = 1, kind = 1;
+        bool known = false;
+        // Where its beat n is.
+        u64 at(u64 n) const {
+            const u64 aligned = addr & ~(size - 1);
+            if (n == 0 || kind == 0) return addr;
+            if (kind == 2) {  // (wrapping at a multiple of its own length)
+                const u64 round = size * len;
+                return addr / round * round + (addr % round + n * size) % round;
             }
-            if (bvalid.given() && hs(bvalid, bready, t)) {
-                u64 r = 0;
-                if (bresp.given() && bresp.value_before(t, &r) && r != 0) ow.put(t, "B " + resp_text(r)), wb = true;
+            return aligned + n * size;
+        }
+    };
+    auto burst_of = [&](const Channel& c, const Sig& data, u64 t) {
+        Burst b;
+        b.text = c.addr.hex_before(t);
+        b.known = c.addr.value_before(t, &b.addr);
+        b.size = std::bit_floor(std::max<u64>(1, data.width / 8));
+        if (u64 v = 0; c.size.given() && c.size.value_before(t, &v)) b.size = std::min(b.size, u64{1} << (v & 7));
+        if (u64 v = 0; c.len.given() && c.len.value_before(t, &v)) b.len = v + 1;
+        if (u64 v = 0; c.burst.given() && c.burst.value_before(t, &v)) b.kind = v & 3;
+        return b;
+    };
+    // A beat's bytes on the bus: the lanes its size takes in from its address on.
+    auto place = [](Beat& x, const Burst& b, u64 n) {
+        x.placed = b.known;
+        const u64 at = b.at(n), wide = std::max<u64>(1, x.a.bytes.size()), base = at & ~(std::bit_ceil(wide) - 1);
+        x.a.address = base;
+        for (u64 i = 0; i < x.a.bytes.size(); ++i)
+            if (base + i < at || base + i >= (at & ~(b.size - 1)) + b.size) x.a.bytes[i] = BusAccess::kIdle;
+    };
+    std::vector<Beat> beats;
+    std::vector<Burst> written;                           // (the write addresses, in order)
+    std::vector<std::array<u64, 3>> of;                   // (a write beat: which it is, its burst, its number in it: its address may come after it)
+    std::map<u64, std::deque<std::pair<Burst, u64>>> asked;  // (the read addresses not answered yet, by ID, each with its beats so far)
+    u64 burst = 0, beat = 0;
+    const std::vector<u64> e = edges(clk, true);
+    for (const u64 t : e) {
+        if (writes) {
+            if (hs(aw.valid, aw.ready, t)) written.push_back(burst_of(aw, wdata, t));
+            bool now = false;
+            if (hs(wvalid, wready, t)) {
+                Beat x;
+                x.t = t, x.plain = wdata.hex_before(t);
+                x.a.write = true, x.a.bytes = wdata.bytes_before(t);
+                if (u64 strobes = 0; wstrb.given() && wstrb.value_before(t, &strobes))
+                    for (size_t i = 0; i < x.a.bytes.size() && i < 64; ++i)
+                        if (!(strobes >> i & 1)) x.a.bytes[i] = BusAccess::kIdle;
+                of.push_back({beats.size(), burst, beat});
+                beats.push_back(std::move(x));
+                now = true;
+                if (!wlast.given() || wlast.before(t) == 1) ++burst, beat = 0;
+                else ++beat;
+            }
+            if (u64 r = 0; bvalid.given() && hs(bvalid, bready, t) && bresp.given() && bresp.value_before(t, &r) && r != 0) {
+                if (now) {
+                    beats.back().tail = "  B " + resp_text(r);
+                } else {
+                    Beat x;
+                    x.t = t, x.plain = "B " + resp_text(r), x.a.write = true;
+                    beats.push_back(std::move(x));
+                }
             }
         }
         if (reads) {
-            if (hs(arvalid, arready, t)) ar.push_back(araddr.hex_before(t));
+            u64 id = 0;
+            const bool ids = ar.id.given() && rid.given();
+            if (hs(ar.valid, ar.ready, t)) {
+                if (ids) ar.id.value_before(t, &id);
+                asked[id].emplace_back(burst_of(ar, rdata, t), 0);
+            }
             if (hs(rvalid, rready, t)) {
-                const bool lastbeat = !rlast.given() || rlast.before(t) == 1;
-                if (rfirst) {
-                    rburst = ar.empty() ? "?" : ar.front();
-                    if (!ar.empty()) ar.pop_front();
-                }
-                std::string text = "R " + (rfirst ? rburst : std::string("..")) + " " + rdata.hex_before(t);
-                u64 r = 0;
-                if (rresp.given() && rresp.value_before(t, &r) && r != 0) text += " " + resp_text(r);
-                orr.put(t, text);
-                rb = true;
-                rfirst = lastbeat;
+                id = 0;
+                if (ids) rid.value_before(t, &id);
+                auto& queue = asked[id];
+                if (queue.empty()) queue.emplace_back(Burst{}, 0), queue.front().first.size = 1;
+                auto& [b, n] = queue.front();
+                Beat x;
+                x.t = t, x.a.bytes = rdata.bytes_before(t);
+                x.plain = "R " + (n == 0 ? b.text : std::string("..")) + " " + rdata.hex_before(t);
+                if (u64 r = 0; rresp.given() && rresp.value_before(t, &r) && r != 0) x.tail = " " + resp_text(r);
+                place(x, b, n++);
+                beats.push_back(std::move(x));
+                if (!rlast.given() || rlast.before(t) == 1) queue.pop_front();
             }
         }
-        if (!wb) ow.end(t);
-        if (!rb) orr.end(t);
     }
-    (void)wq;
-    (void)waiting;
-    if (writes) out->push_back(std::move(ow.d));
-    if (reads) out->push_back(std::move(orr.d));
-    return true;
+    for (const auto& [i, b, n] : of) {
+        Beat& x = beats[i];
+        x.plain = "W " + (n ? std::string("..") : b < written.size() ? written[b].text : std::string("?")) + " " + x.plain;
+        if (b < written.size()) place(x, written[b], n);
+    }
+    return bus_rows(d, bus_name(d), e, std::move(beats), writes, reads, regs, out, why);
+}
+
+// ---------------------------------------------------------------- Wishbone
+
+// Classic and registered-feedback cycles (each edge with an ack is a
+// transfer), and pipelined ones (a bus with a stall: requests taken while it
+// is low, answered in order).
+bool wishbone(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vector<WaveDecoded>* out, std::string* why) {
+    if (d.get("prefix").empty() && d.get("adr").empty()) return *why = "wb needs prefix= (tb.dut.wb_: its signals' paths but for adr, stb, ack, ...)", false;
+    Sig clk, cyc, stb, we, adr, ack, err, rty, sel, stall, dw, dr;
+    if (!bus_clock(w, d, {"clk", "clk_i", "wb_clk_i", "wb_clk", "sys_clk", "clock", "CLK"}, &clk, why)) return false;
+    // (OpenCores' names say a direction, a slave's or a master's: which side
+    // this is says which of dat_i and dat_o is written.)
+    std::string ignored;
+    Sig side;
+    const std::string prefix = d.get("prefix");
+    const bool master = !prefix.empty() && (resolve(w, "stb", prefix + "stb_o", true, &side, &ignored) || resolve(w, "stb", prefix + "STB_O", true, &side, &ignored));
+    if (!by_prefix(w, d, "stb", {"stb", "stb_i", "stb_o"}, true, true, &stb, why) || !by_prefix(w, d, "adr", {"adr", "adr_i", "adr_o", "addr", "addr_i", "addr_o"}, false, true, &adr, why) ||
+        !by_prefix(w, d, "ack", {"ack", "ack_o", "ack_i"}, true, true, &ack, why))
+        return false;
+    if (!by_prefix(w, d, "cyc", {"cyc", "cyc_i", "cyc_o"}, true, false, &cyc, why) || !by_prefix(w, d, "we", {"we", "we_i", "we_o"}, true, false, &we, why) ||
+        !by_prefix(w, d, "sel", {"sel", "sel_i", "sel_o"}, false, false, &sel, why) || !by_prefix(w, d, "err", {"err", "err_o", "err_i"}, true, false, &err, why) ||
+        !by_prefix(w, d, "rty", {"rty", "rty_o", "rty_i"}, true, false, &rty, why) || !by_prefix(w, d, "stall", {"stall", "stall_o", "stall_i"}, true, false, &stall, why) ||
+        !by_prefix(w, d, "dat_w", {"dat_w", "dat_mosi", "wdat", "data_w", "dat_m2s", master ? "dat_o" : "dat_i"}, false, false, &dw, why) ||
+        !by_prefix(w, d, "dat_r", {"dat_r", "dat_miso", "rdat", "data_r", "dat_s2m", master ? "dat_i" : "dat_o"}, false, false, &dr, why))
+        return false;
+    if (!dw.given() && !dr.given()) return *why = "wb found no data: dat_w= and dat_r= (or prefix= such that " + prefix + "dat_w or dat_i is a signal)", false;
+    // An address counts bytes, or the bus's words (LiteX's, and any whose
+    // range leaves the low bits out): addr= says it where its width does not.
+    const u32 wide = std::max(dw.given() ? dw.width : 0, dr.given() ? dr.width : 0) / 8;
+    const u32 low = static_cast<u32>(std::bit_width(std::max(1u, wide)) - 1);
+    const std::string counts = lower(d.get("addr"));
+    if (!counts.empty() && counts != "word" && counts != "byte") return *why = "addr= is word or byte (what the bus's address counts)", false;
+    i32 lsb = 0;
+    for (const WaveVar& v : w.vars)
+        if (v.lane < w.lanes.size() && &w.lanes[v.lane] == adr.lane && v.ranged) lsb = std::max(lsb, std::min(v.msb, v.lsb));
+    const std::vector<u64> e = edges(clk, true);
+    // (Nor does its width: words, if a whole word is asked for at an address that is no word's in bytes.)
+    const auto odd = [&](u64 t) {
+        u64 a = 0, lanes = ~u64{0};
+        if (stb.before(t) != 1 || (cyc.given() && cyc.before(t) != 1) || !adr.value_before(t, &a) || !(a & (std::max(1u, wide) - 1))) return false;
+        if (sel.given() && !sel.value_before(t, &lanes)) return false;
+        const u64 all = (u64{1} << std::min(63u, wide)) - 1;
+        return (lanes & all) == all;
+    };
+    const u32 shift = counts == "byte" ? 0 : counts == "word" ? low : lsb > 0 ? static_cast<u32>(lsb) : adr.width + low == 32 || adr.width + low == 64 || std::ranges::any_of(e, odd) ? low : 0;
+
+    struct Ask {
+        bool write = false, known = false;
+        u64 address = 0;
+        std::string text;
+        std::vector<i32> bytes;
+        std::string data;
+        u64 lanes = ~0ull;
+    };
+    const auto ask = [&](u64 t) {
+        Ask a;
+        a.write = we.given() && we.before(t) == 1;
+        a.known = adr.value_before(t, &a.address);
+        a.address <<= shift;
+        a.text = a.known ? hex_of(a.address, adr.width + shift) : adr.hex_before(t);
+        if (sel.given()) sel.value_before(t, &a.lanes);
+        if (a.write && dw.given()) a.bytes = dw.bytes_before(t), a.data = dw.hex_before(t);
+        return a;
+    };
+    std::deque<Ask> waiting;
+    std::vector<Beat> beats;
+    for (const u64 t : e) {
+        if (cyc.given() && cyc.before(t) != 1) {
+            waiting.clear();
+            continue;
+        }
+        const bool strobe = stb.before(t) == 1;
+        if (stall.given() && strobe && stall.before(t) != 1) waiting.push_back(ask(t));
+        const bool failed = err.given() && err.before(t) == 1, again = rty.given() && rty.before(t) == 1;
+        if (ack.before(t) != 1 && !failed && !again) continue;
+        Ask a;
+        if (!stall.given()) {
+            if (!strobe) continue;
+            a = ask(t);
+        } else {
+            if (waiting.empty()) continue;
+            a = std::move(waiting.front());
+            waiting.pop_front();
+        }
+        if (!a.write && dr.given()) a.bytes = dr.bytes_before(t), a.data = dr.hex_before(t);
+        Beat x;
+        x.t = t, x.placed = a.known;
+        x.plain = std::string(a.write ? "W " : "R ") + a.text + " " + (a.data.empty() ? "?" : a.data);
+        x.tail = failed ? " ERR" : again ? " RTY" : "";
+        x.a.write = a.write, x.a.bytes = std::move(a.bytes);
+        x.a.address = a.address & ~(std::bit_ceil(std::max<u64>(1, wide)) - 1);
+        for (size_t i = 0; i < x.a.bytes.size() && i < 64; ++i)
+            if (!(a.lanes >> i & 1)) x.a.bytes[i] = BusAccess::kIdle;
+        beats.push_back(std::move(x));
+    }
+    return bus_rows(d, bus_name(d), e, std::move(beats), dw.given(), dr.given(), regs, out, why);
 }
 
 // ---------------------------------------------------------------- guesses
@@ -624,12 +841,12 @@ bool wave_decode_parse(std::string_view text, WaveDecode* out, std::string* why)
     const std::string p = lower(word());
     bool known = false;
     for (const WaveProtocol& k : kWaveProtocols) known |= k.word == p;
-    if (p == "axi-stream" || p == "axi4-stream") known = true;
+    if (p == "axi-stream" || p == "axi4-stream" || p == "wishbone") known = true;
     if (!known) {
-        *why = p.empty() ? "a protocol first: uart, spi, i2c, axis or axi" : "no decoder for " + p + " (uart, spi, i2c, axis, axi)";
+        *why = p.empty() ? "a protocol first: uart, spi, i2c, axis, axi or wb" : "no decoder for " + p + " (uart, spi, i2c, axis, axi, wb)";
         return false;
     }
-    out->protocol = p == "axi-stream" || p == "axi4-stream" ? "axis" : p;
+    out->protocol = p == "axi-stream" || p == "axi4-stream" ? "axis" : p == "wishbone" ? "wb" : p;
     for (std::string_view w = word(); !w.empty(); w = word()) {
         const size_t eq = w.find('=');
         if (eq == std::string_view::npos || eq == 0) return *why = std::string(w) + ": words after the protocol are key=value", false;
@@ -644,7 +861,7 @@ std::string wave_decode_text(const WaveDecode& d) {
     return s;
 }
 
-std::string wave_decode_guess(const Wave& w, std::string_view protocol, i64 var) {
+std::string wave_decode_guess(const Wave& w, std::string_view protocol, i64 var, const RegSpace* regs) {
     WaveDecode d;
     d.protocol = std::string(protocol);
     auto put = [&](std::string_view key, i64 v) {
@@ -672,17 +889,34 @@ std::string wave_decode_guess(const Wave& w, std::string_view protocol, i64 var)
         const std::string p = prefix_of(w, var, {"awaddr", "awvalid", "wdata", "wvalid", "araddr", "arvalid", "rdata", "rvalid", "bresp", "bvalid"});
         if (!p.empty()) d.set("prefix", p);
         put("clk", near(w, var, {"aclk", "clk", "s_axi_aclk", "m_axi_aclk"}, true));
+    } else if (protocol == "wb") {
+        const std::string p = prefix_of(w, var, {"cyc", "cyc_i", "cyc_o", "stb", "stb_i", "stb_o", "adr", "adr_i", "adr_o", "ack", "ack_i", "ack_o", "dat_i", "dat_o", "dat_w", "dat_r", "dat_mosi", "dat_miso"});
+        if (!p.empty()) d.set("prefix", p);
+        put("clk", near(w, var, {"clk", "clk_i", "wb_clk_i", "wb_clk", "sys_clk", "clock"}, true));
+    }
+    if ((protocol == "axi" || protocol == "wb") && regs && !regs->empty()) {
+        // (A bus in the scope of an instance named for a peripheral is its own port.)
+        const std::string scopes = "." + lower(d.get("prefix"));
+        std::string of = "all";
+        size_t longest = 0;
+        for (const SvdPeripheral& p : regs->svd()->peripherals) {
+            const std::string n = lower(p.name);
+            for (const std::string& scope : {"." + n + ".", ".u_" + n + ".", ".i_" + n + ".", "." + n + "_i."})
+                if (n.size() > longest && scopes.find(scope) != std::string::npos) of = p.name, longest = n.size();
+        }
+        d.set("regs", of);
     }
     return wave_decode_text(d);
 }
 
-bool wave_decode_run(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std::string* why) {
+bool wave_decode_run(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std::string* why, const RegSpace* regs) {
     out->clear();
     if (d.protocol == "uart") return uart(w, d, out, why);
     if (d.protocol == "spi") return spi(w, d, out, why);
     if (d.protocol == "i2c") return i2c(w, d, out, why);
     if (d.protocol == "axis") return axis(w, d, out, why);
-    if (d.protocol == "axi") return axi(w, d, out, why);
+    if (d.protocol == "axi") return axi(w, d, regs, out, why);
+    if (d.protocol == "wb") return wishbone(w, d, regs, out, why);
     *why = "no decoder for " + d.protocol;
     return false;
 }

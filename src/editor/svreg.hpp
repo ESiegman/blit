@@ -32,6 +32,7 @@ struct Reg {
     u64 reset = 0;   // the fields' resets put together (or the register's own)
     std::vector<RegField> fields;
     u32 line = 0;  // where it is in the file (from 1; 0 not known)
+    u32 from = 0;  // (and where its description starts, if that is before its name: SystemRDL's "reg { ... } ctrl;")
 };
 
 struct RegBlock {
@@ -55,6 +56,11 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why);
 // a C header.
 std::string reg_sv_package(const RegMap& m);
 std::string reg_c_header(const RegMap& m);
+
+// The register names a signal may be for: its own ("top.ctrl_q": "ctrl_q")
+// in lower case, then without what a name takes on for being a signal's
+// (_q, _d, _reg, r_, LiteX's _storage and _status, ...).
+std::vector<std::string> reg_signal_names(std::string_view signal);
 
 // "0x1f" with as many hex digits as `bits` needs.
 std::string reg_hex(u64 v, u32 bits);

@@ -8,10 +8,15 @@
 // "leds_out_write(1)", Rust's "dp.GPIOA.odr". A project's own macros are
 // expanded first (LED_PORT, a "(*(volatile uint32_t *)(BASE + 0x08))"), so
 // that a header of any make is followed to the register's address.
-// Its value put into words, only the fields that say something. Knows no
-// window, no debugger and no file: text in, data out.
+// A register's address given to an accessor (Xil_Out32, writel) is found the
+// same way (kAccessors). Its value put into words, only the fields that say
+// something. The other way round, every line of a project's firmware that
+// names a register (reg_hits). Knows no window, no debugger and no file:
+// text in, data out.
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -48,6 +53,16 @@ public:
     // The registers a line of source names, first to last, each once.
     // `language`: "rust" has the PAC crates' lower-case names; others C's.
     std::vector<RegUse> find(std::string_view line, const RegMacros& macros, std::string_view language = "c") const;
+    // The register the name at byte `col` of a line stands for, for a jump: as
+    // find() has it, or a macro whose value is a register's address, one named
+    // for a register's offset, address or field (TIMER_CTRL_EN_MASK), its own
+    // #define's name too; else the only register the line names. Where a name
+    // may be any of several peripherals alike (TIMER_CTRL_OFFSET, with timer0
+    // and timer1) it is the first's.
+    std::optional<RegUse> at(std::string_view line, size_t col, const RegMacros& macros, std::string_view language = "c") const;
+    // Whether a line names one of these registers (or that of a peripheral
+    // alike, where it does not say which); where, in *use.
+    bool names(std::string_view line, const RegMacros& macros, std::string_view language, const std::vector<const SvdRegister*>& those, RegUse* use) const;
     // A register by the names an SVD or a manual gives it: "RCC.CSR" is
     // also a file's "RCC.RCC_CSR"; null when the chip has none.
     const SvdRegister* named(std::string_view peripheral, std::string_view reg, const SvdPeripheral** of = nullptr) const;
@@ -58,12 +73,28 @@ private:
         const SvdPeripheral* peripheral = nullptr;
         const SvdRegister* reg = nullptr;
     };
-    At look(std::string_view peripheral, std::string_view reg, bool exact) const;
+    At look(std::string_view peripheral, std::string_view reg, bool exact, bool family = false) const;
+    std::vector<RegUse> find_in(std::string_view line, const RegMacros& macros, std::string_view language, bool family) const;
     std::shared_ptr<const Svd> svd_;
     std::unordered_map<std::string, const SvdPeripheral*> peripherals_;  // (by each name it may go by, upper-case)
     std::unordered_map<const SvdPeripheral*, std::unordered_map<std::string, const SvdRegister*>> regs_;
     std::unordered_map<u64, At> by_address_;
+    std::unordered_map<std::string, const SvdPeripheral*> families_;  // ("TIMER": timer0, the first of several)
 };
+
+// A project's source, and a line of one that names a register: where its
+// name is (lines from 0; bytes), and whether the line is a macro's #define.
+struct RegText {
+    std::string path, text, language;  // ("c" for C and C++, "rust")
+};
+struct RegHit {
+    std::string path, text;
+    u32 line = 0, col = 0, len = 0;
+    bool defines = false;
+};
+// The lines that name one of `those`, each file read with the macros of the
+// headers it includes that are among `files`: uses first, then #defines.
+std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& files, const std::vector<const SvdRegister*>& those, const std::function<bool()>& stop = {});
 
 // A register's value in words, in pieces, each with what it is for its colour.
 struct RegWord {

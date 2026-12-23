@@ -38,6 +38,10 @@ public:
     virtual bool tcl_vivado_running() = 0;
     virtual bool tcl_vivado_there() = 0;
     virtual u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) = 0;
+    // The same for the FPGA on the board, through the one hardware session that
+    // has its cable (the ILA tab's), connected first where it is not; `then`
+    // given its answer, or why there is none.
+    virtual void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) = 0;
 
     // The HDL project's index (its modules, ports and signals) as it is now;
     // its list of files (*path: the list's own file in blit's cache).
