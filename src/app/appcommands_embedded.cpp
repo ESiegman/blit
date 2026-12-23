@@ -43,7 +43,7 @@
 #include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
-#include "appsize.hpp"
+#include "appbinary.hpp"
 #include "appspice.hpp"
 #include "appstack.hpp"
 #include "appsysview.hpp"
@@ -185,11 +185,11 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Update the software from its hardware handoff", {}, [this] { handoffs().update(); });
     cmds.own("Show the hardware handoff", {}, [this] { handoffs().show(); });
     cmds.own("Program the FPGA, load the program and debug it", {}, [this] { handoffs().debug(); });
-    cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
-    cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
+    cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { binary().sizes(); }); });  // (the folder's tasks read first: its board's ELF)
+    cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { binary().compare_ask(); });
     cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmds.own("Read the flash back and compare", {}, [this] { fwimage().readback(); }).needs |= kNeedMcu | kNeedReady;
-    cmds.own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });
+    cmds.own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { binary().sizes_pick(); });
 }
 
 }  // namespace blit

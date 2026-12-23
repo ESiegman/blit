@@ -1,7 +1,7 @@
 #pragma once
 // C and C++ projects' tools around the build (appcxxtools.cpp): CMake's
 // cache, variables, generator expressions and targets; Conan; a compiler
-// cache's hits; ELF files; undefined references: a feature of its own,
+// cache's hits; undefined references: a feature of its own,
 // through the parts of AppCore it takes.
 #include <memory>
 #include <string>
@@ -34,8 +34,6 @@ public:
     void cache_stats_before(const std::string& dir, const std::string& cmd);  // (before the run is started)
     void cache_stats_start(u64 doc);  // (and once it has its terminal)
     void cache_stats_end(u64 doc);
-    void elf_inspect(const std::string& path = {});
-    void elf_compare(const std::string& a = {}, const std::string& b = {});
     void link_symbol_find();
     std::string cxxtools_dump();
 

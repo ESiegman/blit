@@ -97,7 +97,7 @@ void interface_list(std::string_view src, const std::vector<VTok>& t, size_t ope
                 m->ports.push_back(std::move(p));
             } else {  // (the generics before the architectures' constants, wherever those were read first)
                 const auto first_local = std::ranges::find_if(m->params, [](const HdlParam& x) { return x.local; });
-                m->params.insert(first_local, {name, value, false, {file, t[n].line, t[n].col}});
+                m->params.insert(first_local, {name, value, false, {file, t[n].line, t[n].col}, false});
             }
         }
     }

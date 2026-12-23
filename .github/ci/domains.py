@@ -105,6 +105,11 @@ DOMAINS = {
         bram memtext rawdisasm
         svreg regspace busbridge
         embcheck scpi instrument scopetrace supplyrails loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
+    # A program, library, object file, archive, firmware image or linker map
+    # read into one model (an adapter for each format: binelf, binmacho,
+    # binarchive, binimage) and looked into, a tab for each question.
+    "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
+        bincompare appbinary appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
@@ -112,7 +117,8 @@ DOMAINS = {
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
-        appschematic appsim appsv appsvmatrix appsvtab apptcl apptiming appblocks""",
+        appschematic appsim appsv appsvmatrix appsvtab apptcl apptiming appblocks
+        tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
     "remote": """forwardspec containers remotefiles share instance instancefront forward secret tokens appremote
@@ -170,7 +176,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appsize appruns",
+    "runs": "builds appcmake appcxxtools appcxxmodules appclang appcpp appruns",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts httpask pathwatch tcpclient appplugin appplugins",
     "lsp": "refactorplan headermove signatures signatureedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
@@ -188,7 +194,7 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data build devices",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "devices", "embedded": "data build devices",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
@@ -196,8 +202,8 @@ LOGIC_USES = {
     "lsp": "", "scripts": "data build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {
-    "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
-    "embedded": "python", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
+    "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
+    "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "docs": "python notebook git", "notes": "", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests",
     "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",

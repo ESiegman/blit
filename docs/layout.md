@@ -197,6 +197,18 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
+- `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
+- `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
+- `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
+- `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
+- `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
+- `binhex.cpp`: The binary inspector's Hex tab (bininspect.hpp)
+- `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
+- `bininspect.cpp, bininspect.hpp`: The binary inspector
+- `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
+- `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
+- `binsymbols.cpp`: The binary inspector's Symbols tab (bininspect.hpp)
+- `bintabs.cpp`: The binary inspector's Overview and Sections tabs (bininspect.hpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
 - `bitlogic.cpp, bitlogic.hpp`: Logic of single bits, each function of them kept once (a binary decision diagram)
 - `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
@@ -586,6 +598,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
+- `tbgen.cpp, tbgen.hpp`: Testbenches written from a module's ports, in the two frameworks that have a shape of their own (tbgen.cpp)
+- `tbreplay.cpp, tbreplay.hpp`: A stretch of a waveform as a testbench (tbreplay.cpp)
 - `tclread.cpp, tclread.hpp`: Tcl as FPGA projects write it, in constraint files (XDC, SDC, PDC) and build scripts
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
@@ -669,6 +683,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
+- `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
+- `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
@@ -759,7 +775,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfpgause.cpp, appfpgause.hpp`: "Show utilization by module" and "Show utilization and timing by commit" (appfpgause.cpp)
 - `appfsimage.cpp`: Filesystem images (fsimage.hpp).
 - `appfuzz.cpp, appfuzz.hpp`: "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
-- `appfwimage.cpp, appfwimage.hpp`: Firmware images: opened, compared, read back from the board, disassembled
+- `appfwimage.cpp, appfwimage.hpp`: Firmware on a board: its flash read back and compared with its image
 - `appfwlibs.cpp, appfwlibs.hpp`: "Add a library to the project…" (appfwlibs.cpp)
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
@@ -883,7 +899,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
-- `appsize.cpp, appsize.hpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…" (appsize.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
@@ -913,6 +928,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
+- `apptestbench.cpp, apptestbench.hpp`: "Write a cocotb testbench for a module…", "Write a UVM testbench for a module…" and "Write a testbench that replays the waves…" (apptestbench.cpp)
 - `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
 - `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)

@@ -14,6 +14,18 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  binarchive.cpp
+  bincode.cpp
+  bincompare.cpp
+  binelf.cpp
+  binfile.cpp
+  binhex.cpp
+  binimage.cpp
+  bininspect.cpp
+  binmacho.cpp
+  binsizes.cpp
+  binsymbols.cpp
+  bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
   bitsliceverilog.cpp
@@ -329,6 +341,8 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  tbgen.cpp
+  tbreplay.cpp
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp

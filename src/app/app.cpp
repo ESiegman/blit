@@ -70,7 +70,6 @@
 #include "appfpgause.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
-#include "appsize.hpp"
 #include "appcontainers.hpp"
 #include "appslurm.hpp"
 #include "appgitlab.hpp"
@@ -91,7 +90,7 @@
 #include "appcapture.hpp"
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
-#include "appfwimage.hpp"
+#include "appbinary.hpp"
 #include "appscratch.hpp"
 #include "appdoccomment.hpp"
 #include "appexits.hpp"
@@ -456,9 +455,9 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves, a table or an instruction trace is opened once the window is up.)
+    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace"));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1247,7 +1246,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
-    if (!text_open_ && !is_remote(full) && fwimage().path(full)) return fwimage().open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
@@ -2359,6 +2358,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     tables().layout(fd);  // (and a table's)
     if (ui_ && ui_->ok()) machine().marks(fd, *ui_, theme_, *font_, scale_);  // (and a Machine tab's meters)
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
+    if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -2947,6 +2947,7 @@ void App::handle_event(const SDL_Event& e) {
             if (profiling().trace_mouse_down(e.button)) break;  // a trace's
             if (markdown().mouse_down(e.button)) break;    // a Markdown preview
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
+            if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -2999,7 +3000,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (!dragging_ && !dragging_thumb_) tables().mouse_motion(e.motion);  // a plot's point under the pointer, read out
-            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion);  // the disk use's box under the pointer, said
+            if (!dragging_ && !dragging_thumb_) disk_use().mouse_motion(e.motion), binary().mouse_motion(e.motion);  // the disk use's box under the pointer, said; the binary inspector's
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ && chrome_here() && studio().studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
@@ -3074,10 +3075,6 @@ void App::handle_event(const SDL_Event& e) {
                 pio().check_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
-                fwimage().done();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
                 board_tools().table_done();
                 break;
@@ -3112,10 +3109,6 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
                 ppk2().done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
-                size_view().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDiagram)) {  // a diagram tab's picture painted
@@ -3472,7 +3465,6 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (gpu_dumps().dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug().periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug().live_key(k)) return;     // the live watch's (debugger.cpp)
-        if (size_view().key(k)) return;    // the sizes' tree (appsize.cpp)
         if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
@@ -3487,7 +3479,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
-        if (fwimage().key(k)) return;        // a firmware image's (appfwimage.cpp)
+        if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
@@ -3807,6 +3799,7 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
         return;
     }
     if (pane_->doc->refactor && b.x * density_ >= pane_->text_x && refactors().click(off)) return;  // (a checkbox of a preview's)
+    if (b.button == SDL_BUTTON_LEFT && b.x * density_ >= pane_->text_x && binary().click(off, b.clicks)) return;  // (a tab of the binary inspector's)
     if (b.x * density_ >= pane_->text_x && testing().golden().click(off)) return;  // (a button of the changed expected files')
     if (!(mods & SDL_KMOD_SHIFT)) pane_->doc->ed.clear_carets();
     if (b.x * density_ < pane_->text_x) {  // on a line's number: the whole line
@@ -4083,7 +4076,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("capture"), "capture");
     add(feature_busy("saving as root"), "saving as root");
     add(!formatting_.empty(), "formatting");
-    add(feature_busy("sizes"), "sizes");
+    add(feature_busy("binary"), "binaries");
     add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");

@@ -508,7 +508,7 @@ std::vector<Leaf> leader_tree() {
     cmd("CX", "add a compiler\xE2\x80\xA6", "Add a compiler to the comparison\xE2\x80\xA6");
     cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
-    cmd("Ci", "inspect ELF", "Inspect an ELF file");
+    cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
     cmd("Ck", "CMake cache", "Show CMake's cache");
     cmd("Cv", "CMake variable", "Show the CMake variable's value");
@@ -1050,6 +1050,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
+    cmd("huB", "write cocotb testbench\xE2\x80\xA6", "Write a cocotb testbench for a module\xE2\x80\xA6");
+    cmd("huU", "write UVM testbench\xE2\x80\xA6", "Write a UVM testbench for a module\xE2\x80\xA6");
+    cmd("huY", "testbench from the waves\xE2\x80\xA6", "Write a testbench that replays the waves\xE2\x80\xA6");
     cmd("huW", "waive verilator warning\xE2\x80\xA6", "Waive the Verilator warning\xE2\x80\xA6");
 
     group("s", "search");
