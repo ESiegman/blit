@@ -276,12 +276,12 @@ def test_nothing_while_not_armed(t, h):
         "the board's meter": "hw.board('%s'):power():measure(10)",
         "the board's bus": "hw.board('%s'):can():send(1)",
         "the board's USB power": "hw.board('%s'):usb_power(false)",
-        "the board's instrument": "hw.board('%s'):supply('supply'):on()",
         "a power cycle": "hw.board('%s'):power_cycle(1)",
     }
     alone = {
         "a port": "hw.serial('%s')" % t.path("dev/ttyACM1"),
         "an instrument": "hw.instrument('%s'):write('OUTP ON')" % h.scpi,
+        "the board's supply": "hw.board('nucleo'):supply('supply'):on()",
         "a supply": "hw.supply('%s'):on(1)" % h.scpi,
         "the supply rails": "hw.rails()['3V3']:on()",
         "a PPK2": "hw.meter({ meter = 'ppk2', mode = 'source' })",
