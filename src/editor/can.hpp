@@ -57,6 +57,14 @@ struct CanFrame {
 // DE AD BE EF"). False: not a frame.
 bool can_frame_read(std::string_view line, CanFrame* out);
 
+// The programs that reach a bus: SocketCAN's candump and cansend for an
+// interface by its name ("can0"), python-can for any other
+// ("slcan:/dev/ttyACM0", "pcan:PCAN_USBBUS1").
+bool can_python(const std::string& bus, std::string* interface, std::string* channel);
+std::vector<std::string> can_watch_argv(const std::string& bus);
+// `frame` as it is typed ("123#DEADBEEF", "18FEF100#01", "123#R"); empty when it is none.
+std::vector<std::string> can_send_argv(const std::string& bus, const std::string& frame);
+
 struct CanValue {
     std::string name, unit, text;  // text: the value as shown ("1500 rpm", "Reverse")
     double value = 0;

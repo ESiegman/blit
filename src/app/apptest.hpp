@@ -32,13 +32,16 @@
 
 namespace blit {
 
+class BoardAccess;
+class SessionAccess;
 class TestChecks;
+class TestHardware;
 
 class TestsFeature {
 public:
     TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
-                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout);
+                 FrameAccess& frame, ViewAccess& views, LayoutAccess& layout, BoardAccess& board, SessionAccess& session);
     ~TestsFeature();
     void create();
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
@@ -61,6 +64,8 @@ public:
     void live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void on_save_toggle();
+    void hardware_show();  // (what the hardware tests measured: apptesthw.hpp)
+    void hardware_changed();  // (the boards may have)
     std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
     double suspect_in(const std::string& path, u32 first, u32 last, u32* line);
     u64 gen() const;
@@ -101,6 +106,7 @@ private:
     void take_hypothesis(const std::string& jsonl);
     void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     std::vector<size_t> at_cursor();
+    void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
@@ -121,6 +127,7 @@ private:
     FrameAccess& frame_;
     ViewAccess& views_;
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
+    std::unique_ptr<TestHardware> hardware_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

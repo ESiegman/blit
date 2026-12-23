@@ -100,6 +100,11 @@ struct Board {
         int width = 0;
         std::vector<std::string> pack;
     } memory;
+    // What is on its bench, for hardware tests and other scripts, which use
+    // it by what it is for (docs/plugins.md, "Hardware"): "bench": { "power":
+    // "ppk2", "can": "can0", "usb_power": "uhubctl:1-1.4:2", "instruments":
+    // { "supply": "192.168.1.50" }, "values": {...} }, as JSON, for Lua.
+    std::string bench;
 };
 
 // The flash tools' names the board object takes (flash.cpp's table).

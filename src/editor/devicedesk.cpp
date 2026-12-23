@@ -186,7 +186,11 @@ void DeviceDesk::give_back(u64 loan, const DeviceLeft& left) {
 }
 
 void DeviceDesk::back(std::vector<DeviceClaim> from, const DeviceLeft& left) {
-    for (DeviceClaim& c : from) parked_.push_back({std::move(c), left});
+    // (Before those that have waited longer: whoever had it last has it again,
+    // and one that let go for that one goes on waiting for it.)
+    std::vector<Parked> all;
+    for (DeviceClaim& c : from) all.push_back({std::move(c), left});
+    parked_.insert(parked_.begin(), std::make_move_iterator(all.begin()), std::make_move_iterator(all.end()));
     look();
 }
 

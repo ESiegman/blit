@@ -435,4 +435,12 @@ std::vector<DeviceOutside> device_outside_read(std::string_view out, const std::
     return got;
 }
 
+DeviceClaim can_bus_claim(const std::string& bus) {
+    DeviceClaim c;
+    const size_t colon = bus.find(':');
+    if (colon != std::string::npos && bus.substr(colon + 1).starts_with("/")) c.device.ports.push_back(bus.substr(colon + 1)), c.part = DevicePart::kPort;
+    else c.device.address = bus, c.device.kind = "can";
+    return c;
+}
+
 }  // namespace blit

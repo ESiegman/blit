@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -389,6 +389,14 @@ What would lose data is not interrupted: while a PPK2 records or a CAN bus
 is watched, the work that needs that device says who has it and does not
 start. Stop what you do not want back (Shift+F5, closing the tab) while it
 is lent, and it is not started again.
+
+### Scripts and tests on the board
+
+A Lua script can flash the board, talk to its port, measure its current and
+check what comes, and run as a test on each board you have:
+[Hardware from Lua, and hardware tests](hardware-tests.md). What is connected to
+a board for that (a power meter, a CAN bus, a switched USB port) is its
+`"bench"` in `.blit/run.json`.
 
 ## Flashing the board
 
@@ -904,6 +912,9 @@ What blit knows of these units is data, and a project adds its own in
 `.blit/chip.json`: a soft core's interrupt controller, another protection
 unit, a DMA engine of your own. Its descriptions are looked at before
 blit's, and read again each time a tab is opened and at each stop.
+
+Its `traces` say how its trace unit is used:
+[An instruction trace from the chip](#an-instruction-trace-from-the-chip).
 
 ```json
 { "interrupts": [ {
@@ -2822,3 +2833,121 @@ checked against a stand-in OpenOCD that serves ITM packets as
 the ARMv7-M manual lays them out; not yet on a board. J-Link's,
 pyOCD's and probe-rs's SWO are not read yet (said, when `swo` is on with
 their preset).
+
+## An instruction trace from the chip
+
+Many chips can write down which way each branch went, at full speed and
+with nothing added to the program, into a buffer of their own or of the
+program's: Arm's Micro Trace Buffer (MTB) and ETM, RISC-V's trace
+encoder. blit sets that up, reads the buffer, and follows the program
+through its code to say which lines ran.
+
+1. Stop where the trace is to begin (F5, a breakpoint).
+2. **Record an instruction trace (or end it)** (`\h;r`) sets the chip's
+   trace unit going and lets the program run on.
+3. The next stop ends it: a breakpoint, a fault, a pause, or the same
+   command again. The buffer is read and the lines that ran are shown, up
+   to the one it stopped at.
+
+```
+     101  work  work.c
+     101    72  samples[i] = steps[i](4 + i);
+            limit  work.c
+     106    17  if (x > 20)
+     108    19  if (x < -20)
+     110    21  return x;
+```
+
+At the left is how many instructions ran before; a function's lines are
+under its name, further in the deeper it was called. What a loop repeats
+is told once, with how often. Enter goes to the line, `t` shows the
+timeline and `c` the coverage, which have commands of their own too:
+
+- **Show the instruction trace** (`\h;l`): the last one recorded.
+- **Show the instruction trace's timeline** (`\h;t`): the **Trace** tab,
+  each function from its call to its return with those it called under it.
+  A trace has no clock, so the ruler counts instructions.
+- **Show the instruction trace's coverage** (`\h;c`): the lines that ran,
+  and those of the same files that did not, in the gutter as the tests'
+  coverage is.
+
+A buffer holds only the last of what ran: it goes round, and what is
+recorded starts in the middle. Where that is, and where bytes are damaged
+or missing, a line in red says so, with the bytes passed over, and the
+trace goes on from the next point that says where the program was. `n`
+goes to the next such place.
+
+Each recording is kept as a `.itrace` file with the project's state (the
+last 50): opening one shows it again, as long as its program is there. If
+that has been built again since, it says so.
+
+### Chips it knows
+
+| Chips | Their trace unit | Where it writes |
+|---|---|---|
+| SAM D21, R21, L22; Kinetis L, KE, KV1, KW01; EFM32HG; others whose SVD has an `MTB` | Micro Trace Buffer | an array of the program's |
+| STM32H7 | ETM (ETMv4) | its own 2 to 4 KB trace FIFO |
+| ESP32-C5, C6, C61, H2, P4 | RISC-V trace encoder (E-Trace) | an array of the program's |
+
+The array is one the program sets aside, as large as you like (an MTB's a
+power of two, and aligned to its size):
+
+```c
+__attribute__((aligned(4096), used)) unsigned char blit_trace[4096];
+```
+
+If the program has none, blit says so, with the line to add. An MTB
+records in the same RAM the program uses; ETM and E-Trace buffers hold
+several instructions a byte.
+
+### A chip it does not know
+
+A project's `.blit/chip.json` says how its chip's unit is used; its
+`traces` are looked at before blit's own:
+
+```json
+{ "traces": [ {
+    "name": "Our core's encoder",
+    "format": "etrace",
+    "chips": { "softcore*": { "ENC": "0x10000000" } },
+    "buffer": { "symbols": ["blit_trace"] },
+    "start": ["[ENC + 4] = base", "[ENC + 8] = limit", "[ENC] = 1"],
+    "stop": ["[ENC] &= ~1", "wait [ENC + 0x10] & 1", "pointer = [ENC + 0xC]", "wrapped = [ENC + 0x10] >> 1 & 1"]
+} ] }
+```
+
+- `format`: `mtb`, `etm4` or `etrace`. `with` gives the format's options.
+  E-Trace: the widths of its fields (`address-bits`, `privilege-bits`,
+  `ecause-bits`, `time-bits`, `context-bits`, `support-bits`,
+  `source-bits`, `type-bits`, `timestamp-bytes`), the address bits left
+  out (`address-lsb`, and `delta-lsb` in differences), and, where 1,
+  `flags-first`, `full-address` and `index` (each packet has Espressif's
+  header, with a number). ETMv4: `config`, `idr0`, `idr2` and `idr8` (its
+  registers), `framed` and `id` (in CoreSight's frames, under that
+  number). `either` lists more such sets: the one the program's code
+  agrees with is used.
+- `chips`: names as the run configuration's `chip` or the SVD gives them
+  (`*` is any letters), each with names for the steps. `svd` names
+  peripherals instead: any chip whose SVD has them.
+- `buffer`: the arrays it may be (`symbols`), or a fixed `base` and
+  `size`; `power` when its size must be a power of two, `most` its
+  largest size. A unit with memory of its own has `fifo` in place of it,
+  the register that gives the next word.
+- `start` and `stop` are run one step after the other: `[ADDRESS] = VALUE`
+  writes a 32-bit register, `|=` and `&=` change its bits, `wait VALUE`
+  reads until it is not 0, `NAME = VALUE` names a value. Sums are C's.
+  `base`, `size`, `limit` (the address after the buffer) and `order`
+  (its size's logarithm) are given; `stop` leaves `pointer`, the address
+  it would write next, and `wrapped`, whether it went round.
+- `"like": "RISC-V trace control interface"` starts from one blit has:
+  that one follows RISC-V's own standard, for a core whose `chips` say
+  where its `ENCODER` and `SINK` registers are.
+
+### Limits
+
+The decoders agree with Arm's own (OpenCSD) on its test recordings, with
+RISC-V's reference encoder, and with what QEMU ran. Setting a unit up is
+tested against a stand-in on emulated boards, and follows each chip's
+manual; none has been tried on a real chip yet. Data, timestamps and
+cycle counts are passed over. Trace over pins (TPIU, with a trace probe)
+is not read. The program must be the ELF on this machine.

@@ -94,6 +94,7 @@
 #include "appforward.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appsize.hpp"
 #include "appcontainers.hpp"
 #include "appslurm.hpp"
@@ -998,6 +999,7 @@ void App::run_script(const char* script) {
     // An embedded tab's or view's text, by whose it is.
     const auto emb_dump = [this](const std::string& what) {
         if (what == "pio") return pio().dump();
+        if (what == "itrace") return itrace().dump();
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
@@ -2411,7 +2413,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');

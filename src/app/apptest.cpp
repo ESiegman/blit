@@ -9,7 +9,8 @@
 // HDL tests too: an .sby file's tasks (formal runs, formal.hpp), whose
 // failed properties are problems and whose counterexample opens in a wave
 // tab; and those of the runners run as shell commands (tests.hpp: VUnit's,
-// SVUnit's, init.lua's), whose waves are the dumps their run wrote. And a
+// SVUnit's, init.lua's), whose waves are the dumps their run wrote. Hardware
+// tests (*.hw.lua), once for each board: apptesthw.cpp runs those. And a
 // compiler's suites (lit with FileCheck, DejaGnu: a TestAdapter with a
 // SuiteKind), whose failed checks apptestchecks.cpp shows.
 #include <SDL3/SDL.h>
@@ -40,6 +41,8 @@
 
 #include "apptest.hpp"
 #include "apptestchecks.hpp"
+#include "apptesthw.hpp"
+#include "boardaccess.hpp"
 #include "build.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -346,6 +349,7 @@ struct TestsFeature::TestUi {
         std::string root, python;
         std::vector<TestCase> tests;
         std::string note, missing;
+        std::vector<TestHardware::File> hardware;
     };
     std::mutex mu;
     std::optional<Found> found;  // (mu)
@@ -482,10 +486,11 @@ i64 change_time(const std::string& path) {
 
 TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
-                           FrameAccess& frame, ViewAccess& views, LayoutAccess& layout)
+                           FrameAccess& frame, ViewAccess& views, LayoutAccess& layout, BoardAccess& board, SessionAccess& session)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
       python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views),
-      checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)) {}
+      checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)),
+      hardware_(std::make_unique<TestHardware>(panels, status, workspace, build, board, session, tests)) {}
 
 TestsFeature::~TestsFeature() = default;
 
@@ -851,6 +856,7 @@ void TestsFeature::find(bool built) {
             std::vector<TestCase> js = find_js_cases(root, exports, &js_missing);
             f.tests.insert(f.tests.end(), std::make_move_iterator(js.begin()), std::make_move_iterator(js.end()));
         }
+        f.hardware = TestHardware::look(root, stop);
         for (const auto& [name, key] : task_tests) {
             TestCase t;
             t.runner = TestCase::kOutput;
@@ -895,6 +901,14 @@ void TestsFeature::sync() {
         f.swap(u.found);
     }
     if (!f) return;
+    // (Hardware tests are listed once for each board: those known first.)
+    if (const std::string root = workspace_.build_root(); !f->hardware.empty() && f->root == root && !build_.built_for(root)) {
+        {
+            std::lock_guard lock(u.mu);
+            u.found = std::move(f);
+        }
+        return build_.when_built([this] { sync(); });
+    }
     u.looking = false;
     // (Found in a folder that is no longer the one worked in: a file opened
     // first, its project chosen while they were being looked for. Looked
@@ -943,6 +957,9 @@ void TestsFeature::sync() {
     u.python = std::move(f->python);
     u.note = std::move(f->note);
     u.missing = std::move(f->missing);
+    hardware_->found(std::move(f->hardware));
+    hardware_->list(&u.tests, true);
+    if (const std::string why = hardware_->why_none(); !why.empty()) (u.tests.empty() ? u.note : u.missing) = u.tests.empty() || u.missing.empty() ? why : u.missing + "; " + why;
     u.sel = 0;
     ++gen_;
     status_.redraw();
@@ -955,6 +972,53 @@ void TestsFeature::sync() {
     if (std::exchange(u.pending_here, false)) run_here();
     if (std::exchange(u.pending_touched, false)) run_touched();
     if (std::exchange(u.pending_debug, false)) debug_here();
+}
+
+// Hardware tests run (apptesthw.cpp), then the others asked for with them.
+void TestsFeature::run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times) {
+    TestUi& u = *testui_;
+    const auto rest = [this](const std::vector<std::string>& others) {
+        std::vector<size_t> which;
+        for (size_t i = 0; i < testui_->tests.size(); ++i)
+            if (std::ranges::find(others, testui_->tests[i].id) != others.end()) which.push_back(i);
+        if (!which.empty()) run(which);
+    };
+    if (!hardware_->may_run(ids.size(), [this, ids, times] {
+            if (!testui_->running) run_hardware(ids, {}, times);
+        }))
+        return rest(after);  // (the others do not wait for it)
+    u.last_run = ids;
+    u.last_run.insert(u.last_run.end(), after.begin(), after.end());
+    u.running = true;
+    u.stopping = false;
+    u.term = 0;
+    u.started = now_seconds();
+    ++gen_;
+    const auto changed = [this] {
+        ++gen_;
+        status_.redraw();
+    };
+    hardware_->run(&u.tests, {std::move(ids), times, changed, [this, rest, after = std::move(after)](const std::string& said) {
+        TestUi& v = *testui_;
+        v.running = false;
+        const std::vector<std::string> asked = v.last_run;
+        status_.notify(said);
+        if (!v.stopping) rest(after);
+        v.last_run = asked;
+        ++gen_;
+        status_.redraw();
+    }});
+    status_.redraw();
+}
+
+void TestsFeature::hardware_show() { hardware_->page(); }
+
+// The run configurations with a board are others now: the tests listed for those.
+void TestsFeature::hardware_changed() {
+    TestUi& u = *testui_;
+    if (!u.looked || u.looking || u.running || !hardware_->any() || !build_.built_for(u.root) || !hardware_->list(&u.tests, false)) return;
+    ++gen_;
+    if (u.tests.empty()) u.note = hardware_->why_none();
 }
 
 // Runs the tests given (all, if none), each runner's in one command, one
@@ -979,8 +1043,8 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
     };
     if (!which.empty() && std::ranges::all_of(which, [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kOutput; }))
         return run_task(u.tests[which[0]].dir);
-    if (which.empty() && u.looked && !u.looking && !u.tests.empty() && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput; }))
-        return run_task(u.tests[0].dir);  // (all of them a task's: that task, `make test`)
+    if (which.empty() && u.looked && !u.looking && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput || t.runner == TestCase::kHardware; }))
+        if (const auto t = std::ranges::find(u.tests, TestCase::kOutput, &TestCase::runner); t != u.tests.end()) return run_task(t->dir);  // (all of them a task's: that task, `make test`)
     if (tests_unready()) {  // (found first, in the folder worked in now; then it runs)
         std::vector<std::string> ids;
         for (const size_t i : which)
@@ -991,12 +1055,32 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
         return status_.notify("Looking for the tests\xE2\x80\xA6");
     }
     if (u.tests.empty()) return status_.notify(u.note.empty() ? "No tests found" : u.note);
+    // Hardware tests: run by themselves, after them the others. All of the
+    // tests asked for are the others alone, where there are any: what
+    // writes to a board is run when it is asked for by itself.
+    {
+        const auto hw = [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kHardware; };
+        std::vector<std::string> ids, others;
+        for (const size_t i : which)
+            if (i < u.tests.size()) (hw(i) ? ids : others).push_back(u.tests[i].id);
+        if (which.empty() && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kHardware; }))
+            for (const TestCase& t : u.tests) ids.push_back(t.id);
+        if (!ids.empty() && coverage && others.empty()) return status_.notify("Hardware tests run on the board: they have no coverage");
+        if (!ids.empty() && !coverage) return run_hardware(std::move(ids), std::move(others), u.repeat ? u.repeat : 1);
+        if (!ids.empty()) {
+            std::vector<size_t> rest;
+            for (const size_t i : which)
+                if (!hw(i)) rest.push_back(i);
+            return run(rest, coverage);
+        }
+    }
     u.last_run.clear();
     for (const size_t i : which)
         if (i < u.tests.size()) u.last_run.push_back(u.tests[i].id);
     std::vector<size_t> pick = which;
     if (pick.empty())
-        for (size_t i = 0; i < u.tests.size(); ++i) pick.push_back(i);
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (u.tests[i].runner != TestCase::kHardware) pick.push_back(i);
     std::string env;
     if (const BuildTask* c = build_.run_config(); c && !c->env.empty()) {
         env = "env";
@@ -1458,7 +1542,7 @@ void TestsFeature::run_failed() {
 // takes them away there too), and taken in when they have come.
 void TestsFeature::ended(u64 doc) {
     TestUi& u = *testui_;
-    if (!u.running || doc != u.term) return;
+    if (!u.running || hardware_->running() || doc != u.term) return;
     u.running = false;
     struct Read {
         std::string path;
@@ -2198,9 +2282,10 @@ void TestsFeature::saved(const std::string& path) {
     if (!testui_) return;
     TestUi& u = *testui_;
     ++u.saves;  // (a failure before it, then a pass: not flaky, the code may have changed)
+    hardware_->saved();
     // (A file that makes tests saved here: they are found again.)
     if (const std::string name = path.substr(path.rfind('/') + 1);
-        !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
+        !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || name.ends_with(kHwTestEnds) || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
         if (!u.running) find();
         return;
     }
@@ -2225,11 +2310,11 @@ void TestsFeature::saved(const std::string& path) {
     std::vector<size_t> which, failed;
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const bool asked = u.last_run.empty() || std::ranges::find(u.last_run, u.tests[i].id) != u.last_run.end();
-        if (!asked) continue;
+        if (!asked || u.tests[i].runner == TestCase::kHardware) continue;  // (a save alone writes to no board)
         if (!u.last_run.empty()) which.push_back(i);
         if (u.tests[i].result == TestCase::kFailed) failed.push_back(i);
     }
-    if (!u.last_run.empty() && which.empty()) return;
+    if ((!u.last_run.empty() && which.empty()) || std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kHardware; })) return;
     const std::vector<std::string> kept = u.last_run;
     run(!failed.empty() ? failed : which);
     u.last_run = kept;  // (the run that comes after it is the same)
@@ -2317,6 +2402,19 @@ const std::vector<std::pair<u32, int>>& TestsFeature::defs(const Doc& d) {
                 for (const size_t i : tests) x.at.emplace_back(l, static_cast<int>(i));
             return x.at;
         }
+    }
+    if (path.ends_with(kHwTestEnds)) {  // (each of its tests, on every board)
+        const std::string its = full_path(path);
+        if (d.ed.buf.size() > (4u << 20)) return x.at;
+        const std::vector<HwTest> found = hw_tests_in(d.ed.buf.text(0, d.ed.buf.size()));
+        if (!found.empty() && tests_stale()) find();
+        for (const HwTest& t : found) {
+            const size_t before = x.at.size();
+            for (size_t i = 0; i < u.tests.size(); ++i)
+                if (u.tests[i].runner == TestCase::kHardware && u.tests[i].source == its && u.tests[i].name == t.name) x.at.emplace_back(t.line - 1, static_cast<int>(i));
+            if (x.at.size() == before) x.at.emplace_back(t.line - 1, -1);
+        }
+        return x.at;
     }
     const bool py = python_path(path), js = js_file(path);
     // (Test files are small: a larger file is not looked through, nor any
@@ -2480,6 +2578,7 @@ void TestsFeature::debug(size_t i) {
     if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return debug_cocotb(i);
     if (t.adapter) return debug_adapted(i);
     if (t.runner == TestCase::kSuite) return debug_suite(i);
+    if (t.runner == TestCase::kHardware) return status_.notify("A hardware test cannot be debugged: t:log says a value as it runs, and Debug runs the board's program");
     if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Vitest's, Jest's and a test program's own tests can be debugged");
     // (The program after a launcher CTest puts before it, valgrind's, env's:
     // that is what is debugged, in the test's own environment, after the
@@ -2726,6 +2825,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     Font& font = frame_.font();
     const u32 cols = box.cols, rows = box.rows;
     if (tests_stale()) find();
+    hardware_changed();
     u.rows.clear();
     bool closed = false;
     std::vector<size_t> heads;  // (the headings the rows are under now, outermost first)
@@ -2850,6 +2950,7 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
     static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"u", "until it fails"}, {"w", "waves"}, {"/", "filter"}};
+    static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"m", "measured"}, {"u", "until it fails"}, {"/", "filter"}};  // (hardware tests)
     static constexpr Hint kFewer[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}};
     static constexpr Hint kRunning[] = {{"s", "stop"}, {"Enter", "run"}, {"d", "debug"}, {"v", "failure"}, {"/", "filter"}};
     static constexpr Hint kRunningFewer[] = {{"s", "stop"}, {"v", "failure"}};
@@ -2900,6 +3001,8 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     if (u.running) {
         if (rows > 3 && hints_width(kRunning, font) <= cols) put_hints(box, font, rows - 1, 0, kRunning);
         else if (rows > 3 && hints_width(kRunningFewer, font) <= cols) put_hints(box, font, rows - 1, 0, kRunningFewer);
+    } else if (rows > 3 && hints_width(kBoards, font) <= cols && u.sel < u.rows.size() && u.rows[u.sel].from < u.tests.size() && u.tests[u.rows[u.sel].test >= 0 ? static_cast<size_t>(u.rows[u.sel].test) : u.rows[u.sel].from].runner == TestCase::kHardware) {
+        put_hints(box, font, rows - 1, 0, kBoards);
     } else if (rows > 3 && hints_width(kKeys, font) <= cols) {
         put_hints(box, font, rows - 1, 0, kKeys);
     } else if (rows > 3 && hints_width(kFewer, font) <= cols) {
@@ -2990,7 +3093,8 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
                 status_.notify("No tests are running");
                 break;
             }
-            terms_.term_stop(u.term, u.stopping);
+            if (hardware_->running()) hardware_->stop();
+            else terms_.term_stop(u.term, u.stopping);
             u.stopping = true;
             break;
         case SDLK_RETURN:
@@ -3020,6 +3124,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             }
             break;
         case SDLK_U: until_fails(); break;
+        case SDLK_M: hardware_show(); break;
         default: return false;
     }
     ++gen_;
@@ -3109,11 +3214,12 @@ std::string TestsFeature::dump(const std::string& how) {
     // (A look under way for another folder, waited for, then the folder's.)
     for (int round = 0; round < 2 && (round == 0 || tests_stale()); ++round) {
         if (tests_stale()) find();
+        hardware_changed();
         // (Finding them, the build before them, what is asked on another
         // machine, and running them, waited for: 60 s at most.)
         tasks_.settle_until(
             [&] {
-                if (u.running) {  // (its end: its reports read)
+                if (u.running && !hardware_->running()) {  // (its end: its reports read)
                     build_.build_wait();
                     ended(u.term);
                 }

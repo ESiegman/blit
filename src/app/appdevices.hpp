@@ -20,6 +20,7 @@
 namespace blit {
 
 struct DeviceBoard;
+struct DeviceHost;
 struct DeviceRow;
 
 class DevicesFeature {
@@ -33,6 +34,9 @@ public:
     // looked at again as they are due, what blit itself uses put right.
     void tick();
     int wait_ms() const;  // (until the next look, -1 none)
+
+    // A machine's devices, and the programs that have them open (a worker's call).
+    static DeviceHost look_at(const std::string& host);
 
 private:
     struct DevicesUi;

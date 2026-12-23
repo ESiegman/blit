@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "fsio.hpp"
+#include "itrace.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
 #include "sysview.hpp"
@@ -327,6 +328,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         text = std::move(plain);
     }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
+    if (looks_like_itrace(text)) return read_itrace(text, out, about, why);  // (a chip's instruction trace, blit's own recording)
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why);  // (parsed where it is)
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;

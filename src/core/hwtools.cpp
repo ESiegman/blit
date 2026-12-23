@@ -20,7 +20,8 @@ constexpr std::string_view kAlways[] = {
     "blhost",        "mspdebug",       "edbg",            "pk2cmd",        "ipecmd",           "ipecmd.sh",      "xc3sprog",
     "fujprog",       "tinyprog",       "lpc21isp",        "wchisp",        "mpremote",         "ampy",           "rshell",
     "uf2conv",       "uf2conv.py",     "imxmfgtool",      "uuu",           "sunxi-fel",        "rkdeveloptool",  "mcumgr",
-    "smpmgr",        "ecpdap",         "dapper",
+    "smpmgr",        "ecpdap",         "dapper",         "cansend",        "cangen",         "canplayer",
+    "uhubctl",       "ykushcmd",
 };
 
 // Programs that run the rest of their arguments as a command of its own.
@@ -122,7 +123,7 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
         for (size_t i = at + 1; i < a.size(); ++i) {
             if (a[i] == "-m" && i + 1 < a.size()) {
                 const std::string_view mod = a[i + 1];
-                if (in(kAlways, mod) || mod == "espefuse" || mod == "espsecure") return std::string(mod);
+                if (in(kAlways, mod) || mod == "espefuse" || mod == "espsecure" || mod == "can.player" || mod == "can.bridge") return std::string(mod);
                 if (mod == "platformio") {
                     std::vector<std::string> rest(a.begin() + static_cast<std::ptrdiff_t>(i + 1), a.end());
                     rest[0] = "pio";

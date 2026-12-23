@@ -797,6 +797,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hr", "RTT", "Open the board's RTT");
     cmd("hL", "RTOS timeline", "Show the RTOS timeline (SystemView)");
     cmd("hQ", "restart SystemView", "Restart the SystemView recording");
+    group("h;", "instruction trace");
+    cmd("h;r", "record (or end)", "Record an instruction trace (or end it)");
+    cmd("h;l", "lines that ran", "Show the instruction trace");
+    cmd("h;t", "timeline", "Show the instruction trace's timeline");
+    cmd("h;c", "coverage", "Show the instruction trace's coverage");
     cmd("ht", "SWO trace", "Show the SWO trace's exceptions and PC samples");
     cmd("hx", "peripherals", "Show the peripherals");
     cmd("hk", "fault report", "Show the fault report");
@@ -855,6 +860,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
+    cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");

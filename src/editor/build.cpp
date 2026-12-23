@@ -644,6 +644,8 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         for (size_t k = 0; k < 8; ++k)
             if (const json::Value n = p["D" + std::to_string(k)]; n.is_string()) out->ppk2_inputs[k] = text_of(n);
     if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
+    if (const json::Value n = b["bench"]; n.is_object()) json::dump(out->bench, n);
+    else if (n.exists()) *problem = std::string(kRunConfigs) + ": " + config + "'s board.bench is an object";
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
         std::string presets;
         for (const std::string_view p : kDebugPresets) presets += (presets.empty() ? "\"" : ", \"") + std::string(p) + "\"";

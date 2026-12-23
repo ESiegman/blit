@@ -873,7 +873,8 @@ pytest` of the [project's Python](python.md#the-projects-python), so its
 `python3 -m pytest`), Rust's ([cargo test or
 nextest](rust.md#tests)), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
 (each package's own runner, from its `node_modules`), and a compiler's
-[lit, FileCheck and DejaGnu suites](compiler-tests.md). A Build tab task that runs the tests (`make
+[lit, FileCheck and DejaGnu suites](compiler-tests.md), and [hardware
+tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task that runs the tests (`make
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
 entry of its own, under "Build tab": running it runs the task, and it is

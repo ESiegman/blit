@@ -114,11 +114,13 @@ add_executable(blit
   apphexdiff.cpp
   apphistory.cpp
   apphls.cpp
+  apphwscripts.cpp
   appila.cpp
   appimage.cpp
   appinstall.cpp
   appinstance.cpp
   appioc.cpp
+  appitrace.cpp
   appirqshare.cpp
   appir.cpp
   appirgraph.cpp
@@ -235,6 +237,7 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptesthw.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp

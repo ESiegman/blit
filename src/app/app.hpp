@@ -39,6 +39,7 @@
 #include "font.hpp"
 #include "fsio.hpp"
 #include "githunk.hpp"
+#include "hwgate.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
 #include "keyshow.hpp"
@@ -152,6 +153,7 @@ class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
 class BramFeature;
+class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
@@ -220,6 +222,7 @@ class DiagFeature;
 class SerialFeature;
 class FirmwareFeature;
 class FlashFeature;
+class HwScriptsFeature;
 class RttFeature;
 class EmbFeature;
 class ImagesFeature;
@@ -2031,6 +2034,7 @@ private:
     StreamHealthFeature& stream_health();
     PioFeature& pio();
     RegsFeature& regs();
+    ItraceFeature& itrace();
     ChipFeature& chip();
     BramFeature& bram();
     Ppk2Feature& ppk2();
@@ -2102,6 +2106,7 @@ private:
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();
     FlashFeature& flashing();
+    HwScriptsFeature& hw_scripts();  // boards and devices for scripts (apphwscripts.hpp)
     RttFeature& rtt();
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
@@ -2724,6 +2729,7 @@ private:
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
     bool script_lib(const char* table, const char* name);  // blit[table][name], a function, on the stack
+    bool script_call_text(const char* table, const char* name, const std::string& text);  // blit[table][name](text), if there is one
     void script_plugins();
     void plugin_load(const std::string& name);
     void script_run_dir(const std::string& dir);
@@ -2767,7 +2773,7 @@ private:
     std::string hardware_word() const;
     int hardware_wait_ms() const;
     void hardware_tick();
-    u64 hw_armed_until_ = 0;  // (0: not armed)
+    std::shared_ptr<HwGate> hw_gate_ = std::make_shared<HwGate>();  // (whether scripts may write to hardware, hwgate.hpp)
     u64 hw_minute_shown_ = 0;  // (the minutes left last drawn)
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
