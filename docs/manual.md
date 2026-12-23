@@ -41,8 +41,10 @@ Each section of the old single page is on the page below.
 | High-level synthesis (Vitis HLS) | [fpga.md](fpga.md#high-level-synthesis-vitis-hls) |
 | The Tcl console | [fpga.md](fpga.md#the-tcl-console) |
 | The Timing tab | [fpga.md](fpga.md#the-timing-tab) |
+| The floorplan, routing congestion | [fpga.md](fpga.md#the-floorplan) |
 | The Pins tab | [fpga.md](fpga.md#the-pins-tab) |
 | The ILA tab | [fpga.md](fpga.md#the-ila-tab) |
+| Software from a hardware handoff | [fpga.md](fpga.md#software-from-a-hardware-handoff) |
 | Schematics and state machines | [hdl.md](hdl.md#schematics-and-state-machines) |
 | Waves | [hdl.md](hdl.md#waves) |
 | blit's own state | [development.md](development.md#blits-own-state) |

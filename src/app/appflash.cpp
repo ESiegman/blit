@@ -130,6 +130,11 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
         img->parts.push_back({{}, xcf});
         return true;
     }
+    if (tool == "xsdb") {  // (its script does)
+        if (b.flash_script.empty()) return *why = "No script for xsdb: the board's flash.script, a .tcl that programs the FPGA", false;
+        img->parts.push_back({{}, b.flash_script});
+        return true;
+    }
     if (fpga_tool(tool)) {
         const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_made(root, {".bit", ".bin"});
         if (bit.empty()) return *why = "No bitstream to load: the board's bitstream, or a .bit the build made", false;
@@ -305,7 +310,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.who = who;
     p.force = force;
     p.into_flash = fpga_tool(tool) && mode == FlashMode::kFpgaFlash;
-    p.keep = !(fpga_tool(tool) && mode != FlashMode::kFpgaFlash) && tool != "pgrcmd";  // (pgrcmd writes what its .xcf says: run every time)
+    p.keep = !(fpga_tool(tool) && mode != FlashMode::kFpgaFlash) && tool != "pgrcmd" && tool != "xsdb";  // (these do what their script says: run every time)
     std::string host, there;
     split_remote(root, &host, &there);
     const std::string at = host.empty() ? std::string() : root.substr(0, root.size() - there.size());  // ("ssh://host", the machine's paths' start)

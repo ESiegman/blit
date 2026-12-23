@@ -314,6 +314,12 @@ if(BLIT_DEV)
   add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
+  # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
+  add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
+  target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
+  add_dependencies(blit_handoff_test blit_embed_lists)
+  target_link_libraries(blit_handoff_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME handoffread COMMAND blit_handoff_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/handoff)
   # The IR after each of a compiler's passes: recordings of three compilers read, compared and searched (tests/irpasses_test.cpp).
   add_executable(blit_irpasses_test tests/irpasses_test.cpp src/editor/git.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irpasses.cpp src/editor/irpassesgcc.cpp src/editor/irpassesllvm.cpp src/editor/irpassesmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_irpasses_test PRIVATE blit_core blit_syntax)
@@ -841,6 +847,10 @@ if(BLIT_DEV)
   add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
+  # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
+  add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
   # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
   # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
   add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/probes.cpp)
@@ -1211,6 +1221,8 @@ if(BLIT_DEV)
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
     blit_drive_test(boards)
+    # Software for the processor in an FPGA design, made from its hardware handoff, built, updated, and debugged in QEMU and through stand-ins for xsdb, hw_server and OpenOCD.
+    blit_drive_test(handoff)
     # Serial monitor tabs, on a pseudo-terminal standing in for a board: what comes and goes, times, hex, a reset's gap, flashing, the picker.
     blit_drive_test(serial)
     # A board's RTT channels, semihosting and defmt as tabs, through stand-ins for OpenOCD, pyOCD, J-Link and probe-rs; on QEMU's Cortex-M3 where it is here.
@@ -1249,6 +1261,8 @@ if(BLIT_DEV)
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.
     blit_drive_test(blockram)
+    # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
+    blit_drive_test(floorplan)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

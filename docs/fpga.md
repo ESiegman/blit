@@ -1,10 +1,12 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, and block designs.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, block designs, and software for a processor in the design from its hardware handoff.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
-into tabs, and openFPGALoader or Vivado programs the board.
+into tabs, and openFPGALoader or Vivado programs the board. A placed
+design is drawn on its chip, with its routing congestion
+([the floorplan](#the-floorplan)).
 
 ## FPGA reports
 
@@ -87,7 +89,8 @@ pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
 wrote during the run; a name with "rout" in it is the routed one) in a
 tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
-and an open tab is drawn again when the next run writes them.
+and an open tab is drawn again when the next run writes them. For one
+that can be asked what is where, see [the floorplan](#the-floorplan).
 
 ### Vivado's messages
 
@@ -238,6 +241,72 @@ ends, and its clock.
   schematic's `g w` does.
 - `g s` opens the schematic's gate view as a cone back from where the path
   ends (or from the hop), in the instance its name is in.
+- `g f` draws the path (or the hop's) on [the floorplan](#the-floorplan).
+
+## The floorplan
+
+**Show the floorplan** (`\hvF`) draws the chip with the design's cells
+where they were placed, coloured by module, and **Show the routing
+congestion** (`\hvZ`) the same chip by how full its routing is. The
+design is:
+
+- the one in front, else the one the last FPGA build wrote, else the
+  newest in the project's folder or its `build` folder: what nextpnr
+  writes with **`--write FILE.json`** (add it to the
+  task's command; not yosys's netlist, which has no places in it), for the
+  iCE40, the ECP5 and any other family it places;
+- else Vivado's. **Read the floorplan from Vivado** (`\hvY`) asks the
+  [Tcl console](#the-tcl-console)'s Vivado (started if it isn't running)
+  for the design open in it, else for the build's routed checkpoint
+  (`build/post_route.dcp`, or the newest `*_routed.dcp` of a project's
+  runs), which it opens and closes again.
+
+A build that writes the design again draws an open floorplan again.
+
+The six modules with the most cells have a colour each, and the rest are
+grey; the list beside the chip names them, with their cells. Logic, block
+RAM, DSP and I/O tiles are told apart by their outlines. The bottom row
+says what is chosen: a cell's name, module, source line, type and place.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l`, arrows, a click | choose a tile and its first cell (the next one with cells, that way); a click, the cell under it |
+| Tab, Shift+Tab | the tile's next cell, the one before |
+| Enter, `gd` | the cell's line in the sources |
+| `c`, Shift+C | the next view: modules, congestion, routing across, routing up and down |
+| `[` `]` | modules less deep, or deeper (`u_cpu`, or `u_cpu.u_alu`) |
+| `m` | only the chosen cell's module (with those in it) in colour; again: all |
+| `n`, Shift+N | the build's next [timing path](#the-timing-tab), or the one before, drawn from cell to cell |
+| `b` | the fullest tiles, one after another (the twenty fullest) |
+| `/` | find a cell by its name or its module's; again with the same words: the next |
+| `r` | read the design again |
+| `+` `-` `0` | zoom, as in a picture |
+| Esc | let go of the path, then the lit module, then what is chosen |
+
+Where nextpnr's design does not say what line a cell was made from (most
+LUTs: yosys gives them its own library's), the line is that of the signal
+the cell's name starts with, and the bottom row says so; a memory's block
+RAM goes to the memory's declaration.
+
+A tile's congestion is how many of the wires that leave it for other
+tiles are taken, of those it has: across and up and down apart, and the
+fuller of the two in the **congestion** view. Red is 90% and more. Where
+blit does not know how many a tile has, the fullest tile is taken for all
+of them, and the picture says so.
+
+A script build can write the file itself, with no session: **Read the
+floorplan from Vivado** leaves its Tcl in
+`.blit/floorplan/blit_floorplan.tcl`; copy that into the project and add,
+after `route_design`:
+
+```tcl
+source blit_floorplan.tcl
+blit_floorplan build/top.floorplan
+```
+
+A `.floorplan` is text, a tile, cell or module a line, so another tool's
+script can write one too: the format is at the top of
+`src/editor/floorplan.hpp`.
 
 ## The Pins tab
 
@@ -622,3 +691,89 @@ resets), each with its driver and where it goes. An XML block design
 (Vivado before 2017) is said to be one, to open in Vivado and save again.
 (The test design is written by hand in Vivado 2026.2's layout, not saved
 by Vivado.)
+
+## Software from a hardware handoff
+
+An FPGA design with a processor in it (a Zynq's Arm cores, a MicroBlaze, a
+RISC-V core of LiteX's) needs a program, and the program needs to know the
+hardware: which memories there are, where each peripheral's registers sit,
+which interrupt is whose. The FPGA tools write all that in one file, the
+hardware handoff, and blit makes a bare-metal project from it: a program
+that builds, says hello on the design's own serial port and can be debugged
+on the board.
+
+| Handoff | Who writes it | What blit reads in it |
+|---|---|---|
+| `.xsa` (and Vivado's older `.hdf`) | Vivado, **File > Export > Export Hardware**, with the bitstream included | The design's `.hwh`: Zynq-7000 (Cortex-A9), Zynq UltraScale+ (Cortex-A53), MicroBlaze and MicroBlaze V; the bitstream; a Zynq's own setup |
+| `csr.json` | LiteX, `--csr-json csr.json` | The SoC's memories, registers and interrupts, for VexRiscv, VexiiRiscv, NaxRiscv, PicoRV32, Ibex and its other RISC-V cores; the bitstream beside it, in `gateware/` |
+
+**Show the hardware handoff** (`\h@s`) opens it as a page: each processor
+with its clock, its memories, and its peripherals with their addresses,
+interrupts and the driver blit has for each.
+
+**Make software for a hardware handoff…** (`\h@n`) asks which handoff
+(those under the open folder are listed), which processor when there are
+several, and the folder to make (`software`). It writes:
+
+- `src/main.c`, yours: it prints a line, blinks the LEDs and counts.
+- `Makefile`, yours: `make` builds with the GCC for the processor
+  (`arm-none-eabi-gcc`, `riscv64-unknown-elf-gcc`, `mb-gcc`, ... the first
+  that is installed), `make COMPILER=clang` with clang and lld (which have no
+  MicroBlaze).
+- `memory.memmap`, yours: which section goes in which memory, the stack's
+  and the heap's sizes, as a [memory map](embedded.md#a-memory-map-drawn) to
+  draw and change. The linker script, `hw/soc.ld`, is written from it.
+- `cable.cfg`, yours, where OpenOCD can reach the board: its JTAG cable.
+- `hw/`, blit's: `platform.h` (every address, interrupt, clock and register
+  field, by the design's own names), the startup code, the drivers for the
+  peripherals the design has, `board.h` (what the board can do whatever is in
+  it: `print`, `delay_ms`, `outputs`, `inputs`, `irq_on`), `wiring.h` (which
+  peripheral each of those uses), `soc.svd` (the registers, for the debugger's
+  Registers view) and the bitstream.
+
+There are drivers for AXI UART Lite, AXI UART 16550, AXI GPIO, AXI Timer
+and AXI interrupt controllers, a Zynq's UARTs, timers and interrupt
+controller, and LiteX's UART, timer and interrupts. Any other peripheral has
+its addresses and registers in `platform.h`, to use with `REG32(...)`.
+
+The folder also gets a build task, and a run configuration for each way to
+the board, in `.blit/tasks.json` and `.blit/run.json`:
+
+| Run configuration | Programs the FPGA with | Debugs through |
+|---|---|---|
+| `software (hw_server)` | AMD's `xsdb`, which also sets a Zynq up | AMD's `hw_server` |
+| `software (OpenOCD)` | openFPGALoader | OpenOCD; a Zynq is set up by gdb from Vivado's `ps7_init.tcl` |
+| `software (QEMU)` | nothing: there is no board | QEMU, where it has the processor's board and the program uses nothing in the logic |
+
+A LiteX SoC has the OpenOCD one, which needs a core built with a debug
+module behind the FPGA's own JTAG (`--with-jtag-instruction` for VexiiRiscv
+and NaxRiscv). For a core without one, `make load PORT=/dev/ttyUSB1` in the
+folder sends the program over the serial port with `litex_term`.
+
+**Program the FPGA, load the program and debug it** (`\h@d`) does it all:
+the handoff read again if the design was built again, the program built, the
+FPGA programmed, the processor set up, the program loaded and run to `main`.
+It uses the run configuration chosen, or else the first whose tools are
+installed; when none are, it names the one that is missing. F5 does the same
+from the program's own files.
+
+### When the hardware changes
+
+**Update the software from its hardware handoff** (`\h@u`) reads the handoff
+again. `hw/` is written anew, and your own files are left alone:
+
+- In `memory.memmap` only what the hardware changed is changed: a device
+  that moved, a memory that grew, a new one. The sizes and sections you set
+  stay.
+- A file of `hw/` that you changed is kept, and the new one is put beside it
+  as `wiring.h.new`.
+- Where your code still names something the hardware no longer has
+  (`AXI_GPIO_BUTTONS_BASE`), that line is in the Problems tab.
+
+What moved, came or went is said, with **Show** for the whole list, and
+**Undo the last change to files** takes it all back but the bitstream.
+
+Everything was tried in QEMU and with stand-ins for the programming tools,
+not on a board. The handoffs it was tested with were written by hand in the
+layout Vivado and LiteX write, and AMD's `xsdb` and `hw_server` were not run
+for real.

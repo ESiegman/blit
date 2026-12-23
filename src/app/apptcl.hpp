@@ -20,6 +20,10 @@
 
 namespace blit {
 
+// A project's routed design as a checkpoint ("": none): build/post_route.dcp,
+// as blit's build.tcl keeps it, else a project run's *_routed.dcp.
+std::string routed_checkpoint(const std::string& root);
+
 class TclFeature {
 public:
     TclFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LayoutAccess& layout,

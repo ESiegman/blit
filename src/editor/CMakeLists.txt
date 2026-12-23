@@ -24,6 +24,7 @@ target_sources(blit PRIVATE
   build.cpp
   builds.cpp
   buildkeep.cpp
+  buildlist.cpp
   buildsdk.cpp
   busbridge.cpp
   c4.cpp
@@ -94,6 +95,9 @@ target_sources(blit PRIVATE
   filelist.cpp
   flowpage.cpp
   flash.cpp
+  floorplan.cpp
+  floorplandraw.cpp
+  floorplannextpnr.cpp
   flowchart.cpp
   foldercmp.cpp
   folderopts.cpp
@@ -217,6 +221,12 @@ target_sources(blit PRIVATE
   matlabsession.cpp
   mcuboot.cpp
   memchart.cpp
+  handoff.cpp
+  handofflitex.cpp
+  handoffxsa.cpp
+  psinit.cpp
+  softcore.cpp
+  softproj.cpp
   memmap.cpp
   memmapdraw.cpp
   memmapld.cpp
