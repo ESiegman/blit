@@ -839,6 +839,10 @@ if(BLIT_DEV)
   add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
+  # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
+  add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
   # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
   # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
   add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/probes.cpp)
@@ -1254,6 +1258,8 @@ if(BLIT_DEV)
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.
     blit_drive_test(blockram)
+    # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
+    blit_drive_test(floorplan)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

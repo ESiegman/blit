@@ -1,0 +1,2113 @@
+{
+  "creator": "Next Generation Place and Route (Version 0.10-5)",
+  "modules": {
+    "top": {
+      "settings": {
+        "route": "00000000000000000000000000000001",
+        "router/tmg_ripup": "0 ",
+        "router1/useEstimate": "1 ",
+        "router1/fullCleanupReroute": "1 ",
+        "router1/cleanupReroute": "1 ",
+        "router1/maxIterCnt": "200",
+        "arch.disable_router_lutperm": "0 ",
+        "place": "00000000000000000000000000000001",
+        "placer1/startTemp": "1.000000",
+        "placer1/minBelsForGridPick": "64",
+        "placer1/netShareWeight": "0.000000",
+        "placer1/constraintWeight": "10.000000",
+        "placerHeap/cellPlacementTimeout": "8",
+        "placerHeap/netShareWeight": "0.000000",
+        "placerHeap/parallelRefine": "0 ",
+        "pack": "00000000000000000000000000000001",
+        "synth": "00000000000000000000000000000001",
+        "placerHeap/timingWeight": "10 ",
+        "placerHeap/criticalityExponent": "2",
+        "placerHeap/beta": "0.900000",
+        "placerHeap/alpha": "0.100000",
+        "seed": "0011000101000001010110010010011001010011010110001001011110010011",
+        "arch.type": "lfe5u_25f",
+        "arch.name": "ARCHNAME",
+        "router": "router1",
+        "placer": "heap",
+        "auto_freq": "00000000000000000000000000000000",
+        "slack_redist_iter": "00000000000000000000000000000000",
+        "timing_driven": "00000000000000000000000000000001",
+        "target_freq": "100000000.000000",
+        "arch.speed": "6",
+        "arch.package": "CABGA256"
+      },
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "blinky.v:2.1-11.10"
+      },
+      "ports": {
+        "tick": {
+          "direction": "output",
+          "bits": [ 2037 ]
+        },
+        "led": {
+          "direction": "output",
+          "bits": [ 2036 ]
+        },
+        "clk": {
+          "direction": "input",
+          "bits": [ 2035 ]
+        }
+      },
+      "cells": {
+        "$gbuf$clk$TRELLIS_IO_IN": {
+          "hide_name": 1,
+          "type": "DCCA",
+          "parameters": {
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000101",
+            "NEXTPNR_BEL": "X31/Y0/TDCC0"
+          },
+          "port_directions": {
+            "CE": "input",
+            "CLKO": "output",
+            "CLKI": "input"
+          },
+          "connections": {
+            "CE": [  ],
+            "CLKO": [ 2277 ],
+            "CLKI": [ 2242 ]
+          }
+        },
+        "$nextpnr_CCU2C_1$CCU2_COMB1": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "0000000000001010",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICED.K1"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [  ],
+            "F": [  ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2274 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "$nextpnr_CCU2C_1$CCU2_COMB0": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "0000000000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICED.K0"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2274 ],
+            "F": [ 2055 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2250 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEC.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2250 ],
+            "F": [ 2061 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2271 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2240 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEC.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2271 ],
+            "F": [ 2060 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2054 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2046 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_1$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEB.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2054 ],
+            "F": [ 2103 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2268 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2092 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_1$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEB.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2268 ],
+            "F": [ 2102 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2097 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2090 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_2$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEA.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2097 ],
+            "F": [ 2122 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2265 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2112 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_2$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEA.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2265 ],
+            "F": [ 2121 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2077 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2110 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICED.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2077 ],
+            "F": [ 2083 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2262 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2071 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICED.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2262 ],
+            "F": [ 2082 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2076 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2069 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_4$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEC.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2076 ],
+            "F": [ 2163 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2259 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2153 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_4$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "1100110000000000",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEC.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2259 ],
+            "F": [ 2162 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2138 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2151 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_3$CCU2_COMB1": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "0110011010101010",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEB.K1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2138 ],
+            "F": [ 2144 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2256 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2131 ],
+            "A": [  ]
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_3$CCU2_COMB0": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "0110011010101010",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEB.K0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2256 ],
+            "F": [ 2143 ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2248 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [ 2129 ],
+            "A": [  ]
+          }
+        },
+        "$nextpnr_CCU2C_0$CCU2_COMB1": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "YES",
+            "INITVAL": "1111111111111111",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEA.K1"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2248 ],
+            "F": [  ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [ 2253 ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "$nextpnr_CCU2C_0$CCU2_COMB0": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "WREMUX": "WRE",
+            "CCU2_INJECT1": "NO",
+            "INITVAL": "0000000000001010",
+            "MODE": "CCU2"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEA.K0"
+          },
+          "port_directions": {
+            "OFX": "output",
+            "FCO": "output",
+            "F": "output",
+            "WCK": "input",
+            "WRE": "input",
+            "WAD3": "input",
+            "WAD2": "input",
+            "WAD1": "input",
+            "WAD0": "input",
+            "WD": "input",
+            "DI1": "input",
+            "DI0": "input",
+            "FXB": "input",
+            "FXA": "input",
+            "FCI": "input",
+            "F1": "input",
+            "M": "input",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "OFX": [  ],
+            "FCO": [ 2253 ],
+            "F": [  ],
+            "WCK": [  ],
+            "WRE": [  ],
+            "WAD3": [  ],
+            "WAD2": [  ],
+            "WAD1": [  ],
+            "WAD0": [  ],
+            "WD": [  ],
+            "DI1": [  ],
+            "DI0": [  ],
+            "FXB": [  ],
+            "FXA": [  ],
+            "FCI": [  ],
+            "F1": [  ],
+            "M": [  ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [ 2244 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_5": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEA.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2110 ],
+            "LSR": [  ],
+            "DI": [ 2121 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_edge.last_LUT4_D": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "INITVAL": "0000000011110000"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y8/SLICEA.K0",
+            "src": "/usr/bin/../share/yosys/lattice/cells_map_trellis.v:119.33-120.56",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "F": "output",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "F": [ 2216 ],
+            "D": [ 2215 ],
+            "C": [ 2240 ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_4": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICED.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2071 ],
+            "LSR": [  ],
+            "DI": [ 2083 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_edge.rose_TRELLIS_FF_Q": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y8/SLICEA.FF0",
+            "src": "blinky.v:27.5-30.8|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2237 ],
+            "LSR": [  ],
+            "DI": [ 2216 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_3": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICED.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2069 ],
+            "LSR": [  ],
+            "DI": [ 2082 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_9": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEB.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2092 ],
+            "LSR": [  ],
+            "DI": [ 2103 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "$PACKER_VCC": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "INITVAL": "1111111111111111"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X44/Y33/SLICEA.K0"
+          },
+          "port_directions": {
+            "F": "output",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "F": [ 2246 ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "clk$tr_io": {
+          "hide_name": 0,
+          "type": "TRELLIS_IO",
+          "parameters": {
+            "DATAMUX_MDDR": "PADDO",
+            "DATAMUX_ODDR": "PADDO",
+            "DIR": "INPUT"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X72/Y2/PIOC",
+            "hdlname": "u_edge clk",
+            "src": "blinky.v:22.16-22.19",
+            "IO_TYPE": "LVCMOS33"
+          },
+          "port_directions": {
+            "IOLTO": "input",
+            "IOLDO": "input",
+            "O": "output",
+            "T": "input",
+            "I": "input",
+            "B": "inout"
+          },
+          "connections": {
+            "IOLTO": [  ],
+            "IOLDO": [  ],
+            "O": [ 2242 ],
+            "T": [  ],
+            "I": [  ],
+            "B": [ 2035 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_2": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEC.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2153 ],
+            "LSR": [  ],
+            "DI": [ 2163 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "led$tr_io": {
+          "hide_name": 0,
+          "type": "TRELLIS_IO",
+          "parameters": {
+            "DATAMUX_MDDR": "PADDO",
+            "DATAMUX_ODDR": "PADDO",
+            "DIR": "OUTPUT"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X0/Y8/PIOC",
+            "hdlname": "u_edge level",
+            "src": "blinky.v:23.16-23.21",
+            "IO_TYPE": "LVCMOS33"
+          },
+          "port_directions": {
+            "IOLTO": "input",
+            "IOLDO": "input",
+            "O": "output",
+            "T": "input",
+            "I": "input",
+            "B": "inout"
+          },
+          "connections": {
+            "IOLTO": [  ],
+            "IOLDO": [  ],
+            "O": [  ],
+            "T": [  ],
+            "I": [ 2240 ],
+            "B": [ 2036 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_10": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEC.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2046 ],
+            "LSR": [  ],
+            "DI": [ 2060 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_8": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEB.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2131 ],
+            "LSR": [  ],
+            "DI": [ 2144 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_1": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X17/Y7/SLICEA.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2129 ],
+            "LSR": [  ],
+            "DI": [ 2171 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_6": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEA.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2112 ],
+            "LSR": [  ],
+            "DI": [ 2122 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_edge.last_TRELLIS_FF_Q": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "0 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y8/SLICEC.FF0",
+            "src": "blinky.v:27.5-30.8|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "M": "input",
+            "LSR": "input",
+            "Q": "output",
+            "CLK": "input"
+          },
+          "connections": {
+            "M": [ 2240 ],
+            "LSR": [  ],
+            "Q": [ 2215 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y7/SLICEC.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2151 ],
+            "LSR": [  ],
+            "DI": [ 2162 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "led_CCU2C_B1_S1_LUT4_Z": {
+          "hide_name": 0,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "INITVAL": "0000000011111111"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X17/Y7/SLICEA.K0",
+            "src": "/usr/bin/../share/yosys/lattice/cells_map_trellis.v:114.33-115.56",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "F": "output",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "F": [ 2171 ],
+            "D": [ 2129 ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        },
+        "u_count.n_TRELLIS_FF_Q_7": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEB.FF0",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2090 ],
+            "LSR": [  ],
+            "DI": [ 2102 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "led_TRELLIS_FF_Q": {
+          "hide_name": 0,
+          "type": "TRELLIS_FF",
+          "parameters": {
+            "SD": "1 ",
+            "REGSET": "RESET",
+            "LSRMUX": "LSR",
+            "GSR": "DISABLED",
+            "CLKMUX": "CLK",
+            "CEMUX": "1 "
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X19/Y7/SLICEC.FF1",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/lattice/cells_map_trellis.v:16.100-16.154",
+            "module_not_derived": "00000000000000000000000000000001"
+          },
+          "port_directions": {
+            "Q": "output",
+            "LSR": "input",
+            "DI": "input",
+            "CLK": "input"
+          },
+          "connections": {
+            "Q": [ 2240 ],
+            "LSR": [  ],
+            "DI": [ 2061 ],
+            "CLK": [ 2277 ]
+          }
+        },
+        "tick$tr_io": {
+          "hide_name": 0,
+          "type": "TRELLIS_IO",
+          "parameters": {
+            "DATAMUX_MDDR": "PADDO",
+            "DATAMUX_ODDR": "PADDO",
+            "DIR": "OUTPUT"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X20/Y0/PIOB",
+            "hdlname": "u_edge rose",
+            "src": "blinky.v:24.16-24.20",
+            "IO_TYPE": "LVCMOS33"
+          },
+          "port_directions": {
+            "IOLTO": "input",
+            "IOLDO": "input",
+            "O": "output",
+            "T": "input",
+            "I": "input",
+            "B": "inout"
+          },
+          "connections": {
+            "IOLTO": [  ],
+            "IOLDO": [  ],
+            "O": [  ],
+            "T": [  ],
+            "I": [ 2237 ],
+            "B": [ 2037 ]
+          }
+        },
+        "$PACKER_GND": {
+          "hide_name": 1,
+          "type": "TRELLIS_COMB",
+          "parameters": {
+            "INITVAL": "0000000000000000"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X18/Y6/SLICEB.K0"
+          },
+          "port_directions": {
+            "F": "output",
+            "D": "input",
+            "C": "input",
+            "B": "input",
+            "A": "input"
+          },
+          "connections": {
+            "F": [ 2244 ],
+            "D": [  ],
+            "C": [  ],
+            "B": [  ],
+            "A": [  ]
+          }
+        }
+      },
+      "netnames": {
+        "$glbnet$clk$TRELLIS_IO_IN": {
+          "hide_name": 1,
+          "bits": [ 2277 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y8/CLK0_SLICE;X19/Y8/0_0_MUXCLK0->0_0_CLK0_SLICE;5;X19/Y8/MUXCLK0;X19/Y8/0_0_CLK0->0_0_MUXCLK0;5;X22/Y8/L_HPBX0000;X22/Y8/0_0_G_VPTX0000->0_0_L_HPBX0000;5;X19/Y8/G_HPBX0000;;5;X19/Y8/CLK2_SLICE;X19/Y8/0_0_MUXCLK2->0_0_CLK2_SLICE;5;X19/Y8/MUXCLK2;X19/Y8/0_0_CLK0->0_0_MUXCLK2;5;X19/Y8/CLK0;X19/Y8/0_0_G_HPBX0000->0_0_CLK0;5;X18/Y7/CLK1_SLICE;X18/Y7/0_0_MUXCLK1->0_0_CLK1_SLICE;5;X18/Y7/MUXCLK1;X18/Y7/0_0_CLK0->0_0_MUXCLK1;5;X19/Y7/CLK1_SLICE;X19/Y7/0_0_MUXCLK1->0_0_CLK1_SLICE;5;X19/Y7/MUXCLK1;X19/Y7/0_0_CLK0->0_0_MUXCLK1;5;X19/Y7/CLK0_SLICE;X19/Y7/0_0_MUXCLK0->0_0_CLK0_SLICE;5;X19/Y7/MUXCLK0;X19/Y7/0_0_CLK0->0_0_MUXCLK0;5;X18/Y7/CLK3_SLICE;X18/Y7/0_0_MUXCLK3->0_0_CLK3_SLICE;5;X18/Y7/MUXCLK3;X18/Y7/0_0_CLK0->0_0_MUXCLK3;5;X17/Y7/G_HPBX0000;;5;X17/Y7/CLK0_SLICE;X17/Y7/0_0_MUXCLK0->0_0_CLK0_SLICE;5;X17/Y7/MUXCLK0;X17/Y7/0_0_CLK0->0_0_MUXCLK0;5;X17/Y7/CLK0;X17/Y7/0_0_G_HPBX0000->0_0_CLK0;5;X18/Y7/G_HPBX0000;;5;X18/Y7/CLK2_SLICE;X18/Y7/0_0_MUXCLK2->0_0_CLK2_SLICE;5;X18/Y7/MUXCLK2;X18/Y7/0_0_CLK0->0_0_MUXCLK2;5;X18/Y7/CLK0;X18/Y7/0_0_G_HPBX0000->0_0_CLK0;5;X21/Y13/G_VPTX0000;X21/Y13/0_0_G_HPRX0000->0_0_G_VPTX0000;5;X22/Y7/L_HPBX0000;X22/Y7/0_0_G_VPTX0000->0_0_L_HPBX0000;5;X19/Y7/G_HPBX0000;;5;X19/Y7/CLK2_SLICE;X19/Y7/0_0_MUXCLK2->0_0_CLK2_SLICE;5;X19/Y7/MUXCLK2;X19/Y7/0_0_CLK0->0_0_MUXCLK2;5;X19/Y7/CLK0;X19/Y7/0_0_G_HPBX0000->0_0_CLK0;5;X0/Y0/G_LRPCLK0;X32/Y37/-32_-37_G_VPFS0000->-32_-37_G_LRPCLK0;5;X0/Y0/G_LLPCLK0;X31/Y37/-31_-37_G_VPFS0000->-31_-37_G_LLPCLK0;5;X0/Y0/G_URPCLK0;X32/Y13/-32_-13_G_VPFS0000->-32_-13_G_URPCLK0;5;X0/Y0/G_CLKO_TDCC0;;5;X0/Y0/G_VPFS0000;X31/Y0/-31_0_G_CLKO_TDCC0->-31_0_G_VPFS0000;5;X0/Y0/G_ULPCLK0;X31/Y13/-31_-13_G_VPFS0000->-31_-13_G_ULPCLK0;5",
+            "ECP5_IS_GLOBAL": "00000000000000000000000000000001"
+          }
+        },
+        "$nextpnr_CCU2C_1$CCU2_FCI_INT": {
+          "hide_name": 1,
+          "bits": [ 2274 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCID1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2271 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCIC1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_1$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2268 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCIB1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_2$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2265 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCIA1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2262 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCID1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_4$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2259 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCIC1_SLICE;;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_3$CCU2_FCI_INT": {
+          "hide_name": 0,
+          "bits": [ 2256 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCIB1_SLICE;;1"
+          }
+        },
+        "$nextpnr_CCU2C_0$CCU2_FCI_INT": {
+          "hide_name": 1,
+          "bits": [ 2253 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCIA1_SLICE;;1"
+          }
+        },
+        "$nextpnr_CCU2C_1$CIN": {
+          "hide_name": 1,
+          "bits": [ 2250 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCOC_SLICE;;1;X19/Y7/FCID_SLICE;X19/Y7/0_0_FCOC_SLICE->0_0_FCID_SLICE;1"
+          }
+        },
+        "$nextpnr_CCU2C_0$COUT": {
+          "hide_name": 1,
+          "bits": [ 2248 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCOA_SLICE;;1;X18/Y7/FCIB_SLICE;X18/Y7/0_0_FCOA_SLICE->0_0_FCIB_SLICE;1"
+          }
+        },
+        "n[3]": {
+          "hide_name": 0,
+          "bits": [ 2153 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/Q5_SLICE;;1;X18/Y7/Q5;X18/Y7/0_0_Q5_SLICE->0_0_Q5;1;X18/Y7/A5;X18/Y7/0_0_Q5->0_0_A5;1;X18/Y7/B5_SLICE;X18/Y7/0_0_A5->0_0_B5_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[7]": {
+          "hide_name": 0,
+          "bits": [ 2112 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/Q1_SLICE;;1;X19/Y7/Q1;X19/Y7/0_0_Q1_SLICE->0_0_Q1;1;X19/Y7/B1;X19/Y7/0_0_Q1->0_0_B1;1;X19/Y7/B1_SLICE;X19/Y7/0_0_B1->0_0_B1_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[6]": {
+          "hide_name": 0,
+          "bits": [ 2110 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/Q0_SLICE;;1;X19/Y7/Q0;X19/Y7/0_0_Q0_SLICE->0_0_Q0;1;X19/Y7/V00T0000;X19/Y7/0_0_Q0->0_0_V00T0000;1;X19/Y7/B0;X19/Y7/0_0_V00T0000->0_0_B0;1;X19/Y7/B0_SLICE;X19/Y7/0_0_B0->0_0_B0_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[2]": {
+          "hide_name": 0,
+          "bits": [ 2151 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/Q4_SLICE;;1;X18/Y7/Q4;X18/Y7/0_0_Q4_SLICE->0_0_Q4;1;X18/Y7/H00R0000;X18/Y7/0_0_Q4->0_0_H00R0000;1;X18/Y7/B4;X18/Y7/0_0_H00R0000->0_0_B4;1;X18/Y7/B4_SLICE;X18/Y7/0_0_B4->0_0_B4_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "$PACKER_GND_NET": {
+          "hide_name": 1,
+          "bits": [ 2244 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y6/F2_SLICE;;1;X18/Y6/F2;X18/Y6/0_0_F2_SLICE->0_0_F2;1;X18/Y7/V02S0201;X18/Y6/0_0_F2->0_1_V02S0201;1;X18/Y7/H00L0000;X18/Y7/0_0_V02S0201->0_0_H00L0000;1;X18/Y7/A0;X18/Y7/0_0_H00L0000->0_0_A0;1;X18/Y7/A0_SLICE;X18/Y7/0_0_A0->0_0_A0_SLICE;1"
+          }
+        },
+        "led_CCU2C_B1_S1[9]": {
+          "hide_name": 0,
+          "bits": [ 2103 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F3_SLICE;;1;X19/Y7/F3;X19/Y7/0_0_F3_SLICE->0_0_F3;1;X19/Y7/DI3;X19/Y7/0_0_F3->0_0_DI3;1;X19/Y7/DI3_SLICE;X19/Y7/0_0_DI3->0_0_DI3_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[8]": {
+          "hide_name": 0,
+          "bits": [ 2102 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F2_SLICE;;1;X19/Y7/F2;X19/Y7/0_0_F2_SLICE->0_0_F2;1;X19/Y7/DI2;X19/Y7/0_0_F2->0_0_DI2;1;X19/Y7/DI2_SLICE;X19/Y7/0_0_DI2->0_0_DI2_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "clk$TRELLIS_IO_IN": {
+          "hide_name": 0,
+          "bits": [ 2242 ] ,
+          "attributes": {
+            "ROUTING": "X72/Y2/JPADDIC_PIO;;1;X72/Y2/JDIC;X72/Y2/0_0_JPADDIC_PIO->0_0_JDIC;1;X71/Y4/JF5;X72/Y2/0_0_JDIC->-1_2_JF5;1;X71/Y1/V06N0303;X71/Y4/0_0_JF5->0_-3_V06N0303;1;X68/Y1/H06W0303;X71/Y1/0_0_V06N0303->-3_0_H06W0303;1;X62/Y1/H06W0003;X65/Y1/3_0_H06W0303->-3_0_H06W0003;1;X56/Y1/H06W0103;X59/Y1/3_0_H06W0003->-3_0_H06W0103;1;X50/Y1/H06W0103;X53/Y1/3_0_H06W0103->-3_0_H06W0103;1;X44/Y1/H06W0103;X47/Y1/3_0_H06W0103->-3_0_H06W0103;1;X40/Y1/H02W0201;X41/Y1/3_0_H06W0103->-1_0_H02W0201;1;X39/Y1/JD7;X39/Y1/1_0_H02W0201->0_0_JD7;1;X0/Y0/G_JTRQPCLKCIB1;X31/Y0/8_1_JD7->-31_0_G_JTRQPCLKCIB1;1;X0/Y0/G_TDCC0CLKI;X31/Y0/-31_0_G_JTRQPCLKCIB1->-31_0_G_TDCC0CLKI;1;X0/Y0/G_CLKI_TDCC0;X31/Y0/-31_0_G_TDCC0CLKI->-31_0_G_CLKI_TDCC0;1",
+            "hdlname": "u_edge clk",
+            "src": "blinky.v:22.16-22.19"
+          }
+        },
+        "led_CCU2C_B1_S1[1]": {
+          "hide_name": 0,
+          "bits": [ 2144 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/F3_SLICE;;1;X18/Y7/F3;X18/Y7/0_0_F3_SLICE->0_0_F3;1;X18/Y7/DI3;X18/Y7/0_0_F3->0_0_DI3;1;X18/Y7/DI3_SLICE;X18/Y7/0_0_DI3->0_0_DI3_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_2_COUT": {
+          "hide_name": 0,
+          "bits": [ 2097 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCOA_SLICE;;1;X19/Y7/FCIB_SLICE;X19/Y7/0_0_FCOA_SLICE->0_0_FCIB_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_3_S0": {
+          "hide_name": 0,
+          "bits": [ 2143 ] ,
+          "attributes": {
+            "ROUTING": " ",
+            "unused_bits": "0 "
+          }
+        },
+        "led_CCU2C_B1_S1[0]": {
+          "hide_name": 0,
+          "bits": [ 2171 ] ,
+          "attributes": {
+            "ROUTING": "X17/Y7/F0_SLICE;;1;X17/Y7/F0;X17/Y7/0_0_F0_SLICE->0_0_F0;1;X17/Y7/DI0;X17/Y7/0_0_F0->0_0_DI0;1;X17/Y7/DI0_SLICE;X17/Y7/0_0_DI0->0_0_DI0_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "n[9]": {
+          "hide_name": 0,
+          "bits": [ 2092 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/Q3_SLICE;;1;X19/Y7/Q3;X19/Y7/0_0_Q3_SLICE->0_0_Q3;1;X19/Y7/B3;X19/Y7/0_0_Q3->0_0_B3;1;X19/Y7/B3_SLICE;X19/Y7/0_0_B3->0_0_B3_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[8]": {
+          "hide_name": 0,
+          "bits": [ 2090 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/Q2_SLICE;;1;X19/Y7/Q2;X19/Y7/0_0_Q2_SLICE->0_0_Q2;1;X19/Y7/H00L0000;X19/Y7/0_0_Q2->0_0_H00L0000;1;X19/Y7/B2;X19/Y7/0_0_H00L0000->0_0_B2;1;X19/Y7/B2_SLICE;X19/Y7/0_0_B2->0_0_B2_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "u_edge.rose_TRELLIS_FF_Q_DI": {
+          "hide_name": 0,
+          "bits": [ 2216 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y8/F0_SLICE;;1;X19/Y8/F0;X19/Y8/0_0_F0_SLICE->0_0_F0;1;X19/Y8/DI0;X19/Y8/0_0_F0->0_0_DI0;1;X19/Y8/DI0_SLICE;X19/Y8/0_0_DI0->0_0_DI0_SLICE;1"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_3_COUT": {
+          "hide_name": 0,
+          "bits": [ 2138 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCOB_SLICE;;1;X18/Y7/FCIC_SLICE;X18/Y7/0_0_FCOB_SLICE->0_0_FCIC_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[5]": {
+          "hide_name": 0,
+          "bits": [ 2083 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/F7_SLICE;;1;X18/Y7/F7;X18/Y7/0_0_F7_SLICE->0_0_F7;1;X18/Y7/DI7;X18/Y7/0_0_F7->0_0_DI7;1;X18/Y7/DI7_SLICE;X18/Y7/0_0_DI7->0_0_DI7_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[4]": {
+          "hide_name": 0,
+          "bits": [ 2082 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/F6_SLICE;;1;X18/Y7/F6;X18/Y7/0_0_F6_SLICE->0_0_F6;1;X18/Y7/DI6;X18/Y7/0_0_F6->0_0_DI6;1;X18/Y7/DI6_SLICE;X18/Y7/0_0_DI6->0_0_DI6_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "u_edge.last": {
+          "hide_name": 0,
+          "bits": [ 2215 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y8/Q4_SLICE;;1;X19/Y8/Q4;X19/Y8/0_0_Q4_SLICE->0_0_Q4;1;X19/Y7/V01N0001;X19/Y8/0_0_Q4->0_-1_V01N0001;1;X19/Y8/C0;X19/Y8/0_-1_V01N0001->0_0_C0;1;X19/Y8/D0_SLICE;X19/Y8/0_0_C0->0_0_D0_SLICE;1",
+            "src": "blinky.v:26.9-26.13",
+            "hdlname": "u_edge last"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 2035 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_COUT": {
+          "hide_name": 0,
+          "bits": [ 2077 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCO_SLICE;;1;X18/Y7/FCO;X18/Y7/0_0_FCO_SLICE->0_0_FCO;1;X19/Y7/HFIE0000;X18/Y7/0_0_FCO->1_0_HFIE0000;1;X19/Y7/FCI;X19/Y7/0_0_HFIE0000->0_0_FCI;1;X19/Y7/FCI_SLICE;X19/Y7/0_0_FCI->0_0_FCI_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_4_COUT": {
+          "hide_name": 0,
+          "bits": [ 2076 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/FCOC_SLICE;;1;X18/Y7/FCID_SLICE;X18/Y7/0_0_FCOC_SLICE->0_0_FCID_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[3]": {
+          "hide_name": 0,
+          "bits": [ 2163 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/F5_SLICE;;1;X18/Y7/F5;X18/Y7/0_0_F5_SLICE->0_0_F5;1;X18/Y7/DI5;X18/Y7/0_0_F5->0_0_DI5;1;X18/Y7/DI5_SLICE;X18/Y7/0_0_DI5->0_0_DI5_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "n[1]": {
+          "hide_name": 0,
+          "bits": [ 2131 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/Q3_SLICE;;1;X18/Y7/Q3;X18/Y7/0_0_Q3_SLICE->0_0_Q3;1;X18/Y7/B3;X18/Y7/0_0_Q3->0_0_B3;1;X18/Y7/B3_SLICE;X18/Y7/0_0_B3->0_0_B3_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[5]": {
+          "hide_name": 0,
+          "bits": [ 2071 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/Q7_SLICE;;1;X18/Y7/Q7;X18/Y7/0_0_Q7_SLICE->0_0_Q7;1;X18/Y7/A7;X18/Y7/0_0_Q7->0_0_A7;1;X18/Y7/B7_SLICE;X18/Y7/0_0_A7->0_0_B7_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[4]": {
+          "hide_name": 0,
+          "bits": [ 2069 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/Q6_SLICE;;1;X18/Y7/Q6;X18/Y7/0_0_Q6_SLICE->0_0_Q6;1;X18/Y7/V00B0000;X18/Y7/0_0_Q6->0_0_V00B0000;1;X18/Y7/B6;X18/Y7/0_0_V00B0000->0_0_B6;1;X18/Y7/B6_SLICE;X18/Y7/0_0_B6->0_0_B6_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[0]": {
+          "hide_name": 0,
+          "bits": [ 2129 ] ,
+          "attributes": {
+            "ROUTING": "X17/Y7/D0;X17/Y7/0_0_Q0->0_0_D0;1;X17/Y7/D0_SLICE;X17/Y7/0_0_D0->0_0_D0_SLICE;1;X17/Y7/Q0_SLICE;;1;X17/Y7/Q0;X17/Y7/0_0_Q0_SLICE->0_0_Q0;1;X18/Y7/H01E0001;X17/Y7/0_0_Q0->1_0_H01E0001;1;X18/Y7/A2;X18/Y7/0_0_H01E0001->0_0_A2;1;X18/Y7/B2_SLICE;X18/Y7/0_0_A2->0_0_B2_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "led_CCU2C_B1_S1[2]": {
+          "hide_name": 0,
+          "bits": [ 2162 ] ,
+          "attributes": {
+            "ROUTING": "X18/Y7/F4_SLICE;;1;X18/Y7/F4;X18/Y7/0_0_F4_SLICE->0_0_F4;1;X18/Y7/DI4;X18/Y7/0_0_F4->0_0_DI4;1;X18/Y7/DI4_SLICE;X18/Y7/0_0_DI4->0_0_DI4_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[11]": {
+          "hide_name": 0,
+          "bits": [ 2061 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F5_SLICE;;1;X19/Y7/F5;X19/Y7/0_0_F5_SLICE->0_0_F5;1;X19/Y7/DI5;X19/Y7/0_0_F5->0_0_DI5;1;X19/Y7/DI5_SLICE;X19/Y7/0_0_DI5->0_0_DI5_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[10]": {
+          "hide_name": 0,
+          "bits": [ 2060 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F4_SLICE;;1;X19/Y7/F4;X19/Y7/0_0_F4_SLICE->0_0_F4;1;X19/Y7/DI4;X19/Y7/0_0_F4->0_0_DI4;1;X19/Y7/DI4_SLICE;X19/Y7/0_0_DI4->0_0_DI4_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led": {
+          "hide_name": 0,
+          "bits": [ 2036 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "led_CCU2C_B1_S1[7]": {
+          "hide_name": 0,
+          "bits": [ 2122 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F1_SLICE;;1;X19/Y7/F1;X19/Y7/0_0_F1_SLICE->0_0_F1;1;X19/Y7/DI1;X19/Y7/0_0_F1->0_0_DI1;1;X19/Y7/DI1_SLICE;X19/Y7/0_0_DI1->0_0_DI1_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_COUT": {
+          "hide_name": 0,
+          "bits": [ 2055 ] ,
+          "attributes": {
+            "ROUTING": " ",
+            "unused_bits": "0 ",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1_CCU2C_S1_1_COUT": {
+          "hide_name": 0,
+          "bits": [ 2054 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/FCOB_SLICE;;1;X19/Y7/FCIC_SLICE;X19/Y7/0_0_FCOB_SLICE->0_0_FCIC_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4|/usr/bin/../share/yosys/lattice/ccu2c_sim.vh:9.9-9.13",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_CCU2C_B1_S1[6]": {
+          "hide_name": 0,
+          "bits": [ 2121 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/F0_SLICE;;1;X19/Y7/F0;X19/Y7/0_0_F0_SLICE->0_0_F0;1;X19/Y7/DI0;X19/Y7/0_0_F0->0_0_DI0;1;X19/Y7/DI0_SLICE;X19/Y7/0_0_DI0->0_0_DI0_SLICE;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/lattice/arith_map_ccu2c.v:34.26-34.27",
+            "force_downto": "00000000000000000000000000000001"
+          }
+        },
+        "tick": {
+          "hide_name": 0,
+          "bits": [ 2037 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "led$TRELLIS_IO_OUT": {
+          "hide_name": 0,
+          "bits": [ 2240 ] ,
+          "attributes": {
+            "ROUTING": "X16/Y8/H06W0203;X19/Y8/0_-1_V01S0000->-3_0_H06W0203;1;X10/Y8/H06W0303;X13/Y8/3_0_H06W0203->-3_0_H06W0303;1;X4/Y8/H06W0303;X7/Y8/3_0_H06W0303->-3_0_H06W0303;1;X1/Y9/V02S0501;X1/Y8/3_0_H06W0303->0_1_V02S0501;1;X1/Y10/JA0;X1/Y10/0_-1_V02S0501->0_0_JA0;1;X0/Y8/JPADDOC;X0/Y8/1_2_JA0->0_0_JPADDOC;1;X0/Y8/PADDOC_PIO;X0/Y8/0_0_JPADDOC->0_0_PADDOC_PIO;1;X19/Y7/A5;X19/Y7/0_0_Q5->0_0_A5;1;X19/Y7/B5_SLICE;X19/Y7/0_0_A5->0_0_B5_SLICE;1;X19/Y8/V02S0501;X19/Y7/0_0_Q5->0_1_V02S0501;1;X19/Y8/V00T0100;X19/Y8/0_0_V02S0501->0_0_V00T0100;1;X19/Y8/M4;X19/Y8/0_0_V00T0100->0_0_M4;1;X19/Y8/M4_SLICE;X19/Y8/0_0_M4->0_0_M4_SLICE;1;X19/Y7/Q5_SLICE;;1;X19/Y7/Q5;X19/Y7/0_0_Q5_SLICE->0_0_Q5;1;X19/Y7/V01S0000;X19/Y7/0_0_Q5->0_0_V01S0000;1;X19/Y8/D0;X19/Y8/0_-1_V01S0000->0_0_D0;1;X19/Y8/C0_SLICE;X19/Y8/0_0_D0->0_0_C0_SLICE;1",
+            "hdlname": "u_edge level",
+            "src": "blinky.v:23.16-23.21"
+          }
+        },
+        "n[10]": {
+          "hide_name": 0,
+          "bits": [ 2046 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y7/Q4_SLICE;;1;X19/Y7/Q4;X19/Y7/0_0_Q4_SLICE->0_0_Q4;1;X19/Y7/H00R0000;X19/Y7/0_0_Q4->0_0_H00R0000;1;X19/Y7/B4;X19/Y7/0_0_H00R0000->0_0_B4;1;X19/Y7/B4_SLICE;X19/Y7/0_0_B4->0_0_B4_SLICE;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "tick$TRELLIS_IO_OUT": {
+          "hide_name": 0,
+          "bits": [ 2237 ] ,
+          "attributes": {
+            "ROUTING": "X19/Y8/Q0_SLICE;;1;X19/Y8/Q0;X19/Y8/0_0_Q0_SLICE->0_0_Q0;1;X19/Y7/V01N0101;X19/Y8/0_0_Q0->0_-1_V01N0101;1;X19/Y4/V06N0303;X19/Y7/0_0_V01N0101->0_-3_V06N0303;1;X20/Y1/H02E0501;X19/Y1/0_3_V06N0303->1_0_H02E0501;1;X21/Y1/JA0;X21/Y1/-1_0_H02E0501->0_0_JA0;1;X20/Y0/JPADDOB;X20/Y0/1_1_JA0->0_0_JPADDOB;1;X20/Y0/PADDOB_PIO;X20/Y0/0_0_JPADDOB->0_0_PADDOB_PIO;1",
+            "hdlname": "u_edge rose",
+            "src": "blinky.v:24.16-24.20"
+          }
+        },
+        "$PACKER_VCC_NET": {
+          "hide_name": 1,
+          "bits": [ 2246 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        }
+      }
+    }
+  }
+}

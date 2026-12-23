@@ -1,0 +1,1250 @@
+{
+  "creator": "Next Generation Place and Route (Version 0.10-5)",
+  "modules": {
+    "top": {
+      "settings": {
+        "route": "00000000000000000000000000000001",
+        "router/tmg_ripup": "0 ",
+        "router1/useEstimate": "1 ",
+        "router1/fullCleanupReroute": "1 ",
+        "router1/cleanupReroute": "1 ",
+        "router1/maxIterCnt": "200",
+        "place": "00000000000000000000000000000001",
+        "placer1/startTemp": "1.000000",
+        "placer1/minBelsForGridPick": "64",
+        "placer1/netShareWeight": "0.000000",
+        "placer1/constraintWeight": "10.000000",
+        "placerHeap/cellPlacementTimeout": "8",
+        "placerHeap/netShareWeight": "0.000000",
+        "placerHeap/parallelRefine": "0 ",
+        "pack": "00000000000000000000000000000001",
+        "synth": "00000000000000000000000000000001",
+        "placerHeap/timingWeight": "10 ",
+        "placerHeap/criticalityExponent": "2",
+        "placerHeap/beta": "0.900000",
+        "placerHeap/alpha": "0.100000",
+        "seed": "0011000101000001010110010010011001010011010110001001011110010011",
+        "arch.type": "hx1k",
+        "arch.name": "ARCHNAME",
+        "router": "router1",
+        "placer": "heap",
+        "auto_freq": "00000000000000000000000000000000",
+        "slack_redist_iter": "00000000000000000000000000000000",
+        "timing_driven": "00000000000000000000000000000001",
+        "target_freq": "50000000.000000",
+        "pcf_allow_unconstrained": "1",
+        "arch.package": "vq100"
+      },
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "blinky.v:2.1-11.10"
+      },
+      "ports": {
+        "tick": {
+          "direction": "output",
+          "bits": [ 656 ]
+        },
+        "led": {
+          "direction": "output",
+          "bits": [ 655 ]
+        },
+        "clk": {
+          "direction": "input",
+          "bits": [ 654 ]
+        }
+      },
+      "cells": {
+        "$nextpnr_ICESTORM_LC_0": {
+          "hide_name": 1,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "1",
+            "CIN_CONST": "1",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "0",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000000000000"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc0"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 861 ],
+            "O": [  ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [  ],
+            "CIN": [  ],
+            "I3": [  ],
+            "I2": [  ],
+            "I1": [ 688 ],
+            "I0": [  ]
+          }
+        },
+        "$gbuf_clk$SB_IO_IN_$glb_clk": {
+          "hide_name": 1,
+          "type": "SB_GB",
+          "parameters": {
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X13/Y9/gb"
+          },
+          "port_directions": {
+            "GLOBAL_BUFFER_OUTPUT": "output",
+            "USER_SIGNAL_TO_GLOBAL_BUFFER": "input"
+          },
+          "connections": {
+            "GLOBAL_BUFFER_OUTPUT": [ 859 ],
+            "USER_SIGNAL_TO_GLOBAL_BUFFER": [ 837 ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_4_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc6",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 716 ],
+            "O": [ 733 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 729 ],
+            "I3": [ 729 ],
+            "I2": [ 733 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_8_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc2",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 768 ],
+            "O": [ 785 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 781 ],
+            "I3": [ 781 ],
+            "I2": [ 785 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_5_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc5",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 729 ],
+            "O": [ 746 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 742 ],
+            "I3": [ 742 ],
+            "I2": [ 746 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_8_D_SB_LUT4_O_I3_SB_CARRY_CO$CARRY": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "0",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000001010101"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc1"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 781 ],
+            "O": [ 834 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [  ],
+            "CIN": [ 861 ],
+            "I3": [  ],
+            "I2": [ 797 ],
+            "I1": [ 834 ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_3_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc7",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 703 ],
+            "O": [ 720 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 716 ],
+            "I3": [ 716 ],
+            "I2": [ 720 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "$PACKER_GND": {
+          "hide_name": 1,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "0",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000000000000"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X12/Y10/lc6"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 832 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [  ],
+            "CIN": [  ],
+            "I3": [  ],
+            "I2": [  ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y15/lc2",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 672 ],
+            "O": [ 678 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 674 ],
+            "I3": [ 674 ],
+            "I2": [ 678 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_7_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc3",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 755 ],
+            "O": [ 772 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 768 ],
+            "I3": [ 768 ],
+            "I2": [ 772 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_2_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y15/lc0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 701 ],
+            "O": [ 707 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 703 ],
+            "I3": [ 703 ],
+            "I2": [ 707 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_1_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y15/lc1",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 674 ],
+            "O": [ 684 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 701 ],
+            "I3": [ 701 ],
+            "I2": [ 684 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "clk$sb_io": {
+          "hide_name": 0,
+          "type": "SB_IO",
+          "parameters": {
+            "IO_STANDARD": "SB_LVCMOS",
+            "NEG_TRIGGER": "0",
+            "PULLUP": "0",
+            "PIN_TYPE": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X13/Y9/io0",
+            "hdlname": "u_edge clk",
+            "src": "blinky.v:22.16-22.19"
+          },
+          "port_directions": {
+            "D_IN_1": "output",
+            "D_IN_0": "output",
+            "D_OUT_1": "input",
+            "D_OUT_0": "input",
+            "OUTPUT_ENABLE": "input",
+            "OUTPUT_CLK": "input",
+            "INPUT_CLK": "input",
+            "CLOCK_ENABLE": "input",
+            "LATCH_INPUT_VALUE": "input",
+            "PACKAGE_PIN": "inout"
+          },
+          "connections": {
+            "D_IN_1": [  ],
+            "D_IN_0": [ 837 ],
+            "D_OUT_1": [  ],
+            "D_OUT_0": [  ],
+            "OUTPUT_ENABLE": [  ],
+            "OUTPUT_CLK": [  ],
+            "INPUT_CLK": [  ],
+            "CLOCK_ENABLE": [  ],
+            "LATCH_INPUT_VALUE": [  ],
+            "PACKAGE_PIN": [ 654 ]
+          }
+        },
+        "u_edge.last_SB_LUT4_I3_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000011110000"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X4/Y16/lc5",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:27.5-30.8|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 839 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [  ],
+            "I3": [ 814 ],
+            "I2": [ 842 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_9_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y13/lc6",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 797 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [  ],
+            "I3": [ 688 ],
+            "I2": [ 797 ],
+            "I1": [ 834 ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_6_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "1",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y14/lc4",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [ 742 ],
+            "O": [ 759 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [ 755 ],
+            "I3": [ 755 ],
+            "I2": [ 759 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_count.n_SB_DFF_Q_10_D_SB_LUT4_O_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000011111111"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y13/lc7",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 688 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [  ],
+            "I3": [ 688 ],
+            "I2": [  ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "led_SB_LUT4_I2_LC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0110100110010110"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X5/Y15/lc3",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:18.5-18.42|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 842 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [  ],
+            "I3": [ 672 ],
+            "I2": [ 842 ],
+            "I1": [  ],
+            "I0": [  ]
+          }
+        },
+        "u_edge.last_SB_DFF_Q_DFFLC": {
+          "hide_name": 0,
+          "type": "ICESTORM_LC",
+          "parameters": {
+            "CIN_SET": "0",
+            "CIN_CONST": "0",
+            "ASYNC_SR": "0",
+            "SET_NORESET": "0",
+            "DFF_ENABLE": "1",
+            "CARRY_ENABLE": "0",
+            "NEG_CLK": "0",
+            "LUT_INIT": "0000000000000010"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X4/Y15/lc0",
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "blinky.v:27.5-30.8|/usr/bin/../share/yosys/ice40/ff_map.v:2.51-2.90"
+          },
+          "port_directions": {
+            "COUT": "output",
+            "O": "output",
+            "LO": "output",
+            "SR": "input",
+            "CEN": "input",
+            "CLK": "input",
+            "CIN": "input",
+            "I3": "input",
+            "I2": "input",
+            "I1": "input",
+            "I0": "input"
+          },
+          "connections": {
+            "COUT": [  ],
+            "O": [ 814 ],
+            "LO": [  ],
+            "SR": [  ],
+            "CEN": [  ],
+            "CLK": [ 859 ],
+            "CIN": [  ],
+            "I3": [  ],
+            "I2": [  ],
+            "I1": [  ],
+            "I0": [ 842 ]
+          }
+        },
+        "tick$sb_io": {
+          "hide_name": 0,
+          "type": "SB_IO",
+          "parameters": {
+            "IO_STANDARD": "SB_LVCMOS",
+            "NEG_TRIGGER": "0",
+            "PULLUP": "0",
+            "PIN_TYPE": "00000000000000000000000000011001"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X4/Y17/io0",
+            "hdlname": "u_edge rose",
+            "src": "blinky.v:24.16-24.20"
+          },
+          "port_directions": {
+            "D_IN_1": "output",
+            "D_IN_0": "output",
+            "D_OUT_1": "input",
+            "D_OUT_0": "input",
+            "OUTPUT_ENABLE": "input",
+            "OUTPUT_CLK": "input",
+            "INPUT_CLK": "input",
+            "CLOCK_ENABLE": "input",
+            "LATCH_INPUT_VALUE": "input",
+            "PACKAGE_PIN": "inout"
+          },
+          "connections": {
+            "D_IN_1": [  ],
+            "D_IN_0": [  ],
+            "D_OUT_1": [  ],
+            "D_OUT_0": [ 839 ],
+            "OUTPUT_ENABLE": [  ],
+            "OUTPUT_CLK": [  ],
+            "INPUT_CLK": [  ],
+            "CLOCK_ENABLE": [  ],
+            "LATCH_INPUT_VALUE": [  ],
+            "PACKAGE_PIN": [ 656 ]
+          }
+        },
+        "led$sb_io": {
+          "hide_name": 0,
+          "type": "SB_IO",
+          "parameters": {
+            "IO_STANDARD": "SB_LVCMOS",
+            "NEG_TRIGGER": "0",
+            "PULLUP": "0",
+            "PIN_TYPE": "00000000000000000000000000011001"
+          },
+          "attributes": {
+            "BEL_STRENGTH": "00000000000000000000000000000001",
+            "NEXTPNR_BEL": "X4/Y17/io1",
+            "hdlname": "u_edge level",
+            "src": "blinky.v:23.16-23.21"
+          },
+          "port_directions": {
+            "D_IN_1": "output",
+            "D_IN_0": "output",
+            "D_OUT_1": "input",
+            "D_OUT_0": "input",
+            "OUTPUT_ENABLE": "input",
+            "OUTPUT_CLK": "input",
+            "INPUT_CLK": "input",
+            "CLOCK_ENABLE": "input",
+            "LATCH_INPUT_VALUE": "input",
+            "PACKAGE_PIN": "inout"
+          },
+          "connections": {
+            "D_IN_1": [  ],
+            "D_IN_0": [  ],
+            "D_OUT_1": [  ],
+            "D_OUT_0": [ 842 ],
+            "OUTPUT_ENABLE": [  ],
+            "OUTPUT_CLK": [  ],
+            "INPUT_CLK": [  ],
+            "CLOCK_ENABLE": [  ],
+            "LATCH_INPUT_VALUE": [  ],
+            "PACKAGE_PIN": [ 655 ]
+          }
+        }
+      },
+      "netnames": {
+        "$nextpnr_ICESTORM_LC_0$O": {
+          "hide_name": 1,
+          "bits": [ 861 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_0:cout;;1"
+          }
+        },
+        "clk$SB_IO_IN_$glb_clk": {
+          "hide_name": 0,
+          "bits": [ 859 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_global:clk;X5/Y14/0.1.glb_netwk_2.->.5.14.lutff_global:clk;1;X4/Y16/lutff_global:clk;X4/Y16/0.1.glb_netwk_2.->.4.16.lutff_global:clk;1;X5/Y13/lutff_global:clk;X5/Y13/0.1.glb_netwk_2.->.5.13.lutff_global:clk;1;X4/Y15/lutff_global:clk;X4/Y15/0.1.glb_netwk_2.->.4.15.lutff_global:clk;1;X0/Y1/glb_netwk_2;;1;X5/Y15/lutff_global:clk;X5/Y15/0.1.glb_netwk_2.->.5.15.lutff_global:clk;1"
+          }
+        },
+        "$PACKER_GND_NET": {
+          "hide_name": 1,
+          "bits": [ 832 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "n[7]": {
+          "hide_name": 0,
+          "bits": [ 720 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_7:out;;1;X5/Y14/local_g2_7;X5/Y14/5.14.lutff_7:out.->.5.14.local_g2_7;1;X5/Y14/lutff_7:in_2;X5/Y14/5.14.local_g2_7.->.5.14.lutff_7:in_2;1;X5/Y14/lutff_7:in_2_lut;X5/Y14/5.14.lutff_7:in_2.->.5.14.lutff_7:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[1]": {
+          "hide_name": 0,
+          "bits": [ 797 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y13/local_g0_6;X5/Y13/5.13.lutff_6:out.->.5.13.local_g0_6;1;X5/Y13/lutff_6:in_2;X5/Y13/5.13.local_g0_6.->.5.13.lutff_6:in_2;1;X5/Y13/lutff_6:in_2_lut;X5/Y13/5.13.lutff_6:in_2.->.5.13.lutff_6:in_2_lut;1;X5/Y13/lutff_6:out;;1;X5/Y14/local_g1_6;X5/Y14/5.13.lutff_6:out.->.5.14.local_g1_6;1;X5/Y14/lutff_1:in_2;X5/Y14/5.14.local_g1_6.->.5.14.lutff_1:in_2;1;X5/Y14/lutff_1:in_2_lut;X5/Y14/5.14.lutff_1:in_2.->.5.14.lutff_1:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "u_count.n_SB_DFF_Q_3_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 716 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_7:in_3;X5/Y14/5.14.lutff_6:cout.->.5.14.lutff_7:in_3;1;X5/Y14/lutff_7:in_3_lut;X5/Y14/5.14.lutff_7:in_3.->.5.14.lutff_7:in_3_lut;1;X5/Y14/lutff_6:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "u_count.n_SB_DFF_Q_7_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 768 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_3:in_3;X5/Y14/5.14.lutff_2:cout.->.5.14.lutff_3:in_3;1;X5/Y14/lutff_3:in_3_lut;X5/Y14/5.14.lutff_3:in_3.->.5.14.lutff_3:in_3_lut;1;X5/Y14/lutff_2:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "tick$SB_IO_OUT": {
+          "hide_name": 0,
+          "bits": [ 839 ] ,
+          "attributes": {
+            "ROUTING": "X4/Y16/lutff_5:out;;1;X4/Y17/local_g1_5;X4/Y17/4.16.lutff_5:out.->.4.17.local_g1_5;1;X4/Y17/io_0:D_OUT_0;X4/Y17/4.17.local_g1_5.->.4.17.io_0:D_OUT_0;1",
+            "hdlname": "u_edge rose",
+            "src": "blinky.v:24.16-24.20"
+          }
+        },
+        "u_edge.last": {
+          "hide_name": 0,
+          "bits": [ 814 ] ,
+          "attributes": {
+            "ROUTING": "X4/Y15/lutff_0:out;;1;X4/Y16/local_g1_0;X4/Y16/4.15.lutff_0:out.->.4.16.local_g1_0;1;X4/Y16/lutff_5:in_0;X4/Y16/4.16.local_g1_0.->.4.16.lutff_5:in_0;1;X4/Y16/lutff_5:in_3_lut;X4/Y16/4.16.lutff_5:in_0.->.4.16.lutff_5:in_3_lut;1",
+            "src": "blinky.v:26.9-26.13",
+            "hdlname": "u_edge last"
+          }
+        },
+        "n[8]": {
+          "hide_name": 0,
+          "bits": [ 707 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_0:out;;1;X5/Y15/local_g3_0;X5/Y15/5.15.lutff_0:out.->.5.15.local_g3_0;1;X5/Y15/lutff_0:in_1;X5/Y15/5.15.local_g3_0.->.5.15.lutff_0:in_1;1;X5/Y15/lutff_0:in_2_lut;X5/Y15/5.15.lutff_0:in_1.->.5.15.lutff_0:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[6]": {
+          "hide_name": 0,
+          "bits": [ 733 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_6:out;;1;X5/Y14/local_g3_6;X5/Y14/5.14.lutff_6:out.->.5.14.local_g3_6;1;X5/Y14/lutff_6:in_1;X5/Y14/5.14.local_g3_6.->.5.14.lutff_6:in_1;1;X5/Y14/lutff_6:in_2_lut;X5/Y14/5.14.lutff_6:in_1.->.5.14.lutff_6:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "u_count.n_SB_DFF_Q_2_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 703 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_0:in_3;X5/Y15/5.15.carry_in_mux.->.5.15.lutff_0:in_3;1;X5/Y15/lutff_0:in_3_lut;X5/Y15/5.15.lutff_0:in_3.->.5.15.lutff_0:in_3_lut;1;X5/Y14/lutff_7:cout;;1;X5/Y15/carry_in_mux;X5/Y15/5.14.lutff_7:cout.->.5.15.carry_in_mux;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "u_count.n_SB_DFF_Q_1_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 701 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_1:in_3;X5/Y15/5.15.lutff_0:cout.->.5.15.lutff_1:in_3;1;X5/Y15/lutff_1:in_3_lut;X5/Y15/5.15.lutff_1:in_3.->.5.15.lutff_1:in_3_lut;1;X5/Y15/lutff_0:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "u_count.n_SB_DFF_Q_4_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 729 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_6:in_3;X5/Y14/5.14.lutff_5:cout.->.5.14.lutff_6:in_3;1;X5/Y14/lutff_6:in_3_lut;X5/Y14/5.14.lutff_6:in_3.->.5.14.lutff_6:in_3_lut;1;X5/Y14/lutff_5:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "n[4]": {
+          "hide_name": 0,
+          "bits": [ 759 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_4:out;;1;X5/Y14/local_g0_4;X5/Y14/5.14.lutff_4:out.->.5.14.local_g0_4;1;X5/Y14/lutff_4:in_2;X5/Y14/5.14.local_g0_4.->.5.14.lutff_4:in_2;1;X5/Y14/lutff_4:in_2_lut;X5/Y14/5.14.lutff_4:in_2.->.5.14.lutff_4:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "$PACKER_VCC_NET": {
+          "hide_name": 1,
+          "bits": [ 834 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y13/local_g1_1;X5/Y13/5.14.lutff_1:out.->.5.13.local_g1_1;1;X5/Y13/lutff_6:in_0;X5/Y13/5.13.local_g1_1.->.5.13.lutff_6:in_0;1;X5/Y13/lutff_6:in_1_lut;X5/Y13/5.13.lutff_6:in_0.->.5.13.lutff_6:in_1_lut;1;X5/Y14/lutff_1:out;;1;X5/Y14/local_g3_1;X5/Y14/5.14.lutff_1:out.->.5.14.local_g3_1;1;X5/Y14/lutff_1:in_1;X5/Y14/5.14.local_g3_1.->.5.14.lutff_1:in_1;1;X5/Y14/lutff_1:in_1_lut;X5/Y14/5.14.lutff_1:in_1.->.5.14.lutff_1:in_1_lut;1"
+          }
+        },
+        "u_count.n_SB_DFF_Q_6_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 755 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_4:in_3;X5/Y14/5.14.lutff_3:cout.->.5.14.lutff_4:in_3;1;X5/Y14/lutff_4:in_3_lut;X5/Y14/5.14.lutff_4:in_3.->.5.14.lutff_4:in_3_lut;1;X5/Y14/lutff_3:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "tick": {
+          "hide_name": 0,
+          "bits": [ 656 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "n[0]": {
+          "hide_name": 0,
+          "bits": [ 688 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y13/lutff_7:in_2;X5/Y13/5.13.local_g2_7.->.5.13.lutff_7:in_2;1;X5/Y13/lutff_7:in_3_lut;X5/Y13/5.13.lutff_7:in_2.->.5.13.lutff_7:in_3_lut;1;X5/Y13/local_g2_7;X5/Y13/5.13.lutff_7:out.->.5.13.local_g2_7;1;X5/Y13/lutff_6:in_1;X5/Y13/5.13.local_g2_7.->.5.13.lutff_6:in_1;1;X5/Y13/lutff_6:in_3_lut;X5/Y13/5.13.lutff_6:in_1.->.5.13.lutff_6:in_3_lut;1;X5/Y13/lutff_7:out;;1;X5/Y14/local_g0_7;X5/Y14/5.13.lutff_7:out.->.5.14.local_g0_7;1;X5/Y14/lutff_0:in_1;X5/Y14/5.14.local_g0_7.->.5.14.lutff_0:in_1;1;X5/Y14/lutff_0:in_1_lut;X5/Y14/5.14.lutff_0:in_1.->.5.14.lutff_0:in_1_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "u_count.n_SB_DFF_Q_8_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 781 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_2:in_3;X5/Y14/5.14.lutff_1:cout.->.5.14.lutff_2:in_3;1;X5/Y14/lutff_2:in_3_lut;X5/Y14/5.14.lutff_2:in_3.->.5.14.lutff_2:in_3_lut;1;X5/Y14/lutff_1:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "n[9]": {
+          "hide_name": 0,
+          "bits": [ 684 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_1:out;;1;X5/Y15/local_g2_1;X5/Y15/5.15.lutff_1:out.->.5.15.local_g2_1;1;X5/Y15/lutff_1:in_2;X5/Y15/5.15.local_g2_1.->.5.15.lutff_1:in_2;1;X5/Y15/lutff_1:in_2_lut;X5/Y15/5.15.lutff_1:in_2.->.5.15.lutff_1:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 654 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "u_count.n_SB_DFF_Q_5_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 742 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_5:in_3;X5/Y14/5.14.lutff_4:cout.->.5.14.lutff_5:in_3;1;X5/Y14/lutff_5:in_3_lut;X5/Y14/5.14.lutff_5:in_3.->.5.14.lutff_5:in_3_lut;1;X5/Y14/lutff_4:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "n[10]": {
+          "hide_name": 0,
+          "bits": [ 678 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_2:out;;1;X5/Y15/local_g1_2;X5/Y15/5.15.lutff_2:out.->.5.15.local_g1_2;1;X5/Y15/lutff_2:in_1;X5/Y15/5.15.local_g1_2.->.5.15.lutff_2:in_1;1;X5/Y15/lutff_2:in_2_lut;X5/Y15/5.15.lutff_2:in_1.->.5.15.lutff_2:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "n[2]": {
+          "hide_name": 0,
+          "bits": [ 785 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_2:out;;1;X5/Y14/local_g0_2;X5/Y14/5.14.lutff_2:out.->.5.14.local_g0_2;1;X5/Y14/lutff_2:in_2;X5/Y14/5.14.local_g0_2.->.5.14.lutff_2:in_2;1;X5/Y14/lutff_2:in_2_lut;X5/Y14/5.14.lutff_2:in_2.->.5.14.lutff_2:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "u_count.n_SB_DFF_Q_D_SB_LUT4_O_I3": {
+          "hide_name": 0,
+          "bits": [ 674 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_2:in_3;X5/Y15/5.15.lutff_1:cout.->.5.15.lutff_2:in_3;1;X5/Y15/lutff_2:in_3_lut;X5/Y15/5.15.lutff_2:in_3.->.5.15.lutff_2:in_3_lut;1;X5/Y15/lutff_1:cout;;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led_SB_LUT4_I2_I3": {
+          "hide_name": 0,
+          "bits": [ 672 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y15/lutff_2:cout;;1;X5/Y15/lutff_3:in_3;X5/Y15/5.15.lutff_2:cout.->.5.15.lutff_3:in_3;1;X5/Y15/lutff_3:in_3_lut;X5/Y15/5.15.lutff_3:in_3.->.5.15.lutff_3:in_3_lut;1",
+            "src": "blinky.v:18.32-18.41|/usr/bin/../share/yosys/ice40/arith_map.v:62.5-70.4|/usr/bin/../share/yosys/ice40/abc9_model.v:4.9-4.11",
+            "abc9_carry": "00000000000000000000000000000001"
+          }
+        },
+        "led": {
+          "hide_name": 0,
+          "bits": [ 655 ] ,
+          "attributes": {
+            "ROUTING": " "
+          }
+        },
+        "n[5]": {
+          "hide_name": 0,
+          "bits": [ 746 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_5:out;;1;X5/Y14/local_g2_5;X5/Y14/5.14.lutff_5:out.->.5.14.local_g2_5;1;X5/Y14/lutff_5:in_2;X5/Y14/5.14.local_g2_5.->.5.14.lutff_5:in_2;1;X5/Y14/lutff_5:in_2_lut;X5/Y14/5.14.lutff_5:in_2.->.5.14.lutff_5:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "led$SB_IO_OUT": {
+          "hide_name": 0,
+          "bits": [ 842 ] ,
+          "attributes": {
+            "ROUTING": "X4/Y15/sp4_h_r_11;X5/Y15/5.15.lutff_3:out.->.4.15.sp4_h_r_11;1;X4/Y17/span4_vert_29;X4/Y15/4.15.sp4_h_r_11.->.4.17.span4_vert_29;1;X4/Y17/local_g0_5;X4/Y17/4.17.span4_vert_29.->.4.17.local_g0_5;1;X4/Y17/io_1:D_OUT_0;X4/Y17/4.17.local_g0_5.->.4.17.io_1:D_OUT_0;1;X4/Y16/local_g1_3;X4/Y16/5.15.lutff_3:out.->.4.16.local_g1_3;1;X4/Y16/lutff_5:in_3;X4/Y16/4.16.local_g1_3.->.4.16.lutff_5:in_3;1;X4/Y16/lutff_5:in_2_lut;X4/Y16/4.16.lutff_5:in_3.->.4.16.lutff_5:in_2_lut;1;X5/Y15/local_g0_3;X5/Y15/5.15.lutff_3:out.->.5.15.local_g0_3;1;X5/Y15/lutff_3:in_0;X5/Y15/5.15.local_g0_3.->.5.15.lutff_3:in_0;1;X5/Y15/lutff_3:in_2_lut;X5/Y15/5.15.lutff_3:in_0.->.5.15.lutff_3:in_2_lut;1;X5/Y15/lutff_3:out;;1;X4/Y15/local_g3_3;X4/Y15/5.15.lutff_3:out.->.4.15.local_g3_3;1;X4/Y15/lutff_0:in_2;X4/Y15/4.15.local_g3_3.->.4.15.lutff_0:in_2;1;X4/Y15/lutff_0:in_0_lut;X4/Y15/4.15.lutff_0:in_2.->.4.15.lutff_0:in_0_lut;1",
+            "hdlname": "u_edge level",
+            "src": "blinky.v:23.16-23.21"
+          }
+        },
+        "n[3]": {
+          "hide_name": 0,
+          "bits": [ 772 ] ,
+          "attributes": {
+            "ROUTING": "X5/Y14/lutff_3:out;;1;X5/Y14/local_g2_3;X5/Y14/5.14.lutff_3:out.->.5.14.local_g2_3;1;X5/Y14/lutff_3:in_2;X5/Y14/5.14.local_g2_3.->.5.14.lutff_3:in_2;1;X5/Y14/lutff_3:in_2_lut;X5/Y14/5.14.lutff_3:in_2.->.5.14.lutff_3:in_2_lut;1",
+            "hdlname": "u_count n",
+            "src": "blinky.v:15.23-15.24"
+          }
+        },
+        "clk$SB_IO_IN": {
+          "hide_name": 0,
+          "bits": [ 837 ] ,
+          "attributes": {
+            "ROUTING": "X13/Y9/io_0:D_IN_0;;1;X12/Y9/sp4_h_r_8;X13/Y9/13.9.io_0:D_IN_0.->.12.9.sp4_h_r_8;1;X13/Y9/local_g1_0;X13/Y9/12.9.sp4_h_r_8.->.13.9.local_g1_0;1;X13/Y9/fabout;X13/Y9/13.9.local_g1_0.->.13.9.fabout;1",
+            "hdlname": "u_edge clk",
+            "src": "blinky.v:22.16-22.19"
+          }
+        }
+      }
+    }
+  }
+}

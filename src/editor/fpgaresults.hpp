@@ -88,7 +88,7 @@ struct FpgaResults {
 bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults* r);
 
 // Whether a file a run wrote may be one of those (by its name: .rpt, .twr,
-// .mrp, .json, .txt, .summary, .log, .stat).
+// .mrp, .json, .txt, .summary, .log, .stat, .floorplan).
 bool fpga_results_file(std::string_view name);
 
 // The FPGA tool a command line runs, or "" for none: "Vivado" (vivado),

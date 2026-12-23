@@ -8,7 +8,8 @@
 // or gd on any line, goes to its place in the sources (yosys's src where
 // nextpnr gives it, else the HDL path map's place for the cell or net); g w
 // adds the path's registers to the waves; g s shows the schematic's gate
-// view as a cone back from where the path ends.
+// view as a cone back from where the path ends; g f draws the path on the
+// floorplan (appfloorplan.cpp).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -305,6 +306,7 @@ bool FpgaResultsFeature::timing_key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_D) timing_go(row.path, row.hop);
         if (k.key == SDLK_W) timing_waves(row.path, row.hop);
         if (k.key == SDLK_S) timing_schematic(row.path, row.hop);
+        if (k.key == SDLK_F) hdl_tools_.floorplan_path(static_cast<size_t>(row.path));
         return true;
     }
     if (k.key == SDLK_G && !shift) {
@@ -359,6 +361,14 @@ bool FpgaResultsFeature::timing_key(const SDL_KeyboardEvent& k) {
     u.open[static_cast<size_t>(row.path)] = !u.open[static_cast<size_t>(row.path)];
     timing_fill(static_cast<i64>(line));
     return true;
+}
+
+std::vector<TimingPath> FpgaResultsFeature::timing_now() const {
+    if (timingui_ && panels_.tab_open(timingui_->doc)) return timingui_->paths;
+    std::string name, dir;
+    std::vector<TimingPath> paths;
+    (void)last_paths(&paths, &name, &dir);  // (none: none)
+    return paths;
 }
 
 std::string FpgaResultsFeature::timing_dump() {
