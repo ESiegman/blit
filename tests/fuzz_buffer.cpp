@@ -9205,6 +9205,17 @@ void editor_parts_test() {
     check(calc_eval("~0 & 0xff", &v, &why) && v.i == 255, "calc: bits");
     check(!calc_eval("1 +", &v, &why) && !why.empty(), "calc: an expression cut short says why");
     check(!calc_eval("1 / 0", &v, &why), "calc: no dividing by zero");
+    check(calc_eval("sqrt(16) + max(1, 2, 3) * cos(0)", &v, &why) && v.is_float && v.f == 7, "calc: functions");
+    check(calc_eval("floor(7.9) % 4 + popcount(0xff) + bitrev(1, 4)", &v, &why) && !v.is_float && v.i == 19, "calc: functions that make integers");
+    check(calc_eval("abs(-3) ** 2 - sign(-0.5)", &v, &why) && !v.is_float && v.i == 10, "calc: integers stay integers");
+    check(calc_eval("round(sin(pi / 2) * 100)", &v, &why) && v.i == 100, "calc: pi");
+    check(!calc_eval("sin()", &v, &why) && why == "sin() takes 1 argument", "calc: too few arguments");
+    check(!calc_eval("sinus(1)", &v, &why) && why == "there is no function sinus()", "calc: an unknown function");
+    check(!calc_eval("x + 1", &v, &why) && why == "\"x\" is not understood", "calc: an unknown name");
+    check(calc_eval("7 / 2", &v, &why) && !v.is_float && v.i == 3, "calc: integers divide as C's do");
+    const CalcScope scope{{{"x", {false, 7, 0}}}, true};
+    check(calc_eval("x / 2", &v, &why, &scope) && v.is_float && v.f == 3.5, "calc: a name given, divided exactly");
+    check(calc_eval("(x + 1) / 2", &v, &why, &scope) && !v.is_float && v.i == 4, "calc: a whole quotient is an integer");
     check(calc_eval("255", &v, &why) && calc_rows(v).size() == 3 && calc_rows(v)[1] == "0xff", "calc: the answer in decimal, hex and binary");
 
     // Encodings.

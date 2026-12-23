@@ -1,9 +1,11 @@
 #include "calc.hpp"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numbers>
 
 namespace blit {
 
@@ -223,10 +225,46 @@ std::vector<std::string> number_views(const NumberLit& n) {
 
 namespace {
 
+// A double that is a whole number, as an integer where one can hold it.
+CalcValue whole(double f) {
+    if (f >= -0x1p63 && f < 0x1p63) return {false, static_cast<i64>(f), 0};
+    return {true, 0, f};
+}
+
+double real_of(const CalcValue& v) { return v.is_float ? v.f : static_cast<double>(v.i); }
+
+// The functions of real numbers: one argument, or two.
+struct CalcFunction {
+    std::string_view name;
+    double (*one)(double);
+    double (*two)(double, double);
+};
+constexpr CalcFunction kFunctions[] = {
+    {"sin", [](double x) { return std::sin(x); }, nullptr},
+    {"cos", [](double x) { return std::cos(x); }, nullptr},
+    {"tan", [](double x) { return std::tan(x); }, nullptr},
+    {"asin", [](double x) { return std::asin(x); }, nullptr},
+    {"acos", [](double x) { return std::acos(x); }, nullptr},
+    {"atan", [](double x) { return std::atan(x); }, nullptr},
+    {"sinh", [](double x) { return std::sinh(x); }, nullptr},
+    {"cosh", [](double x) { return std::cosh(x); }, nullptr},
+    {"tanh", [](double x) { return std::tanh(x); }, nullptr},
+    {"exp", [](double x) { return std::exp(x); }, nullptr},
+    {"ln", [](double x) { return std::log(x); }, nullptr},
+    {"log", [](double x) { return std::log(x); }, nullptr},
+    {"log2", [](double x) { return std::log2(x); }, nullptr},
+    {"log10", [](double x) { return std::log10(x); }, nullptr},
+    {"sqrt", [](double x) { return std::sqrt(x); }, nullptr},
+    {"cbrt", [](double x) { return std::cbrt(x); }, nullptr},
+    {"atan2", nullptr, [](double y, double x) { return std::atan2(y, x); }},
+    {"hypot", nullptr, [](double x, double y) { return std::hypot(x, y); }},
+};
+
 struct Calc {
     std::string_view s;
     size_t i = 0;
     std::string why;
+    const CalcScope* scope = nullptr;
 
     void blanks() {
         while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
@@ -262,6 +300,7 @@ struct Calc {
             }
             return a;
         }
+        if (op == '/' && scope && scope->exact_divide && b.i != 0 && b.i != -1 && a.i % b.i != 0) return bin('/', as_float(a), b);
         const u64 x = static_cast<u64>(a.i), y = static_cast<u64>(b.i);
         u64 r = 0;
         switch (op) {
@@ -356,15 +395,86 @@ struct Calc {
             else v.i = static_cast<i64>(n.value);
             return v;
         }
+        if (i < s.size() && word_char(s[i])) return name();
         why = i < s.size() ? "\"" + std::string(s.substr(i, 12)) + "\" is not understood" : "the expression ends too soon";
         return v;
+    }
+    // A name: one given to it, a constant, or a function and its arguments.
+    CalcValue name() {
+        const size_t from = i;
+        while (i < s.size() && word_char(s[i])) ++i;
+        const std::string_view w = s.substr(from, i - from);
+        if (scope)
+            for (const auto& [n, v] : scope->names)
+                if (n == w) return v;
+        if (!eat("(")) {
+            if (w == "pi") return {true, 0, std::numbers::pi};
+            if (w == "tau") return {true, 0, 2 * std::numbers::pi};
+            if (w == "e") return {true, 0, std::numbers::e};
+            why = "\"" + std::string(w) + "\" is not understood";
+            return {};
+        }
+        std::vector<CalcValue> args;
+        if (!eat(")")) {
+            do args.push_back(expr());
+            while (why.empty() && eat(","));
+            if (why.empty() && !eat(")")) why = "a ')' is missing";
+        }
+        if (!why.empty()) return {};
+        return call(std::string(w), args);
+    }
+    CalcValue call(const std::string& w, const std::vector<CalcValue>& a) {
+        auto takes = [&](size_t count) {
+            if (a.size() == count) return true;
+            why = w + "() takes " + std::to_string(count) + (count == 1 ? " argument" : " arguments");
+            return false;
+        };
+        for (const CalcFunction& f : kFunctions) {
+            if (f.name != w) continue;
+            if (!takes(f.one ? 1 : 2)) return {};
+            return {true, 0, f.one ? f.one(real_of(a[0])) : f.two(real_of(a[0]), real_of(a[1]))};
+        }
+        if (w == "pow") return takes(2) ? bin('p', a[0], a[1]) : CalcValue{};
+        if (w == "min" || w == "max") {
+            if (a.empty()) return why = w + "() takes one argument or more", CalcValue{};
+            CalcValue best = a[0];
+            for (const CalcValue& v : a) {
+                const bool less = v.is_float || best.is_float ? real_of(v) < real_of(best) : v.i < best.i;
+                const bool more = v.is_float || best.is_float ? real_of(v) > real_of(best) : v.i > best.i;
+                if (w == "min" ? less : more) best = v;
+            }
+            return best;
+        }
+        // These keep an integer one, and make one of a real number where they can.
+        const bool rounds = w == "floor" || w == "ceil" || w == "round" || w == "trunc";
+        if (rounds || w == "abs" || w == "sign") {
+            if (!takes(1)) return {};
+            const CalcValue v = a[0];
+            if (w == "sign") return {false, real_of(v) > 0 ? 1 : real_of(v) < 0 ? -1 : 0, 0};
+            if (w == "abs") return v.is_float ? CalcValue{true, 0, std::fabs(v.f)} : CalcValue{false, v.i < 0 ? static_cast<i64>(0 - static_cast<u64>(v.i)) : v.i, 0};
+            if (!v.is_float) return v;
+            return whole(w == "floor" ? std::floor(v.f) : w == "ceil" ? std::ceil(v.f) : w == "round" ? std::round(v.f) : std::trunc(v.f));
+        }
+        if (w == "popcount" || w == "bitrev") {
+            if (!takes(w == "popcount" ? 1 : 2)) return {};
+            for (const CalcValue& v : a)
+                if (v.is_float) return why = w + "() is for integers", CalcValue{};
+            const u64 x = static_cast<u64>(a[0].i);
+            if (w == "popcount") return {false, std::popcount(x), 0};
+            if (a[1].i < 1 || a[1].i > 64) return why = "bitrev(x, bits) takes 1 to 64 bits", CalcValue{};
+            u64 r = 0;
+            for (i64 k = 0; k < a[1].i; ++k) r |= (x >> k & 1) << (a[1].i - 1 - k);
+            return {false, static_cast<i64>(r), 0};
+        }
+        why = "there is no function " + w + "()";
+        return {};
     }
 };
 
 }  // namespace
 
-bool calc_eval(std::string_view expr, CalcValue* out, std::string* why) {
-    Calc c{expr, 0, {}};
+bool calc_eval(std::string_view expr, CalcValue* out, std::string* why, const CalcScope* scope) {
+    Calc c{expr, 0, {}, scope};
     const CalcValue v = c.expr();
     c.blanks();
     if (c.why.empty() && c.i < expr.size()) c.why = "\"" + std::string(expr.substr(c.i, 12)) + "\" is not understood";

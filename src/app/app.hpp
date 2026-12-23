@@ -126,6 +126,7 @@ class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
 class ColumnsFeature;
+class DatagenFeature;
 struct TextChange;
 class TransformFeature;
 class PacksFeature;
@@ -2018,6 +2019,7 @@ private:
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
     ColumnsFeature& column_tools();
+    DatagenFeature& datagen();
     TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();

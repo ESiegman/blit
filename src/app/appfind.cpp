@@ -1170,6 +1170,7 @@ void App::Find::load_commands(App& a) {
             {"Comment or uncomment the lines", " toggle line comment"},
             {"Transform the text\xE2\x80\xA6", " sort lines unique duplicates reverse trim blanks uppercase lowercase title escape unescape encode decode base64 url hex"},
             {"Change the name's case (snake, camel, Pascal, kebab, upper)", " snake_case camelCase PascalCase kebab-case UPPER_CASE transform"},
+            {"Generate a table or test data\xE2\x80\xA6", " lookup lut formula sine fixed point random prbs lfsr uuid guid seed readmemh mem array pattern"},
             {"Go to line\xE2\x80\xA6", " goto line number"},
             {"Make the text bigger", " zoom in font size increase"},
             {"Make the text smaller", " zoom out font size decrease"},
