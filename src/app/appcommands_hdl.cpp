@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "flash.hpp"
+#include "appbram.hpp"
 #include "appflash.hpp"
 #include "appfpgagen.hpp"
 #include "appfpgamsg.hpp"
@@ -18,6 +19,7 @@
 #include "apphdlpkg.hpp"
 #include "apphls.hpp"
 #include "appbusregs.hpp"
+#include "appcosim.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
 #include "appreport.hpp"
@@ -63,6 +65,12 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Read and write registers over the bus", {}, [this] { bus_regs().show(); });
     cmds.own("Check the registers against the RTL and the firmware", {}, [this] { bus_regs().agree(); });
     cmds.own("Edit the register maps and the bus bridge", {}, [this] { bus_regs().edit_maps(); });
+    cmds.own("Co-simulate the firmware and the design", {}, [this] { cosim().run(); });
+    cmds.own("Debug the firmware against the simulated design", {}, [this] { cosim().debug(); });
+    cmds.own("Set up a co-simulation for a module\xE2\x80\xA6", {}, [this] { cosim().set_up(); });
+    cmds.own("Choose the co-simulation\xE2\x80\xA6", {}, [this] { cosim().choose(); });
+    cmds.own("Edit the co-simulations", {}, [this] { cosim().edit(); });
+    cmds.own("Stop the firmware when the design does\xE2\x80\xA6", {}, [this] { cosim().stop_when(); });
     cmds.own("Write the register map as a UVM package", {}, [this] { sv().regs_write(false); }).needs |= kNeedHdl;
     cmds.own("Write the register map as a C header", {}, [this] { sv().regs_write(true); }).needs |= kNeedHdl;
     cmds.own("Trace the X at the waves' cursor back", {}, [this] { sv().xtrace(); }).needs |= kNeedHdl;
@@ -108,6 +116,12 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_msgs().rules_tcl(); }).needs |= kNeedFpga;
     cmds.own("Program the FPGA (SRAM)", {}, [this] { flashing().board(FlashMode::kSram, false); }).needs |= kNeedFpga | kNeedReady;
     cmds.own("Program the FPGA's flash", {}, [this] { flashing().board(FlashMode::kFpgaFlash, false); }).needs |= kNeedFpga | kNeedReady;
+    // An FPGA's block RAM (appbram.cpp).
+    cmds.own("Put the program in the bitstream's block RAM and load it", {}, [this] { bram().replace(BramFeature::Then::kLoad); }).needs |= kNeedFpga;
+    cmds.own("Put the program in the bitstream's block RAM and write the FPGA's flash", {}, [this] { bram().replace(BramFeature::Then::kFlash); }).needs |= kNeedFpga;
+    cmds.own("Put the program in the bitstream's block RAM", {}, [this] { bram().replace(BramFeature::Then::kNothing); }).needs |= kNeedFpga;
+    cmds.own("Show the memory file as rows (.mem, .coe, $readmemh)", {}, [this] { bram().rows(); });
+    cmds.own("Write a memory file to place a design with\xE2\x80\xA6", {}, [this] { bram().placeholder(); });
     cmds.own("Open the last run's waves", {}, [this] { sim_runs().last_waves(); }).needs |= kNeedHdl;  // (gW in Normal mode, kVimCommands)
 }
 

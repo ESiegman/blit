@@ -16,6 +16,7 @@
 #include "apptable.hpp"
 #include "apphdl.hpp"
 #include "appbusregs.hpp"
+#include "appcosim.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
 #include "watch.hpp"
@@ -169,8 +170,8 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
         if (watch_) watch_->file(full);
     }
     if (in && in_at < in->docs.size()) return doc_in_place(in, in_at, std::move(fresh));
-    const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
-    size_t at = pane_->tab + 1;
+    const bool reuse = pane_->doc && pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
+    size_t at = pane_->doc ? pane_->tab + 1 : 0;  // (a split just made shows none yet)
     if (reuse) {
         lsp().stop_lsp();
         forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
@@ -232,6 +233,10 @@ void App::wave_read_if_changed(WaveView& v) {
     if (waves_) waves_->tabs.read_if_changed(v);
 }
 
+void App::wave_first_decoder(WaveView& v, const std::string& line) {
+    if (waves_) waves_->tabs.first_decoder(v, line);
+}
+
 void App::wave_recheck() {
     if (waves_) waves_->tabs.recheck(wave_views(false));
 }
@@ -239,6 +244,7 @@ void App::wave_recheck() {
 void App::wave_sync() {
     sim_runs().sync();  // (a simulation's dump found: opened, or read again)
     if (waves_) waves_->tabs.sync(wave_views(false));
+    cosim().waves_read();  // (a co-simulation's dump: its cursor where the firmware stopped)
 }
 
 void App::wave_layout(FrameDesc& fd) {

@@ -87,6 +87,9 @@ public:
     virtual void debug_pytest(const std::string& root, const std::string& id) = 0;
     virtual void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) = 0;
     virtual void debug_python_listen(i64 port, int wait_s) = 0;
+    // An expression that calls a function of that program, evaluated at each
+    // of its stops, `then` given what it returned ("": it could not be called).
+    virtual void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) = 0;
 
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;

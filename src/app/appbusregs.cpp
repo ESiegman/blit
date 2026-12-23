@@ -224,6 +224,10 @@ bool BusRegsFeature::registers(std::shared_ptr<const RegSpace>* space) {
     return true;
 }
 
+void BusRegsFeature::when_read(std::function<void(std::shared_ptr<const RegSpace>)> then) {
+    look([this, then = std::move(then)] { then(ui_->space); });
+}
+
 // The file's bridge, or its maps, changed, and written.
 bool BusRegsFeature::config_change(const std::function<void(RegConfig&)>& change) {
     BusUi& u = *ui_;

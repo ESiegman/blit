@@ -101,15 +101,16 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
+        bram memtext rawdisasm
         svreg regspace busbridge
         embcheck scpi loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
-        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
+        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila appbusregs appregagree applintwaive appreport
+        appfpgagen appfpgamsg appfpgaresults appfuzz apphls appila appbusregs appregagree appcosim applintwaive appreport
         appschematic appsim appsv apptcl apptiming appblocks""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.
@@ -122,7 +123,7 @@ DOMAINS = {
     "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
-        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appchip appregs apprtos apprtt appscpi
+        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
         appprov appstreamhealth""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger viewtext vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields

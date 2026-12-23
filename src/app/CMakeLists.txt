@@ -19,9 +19,11 @@ add_executable(blit
   appblocks.cpp
   appbuild.cpp
   appbusregs.cpp
+  appcosim.cpp
   appcallorder.cpp
   appcan.cpp
   appcapture.cpp
+  appbram.cpp
   appchip.cpp
   appci.cpp
   appcite.cpp
@@ -282,6 +284,7 @@ endif()
 # embed/ folder, for a compiler without #embed (src/core/compat.hpp): clang
 # before 19, as clangd and clang-tidy on an older system are.
 set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh src/editor/shell/bash.bash src/editor/shell/blit.fish
+    src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
 set(BLIT_EMBED_LISTS)

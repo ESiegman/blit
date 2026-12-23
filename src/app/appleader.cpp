@@ -892,6 +892,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
     cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
+    group("h#", "block RAM");
+    cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
+    cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
+    cmd("h#b", "program in the bitstream", "Put the program in the bitstream's block RAM");
+    cmd("h#r", "memory file as rows", "Show the memory file as rows (.mem, .coe, $readmemh)");
+    cmd("h#n", "new file to place with\xE2\x80\xA6", "Write a memory file to place a design with\xE2\x80\xA6");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");
@@ -941,6 +947,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
     group("hu", "simulation / uvm");
+    group("h&", "firmware + design");
     cmd("hT", "targets panel", "Show Targets");
     cmd("hN", "look for targets again", "Look for targets again");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
@@ -986,6 +993,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hub", "registers over the bus", "Read and write registers over the bus");
     cmd("huA", "registers agree", "Check the registers against the RTL and the firmware");
     cmd("huM", "register maps, bridge", "Edit the register maps and the bus bridge");
+    cmd("h&r", "run", "Co-simulate the firmware and the design");
+    cmd("h&d", "debug", "Debug the firmware against the simulated design");
+    cmd("h&n", "new, for a module", "Set up a co-simulation for a module\xE2\x80\xA6");
+    cmd("h&c", "choose", "Choose the co-simulation\xE2\x80\xA6");
+    cmd("h&e", "edit", "Edit the co-simulations");
+    cmd("h&s", "stop when the design does", "Stop the firmware when the design does\xE2\x80\xA6");
     cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
     cmd("huP", "regs as C header", "Write the register map as a C header");
     cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");

@@ -38,6 +38,7 @@ public:
     // looked at again once they are); one of them gone to, by its name.
     bool registers(std::shared_ptr<const RegSpace>* space);
     void go(const std::string& name, bool firmware);
+    void when_read(std::function<void(std::shared_ptr<const RegSpace>)> then);
     bool key(const SDL_KeyboardEvent& k);
     bool busy() const;
     std::string dump() const;

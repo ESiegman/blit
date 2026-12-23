@@ -609,6 +609,10 @@ when the board's power is, which blit cannot see. "Program the FPGA's
 flash" writes it into the board's flash (`-f --verify`), and is not run
 again with the same bitstream, as a flash is not.
 
+A soft processor's new program needs no new place and route: it is [put
+in the bitstream's block RAM](fpga.md#a-new-program-without-place-and-route)
+and loaded.
+
 Through Vivado, the board's flash is written as the part it is, which
 Vivado cannot find out by itself: the flash object's `cfgmem`, named as
 Vivado's `get_cfgmem_parts` lists it, else the one blit knows for the

@@ -34,6 +34,7 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   cdcsource.cpp
+  bram.cpp
   chipdesc.cpp
   chipexpr.cpp
   chiprules.cpp
@@ -52,6 +53,7 @@ target_sources(blit PRIVATE
   compute.cpp
   configsync.cpp
   containers.cpp
+  cosim.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -174,6 +176,7 @@ target_sources(blit PRIVATE
   matrixedit.cpp
   mdtable.cpp
   memsnap.cpp
+  memtext.cpp
   numbercol.cpp
   numbuf.cpp
   refslot.cpp
@@ -270,6 +273,7 @@ target_sources(blit PRIVATE
   refactorplan.cpp
   rapl.cpp
   raster.cpp
+  rawdisasm.cpp
   regextest.cpp
   selpipe.cpp
   texttransform.cpp

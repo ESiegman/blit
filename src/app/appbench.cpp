@@ -36,6 +36,7 @@
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
 #include "apppio.hpp"
+#include "appbram.hpp"
 #include "appchip.hpp"
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
@@ -101,6 +102,7 @@
 #include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "appcosim.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -1003,6 +1005,7 @@ void App::run_script(const char* script) {
         if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
         if (what == "vectors" || what == "logs" || what == "logplot" || what == "locks") return debug_data().dump(what);
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
+        if (what == "memory") return bram().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
@@ -2413,7 +2416,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; appbram.cpp's: memory; apppio.cpp's: pio; appitrace.cpp's: itrace; appdebugdata.cpp's: vectors, logs, logplot, locks
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
@@ -2518,6 +2521,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
+        } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
+            std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most)
+            settle_until([&] { return !cosim().busy(); }, 60'000);
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
             settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
@@ -2747,6 +2754,8 @@ void App::run_script(const char* script) {
             probe_picker().settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
             if (!flashing().settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
+        } else if (verb == "bramwait") {  // the program put in a bitstream's block RAM (the build before it, and the tool), then the flash as flashwait has it
+            if (!flashing().settle() || !settle_until([&] { return !build_first_busy() && !bram().busy(); }, 60'000) || !flashing().settle()) std::fprintf(stderr, "bramwait: still under way at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware().settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
