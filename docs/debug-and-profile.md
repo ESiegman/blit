@@ -425,6 +425,8 @@ with the [project's Python](python.md#the-projects-python) (the program's
 folder's: its project's or subproject's), which runs the program too;
 and Microsoft's js-debug for a JavaScript or TypeScript one
 ([Debugging Node programs](typescript.md#debugging-node-programs)).
+Verilog and VHDL are debugged in their simulator
+([Debug RTL line by line](hdl.md#debug-rtl-line-by-line)).
 Where none is installed on the program's machine, starting says which
 (`No debugger: neither lldb-dap nor gdb is installed on this Mac`, or
 `arm-none-eabi-gdb is not installed on lab` for a `debug.adapter` of
