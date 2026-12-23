@@ -66,6 +66,7 @@ APP_IN_EDITOR = {
 PARTS = {
     "matlabui.hpp": "MatlabFeature::MatlabUi, the MATLAB tabs' state and drawing",
     "appsvtab.hpp": "SvFeature::SvUi, the simulation tabs' state and text",
+    "appinsnparts.hpp": "InsnFeature's two tabs' state and text",
 }
 
 # The includes that break a rule and are let be, each with why. None now:
@@ -102,7 +103,7 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """portrows probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
-        bram memtext rawdisasm
+        bram memtext rawdisasm custominsn custominsnsets insnheader insnuse
         svreg regspace busbridge
         embcheck scpi loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
     # A program, library, object file, archive, firmware image or linker map
@@ -115,9 +116,9 @@ DOMAINS = {
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
-        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow waveline wavemodel wavescript wavetabs
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow coretrace irqlatency dumpread waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
+        appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
         appschematic appsim appsv appsvcov appsvmatrix appsvtab apptcl apptiming appblocks
         tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit

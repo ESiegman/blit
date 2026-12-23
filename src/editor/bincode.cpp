@@ -11,6 +11,7 @@
 
 #include "addrsrc.hpp"
 #include "bininspect.hpp"
+#include "custominsn.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -212,7 +213,7 @@ private:
             running_ = false;
             return;
         }
-        v_.host.work([this, asked, own, file = here ? std::string() : file, from, size, held = v_.file, bytes = std::move(bytes), kind = kind_, at = addr_, scratch](std::stop_token stop) -> std::function<void()> {
+        v_.host.work([this, asked, own, file = here ? std::string() : file, from, size, held = v_.file, bytes = std::move(bytes), kind = kind_, at = addr_, scratch, project = v_.host.project()](std::stop_token stop) -> std::function<void()> {
             std::string out, why;
             bool ok = false, raw = false;
             if (!own.empty()) {
@@ -232,7 +233,11 @@ private:
                 for (const std::string& n : names) any += (any.empty() ? "" : " or ") + n;
                 came(asked, {}, "Not disassembled: is " + (any.empty() ? std::string("an objdump for its processor") : any) + " installed?");
             };
-            return [this, asked, raw, out = std::move(out)]() mutable { came(asked, std::move(out), {}, raw); };
+            // The folder's custom instructions, which no objdump knows, by its description of them.
+            std::vector<u64> custom;
+            if (const std::shared_ptr<const InsnBook> book = kind.known() ? insn_book_of(project) : nullptr)
+                out = insn_disassembly(*book, kind.machine, kind.little, out, [&](u64 a) { return a >= at && a - at < bytes.size() ? std::string_view(bytes).substr(static_cast<size_t>(a - at), 8) : std::string_view(); }, &custom);
+            return [this, asked, raw, out = std::move(out), custom = std::move(custom)]() mutable { came(asked, std::move(out), {}, raw, std::move(custom)); };
         });
     }
 
@@ -243,9 +248,9 @@ private:
         return false;
     }
 
-    void came(u64 asked, std::string out, std::string why, bool raw = false) {
+    void came(u64 asked, std::string out, std::string why, bool raw = false, std::vector<u64> custom = {}) {
         if (asked != asked_) return;  // (another was asked for since)
-        running_ = false, raw_ = raw, out_ = std::move(out), failed_ = std::move(why);
+        running_ = false, raw_ = raw, out_ = std::move(out), failed_ = std::move(why), custom_ = std::move(custom);
         if (v_.front() == "Instructions") v_.refresh(want_ == ~0ull ? i64{BinView::kHead} : i64{-1});
     }
 
@@ -278,7 +283,7 @@ private:
                 p.add(l, kBinName);
             } else {
                 const size_t colon = l.find(':');
-                p.add(l.substr(0, colon + 1), kBinMuted), p.add(raw_ ? target(l.substr(colon + 1)) : std::string(l.substr(colon + 1)));
+                p.add(l.substr(0, colon + 1), kBinMuted), p.add(raw_ ? target(l.substr(colon + 1)) : std::string(l.substr(colon + 1)), std::ranges::binary_search(custom_, at) ? kBinAccent : kBinPlain);
             }
             p.end(static_cast<u32>(at_.size() - 1));
             if (want_ != ~0ull && at >= want_ && !label) p.line = p.lines() - 1, want_ = ~0ull;
@@ -314,6 +319,7 @@ private:
     bool running_ = false, ran_ = false, lines_ = true;
     u64 asked_ = 0;
     std::vector<u64> at_;  // (each line's address, by its ref)
+    std::vector<u64> custom_;  // (those of the project's custom instructions, in order)
 };
 
 }  // namespace

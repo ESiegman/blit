@@ -153,7 +153,8 @@ with the source lines it is from when the file has debug information
 (**l** leaves them out). An objdump that cannot read the file (an Intel
 HEX, a flash read back) is given its bytes as an ELF of the same
 processor. Where the file does not say whose instructions it holds, **m**
-chooses the processor.
+chooses the processor. [Custom instructions](hdl.md#custom-instructions)
+that the open folder describes have their names, coloured.
 
 | Key | What it does |
 |---|---|

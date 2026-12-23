@@ -94,6 +94,7 @@ public:
     virtual bool layout(const std::string& spec, StructLayout* out, std::string* why) = 0;  // a C struct by its name, or as typed
     virtual void table(const std::string& title, std::string tsv) = 0;                      // rows as a table tab
     virtual std::string scratch() = 0;                                                     // a folder to write in
+    virtual std::string project() { return {}; }                                           // the open folder, whose custom instructions are known ("": none)
 };
 
 // What one tab asks another to show.

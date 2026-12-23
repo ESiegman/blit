@@ -77,6 +77,7 @@
 #include "appjson.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appcustominsn.hpp"
 #include "appdesigngraph.hpp"
 #include "appila.hpp"
 #include "appci.hpp"
@@ -1525,6 +1526,7 @@ bool App::save() {
         assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
+        custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -3402,6 +3404,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (triggers().key(k)) return;  // a trigger sequence: its rows, t, w, r (apptrig.cpp)
+        if (custom_insns().key(k)) return;  // custom instructions, interrupt latency: Enter, e, t, w, r (appcustominsn.cpp, appirqlatency.cpp)
         if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_use().key(k)) return;  // the Utilization and Trend tabs: Enter, o, r, c, t (appfpgause.cpp)
@@ -3925,6 +3928,7 @@ bool App::loop_once(int block_ms) {
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         triggers().tick();  // (a place in the waves gone to, once they are read)
+        custom_insns().tick();  // (the same)
         ila().tick();    // (the wait for an ILA's trigger: its next second on show)
         if (tcl().wait_ms() == 0) tcl().fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)

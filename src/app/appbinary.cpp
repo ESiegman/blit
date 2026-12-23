@@ -160,6 +160,7 @@ struct BinaryFeature::Tab : BinHost {
     void table(const std::string& title, std::string tsv) override {
         f.views_.open_table(title, [tsv = std::move(tsv)](std::stop_token closing, std::function<void()>, std::string* why) { return std::unique_ptr<TableSource>(CsvSource::from_bytes(tsv, "binary.tsv", closing, [](u64, u64) {}, why)); }, {});
     }
+    std::string project() override { return f.workspace_.build_root(); }
     std::string scratch() override {
         const std::string dir = cache_dir() + "/inspect";
         std::string why;

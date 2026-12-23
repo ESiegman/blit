@@ -264,6 +264,8 @@ add_executable(blit
   apptrace.cpp
   appsystrace.cpp
   apptrig.cpp
+  appcustominsn.cpp
+  appirqlatency.cpp
   appdesigngraph.cpp
   apptrustzone.cpp
   appulp.cpp

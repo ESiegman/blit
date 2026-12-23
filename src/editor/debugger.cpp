@@ -75,7 +75,9 @@
 #include "remote.hpp"
 #include "trust.hpp"
 #include "render.hpp"
+#include "custominsn.hpp"
 #include "elf.hpp"
+#include "insnuse.hpp"
 #include "livewatch.hpp"
 #include "lockorder.hpp"
 #include "logpoints.hpp"
@@ -1029,6 +1031,7 @@ struct Debugger::State : DebugSession {
     // new) is not asked about again.
     std::vector<DisIns> disasm_ins;
     std::string disasm_frame_path;
+    std::string image;  // (the program debugged, whose processor says which custom instructions may be in it)
     bool disasm_more = false, disasm_top = false, disasm_bottom = false;
     u64 disasm_gen = 0;
     u64 disasm_at = 0;  // the address it is about, where not the frame's (the fault report's Enter): 0 the frame's
@@ -2266,6 +2269,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     // (Attaching names no program: the machine is the folder's.)
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
     u.remote = remote ? remote_prefix(host) : std::string();
+    u.image = near;
     u.dap = std::make_unique<Dap>();
     u.dap->set_deadline(pause_wait_ns());  // (a request not answered after that long, while stopped: debug_request_overdue)
     u.overdue_seq = 0;
@@ -7427,7 +7431,32 @@ void Debugger::debug_disasm_ask(bool from_ip) {
                        v.disasm_frame_path = frame_path;
                        v.disasm_top = v.disasm_bottom = false;
                        debug_disasm_render(ip);
+                       debug_disasm_custom();
                    });
+}
+
+// The project's custom instructions in it, named as it describes them: its
+// description and the program are read on a worker, then those shown are
+// gone through again.
+void Debugger::debug_disasm_custom() {
+    host_.job([this, gen = s_->disasm_gen, root = host_.build_root(), image = s_->image](std::stop_token stop) -> std::function<void()> {
+        const std::shared_ptr<const InsnBook> book = insn_book_of(root);
+        if (!book || book->insns().empty() || image.empty()) return {};
+        std::string why;
+        const std::shared_ptr<const Elf> elf = insn_program(image, stop, &why);
+        if (!elf) return {};
+        return [this, gen, book, machine = elf->machine(), little = elf->little()] {
+            State& v = *s_;
+            const Editor* d = v.disasm_doc ? host_.editor_of(v.disasm_doc) : nullptr;
+            if (gen != v.disasm_gen || !d || !disasm_custom(&v.disasm_ins, *book, machine, little)) return;
+            // (The cursor kept on its instruction.)
+            u64 keep = 0;
+            for (size_t k = std::min<size_t>(static_cast<size_t>(d->buf.line_of(d->cursor())), v.disasm_addrs.size()); k < v.disasm_addrs.size() && !keep; ++k) keep = v.disasm_addrs[k];
+            debug_disasm_render(keep);
+            ++gen_;
+            host_.redraw();
+        };
+    });
 }
 
 // The disassembly tab filled from the instructions kept, its cursor on the
@@ -7488,7 +7517,7 @@ void Debugger::debug_disasm_render(u64 at_addr) {
         }
         if (a == at_addr) at = static_cast<i64>(v.disasm_addrs.size());
         out.add("    " + hex(a, width), 4);
-        out.add("  " + ins + "\n", 0);
+        out.add("  " + ins + "\n", x.custom ? 3 : 0);
         v.disasm_addrs.push_back(a);
     }
     host_.tab_fill(v.disasm_doc, std::move(out.text), std::move(out.off), std::move(out.style), at >= 0 ? at : 0, 0, false);
@@ -7528,6 +7557,7 @@ void Debugger::debug_disasm_more(int dir) {
         if (dir < 0) v.disasm_ins.insert(v.disasm_ins.begin(), std::make_move_iterator(got.begin()), std::make_move_iterator(got.end()));
         else v.disasm_ins.insert(v.disasm_ins.end(), std::make_move_iterator(got.begin()), std::make_move_iterator(got.end()));
         debug_disasm_render(keep);
+        debug_disasm_custom();
         ++gen_;
         host_.redraw();
     });
