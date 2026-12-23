@@ -156,7 +156,7 @@ def main():
     mix = [("mix.v", "always @* rdata", MIX + "\n    always @* rdata"), ("mix.v", "{across, never}", "{across ^ {seen, seen} ^ 4'b1010, never}")]
     # (The testbench reads a file blit cannot know of; it writes into the design.)
     reads = [("link_tb.sv", "beat = 0;", 'beat = 0; seed_file = $fopen("SEED", "r"); void\'($fscanf(seed_file, "%d", extra));'), ("link_tb.sv", "int sent = 0,", "int seed_file, extra, sent = 0,"),
-             ("link_tb.sv", "8'($urandom)", "8'($urandom + extra)")]
+             ("link_tb.sv", "8'(random())", "8'(random() + extra)")]
     pokes = [("mix_tb.v", "#23 rst_n = 1;", "#23 rst_n = 1; #600.5 both.first.never = 3'd7;")]
     bad = []
     with tempfile.TemporaryDirectory() as base, concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:

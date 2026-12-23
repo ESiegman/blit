@@ -12,20 +12,31 @@ module link_tb;
     state_t state;
     int sent = 0, packets = 0, left;
     logic [7:0] all [$];
+    int unsigned dice = 32'h2545f491;
 
     always #5 clk = ~clk;
 
     link u_link (.*, .beat(beat),
                  .level(level));
 
+    // (Not $urandom, whose numbers are not the same in every simulator.)
+    function automatic int unsigned random();
+        dice ^= dice << 13;
+        dice ^= dice >> 17;
+        dice ^= dice << 5;
+        return dice >> 8;
+    endfunction
+
     task automatic send(input logic last);
-        beat <= {last, 8'($urandom)};
+        beat <= {last, 8'(random())};
         valid <= 1;
         do @(posedge clk); while (!ready);
-        valid <= 0;
         all.push_back(beat.data);
         sent++;
-        if ($urandom_range(3) == 0) repeat ($urandom_range(5)) @(posedge clk);
+        if (random() % 4 == 0) begin
+            valid <= 0;
+            repeat (1 + random() % 5) @(posedge clk);
+        end
     endtask
 
     always @(posedge clk) if (packet) begin
@@ -40,11 +51,12 @@ module link_tb;
         repeat (3) @(posedge clk);
         #1 rst_n = 1;
         repeat (60) begin
-            left = $urandom_range(9);
+            left = random() % 10;
             while (left-- > 0) send(0);
             send(1);
             if (packets == 30) bias <= 3;
         end
+        valid <= 0;
         wait (packets == 60);
         #100 $display("done at %0t: %0d beats, total %h, level %0d, %0d kept", $time, sent, total, level, all.size());
         $finish;
