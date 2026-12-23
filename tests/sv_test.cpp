@@ -515,11 +515,11 @@ static void instances() {
                                     "module top #(parameter K = 1) (input clk, a, b, output y);\n"
                                     "  if (K > 0) leaf one(.a(a));\n  else leaf two(.a(b));\n  for (genvar i = 0; i < 2; i = i + 1) leaf #() three(.a(a));\n"
                                     "  case (K)\n    0: leaf four(.a(a));\n    default: leaf five(.a(b));\n  endcase\n"
-                                    "  leaf six [3:0] (.a(a));\n  leaf_t seven [3:0], eight;\n  assign y = a ? b : a;\n"
+                                    "  leaf six [3:0] (.a(a));\n  function f(input x);\n    f = x;\n  endfunction\n  leaf nine(.a(b));\n  leaf_t seven [3:0], eight;\n  assign y = a ? b : a;\n"
                                     "  held: assert property (@(posedge clk) a |-> b);\n  always @(posedge clk) if (a) note(b);\nendmodule\n"}});
     std::string insts;
     for (const HdlInstance& in : ix.modules.at("top").instances) insts += in.module + " " + in.name + "(" + (in.conns.empty() ? "" : in.conns[0].expr) + ") ";
-    check("instances alone, and arrays", insts, "leaf one(a) leaf two(b) leaf three(a) leaf four(a) leaf five(b) leaf six(a) ");
+    check("instances alone, and arrays", insts, "leaf one(a) leaf two(b) leaf three(a) leaf four(a) leaf five(b) leaf six(a) leaf nine(b) ");
     check("an array of signals", std::to_string(ix.modules.at("top").signals.count("seven") + ix.modules.at("top").signals.count("eight")) + std::to_string(ix.modules.at("top").signals.count("six")), "20");
 }
 

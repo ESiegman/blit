@@ -82,7 +82,7 @@ static std::string shown(const CheckpointDesign& d) {
     return out;
 }
 
-// write TOOL ROOT DIR WHEN [OPTION]: a run's folder written ("from=state-3.txt" or times), its sources packed in DIR/design.txt (from a checkpoint: compared with it).
+// write TOOL ROOT DIR WHEN [OPTION]: a run's folder written ("from=state-3.txt" or times), its sources packed in DIR/sources.txt (from a checkpoint: compared with it).
 static int write_run(int argc, char** argv) {
     if (argc < 6) return 2;
     const std::string root = argv[3], dir = argv[4], when = argv[5];
@@ -94,8 +94,8 @@ static int write_run(int argc, char** argv) {
     std::string why, from;
     if (when.starts_with("from=")) from = when.substr(5);
     else if (!checkpoint_times_read(when, &times, &why)) return std::puts(why.c_str()), 1;
-    if (!from.empty()) std::fputs(said(checkpoint_change(checkpoint_design(checkpoint_unpack(slurp(dir + "/design.txt")), "", checkpoint_defines(c, list)), d, root)).c_str(), stdout);
-    else std::filesystem::create_directories(dir), std::ofstream(dir + "/design.txt", std::ios::binary) << checkpoint_pack(sources);
+    if (!from.empty()) std::fputs(said(checkpoint_change(checkpoint_design(checkpoint_unpack(slurp(dir + "/sources.txt")), "", checkpoint_defines(c, list)), d, root)).c_str(), stdout);
+    else std::filesystem::create_directories(dir), std::ofstream(dir + "/sources.txt", std::ios::binary) << checkpoint_pack(sources);
     if (d.cuts.empty()) std::printf("whole: %s\n", d.why.c_str());
     for (const std::string& s : d.cautions) std::printf("caution: %s\n", s.c_str());
     CheckpointRun r;

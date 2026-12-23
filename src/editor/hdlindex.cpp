@@ -302,7 +302,7 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
                 start = true;
                 continue;
             }
-            if (x == ";" || x == "generate" || x == "endgenerate" || x == "else" || x == ")") {
+            if (x == ";" || x == "generate" || x == "endgenerate" || x == "endcase" || x == "endfunction" || x == "endtask" || x == "else" || x == ")") {
                 start = x != ")";
                 continue;
             }
