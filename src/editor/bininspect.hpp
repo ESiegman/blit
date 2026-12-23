@@ -2,8 +2,9 @@
 // The binary inspector: one tab of the window for a program, library,
 // object file, archive, firmware image or linker map (binfile.hpp reads
 // it), with tabs of its own: Overview, Sections, Hex, Symbols, Size,
-// Instructions, Compare. This is what each shows and does with a key, as
-// text and what is painted over it; appbinary.cpp puts it in the window.
+// Instructions, Compare, ABI, Debug info. This is what each shows and does
+// with a key, as text and what is painted over it; appbinary.cpp puts it in
+// the window.
 //
 // To add a tab: a class of BinTab in a file of its own, and a row in
 // bin_tabs() (bininspect.cpp). It is given its BinView (the file, the other
@@ -24,6 +25,8 @@
 namespace blit {
 
 class AddrSource;
+struct BuildProblem;
+class DebugInfo;
 struct StructLayout;
 
 // The runs a page's text is coloured in (appbinary.cpp gives each its ink).
@@ -56,6 +59,7 @@ struct BinPage {
     std::shared_ptr<const SizeTree> tree;
     u32 node = 0;
     bool tree_whole = false;  // over all of it, not beside
+    u32 tree_from = 0;        // (beside: only where so many columns are left of it)
 
     void add(std::string_view s, u8 st = kBinPlain);
     void end(u32 ref = kNoRef);  // the line ended
@@ -94,6 +98,11 @@ public:
     virtual bool layout(const std::string& spec, StructLayout* out, std::string* why) = 0;  // a C struct by its name, or as typed
     virtual void table(const std::string& title, std::string tsv) = 0;                      // rows as a table tab
     virtual std::string scratch() = 0;                                                     // a folder to write in
+    virtual std::string root() = 0;                                                        // the project's folder ("": none)
+    // This file as an earlier commit builds it: the commit chosen, built in
+    // a copy of the repository, then given to the ABI tab (BinAbiTab::put_file).
+    virtual void earlier() = 0;
+    virtual void problems(const std::string& title, std::vector<BuildProblem> found) = 0;  // in the Problems list, in place of its last
 };
 
 // What one tab asks another to show.
@@ -164,6 +173,14 @@ public:
     // source gone to, a symbol's object as the debug information says it.
     std::shared_ptr<AddrSource> debug();
     void to_source(u32 symbol);
+    // All that information holds (debuginfo.hpp), from the file or from the
+    // one that has it apart (a .dSYM, a .debug file): read once, off the main
+    // thread, `then` called when it is, or at once. info() is null, and
+    // info_why() says why, when there is none.
+    void with_info(std::function<void()> then);
+    const std::shared_ptr<const DebugInfo>& info() const { return info_; }
+    const std::string& info_why() const { return info_why_; }
+    const std::string& info_from() const { return info_from_; }  // the file apart ("": this one)
     // The bytes a symbol or a section is of (empty: none in the file).
     std::string_view bytes_of(const BinSymbol& s) const;
 
@@ -175,6 +192,10 @@ private:
     BinPage page_;
     std::shared_ptr<AddrSource> debug_;
     bool debug_asked_ = false;
+    std::shared_ptr<const DebugInfo> info_;
+    std::string info_why_, info_from_;
+    enum : u8 { kNotAsked, kReading, kRead } info_state_ = kNotAsked;
+    std::vector<std::function<void()>> info_waits_;
     std::vector<std::pair<u32, u32>> words_;  // the strip of tabs: each one's columns
 };
 
@@ -208,6 +229,11 @@ u32 bin_same_section(const BinFile& f, u32 section, const BinFile& other);
 // section is packed, or none of the file's).
 u64 bin_file_offset(const BinFile& f, const BinSection& s, u64 byte);
 
+// A program's debug information wherever it is: the file's own, else that of
+// the file beside it that has it apart, whose path is then `from`. Null, and
+// why, when there is none. On a worker.
+std::shared_ptr<const DebugInfo> bin_debug_info(const std::string& path, std::shared_ptr<const BinFile> f, std::string* from, std::string* why, std::stop_token stop);
+
 // The size tree of any file: its sections and symbols, by the object each
 // is from where that is known (an ELF's as size_from_elf has it).
 bool bin_sizes(const BinFile& f, SizeTree* out, std::string* why);
@@ -240,6 +266,13 @@ public:
     virtual void put(std::string name, std::shared_ptr<const BinFile> other) = 0;
     virtual void put_file(const std::string& path) = 0;  // (read, on a worker)
 };
+class BinAbiTab : public BinTab {
+public:
+    using BinTab::BinTab;
+    // Compared with an older build: a file, what it is called and the
+    // folder its sources are in ("": the project's).
+    virtual void put_file(const std::string& path, const std::string& name = {}, const std::string& root = {}) = 0;
+};
 
 std::unique_ptr<BinTab> bin_tab_overview(BinView& v);
 std::unique_ptr<BinTab> bin_tab_sections(BinView& v);
@@ -248,5 +281,7 @@ std::unique_ptr<BinTab> bin_tab_symbols(BinView& v);
 std::unique_ptr<BinTab> bin_tab_size(BinView& v);
 std::unique_ptr<BinTab> bin_tab_code(BinView& v);
 std::unique_ptr<BinTab> bin_tab_compare(BinView& v);
+std::unique_ptr<BinTab> bin_tab_abi(BinView& v);
+std::unique_ptr<BinTab> bin_tab_debug(BinView& v);
 
 }  // namespace blit
