@@ -42,13 +42,16 @@ def run(t, p, script, file, **kw):
     return [l.replace(t.dir, "@") for l in lines if not l.startswith("[")]
 
 
-def problems(lines):  # each scandump's, its first line apart
-    out = []
+def problems(lines):  # each scandump's, its first line apart; not a linter's of its own, where there is one
+    out, ours = [], False
     for l in lines:
         if l.startswith("problems: "):
             out.append([])
         elif out and l.startswith(("W ", "E ", "  note ")):
-            out[-1].append(l.strip())
+            if not l.startswith("  "):
+                ours = "[registers]" in l
+            if ours:
+                out[-1].append(l.strip())
     return out
 
 
