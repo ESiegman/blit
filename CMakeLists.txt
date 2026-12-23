@@ -314,6 +314,10 @@ if(BLIT_DEV)
   add_executable(blit_memmap_test tests/memmap_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
+  # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -1293,6 +1297,8 @@ if(BLIT_DEV)
     blit_drive_test(chip_units)
     # A program put in a bitstream's block RAM, and a memory's text file as rows.
     blit_drive_test(blockram)
+    # What the flash will hold: a bitstream over the firmware, partitions over each other, memory regions full after a build.
+    blit_drive_test(flashlayout)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.

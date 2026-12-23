@@ -18,6 +18,9 @@
 //   section .fast in RAM at 0x80002000 align 16 keep { ...ld's own lines... }
 //   script ENTRY(_start)                     ld's own statement, or script { ... }
 //   # a comment
+//   says 2 "text"                            said under the picture (1 an error, 2 a warning),
+//   says                                     and with either, none of the map's own checks: a map
+//                                            another feature draws (flashlayout.cpp) says its own
 //
 // Sections are in the order they are linked in. A section without { } takes
 // the input sections its name says. Numbers are ld's: 0x.., 64K, 1M,
@@ -63,6 +66,8 @@ struct MemMap {
     std::string title, target, linker, header, prefix;
     std::vector<MemItem> items;
     std::vector<MemProblem> problems;  // (what could not be read)
+    std::vector<MemProblem> says;      // (`says`, line 0)
+    bool says_own = false;             // (there is one)
 };
 
 // What differs from one processor to another, a row each: a new one is a row.

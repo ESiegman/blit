@@ -61,6 +61,14 @@ struct Board {
     std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_xcf, flash_script, flash_cfgmem;
     bool under_reset = false;   // connected to under reset (flash.under_reset, or "Flash the board, connecting under reset" for one flash)
     bool debug_under_reset = false;  // its debugging connects under reset too (debug.under_reset, else flash.under_reset; "Debug the board, connecting under reset" for one session)
+    // What its flash holds besides (flashlayout.hpp): "flash": { "size":
+    // "16M", "mapped": "0x20000000" (where the processor reads it), "parts":
+    // [{ "name", "file" (none: room kept), "at", "room" }] }.
+    struct FlashPart {
+        std::string name, file, at, room;
+    };
+    std::vector<FlashPart> flash_parts;
+    std::string flash_size, flash_mapped;
     std::string flash_sectors;  // its erase sectors, for a flash of only those that changed (flash.hpp's flash_sectors: "off" none)
     std::string bitstream;
     // Its RTT channels and semihosting output as tabs (rtt.hpp): "rtt": true,

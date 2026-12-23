@@ -98,6 +98,7 @@
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
+#include "appflashlayout.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "apprtos.hpp"
@@ -2216,6 +2217,7 @@ struct App::Features {
     ItraceFeature itrace{core, core, core, core, core, core, core, core};
     ChipFeature chip{core, core, core, core};
     BramFeature bram{core, core, core, core, core, core, core};
+    FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2407,6 +2409,7 @@ RegsFeature& App::regs() { return features().regs; }
 ItraceFeature& App::itrace() { return features().itrace; }
 ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
+FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
