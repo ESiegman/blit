@@ -251,6 +251,13 @@ if(BLIT_DEV)
   add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
+  # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
+  add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
+  target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME timinglog COMMAND blit_timinglog_test ${CMAKE_SOURCE_DIR}/tests/timinglog)
+  add_executable(blit_wavescript_test tests/wavescript_test.cpp src/editor/wavescript.cpp src/editor/wavemodel.cpp src/editor/waveview.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_wavescript_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME wavescript COMMAND blit_wavescript_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)
@@ -1306,6 +1313,8 @@ if(BLIT_DEV)
     blit_drive_test(wave)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
     blit_drive_test(wavetab)
+    # The wave tab's scripted and compared rows: translators in Python and Lua, models in Python, MATLAB and numbers, timing violations from simulators' logs.
+    blit_drive_test(wavelines)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
     # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
