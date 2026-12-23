@@ -71,6 +71,9 @@ def test_set_up(t):
         "interrupts": [{"line": 0, "handler": "timer_isr"}]}]})
     with open(p + "/cosim/timer_wb_cosim.sv") as f:
         t.check("the bench", "blit_cosim_wb #(.DATA(32), .ADDR(12)) firmware (" in f.read(), True)
+    if shutil.which("verilator"):  # (the bench linted with what it is run with: nothing said of it, the design's own two left)
+        out = run(t, "workdir:%s;problemswait:Lint (verilator);problemsdump" % p, p + "/cosim/timer_wb_cosim.sv", cwd=p)
+        t.check("the bench's lint", re.findall(r"file (\S+)|\w (\d+:\d+) ", out[-1]), [("rtl/timer.sv", ""), ("", "9:25"), ("", "12:25")])
     # A second one, for the other bus: the first stays, and is not chosen now.
     # The project's register map says where the registers are: nothing asked.
     t.write("soc/timer.rdl", "addrmap timer { reg { field { sw=rw; hw=r; } en[0:0]; field { sw=rw; hw=r; } irq_en[1:1]; } ctrl @0x0; reg { field { sw=rw; hw=r; } value[31:0]; } load @0x4; };\n")

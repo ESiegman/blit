@@ -17,9 +17,9 @@ RULES = [
     # process_start_apart (close-on-exec pipes, default signals, nothing else
     # of blit's handed over, waiting and killing done once). Besides it: the
     # part compiled into a co-simulation's firmware (cosim/blit_cosim.c),
-    # which is a program of its own; a terminal's child (pty.cpp, which the agent shares: a controlling
-    # terminal of its own, which posix_spawn cannot give), the agent, built
-    # apart from blit, and loginpath.cpp's fork that runs blit's own code
+    # which is a program of its own; a terminal's child (pty.cpp, which the
+    # agent shares: a controlling terminal of its own, which posix_spawn
+    # cannot give), the agent, built apart from blit, and loginpath.cpp's fork that runs blit's own code
     # before any thread has started.
     (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
      {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp", "src/editor/cosim/blit_cosim.c"},

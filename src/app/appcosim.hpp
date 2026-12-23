@@ -43,6 +43,7 @@ private:
     bool read(struct Cosims* all, std::string* root);
     bool write(const std::string& root, const Cosims& all);
     void prepare(std::function<void(const Ready&)> then);
+    void make(std::shared_ptr<Ready> r, std::function<void(const Ready&)> then);
     void fresh(const Ready& r);
     void start(const Ready& r);
     void stopped(const std::string& answer);

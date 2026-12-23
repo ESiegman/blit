@@ -68,6 +68,8 @@ def test_debug(t):
     for i, (debugger, env) in enumerate(debuggers(t)):
         simulator = sims[i % len(sims)]
         p = with_bench(t, "wb", simulator)
+        t.write("soc/timer.rdl", "addrmap timer { reg { field { sw=rw; hw=rw; } done[0:0]; } status @0xc; };\n")
+        t.write("soc/.blit/registers.json", json.dumps({"maps": [{"file": "timer.rdl", "name": "timer0", "base": "0x40000000"}]}))
         at = line_of(p + "/fw/timer.c", "void timer_isr") + 1
         look = "cosimwait;debugwait:answers;settle;cosimdump;debugdump;frame;wavewait;wavedump;"
         out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;debugwait:stopped;%skey:F10;debugwait:stopped;%s"
@@ -79,7 +81,7 @@ def test_debug(t):
         t.check(what + "the waves' cursor there (%s, %s)" % (cursor, design), there(cursor[:2], design[:2]), True)
         irq = [re.search(r"= *([01x])", l).group(1) for l in out if re.match(r"[ >]*timer_wb_cosim\.irq_o ", l)]
         t.check(what + "the interrupt high, then cleared by the write stepped over", irq[:2], ["1", "0"])
-        t.check(what + "the bus by its transfers", any("decoded.wb" in l for l in out), True)
+        t.check(what + "the write on the bus, by its register", [l.split(" = ", 1)[1] for l in out if "decoded.wb" in l and ".write = " in l][1:2], ["W timer0.status = 0x00000001  done=1"])
         t.check(what + "over", out[-1].endswith(", its simulator ended"), True)
 
 

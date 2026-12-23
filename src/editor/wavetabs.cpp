@@ -3304,6 +3304,13 @@ bool WaveTabs::set_cursor_time(WaveView& v, u64 t) {
 
 std::shared_ptr<const Wave> WaveTabs::dump(const WaveView& v) { return v.wave; }
 
+void WaveTabs::first_stretch(WaveView& v, double from, double to) {
+    if (!v.view_text.empty() || to <= from) return;
+    v.want_from = std::max(0.0, from), v.want_to = to;
+    v.fit = false;
+    ++v.gen;
+}
+
 void WaveTabs::first_decoder(WaveView& v, const std::string& line) {
     if (!v.view_text.empty() || !v.decoders.empty()) return;
     WaveView::Decoder d;

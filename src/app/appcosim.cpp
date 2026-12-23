@@ -41,6 +41,7 @@ namespace {
 
 constexpr size_t kMostSources = 4000;     // of C looked through for a main
 constexpr u64 kMostText = 4u << 20;       // of one of them
+constexpr double kBeforeNs = 400;         // of the waves shown before the first stop: forty of the bench's clocks
 const char* const kNone = "No co-simulation in this project yet: \"Set up a co-simulation for a module\xE2\x80\xA6\" makes one";
 
 std::string config_path(const std::string& root) { return root + "/.blit/cosim.json"; }
@@ -75,10 +76,12 @@ struct CosimFeature::CosimUi {
     u64 term = 0;
     bool opened = false;  // (its waves shown, by its first stop)
     bool decode = false;  // (its bus not yet given to the waves to be decoded)
+    u64 base = 0;         // (where its registers are)
     // The last stop: the design's time in picoseconds, how long the dump is
     // up to there, and whether the waves' cursor is still to go there.
     u64 ps = 0, bytes = 0;
     bool placing = false;
+    bool first = false;  // (of the run's stops: the clocks before it shown)
 };
 
 // What a run needs, written in its folder.
@@ -86,6 +89,7 @@ struct CosimFeature::Ready {
     Cosim config;
     CosimRun run;
     std::string root, dir;
+    u64 base = 0;  // (of the registers: the first address)
 };
 
 // A setup under way: what is known so far.
@@ -169,7 +173,7 @@ void CosimFeature::stop_when() {
 
 // ---- a run ----
 
-// The chosen co-simulation's folder written, its tools looked for first.
+// The chosen co-simulation ready to run: its tools here, its folder written.
 void CosimFeature::prepare(std::function<void(const Ready&)> then) {
     auto r = std::make_shared<Ready>();
     Cosims all;
@@ -185,6 +189,12 @@ void CosimFeature::prepare(std::function<void(const Ready&)> then) {
         if (cc.empty() || (cc[0].find('/') == std::string::npos && Lsp::find_program(cc[0]).empty()))
             return status_.notify_act(c.name + "'s firmware is built by " + c.compiler + ", which is not on the PATH", 1, "Install", [this, cc] { status_.install_offer(cc.empty() ? "cc" : cc[0], ""); });
     }
+    make(std::move(r), std::move(then));
+}
+
+// The run's folder written.
+void CosimFeature::make(std::shared_ptr<Ready> r, std::function<void(const Ready&)> then) {
+    const Cosim& c = r->config;
     r->dir = r->root + "/.blit/cosim/" + c.name;
     auto go = [this, r, then = std::move(then)](const std::vector<CosimWindow>& registers) {
         FileList list;
@@ -202,6 +212,7 @@ void CosimFeature::prepare(std::function<void(const Ready&)> then) {
         if (const std::string ignore = r->root + "/.blit/cosim/.gitignore"; ok && fs_kind(ignore) == 0) ok = fs_write(ignore, "*\n", &why);
         for (const CosimFile& f : r->run.files) ok = ok && fs_write(r->dir + "/" + f.name, f.text, &why);
         if (!ok) return status_.notify("Could not write " + r->dir + ": " + why, 1);
+        if (!registers.empty()) r->base = registers.front().base;
         then(*r);
     };
     if (!c.registers.empty()) return go(c.registers);
@@ -216,8 +227,8 @@ void CosimFeature::prepare(std::function<void(const Ready&)> then) {
 void CosimFeature::fresh(const Ready& r) {
     CosimUi& u = *ui_;
     if (u.term) terms_.term_stop(std::exchange(u.term, 0), true);
-    u.name = r.config.name, u.waves = r.run.waves, u.bench = r.config.design.top;
-    u.opened = u.placing = false;
+    u.name = r.config.name, u.waves = r.run.waves, u.bench = r.config.design.top, u.base = r.base;
+    u.opened = u.placing = u.first = false;
     u.decode = true;
     u.ps = 0;
 }
@@ -266,6 +277,7 @@ void CosimFeature::stopped(const std::string& answer) {
     u.placing = u.ps != 0 && u.bytes != 0;
     if (!u.placing) return;
     if (!std::exchange(u.opened, true)) {
+        u.first = true;
         const auto is_it = [&](const Doc& d) { return d.wave && WaveTabs::path(*d.wave) == u.waves; };
         Pane* in = nullptr;
         size_t at = 0;
@@ -291,9 +303,19 @@ void CosimFeature::waves_read() {
     // The bus as its registers, in a dump blit has not shown before.
     if (u.decode && WaveTabs::shown(*v)) {
         u.decode = false;
-        const std::vector<std::string> paths = WaveTabs::var_paths(*v);
-        for (const auto& [word, first] : {std::pair<const char*, const char*>{"axi", ".awvalid"}, {"wb", ".cyc"}})
-            if (std::ranges::find(paths, u.bench + first) != paths.end()) hdl_tools_.wave_first_decoder(*v, std::string(word) + " clk=" + u.bench + ".clk prefix=" + u.bench + ". regs=all");
+        for (const auto& [word, address] : {std::pair<const char*, const char*>{"axi", ".awaddr"}, {"wb", ".adr"}}) {
+            u32 bits = 0;
+            {
+                const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
+                const std::shared_lock lock(w->mu);
+                if (const i64 i = w->find(u.bench + address); i >= 0) bits = w->vars[static_cast<size_t>(i)].width;
+            }
+            if (!bits) continue;
+            // (A port with fewer address lines than the system has: where its address 0 is.)
+            char regs[24] = "all";
+            if (bits < 64 && u.base >> bits) std::snprintf(regs, sizeof regs, "0x%llx", static_cast<unsigned long long>(u.base >> bits << bits));
+            hdl_tools_.wave_first_decoder(*v, std::string(word) + " clk=" + u.bench + ".clk prefix=" + u.bench + ". regs=" + regs);
+        }
     }
     if (!u.placing) return;
     hdl_tools_.wave_read_if_changed(*v);
@@ -307,7 +329,9 @@ void CosimFeature::waves_read() {
         last = w->end;
     }
     // (The dump's last change, where nothing has changed since.)
-    if (!WaveTabs::set_cursor_time(*v, std::min(last, static_cast<u64>(static_cast<double>(u.ps) / 1000.0 / ns + 0.5)))) return;
+    const u64 at = std::min(last, static_cast<u64>(static_cast<double>(u.ps) / 1000.0 / ns + 0.5));
+    if (!WaveTabs::set_cursor_time(*v, at)) return;
+    if (std::exchange(u.first, false)) WaveTabs::first_stretch(*v, static_cast<double>(at) - kBeforeNs / ns, static_cast<double>(at) + kBeforeNs / 10 / ns);
     u.placing = false;
     status_.redraw();
 }
@@ -478,6 +502,10 @@ void CosimFeature::set_up_done(const SetUp& s) {
     all.active = c.name;
     all.configs.push_back(c);
     if (!write(s.root, all)) return;
+    // (What it is run with is there from now on: the bench's lint needs blit's part of it.)
+    auto r = std::make_shared<Ready>();
+    r->root = s.root, r->config = c;
+    make(std::move(r), [](const Ready&) {});
     docs_.open_file(s.root + "/" + bench);
     docs_.open_file(config_path(s.root));
     status_.notify(c.name + " is set up, in " + std::string(sim_tool_name(c.design.tool)) + ", its bench " + bench + (said.empty() ? "" : "; no handler found for " + said + ": say it in \"interrupts\""), said.empty() ? 0 : 1);

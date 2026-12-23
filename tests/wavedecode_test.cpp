@@ -342,10 +342,14 @@ static void test_registers(const std::string& dir) {
     check("axi: a simulation of two timers, by their registers", decoded(axil, "axi clk=tb_axil.clk prefix=tb_axil.dut.s_axi_ regs=all", &regs), 
           "axi:s_axi.write: 35000=W timer0.load = 0x00000006 45000=- 65000=W timer0.ctrl = 0x00000013  mode=1  irq_en=1  en=1 75000=- 125000=W timer1.ctrl = 0x------02  irq_en=1 135000=- 185000=W timer0.status = 0x00000001  expired=1 195000=- | "
           "axi:s_axi.read: 105000=R timer0.value = 0x00000004 115000=- 165000=R timer0.status = 0x00000001  expired=1 175000=- 225000=R 0x40002000 0x00000000 DECERR 235000=-");
+    check("axi: not an address", decoded(axil, "axi clk=tb_axil.clk prefix=tb_axil.dut.s_axi_ regs=0x4zz", &regs), "no: regs=0x4zz: not an address");
     check("axi: no such peripheral", decoded(axil, "axi clk=tb_axil.clk prefix=tb_axil.dut.s_axi_ regs=uart", &regs), 
           "no: regs=uart: no such peripheral in the project's register maps (regs=all: the bus has the system's addresses)");
     check("wishbone: a simulation, by address", decoded(wb, "wb clk=tb_wb.clk prefix=tb_wb.dut.wb_ addr=word"), 
           "wb:wb.write: 45000=W 0x4 0x00000004 55000=- 75000=W 0x0 0x00000003 85000=- 175000=W 0xc 0x00000001 185000=- | wb:wb.read: 145000=R 0xc 0x00000001 155000=- 205000=R 0x0 0x00000003 215000=-");
+    check("wishbone: the same by where its addresses start", decoded(wb, "wb clk=tb_wb.clk prefix=tb_wb.dut.wb_ regs=0x40001000", &regs), 
+          "wb:wb.write: 45000=W timer1.load = 0x00000004 55000=- 75000=W timer1.ctrl = 0x00000003  irq_en=1  en=1 85000=- 175000=W timer1.status = 0x00000001  expired=1 185000=- | "
+          "wb:wb.read: 145000=R timer1.status = 0x00000001  expired=1 155000=- 205000=R timer1.ctrl = 0x00000003  irq_en=1  en=1 215000=-");
     check("wishbone: the same by the timer's registers", decoded(wb, "wb clk=tb_wb.clk prefix=tb_wb.dut.wb_ regs=timer0", &regs), 
           "wb:wb.write: 45000=W timer0.load = 0x00000004 55000=- 75000=W timer0.ctrl = 0x00000003  irq_en=1  en=1 85000=- 175000=W timer0.status = 0x00000001  expired=1 185000=- | "
           "wb:wb.read: 145000=R timer0.status = 0x00000001  expired=1 155000=- 205000=R timer0.ctrl = 0x00000003  irq_en=1  en=1 215000=-");

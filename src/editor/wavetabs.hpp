@@ -174,6 +174,8 @@ public:
     // once it is read to its end), the view brought to it.
     static bool unit_ns(const WaveView& v, double* ns);
     static bool set_cursor_time(WaveView& v, u64 t);
+    // The stretch of time shown at first, in a dump with no view kept.
+    static void first_stretch(WaveView& v, double from, double to);
     // The dump itself (hold its mu shared while reading it), and the
     // stretch of time a question is asked over: the one chosen with v,
     // else the whole run.

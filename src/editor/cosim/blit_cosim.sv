@@ -15,6 +15,7 @@
 // Another bus is another module like these three around blit_cosim.
 `timescale 1ps / 1ps
 `default_nettype none
+/* verilator tracing_off */
 
 module blit_cosim #(
     parameter integer DATA = 32,      // the bus's data, in bits: 8, 16, 32 or 64
@@ -267,3 +268,4 @@ module blit_cosim_apb #(
         .ack(ack), .err(pslverr), .rdata(prdata));
 endmodule
 `default_nettype wire
+/* verilator tracing_on */

@@ -1431,7 +1431,8 @@ fields it changed since the bus last carried that register (all that are
 not 0 the first time), a read those that are not 0; a byte its strobes
 left alone is `--`; an address no register has is said as before.
 `regs=timer0` is for a bus that is that peripheral's own port, whose
-addresses are only offsets. `g` `d` on a transfer goes to its register
+addresses are only offsets; `regs=0x40000000` for one whose address 0 is
+there in the system's. `g` `d` on a transfer goes to its register
 in the hardware, `g` `D` to the firmware that uses it.
 
 **From the firmware to the hardware**, "Go to the hardware register"
