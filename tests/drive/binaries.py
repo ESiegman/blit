@@ -10,8 +10,11 @@ is tests/binfile_test.cpp's, what each tab shows tests/bininspect_test.cpp's.
 import os
 import re
 import shutil
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+# The page's first line, by the machine's key for it.
+TOP = "key:cmd+Up;" if sys.platform == "darwin" else "key:ctrl+Home;"
 
 
 def setup(t, *names):
@@ -41,7 +44,7 @@ def tab(b):
 def go_to(lines, start):
     """The keys that put the cursor on the page's line that starts so."""
     n = [i for i, l in enumerate(lines) if l.startswith(start)][0]
-    return "key:ctrl+Home;" + "key:Down;" * (n + 3)
+    return TOP + "key:Down;" * (n + 3)
 
 
 def test_a_program(t):

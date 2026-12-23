@@ -18,8 +18,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+# The page's first line, by the machine's key for it.
+TOP = "key:cmd+Up;" if sys.platform == "darwin" else "key:ctrl+Home;"
 
 LD = """MEMORY {
   FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 512K
@@ -117,7 +120,7 @@ def test_the_tree_and_treemap(t):
         t.check("one tab for them", b.one("tabsdump"), "main.c | fw.elf")
         t.check("the treemap: the regions", re.sub(r" \d+x\d+", " #", b.one("bindump:boxes")), "all | FLASH # | RAM #")
         # (.text opened: its objects, the biggest first, each archive member saying what pulled it in.)
-        b("key:ctrl+Home;" + "key:Down;" * 6 + "key:Return;settle;frame")
+        b(TOP + "key:Down;" * 6 + "key:Return;settle;frame")
         lines = sizes(b)
         t.check(".text opened", hashed(lines[3]), "  ▾ .text  #  #%")
         # (Which of newlib-nano's printf members is the biggest is the toolchain build's: svfprintf's in Arm's for the Mac, vfprintf_i's for Linux.)
@@ -163,7 +166,7 @@ def test_compared_with_an_earlier_build(t):
         lines = sizes(b)
         t.check("compared", "compared with the build of " in lines[1], True)
         t.check("FLASH grown by the table", re.fullmatch(r"▾ FLASH  [0-9.]+ (B|KB)  \+(10[0-9][0-9] B|1\.0 KB)", lines[2]) is not None, True)
-        b("key:ctrl+Home;" + "key:Down;" * 6 + "key:Return;settle;frame")
+        b(TOP + "key:Down;" * 6 + "key:Return;settle;frame")
         lines = sizes(b)
         t.check("in .text, the biggest mover first: main.o, its table new", lines[4].startswith("    ▸ main.o  ") and "+" in lines[4], True)
         b("key:Down;key:Return;frame")

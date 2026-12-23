@@ -15,8 +15,11 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+# The page's first line, by the machine's key for it.
+TOP = "key:cmd+Up;" if sys.platform == "darwin" else "key:ctrl+Home;"
 
 LD = """MEMORY {
   FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 512K
@@ -92,7 +95,7 @@ def test_the_images(t):
         t.check("its sections", [re.sub(r" +", " ", hashed(l)).split(" #")[0] + re.search(r" B +([\w-]+)", l).group(1) for l in lines if re.match(r"  \.(text|data|bss) ", l)], [" .text 0x08000000code", " .data 0x20000000data", " .bss 0x20000004zeroed"])
         # (Enter on .data: its bytes where it runs, the counter's 0x11223344 little-endian.)
         n = [i for i, l in enumerate(lines) if l.startswith("  .data ")][0]
-        b("key:ctrl+Home;" + "key:Down;" * (n + 3) + "key:Return;frame")
+        b(TOP + "key:Down;" * (n + 3) + "key:Return;frame")
         t.check(".data's bytes", [l for l in page(b) if l.startswith("20000000  ")], ["20000000  44 33 22 11" + " " * 39 + "\u00a6D3\".\u00a6  counter"])
         b("key:4;settle;frame")
         t.check("its symbols, biggest first", [l.split()[0] for l in page(b) if " object " in l or " function " in l], ["table", "main", "buf", "Reset_Handler", "counter"])
@@ -155,7 +158,7 @@ def test_an_elfs_symbols(t):
         t.check("its CPU, instruction set and floats", page(b)[1].split(" \u00b7 ")[1], "Armv6S-M, Thumb, soft-float")
         b("key:4;settle;frame")
         n = [i for i, l in enumerate(page(b)) if l.startswith("  motor_run ")][0]
-        go = "key:ctrl+Home;" + "key:Down;" * (n + 3)
+        go = TOP + "key:Down;" * (n + 3)
         b(go + "key:Return;settle;frame")
         t.check("Enter on a function: its source", re.search(r"^motor\.c \|.* Ln 20,", b.one("statusdump")) is not None, True)
         b("key:ctrl+w;frame;open:" + p + "/motor-m0.elf;settle;" + go + "key:x;frame")
