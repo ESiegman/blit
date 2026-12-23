@@ -22,12 +22,22 @@
 // components/esp_libc/src/abort.c:16-17
 //                           "abort() was called at PC 0x" (itoa: lower case, no
 //                           leading zeros) " on core " core
+// Zephyr's, v4.4.0:
+// arch/arm/core/cortex_m/fault.c  "***** %s *****" (the fault's name)
+// arch/arm/core/fatal.c   "r3/a4:  0x%08x r12/ip:  0x%08x r14/lr:  0x%08x",
+//                         "Faulting instruction address (r15/pc): 0x%08x"
+// arch/riscv/core/fatal.c " mcause: %ld, %s", "     ra: %08lx", "   mepc: %08lx"
+// arch/riscv/core/stacktrace.c  "call trace:", "     %2d: sp: %08lx ra: %08lx"
+// kernel/fatal.c          ">>> ZEPHYR FATAL ERROR %d: %s on CPU %d", "Halting system"
 #include "crashscan.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <iterator>
+#include <utility>
 
+#include "dumpimage.hpp"
 #include "strutil.hpp"
 #include "match.hpp"
 
@@ -258,7 +268,7 @@ void CrashScan::end() {
     if (found_.size() < BuildScan::kMaxProblems) found_.push_back(std::move(p));
 }
 
-void CrashScan::decode(const std::vector<u64>& addrs, std::string_view label, std::vector<std::string>* add, bool keep) {
+void CrashScan::decode(const std::vector<u64>& addrs, std::string_view label, std::vector<std::string>* add, bool keep, bool called) {
     if (addrs.empty()) return;
     const AddrSource* src = source();
     if (!src) {
@@ -270,7 +280,7 @@ void CrashScan::decode(const std::vector<u64>& addrs, std::string_view label, st
     }
     const u32 width = src->elf().address_size() * 2;
     for (u64 a : addrs) {
-        std::vector<SourceFrame> frames = src->lookup(a);
+        std::vector<SourceFrame> frames = src->lookup(called && a > 1 ? (a & ~1ull) - 1 : a);
         if (frames.empty()) continue;  // (not in the program: the ROM's, a stack address)
         if (!o_.quiet) {
             char head[40];
@@ -289,7 +299,79 @@ void CrashScan::decode(const std::vector<u64>& addrs, std::string_view label, st
     }
 }
 
+bool CrashScan::core(std::string_view text) {
+    for (const DumpFormat& f : dump_formats())  // (one beginning again: the board started over in the middle of it)
+        if (!f.begins.empty() && text.find(f.begins) != std::string_view::npos) {
+            core_ends_ = f.ends;
+            core_.clear();
+            for (const std::string& b : before_) core_.append(b) += '\n';
+            core_.append(text) += '\n';
+            before_.clear();
+            return true;
+        }
+    if (core_ends_.empty()) {
+        before_.emplace_back(text);
+        if (before_.size() > kLinesBefore) before_.pop_front();
+        return false;
+    }
+    if (core_.size() + text.size() < kMaxCore) core_.append(text) += '\n';
+    if (text.find(core_ends_) == std::string_view::npos) return text.find("0x") == std::string_view::npos;
+    core_ends_ = {};
+    if (cores_.size() < 8) cores_.push_back(std::move(core_));
+    core_.clear();
+    return true;
+}
+
+bool CrashScan::zephyr(std::string_view text, std::vector<std::string>* add) {
+    const std::string_view t = trimmed(dump_log_text(text));
+    // (Its registers are without "0x" on RISC-V.)
+    auto after = [&](std::string_view key, u64* v) {
+        const size_t k = t.find(key);
+        if (k == std::string_view::npos) return false;
+        std::string_view rest = trimmed(t.substr(k + key.size()));
+        if (rest.starts_with("0x")) rest.remove_prefix(2);
+        size_t n = 0;
+        *v = 0;
+        for (; n < rest.size() && n < 16 && hex_digit(rest[n]) >= 0; ++n) *v = *v << 4 | static_cast<u64>(hex_digit(rest[n]));
+        return n >= 8;
+    };
+    if (t.starts_with("***** ") && t.ends_with(" *****") && t.size() > 12) {
+        begin(kZephyr, std::string(t.substr(6, t.size() - 12)));
+        return true;
+    }
+    if (t.starts_with("mcause: ")) {
+        const size_t c = t.find(", ");
+        begin(kZephyr, c == std::string_view::npos ? std::string() : std::string(t.substr(c + 2)));
+        return true;
+    }
+    if (t.starts_with(">>> ZEPHYR FATAL ERROR ")) {
+        const size_t c = t.find(": "), on = t.rfind(" on CPU");
+        if (dump_ != kZephyr) begin(kZephyr, c != std::string_view::npos && on != std::string_view::npos && c + 2 < on ? std::string(t.substr(c + 2, on - c - 2)) : std::string());
+        return true;
+    }
+    if (dump_ != kZephyr) return false;
+    u64 v;
+    if (t.starts_with("Halting system") || t.starts_with("*** Booting")) {
+        end();
+    } else if (t == "call trace:") {
+        frames_.clear();  // (it says more than the registers did)
+        backtrace_ = true;
+    } else if (backtrace_ && !t.empty() && t[0] >= '0' && t[0] <= '9' && after(" ra:", &v)) {
+        decode({v}, {}, add, true, !t.starts_with("0:"));  // (the first is where it stopped)
+    } else if (after("(r15/pc):", &v) || (t.starts_with("mepc:") && after("mepc:", &v))) {
+        std::vector<SourceFrame> callers = std::exchange(frames_, {});
+        decode({v}, "pc", add, true);
+        frames_.insert(frames_.end(), std::make_move_iterator(callers.begin()), std::make_move_iterator(callers.end()));
+    } else if (after("r14/lr:", &v)) {
+        decode({v}, "lr", add, true, true);
+    } else if (t.starts_with("ra:") && after("ra:", &v)) {
+        decode({v}, "ra", add, true, true);
+    }
+    return true;
+}
+
 void CrashScan::line(std::string_view text, std::vector<std::string>* add) {
+    if (core(text)) return;
     if (dump_ != kNone && ++dump_lines_ > kMaxDumpLines) end();
     const bool hex = text.find("0x") != std::string_view::npos;
 
@@ -324,6 +406,8 @@ void CrashScan::line(std::string_view text, std::vector<std::string>* add) {
             return;
         }
     }
+
+    if (zephyr(text, add)) return;
 
     // ESP-IDF's.
     if (const size_t g = text.find("Guru Meditation Error"); g != std::string_view::npos) {

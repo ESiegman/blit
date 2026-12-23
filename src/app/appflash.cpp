@@ -40,6 +40,7 @@
 #include "secboot.hpp"
 #include "usb.hpp"
 #include "wake.hpp"
+#include "zephyrproj.hpp"
 
 namespace blit {
 
@@ -210,6 +211,14 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     if (bin && address.empty() && ((tool != "esptool" && tool != "picotool" && tool != "dfu-util") || st_rom))
         return *why = elf + " is a .bin: the board's flash.address says where it goes", false;
     img->parts.push_back({bin ? address : std::string(), elf});
+    if (tool == "west" && !b.west.build.empty()) {  // (sysbuild's other images, flashed with it: MCUboot)
+        std::string text, host, base;
+        if (!split_remote(root, &host, &base)) base = root;
+        if (fs_read(root + "/" + b.west.build + "/domains.yaml", &text, 1u << 20))
+            for (const auto& [name, dir] : zephyr_domains(text).images)
+                if (dir.starts_with(base + "/"))
+                    if (const std::string other = dir.substr(base.size() + 1) + "/zephyr/zephyr.elf"; other != elf && there(other)) img->parts.push_back({{}, other});
+    }
     return true;
 }
 
@@ -546,7 +555,11 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     const bool made = config && config->config;
     BuildTask c = config && !made ? board_.firmware_board(*config) : *found;
     if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
-    prepare_for(std::move(c), mode, force, made);
+    board_.probe_match(c.board, [this, c, mode, force, made](const Board* b) mutable {
+        if (!b) return over(false, "no probe chosen");
+        c.board = *b;
+        prepare_for(std::move(c), mode, force, made);
+    });
 }
 
 void FlashFeature::script(const BuildTask& config, bool force, std::function<bool()> may, std::function<void(std::string)> done) {

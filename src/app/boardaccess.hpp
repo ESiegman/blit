@@ -63,6 +63,7 @@ public:
     virtual std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() = 0;
     virtual u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent = false) = 0;
     virtual CrashOptions crash_options(const BuildTask* config) = 0;
+    virtual std::function<std::vector<std::string>()> crash_elfs() = 0;  // (CrashFeature::elfs)
     virtual const BuildTask* board_config_on(const SerialPortId& id) = 0;
 
     // An ESP-IDF or PlatformIO project's Monitor run (appfirmware.cpp): its
@@ -79,6 +80,9 @@ public:
     // Flash task's firmware on the run configuration's board
     // (appfirmware.cpp).
     virtual void probe_choose(std::function<void()> after) = 0;
+    // The probe plugged in that goes with a board that names none
+    // (ProbesFeature::match; null: none was chosen, or there is none).
+    virtual void probe_match(const Board& board, std::function<void(const Board*)> go) = 0;
 
     // For the Devices tab (appdevices.cpp): a port's serial monitor, opened at
     // the settings' speed (or its tab shown); a probe written into the run

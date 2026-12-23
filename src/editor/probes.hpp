@@ -109,6 +109,18 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
 // run.json's text set (the board made if it has none): "svd" to a pack's.
 bool board_set_text(std::string& text, std::string_view config, std::string_view key, const std::string& value, std::string* why);
 
+// The probes plugged in that go with a board that names none, the best
+// alone: those of the kind its chip's own boards carry (an STM32's
+// ST-LINK, an nRF's J-Link), else any that can drive it; of a Zephyr
+// build's, only those one of its runners drives. One: it is the board's.
+// Several: which is not known. None for a board whose chip is not known.
+std::vector<ProbeRow> probes_for(const Board& b, const std::vector<ProbeRow>& rows);
+// A row's probe (and its console, where the board names none) made the board's.
+void board_on(Board* b, const ProbeRow& row);
+// Whether a probe is to be found for a board before it is flashed or
+// debugged: it names none, and what flashes it needs one.
+bool board_wants_probe(const Board& b);
+
 // Whether a board is a microcontroller's, as far as it says: flashed with no
 // FPGA's tool, and naming a chip, a probe that is no FTDI cable, or a tool.
 bool board_mcu(const Board& b);
