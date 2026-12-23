@@ -7,7 +7,8 @@ failures grouped by their first error, a job's log, the failed ones run
 again, two kept runs compared), a simulation's log (coloured, filtered by
 severity and UVM component, a file(line) gone to, two logs compared with
 their times and seeds masked), assertions (listed, and their failures over
-the waves), functional coverage (a report read, a coverpoint's coverage
+the waves; across a regression's seeds, or a folder of results', as a grid
+whose cells run again), functional coverage (a report read, a coverpoint's coverage
 after its line, a cross as a matrix), UVM's classes, factory and
 config_db, a class's constraints (and their preview), register maps, and
 an X in the waves traced back to where it starts, why a signal has its
@@ -316,6 +317,187 @@ COV_TXT = """Covergroup type: cg_alu
     bin <add,big> 0 1
     bin <sub,small> 1 1
 """
+
+
+def covers(rows):
+    """coverage.dat as Verilator writes it for the covers put beside the assertions: (line, label, scope, hits)."""
+    return "# SystemC::Coverage-3\n" + "".join("C '\x01f\x02rtl/fifo.sv\x01l\x02%d\x01n\x0216\x01t\x02user\x01page\x02v_user/fifo\x01o\x02%s\x01h\x02%s.%s' %d\n" % (l, o, h, o, n) for l, o, h, n in rows)
+
+
+FIFO = """module fifo(input logic clk, rst_n, push, full, err);
+  a_over: assert property (@(posedge clk) disable iff (!rst_n) full |-> !push)
+    else $error("pushed while full");
+  a_err: assert property (@(posedge clk) err |=> !err);
+  a_ok: assert property (@(posedge clk) !(push && err));
+endmodule
+"""
+
+QUESTA_REPORT = """Assertion Coverage:
+    Assertions                       3         1         2    33.33%%
+--------------------------------------------------------------------------------------------------------------------------------
+Name                 File(Line)                   Failure      Pass     Vacuous    Disable    Attempt     Active Peak Active ATV
+                                                  Count        Count    Count      Count      Count       Count  Count          
+--------------------------------------------------------------------------------------------------------------------------------
+/tb/dut/a_over       rtl/fifo.sv(2)                      %d          %d         56          0         61          0           1 off
+/tb/dut/a_err        rtl/fifo.sv(4)                      0          0         61          0         61          0           1 off
+/tb/dut/a_ok         rtl/fifo.sv(5)                      0         61          0          0         61          0           1 off
+
+TOTAL ASSERTION COVERAGE: 33.33%%  ASSERTIONS: 3
+"""
+
+
+def grid_setup(t):
+    """Two simulators' stand-ins: Verilator's (its preprocessor, its build, the
+    program it makes, which writes the coverage.dat of the seed it is given)
+    and Questa's (its assertion report where its -do says). Each run's
+    command line is kept in fake/ran."""
+    setup(t)
+    t.write("p/rtl.f", "rtl/fifo.sv\n")
+    t.write("p/rtl/fifo.sv", FIFO)
+    t.write("p/.blit/sim.json", """{ "active": "v", "configs": [
+    { "name": "v", "simulator": "verilator", "filelists": ["rtl.f"], "top": "tb", "bin": "%s" },
+    { "name": "q", "simulator": "questa", "filelists": ["rtl.f"], "top": "tb", "bin": "%s" } ] }
+""" % (t.path("bin"), t.path("bin")))
+    t.write("p/regress.yaml", "name: nightly\nworkers: 2\nseeds: [1, 2]\ntests:\n  - name: smoke\n    configs: [v]\n  - name: stress\n    configs: [q]\n")
+    fake = t.path("fake")
+    t.write("bin/verilator", """#!/bin/sh
+for a in "$@"; do case "$a" in
+    -E) echo '`line 1 "rtl/fifo.sv" 0'; cat rtl/fifo.sv; exit 0 ;;
+    --coverage-user) grep -q 'blit_t_a_over: cover property' .blit/sim/v/counted.sv || exit 1; echo counted >> "%s/ran" ;;
+esac; done
+mkdir -p .blit/sim/v/obj_dir && cp "%s" .blit/sim/v/obj_dir/Vtb
+""" % (fake, t.path("bin/Vtb")), 0o755)
+    t.write("bin/Vtb", """#!/bin/sh
+echo "Vtb $*" >> "%s/ran"
+for a in "$@"; do case "$a" in
+    +verilator+seed+*) seed=${a##*+} ;;
+    +verilator+coverage+file+*) out=${a#+verilator+coverage+file+} ;;
+esac; done
+cat "%s/log.$seed"
+[ -n "$out" ] && cp "%s/cov.$seed" "$out"
+exit 0
+""" % (fake, fake, fake), 0o755)
+    for name in ("vlib", "vlog"):
+        t.write("bin/" + name, "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("bin/vsim", """#!/bin/sh
+echo "vsim $*" >> "%s/ran"
+out=$(echo "$*" | sed -n 's/.*-output {\\([^}]*\\)}.*/\\1/p')
+seed=$(echo "$*" | sed -n 's/.*-sv_seed \\([0-9]*\\).*/\\1/p')
+[ "$seed" = 2 ] && echo '# ** Error: pushed while full' && echo '#    Time: 345 ns Started: 345 ns  Scope: tb.dut.a_over File: rtl/fifo.sv Line: 3'
+cp "%s/q.$seed" "$out"
+""" % (fake, fake), 0o755)
+    t.write("fake/q.1", QUESTA_REPORT % (0, 4))
+    t.write("fake/q.2", QUESTA_REPORT % (1, 3))
+    fails(t, "2")
+    t.write("fake/log.1", "- tb.sv:30: Verilog $finish\n")
+    t.write("fake/cov.1", covers([(2, "blit_t_a_over", "tb.dut", 0), (4, "blit_t_a_err", "tb.dut", 0), (5, "blit_t_a_ok", "tb.dut", 1500)]))
+    t.write("fake/cov.2", covers([(2, "blit_t_a_over", "tb.dut", 5), (4, "blit_t_a_err", "tb.dut", 0), (5, "blit_t_a_ok", "tb.dut", 1500)]))
+
+
+def fails(t, seed):
+    t.write("fake/log." + seed, "started\n[415] %Error: fifo.sv:3: Assertion failed in tb.dut.a_over: pushed while full\n[425] %Error: fifo.sv:3: Assertion failed in tb.dut.a_over: pushed while full\n")
+
+
+def grid_rows(dump):
+    """The grid's lines from its headings on, and what is said of the cell at the cursor."""
+    parts = [p.strip() for p in dump.split(" | ")]
+    at = next(i for i, p in enumerate(parts) if p.startswith("seed"))
+    return [p for p in parts[at - 1 : -1] if p], parts[-1]
+
+
+def test_assertions_across_seeds(t):
+    # A regression in two simulators, one that counts what triggers an
+    # assertion itself (Questa) and one whose sources are given covers for it
+    # (Verilator): one grid, what failed first, then what no seed triggered.
+    grid_setup(t)
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:a;svwait;frame;svdump;key:f;frame;svdump;key:f;frame;key:c;frame;svdump")
+    rows, said = grid_rows(got[-3])
+    t.check("the grid", rows, ["smoke · v stress · q", "seed 1 2 1 2", "the run ✓ ✗ ✓ ✗", "Failed (1)", "tb.dut.a_over ○ ✗2 ✓4 ✗1", "Never triggered, in any run (1)", "tb.dut.a_err ○ ○ ○ ○", "The rest (1)", "tb.dut.a_ok ✓1.5k ✓1.5k ✓61 ✓61"])
+    t.check("on the first failure", said, "at the cursor: tb.dut.a_over, smoke seed 2 (v): failed 2 times, first at 415: pushed while full")
+    t.check("its counts first", "Assertions across seeds · 1 failed, 1 never triggered, of 3 · 4 jobs · nightly" in got[-3], True)
+    t.check("the failed and the never triggered alone", grid_rows(got[-2])[0][-2:], ["Never triggered, in any run (1)", "tb.dut.a_err ○ ○ ○ ○"])
+    t.check("the marks alone", grid_rows(got[-1])[0][4], "tb.dut.a_over ○ ✗ ✓ ✗")
+    ran = open(t.path("fake/ran")).read()
+    t.check("compiled with the covers once, both asked for the counts", (ran.count("counted\n"), len(re.findall(r"Vtb .*\+verilator\+coverage\+file\+\S+/smoke\.\d\.v/coverage\.dat", ran)), len(re.findall(r"vsim .*-output \{\S+/stress\.\d\.q/assertions\.txt\}", ran))), (1, 2, 2))
+    # From a cell: its log at the failure; from a name: its source; another cell, and the names.
+    grid = "command:Show the assertions across seeds;frame;svwait;frame;"
+    got = run(t, grid + "key:return;frame;svdump;" + grid + "vim:0;frame;svdump;key:return;frame;settle;tabsdump")
+    t.check("the cell's log", got[0].startswith("Log: smoke.2.v |"), True)
+    t.check("what a name is", got[1].split(" | ")[-1], "at the cursor: fifo.sv:2  failed in 2, held in 1, never triggered in 1 of 4 jobs")
+    t.check("its source", "fifo.sv" in got[-1], True)
+
+
+def test_cell_runs_again(t):
+    # r on a cell: that test with that seed again, in its simulator, counted
+    # as before; the design fixed meanwhile, its column is what came of it.
+    grid_setup(t)
+    run(t, "command:Run a regression…;frame;key:return;svwait")
+    t.write("fake/log.2", "- tb.sv:30: Verilog $finish\n")
+    t.write("fake/ran", "")
+    got = run(t, "command:Show the assertions across seeds;frame;svwait;frame;key:r;frame;svwait;buildwait;frame;svwait;frame;command:Show the assertions across seeds;frame;svdump")
+    rows, said = grid_rows(got[-1])
+    ran = open(t.path("fake/ran")).read().splitlines()
+    t.check("run with its test and its seed", len(ran) == 2 and ran[0] == "counted" and "+verilator+seed+2" in ran[1] and "+UVM_TESTNAME=smoke" in ran[1], True)
+    t.check("its column", rows[2:5], ["the run ✓ ✓ ✓ ✗", "Failed (1)", "tb.dut.a_over ○ ✓5 ✓4 ✗1"])
+    t.check("said at the top", "1 run again, shown as that came out" in got[-1], True)
+    t.check("the cursor stays on its cell", said, "at the cursor: tb.dut.a_over, smoke seed 2 (v): triggered 5 times, held")
+    t.check("the kept run is as it was", '"failed"' in open([os.path.join(t.path("p/.blit/regress"), f) for f in os.listdir(t.path("p/.blit/regress")) if f.endswith(".json")][0]).read(), True)
+    # The commercial one's: the last cell of the row.
+    t.write("fake/ran", "")
+    run(t, "command:Show the assertions across seeds;frame;svwait;frame;key:end;key:left;key:r;frame;svwait;buildwait;frame;svwait")
+    ran = open(t.path("fake/ran")).read().splitlines()
+    t.check("in Questa", len(ran) == 1 and ran[0].startswith("vsim ") and "-sv_seed 2" in ran[0] and "+UVM_TESTNAME=stress" in ran[0], True)
+
+
+def test_triggers_that_cannot_be_counted(t):
+    # Verilator without the options that count (an old one): the plain build
+    # runs, and the grid says that it knows only which failed.
+    grid_setup(t)
+    t.write("bin/verilator", open(t.path("bin/verilator")).read().replace("-E) ", "-E) exit 1; "), 0o755)
+    t.write("fake/cov.1", "# SystemC::Coverage-3\n")
+    t.write("fake/cov.2", "# SystemC::Coverage-3\n")
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [1, 2]\n")
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:a;svwait;frame;svdump")
+    t.check("run all the same", grid_rows(got[-1])[0][1:], ["seed 1 2", "the run ✓ ✗", "Failed (1)", "tb.dut.a_over · ✗2"])
+    t.check("and said", "These results do not say how often an assertion was triggered, only which failed" in got[-1], True)
+
+
+OSVVM_LOG = """%%%%   20.0 ns    Alert   ERROR     in TB: Rx,   Received %d
+%%%%   60.0 ns    DONE    FAILED    tbo  Total Error(s) = 1  Failures: 0  Errors: 1  Warnings: 0  Passed: 6  Affirmations Checked: 7
+%%%%    TB            Failures: 0  Errors: 1  Warnings: 0  Passed: 0
+%%%%      Rx          Failures: 0  Errors: 1  Warnings: 0  Passed: 6
+%%%%      Parity      Failures: 0  Errors: 0  Warnings: 0  Passed: 0
+"""
+
+UVVM_LOG = """UVVM: ID_POS_ACK                        10.0 ns  RX                             check_value(int, 20) => OK. Value was 20. 'x read back'
+UVVM: >> Simulation SUCCESS: No mismatch between counted and expected serious alerts
+"""
+
+XCELIUM_LOG = """xmsim: *E,ASRTST (./rtl/fifo.sv,3): (time 345 NS) Assertion tb.dut.a_over has failed
+xcelium> assertion -summary
+  Disabled Finish Failed   Assertion Name 
+         1      4      1   tb.dut.a_over
+         1      0      0   tb.dut.a_err
+"""
+
+
+def test_folder_of_assertion_results(t):
+    # Results of runs that blit did not make: a folder a run (its seed in the
+    # folder's name), or a log a run; OSVVM's, UVVM's and Xcelium's in one grid.
+    grid_setup(t)
+    t.write("p/results/osv/seed_3/run.log", OSVVM_LOG % 20)
+    t.write("p/results/uv_4.log", UVVM_LOG)
+    t.write("p/results/uv_5.log", UVVM_LOG)
+    t.write("p/results/fifo/seed_9/xrun.log", XCELIUM_LOG)
+    t.write("p/results/fifo/seed_9/build.txt", "nothing of note\n")
+    t.write("fake/log.9", "- tb.sv:30: Verilog $finish\n")
+    t.write("fake/cov.9", covers([(2, "blit_t_a_over", "tb.dut", 4)]))
+    got = run(t, "command:Open a folder of assertion results…;frame;text:results/;key:return;frame;svwait;frame;svdump;key:r;frame;svwait;buildwait;frame;svwait;frame;command:Show the assertions across seeds;frame")
+    rows, said = grid_rows(got[-1])
+    t.check("the grid", rows, ["uv fifo osv", "seed 4 5 9 3", "the run ✓ ✓ ✗ ✗", "Failed (2)", "TB.Rx · · · ✗1", "tb.dut.a_over · · ✗1 ·", "Never triggered, in any run (2)", "TB.Parity · · · ○", "tb.dut.a_err · · ○ ·", "The rest (1)", "RX: x read back ✓1 ✓1 · ·"])
+    t.check("the cell", said, "at the cursor: TB.Rx, osv seed 3: failed once, first at 20.0 ns: Received 20")
+    ran = open(t.path("fake/ran")).read()
+    t.check("run again in the active configuration", "+verilator+seed+3" in ran and "+UVM_TESTNAME=osv" in ran, True)
 
 
 def test_coverage(t):
