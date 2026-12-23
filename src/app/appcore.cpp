@@ -151,6 +151,7 @@
 #include "appila.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
 #include "appcosim.hpp"
 #include "appjson.hpp"
@@ -927,6 +928,7 @@ struct App::Lent final : AppCore {
     }
     void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
     void wave_first_decoder(WaveView& v, const std::string& line) override { app.wave_first_decoder(v, line); }
+    void wave_timing_log(const std::string& dump, const std::string& text) override { app.wave_timing_log(dump, text); }
     void wave_read_if_changed(WaveView& v, bool known) override { app.wave_read_if_changed(v, known); }
     void wave_names_again() override { app.wave_names_again(); }
     void tab_to_front(u64 id) override {
@@ -2166,6 +2168,7 @@ struct App::Features {
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
+    WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
@@ -2359,6 +2362,7 @@ JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
+WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CosimFeature& App::cosim() { return features().cosim; }
 CiFeature& App::ci() { return features().ci; }

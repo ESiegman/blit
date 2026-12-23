@@ -413,6 +413,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
 - `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
 - `luaapi_store.cpp`: blit.store and blit.db
+- `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
@@ -591,6 +592,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tfevents.cpp, tfevents.hpp`: TensorBoard's logs read without TensorFlow
 - `timebus.cpp, timebus.hpp`: The time-axis bus (G1)
 - `timingcheck.cpp, timingcheck.hpp`: A WaveDrom timing diagram read as data (WaveJSON: wavedrom.cpp draws it), and its named constraints checked against the waves.
+- `timinglog.cpp, timinglog.hpp`: Setup and hold violations out of a timing simulation's log, and where in a dump each one is (the wave tab marks them: wavetabs.cpp).
 - `timingpaths.cpp, timingpaths.hpp`: An FPGA design's worst timing paths (native-fpga.md 6.3), read from what the tools write
 - `todos.cpp, todos.hpp`: The project's TODO, FIXME, XXX, HACK and BUG comments, from `git grep` (or grep -r) output ("path:line:text")
 - `tokens.cpp, tokens.hpp`: The tokens of the services blit's tools sign in to (GitHub's for gh, GitLab's for glab, Wokwi's for wokwi-cli), kept in the system's keychain (secret.hpp) un...
@@ -634,6 +636,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavedecode.cpp, wavedecode.hpp`: Protocol decoders: a dump's signals read as the transactions they carry, each decoded into a row of its own (a string lane: a box a byte, a beat, a transfer,...
 - `wavedrom.cpp`: WaveDrom timing diagrams (a ```wavedrom fence, or a diagram source that is WaveJSON: an object with a "signal" list), drawn as the other diagrams are.
 - `waveflow.cpp, waveflow.hpp`: Questions asked of a dump's cycles (wavetabs.cpp asks them, appsv.cpp shows the answers)
+- `waveline.cpp, waveline.hpp`: A line of a wave tab that a script, a model or a log answers (wavescript.hpp), kept up with the dump
+- `wavemodel.cpp, wavemodel.hpp`: A golden model against a design ("Waves: compare with a model…")
+- `wavescript.cpp, wavescript.hpp`: Rows of a wave tab that a script makes
 - `wavetabs.cpp, wavetabs.hpp`: The wave tabs: each a dump's waves in a tab of its own (wavetabs.cpp says how they are read, painted and kept).
 - `wavetile.cpp, wavetile.hpp`: The wave tab's lanes as pictures (wavetabs.cpp places them as PictureDraws)
 - `waveview.cpp, waveview.hpp`: What the wave tab lists and how (wavetabs.cpp)
@@ -916,6 +921,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appvimfeature.cpp`: Modal editing in the window (appvim.hpp)
 - `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
+- `appwavescript.cpp, appwavescript.hpp`: What answers the wave tab's scripted rows (appwavescript.cpp)
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)
 - `appworkbench.cpp`: The workbench's tabs (milestone 24) woken from their workers as one (Wake::kWorkbench)

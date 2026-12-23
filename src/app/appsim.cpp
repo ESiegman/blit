@@ -49,6 +49,7 @@ struct Seek {
     std::vector<std::string> said, named, sources;
     i64 started = -1;  // (this machine's clock, seconds; -1: any time: the newest in the project)
     bool chord = false;
+    std::string text;  // (all the run said, for its timing violations)
 };
 struct Found {
     std::string path;  // (whole: "" none)
@@ -56,6 +57,7 @@ struct Found {
     std::string dir;
     std::vector<std::pair<std::string, FileCoverage>> coverage;  // (the lines the run's coverage says ran, by file)
     std::string cov_from;  // (where that was read from, from the folder)
+    std::string text;      // (Seek's)
 };
 
 // A coverage file a run may write: Verilator's coverage.dat (or one named
@@ -165,7 +167,7 @@ struct SimFeature::SimUi {
                     seeks.pop_front();
                     busy = true;
                 }
-                Found f{look_for(l), l.chord, l.dir, {}, {}};
+                Found f{look_for(l), l.chord, l.dir, {}, {}, l.text};
                 if (!l.chord) f.coverage = coverage_of(l, &f.cov_from);
                 {
                     std::lock_guard lock(mu);
@@ -211,6 +213,7 @@ void SimFeature::sync() {
         TermLines lines;
         if (const Doc* d = docs_.find_doc(term); d && d->term) panels_.term_lines(*d, &lines);
         l.said = sim_dumps_said(lines.text);
+        l.text = std::move(lines.text);
         simui_->ask(std::move(l));
     }
     std::vector<Found> found;
@@ -230,6 +233,7 @@ void SimFeature::sync() {
         }
         if (!f.chord) simui_->last = f.path;
         panels_.show_waves(f.path, f.chord, !f.chord);
+        if (!f.chord) hdl_tools_.wave_timing_log(f.path, f.text);
     }
 }
 

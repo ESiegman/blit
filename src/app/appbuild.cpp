@@ -454,8 +454,9 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     if (!t.foreign || folder_trusted(root)) return true;
     const std::string what = t.config ? (t.program + (t.args.empty() ? "" : " " + t.args)) : t.cmd;
     const bool vscode = t.system == "VS Code";
-    const std::string from = vscode ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
-                                    : " is from this folder's .blit, and you have not trusted the folder yet. It runs:\n\n";
+    const std::string from = t.kind == "script" ? " is a script of this folder's, and you have not trusted the folder yet. It runs:\n\n"
+                             : vscode           ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
+                                                : " is from this folder's .blit, and you have not trusted the folder yet. It runs:\n\n";
     const std::string asked = "Trust " + root + "?\n\n" + t.name + from + what +
                               "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on.";
     if (!confirm(asked, "Trust and run", "Cancel", false)) return false;

@@ -1,0 +1,7 @@
+# ** Error: /tools/altera/simlib/stratixii_atoms.v(1658): $hold( posedge clk:22125 ps, posedge sloaddata:22157 ps, 200 ps );
+#    Time: 22157 ps  Iteration: 0  Instance: /tb/dut/\count[3] /ff
+# ** Error: cells.v(41): $setup( negedge D &&& (ENABLE == 1'b1):12345 ps, posedge CK:12400 ps, 100 ps );
+#    Time: 12400 ps  Iteration: 1  Instance: /tb/dut/q_reg[2]
+# ** Error: cells.v(44): $width( posedge CK:20 ns, :20500 ps, 1 ns );
+#    Time: 20500 ps  Iteration: 1  Instance: /tb/dut/q_reg[2]
+# ** Note: $stop    : tb.v(90)

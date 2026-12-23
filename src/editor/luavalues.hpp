@@ -26,6 +26,8 @@ namespace blit {
 namespace script {
 
 static_assert(kNoRef == LUA_NOREF);
+// A wave tab's value (a key: wavescript.hpp) as a translator is given it (luaapi_waves.cpp).
+void push_wave_key(lua_State* L, std::string_view key, bool takes_x);
 // What went wrong in the function Lua called, for api<>() to raise once
 // that function has returned.
 inline char g_err[1024];
