@@ -820,6 +820,15 @@ if(BLIT_DEV)
   add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicelist_test PRIVATE blit_core)
   add_test(NAME devicelist COMMAND blit_devicelist_test)
+  # Memory files as words, a program's ELF as words, and the ELF they are
+  # disassembled from (tests/memtext_test.cpp).
+  add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
+  target_link_libraries(blit_memtext_test PRIVATE blit_core)
+  add_test(NAME memtext COMMAND blit_memtext_test)
+  # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).
+  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_bram_test PRIVATE blit_core)
+  add_test(NAME bram COMMAND blit_bram_test)
   # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
   # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
   add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/probes.cpp)
@@ -1213,6 +1222,8 @@ if(BLIT_DEV)
     blit_drive_test(rtoslive)
     # Its interrupts, memory protection and DMA rings, on the same two.
     blit_drive_test(chip_units)
+    # A program put in a bitstream's block RAM, and a memory's text file as rows.
+    blit_drive_test(blockram)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

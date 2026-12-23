@@ -23,7 +23,8 @@ public:
     FlashFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, BoardAccess& board, DeviceAccess& devices)
         : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), devices_(devices) {}
     // (then: what waits for it, told whether it went well or was not needed;
-    // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board)
+    // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board;
+    // or a run configuration, its board's image made already: nothing is built first)
     void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
     // The board of one run configuration flashed for a script (apphwscripts.cpp),
     // which build_first builds first: `may` asked again right before the
@@ -45,7 +46,7 @@ private:
     void borrow(const BuildTask& c, std::function<void(const std::string& why)> go);
     void look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force);
     void over(bool well, const std::string& why = {});
-    void prepare_for(BuildTask c, FlashMode mode, bool force);
+    void prepare_for(BuildTask c, FlashMode mode, bool force, bool made = false);  // (made: its image is, nothing built first)
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;

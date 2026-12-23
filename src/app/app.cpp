@@ -100,6 +100,7 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "apppio.hpp"
+#include "appbram.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
@@ -3439,6 +3440,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (stream_health().key(k)) return;  // what the board's streams lost (appstreamhealth.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
+        if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
@@ -3905,6 +3907,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
@@ -4035,6 +4038,7 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");
     add(feature_busy("fwimage"), "images");
+    add(feature_busy("block RAM"), "block RAM");
     add(feature_busy("ppk2"), "ppk2");
     add(feature_busy("can"), "can bus");
     add(feature_busy("scpi"), "instruments");

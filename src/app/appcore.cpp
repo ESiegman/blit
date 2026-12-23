@@ -96,6 +96,7 @@
 #include "appdevices.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
+#include "appbram.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "apprtos.hpp"
@@ -2006,6 +2007,7 @@ struct App::Lent final : AppCore {
     void build_when_ready(std::function<void()> go) override { app.builds().build_when_ready(std::move(go)); }
     std::string build_dump_text() override { return app.builds().build_dump("text"); }
     void flash_board(std::function<void(bool)> then) override { app.flashing().board(FlashMode::kFlash, false, std::move(then)); }
+    void fpga_load(const BuildTask& c, bool into_flash) override { app.flashing().board(into_flash ? FlashMode::kFpgaFlash : FlashMode::kSram, false, {}, &c); }
     bool flash_busy() override { return app.flashing().busy(); }
     void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) override { app.hw_scripts().tests_run(std::move(runs), std::move(heard)); }
     void hw_tests_stop() override { app.hw_scripts().tests_stop(); }
@@ -2182,6 +2184,7 @@ struct App::Features {
     RegsFeature regs{core, core, core, core, core, core, core};
     ItraceFeature itrace{core, core, core, core, core, core, core, core};
     ChipFeature chip{core, core, core, core};
+    BramFeature bram{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2364,6 +2367,7 @@ PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
 ItraceFeature& App::itrace() { return features().itrace; }
 ChipFeature& App::chip() { return features().chip; }
+BramFeature& App::bram() { return features().bram; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
@@ -2509,6 +2513,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "capture") return features_->frame_capture.busy();
+    if (which == "block RAM") return features_->bram.busy();
     if (which == "fwimage") return features_->fwimage.busy();
     if (which == "probes") return features_->probe_picker.busy();
     if (which == "markup") return features_->docset_pages.markup_busy();

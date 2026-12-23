@@ -118,6 +118,9 @@ public:
     // CMSIS packs looked for.
     virtual void flash_board(std::function<void(bool)> then) = 0;
     virtual bool flash_busy() = 0;
+    // The bitstream a run configuration's board names, made already, loaded
+    // into its FPGA (into_flash: written into its flash, asked first).
+    virtual void fpga_load(const BuildTask& c, bool into_flash) = 0;
     // Hardware tests run (apphwscripts.hpp), `heard` told each thing they
     // say, on the main thread, the last that they are over; and stopped.
     virtual void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) = 0;
