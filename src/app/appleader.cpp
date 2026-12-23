@@ -906,6 +906,12 @@ std::vector<Leaf> leader_tree() {
     cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
     cmd("hqx", "stop watching", "Stop watching the CAN bus");
     cmd("hqd", "as a sequence", "Show the CAN bus as a sequence diagram");
+    group("h*", "packets, bus timing");
+    cmd("h*b", "build and send", "Build and send packets");
+    cmd("h*s", "send a packet\xE2\x80\xA6", "Send a packet\xE2\x80\xA6");
+    cmd("h*r", "run a sequence\xE2\x80\xA6", "Run a packet sequence\xE2\x80\xA6");
+    cmd("h*x", "stop the sequence", "Stop the packet sequence");
+    cmd("h*t", "a bus's timing\xE2\x80\xA6", "Work out a bus's timing\xE2\x80\xA6");
     group("h#", "block RAM");
     cmd("h#l", "program in & load", "Put the program in the bitstream's block RAM and load it");
     cmd("h#f", "program in & write flash", "Put the program in the bitstream's block RAM and write the FPGA's flash");
