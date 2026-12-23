@@ -679,7 +679,7 @@ p P3; echo
 
 def test_blocks(t):
     # A command's output folded or filtered (termblocks: what is said at the
-    # right of each prompt in the view, a time without its digits; termrowsdump:
+    # right of each prompt in the view, "timed" for a time; termrowsdump:
     # the rows as drawn, # for what is not ASCII).
     k = setup(t)
     t.write("work/b.sh", BLOCKS)
@@ -687,22 +687,22 @@ def test_blocks(t):
     view = lambda out: [re.sub(r" +(# [^|]*?)?(  )?<?[0-9.]+ m?s(?=\\||$)", lambda m: "  " + (m.group(1) or "(time)").strip(), l) for l in out]
     first = "command:Go to the previous prompt;command:Go to the previous prompt;command:Go to the previous prompt"
     fold = "command:Fold the command's output (or show it again)"
-    t.check("each command's time beside its prompt", lines(t, ran + ";termblocks")[-1:], ["10 took ms"])
+    t.check("each command's time beside its prompt", lines(t, ran + ";termblocks")[-1:], ["10 timed"])
     t.check("none with terminal.command_times off", lines(t, "lua:blit.opt.terminal.command_times = false;" + ran + ";termblocks")[-1:], ["nothing said"])
     out = lines(t, "%s;%s;%s;termblocks;termrowsdump" % (ran, first, fold))
-    t.check("the long output folded: its prompt says how much", out[-2:-1], ["1 40 lines, took ms | 2 took ms"])
+    t.check("the long output folded: its prompt says how much", out[-2:-1], ["1 40 lines, timed | 2 timed"])
     t.check("and what comes after is under it", view(out[-1:]), ["$ sh b.sh|P1 long  # 40 lines|P2 short  (time)|one|two|P3|$"])
-    t.check("the same again shows it", lines(t, "%s;%s;%s;%s;termblocks" % (ran, first, fold, fold))[-1:], ["1 took ms"])
+    t.check("the same again shows it", lines(t, "%s;%s;%s;%s;termblocks" % (ran, first, fold, fold))[-1:], ["1 timed"])
     out = lines(t, "%s;%s;command:Filter the command's output\u2026;text:error;key:Return;termblocks;termrowsdump" % (ran, first))
-    t.check("filtered: how many of how many", out[-2:-1], ["1 2 of 40 lines with error, took ms | 4 took ms"])
+    t.check("filtered: how many of how many", out[-2:-1], ["1 2 of 40 lines with error, timed | 4 timed"])
     t.check("and only those lines on show", view(out[-1:]), ["$ sh b.sh|P1 long  # 2 of 40 lines with error|an Error 7|an Error 33|P2 short  (time)|one|two|P3|$"])
     pat = "command:Filter the command's output\u2026;text:%s;key:Return;"
-    t.check("a pattern between slashes", lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "/row 1[2-4]$/"))[-1:], ["1 3 of 40 lines with /row 1[2-4]$/, took ms | 5 took ms"])
+    t.check("a pattern between slashes", lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "/row 1[2-4]$/"))[-1:], ["1 3 of 40 lines with /row 1[2-4]$/, timed | 5 timed"])
     t.check("one that is not a pattern is said, and nothing changes", ["E54" in l or "Unmatched" in l for l in lines(t, "%s;%s;%stermblocks" % (ran, first, pat % "/\\(/"))[-2:-1]], [True])
-    t.check("nothing typed: every line again", lines(t, "%s;%s;%scommand:Filter the command's output\u2026;key:%s;key:Backspace;key:Return;termblocks" % (ran, first, pat % "error", "cmd+a" if t.mac else "ctrl+a"))[-1:], ["1 took ms"])
-    t.check("every output longer than the terminal", lines(t, ran + ";command:Fold the terminal's long outputs;termblocks")[-2:], ["blit: Folded 1 output", "1 40 lines, took ms | 2 took ms"])
-    t.check("all shown again", lines(t, ran + ";command:Fold the terminal's long outputs;command:Show the terminal's folded outputs;termblocks")[-1:], ["10 took ms"])
-    t.check("terminal.fold_over: one of more lines folded as it ends", lines(t, "lua:blit.opt.terminal.fold_over = 20;" + ran + ";termblocks")[-1:], ["1 40 lines, took ms | 2 took ms"])
+    t.check("nothing typed: every line again", lines(t, "%s;%s;%scommand:Filter the command's output\u2026;key:%s;key:Backspace;key:Return;termblocks" % (ran, first, pat % "error", "cmd+a" if t.mac else "ctrl+a"))[-1:], ["1 timed"])
+    t.check("every output longer than the terminal", lines(t, ran + ";command:Fold the terminal's long outputs;termblocks")[-2:], ["blit: Folded 1 output", "1 40 lines, timed | 2 timed"])
+    t.check("all shown again", lines(t, ran + ";command:Fold the terminal's long outputs;command:Show the terminal's folded outputs;termblocks")[-1:], ["10 timed"])
+    t.check("terminal.fold_over: one of more lines folded as it ends", lines(t, "lua:blit.opt.terminal.fold_over = 20;" + ran + ";termblocks")[-1:], ["1 40 lines, timed | 2 timed"])
     # The mouse: a click on the time folds, on the fold opens it.
     at = lines(t, ran + ";layoutdump")
     sp = drive.Layout(at).splits[0]
@@ -711,7 +711,7 @@ def test_blocks(t):
     x = sp.x1 - 25
     row = lambda r: int(sp.text_y + ((sp.y1 - sp.text_y) * 2 - rows * ch) / 4 + (r + 0.5) * ch / 2)  # (two pixels a point)
     out = lines(t, "%s;click:%d,%d;release;termblocks;%s;%s;termblocks" % (ran, x, row(10), first, fold))
-    t.check("a click on the time folds that output", out[-2:-1], ["12 2 lines, took ms"])
+    t.check("a click on the time folds that output", out[-2:-1], ["12 2 lines, timed"])
     # A fold is of the view alone: what is selected and copied has every line.
     copied = "lua:blit.opt.terminal.paste_confirm = false;%s;%s;%scommand:Select the command's output;termblocks;key:%s;text:cat >got;key:Return;key:%s;key:Return;key:ctrl+d;termlast:$"
     want = "".join("%s %d\n" % ("an Error" if i in (7, 33) else "row", i) for i in range(1, 41))
@@ -723,12 +723,12 @@ def test_blocks(t):
         if folded:
             t.check("%s: and its prompt shows it is selected" % what, [" selected" in l for l in out if "lines" in l][:1], [True])
     # Going to a line in a fold opens it: finding, and copy mode's search; j and k step over it.
-    t.check("a match in a fold opens it", lines(t, "%s;%s;%s;command:Find in this file;text:row 12;key:Escape;termblocks" % (ran, first, fold))[-1:], ["10 took ms"])
+    t.check("a match in a fold opens it", lines(t, "%s;%s;%s;command:Find in this file;text:row 12;key:Escape;termblocks" % (ran, first, fold))[-1:], ["10 timed"])
     copy = "key:ctrl+\\;key:ctrl+n"
     out = lines(t, "%s;%s;%s;%s;text:g;text:g;text:j;termdump;text:j;termdump;text:z;text:a;termblocks;text:z;text:R;termblocks;text:z;text:M;termblocks;text:?;text:row 12;key:Return;termdump;termblocks" % (ran, first, fold, copy))
     at = [int(re.search(r" copy (-?\d+),", l).group(1)) for l in out if " copy " in l]
     t.check("copy mode: j steps over the fold", at[1] - at[0], 41)
-    marks = [l for l in out if "took" in l]
+    marks = [l for l in out if "timed" in l]
     t.check("za folds the command the cursor is in, zR opens all, zM folds all", [len(re.findall(r"\d+ lines", l)) for l in marks[:3]], [2, 0, 2])
     t.check("a search for a line in a fold opens that one", ["40 lines" in l for l in marks[3:]], [False])
 
@@ -775,7 +775,7 @@ def test_blocks_in_real_shells(t):
         env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None, "XDG_CONFIG_HOME": None, "XDG_DATA_HOME": None}
         for where, pre in (("here", ""), ("on another machine", "workdir:ssh://box%s/proj;" % t.path("there"))):
             out = lines(t, pre + "term;frame;termwait:$;text:seq 5 44;termwait:$ seq 5 44;key:Return;termmarkswait:= 0;termwait:44;command:Fold the command's output (or show it again);termblocks;command:Pin the command's output;frame", env=env)
-            t.check("%s, %s: a command's output folded, its time said" % (sh, where), [re.sub(r"^\d+ ", "", l) for l in out if " lines" in l and "took" in l][:1], ["40 lines, took ms"])
+            t.check("%s, %s: a command's output folded, its time said" % (sh, where), [re.sub(r"^\d+ ", "", l) for l in out if " lines" in l and "timed" in l][:1], ["40 lines, timed"])
             t.check("%s, %s: its line known, a right prompt or not" % (sh, where), [re.sub(r" \(it took .*", "", l) for l in out if l.startswith("blit: Pinned")], ["blit: Pinned what seq 5 44 printed"])
 
 

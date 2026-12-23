@@ -315,7 +315,7 @@ public:
     static std::string predict_dump(TermView& v);  // what is shown before its echo, and the last echo's time
     // Its commands as marked: each "prompt ROW", then "> ROW" (its output), "= CODE" (its end), rows from the screen's top (less than 0: in the history); and the links on the screen's text.
     static std::string marks_dump(TermView& v);
-    // What is said at the right of each prompt in the view: folds, filters, times (their digits left out).
+    // What is said at the right of each prompt in the view: folds, filters, "timed" for a time (it differs from run to run).
     std::string blocks_dump(TermView& v);
     static bool shows(TermView& v, const std::string& text);      // the screen has this text
     static bool last_row_is(TermView& v, const std::string& text);  // the last row with anything on it is this, trimmed

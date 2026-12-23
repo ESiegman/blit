@@ -3698,10 +3698,8 @@ std::string TermTabs::blocks_dump(TermView& v) {
     if (v.term.commands().empty()) return "none";
     v.blocks.update(v.term);
     for (const BlockTag& g : block_tags(v, v.term.rows(), v.term.cols(), host_.command_times())) {
-        std::string took = g.took;
-        std::erase_if(took, [](char c) { return (c >= '0' && c <= '9') || c == '.' || c == '<'; });
-        while (took.find("  ") != std::string::npos) took.erase(took.find("  "), 1);
-        out += (out.empty() ? "" : " | ") + std::to_string(g.row) + " " + (g.fold.empty() ? "" : g.fold.substr(4)) + (took.empty() ? "" : (g.fold.empty() ? "took" : ", took") + std::string(took[0] == ' ' ? "" : " ") + took) + (g.selected ? " selected" : "");
+        const std::string timed = g.took.empty() ? "" : g.fold.empty() ? "timed" : ", timed";
+        out += (out.empty() ? "" : " | ") + std::to_string(g.row) + " " + (g.fold.empty() ? "" : g.fold.substr(4)) + timed + (g.selected ? " selected" : "");
     }
     return out.empty() ? "nothing said" : out;
 }
