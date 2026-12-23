@@ -162,6 +162,7 @@ blit_lsp: language servers and what is read from them.
 blit_archive: archives opened as folders.
 
 - `archive.cpp, archive.hpp`: Archives read as folders (the Files tab, a CI run's artefacts)
+- `elfunpack.cpp, elfunpack.hpp`: An ELF's packed debug sections unpacked in place (elfunpack.cpp).
 
 ## src/sign
 
@@ -226,6 +227,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `bundle.cpp, bundle.hpp`: A debug bundle (.blitbundle)
+- `bundleclean.cpp, bundleclean.hpp`: What a debug bundle must not carry, taken out of what goes in it (appbundle.cpp)
+- `bundledap.cpp, bundledap.hpp`: blit --bundle-dap FOLDER
+- `bundlemake.cpp, bundlemake.hpp`: A debug bundle made: what blit gathered of a stop (appbundle.cpp), its program, the sources its stacks name and the project's run configurations read, all of...
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `bustiming.cpp, bustiming.hpp`: A bus's bit timing worked out from the clock of the peripheral that drives it (appbustiming.cpp)
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
@@ -298,6 +303,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
+- `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
+- `farmjumpstarter.cpp`: Jumpstarter's boards ("exporters"), through jmp
+- `farmlabgrid.cpp`: Labgrid's boards ("places"), through labgrid-client
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
@@ -583,6 +591,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `srcgraph.cpp, srcgraph.hpp`: What an HDL build reads, as a graph
 - `srcplan.cpp`: What a build reads, as the file that says so has it
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
+- `stopjson.cpp`: A stop written down (stoprecord.hpp) as JSON, and read.
+- `stoprecord.cpp, stoprecord.hpp`: A stop, written down
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
@@ -702,6 +712,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
+- `appbundle.cpp, appbundle.hpp`: Debug bundles (appbundle.cpp)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appbustiming.cpp, appbustiming.hpp`: "Work out a bus's timing…" (appbustiming.cpp, bustiming.hpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
@@ -772,6 +783,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appexits.cpp, appexits.hpp`: The exits of the function at the cursor lit (appexits.cpp)
 - `appexport.cpp, appexport.hpp`: "Export to PDF…" (appexport.cpp, over docpdf.hpp)
+- `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfind.cpp, appfind.hpp`: Finding in the file in front and Search in files (appfindfile.cpp)
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...

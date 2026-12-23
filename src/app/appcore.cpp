@@ -97,6 +97,8 @@
 #include "appbustiming.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
+#include "appfarm.hpp"
+#include "appbundle.hpp"
 #include "appdeviceupdate.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
@@ -2244,6 +2246,7 @@ struct App::Features {
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
+    FarmFeature board_farm{core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
     PacketsFeature packets{core, core, core, core, core, core, core};
     BusTimingFeature bus_timing{core, core, core, core};
@@ -2327,8 +2330,9 @@ struct App::Features {
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
-    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    DebugFeature debugging{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
+    BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2441,9 +2445,11 @@ ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
+BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }
+FarmFeature& App::farm() { return features().board_farm; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
 FlashWearFeature& App::flash_wear() { return features().flash_wear; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
@@ -2587,6 +2593,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
     if (which == "devices") return features_->device_list.busy();
+    if (which == "board farm") return features_->board_farm.busy();
+    if (which == "debug bundle") return features_->debug_bundles.busy();
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "flash wear") return features_->flash_wear.busy();

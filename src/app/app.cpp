@@ -113,6 +113,8 @@
 #include "appppk2.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
+#include "appfarm.hpp"
+#include "appbundle.hpp"
 #include "devicedesk.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -458,7 +460,7 @@ bool App::init(std::string* err) {
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace or a binary is opened once the window is up.)
     const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || binary().opens(opt_.file));
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || binary().opens(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -1249,6 +1251,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
+    if (!text_open_ && full.ends_with(".blitbundle")) return bundles().open(full);  // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     }
@@ -3403,6 +3406,8 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
+        if (farm().key(k)) return;         // the Board farm tab's: Enter, s, c, p, r (appfarm.cpp)
+        if (bundles().key(k)) return;      // a debug bundle's: Enter, d (appbundle.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
@@ -3897,7 +3902,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms(), debug_data().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms(), debug_data().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3961,6 +3966,7 @@ bool App::loop_once(int block_ms) {
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
+    farm().tick();          // (the Board farm tab on show: its farms asked again)
     device_list().tick();   // (the Devices tab on show: its machines looked at again)
     keys_tick();      // (presenting: the keys on show fade)
     hardware_tick();  // (hardware armed for scripts: its minutes left drawn, said once it lapses)
@@ -4097,6 +4103,8 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("hardware for scripts"), "hardware for scripts");
     add(feature_busy("ble"), "ble");
     add(feature_busy("device updates"), "device updates");
+    add(feature_busy("board farm"), "board farm");
+    add(feature_busy("debug bundle"), "debug bundle");
     add(feature_busy("flash wear"), "flash wear");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""A stand-in for Jumpstarter's jmp (0.9): one exporter leased by dana and
+one that is free, in $FARM/leases.json, what it was asked in $FARM/log."""
+
+import json
+import os
+import sys
+
+D = os.environ["FARM"]
+args = sys.argv[1:]
+with open(D + "/log", "a") as f:
+    f.write("jmp " + " ".join(args) + "\n")
+L = json.load(open(D + "/leases.json"))
+
+
+def lease(name, client, exporter):
+    return {"namespace": "lab", "name": name, "selector": "", "exporter_name": exporter, "tags": {}, "duration": 7200.0, "client": client, "exporter": exporter,
+            "conditions": [{"type": "Ready", "status": "True", "reason": "Ready"}], "begin_time": None, "effective_begin_time": "2099-12-23T14:00:00+00:00", "effective_end_time": None}
+
+
+def keep():
+    json.dump(L, open(D + "/leases.json", "w"))
+
+
+if args[:2] == ["get", "exporters"]:
+    out = []
+    for n in ("imx8-01", "rpi4-02"):
+        e = {"namespace": "lab", "name": n, "labels": {"board": n.split("-")[0]}, "online": True}
+        e.update({"lease": lease(k, v[0], v[1]) for k, v in L.items() if v[1] == n})
+        out.append(e)
+    print(json.dumps({"exporters": out}, indent=4))
+elif args[:2] == ["get", "leases"]:
+    print(json.dumps({"leases": [lease(k, v[0], v[1]) for k, v in L.items() if v[0] == "dev-one"]}, indent=4))
+elif args[:2] == ["create", "lease"]:
+    L["0193-cc"] = ["dev-one", args[args.index("--name") + 1]]
+    keep()
+    print("0193-cc")
+elif args[:2] == ["delete", "leases"]:
+    L.pop(args[2])
+    keep()
+elif args[0] == "shell" and args[-1] == "--help":
+    print("Usage: j [OPTIONS] COMMAND [ARGS]...\n\nOptions:\n  --help  Show this message and exit.\n\nCommands:\n  power    Generic power\n  serial   Serial port client\n  storage  Software-defined flasher interface")
+elif args[0] == "shell":
+    print("j: " + " ".join(args[args.index("--") + 1:] if "--" in args else []))

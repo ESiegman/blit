@@ -431,6 +431,25 @@ public:
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);
+    // A debug bundle's stop (stoprecord.hpp), its files in `folder`, shown as
+    // a stop is, to read only: through blit --bundle-dap (bundledap.hpp).
+    void debug_bundle(const std::string& folder, const std::string& name);
+    // What a bundle needs of the session that it can't ask its debugger for.
+    struct StopNow {
+        std::string name, debugger;     // what is debugged, by which debugger
+        std::string program;            // its file (a board's: its ELF), on this machine or another
+        std::string reason, exception;  // why it stopped; the exception's or the fault's title
+        std::vector<std::string> details;  // the exception's lines, the fault's report
+        i64 thread = 0;
+        bool bundle = false;            // (it is a bundle's own)
+    };
+    StopNow debug_stop_now() const;
+    // A request of the debugger's own, answered on the main thread (at once,
+    // with false, where there is no session).
+    void debug_request(const std::string& command, const std::string& args, std::function<void(bool ok, const json::Value& body)> then);
+    // The board's peripheral registers as read last, a line each ("": none
+    // was): those opened in the Peripherals tab.
+    std::string debug_periph_text() const;
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);

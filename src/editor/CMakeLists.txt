@@ -38,6 +38,10 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildlist.cpp
+  bundle.cpp
+  bundleclean.cpp
+  bundledap.cpp
+  bundlemake.cpp
   buildsdk.cpp
   busbridge.cpp
   bustiming.cpp
@@ -263,6 +267,9 @@ target_sources(blit PRIVATE
   markdown.cpp
   matfile.cpp
   mathdraw.cpp
+  farm.cpp
+  farmjumpstarter.cpp
+  farmlabgrid.cpp
   matlabdap.cpp
   matlabsession.cpp
   mcuboot.cpp
@@ -369,6 +376,8 @@ target_sources(blit PRIVATE
   sequence.cpp
   seqtrace.cpp
   serialtab.cpp
+  stopjson.cpp
+  stoprecord.cpp
   share.cpp
   shellint.cpp
   signatureedit.cpp

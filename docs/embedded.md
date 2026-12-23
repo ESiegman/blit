@@ -392,6 +392,40 @@ is watched, the work that needs that device says who has it and does not
 start. Stop what you do not want back (Shift+F5, closing the tab) while it
 is lent, and it is not started again.
 
+### A board farm
+
+**Show the board farm** (`\ h : f`) lists the boards that several people
+share through [Labgrid](https://labgrid.readthedocs.io) or
+[Jumpstarter](https://jumpstarter.dev): each with its other names, whether
+it is free, yours or who has it, until when, and its tags. blit asks the
+farm's own program, `labgrid-client` or `jmp`, which must be installed and
+set up here; one that is not is named, and the other farm is listed all the
+same.
+
+- **s** reserves a free board, and releases yours. For one that somebody
+  else has it waits in line, in a terminal tab, until the board is yours.
+- **p** switches your board's power off and on, **c** opens its console in
+  a terminal tab.
+- **Enter** lists all that the board can do, *Write firmware…* among it: a
+  file from this machine is written the way the farm does it (Labgrid's
+  `bootstrap`, a Jumpstarter driver that has `flash`), and never while
+  something else of blit's uses the board.
+- **r** asks again; while the tab is on show it follows by itself.
+
+*Switch my farm board's power off and on* (`\ h : p`) and *Open my farm
+board's console* (`\ h : c`) do so from anywhere, for the board you have.
+Only a board that you have reserved can be switched or written to, and a
+Lua script can only once [hardware is
+armed](hardware-tests.md#only-while-armed) for scripts.
+
+Which Labgrid coordinator is `LG_COORDINATOR`'s to say, from the
+environment or the project's `.env`, or `blit.opt.farm.coordinator`'s
+(`"lab.example:20408"`). Jumpstarter is asked as `jmp login` left it, and a
+board is reserved for `blit.opt.farm.lease_minutes` (120). Its power and
+console are the drivers called `power` and `serial`, as its examples name
+them. A board on another machine that no farm shares is reached over ssh:
+see [On another machine](#on-another-machine).
+
 ### Scripts and tests on the board
 
 A Lua script can flash the board, talk to its port, measure its current and

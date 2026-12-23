@@ -2,6 +2,7 @@
 # through zlib, a .tar.zst through the zstd blit_openexr already carries.
 add_library(blit_archive STATIC
   archive.cpp
+  elfunpack.cpp
 )
 target_include_directories(blit_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(blit_archive SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/openexr/external/zstd/lib)

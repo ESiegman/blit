@@ -26,6 +26,7 @@
 #include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
+#include "bundledap.hpp"
 #include "matlabsession.hpp"
 #include "process.hpp"
 #include "remote.hpp"
@@ -181,6 +182,8 @@ int main(int argc, char** argv) {
 #endif
     // MATLAB's debugger, for the Debug tab (matlabdap.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();
+    // A debug bundle's stop, for the Debug tab (bundledap.cpp).
+    if (argc >= 3 && !std::strcmp(argv[1], "--bundle-dap")) return blit::bundle_dap_main(argv[2]);
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
     // "Benchmark commands", in its terminal (cmdbench.hpp).

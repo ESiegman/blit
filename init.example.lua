@@ -193,6 +193,7 @@
 ---------------------------------------------------------------- debugging
 -- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
 -- blit.opt.debug.registers = false     -- a board's registers after the lines that name them, live where they can be read as it runs
+-- blit.opt.debug.bundle_leave_out = { "projectname" }  -- words left out of a debug bundle, besides the secrets blit finds
 -- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
 ---------------------------------------------------------------- Python
@@ -410,6 +411,8 @@
 
 ---------------------------------------------------------------- the hardware on the desk
 -- blit.opt.devices.machines = { "labpc" }  -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them
+-- blit.opt.farm.coordinator = "lab.example:20408"  -- the Labgrid coordinator the Board farm tab asks (else LG_COORDINATOR)
+-- blit.opt.farm.lease_minutes = 120  -- how long a board is reserved for, where the farm wants a length (Jumpstarter)
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none

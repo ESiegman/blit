@@ -328,6 +328,9 @@ struct Config {
     bool term_env_preset = true;
     bool term_env_run = true;
     bool term_env_file = true;
+    std::string farm_coordinator;               // the board farm's address, as labgrid-client's -x has it ("": as it is set up itself) (appfarm.cpp)
+    int farm_lease_minutes = 120;               // how long a farm's board is reserved for, where that has a length (Jumpstarter)
+    std::vector<std::string> debug_bundle_leave_out;  // words left out of a debug bundle besides the secrets blit finds (appbundle.cpp)
     std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
     int flash_rated_erases = 100000;  // how many erases a sector of flash is rated for: what its wear is measured against (appflashwear.cpp)
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
