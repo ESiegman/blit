@@ -115,6 +115,18 @@ int main() {
     check("receivers, none", joined(rx.messages[0].signals[1].receivers), "");
     check("receivers, spaces", joined(rx.messages[0].signals[2].receivers), "GW,DASH");
     check("the old DBC's receivers", joined(engine.signals[0].receivers), "DASH");
+    // The commands that listen to a bus and put a frame on it: can-utils' for SocketCAN, python-can's for its adapters.
+    auto words = [](const std::vector<std::string>& v) {
+        std::string out;
+        for (const std::string& x : v) out += (out.empty() ? "" : " ") + (x.starts_with("import can") ? "SEND" : x);
+        return out;
+    };
+    check("SocketCAN: candump", words(can_watch_argv("can0")), "candump -L can0");
+    check("an adapter: python-can", words(can_watch_argv("slcan:/dev/ttyACM0")), "python3 -m can.logger -i slcan -c /dev/ttyACM0");
+    check("SocketCAN: cansend", words(can_send_argv("can0", "123#DEADBEEF")), "cansend can0 123#DEADBEEF");
+    check("an adapter's: the id, extended or not, its bytes", words(can_send_argv("slcan:/dev/ttyACM0", "18DAF110#0102")), "python3 -c SEND slcan /dev/ttyACM0 417001744 1 0 0102");
+    check("no frame", words(can_send_argv("can0", "hello")), "");
+    check("no bus, an option in its place", words(can_send_argv("-x", "123#00")), "");
     if (!failed) std::printf("can: all passed\n");
     return failed ? 1 : 0;
 }

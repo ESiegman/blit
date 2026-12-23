@@ -18,6 +18,7 @@
 #include <mutex>
 
 #include "appcan.hpp"
+#include "devicelist.hpp"
 #include "build.hpp"
 #include "can.hpp"
 #include "fsio.hpp"
@@ -57,15 +58,6 @@ struct CanFeature::CanUi {
 
 namespace {
 
-// A python-can interface: "slcan:/dev/ttyACM0" -> {slcan, /dev/ttyACM0}; a
-// SocketCAN one ("can0") has no colon.
-bool python_can(const std::string& iface, std::string* interface, std::string* channel) {
-    const size_t colon = iface.find(':');
-    if (colon == std::string::npos) return false;
-    *interface = iface.substr(0, colon), *channel = iface.substr(colon + 1);
-    return true;
-}
-
 std::string period_text(double s) {
     char b[32];
     if (s <= 0) return "";
@@ -87,12 +79,8 @@ std::string hex_text(std::string_view data) {
 }  // namespace
 
 namespace {
-// An adapter by its serial port, or an interface by its name.
 DeviceClaim can_claim(const std::string& iface) {
-    DeviceClaim c;
-    std::string interface, channel;
-    if (python_can(iface, &interface, &channel) && channel.starts_with("/")) c.device.ports.push_back(channel), c.part = DevicePart::kPort;
-    else c.device.address = iface, c.device.kind = "can";
+    DeviceClaim c = can_bus_claim(iface);
     c.what = "watching the CAN bus " + iface;
     c.busy = "its frames are being watched";
     return c;
@@ -274,8 +262,7 @@ void CanFeature::start(const std::string& iface) {
     CanUi& u = *ui_;
     std::string interface, channel;
     JobSpec spec;
-    if (python_can(iface, &interface, &channel)) spec.argv = {"python3", "-m", "can.logger", "-i", interface, "-c", channel};
-    else spec.argv = {"candump", "-L", iface};
+    spec.argv = can_watch_argv(iface);
     if (const std::string who = devices_.devices().in_the_way(can_claim(iface), "can"); !who.empty()) return status_.notify(iface + " is in use: " + who, 1);
     if (!begin(iface)) return;
     u.iface = iface;
@@ -341,7 +328,7 @@ void CanFeature::done() {
     while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     std::string interface, channel;
-    const bool py = python_can(u.iface, &interface, &channel);
+    const bool py = can_python(u.iface, &interface, &channel);
     if (code == -1 || code == 127) status_.notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : not_installed("candump", "") + " (can-utils)", 1);
     else if (code != 0 && code != 128 + 15 && code != 128 + 2) status_.notify("Watching " + u.iface + " stopped" + (err.empty() ? " (status " + std::to_string(code) + ")" : ": " + err), 1);
     else status_.notify("Stopped watching " + u.iface + ": " + std::to_string(u.frames) + (u.frames == 1 ? " frame" : " frames"));
@@ -358,23 +345,8 @@ void CanFeature::send() {
         std::string bus = iface, frame = typed;
         if (const size_t sp = typed.rfind(' '); sp != std::string::npos) bus = typed.substr(0, sp), frame = typed.substr(sp + 1);
         if (!status_.hardware_armed("send on the CAN bus")) return;  // (typed by a script's keys)
-        CanFrame f;
-        if (!can_frame_read("(0) x " + frame, &f)) return status_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
-        std::string interface, channel;
-        std::vector<std::string> argv;
-        if (python_can(bus, &interface, &channel)) {
-            char id[16];
-            std::snprintf(id, sizeof id, "%u", f.id);
-            argv = {"python3", "-c",
-                    "import can,sys\n"
-                    "b=can.Bus(interface=sys.argv[1],channel=sys.argv[2])\n"
-                    "b.send(can.Message(arbitration_id=int(sys.argv[3]),is_extended_id=sys.argv[4]=='1',is_remote_frame=sys.argv[5]=='1',data=bytes.fromhex(sys.argv[6])))\n"
-                    "b.shutdown()\n",
-                    interface, channel, id, f.extended ? "1" : "0", f.remote ? "1" : "0", hex_text(f.data)};
-            std::erase(argv.back(), ' ');
-        } else {
-            argv = {"cansend", bus, frame};
-        }
+        const std::vector<std::string> argv = can_send_argv(bus, frame);
+        if (argv.empty()) return status_.notify("Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)", 1);
         const std::string* root = workspace_.open_folder();
         tasks_.host_run({}, argv, root ? *root : std::string(), [this, bus, frame](int code, const std::string& out, const std::string& err) {
             if (code == 0) return status_.notify("Sent " + frame + " on " + bus);

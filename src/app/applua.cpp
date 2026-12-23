@@ -26,6 +26,7 @@
 // blit.notify and blit itself send them) can be muted by kind.
 #include "appleader.hpp"
 #include "appdebug.hpp"
+#include "apphwscripts.hpp"
 #include "appplugins.hpp"
 #include "applibrary.hpp"
 #include "appremote.hpp"
@@ -830,6 +831,12 @@ bool App::script_lib(const char* table, const char* name) {
     return false;
 }
 
+bool App::script_call_text(const char* table, const char* name, const std::string& text) {
+    if (!script_ || !script_->L || !script_lib(table, name)) return false;
+    lua_pushlstring(script_->L, text.data(), text.size());
+    return script_call(1, 0, name);
+}
+
 // At startup: init.lua, then plugin/ beside it and the plugins'. Nothing
 // at all when there are none of these.
 void App::script_start() {
@@ -1023,6 +1030,7 @@ void App::script_shutdown() {
     s.pick_fn = s.pick_items = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
     script_tasks_cancel(nullptr);
+    hw_scripts().scripts_gone();
     if (s.jobs) s.jobs->stop_all();
     s.jobs.reset();
     s.job_calls.clear();
@@ -2417,7 +2425,7 @@ void App::script_chose(bool chosen, int index, const std::string& typed) {
 bool App::hardware_armed(const std::string& what) {
     const bool scripted = script_ && (script_->depth > 0 || script_->replaying);
     command_is_careful();
-    if (!scripted || hw_armed_until_ > now_ns()) return true;
+    if (!scripted || hw_gate_->open()) return true;
     const int minutes = cfg_.script_hardware_arm_minutes;
     const AskedScope asked(user_asked_, true);  // (it waits for the user: shown while presenting too)
     notify_act("A script tried to " + what + ": hardware is not armed for scripts", kWarn, "Arm for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
@@ -2430,15 +2438,15 @@ bool App::hardware_armed(const std::string& what) {
 void App::hardware_arm(bool on) {
     if (on && script_ && (script_->depth > 0 || script_->replaying)) return notify("A script tried to arm hardware for scripts: only you can, with Arm hardware for scripts", kWarn);
     if (!on) {
-        if (!hw_armed_until_) return notify("Hardware is not armed for scripts");
-        hw_armed_until_ = 0;
+        if (!hw_gate_->until()) return notify("Hardware is not armed for scripts");
+        hw_gate_->disarm();
         keep_message("Hardware disarmed for scripts");
         notify("Hardware disarmed for scripts");
         dirty_ = true;
         return;
     }
     const int minutes = cfg_.script_hardware_arm_minutes;
-    hw_armed_until_ = now_ns() + static_cast<u64>(minutes) * 60'000'000'000ull;
+    hw_gate_->arm(now_ns() + static_cast<u64>(minutes) * 60'000'000'000ull);
     const std::string said = "Hardware armed for scripts for " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes") + ": they may flash, reset and write to boards and instruments";
     keep_message(said);
     notify(said);
@@ -2447,31 +2455,31 @@ void App::hardware_arm(bool on) {
 
 // Its word on the bottom line while armed: the minutes left.
 std::string App::hardware_word() const {
-    const u64 now = now_ns();
-    if (hw_armed_until_ <= now) return {};
-    const u64 left = (hw_armed_until_ - now + 59'999'999'999ull) / 60'000'000'000ull;
+    const u64 now = now_ns(), until = hw_gate_->until();
+    if (until <= now) return {};
+    const u64 left = (until - now + 59'999'999'999ull) / 60'000'000'000ull;
     return "hardware armed " + std::to_string(left) + " min";
 }
 
 // When the word changes (the next minute), or it lapses.
 int App::hardware_wait_ms() const {
-    const u64 now = now_ns();
-    if (hw_armed_until_ <= now) return hw_armed_until_ ? 0 : -1;
-    const u64 next = (hw_armed_until_ - now) % 60'000'000'000ull;
+    const u64 now = now_ns(), until = hw_gate_->until();
+    if (until <= now) return until ? 0 : -1;
+    const u64 next = (until - now) % 60'000'000'000ull;
     return static_cast<int>((next ? next : 60'000'000'000ull) / 1'000'000 + 1);
 }
 
 void App::hardware_tick() {
-    if (!hw_armed_until_) return;
-    const u64 now = now_ns();
-    if (now >= hw_armed_until_) {
-        hw_armed_until_ = 0;
+    const u64 now = now_ns(), until = hw_gate_->until();
+    if (!until) return;
+    if (now >= until) {
+        hw_gate_->disarm();
         keep_message("Hardware for scripts is disarmed again: its time ran out (Arm hardware for scripts arms it)");
         notify("Hardware for scripts is disarmed again: its time ran out");
         dirty_ = true;
         return;
     }
-    const u64 minute = (hw_armed_until_ - now) / 60'000'000'000ull;
+    const u64 minute = (until - now) / 60'000'000'000ull;
     if (minute != hw_minute_shown_) hw_minute_shown_ = minute, dirty_ = true;
 }
 

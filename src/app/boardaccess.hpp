@@ -29,6 +29,8 @@ struct SerialConfig;
 class SerialTab;  // (serialtab.hpp)
 enum class SerialReturn : u8;
 struct CrashOptions;  // (crashscan.hpp)
+struct HwTestRun;  // (hwtests.hpp)
+struct HwTestNews;
 struct FrameRow;  // (embcheck.hpp)
 
 class BoardAccess {
@@ -116,6 +118,10 @@ public:
     // CMSIS packs looked for.
     virtual void flash_board(std::function<void(bool)> then) = 0;
     virtual bool flash_busy() = 0;
+    // Hardware tests run (apphwscripts.hpp), `heard` told each thing they
+    // say, on the main thread, the last that they are over; and stopped.
+    virtual void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) = 0;
+    virtual void hw_tests_stop() = 0;
     virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
     virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
     virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;

@@ -180,6 +180,7 @@
 #include "appserial.hpp"
 #include "appfirmware.hpp"
 #include "appflash.hpp"
+#include "apphwscripts.hpp"
 #include "apprtt.hpp"
 #include "appemb.hpp"
 #include "linktab.hpp"
@@ -631,7 +632,7 @@ struct App::Lent final : AppCore {
         app.dbg().debug_quiet_signals(quiet);
     }
     void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.builds().build_first(what, std::move(go), config); }
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) override { app.builds().build_first(what, std::move(go), config, std::move(no)); }
     std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
     bool command_by_title(std::string_view title, RunBy by) override { return app.command_by_title(title, by); }
@@ -1038,6 +1039,7 @@ struct App::Lent final : AppCore {
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
+    std::shared_ptr<const HwGate> hardware_gate() override { return app.hw_gate_; }
     bool asking() override { return app.find_ask_id() != 0; }
     void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) override {
         if (!app.script_) return;
@@ -1721,6 +1723,7 @@ struct App::Lent final : AppCore {
     bool script_call(int nargs, int nres, const char* what, float budget_ms) override { return app.script_call(nargs, nres, what, budget_ms); }
     bool script_debug_view(int fn, const std::string& type, const DebugValue& v, ScriptDebugView* out) override { return app.debug_view_run(fn, type, v, out); }
     bool script_lib(const char* table, const char* name) override { return app.script_lib(table, name); }
+    bool script_call_text(const char* table, const char* name, const std::string& text) override { return app.script_call_text(table, name, text); }
     bool script_ensure() override { return app.script_ensure(); }
     void script_run_dir(const std::string& dir) override { app.script_run_dir(dir); }
     void script_tasks_cancel(const std::string& owner) override { app.script_tasks_cancel(&owner); }
@@ -1764,6 +1767,7 @@ struct App::Lent final : AppCore {
     }
     void build_forget(u64 id) override { app.build_forget(id); }
     void tests_changed() override { app.testing().tests_changed(); }
+    void hardware_arm() override { app.hardware_arm(true); }
     bool font_ready() override { return app.font_ != nullptr; }
     std::string command_keys_shown(std::string_view title, size_t which) override { return app.command_keys(title, which); }
     void ui_painter_set(UiPaint* ui) override { app.ui_ = ui; }
@@ -2004,6 +2008,8 @@ struct App::Lent final : AppCore {
     std::string build_dump_text() override { return app.builds().build_dump("text"); }
     void flash_board(std::function<void(bool)> then) override { app.flashing().board(FlashMode::kFlash, false, std::move(then)); }
     bool flash_busy() override { return app.flashing().busy(); }
+    void hw_tests_run(std::vector<HwTestRun> runs, std::function<void(const HwTestNews&)> heard) override { app.hw_scripts().tests_run(std::move(runs), std::move(heard)); }
+    void hw_tests_stop() override { app.hw_scripts().tests_stop(); }
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt().streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt().session(c, elf, attach, plan); }
     bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return app.rtt().session_ready(c, elf, preset, std::move(go)); }
@@ -2105,7 +2111,7 @@ struct App::Features {
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
-    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
+    TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core};
@@ -2246,6 +2252,7 @@ struct App::Features {
     SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
     FirmwareFeature firmware{core, core, core, core, core, core, core};
     FlashFeature flashing{core, core, core, core, core, core, core};
+    HwScriptsFeature hw_scripts{core, core, core, core, core, core, flashing};
     RttFeature rtt{core, core, core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
@@ -2425,6 +2432,7 @@ RemoteFeature& App::remote() { return features().remote; }
 SerialFeature& App::serial_mon() { return features().serial_mon; }
 FirmwareFeature& App::firmware() { return features().firmware; }
 FlashFeature& App::flashing() { return features().flashing; }
+HwScriptsFeature& App::hw_scripts() { return features().hw_scripts; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
@@ -2501,6 +2509,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy();
     if (which == "devices") return features_->device_list.busy();
+    if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "fwimage") return features_->fwimage.busy();

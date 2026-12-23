@@ -201,7 +201,7 @@ public:
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
     void build_forget(u64 doc);
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr);
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr, std::function<void(const std::string& why)> no = {});
     bool build_first_busy() const;
     void build_first_take();
     int build_wait_ms() const;

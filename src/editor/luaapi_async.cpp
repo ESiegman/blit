@@ -26,9 +26,6 @@ namespace blit {
 namespace {
 struct AsyncLua;
 
-// How many files, folders and connections the scripts may hold at once: each has a thread.
-constexpr size_t kMostLives = 256;
-
 struct WatchLive final : ScriptLive {
     static constexpr const char* kWhat = "blit.fs.watch";  // (Live::what: which kind this is)
     PathWatch watch;
@@ -159,43 +156,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         return 1;
     }
 
-    // ------------------------------------------------ what goes on beside them
-    static int live_add(lua_State* L, std::unique_ptr<ScriptLive> it, int fn, const char* what) {
-        App::ScriptUi& s = ui(L);
-        ScriptUi::Live l;
-        l.id = s.next_live++;
-        l.it = std::move(it);
-        lua_pushvalue(L, fn);
-        l.fn = luaL_ref(L, LUA_REGISTRYINDEX);
-        l.owner = owner(L);
-        l.what = what;
-        l.asked = app(L).user_asked_;
-        lua_pushinteger(L, static_cast<lua_Integer>(l.id));
-        s.lives.push_back(std::move(l));
-        return 1;
-    }
-    static bool live_room(lua_State* L) {
-        size_t n = 0;
-        for (const ScriptUi::Live& l : ui(L).lives) n += !l.stopped;
-        return n < kMostLives;
-    }
-    template <class T>
-    static T* live_at(lua_State* L, int i) {
-        i64 id = 0;
-        if (int_at(L, i, &id))
-            for (const ScriptUi::Live& l : ui(L).lives)
-                if (l.id == static_cast<u64>(id) && !l.stopped && l.what == T::kWhat) return static_cast<T*>(l.it.get());
-        return nullptr;
-    }
-    // (Only marked: this may be called from inside its own news, or by the collector.)
-    static int live_stop(lua_State* L) {
-        i64 id = 0;
-        if (int_at(L, 1, &id))
-            for (ScriptUi::Live& l : ui(L).lives)
-                if (l.id == static_cast<u64>(id)) l.stopped = true;
-        return 0;
-    }
-
+    // ------------------------------------------------ files and folders
     // _watch(path, recursive, ready, quiet_ms, fn) -> its number
     static int watch(lua_State* L) {
         i64 quiet = 50;
@@ -434,6 +395,7 @@ local function finish(t, r)
     pcall(close, t.co)  -- (its <close> variables)
   end
   ended(t.co)
+  for l in pairs(t.opened or {}) do pcall(l.close, l) end  -- (the devices it had: blit.hardware's)
   local waiters = t.waiters
   t.waiters = {}
   for _, w in ipairs(waiters) do w(t) end
@@ -924,6 +886,8 @@ function T.connect(host, port, opts, fn)
     return function() live_stop(id) end
   end)
 end
+
+A._wait, A._here, A._limit = wait, task_here, limit_of  -- (for blit.hardware's, which takes them away)
 
 -- ---------------------------------------------------------------- a plugin's end
 -- Every task of a plugin's cancelled ("": init.lua's), or with no name every

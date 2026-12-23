@@ -19,6 +19,7 @@ takes a first project from install to a breakpoint.
 - [TypeScript and JavaScript](typescript.md): the language server, Vitest and Jest, and debugging Node programs.
 - [Rust](rust.md): Cargo's tasks and tests, rust-analyzer, Rust's types in the debugger.
 - [Compilers' test suites](compiler-tests.md): lit with FileCheck and DejaGnu, a failed check beside the output it did not match.
+- [Hardware from Lua, and hardware tests](hardware-tests.md): a script that flashes, stimulates and measures a board, run on every board you have.
 - [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs, software for a processor in the design.

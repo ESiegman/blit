@@ -23,6 +23,7 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -211,6 +212,44 @@ struct ScriptApi {
         return there;
     }
 
+    // ------------------------------------------------ what goes on beside them (files watched, connections, devices)
+    static constexpr size_t kMostLives = 256;  // how many the scripts may hold at once: each has a thread
+    static int live_add(lua_State* L, std::unique_ptr<ScriptLive> it, int fn, const char* what) {
+        App::ScriptUi& s = ui(L);
+        ScriptUi::Live l;
+        l.id = s.next_live++;
+        l.it = std::move(it);
+        lua_pushvalue(L, fn);
+        l.fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        l.owner = owner(L);
+        l.what = what;
+        l.asked = app(L).user_asked_;
+        lua_pushinteger(L, static_cast<lua_Integer>(l.id));
+        s.lives.push_back(std::move(l));
+        return 1;
+    }
+    static bool live_room(lua_State* L) {
+        size_t n = 0;
+        for (const ScriptUi::Live& l : ui(L).lives) n += !l.stopped;
+        return n < kMostLives;
+    }
+    template <class T>
+    static T* live_at(lua_State* L, int i) {
+        i64 id = 0;
+        if (int_at(L, i, &id))
+            for (const ScriptUi::Live& l : ui(L).lives)
+                if (l.id == static_cast<u64>(id) && !l.stopped && l.what == T::kWhat) return static_cast<T*>(l.it.get());
+        return nullptr;
+    }
+    // (Only marked: this may be called from inside its own news, or by the collector.)
+    static int live_stop(lua_State* L) {
+        i64 id = 0;
+        if (int_at(L, 1, &id))
+            for (ScriptUi::Live& l : ui(L).lives)
+                if (l.id == static_cast<u64>(id)) l.stopped = true;
+        return 0;
+    }
+
     // ------------------------------------------------ git, language servers, problems (read, and fed)
     // JSON, from a Lua value (a table with 1..n is an array, one with other
     // keys an object; nil null). False for what JSON cannot hold.
@@ -305,6 +344,7 @@ namespace script {
 extern const char* const kAsyncLua;  // blit.async's tasks, in Lua (luaapi_async.cpp)
 extern const char* const kStoreLua;  // blit.db.transaction (luaapi_store.cpp)
 extern const char* const kPipeLua;   // blit.pipe (luaapi_pipe.cpp)
+extern const char* const kHardwareLua;  // blit.hardware (luaapi_hardware.cpp)
 void open_buffers(lua_State* L);     // what buffers can do, before the first is made (luaapi_buffer.cpp)
 }
 

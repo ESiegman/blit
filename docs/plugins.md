@@ -423,6 +423,9 @@ front):
 | `blit.pipe(value, step, ...)`, `blit.pipe.add(pipe, step, opts)`, `blit.pipe.remove(id)`, `blit.pipe.run(pipe, value, ctx)`, `blit.pipe.list(pipe)`, `blit.pipe.offer(pipe, title, opts)` | text or data through a chain of functions and programs, what is saved and pasted too; see [Pipes](#pipes) |
 | `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =, buffers =}` in bytes (`limit` is `blit.opt.script.memory_mb`, `buffers` what `blit.buffer`'s numbers take beside `used`); see [Limits and hardware](#limits-and-hardware) |
 | `blit.hardware.armed()` | whether scripts may write to boards and instruments now, and the seconds left: `true, 540`; only you arm it; see [Limits and hardware](#limits-and-hardware) |
+| `blit.hardware.board(name)`, `blit.hardware.boards()`, `blit.hardware.devices()` | in a task: a run configuration's board, to flash, reset, read and write; every one; what is plugged in; see [Hardware from Lua](hardware-tests.md) |
+| `blit.hardware.serial(port, {baud})`, `blit.hardware.instrument(address)`, `blit.hardware.meter(spec)`, `blit.hardware.can(bus, {dbc})`, `blit.hardware.usb_power(port, on)` | in a task: a serial port, a SCPI instrument, a power meter, a CAN bus, a switched USB port |
+| `blit.hardware.test(name, {timeout, boards}, function(t) ... end)` | a hardware test, in a file named `*.hw.lua`; see [Writing a test](hardware-tests.md#writing-a-test) |
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
@@ -1021,7 +1024,8 @@ with a button that arms it. **Arm hardware for scripts** (`\ h h a`) arms it for
 "hardware armed" and the minutes left on the status bar, and **Disarm
 hardware for scripts** (`\ h h d`) ends it early; blit says when it runs out. Only you
 can arm it: a script that runs either command is refused, and
-`blit.hardware.armed()` only reads it. What you do yourself (a key, a
+`blit.hardware.armed()` only reads it. The boards, ports and meters of
+[blit.hardware](hardware-tests.md) are neither opened nor read without it. What you do yourself (a key, a
 command, a click) never needs it.
 
 ## Example: a droplets panel
