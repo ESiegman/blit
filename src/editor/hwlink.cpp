@@ -324,6 +324,11 @@ void HwLink::open() {
     s_->poke();
 }
 
+bool HwLink::settled() const {
+    std::lock_guard l(s_->mu);
+    return s_->state == kOpen || s_->state == kClosed;
+}
+
 void HwLink::let_go(std::function<void()> gone) {
     {
         std::lock_guard l(s_->mu);

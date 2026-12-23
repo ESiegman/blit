@@ -264,6 +264,13 @@ struct ScriptApi::Area<HardwareLua> : ScriptApi {
         return 5;
     }
 
+    // _settled(id): not lent to a flash, nor on its way back from one
+    static int settled(lua_State* L) {
+        const HwLinkLive* l = live_at<HwLinkLive>(L, 1);
+        lua_pushboolean(L, !l || l->link->settled());
+        return 1;
+    }
+
     // _close(id): what was asked for, or held open, let go of
     static int close(lua_State* L) {
         if (HwLinkLive* l = live_at<HwLinkLive>(L, 1)) l->link->close();  // (now, not once the loop comes round)
@@ -431,7 +438,7 @@ using Api = ScriptApi::Area<HardwareLua>;
 // (All but armed are only what the Lua below is made of.)
 const luaL_Reg kHardware[] = {{"armed", api<Api::armed>},         {"_must", api<Api::must>},         {"_ask", api<Api::ask>},
                               {"_answer", api<Api::answer>},      {"_open", api<Api::open>},         {"_take", api<Api::take>},
-                              {"_close", api<Api::close>},        {"_send", api<Api::send>},         {"_lines", api<Api::lines>},
+                              {"_close", api<Api::close>},        {"_settled", api<Api::settled>},   {"_send", api<Api::send>},         {"_lines", api<Api::lines>},
                               {"_break", api<Api::send_break>},   {"_scpi", api<Api::scpi>},         {"_scpi_answers", api<Api::scpi_answers>},
                               {"_number", api<Api::number>},      {"_frames", api<Api::frames>},     {"_can_send", api<Api::can_send>},
                               {"_window", api<Api::window>},      {"_measured", api<Api::measured>}, {"_usb", api<Api::usb>},
@@ -449,7 +456,7 @@ local blit = ...
 local A, HW = blit.async, blit.hardware
 local wait, task_here, limit_of, clock, json = A._wait, A._here, A._limit, A._now, blit.http._json
 A._wait, A._here, A._limit = nil, nil, nil
-local armed, may, start, answer, open, take, close = HW.armed, HW._must, HW._ask, HW._answer, HW._open, HW._take, HW._close
+local armed, may, start, answer, open, take, close, settled = HW.armed, HW._must, HW._ask, HW._answer, HW._open, HW._take, HW._close, HW._settled
 local send, lines, send_break, scpi, scpi_answers, number = HW._send, HW._lines, HW._break, HW._scpi, HW._scpi_answers, HW._number
 local frames_of, can_send, window, measured, usb, trusted, missing, tell =
   HW._frames, HW._can_send, HW._window, HW._measured, HW._usb, HW._trusted, HW._missing, HW._report
@@ -533,9 +540,10 @@ local function class(name)
   return C
 end
 
--- A device opened: the task goes on once it is.
+-- A device opened: the task goes on once it is. It is closed when the task
+-- ends, if not before.
 local function hold(what, C, l, spec, level)
-  task_here(what, level + 1)
+  local t = task_here(what, level + 1)
   must(what, "open " .. spec.name, level + 1)
   l.name, l.state, l.waiters, l.unsent, l.what = spec.name, "opening", {}, 0, what
   setmetatable(l, C)
@@ -543,6 +551,8 @@ local function hold(what, C, l, spec, level)
   local id, why = open(spec, function() if weak[1] then news(weak[1]) end end)
   if not id then wrong(what, why, level + 1) end
   l.id = id
+  t.opened = t.opened or setmetatable({}, { __mode = "k" })
+  t.opened[l] = true
   if testing then testing.opened[#testing.opened + 1] = l end
   local giving_up <close> = setmetatable({}, { __close = function() if l.state ~= "open" then shut(l) end end })
   while l.state == "opening" do until_news(what, l) end
@@ -991,10 +1001,17 @@ function HW.board(name)
   wrong("blit.hardware.board", name and "no run configuration with a board is called " .. tostring(name) or "no run configuration has a board (.blit/run.json)", 2)
 end
 
+-- What the task holds open is its own again before it goes on: a port that
+-- was closed for a flash hears what the board says next.
 local function board_ask(what, b, limit, level, kind, ...)
-  task_here(what, level + 1)
+  local t = task_here(what, level + 1)
   must(what, kind == "flash" and "flash " .. b.name or kind == "action" and (...) .. " " .. b.name or kind .. " the memory of " .. b.name, level + 1)
   local r, why = ask(what, limit, kind, b.name, ...)
+  for l in pairs(t.opened or {}) do
+    while l.id and l.state ~= "closed" and not settled(l.id) do
+      if not until_news(what, l, 5000) then break end
+    end
+  end
   if r == nil then wrong(what, b.name .. ": " .. why, level + 1) end
   return r
 end

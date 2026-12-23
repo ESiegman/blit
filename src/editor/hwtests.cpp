@@ -68,7 +68,7 @@ struct Tokens {
                 if (c == '\n') ++line;
                 t.text += c == 'n' ? '\n' : c == 't' ? '\t' : c;
             }
-            ++at;
+            if (at < s.size()) ++at;  // (one that is not closed ends with the text)
         } else if (const int level = long_open(at); level >= 0) {
             t.kind = Token::kString;
             t.text = long_text(level);

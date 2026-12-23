@@ -195,6 +195,9 @@ blit.map("<leader>zb", function()
 end)
 ```
 
+What a task opens is closed when the task ends, or when the script says
+(`port:close()`, or `local port <close> = ...`).
+
 `blit.hardware.boards()` lists the run configurations with a board, and
 `blit.hardware.devices()` what is plugged in, as
 [the Devices tab](embedded.md#devices) does: `{ kind =, name =, serial =,

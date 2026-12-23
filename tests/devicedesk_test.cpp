@@ -249,7 +249,26 @@ int main() {
         desk.give_back(one, {DeviceAfter::kNewProgram, "b.elf"});
         other.has.clear();
         desk.look();
-        check("the last flash's word", log.take(), "serial lets go, other lets go, serial again, new b.elf");
+        check("the last flash's word", log.take(), "serial lets go, other lets go, other again, new b.elf, serial again, new b.elf");
+    }
+
+    // A script has the monitor's port while a flash needs it: the script has
+    // it again after, and the monitor goes on waiting for the script.
+    {
+        Log log;
+        DeviceDesk desk;
+        Fake serial("serial", log, desk), scripts("scripts", log, desk);
+        serial.has[7] = monitor;
+        DeviceClaim want = monitor;
+        want.holder = "scripts", want.key = 1;
+        desk.take(want, [&](const std::string&) { scripts.has[1] = want; });
+        u64 one = 0;
+        desk.borrow(flash, [&](u64 id, const std::string&) { one = id; });
+        desk.give_back(one, DeviceAfter::kAsWas);
+        check("whoever had it last has it again", log.take() + "/" + desk.dump(), "serial lets go, scripts lets go, scripts again/port: the serial monitor on ttyACM0 | waits: the serial monitor on ttyACM0");
+        scripts.has.clear();
+        desk.look();
+        check("then the other", log.take(), "serial again");
     }
 
     std::printf("%d failed\n", failed);

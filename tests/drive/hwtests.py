@@ -129,6 +129,10 @@ class Bench:
         self.p = t.path("fw")
         for d in ("home", "dev", "fw/build"):
             os.makedirs(t.path(d), exist_ok=True)
+        for sample in ("probe-rs", "jlink"):
+            with open(os.path.join(t.here, "progress", sample + ".txt")) as f:
+                for name in re.findall(r"^@hold (\S+)", f.read(), re.M):
+                    t.write("on/" + name, "")
         self.log = t.path("log")
         self.ctl = t.path("ctl")
         t.write("log", "")
@@ -160,6 +164,7 @@ class Bench:
             LOG=self.log,
             CTL=self.ctl,
             HERE=t.here,
+            REPLAY_HOLD=t.path("on"),  # (nothing waited for in the tools' output)
             FAKE_PPK2_LOG=self.log,
             BLIT_PPK2_PYTHON=t.path("bin/python-ppk2"),
             BLIT_USB_ROOT=usb,
@@ -321,6 +326,21 @@ hw.test("after", function(t) t:reset() end)
 
 
 @bench
+def test_disarmed_while_it_builds(t, h):
+    # A flash waits for the build: disarmed meanwhile, it is not made.
+    t.write("fw/Makefile", "all:\n\t@echo building; while [ ! -e go ]; do sleep 0.05; done; echo built\n")
+    b = h.blit()
+    b("workdir:%s;frame;testdump;%s" % (h.p, ARM))
+    b("lua:blit.async(function() print(pcall(blit.hardware.board('nucleo').flash, blit.hardware.board('nucleo'), { force = true })) end);buildtextwait:building;command:Disarm hardware for scripts")
+    t.write("fw/go", "")
+    out = " ".join(b("luawait"))
+    t.check("not flashed, and the script told why", ("false" in out, "nucleo: hardware is not armed for scripts" in out), (True, True))
+    t.check("nothing reached the hardware", h.heard(), [])
+    b(ARM + ";lua:blit.async(function() blit.hardware.board('nucleo'):flash({ force = true }) end);luawait")
+    t.check("(armed again: the same is)", [l.split(" --")[0] for l in h.heard()], ["probe-rs download"])
+
+
+@bench
 def test_failures(t, h):
     # A figure out of its limits, a value that differs, a script's own error, a
     # port that says nothing: each a problem at its line; then only the failed
@@ -431,7 +451,8 @@ end
     t.check("an instrument", said[3], "blit,fake supply,1,1\t3.301")
     t.check("a meter that powers the board", said[4], "true\t1000.0\t5000.0\ttrue\ttrue\ttrue")
     t.check("a switch nobody knows", "is no switched USB port" in said[5], True)
-    log = h.heard()
+    log = []
+    drive.wait_for(lambda: log.extend(h.heard()) or [l for l in log if l.startswith("DUT power")][-1:] == ["DUT power OFF"])  # (closed: its tool ends in its own time)
     t.check("the PPK2 at 1.8 V, its power off again after", ("voltage 1800" in log, [l for l in log if l.startswith("DUT power")][-1]), (True, "DUT power OFF"))
 
 
@@ -453,3 +474,23 @@ hw.test("port", function(t) t:serial():write("ping\\n") end)
     out = b("workdir:%s;frame;testdump;%s;command:Run the tests;testdump;scandump" % (h.p, ARM))
     t.check("the rest ran", results(next(l for l in out if "+port" in l)), {"nucleo": "xbus -cut +port", "feather": "-bus xcut +port"})
     t.check("each named", ["candump is not installed" in " ".join(out), "ykushcmd is not installed" in " ".join(out)], [True, True])
+
+
+@bench
+def test_shared_with_the_rest_of_blit(t, h):
+    # The board's serial monitor is open: a script has the port while it needs
+    # it, through a flash (which has the board to itself), and the monitor has it
+    # back after. A second script is told who has it.
+    b = h.blit(h.p + "/main.c")
+    b("workdir:%s;frame;runconfchoose:nucleo;command:Open the board's serial monitor;serialstate:open;%s" % (h.p, ARM))
+    out = b(
+        "lua:blit.async(function() local b = blit.hardware.board('nucleo') local p = b:serial() p:write('ping\\n') print(p:expect('pong %w+'))"
+        " print(pcall(blit.hardware.serial, b.port)) b:flash({ force = true }) b:reset() print(p:expect('%w+ booted')) p:write('ping\\n') print(p:expect('pong %w+')) p:close() end);luawait"
+    )
+    said = [l.removeprefix("blit: ") for l in out]
+    t.check("the port was the script's, before the flash and after", [l for l in said if l in ("pong nucleo", "nucleo booted")], ["pong nucleo", "nucleo booted", "pong nucleo"])
+    t.check("a second open of it: refused, and why", [l for l in said if l.startswith("false\t")][0].endswith("a script's ttyACM1 has it already: close that first"), True)
+    t.check("the monitor has it again", b("serialstate:open;desk")[-1], "port: the serial monitor on ttyACM1")
+    t.check("in that order", [l.split(" --")[0] for l in h.heard()], ["nucleo heard ping", "probe-rs download", "probe-rs reset", "nucleo heard ping"])
+    b("lua:blit.async(function() local p = blit.hardware.board('nucleo'):serial() p:write('ping\\n') error('a slip') end);luawait")
+    t.check("a script that fails lets go of it too", (b("serialstate:open;desk")[-1], h.heard()), ("port: the serial monitor on ttyACM1", ["nucleo heard ping"]))

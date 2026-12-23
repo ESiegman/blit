@@ -50,6 +50,7 @@ public:
     void open();  // (again, after let_go: refused, and closed, if hardware is not armed by then)
     // The device let go of until open(): `gone`, on its thread, once it is.
     void let_go(std::function<void()> gone);
+    bool settled() const;  // open, or closed for good: not on its way there, nor let go of
     // For good. What `why` says is what those who use it are told.
     void close(const std::string& why = "closed");
     bool closed() const;  // (its thread may have the device a moment longer: held)

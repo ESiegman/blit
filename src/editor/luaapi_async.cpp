@@ -395,6 +395,7 @@ local function finish(t, r)
     pcall(close, t.co)  -- (its <close> variables)
   end
   ended(t.co)
+  for l in pairs(t.opened or {}) do pcall(l.close, l) end  -- (the devices it had: blit.hardware's)
   local waiters = t.waiters
   t.waiters = {}
   for _, w in ipairs(waiters) do w(t) end
