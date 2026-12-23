@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -1744,6 +1744,41 @@ the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
 with esptool first. A FAT partition the board has written to may be
 shifted by wear levelling, and then can't be read as it is.
 
+## Flash wear
+
+**Show the flash wear from the board** (`\ h H w`) reads a filesystem's
+partition off the board and draws how often each of its sectors was
+erased, as a map: one square a sector, coloured by its erases, with what it
+is used for (file data, metadata, free, spare). In an ESP-IDF project it is
+a partition of the table, read by esptool; for any other board you type the
+flash address and size, and the tool the board is flashed with reads them
+(picotool, OpenOCD, pyOCD, STM32CubeProgrammer, J-Link; OpenOCD for a tool
+that reads nothing back). **Show the flash wear of an image…** (`\ h H i`)
+draws a file already read off a board. Only reading is done: the board's
+flash is not written.
+
+`h j k l`, the arrows or a click choose a sector, whose address, use and
+erases are said at the bottom; `w` the most worn; `c` colours by the most
+worn sector or by the erases a sector is rated for
+(`blit.opt.flash.rated_erases`, 100000: look it up in your flash's
+datasheet); `t` opens it as a table; `r` reads again; Esc chooses none.
+
+The numbers are the ones the filesystem keeps for itself, and none keeps
+them all, so each says what it is:
+
+- **LittleFS** numbers each erase of a metadata block, in the block. For
+  the two superblocks (0 and 1) that is their own count ("counted"). Any
+  other pair's count goes along when LittleFS moves a directory to fresh
+  blocks to spread the wear, so it is "its directory's count": some of
+  those erases were elsewhere. File data and free blocks have none.
+- **ESP-IDF's wear levelling** (under FAT) counts erases over the whole
+  partition and deals them out evenly, so its data sectors all have the
+  same number, an "average". Its own state sectors are counted. The count
+  starts over from time to time, and the table says after how many erases.
+- **SPIFFS** keeps no count for each sector, FAT without wear levelling
+  none at all, and an encrypted partition can't be read this way: blit
+  says which.
+
 ## Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`\ h V s`) runs MCUboot's `imgtool
@@ -1778,6 +1813,53 @@ esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
 confirms itself), a permanent one, or a revert of an unconfirmed test.
+
+## Device updates
+
+**Device images and updates…** (`\ h V d`) lists the images on a device
+that boots with MCUboot and answers SMP (Zephyr's MCUmgr, and the others
+that speak it), over its serial port or Bluetooth, with no other tool
+needed. Choose one of this machine's serial ports, or **Scan for Bluetooth
+devices…**, which puts those that say they answer SMP first; or type
+`/dev/ttyACM0 921600` (another speed) or `ble:ADDRESS`. The firmware needs
+SMP switched on: in Zephyr `CONFIG_MCUMGR`, its image and OS groups, and
+the UART, shell or Bluetooth transport.
+
+The tab has a row for each slot, with its image's version, hash and what
+it is (running, on test, confirmed, swapped in at the next reset), and says
+what the next reset does. Its keys:
+
+| Key | |
+|---|---|
+| `u` | send a signed image, have it tried at a reset, reset, and check what runs then (**Update the device…**, `\ h V u`) |
+| `c` | confirm the image that runs, so that it stays (**Confirm the device's running image**, `\ h V c`) |
+| `b` | go back to the other image (**Roll the device back to its other image**, `\ h V b`) |
+| `x` | reset the device |
+| `l` | send an image only |
+| `t` | try the image on the cursor's row at the next reset |
+| `e` | erase the slot on the cursor's row (asked first) |
+| `r` | read the images again, or connect again |
+| `o` | another device |
+| Esc | stop what is under way |
+
+An update is on test until you confirm it: if the new image does not
+start, hangs until its watchdog resets it, or is reset for any reason
+before then, MCUboot puts the old one back. `b` does that by hand: an
+image on test is undone by a reset, and from a confirmed one the other
+image is confirmed and swapped in. After each reset blit asks the device
+which image it runs, so one the bootloader refused (signed with another
+key, say) is told as that and not as an update.
+
+The signed images found in the project are offered, the newest first; a
+path can be typed. A file that is not a whole, signed MCUboot image is not
+sent, and one that is on the device already is not sent twice. An upload
+that was cut off goes on from where the device says it is.
+
+The port is shared as the others are ([Devices](#devices)): a serial
+monitor on it lets go while the tab is open and connected, and a flash
+borrows it from the tab. Scripts need [hardware armed](hardware-tests.md#only-while-armed) for all of
+this. The ports are this machine's; a board on a machine reached over ssh
+is not updated this way.
 
 ## Wokwi
 

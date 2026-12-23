@@ -1302,7 +1302,7 @@ const char* command_family_of(std::string_view title) {
     };
     static const Family kFamilies[] = {
         {"verification", {"UVM", "uvm_config_db", "regression", "functional coverage", "register map", "constraints of the class", "Fuzz the design"}},
-        {"instruments", {"(SCPI)", "to the instrument", "PPK2", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi"}},
+        {"instruments", {"(SCPI)", "to the instrument", "PPK2", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi", "Device images", "Update the device", "the device's running image", "Roll the device"}},
         {"share", {"Share this session", "shared session"}},
         {"architecture", {"architecture against its sketch", "dependency structure matrix", "files that change together", "hotspot map", "decision record", "cites this decision", "docs' code references"}},
         {"eda", {"(KiCad)", "SPICE", "Simulink"}},

@@ -4,16 +4,18 @@
 #include <SDL3/SDL_events.h>
 
 #include "bufferaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 
 namespace blit {
 
+struct BleHelperAt;
+
 class BleFeature {
 public:
-    BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
+    BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices);
     void scan();
     void done();
     bool busy() const;
@@ -22,14 +24,16 @@ public:
 
 private:
     struct BleUi;
-    bool helper_ready(std::string* python);
+    bool helper_ready(BleHelperAt* at);
     void connect(const std::string& addr, const std::string& name);
+    DeviceClaim claim(const std::string& addr, const std::string& name) const;
     void fill();
     void command(const std::string& line);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
+    DeviceAccess& devices_;
     std::shared_ptr<BleUi> ui_;
 };
 

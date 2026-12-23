@@ -94,6 +94,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -2547,6 +2548,8 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "flashweardump") {  // the Flash wear tab: each sector's erases and use, what is chosen
+            std::fprintf(stderr, "%s\n", flash_wear().dump().c_str());
         } else if (verb == "netlistdump") {  // a vendor's schematic: what is drawn, what is chosen, the path
             std::fprintf(stderr, "%s\n", netlist().dump().c_str());
         } else if (verb == "netlistwait") {  // the netlist read (or written by Vivado) and drawn (60 s at most)

@@ -290,6 +290,15 @@ def test_nothing_while_not_armed(t, h):
     for what, code in asks:
         got = " ".join(b("lua:local hw = blit.hardware blit.async(function() local ok, why = pcall(function() %s end) print(ok, why) end);luawait" % code.replace(";", " ")))
         t.check(what + ": refused", ("false" in got, "hardware is not armed for scripts" in got), (True, True))
+    # (What goes on for a while, or asks first, is refused as it begins.)
+    for name, what in (
+        ("Device images and updates…", "talk to a device"),
+        ("Update the device…", "update the device"),
+        ("Confirm the device's running image", "confirm the device's image"),
+        ("Roll the device back to its other image", "roll the device back"),
+    ):
+        got = " ".join(b('lua:blit.run("%s");settle;messagewait:hardware is not armed for scripts' % name))
+        t.check(name + ": refused", "A script tried to %s: hardware is not armed for scripts" % what in got, True)
     t.check("and nothing reached the hardware", h.heard(), [])
     got = b.last("lua:blit.async(function() local n = {} for _, b in ipairs(blit.hardware.boards()) do n[#n + 1] = b.name .. ' ' .. b.chip end for _, d in ipairs(blit.hardware.devices()) do n[#n + 1] = d.name end print(table.concat(n, ', ')) end);luawait")
     t.check("what there is can be asked, armed or not", ("nucleo STM32F411CEUx, feather nRF52840_xxAA" in got, "J-Link" in got), (True, True))
