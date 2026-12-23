@@ -49,7 +49,7 @@ bool ila_samples(const Wave& w, const std::string&, Sampling* s, std::string*) {
         for (u64 t = w.start; t <= w.end && s->read.size() < kMostSamples; ++t) s->read.push_back(t);
     s->at = s->read;
     s->triggers = w.triggers;
-    s->what = "the capture's samples";
+    s->what = "samples";
     return true;
 }
 
@@ -57,7 +57,7 @@ bool ila_samples(const Wave& w, const std::string&, Sampling* s, std::string*) {
 // sample every two units, its clock high in the first.
 bool litescope_samples(const Wave& w, const std::string&, Sampling* s, std::string*) {
     for (u64 t = 1; t <= w.end && s->read.size() < kMostSamples; t += 2) s->read.push_back(t), s->at.push_back(t - 1);
-    s->what = "the capture's samples";
+    s->what = "samples";
     // (Its mark is high from the sample it triggered at.)
     if (const i64 v = var_of(w, "scope_trig", nullptr); v >= 0) {
         const Lane& mark = w.lanes[w.vars[static_cast<size_t>(v)].lane];

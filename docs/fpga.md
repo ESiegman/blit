@@ -382,6 +382,85 @@ so the ILA that **Set up an ILA for the signals marked for debug…**'s
 `ila.tcl` makes after synthesis fails at implementation. Check yours with
 Vivado's licence manager before relying on it.
 
+### One event after another
+
+Some bugs need a story, not a condition: the third wrap, and then a write
+to one address. **Trigger on one event after another…** (`\ h v S`)
+keeps such triggers as sequences of states, each a text file in the
+project's `.blit/triggers` (`wraps.trig`), tried on a capture or a
+simulation before anything goes to the board. It lists the project's
+sequences, and makes a new one.
+
+The tab shows a sequence as rows: in a state, when something holds, what
+is done and where it goes. The first row that holds is taken, once a
+sample; where none does, it stays.
+
+| Key | What it does |
+|---|---|
+| Enter | edits the row, as the file has it; on "otherwise", adds a row there |
+| Left, Right (h, l) | steps where the row goes: stay, each state, trigger |
+| `o`, `d` | adds a row under this one; deletes the row, or a state that has none |
+| `J`, `K` | moves the row down or up |
+| `n`, `e` | adds a state; renames this one, in the rows that go to it too |
+| `u`, `U` | undoes; does it again |
+| `t`, `c` | chooses what to try it on; the clock whose rising edges are its samples |
+| `w`, `r` | writes it out for an analyser; arms one |
+
+Each change is written to the file, which can be edited by hand as well
+(the tab reads it again when it is opened, and never writes over a change
+it has not read). Comments stay:
+
+```
+# The third wrap, and the count at 0x40 after it
+state wraps
+  if wrap rising && $n == 2 then goto after
+  if wrap rising then count $n
+state after
+  if count == 0x40 then trigger
+```
+
+A condition compares signals (`==`, `!=`, `<`, `<=`, `>`, `>=`, with
+values as the ILA tab takes them: `0x4x`, `0b1x0x`, decimal), asks for an
+edge (`rising`, `falling`, `changes`), and compares counters (`$n`),
+joined by `&&`, `||` and brackets. What is done, after `then`: `count $n`,
+`reset $n`, and one of `goto STATE` (made if it is not there), `trigger`
+and `stay`. The last row of a state may be `else` with no condition. A
+state nothing leads to, or a sequence that never triggers, is said under
+the rows.
+
+**Tried on** is a capture of the ILA or of LiteScope, any wave tab, a
+dump in the project, or another file (VCD, FST, or Vivado's CSV; the last
+capture to begin with). The samples are the capture's own, or in a
+simulation's dump the rising edges of the clock (the dump's one clock, or
+the one `c` names), with the values just before each edge. The tab says
+at which sample the sequence fires, how often it would again, what its
+counters are, and when it came to each state; Enter on one of these goes
+there in the waves.
+
+Under that is each analyser, with what of it the sequence uses, or why it
+cannot take it. What is written for it is run on the same samples too: if
+that fires anywhere else, the line says where.
+
+- **Vivado's ILA** gets a trigger state machine (`.tsm`: 16 states, 4
+  counters of 16 bits). The ILA needs one: the IP's Advanced Trigger, or
+  `set_property C_ADV_TRIGGER true [get_debug_cores u_ila_0]` in
+  `ila.tcl`. `r` gives it to the ILA and captures as
+  [the ILA tab](#the-ila-tab) does; that tab's own `r` goes back to the
+  triggers on its probes.
+- **LiteScope** (LiteX's open analyser) waits for up to 16 matches, one
+  after another, with no counters and no way back, so blit writes each
+  count as a match of its own. Some sequences do not fit, and the tab says
+  why. `w` writes a Python script for litescope's driver, and `r` runs it:
+  it needs `python3` with litex and litescope, the build's `analyzer.csv`
+  and `csr.csv`, and a `litex_server` that has the board (at
+  `localhost:1234`, or the
+  [bus bridge](hdl.md#registers-on-the-bus)'s address). Its captures are
+  kept in the `litescope` folder beside the ILA's.
+
+`w` writes the file beside the sequence (`wraps.tsm`,
+`wraps_litescope.py`) and opens it, to use with either tool by hand.
+**Wait** is how many minutes an armed analyser waits.
+
 ### VIO
 
 A design with a VIO (Virtual Input/Output) has its probes under

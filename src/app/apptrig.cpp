@@ -83,6 +83,11 @@ std::shared_ptr<const Wave> read_dump(const std::string& path, std::stop_token s
     return w;
 }
 
+std::string cannot(const TrigAnalyser& a, std::string why) {
+    if (!why.empty() && why[0] >= 'a' && why[0] <= 'z') why[0] = static_cast<char>(why[0] - 'a' + 'A');
+    return std::string(a.title) + " cannot take it. " + why;
+}
+
 std::vector<TrigSignal> signals_of(const std::vector<std::pair<std::string, u32>>& probes) {
     std::vector<TrigSignal> out;
     for (const auto& [name, width] : probes) out.push_back({name, width});
@@ -394,7 +399,7 @@ void TrigFeature::try_on() {
                 else if (std::string csv; a.key == "litescope" && fs_read(newest(root, "analyzer.csv"), &csv)) of = litescope_probes(csv, nullptr);
                 if (of.empty()) continue;
             }
-            its.takes = a.write(seq, name, of, mine, &form, &its.why);
+            its.takes = a.write(seq, name.substr(0, name.size() - kEnding.size()), of, mine, &form, &its.why);
             its.uses = form.uses, its.notes = form.notes;
             std::string why;
             if (its.takes && t.ran) its.ran = a.run(seq, form, taken.samples, &its.run, &why);
@@ -424,7 +429,7 @@ void TrigFeature::write_out(const TrigAnalyser& a) {
     std::string why;
     const std::string name = leaf(u.path).substr(0, leaf(u.path).size() - kEnding.size());
     const std::string path = parent_of(u.path) + "/" + name + std::string(a.ending);
-    if (!a.write(u.seq, name, probes, !own.empty(), &form, &why)) return status_.notify(std::string(a.title) + " cannot take it. " + why, 1);
+    if (!a.write(u.seq, name, probes, !own.empty(), &form, &why)) return status_.notify(cannot(a, why), 1);
     if (!fs_write(path, form.text, &why)) return status_.notify(why, 2);
     docs_.open_file(path);
     status_.notify("Written for " + std::string(a.title) + ": " + leaf(path));
@@ -465,7 +470,8 @@ void TrigFeature::arm_litescope() {
     if (csv.empty() || !fs_read(csv, &text)) return status_.notify("No analyzer.csv in the project: LiteScope's build writes it (csr_csv=\"analyzer.csv\")", 1);
     if (regs.empty()) return status_.notify("No csr.csv in the project: LiteX's build writes it (--csr-csv csr.csv)", 1);
     TrigForm form;
-    if (!trig_analyser("litescope")->write(u.seq, name, litescope_probes(text, nullptr), true, &form, &why)) return status_.notify("LiteScope cannot take it. " + why, 1);
+    const TrigAnalyser& a = *trig_analyser("litescope");
+    if (!a.write(u.seq, name, litescope_probes(text, nullptr), true, &form, &why)) return status_.notify(cannot(a, why), 1);
     const std::string dir = project_state(u.root, "litescope"), script = dir + "/" + name + "_litescope.py";
     if (!fs_mkdirs(dir, &why) || !fs_write(script, form.text, &why)) return status_.notify(why, 2);
     u32 n = 1;
@@ -539,7 +545,9 @@ void TrigFeature::fill(i64 line) {
     add(name, 3);
     add(" \xC2\xB7 .blit/triggers/" + leaf(u.path), 4);
     nl();
-    add("Enter edits a row, \xE2\x86\x90 \xE2\x86\x92 where it goes, o adds one, n a state, e renames it, d deletes, J K move, u undoes", 4);
+    add("Enter edits a row, \xE2\x86\x90 \xE2\x86\x92 where it goes, o adds one, d deletes, J K move", 4);
+    nl();
+    add("n adds a state, e renames one, u undoes, U does it again", 4);
     nl();
     add("t what to try it on, c its clock, w writes it out, r arms the analyser", 4);
     nl();
@@ -639,15 +647,19 @@ void TrigFeature::fill(i64 line) {
                 add(same ? ", the same there" : ", but there " + (its.run.fired ? "it fires " : std::string("it ")) + fired(its.run) + (its.run.fired ? "" : " fires"), same ? 4 : 2);
             }
         } else if (its.why.empty()) add("not known until it is tried", 4);
-        else add("cannot take it. " + its.why, 2);
+        else add(cannot(a, its.why).substr(a.title.size() + 1), 2);
         nl({Line::kAnalyser, i, 0});
         if (u.trying) continue;
         for (const std::string& n : its.notes) add(pad({}, titles) + n, 4), nl();
     }
     if (!t.signals.empty() && !u.trying) {
+        // (Without the scope that all of them are in.)
+        std::string_view in = std::string_view(t.signals[0].name).substr(0, t.signals[0].name.rfind('.') + 1);
+        for (const TrigSignal& s : t.signals)
+            while (!in.empty() && !s.name.starts_with(in)) in = in.substr(0, in.substr(0, in.size() - 1).rfind('.') + 1);
         std::string some;
         size_t n = 0;
-        for (; n < t.signals.size() && n < 12; ++n) some += (n ? ", " : "") + std::string(trig_bare(t.signals[n].name)) + (t.signals[n].width > 1 ? " (" + std::to_string(t.signals[n].width) + ")" : "");
+        for (; n < t.signals.size() && n < 12; ++n) some += (n ? ", " : "") + std::string(trig_bare(t.signals[n].name).substr(in.size())) + (t.signals[n].width > 1 ? " (" + std::to_string(t.signals[n].width) + ")" : "");
         if (n < t.signals.size()) some += " and " + std::to_string(t.signals.size() - n) + " more";
         nl();
         add("Signals there: " + some, 4);
