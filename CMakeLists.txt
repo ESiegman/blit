@@ -670,6 +670,10 @@ if(BLIT_DEV)
   add_executable(blit_smp_test tests/smp_test.cpp src/editor/smp.cpp src/editor/smpsession.cpp src/editor/cbor.cpp src/editor/mcuboot.cpp src/editor/embcheck.cpp)
   target_link_libraries(blit_smp_test PRIVATE blit_core blit_sign)
   add_test(NAME smp COMMAND blit_smp_test)
+  # Bus timing against data sheets' tables (tests/bustiming_test.cpp).
+  add_executable(blit_bustiming_test tests/bustiming_test.cpp src/editor/bustiming.cpp)
+  target_link_libraries(blit_bustiming_test PRIVATE blit_core)
+  add_test(NAME bustiming COMMAND blit_bustiming_test)
   # A flash's wear, from images LittleFS and ESP-IDF wrote (tests/flashwear_test.cpp).
   add_executable(blit_flashwear_test tests/flashwear_test.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_flashwear_test PRIVATE blit_core)
@@ -890,6 +894,10 @@ if(BLIT_DEV)
   add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicelist_test PRIVATE blit_core)
   add_test(NAME devicelist COMMAND blit_devicelist_test)
+  # Packets built, and sequences of them against simulated devices (tests/packet_test.cpp).
+  add_executable(blit_packet_test tests/packet_test.cpp src/editor/packet.cpp src/editor/packetrun.cpp src/editor/packetlink.cpp src/editor/embcheck.cpp src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
+  target_link_libraries(blit_packet_test PRIVATE blit_core)
+  add_test(NAME packet COMMAND blit_packet_test)
   # Memory files as words, a program's ELF as words, and the ELF they are
   # disassembled from (tests/memtext_test.cpp).
   add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
@@ -1326,6 +1334,7 @@ if(BLIT_DEV)
     blit_drive_test(hwtests)
     # Device updates over SMP: a simulated MCUboot device on a serial port and over Bluetooth, an image rolled back when not confirmed; flash wear from a board and an image.
     blit_drive_test(deviceupdate)
+    blit_drive_test(packets)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.

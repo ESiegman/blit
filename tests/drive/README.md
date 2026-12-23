@@ -85,6 +85,7 @@ Never for a time. A script waits for what it means:
   there), `nbwait:ended`, `diagwait`, ... Each runs the main loop as it
   waits (App::settle_until), so what it waits for comes the way it does for
   a person.
+  A tab that is text: `viewwait:TEXT`.
 - a test's own condition, in Python, for a fake's files: `drive.wait_for`.
 
 A `wait:MS` is allowed only where time itself is what is tested (a timer, a
