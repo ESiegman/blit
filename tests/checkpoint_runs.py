@@ -150,6 +150,8 @@ def main():
     if not tools:
         print("SKIP: no simulator here (iverilog, verilator)")
         return 0
+    # (What Verilator writes compiles in half the time so, and runs for a moment only.)
+    os.environ["MAKEFLAGS"] = "OPT_FAST=-O0 OPT_GLOBAL=-O0"
     link = [("link.sv", "// CHANGE", LINK), ("link.sv", "total <= total + {8'd0, sum ^ sums[at - 3'd1]};", "total <= total + {8'd0, sum ^ sums[at - 3'd1]} + 16'(many - 5'd17);")]
     mix = [("mix.v", "always @* rdata", MIX + "\n    always @* rdata"), ("mix.v", "{across, never}", "{across ^ {seen, seen} ^ 4'b1010, never}")]
     # (The testbench reads a file blit cannot know of; it writes into the design.)
