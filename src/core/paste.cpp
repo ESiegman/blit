@@ -67,6 +67,15 @@ std::string paste_reindent(std::string_view text, std::string_view indent, u32 t
     return out;
 }
 
+std::string paste_reindent_at(std::string_view text, std::string_view line, size_t col, u32 tab_width) {
+    if (text.find('\n') == std::string_view::npos) return std::string(text);
+    const std::string_view indent = line.substr(0, std::min(line.find_first_not_of(" \t"), line.size()));
+    std::string moved = paste_reindent(text, indent, tab_width);
+    moved.erase(0, std::min(moved.find_first_not_of(" \t"), moved.size()));
+    if (col < indent.size()) moved.insert(0, indent.substr(col));
+    return moved;
+}
+
 bool paste_strip_prompts(std::string* text, bool python) {
     const std::vector<std::string_view> lines = lines_of(*text);
     auto prompt = [&](std::string_view l, bool py) -> size_t {  // its length, 0: none

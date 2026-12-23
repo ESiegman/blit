@@ -43,6 +43,7 @@ add_executable(blit
   appcommands_code.cpp
   appcommands_debug.cpp
   appcommands_docs.cpp
+  appcommands_edit.cpp
   appcommands_embedded.cpp
   appcommands_git.cpp
   appcommands_gpu.cpp
@@ -218,6 +219,8 @@ add_executable(blit
   appschematic.cpp
   appscpi.cpp
   appscratch.cpp
+  appbookmarks.cpp
+  appmacros.cpp
   appsecboot.cpp
   appsecrets.cpp
   appserial.cpp

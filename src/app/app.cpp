@@ -10,6 +10,8 @@
 #include "appvim.hpp"
 #include "appsnippet.hpp"
 #include "appterm.hpp"
+#include "appbookmarks.hpp"
+#include "appmacros.hpp"
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
 #include "applsp.hpp"
@@ -1431,6 +1433,7 @@ bool App::save() {
     if (sharing().save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
+    if (pane_->doc->macro) return macros().apply(*pane_->doc);  // (a macro's keys as text: the macro)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->diagram)
         if (const Doc* text = find_doc(diagram_tabs().follows(*pane_->doc)); text && !text->ed.path.empty() && !text->read_only) return save_docs({text->id}), !text->ed.modified();  // (a file's diagram: the file)
@@ -1524,6 +1527,7 @@ bool App::save() {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
+        bookmarks().saved(path);  // (its bookmarks kept where they are now)
         assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
@@ -2309,6 +2313,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     time_bus_sync();  // (the tabs' time cursors: one moved by hand moves the linked others, apptimebus.cpp)
     // (Before the splits are laid out: what they show of a tab whose text these
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
+    bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
@@ -3607,15 +3612,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 return;
             case SDLK_V: {
                 if (picture_links().paste()) return;  // (a picture, into Markdown: its file made beside it, and linked)
-                std::string t = clip_get();
-                if (!t.empty()) {
-                    if (pane_->doc->ed.multi()) {
-                        carets_paste(t);
-                    } else {
-                        paste_prepare(*pane_->doc, &t, pane_->doc->ed.sel_min());  // (prompts off; lines to the cursor's indentation, if asked)
-                        pane_->doc->ed.insert(t);
-                    }
-                }
+                if (const std::string t = clip_get(); !t.empty()) paste_text(*pane_->doc, t);  // (prompts off; lines to the cursor's indentation, if asked)
                 scroll_to_cursor();
                 return;
             }

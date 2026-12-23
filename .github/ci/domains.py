@@ -42,7 +42,7 @@ viewaccess refactoraccess deviceaccess""".split()
 # that include it), AppCore and its Lent, the commands and the side panel's
 # tabs as each area registers them, main.cpp.
 APP = """app appbench appbigfile appbuild appchrome appclip appcmduse appcommands appcommands_code appcommands_debug
-appcommands_docs appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
+appcommands_docs appcommands_edit appcommands_embedded appcommands_git appcommands_gpu appcommands_hdl
 appcommands_matlab appcommands_python appcommands_remote appcommands_tests appcore appdrive appedit
 appfiletx appfind.cpp appheadless applua.cpp appfocus appfx apphex applayout applua.hpp appminimap appnav apppanel apppeek appdrawer apppreview
 appperfhud appprofiles appreference appresults appright appsession appsettings appworkspaces appshape appsource appsplit appstart appstatus apptabs
@@ -187,7 +187,8 @@ DOMAINS = {
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
         appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
-        toolchains appdoctor appcolumns appdatagen texttransform apptransform""",
+        toolchains appdoctor appcolumns appdatagen texttransform apptransform
+        bookmarks appbookmarks appmacros""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic

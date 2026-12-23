@@ -197,6 +197,8 @@ Quick lookup for the most common targets:
 | GPU backends | src/gpu/gpu.h, gpu_metal.m, gpu_vulkan.cpp; shaders/ |
 | Look and motion | src/app/appfx.cpp, appchrome.cpp, src/editor/look.* |
 | Tabs, splits | src/app/apptabs.cpp, appsplit.cpp, src/editor/tabbar.hpp |
+| Pasting, the clipboard history, a paste changed for an earlier copy, macros as text | src/core/paste.* (lines re-indented, prompts taken off), src/app/appclip.cpp (`App::paste_other`, over `Editor::retake`), `Vim::on_put` and `Vim::macros` in src/core/vim.*, src/app/appmacros.cpp |
+| Bookmarks | src/editor/bookmarks.* (a line found again in a changed text, a place followed through edits, their table in `state.db`), src/app/appbookmarks.cpp (the tab, the commands' work, following open files), appcommands_edit.cpp |
 | Layout undo, a split maximized, sizes locked | src/app/applayout.cpp, src/editor/layouthistory.*, src/editor/splittree.* |
 | Side panel tabs as tabs (torn off), the reference slot | src/app/appreference.cpp, src/editor/refslot.* (its list, a session's lines) |
 | Status bar, start screen, session | src/app/appstatus.cpp, appstart.cpp, appsession.cpp |

@@ -229,6 +229,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
+- `bookmarks.cpp, bookmarks.hpp`: Bookmarks: a line of a file with a note, kept in blit's own database (blitstate.hpp) with what the line says and the lines around it, by which it is found ag...
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
@@ -721,6 +722,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
+- `appbookmarks.cpp, appbookmarks.hpp`: Bookmarks, and their side panel tab (appbookmarks.cpp, over bookmarks.hpp)
 - `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
@@ -744,6 +746,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_code.cpp`: The code's commands: the language servers', C and C++'s (clang, CMake, the compilers' assembly) and the architecture's.
 - `appcommands_debug.cpp`: The debugger's commands
 - `appcommands_docs.cpp`: The commands of the documentation (man pages, docsets, a PDF; a file's preview: apppreview.cpp) and of the data shown as such (a table, a tree, a log, a pict...
+- `appcommands_edit.cpp`: The commands of bookmarks and of macros edited as text, and the side panel's Bookmarks tab (the drawer's too)
 - `appcommands_embedded.cpp`: The boards' commands
 - `appcommands_git.cpp`: Git's commands, and its forges' (pull requests, issues, CI)
 - `appcommands_gpu.cpp`: The GPU's commands: its code (ISA, hipify), its architectures and ROCm, its dumps, frame capture and parameter sweeps.
@@ -859,6 +862,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applsp.cpp, applsp.hpp`: The language servers' part of the editor (applsp.cpp)
 - `applua.cpp, applua.hpp`: What App's scripting code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can call)
 - `appmachine.cpp, appmachine.hpp`: The Machine tab: this machine's (or a host's) CPU, memory, swap, free space and busiest processes, and each GPU's, looked at once a second while it is on sho...
+- `appmacros.cpp, appmacros.hpp`: Vim's macros edited as text (appmacros.cpp)
 - `appmarkdown.cpp, appmarkdown.hpp`: The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp)
 - `appmatlab.cpp, appmatlab.hpp`: The MATLAB kept running, for runs and at its prompt for blit's own MATLAB features (matlab.hpp, matlabsession.hpp)
 - `appmatlabui.cpp`: What blit shows of the MATLAB it keeps running (appmatlab.cpp), its workspace kept between them

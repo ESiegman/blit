@@ -613,6 +613,9 @@ void draw_icon(UiIcon which, IconDraw& d) {
             d.poly({2, 2, 8, 2, 14.2f, 8.2f, 8.2f, 14.2f, 2, 8}, true);
             d.circle(5.3f, 5.3f, 1, true);
             break;
+        case UiIcon::kBookmark:  // (a ribbon)
+            d.poly({4, 2, 12, 2, 12, 14, 8, 10.4f, 4, 14}, true);
+            break;
         case UiIcon::kCount: break;
     }
 }

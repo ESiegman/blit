@@ -126,6 +126,9 @@ src/app/applayout.cpp       layout undo and redo, a split maximized, a split's s
 src/editor/tabbar.hpp       a split's tab bar and line numbers as cells
 src/core/vim.*              modal editing: modes, counts, operators, motions, text objects, registers, marks and jumps, the command line
 src/app/appvim.cpp          keys on their way to Vim, what it asks of the application, the bottom line, search matches, the block selection
+src/app/appmacros.cpp       a recorded macro's keys as text in a tab, saved back
+src/editor/bookmarks.*      bookmarks: a line found again in a changed text, a place followed through edits, their table in state.db
+src/app/appbookmarks.cpp    bookmarks followed in open files, their tab in the side panel and the drawer
 src/editor/git.*            git: running it on a thread of its own, reading what it prints, comparing lines
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel

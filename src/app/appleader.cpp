@@ -210,6 +210,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
+    cmd("EP", "paste copy before", "Paste the copy before, in its place");
+    cmd("EV", "paste copy after", "Paste the copy after, in its place");
+    cmd("E@", "edit a macro\xE2\x80\xA6", "Edit a macro\xE2\x80\xA6");
     cmd("Ea", "select all", "Select all");
     cmd("Ee", "expand selection", "Expand the selection");
     cmd("EE", "shrink selection", "Shrink the selection");
@@ -1181,12 +1184,21 @@ std::vector<Leaf> leader_tree() {
     cmd("wg", "to reference / back", "Go to the reference slot (or back)");
     cmd("wX", "close reference slot", "Close the reference slot");
 
+    group("k", "bookmarks");
+    cmd("ka", "bookmark line, note\xE2\x80\xA6", "Bookmark this line\xE2\x80\xA6");
+    cmd("kd", "remove this line's", "Remove the bookmark on this line");
+    cmd("kn", "next", "Go to the next bookmark");
+    cmd("kp", "previous", "Go to the previous bookmark");
+    cmd("kk", "in the drawer", "Bookmarks in the drawer");
+    cmd("kK", "in the side panel", "Show Bookmarks");
+
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");
     cmd("td", "drawer", "Show or hide the drawer");
     cmd("tD", "tool in the drawer\xE2\x80\xA6", "Open a tool in the drawer\xE2\x80\xA6");
     cmd("tU", "in the drawer", "Terminal in the drawer");
     cmd("tO", "problems, drawer", "Problems in the drawer");
+    cmd("tK", "bookmarks, drawer", "Bookmarks in the drawer");
     cmd("tR", "recent runs, drawer", "Recent runs in the drawer");
     cmd("tn", "new", "New terminal");
     cmd("th", "new, this machine", "New terminal on this machine");

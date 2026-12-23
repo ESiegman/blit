@@ -402,7 +402,7 @@ so.
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
 `R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `U` (the last line changed put back as it was before
 its changes there; `U` again undoes that, and both are steps for `u`), `.`, Ctrl-A and Ctrl-X
-on numbers, `q` and `@` for macros (`@@` again),
+on numbers, `q` and `@` for macros (`@@` again; [edited as text](#a-macro-as-text)),
 `v V` Ctrl-V and `gv`, `&` and `g&` (the last `:s` again), `gt gT` and
 `[b ]b` (the tab before and after; `[B ]B` the first and last), `gf` (the
 file named under the cursor: beside the file it is in first, as a quoted
@@ -553,6 +553,17 @@ that match, and goes to the first; `]l [l` (`]L [L` the last and first),
 `:lnext :lprev :lfirst :llast :ll N`, `:llist` (`:lopen`), `:ldo`, `:lfdo`
 and `:lfilter` go through it as their `c` ones do the quickfix list.
 
+### A macro as text
+
+**Edit a macro…** (`\ E @`) lists the macros recorded with `q`, each with its
+keys. The one chosen opens in a tab, its keys written as Vim writes them:
+`<Esc>`, `<CR>`, `<C-a>`, `<lt>` for a `<`. The tab breaks the line after each
+`<Esc>` and `<CR>` to be easier to read, and line breaks are no keys, so put
+them where you like. Saving the tab (Cmd+S, `:w`) makes its text the macro,
+which `@` plays and the session keeps as it does one recorded. A name in `<…>`
+that is no key is refused with a message, and the macro stays as it was. With
+all its text deleted, the macro is forgotten.
+
 ### The command line
 
 `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
@@ -653,6 +664,18 @@ Python's `>>> ` and `... ` in a Python file, when the first line starts
 with `>>> `; a shell's `$ ` anywhere, when there are two lines or more and
 every one that is not empty has it. A single line is pasted as it is.
 
+**A paste changed for an earlier copy.** Right after a paste, Option+Y (Alt+Y
+on Linux; `[y` in Normal mode, `\ E P`; "Paste the copy before, in its place")
+puts the copy before it there instead, and again the one before that, through
+the clipboard history below. Option+Shift+Y (`]y`, `\ E V`; "Paste the copy after,
+in its place") comes back the other way, and `3[y` goes three back. Lines are
+moved in or out to where they go in, each time from how they were copied; the
+first paste comes back as it was. It works after Cmd+V, `p`, `P`, a put over a
+selection, a pick from the history and the middle button, with several carets
+too. However many you try, one undo takes the paste out. Once the text is
+changed or the cursor's tab is another, there is no paste to change, and blit
+says so.
+
 ### The clipboard
 
 `"+` and `"*` are the system clipboard; on Linux `"*`
@@ -693,6 +716,39 @@ the whole character. `>` and `<` shift by the file's own indentation (the same s
 the indent lines use), a tab where the file uses tabs. Where Ctrl is the
 key for the application's own shortcuts (everywhere but on a Mac), Ctrl-V
 stays paste.
+
+### Bookmarks
+
+**Bookmark this line…** (`\ k a`) keeps the cursor's line with a note, or with
+none. A star beside the line's number shows it. The same command on a
+bookmarked line changes its note, and **Remove the bookmark on this line**
+(`\ k d`) takes it away. **Go to the next bookmark** (`\ k n`) and **Go to the
+previous bookmark** (`\ k p`) go through the open folder's, from file to file
+and round at the ends.
+
+**Bookmarks in the drawer** (`\ k k`) lists them over the text, and **Show
+Bookmarks** (`\ k K`) in the side panel, which has a tab for them: under each
+file, the line's number, the note, and what the line says.
+
+| Key | In the list |
+| --- | --- |
+| Enter, a double click | Go to the line |
+| `e` | Change the note |
+| `d`, Delete | Delete the bookmark |
+| `u` | Put back the one last deleted |
+| `a` | Every folder's bookmarks, or only the open one's |
+
+A bookmark follows its line as you edit, also when the line is cut and pasted
+elsewhere in the file, or all of the file is formatted. They are kept in blit's
+own state, not in your files, so they are there after a restart and in every
+window. What the line and the three lines on each side of it say is kept too. When
+another program changes the file (a checkout, a formatter, another editor),
+that is how the line is found again, whether the file was open or not. If the
+line is gone, its bookmark stays where the line was, marked "line gone", and goes
+back to it if it returns. Changes you close without saving move nothing: the
+bookmarks are where the saved file has them. A file or folder renamed in the
+side panel takes its bookmarks along. Files on other machines have them too,
+looked for when the file is opened.
 
 ### Multiple cursors
 
@@ -1365,9 +1421,9 @@ text, the splits under it staying as they are: the tool it had last, the
 terminals to begin with. The same keys put it away, with what is in it kept
 and its programs still running, and the keyboard goes back to where it was.
 **Open a tool in the drawer…** lists what it can show: the terminals and
-the panel's tabs, Problems and Recent runs among them, which have commands
+the panel's tabs. Problems, Recent runs and Bookmarks have commands
 of their own (**Terminal in the drawer**, **Problems in the drawer**,
-**Recent runs in the drawer**).
+**Recent runs in the drawer**, **Bookmarks in the drawer**).
 
 Esc puts it away too, once the tool has no use for it (a filter typed is
 cleared first). In a terminal Esc belongs to the program, so it closes the

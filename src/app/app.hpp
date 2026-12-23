@@ -146,6 +146,8 @@ class FwImageFeature;
 class VariantFeature;
 class CmdBenchFeature;
 class ScratchFeature;
+class BookmarksFeature;
+class MacrosFeature;
 class DocCommentFeature;
 class ExitsFeature;
 class IrFeature;
@@ -608,7 +610,7 @@ private:
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
     std::string carets_text() const;
-    void carets_paste(const std::string& text);
+    void carets_paste(const std::string& text, bool fit = false);
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -1269,8 +1271,25 @@ private:
         std::string text;
         bool linewise = false;
         i64 when = 0;
+        bool blockwise = false;  // (yanked as a rectangle)
     };
     std::vector<ClipEntry> clip_hist_;
+    // The paste last made (Cmd+V, one from the history, Vim's puts), for
+    // "Paste the copy before, in its place": while the text is as it left it
+    // (`revision`), what went in is taken out again (Editor::retake: `point`
+    // is the save_point() before it) and another copy put there by `put`
+    // (`fit`: its lines moved to where that place is indented). The copies
+    // are those of the history as they were at the first change, with what
+    // was pasted among them (`first`, `was`: it goes back in as it went in).
+    struct PasteLast {
+        u64 doc = 0, revision = 0, point = 0;
+        std::function<void(Doc&, const ClipEntry&, bool fit)> put;
+        std::function<ClipEntry()> was;
+        std::vector<ClipEntry> copies;  // (empty: not changed yet)
+        size_t at = 0, first = 0;
+    } paste_last_;
+    void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
+    bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
@@ -1281,12 +1300,12 @@ private:
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
     std::string clip_file();     // the first file here copied in a file manager ("" none)
     bool picture_dropped(const std::string& file, float x, float y);  // a picture's file onto a Markdown file's text: put into it (apppicturelink.hpp)
-    void clip_note(const std::string& text, bool linewise);
+    void clip_note(const std::string& text, bool linewise, bool blockwise = false);
     void clip_history_show();
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
     void clip_handoff();
-    void paste_prepare(const Doc& d, std::string* text, u64 at);  // (Cmd+V: prompts off, lines to the cursor's indentation)
+    void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: prompts off, lines to the cursor's indentation where the settings say so, or `fit`)
     // Numbers (appnumber.cpp): a literal's bases in the hover, its base cycled, a calculator.
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
@@ -2049,6 +2068,8 @@ private:
     VariantFeature& variants();
     CmdBenchFeature& cmd_bench();
     ScratchFeature& scratch();
+    BookmarksFeature& bookmarks();
+    MacrosFeature& macros();
     DocCommentFeature& doc_comments();
     ExitsFeature& exits();
     IrFeature& ir();
