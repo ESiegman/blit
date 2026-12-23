@@ -146,7 +146,8 @@ def plotted(got):
 def test_plot(t):
     fresh(t, 'blit.on("VimEnter", function() local b = blit.buffer.new("f32", 1000000) for i = 1, 1000000, 1000 do b[i] = i % 7 end KEEP = b local before = blit.memory().buffers T = blit.plot(b, {title = "samples"}) print(blit.memory().buffers - before) end)')
     got = run(t, PLOT + ";lua:print(blit.memory().buffers)", BIG)
-    t.check("a million samples plotted from the buffer's own memory: no copy when plotted, none once drawn", plotted(got), "0 ; plot line | x row 0..1.2M | y value -1..7 | in place | points 1000000 marks 2979 | cursor row 1 · value 1 ; 4000000")
+    # (How many marks they come to is the machine's fonts': as many as the plot is wide.)
+    t.check("a million samples plotted from the buffer's own memory: no copy when plotted, none once drawn", re.sub(r"marks \d+", "marks N", plotted(got)), "0 ; plot line | x row 0..1.2M | y value -1..7 | in place | points 1000000 marks N | cursor row 1 · value 1 ; 4000000")
     t.check("the tab's name", "samples" in run(t, "luawait;frame;tablewait;dump"), True)
     got = run(t, PLOT + ";lua:KEEP[1] = 5;lua:print(blit.memory().buffers, KEEP[1]);lua:blit.plot(KEEP, {doc = T});frame;tablewait;frame;tabledump:plot;lua:collectgarbage() print(blit.memory().buffers)", BIG)
     t.check("written while it is plotted: the plot keeps what it had, until it is drawn again in the same tab", [w in got for w in ("cursor row 1 · value 1 ", "8000000\t5.0", "cursor row 1 · value 5 ")], [True] * 3)
