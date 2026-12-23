@@ -42,6 +42,7 @@
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
@@ -2721,7 +2722,8 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
         } else if (verb == "scpiwait") {  // scpiwait:N, the instruments' logs have taken N readings between them (10 s at most)
             const u64 n = static_cast<u64>(std::atoll(arg.c_str()));
-            if (!settle_until([&] { return scpi().readings() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(scpi().readings()), static_cast<unsigned long long>(n));
+            const auto got = [&] { return scpi().readings() + rails().readings(); };
+            if (!settle_until([&] { return got() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(got()), static_cast<unsigned long long>(n));
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
