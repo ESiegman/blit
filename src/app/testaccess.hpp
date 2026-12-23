@@ -33,9 +33,10 @@ public:
     virtual void tests_find() = 0;
 
     // The test runners (init.lua's and the built-in ones); the line whose
-    // gutter is at a window point in the text in front.
+    // gutter is at a window point in the text in front (its first cell, the
+    // signs'; `second`: the one after it, a test's debug button's).
     virtual std::vector<TestRunner> test_runners() = 0;
-    virtual bool gutter_line(float x, float y, u64* line) = 0;
+    virtual bool gutter_line(float x, float y, u64* line, bool second = false) = 0;
 
     // The Tests tab's runners looked for again.
     virtual void tests_changed() = 0;

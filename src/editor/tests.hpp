@@ -41,6 +41,10 @@ struct TestCase {
     std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY); kFormal: the .sby file's name, kHdl: its runner's name
     std::vector<std::string> env;          // CTest's ENVIRONMENT ("NAME=value"; kFramework: its CTest test's)
     std::vector<std::string> env_changes;  // and its ENVIRONMENT_MODIFICATION ("NAME=op:value": set, unset, path_list_prepend...)
+    // CTest's other properties, each with its values: those that say how the
+    // test is judged (WILL_FAIL, PASS_REGULAR_EXPRESSION, TIMEOUT...), and its
+    // fixtures and what it must not share (FIXTURES_REQUIRED, RUN_SERIAL...).
+    std::vector<std::pair<std::string, std::vector<std::string>>> ctest_judged, ctest_shared;
     std::string waves;                 // a counterexample's trace, as the last run wrote it (kFormal)
     std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
     std::string file;                  // kSuite: its test file, from dir
@@ -261,5 +265,28 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::strin
 // TEST_CASE_METHOD(F, "x") ("x"), SCENARIO("x") ("Scenario: x"). Python:
 // def test_x (in a class Test...: "Class::test_x").
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python);
+
+// A test of GoogleTest's, Catch2's or doctest's where a C++ file defines it,
+// however its macro is broken over lines (not in a comment, nor a string).
+struct CppTestDef {
+    enum Kind : u8 {
+        kSuite,     // TEST, TEST_F, TEST_P, TYPED_TEST...: "Suite.Name", each of its parameters and types a test of its own
+        kName,      // TEST_CASE, SCENARIO...: its name
+        kTemplate,  // TEMPLATE_TEST_CASE..., TEST_CASE_TEMPLATE: a test for each type, named after it
+    };
+    u32 line = 0;  // (from 0: its macro's)
+    std::string name;
+    Kind kind = kName;
+};
+std::vector<CppTestDef> find_cpp_tests(std::string_view text);
+// Whether a test (CTest's, a test program's own) is that definition's: one
+// of its parameters' or types', under a prefix CMake was told to give it too.
+bool cpp_test_is(const CppTestDef& d, const TestCase& t);
+// The command that runs several tests of one program in one go (a
+// definition's cases, to debug them together): {} when they are not one
+// program's, or it takes no such thing.
+std::vector<std::string> cases_command(const std::vector<const TestCase*>& cases);
+// The library a C++ file's tests are written with, by what it includes ("": none seen).
+std::string_view cpp_test_library(std::string_view text);
 
 }  // namespace blit

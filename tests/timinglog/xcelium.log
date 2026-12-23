@@ -1,0 +1,11 @@
+Warning!  Timing violation
+           $setuphold<setup>( posedge CK &&& (flag == 1):100 NS, posedge D:99 NS, 1.5 : 1500 PS, 0.5 : 500 PS );
+            File: ./cell.v, line = 456
+           Scope: tb.dut.q_reg
+            Time: 100 NS
+
+Warning!  Timing violation
+           $recrem<removal>( negedge RN:200500 PS, posedge CK:200 NS, 1.0 : 1 NS, 1.0 : 1 NS );
+            File: ./cell.v, line = 460
+           Scope: tb.dut.q_reg
+            Time: 200500 PS
