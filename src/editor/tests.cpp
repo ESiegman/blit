@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -110,8 +111,13 @@ std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string&
                 if (v.is_array())
                     for (const json::Value e : v) values.emplace_back(e.str());
                 else if (v.is_string()) values.emplace_back(v.str());
-                else if (v.is_number()) values.push_back(std::to_string(v.integer(static_cast<i64>(v.number()))));
-                else values.emplace_back(v.boolean() ? "TRUE" : "FALSE");
+                else if (v.is_number()) {
+                    char b[32];
+                    std::snprintf(b, sizeof b, "%g", v.number());
+                    values.emplace_back(b);
+                } else {
+                    values.emplace_back(v.boolean() ? "TRUE" : "FALSE");
+                }
                 (judged ? c.ctest_judged : c.ctest_shared).emplace_back(prop, std::move(values));
             }
         }

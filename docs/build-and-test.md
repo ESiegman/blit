@@ -1014,7 +1014,8 @@ Each run also has a temporary folder to itself (`TMPDIR`, `TMP`, `TEMP`,
 ends. A CTest test is run by ctest on a copy of its entry, so its
 properties (`WILL_FAIL`, `PASS_REGULAR_EXPRESSION`, `ENVIRONMENT`…) judge
 it as always. Its fixtures are set up once before all the runs and
-cleared up after them.
+cleared up after them. One that CTest runs alone (`RUN_SERIAL`,
+`RESOURCE_LOCK`) is offered one at a time.
 
 The runs are counted in a tab as they end: how many failed, that as a
 rate, and the range the true rate is in with 95% certainty. Under it are

@@ -114,7 +114,13 @@ void TestStress::ask(StressOf of) {
         offered.at_once = static_cast<u32>(std::max(1, c.test_stress_jobs));
         offered.seconds = static_cast<u32>(c.test_stress_seconds);
     }
+    // (A test that CTest keeps from running beside others: offered one at a time.)
+    std::string alone;
+    for (const auto& [prop, value] : asked_.tests[0].ctest_shared)
+        if (prop == "RESOURCE_LOCK" || (prop == "RUN_SERIAL" && value != std::vector<std::string>{"FALSE"})) alone = prop;
+    if (!alone.empty()) offered.per_core = false, offered.at_once = 1;
     question(stress_ask_text(offered), {});
+    if (!alone.empty()) status_.find_ask_footer("one at a time, as it has " + alone);
 }
 
 void TestStress::question(const std::string& typed, const std::string& wrong) {

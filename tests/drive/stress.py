@@ -143,6 +143,8 @@ add_test(NAME lookup COMMAND lookup ${CMAKE_BINARY_DIR}/table.txt)
 set_tests_properties(table PROPERTIES FIXTURES_SETUP table)
 set_tests_properties(table_gone PROPERTIES FIXTURES_CLEANUP table)
 set_tests_properties(lookup PROPERTIES FIXTURES_REQUIRED table)
+add_test(NAME ports COMMAND lookup ${CMAKE_SOURCE_DIR}/CMakeLists.txt)
+set_tests_properties(ports PROPERTIES RUN_SERIAL TRUE)
 """
 
 # The same race in Python: the order drawn by random, which the seed is given to.
@@ -459,6 +461,11 @@ def test_a_ctest_test_and_its_fixtures(t):
     t.check("its seeds", (len(found), [s for s in found if s % 5]) if found else got, (4, []))
     t.check("what it said, not CTest's own words", "the table was read before it was sorted" in got or got, True)
     t.check("the table made once, and gone", (open(Q + "/build/tables.log").read(), os.path.exists(Q + "/build/table.txt")), ("made\n", False))
+    b("key:cmd+w;command:Show Tests;frame;key:Down")
+    foot = "\n".join(b("key:shift+u;frame;findfoot"))
+    t.check("one that is to run alone: offered so", "one at a time, as it has RUN_SERIAL" in foot or foot, True)
+    got = "\n".join(b("key:Return;stressdump"))
+    t.check("and run so", "Stress: ports" in got and "20 runs, 1 at once, " in got or got, True)
     b.close()
 
 
