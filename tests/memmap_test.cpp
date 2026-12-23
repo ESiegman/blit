@@ -115,7 +115,7 @@ void reading() {
 void wrong() {
     check("each mistake by its line", wrongs(memmap_parse("region RAM rwx at 0x20000000\nregion\nfoo bar\nsection .x\nregion R at 0 size 4K colour red\nsection .y in RAMM\ntarget z80\nscript\n")),
           "1: RAM needs a size: size 64K | 2: region needs a name | 3: \"foo\" is not known: region, device, section, script, NAME = number, target, linker, header or prefix | "
-          "4: .x needs a region: in RAM | 5: \"colour\" is not known here: at, size or a \"note\" | 6: .y: there is no region RAMM | 7: no target \"z80\": riscv, arm | "
+          "4: .x needs a region: in RAM | 5: \"colour\" is not known here: at, size or a \"note\" | 6: .y: there is no region RAMM | 7: no target \"z80\": riscv, arm, aarch64, microblaze | "
           "8: script needs a statement of ld's: script ENTRY(_start)");
     check("a { with no }", wrongs(memmap_parse("region R at 0 size 4K\nsection .a in R {\n  *(.a)\n")), "2: the { has no }");
     const char* const kClash =

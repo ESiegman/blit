@@ -4209,8 +4209,13 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     const Board& b = c->board;
     *elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     std::string host, there;
-    const bool load = flash_tool_for(b).empty();  // (no tool flashes it: gdb's load)
+    const bool load = flash_tool_for(b).empty() || b.debug_load;  // (no tool flashes it: gdb's load)
     const bool remote = split_remote(*elf, &host, &there);
+    if (std::string& init = c->board.debug_init; !init.empty() && init[0] != '/') {  // (gdb's commands, by their path on its machine)
+        const std::string full = root + "/" + init;
+        std::string on, path;
+        init = split_remote(full, &on, &path) ? path : full;
+    }
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
     if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
     // (Live watch's second connection, where it has expressions, or the

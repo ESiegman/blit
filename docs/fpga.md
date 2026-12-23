@@ -1,6 +1,6 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, block designs, and software for a processor in the design from its hardware handoff.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
@@ -412,3 +412,89 @@ resets), each with its driver and where it goes. An XML block design
 (Vivado before 2017) is said to be one, to open in Vivado and save again.
 (The test design is written by hand in Vivado 2026.2's layout, not saved
 by Vivado.)
+
+## Software from a hardware handoff
+
+An FPGA design with a processor in it (a Zynq's Arm cores, a MicroBlaze, a
+RISC-V core of LiteX's) needs a program, and the program needs to know the
+hardware: which memories there are, where each peripheral's registers sit,
+which interrupt is whose. The FPGA tools write all that in one file, the
+hardware handoff, and blit makes a bare-metal project from it: a program
+that builds, says hello on the design's own serial port and can be debugged
+on the board.
+
+| Handoff | Who writes it | What blit reads in it |
+|---|---|---|
+| `.xsa` (and Vivado's older `.hdf`) | Vivado, **File > Export > Export Hardware**, with the bitstream included | The design's `.hwh`: Zynq-7000 (Cortex-A9), Zynq UltraScale+ (Cortex-A53), MicroBlaze and MicroBlaze V; the bitstream; a Zynq's own setup |
+| `csr.json` | LiteX, `--csr-json csr.json` | The SoC's memories, registers and interrupts, for VexRiscv, VexiiRiscv, NaxRiscv, PicoRV32, Ibex and its other RISC-V cores; the bitstream beside it, in `gateware/` |
+
+**Show the hardware handoff** (`\h@s`) opens it as a page: each processor
+with its clock, its memories, and its peripherals with their addresses,
+interrupts and the driver blit has for each.
+
+**Make software for a hardware handoff…** (`\h@n`) asks which handoff
+(those under the open folder are listed), which processor when there are
+several, and the folder to make (`software`). It writes:
+
+- `src/main.c`, yours: it prints a line, blinks the LEDs and counts.
+- `Makefile`, yours: `make` builds with the GCC for the processor
+  (`arm-none-eabi-gcc`, `riscv64-unknown-elf-gcc`, `mb-gcc`, ... the first
+  that is installed), `make COMPILER=clang` with clang and lld (which have no
+  MicroBlaze).
+- `memory.memmap`, yours: which section goes in which memory, the stack's
+  and the heap's sizes, as a [memory map](embedded.md#a-memory-map-drawn) to
+  draw and change. The linker script, `hw/soc.ld`, is written from it.
+- `cable.cfg`, yours, where OpenOCD can reach the board: its JTAG cable.
+- `hw/`, blit's: `platform.h` (every address, interrupt, clock and register
+  field, by the design's own names), the startup code, the drivers for the
+  peripherals the design has, `board.h` (what the board can do whatever is in
+  it: `print`, `delay_ms`, `outputs`, `inputs`, `irq_on`), `wiring.h` (which
+  peripheral each of those uses), `soc.svd` (the registers, for the debugger's
+  Registers view) and the bitstream.
+
+There are drivers for AXI UART Lite, AXI UART 16550, AXI GPIO, AXI Timer
+and AXI interrupt controllers, a Zynq's UARTs, timers and interrupt
+controller, and LiteX's UART, timer and interrupts. Any other peripheral has
+its addresses and registers in `platform.h`, to use with `REG32(...)`.
+
+The folder also gets a build task, and a run configuration for each way to
+the board, in `.blit/tasks.json` and `.blit/run.json`:
+
+| Run configuration | Programs the FPGA with | Debugs through |
+|---|---|---|
+| `software (hw_server)` | AMD's `xsdb`, which also sets a Zynq up | AMD's `hw_server` |
+| `software (OpenOCD)` | openFPGALoader | OpenOCD; a Zynq is set up by gdb from Vivado's `ps7_init.tcl` |
+| `software (QEMU)` | nothing: there is no board | QEMU, where it has the processor's board and the program uses nothing in the logic |
+
+A LiteX SoC has the OpenOCD one, which needs a core built with a debug
+module behind the FPGA's own JTAG (`--with-jtag-instruction` for VexiiRiscv
+and NaxRiscv). For a core without one, `make load PORT=/dev/ttyUSB1` in the
+folder sends the program over the serial port with `litex_term`.
+
+**Program the FPGA, load the program and debug it** (`\h@d`) does it all:
+the handoff read again if the design was built again, the program built, the
+FPGA programmed, the processor set up, the program loaded and run to `main`.
+It uses the run configuration chosen, or else the first whose tools are
+installed; when none are, it names the one that is missing. F5 does the same
+from the program's own files.
+
+### When the hardware changes
+
+**Update the software from its hardware handoff** (`\h@u`) reads the handoff
+again. `hw/` is written anew, and your own files are left alone:
+
+- In `memory.memmap` only what the hardware changed is changed: a device
+  that moved, a memory that grew, a new one. The sizes and sections you set
+  stay.
+- A file of `hw/` that you changed is kept, and the new one is put beside it
+  as `wiring.h.new`.
+- Where your code still names something the hardware no longer has
+  (`AXI_GPIO_BUTTONS_BASE`), that line is in the Problems tab.
+
+What moved, came or went is said, with **Show** for the whole list, and
+**Undo the last change to files** takes it all back but the bitstream.
+
+Everything was tried in QEMU and with stand-ins for the programming tools,
+not on a board. The handoffs it was tested with were written by hand in the
+layout Vivado and LiteX write, and AMD's `xsdb` and `hw_server` were not run
+for real.

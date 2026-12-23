@@ -587,7 +587,7 @@ def test_what_each_preset_starts(t):
     board(t, '{ "chip": "x", "debug": "gdbserver" }')
     m = re.search(r"board.debug is one of [^;]*", run(t, "runconfdump"))
     got = m.group(0).rstrip(" ") if m else re.sub(r"^.*(board.debug is one of)", r"\1", run(t, "frame;boardplan"))
-    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"')
+    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server"')
 
 
 def test_what_is_missing(t):

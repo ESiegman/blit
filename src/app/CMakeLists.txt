@@ -147,6 +147,7 @@ add_executable(blit
   appmcuboot.cpp
   appmex.cpp
   appminimap.cpp
+  apphandoff.cpp
   appmemmap.cpp
   appmisra.cpp
   appmltbx.cpp
@@ -278,6 +279,13 @@ endif()
 # embed/ folder, for a compiler without #embed (src/core/compat.hpp): clang
 # before 19, as clangd and clang-tidy on an older system are.
 set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh src/editor/shell/bash.bash src/editor/shell/blit.fish
+    src/editor/softproj/Makefile src/editor/softproj/board.c src/editor/softproj/board.h src/editor/softproj/cable.cfg src/editor/softproj/compiler.c
+    src/editor/softproj/drivers/arm_gic.h src/editor/softproj/drivers/arm_global_timer.h src/editor/softproj/drivers/arm_system_counter.h
+    src/editor/softproj/drivers/axi_gpio.h src/editor/softproj/drivers/axi_intc.h src/editor/softproj/drivers/axi_timer.h
+    src/editor/softproj/drivers/axi_uart16550.h src/editor/softproj/drivers/axi_uartlite.h src/editor/softproj/drivers/cadence_uart.h
+    src/editor/softproj/drivers/litex_timer.h src/editor/softproj/drivers/litex_uart.h src/editor/softproj/drivers/litex_vexriscv_irq.h
+    src/editor/softproj/drivers/riscv_cycles.h src/editor/softproj/main.c src/editor/softproj/openocd.cfg src/editor/softproj/program.tcl
+    src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
 set(BLIT_EMBED_LISTS)

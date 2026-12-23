@@ -100,6 +100,7 @@
 #include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "apphandoff.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -2518,6 +2519,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
             settle_until([&] { return !bus_regs().busy(); }, 30'000);
+        } else if (verb == "handoffwait") {  // a hardware handoff read, and the software made of it written (60 s at most)
+            settle_until([&] { return !handoffs().busy(); }, 60'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines

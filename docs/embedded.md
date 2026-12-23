@@ -254,7 +254,8 @@ it:
 - `chip`, `elf`, `svd` (paths from the folder), `flash` (the tool:
   `"esptool"`, `"openocd"`, `"probe-rs"`, `"jlink"`, `"picotool"`,
   `"uf2"`, `"dfu-util"`, `"pyocd"`, `"stm32cubeprogrammer"`,
-  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"` or `"pgrcmd"`;
+  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"`, `"pgrcmd"` or
+  `"xsdb"`;
   `{ "tool": ... }` too) and `debug` (a preset's
   name; `{ "preset": ... }` too) are yours to write; choosing a probe
   leaves them as they are.
@@ -267,7 +268,8 @@ it:
   (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
   pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
   setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
-  `.xcf` under the folder) and the chip's erase `sectors` (see "Only the
+  `.xcf` under the folder), xsdb's `script` (the Tcl file it runs) and the
+  chip's erase `sectors` (see "Only the
   sectors that changed" under Flashing the board); `bitstream` beside it
   is an FPGA's.
 
@@ -412,7 +414,7 @@ Commander for a J-Link, picotool for an RP2040 or RP2350 (its boot ROM,
 or a Pico SDK program's USB serial; and for a board with no probe, or
 only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
 says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
-STM32CubeProgrammer, iceprog, ecpprog and pgrcmd are run where the
+STM32CubeProgrammer, iceprog, ecpprog, pgrcmd and xsdb are run where the
 board's `flash` names them. Each is run by its path on the machine the
 project is on, and blit says so when it is not there. **Program the
 FPGA's flash** asks first ("Don't" the first answer), with the command it
@@ -434,6 +436,7 @@ from it from then on.
 | STM32CubeProgrammer (`"flash": "stm32cubeprogrammer"`) | `STM32_Programmer_CLI -c port=SWD sn=SERIAL -w build/fw.elf [ADDRESS] -v -rst` |
 | iceprog, ecpprog | `iceprog -d s:0x0403:0x6010:SERIAL -S build/top.bin` into SRAM; without `-S` the flash, read back after (ecpprog the same, for an ECP5 or a CrossLink-NX) |
 | pgrcmd (`"flash": "pgrcmd"`) | `pgrcmd -infile impl/top.xcf`: what it does (the device, the bitstream, the cable, SRAM or flash) is the chain file's to say, so it is run every time |
+| xsdb (`"flash": { "tool": "xsdb", "script": "software/hw/program.tcl" }`) | `xsdb software/hw/program.tcl`, AMD's debugger with a script of its commands, as [software from a hardware handoff](fpga.md#software-from-a-hardware-handoff) has one: it does what the script says, so it is run every time |
 
 What is written is the board's `elf` (else the configuration's
 `program`); for an ESP-IDF project (esptool, or OpenOCD for an ESP32),
@@ -686,6 +689,7 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
 | `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
+| `hw_server` | AMD's `hw_server -s tcp:127.0.0.1:3121`, gdb attached to its port for the kind of processor (`port`: 3000 for a 32-bit Arm, which is the default, 3001 for a 64-bit one, 3002 for a MicroBlaze, 3004 for a 32-bit RISC-V); one that is running already is used as it is. No reset: the tool that programmed the FPGA left the processor stopped |
 
 The `debug` object's other members: `gdb`, the gdb to use (else the one
 for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
@@ -714,6 +718,15 @@ and non-secure images are debugged together: `elf` the one flashed and
 run, `symbols` the other (flashed by its own run configuration). The run
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
+
+Three more are for a processor in an FPGA, whose program lives in memory
+and not in a flash, so that programming the FPGA does not bring it:
+`"load": true` has gdb load the ELF at each F5 even where the board has a
+flash tool (the processor is then only halted, not reset, which would undo
+its setup); `init`, a file of gdb's commands run before the load (a DDR
+controller set up); and `memory`, how much QEMU gives its machine
+(`"128M"`). [Software from a hardware
+handoff](fpga.md#software-from-a-hardware-handoff) writes them.
 
 ### Time travel under QEMU
 
@@ -1378,7 +1391,7 @@ section .stack in RAM at ORIGIN(RAM) + LENGTH(RAM) - stack_size size stack_size
 | `section .name in REGION` | An output section. Sections are linked in the order they are written |
 | `NAME = NUMBER` | A number with a name, for the lines after it, the script and the header |
 | `script STATEMENT`, `script { ... }` | The linker's own statements, kept as they are (`ENTRY`, `PROVIDE`, `ASSERT`) |
-| `target riscv`, `target arm` | What the processor's scripts need: its architecture, RISC-V's global pointer, Arm's unwind table |
+| `target riscv`, `target arm`, `target aarch64`, `target microblaze` | What the processor's scripts need: its architecture, RISC-V's global pointer, Arm's unwind table, a MicroBlaze's small data |
 | `linker FILE`, `header FILE`, `prefix SOC_` | The files written (else the map's own name) and what the header's names start with (else `MEM_`) |
 | `# ...` | A comment |
 

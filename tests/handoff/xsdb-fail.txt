@@ -1,0 +1,4 @@
+# The same with no board plugged in (its words as users' posts show them).
+Resetting the processor system
+ERROR: no targets found with "name =~ "APU*"". available targets: none
+@exit 1

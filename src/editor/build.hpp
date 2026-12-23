@@ -45,13 +45,20 @@ struct Board {
     // (a TrustZone project's other half: the non-secure image beside the
     // secure one, or the other way round), from the project's folder.
     std::string debug_symbols;
+    // For a processor in an FPGA (softproj.hpp), whose flash tool programs
+    // the FPGA and not the program: gdb loads the program after it (load),
+    // once it has run a file of commands that sets the processor system up
+    // (init, from the project's folder). QEMU's memory, as its -m takes it.
+    bool debug_load = false;
+    std::string debug_init, debug_memory;
     // The rest of the flash object (flash.cpp): where a raw .bin goes
     // (address), openFPGALoader's board (-b) or cable (-c), OpenOCD's
     // interface and target scripts, J-Link's and pyOCD's device (else the
-    // chip), dfu-util's alternate setting, pgrcmd's chain file (.xcf), the
+    // chip), dfu-util's alternate setting, pgrcmd's chain file (.xcf), xsdb's
+    // script (.tcl), the
     // flash part Vivado writes an FPGA's flash as (cfgmem: its name in
     // get_cfgmem_parts); and an FPGA's bitstream (else the newest the build made).
-    std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_xcf, flash_cfgmem;
+    std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_xcf, flash_script, flash_cfgmem;
     bool under_reset = false;   // connected to under reset (flash.under_reset, or "Flash the board, connecting under reset" for one flash)
     bool debug_under_reset = false;  // its debugging connects under reset too (debug.under_reset, else flash.under_reset; "Debug the board, connecting under reset" for one session)
     std::string flash_sectors;  // its erase sectors, for a flash of only those that changed (flash.hpp's flash_sectors: "off" none)
@@ -91,9 +98,9 @@ struct Board {
 };
 
 // The flash tools' names the board object takes (flash.cpp's table).
-inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd"};
+inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd", "xsdb"};
 // And for its debug preset (boarddebug.hpp).
-inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"};
+inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi", "hw_server"};
 
 struct BuildTask {
     std::string system;  // "CMake", "Make", ...
@@ -191,6 +198,10 @@ std::string with_vars(std::string_view cmd, const TaskVars& vars);
 
 // Where a folder's run configurations are, from the folder.
 inline constexpr const char* kRunConfigs = ".blit/run.json";
+// An entry (its JSON) put at the end of a list of such a file ("configurations"
+// of run.json, "tasks" of tasks.json), the rest of its text kept as it is
+// written; an empty text becomes a file with it alone. False, and why.
+bool json_list_add(std::string* text, std::string_view list, const std::string& entry, std::string* why);
 // The run configurations in root's .blit/run.json: { "configurations": [ {
 // "name", "program", "matlab" (in place of "program": a statement for
 // `matlab -batch`, matlab.hpp), "args" (a list, or one line), "env" (an object),

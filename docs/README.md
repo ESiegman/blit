@@ -21,7 +21,7 @@ takes a first project from install to a breakpoint.
 - [Compilers' test suites](compiler-tests.md): lit with FileCheck and DejaGnu, a failed check beside the output it did not match.
 - [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
-- [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs.
+- [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs, software for a processor in the design.
 - [GPUs](gpu.md): HIP's ISA, ROCm, GPU traces and the Compute tab.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
 - [Files that aren't code](files.md): Markdown, pictures, PDFs, LaTeX and Typst, tables and data files, the workbench.

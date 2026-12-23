@@ -75,6 +75,7 @@
 #include "appcoz.hpp"
 #include "applibfuzz.hpp"
 #include "appsyntaxdiff.hpp"
+#include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
@@ -2162,6 +2163,7 @@ struct App::Features {
     IrFeature ir{core, core, core, core, core};
     IrGraphFeature ir_graphs{core, core, core, core, core};
     MemmapFeature memory_maps{core, core, core, core, core};
+    HandoffFeature handoffs{core, core, core, core, core, core, core, core};
     PassesFeature passes{core, core, core, core, core, core, core};
     SigSyncFeature signatures{core, core, core, core, core, core, core, core};
     EditorConfigFeature editorconfig{core, core};
@@ -2341,6 +2343,7 @@ ExitsFeature& App::exits() { return features().exits; }
 IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
+HandoffFeature& App::handoffs() { return features().handoffs; }
 PassesFeature& App::passes() { return features().passes; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
