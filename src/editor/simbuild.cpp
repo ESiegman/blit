@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "shell.hpp"
 #include "svpre.hpp"
 
