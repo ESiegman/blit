@@ -40,6 +40,9 @@ struct SimDebugBuild {
 };
 // False, and why: it cannot be stopped, or its sources cannot be read.
 bool sim_debug_build(const SimDebugAsk& ask, const FileListIo& io, SimDebugBuild* out, std::string* why);
+// Whether a line that a compiler said is nothing of the design's: make's own,
+// or about blit's calls.
+bool sim_build_chatter(std::string_view line);
 // The sources a compiler's messages name errors in ("a.sv:12: error").
 std::vector<std::string> sim_blamed(std::string_view log, const std::vector<std::string>& sources);
 // The simulator's side of the calls (simdbg/blit_simdbg.c).

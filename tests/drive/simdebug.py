@@ -66,9 +66,10 @@ def stops(lines):
 
 
 def tour(t, simulator, env=None):
+    # (Verilator builds for its first stop: a wait is 20 s at most, so three of them.)
     p = project(t, simulator)
     en, call = line_of(p + "/counter.sv", "end else if (en)"), line_of(p + "/counter.sv", "r <= next(r)")
-    out = run(t, "workdir:%s;break:%d;key:F5;debugwait:stopped;%skey:F9;key:F10;debugwait:stopped;%scommand:Step to the next clock edge;debugwait:stopped;%skey:F5;debugwait:idle;debugdump"
+    out = run(t, "workdir:%s;break:%d;key:F5;debugwait:stopped;debugwait:stopped;debugwait:stopped;%skey:F9;key:F10;debugwait:stopped;%scommand:Step to the next clock edge;debugwait:stopped;%skey:F5;debugwait:idle;debugdump"
               % (p, call, LOOK, LOOK, LOOK), p + "/counter.sv", env=env, timeout=100)
     at, (design, cursor) = stops(out), times(out)
     t.check(simulator + ": three stops", [(why, int(line)) for why, _, line in at], [("breakpoint", call), ("step", at and int(at[1][2])), ("step", line_of(p + "/counter.sv", "if (!rst_n)"))])

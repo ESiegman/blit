@@ -111,6 +111,7 @@ static void builds() {
     };
     check("an error's source", blamed("%Warning-X: /p/tb.sv:3:1: y\n%Error: /p/a.sv:4:7: syntax error\n"), "/p/a.sv ");
     check("none named", blamed("Killed\n"), "");
+    check("what of a build is no news", std::string(sim_build_chatter("make: Entering directory 'x'\n") ? "yes" : "no") + (sim_build_chatter("ccache g++ -Os -c -o a.o a.cpp\n") ? "yes" : "no") + (sim_build_chatter("%Warning-X: /p/tb.sv:3:1: y\n") ? "yes" : "no"), "yesyesno");
     check("the C side is there", sim_debug_source().contains("blit_at") ? "yes" : "no", "yes");
 }
 

@@ -78,7 +78,7 @@ const std::vector<SimStopper>& sim_stoppers() {
     // (Questa, Xcelium and VCS keep a signal to be read by VPI only if told to.)
     static const std::vector<SimStopper> all = {
         {"icarus", SimWay::kVpi, "__ICARUS__=1", {}, {}},
-        {"verilator", SimWay::kDpi, "VERILATOR=1 verilator=1 VERILATOR_TIMING=1", "-Wno-lint --vpi --public-flat-rw --trace -Wno-TIMESCALEMOD -CFLAGS -DBLIT_SIM_VERILATOR", {}},
+        {"verilator", SimWay::kDpi, "VERILATOR=1 verilator=1 VERILATOR_TIMING=1", "-Wno-lint --vpi --public-flat-rw --trace -Wno-TIMESCALEMOD -j 0 -CFLAGS -DBLIT_SIM_VERILATOR", {}},
         {"questa", SimWay::kDpi, "MODEL_TECH=1 QUESTA=1", {}, {}},
         {"xcelium", SimWay::kDpi, "XCELIUM=1 INCA=1", "-access +r", {}},
         {"vcs", SimWay::kDpi, "VCS=1", "-debug_access+r +vpi", {}},

@@ -195,6 +195,11 @@ bool sim_debug_build(const SimDebugAsk& ask, const FileListIo& io, SimDebugBuild
     return true;
 }
 
+bool sim_build_chatter(std::string_view l) {
+    return l.contains("$blit_at") || l.contains("blit_sim") || l.contains(" -c -o ") || l.starts_with("make") || l.starts_with("rm ") || l.starts_with("echo ") || l.starts_with("- Verilator:") ||
+           l.starts_with("- V e r i l a t i o n");
+}
+
 std::vector<std::string> sim_blamed(std::string_view log, const std::vector<std::string>& sources) {
     std::vector<std::string> out;
     for (const std::string& s : sources)

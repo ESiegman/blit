@@ -279,12 +279,12 @@ void Adapter::compiled(int status) {
         output("blit: the design does not compile\n", "stderr");
         return end(status > 0 ? status : 1);
     }
-    // (Its warnings, but for those of blit's calls.)
+    // (Its warnings alone.)
     std::string kept;
     for (size_t i = 0; i < log_.size();) {
         const size_t e = std::min(log_.find('\n', i), log_.size() - 1) + 1;
         const std::string_view l = std::string_view(log_).substr(i, e - i);
-        if (!l.contains("$blit_at") && !l.contains("blit_sim")) kept += l;
+        if (!sim_build_chatter(l)) kept += l;
         i = e;
     }
     output(kept);
