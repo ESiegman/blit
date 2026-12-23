@@ -23,6 +23,9 @@ BIB = """@book{knuth84, author = {Donald E. Knuth}, title = {The {\\TeX}book}, p
 PAPER = "# Paper\n\nAs [@dijkstra68; see @knuth84, p. 3] and [@nobody].\n\nLast\n"
 
 
+END = "key:Down;" * 20 + "key:End;"  # the text's end, on every system (Cmd+End is the line's on a Mac)
+
+
 def setup(t, lua=""):
     t.init(INIT + lua)
     t.write("doc/refs.bib", BIB)
@@ -82,7 +85,7 @@ def test_the_bib_followed(t):
     paper = setup(t)
     b = t.blit(paper)
     t.check("not there yet", "[nobody?]" in said(b("frame;mdpreview;frame;mdwait;mddump")), True)
-    b("open:%s;frame;key:cmd+End;text:@misc{nobody, title = Nothing};save;settle;frame" % t.path("doc/refs.bib"))
+    b("open:" + t.path("doc/refs.bib") + ";frame;" + END + "text:@misc{nobody, title = Nothing};save;settle;frame")
     out = said(b("open:%s;frame;mdwait;mddump" % paper))
     t.check("saved: cited", "and [3]." in out, True)
     b.close()
@@ -91,7 +94,7 @@ def test_the_bib_followed(t):
 def test_typed(t):
     paper = setup(t)
     b = t.blit(paper)
-    b("frame;key:cmd+End;text:See [;text:@;docwait;compwait:knuth84")
+    b("frame;" + END + "text:See [;text:@;docwait;compwait:knuth84")
     out = b("compdump")[-1]
     t.check("every key after @", "knuth84" in out and "Dijkstra 1968, Go To Statement" in out, True)
     b("text:g;text:o;text: ;frame")
@@ -118,7 +121,7 @@ def test_hover_and_follow(t):
 def test_chosen(t):
     paper = setup(t)
     b = t.blit(paper)
-    out = b("frame;key:cmd+End;command:Insert a citation…;docwait;frame;finddump")
+    out = b("frame;" + END + "command:Insert a citation…;docwait;frame;finddump")
     t.check("listed by names", any("Dijkstra 1968, Go To Statement Considered Harmful" in l for l in out), True)
     b("text:texbook;key:Return;frame;key:Left;command:Insert a citation…;docwait;text:dijk;key:Return;frame;save;settle")
     t.check("put in, a second beside it", read(paper), PAPER + "[@knuth84; @dijkstra68]\n")
@@ -132,7 +135,7 @@ def test_pasted_pictures(t):
     paper = setup(t)
     pic, other = put(t, "from/shot.png", png()), put(t, "from/shot.bmp", bmp())
     b = t.blit(paper)
-    b("frame;key:cmd+End;clippicture:%s;key:cmd+V;docwait;frame;save;settle" % pic)
+    b("frame;" + END + "clippicture:%s;key:cmd+V;docwait;frame;save;settle" % pic)
     t.check("linked where the cursor is", read(paper), PAPER + "![paper-1](paper-1.png)\n")
     t.check("and saved beside it, as it was", read(t.path("doc/paper-1.png"), "rb") == png(), True)
     b("clippicture:%s;key:cmd+V;docwait;frame;save;settle" % other)
@@ -177,7 +180,7 @@ def test_export(t):
     t.check("links in it: two citations, the top", pdf.count(b"/Dest [") - len(re.findall(rb"/Title [^\n]*?/Dest \[", pdf)), 3)
     t.check("what is missing is said", any("nothing said" in l for l in b("messagewait:gone.png could not be read")), False)
     # Not saved: exported as it is in the tab. blit's own PDF written over without asking; another's asked about.
-    b("key:cmd+End;text:More words;command:Export to PDF;docwait;frame")
+    b(END + "text:More words;command:Export to PDF;docwait;frame")
     t.check("again, without asking", (b("asked")[-1], read(t.path("doc/paper.pdf"), "rb") != pdf), ("nothing asked", True))
     put(t, "doc/paper.pdf", b"%PDF-1.4\nanother program's\n")
     b("command:Export to PDF;docwait;frame")
