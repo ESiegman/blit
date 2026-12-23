@@ -70,7 +70,7 @@ bool it_buffer(const ItUnit& u, const Elf& program, std::map<std::string, u64>* 
 // kRead, told() gives what was read.
 class ItSequence {
 public:
-    static constexpr u32 kPatience = 50;   // (times a wait reads before it gives up)
+    static constexpr u32 kPatience = 50;  // (times a wait reads before it gives up)
     struct Act {
         enum Kind : u8 { kRead, kWrite, kDone, kFailed } kind = kDone;
         u64 addr = 0;

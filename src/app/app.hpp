@@ -150,6 +150,7 @@ class RtosFeature;
 class PioFeature;
 class RegsFeature;
 class ItraceFeature;
+class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
@@ -2027,6 +2028,7 @@ private:
     PioFeature& pio();
     RegsFeature& regs();
     ItraceFeature& itrace();
+    ChipFeature& chip();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)

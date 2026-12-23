@@ -1,0 +1,28 @@
+Interrupts: RISC-V PLIC
+recorded
+
+the threshold is 1: those above it are let through
+mstatus.MIE is 0: machine mode takes no interrupt now
+the timer's and the software interrupt do not go through the PLIC:
+one of its own is taken before them
+
+                            level
+number interrupt  priority  7   5   2   1    main code
+    40 PWM0       7         ■   ▷   ▷   ▷    ▶
+     3 UART0      5         ·   ■   ▷   ▷    ▶
+         interrupts UART1, I2C0
+         is interrupted by PWM0
+         of its level, taken before GPIO0
+     8 GPIO0      5         ·   ■   ▷   ▷    ▶
+     4 UART1      2         ·   ·   ■   ▷    ▶
+    52 I2C0       1         ·   ·   ·   ■    held       the threshold (1) holds it back
+     6 SPI1       0         enabled, but this priority is never taken
+
+■ its own level: taken one after another, as listed
+▷ interrupts a handler of that level, if
+  its handler sets mstatus.MIE again with the threshold at its priority
+· waits for the handlers of that level
+held: enabled, but not taken now
+
+Enter: which interrupts this one interrupts, and which interrupt it
+a: those that are not enabled too

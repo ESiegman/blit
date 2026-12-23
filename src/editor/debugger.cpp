@@ -1097,9 +1097,10 @@ struct Debugger::State : DebugSession {
     std::string live_kind, live_why;
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
-    std::vector<LiveSpan> regs_want;  // (the registers read with it, those the sources in view name)
+    std::array<std::vector<LiveSpan>, static_cast<size_t>(LiveFor::kCount)> regs_want;  // (the registers read with it, by whose they are)
     LiveRegs regs;
-    std::optional<bool> regs_on;  // (as its command left it; none: debug.registers)
+    std::optional<bool> regs_on;  // (those in the source, as its command left it; none: debug.registers)
+    bool units_on = false;        // (a chip's unit's tab is open)
     // Its scope (livewatch.hpp's LiveScope): the values plotted to a VCD a
     // wave tab follows, rolling or captured around the trigger.
     LiveTrigger live_trig;
@@ -4211,7 +4212,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
     if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
     // (Live watch's second connection, where it has expressions: livewatch.hpp.)
     s_->live_why.clear();
-    if (!s_->live.empty() || s_->regs_on.value_or(host_.registers())) {
+    if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers())) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
     } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
@@ -4684,6 +4685,17 @@ void Debugger::debug_read_bytes(u64 addr, u64 len, std::function<void(std::strin
                        });
     };
     (*step)();
+}
+
+void Debugger::debug_write_bytes(u64 addr, const std::string& bytes, std::function<void(bool)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return then(false);
+    ++u.asking;
+    u.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"data\":" + json::quoted(to_base64(bytes)) + "}", [this, then](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        then(m.success);
+    });
 }
 
 void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) {
@@ -10041,6 +10053,19 @@ struct LivePoller {
 
 namespace {
 
+// Everybody's spans as one list: of two that start alike, the longer (what
+// is read is kept by its address).
+std::vector<LiveSpan> regs_spans(const std::array<std::vector<LiveSpan>, static_cast<size_t>(LiveFor::kCount)>& want) {
+    std::vector<LiveSpan> out;
+    for (const std::vector<LiveSpan>& list : want)
+        for (const LiveSpan& s : list) {
+            const auto had = std::ranges::find(out, s.addr, &LiveSpan::addr);
+            if (had == out.end()) out.push_back(s);
+            else if (s.len > had->len) *had = s;
+        }
+    return out;
+}
+
 void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
     LiveLink link(kind, LoopbackEnd{"127.0.0.1", port});
     auto nap = [&](u64 ms) {
@@ -10107,7 +10132,7 @@ void Debugger::debug_live_start(const BoardStreams& s) {
         auto p = std::make_shared<LivePoller>();
         p->hz = u.live_hz;
         p->scope = u.live_plot != nullptr;
-        p->regs = u.regs_want;
+        p->regs = regs_spans(u.regs_want);
         LivePoller* raw = p.get();
         p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
         u.live_poller = std::move(p);
@@ -10435,15 +10460,19 @@ void Debugger::debug_live_spans() {
     u.live_poller->spans = live_spans(std::move(vars));
 }
 
-void Debugger::debug_regs_on(bool on) { s_->regs_on = on; }
+void Debugger::debug_regs_on(LiveFor who, bool on) {
+    if (who == LiveFor::kSource) s_->regs_on = on;
+    else s_->units_on = on;
+}
 
-void Debugger::debug_regs_want(const std::vector<LiveSpan>& spans) {
+void Debugger::debug_regs_want(LiveFor who, const std::vector<LiveSpan>& spans) {
     State& u = *s_;
-    if (spans == u.regs_want) return;
-    u.regs_want = spans;
+    std::vector<LiveSpan>& had = u.regs_want[static_cast<size_t>(who)];
+    if (spans == had) return;
+    had = spans;
     if (!u.live_poller) return;
     std::lock_guard lock(u.live_poller->mu);
-    u.live_poller->regs = u.regs_want;
+    u.live_poller->regs = regs_spans(u.regs_want);
 }
 
 const LiveRegs& Debugger::debug_regs() {
