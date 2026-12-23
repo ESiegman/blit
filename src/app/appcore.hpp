@@ -16,6 +16,8 @@
 //   DebugAccess (debugaccess.hpp)    the debugger and the board it debugs
 //   BoardAccess (boardaccess.hpp)    the board's probe, flash, serial ports,
 //                                    RTT and firmware
+//   DeviceAccess (deviceaccess.hpp)  who has each probe, cable, port and
+//                                    meter, one owner at a time
 //   HdlAccess (hdlaccess.hpp)        Vivado, the HDL index, simulations and
 //                                    the waves
 //   LspAccess (lspaccess.hpp)        the language servers, the outline,
@@ -54,6 +56,7 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "docsaccess.hpp"
 #include "forgeaccess.hpp"
 #include "frameaccess.hpp"
@@ -81,8 +84,8 @@ namespace blit {
 
 class AppCore : public BufferAccess, public PanelHost, public TaskRunner, public Status,
                 public Workspace, public BuildAccess, public GitAccess, public ForgeAccess,
-                public DebugAccess, public BoardAccess, public HdlAccess, public LspAccess,
-                public PythonAccess, public NotebookAccess, public MatlabAccess,
+                public DebugAccess, public BoardAccess, public DeviceAccess, public HdlAccess,
+                public LspAccess, public PythonAccess, public NotebookAccess, public MatlabAccess,
                 public ScriptAccess, public DocsAccess, public TestAccess, public PerfAccess,
                 public TermAccess, public FrameAccess, public LayoutAccess, public InputAccess,
                 public SessionAccess, public ViewAccess, public RefactorAccess {

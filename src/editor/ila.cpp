@@ -47,7 +47,7 @@ std::string ila_state_tcl(std::string_view ltx, bool connect) {
     std::string t;
     if (connect) {
         // (Vivado's current_hw_server says "" rather than an error when none is connected.)
-        t += "if {[catch {current_hw_server} ::blit_h] || $::blit_h eq \"\"} {catch {open_hw_manager}; connect_hw_server -allow_non_jtag}; "
+        t += "if {[catch {current_hw_server} ::blit_h] || $::blit_h eq \"\"} {set ::blit_ours [catch {close [socket localhost 3121]}]; catch {open_hw_manager}; connect_hw_server -allow_non_jtag}; "
              "if {[catch {current_hw_target} ::blit_t] || $::blit_t eq \"\"} {set ::blit_t [lindex [get_hw_targets -quiet] 0]}; "
              "if {$::blit_t eq \"\"} {error {no hardware target: hw_server sees no cable}}; "
              "catch {open_hw_target $::blit_t}; "
@@ -59,8 +59,10 @@ std::string ila_state_tcl(std::string_view ltx, bool connect) {
     } else {
         t += "set ::blit_v [current_hw_device]; ";
     }
+    // (blit_ours: no hw_server listened before, so connecting started one.)
     t += "set ::blit_i [lindex [get_hw_ilas -quiet -of_objects $::blit_v] 0]; "
          "set ::blit_o \"part [get_property PART $::blit_v]\\ndevice $::blit_v\\nltx [get_property PROBES.FILE $::blit_v]\\n\"; "
+         "if {![catch {current_hw_target} ::blit_t]} {append ::blit_o \"target $::blit_t\\n\"}; "
          "if {$::blit_i ne \"\"} {"
          "append ::blit_o \"ila $::blit_i\\ndepth [get_property CONTROL.DATA_DEPTH $::blit_i]\\nwindows [get_property CONTROL.WINDOW_COUNT $::blit_i]\\nposition [get_property CONTROL.TRIGGER_POSITION $::blit_i]\\n\"; "
          "if {![catch {get_property STATUS.CORE_STATUS $::blit_i} ::blit_s]} {append ::blit_o \"status $::blit_s\\n\"}; "
@@ -84,6 +86,22 @@ std::string ila_state_tcl(std::string_view ltx, bool connect) {
     return t;
 }
 
+// (As the flash script does: kVivadoScript, flash.cpp.)
+std::string ila_release_tcl() {
+    return "catch {close_hw_target}; catch {disconnect_hw_server}; "
+           "if {[info exists ::blit_ours] && $::blit_ours} {catch {exec pkill -u $::env(USER) -x hw_server}; catch {exec pkill -u $::env(USER) -x cs_server}}; "
+           "set ::blit_ours 0";
+}
+
+std::string ila_target_serial(std::string_view target) {
+    const size_t slash = target.rfind('/');
+    if (slash == std::string_view::npos) return {};
+    const bool digilent = target.substr(0, slash).ends_with("/Digilent");
+    std::string_view s = target.substr(slash + 1);
+    if (digilent && s.size() == 13 && s.back() >= 'A' && s.back() <= 'D') s.remove_suffix(1);
+    return std::string(s);
+}
+
 bool ila_read_state(std::string_view text, IlaState* out, std::string* why) {
     IlaState s;
     for (size_t at = 0; at < text.size();) {
@@ -99,6 +117,7 @@ bool ila_read_state(std::string_view text, IlaState* out, std::string* why) {
         if (key == "part") s.part = std::string(val);
         else if (key == "device") s.device = std::string(val);
         else if (key == "ltx") s.ltx = std::string(val);
+        else if (key == "target") s.target = std::string(val);
         else if (key == "ila") s.ila = std::string(val);
         else if (key == "status") s.status = std::string(val);
         else if (key == "depth") s.depth = num();

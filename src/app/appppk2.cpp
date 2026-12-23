@@ -189,7 +189,40 @@ struct Ppk2Feature::Ppk2Ui {
     bool ended = false;
     int code = 0;
     std::string err;
+    std::string port;  // (as the helper said it; the main thread's)
+    std::vector<std::function<void(std::string)>> gone;  // (told once it has ended: devicedesk.hpp)
 };
+
+// A recording holds the PPK2: not asked to stop for something else (it would
+// be cut short), but stopped from the Devices tab.
+Ppk2Feature::Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
+    : panels_(panels), status_(status), workspace_(workspace), build_(build), devices_(devices) {
+    devices_.devices().holder({
+        .name = "ppk2",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                if (ui_ && ui_->running) out.push_back(claim());
+                return out;
+            },
+        .let_go =
+            [this](const DeviceClaim&, std::function<void(std::string)> gone) {
+                if (!ui_ || !ui_->running) return gone({});
+                ui_->gone.push_back(std::move(gone));
+                stop();
+            },
+        .take_back = {},
+    });
+}
+
+DeviceClaim Ppk2Feature::claim() const {
+    DeviceClaim c;
+    c.device.kind = "ppk2";
+    if (ui_ && !ui_->port.empty()) c.device.ports.push_back(ui_->port);
+    c.what = "recording the board's current";
+    c.busy = "it is recording";
+    return c;
+}
 
 void Ppk2Feature::record() {
     if (!status_.hardware_armed("record with the PPK2 (it can power the board)")) return;
@@ -242,6 +275,8 @@ void Ppk2Feature::start(bool source, int mv) {
     if (!fs_write(path, "", &why)) return status_.notify("Cannot write " + path + ": " + why, 1);  // (empty: the tab waits for its header)
     if (!ui_) ui_ = std::make_shared<Ppk2Ui>();
     Ppk2Ui& u = *ui_;
+    u.port.clear();
+    if (const std::string who = devices_.devices().in_the_way(claim(), "ppk2"); !who.empty()) return status_.notify("The PPK2 is in use: " + who, 1);
     if (!u.jobs) u.jobs = std::make_unique<Jobs>();
     {
         std::lock_guard lock(u.mu);
@@ -308,9 +343,13 @@ void Ppk2Feature::done() {
         if (u.ended) ended = true, u.ended = false, code = u.code, err = u.err;
     }
     if (wrote) panels_.waves_changed(u.path);
-    for (auto& [text, level] : said) status_.notify(text, level);
+    for (auto& [text, level] : said) {
+        if (constexpr std::string_view kStart = "PPK2: recording "; text.starts_with(kStart)) u.port = text.substr(kStart.size(), text.find(',') - kStart.size());
+        status_.notify(text, level);
+    }
     if (!ended) return;
     u.running = false;
+    for (const auto& gone : std::exchange(u.gone, {})) gone({});
     while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     if (code == 3) {

@@ -287,7 +287,8 @@ and the folders worked in), BuildAccess (buildaccess.hpp: the build's
 targets, run configurations and runs), and one per domain: GitAccess (git
 as last read and run), ForgeAccess (GitHub's and GitLab's pull requests and
 runs), DebugAccess (the debugger and its views), BoardAccess (the board: its
-probe, flashing, serial ports, RTT), HdlAccess (Vivado, the design's index,
+probe, flashing, serial ports, RTT), DeviceAccess (who has each probe,
+cable and port, one owner at a time), HdlAccess (Vivado, the design's index,
 simulations, the waves), LspAccess (the language servers), PythonAccess,
 NotebookAccess and MatlabAccess, ScriptAccess (init.lua and the plugins),
 DocsAccess (the Docs tab, Markdown), TestAccess (the tests and coverage),

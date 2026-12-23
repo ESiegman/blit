@@ -72,7 +72,13 @@ struct FirmwareFeature::FirmwareUi {
     std::optional<Listed> listed;
     bool busy = false;
     std::unordered_map<std::string, std::string> chosen;  // by folder: the port chosen from several
-    u64 holding = 0;  // the run of a task on the board by its own tool, while serial tabs are let go of for it
+    // A task run on the board by a tool of its own: the board borrowed for
+    // it (devicedesk.hpp), how it leaves it, and its run.
+    u64 loan = 0;
+    DeviceClaim want;
+    DeviceLeft left;
+    u64 holding = 0;
+    bool asking = false;  // (those who have the board are letting go of it)
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
 };
@@ -172,22 +178,51 @@ void FirmwareFeature::sync() {
     });
 }
 
-void FirmwareFeature::holding(u64 doc) {
-    if (!doc) return;
+void FirmwareFeature::borrow(const BuildTask& task, std::function<void()> go) {
     if (!firmwareui_) firmwareui_ = std::make_shared<FirmwareUi>();
-    firmwareui_->holding = doc;
+    FirmwareUi& u = *firmwareui_;
+    const BuildTask c = board(task);
+    const DeviceClaim want = board_claim(c.board, workspace_.build_root(), "running " + task.name);
+    DeviceLeft left = DeviceAfter::kUnknown;
+    if (task.kind == "flash") {
+        const std::string root = workspace_.build_root();
+        std::string elf = c.board.elf;
+        if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
+        left = {DeviceAfter::kNewProgram, elf};
+    }
+    // (The same task run again: the run it replaces ends as this one starts, the board kept.)
+    if (u.loan && device_clash(u.want, want)) {
+        u.holding = 0, u.want = want, u.left = left;
+        return go();
+    }
+    if (u.asking) return;
+    u.asking = true;
+    devices_.devices().borrow(want, [this, want, left, name = task.name, go = std::move(go)](u64 loan, const std::string& why) {
+        FirmwareUi& v = *firmwareui_;
+        v.asking = false;
+        if (!loan) return status_.notify(name + " was not run: " + why, 1);
+        if (v.loan) devices_.devices().give_back(v.loan, DeviceAfter::kUnknown);  // (another board's, whose run this one replaces)
+        v.loan = loan, v.holding = 0, v.want = want, v.left = left;
+        go();
+    });
 }
 
-void FirmwareFeature::ended(u64 doc) {
+void FirmwareFeature::running(u64 doc) {
+    if (!firmwareui_ || !firmwareui_->loan) return;
+    firmwareui_->holding = doc;
+    if (!doc) devices_.devices().give_back(std::exchange(firmwareui_->loan, 0), DeviceAfter::kAsWas);
+}
+
+void FirmwareFeature::ended(u64 doc, bool well) {
     if (!firmwareui_ || !doc || firmwareui_->holding != doc) return;
     firmwareui_->holding = 0;
-    board_.serial_reclaim();
+    devices_.devices().give_back(std::exchange(firmwareui_->loan, 0), well ? firmwareui_->left : DeviceLeft(DeviceAfter::kUnknown));
 }
 
 void FirmwareFeature::settle() {
     if (firmwareui_) tasks_.settle_until([&] { return !firmwareui_->busy; }, 30'000);
 }
 
-bool FirmwareFeature::busy() const { return firmwareui_ && firmwareui_->busy; }
+bool FirmwareFeature::busy() const { return firmwareui_ && (firmwareui_->busy || firmwareui_->asking); }
 
 }  // namespace blit

@@ -10,7 +10,7 @@
 #include "boardaccess.hpp"
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
-#include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -23,8 +23,8 @@ struct BoardAction;
 class BoardActionsFeature {
 public:
     BoardActionsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                        DebugAccess& debug, BoardAccess& board)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board) {}
+                        BoardAccess& board, DeviceAccess& devices)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), devices_(devices) {}
     void actions();  // "Board actions…"
     void table_done();  // (the option bytes or eFuses read, or one written)
     bool table_key(const SDL_KeyboardEvent& k);  // r and Enter in the table's tab
@@ -43,8 +43,8 @@ private:
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
-    DebugAccess& debug_;
     BoardAccess& board_;
+    DeviceAccess& devices_;
     std::shared_ptr<ActionUi> ui_;
 };
 

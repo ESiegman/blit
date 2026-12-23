@@ -52,6 +52,7 @@ struct CanFeature::CanUi {
     std::string pending, err;  // (what it wrote, not yet read; its errors)
     bool ended = false, posted = false;
     int code = 0;
+    std::vector<std::function<void(std::string)>> gone;  // (told once the watch has ended: devicedesk.hpp)
 };
 
 namespace {
@@ -84,6 +85,39 @@ std::string hex_text(std::string_view data) {
 }
 
 }  // namespace
+
+namespace {
+// An adapter by its serial port, or an interface by its name.
+DeviceClaim can_claim(const std::string& iface) {
+    DeviceClaim c;
+    std::string interface, channel;
+    if (python_can(iface, &interface, &channel) && channel.starts_with("/")) c.device.ports.push_back(channel), c.part = DevicePart::kPort;
+    else c.device.address = iface, c.device.kind = "can";
+    c.what = "watching the CAN bus " + iface;
+    c.busy = "its frames are being watched";
+    return c;
+}
+}  // namespace
+
+CanFeature::CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices) {
+    devices_.devices().holder({
+        .name = "can",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                if (ui_ && ui_->running) out.push_back(can_claim(ui_->iface));
+                return out;
+            },
+        .let_go =
+            [this](const DeviceClaim&, std::function<void(std::string)> gone) {
+                if (!ui_ || !ui_->running) return gone({});
+                ui_->gone.push_back(std::move(gone));
+                stop();
+            },
+        .take_back = {},
+    });
+}
 
 // The project's DBC: the one there is, else the one picked (none: the
 // frames shown raw), then fn.
@@ -242,6 +276,7 @@ void CanFeature::start(const std::string& iface) {
     JobSpec spec;
     if (python_can(iface, &interface, &channel)) spec.argv = {"python3", "-m", "can.logger", "-i", interface, "-c", channel};
     else spec.argv = {"candump", "-L", iface};
+    if (const std::string who = devices_.devices().in_the_way(can_claim(iface), "can"); !who.empty()) return status_.notify(iface + " is in use: " + who, 1);
     if (!begin(iface)) return;
     u.iface = iface;
     if (!u.jobs) u.jobs = std::make_unique<Jobs>();
@@ -302,6 +337,7 @@ void CanFeature::done() {
     if (ended) u.running = false;
     fill();
     if (!ended) return;
+    for (const auto& gone : std::exchange(u.gone, {})) gone({});
     while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     std::string interface, channel;

@@ -9,6 +9,7 @@
 #include "boardaccess.hpp"
 #include "buildaccess.hpp"
 #include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -19,8 +20,8 @@ enum class FlashMode : u8;
 
 class FlashFeature {
 public:
-    FlashFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, BoardAccess& board)
-        : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board) {}
+    FlashFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, BoardAccess& board, DeviceAccess& devices)
+        : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), devices_(devices) {}
     // (then: what waits for it, told whether it went well or was not needed;
     // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board)
     void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
@@ -35,12 +36,17 @@ public:
 
 private:
     struct FlashUi;
+    DeviceClaim claim(const BuildTask& c) const;
+    void borrow(const BuildTask& c, std::function<void(const std::string& why)> go);
+    void look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force);
+    void over(bool well);
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
     DebugAccess& debug_;
     BoardAccess& board_;
+    DeviceAccess& devices_;
     std::shared_ptr<FlashUi> flashui_;  // (made the first time)
 };
 
