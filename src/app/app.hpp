@@ -107,6 +107,7 @@ class IlaFeature;
 class BusRegsFeature;
 class TrigFeature;
 class DesignGraphFeature;
+class CheckpointFeature;
 class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
@@ -2003,6 +2004,7 @@ private:
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
     DesignGraphFeature& design_graphs();
+    CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();

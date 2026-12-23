@@ -152,6 +152,7 @@
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
+#include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
@@ -784,6 +785,7 @@ struct App::Lent final : AppCore {
     void counterexample(const std::string& dump, const std::string& path, u32 line) override { app.sv().cex_property(dump, path, line); }
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name) override { return app.fpga_gen().hdl_bench_at(d, line, name); }
     void hdl_run_testbench(const std::string& which) override { app.fpga_gen().hdl_run_testbench(which); }
+    bool testbench_in_front(SimConfig* out, std::string* folder) override { return app.fpga_gen().testbench_in_front(out, folder); }
     bool gutter_line(float x, float y, u64* line) override {
         const int px = static_cast<int>(x * app.density_), py = static_cast<int>(y * app.density_), ch = app.text_ch();
         const Pane& p = *app.pane_;
@@ -896,6 +898,7 @@ struct App::Lent final : AppCore {
     }
     u64 term_run(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.builds().build_command(dir, cmd, title); }
     void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) override { app.sim_runs().ended(term, dir, waves, started); }
+    void sim_again_by(std::function<void()> again, const std::string& waves) override { app.sim_runs().again_by(std::move(again), waves); }
     void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) override {
         if (!app.script_ || !(app.script_->mask & script::bit(script::kEvUser))) return;
         ScriptUi::Queued q{script::kEvUser, app.pane_->doc->id, file, pattern, {}};
@@ -2167,6 +2170,7 @@ struct App::Features {
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
+    CheckpointFeature checkpoints{core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
@@ -2360,6 +2364,7 @@ IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
+CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }

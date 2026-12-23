@@ -515,6 +515,69 @@ bool FpgaGenFeature::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
     return false;
 }
 
+// A testbench of the file in a tab as a simulation's configuration: its
+// sources and include folders, the simulator (hdl_run_testbench says which)
+// and its options; `folder`: where it runs.
+SimConfig FpgaGenFeature::testbench_of(const Doc& d, const std::string& top, std::string* folder) {
+    const std::string tb = full_path(d.ed.path);
+    const std::string* rootp = workspace_.open_folder();
+    *folder = rootp ? *rootp : parent_of(tb);
+    const std::string& root = *folder;
+    SimConfig out;
+    out.name = out.top = top;
+    std::vector<std::string>&files = out.files, &incdirs = out.incdirs, &sim_options = out.options;
+    std::string list;
+    if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(&list); fl && !fl->files.empty()) {
+        files = fl->files;
+        incdirs = fl->incdirs;
+    } else {
+        std::vector<std::string> dirs = {parent_of(tb)};
+        for (const std::string& base : {parent_of(parent_of(tb)), root})
+            for (const char* sub : {"rtl", "src", "hdl"}) dirs.push_back(base + "/" + sub);
+        for (size_t k = 0; k < dirs.size(); ++k) {
+            if (std::find(dirs.begin(), dirs.begin() + static_cast<std::ptrdiff_t>(k), dirs[k]) != dirs.begin() + static_cast<std::ptrdiff_t>(k)) continue;  // (each folder once)
+            for (const FsEntry& e : fs_list(dirs[k]))
+                if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) files.push_back(dirs[k] + "/" + e.name);
+        }
+    }
+    if (std::ranges::find(files, tb) == files.end()) files.push_back(tb);
+    std::string& sim = out.tool;
+    sim = workspace_.config().hdl_simulator;
+    // ("auto": the project's own choice first, as its Simulate task makes
+    // it: .blit/sim.json's configuration, else the simulator its Makefile
+    // runs, so a Verilator project's waves are not written over by Icarus.)
+    if (sim == "auto" && !is_remote(root)) {
+        if (const SimConfigs* cs = hdl_tools_.sim_configs(root))
+            if (const SimConfig* c = sim_config_find(*cs); c && (c->tool == "verilator" || c->tool == "icarus" || c->tool == "xsim")) sim = c->tool, sim_options = c->options;
+        if (std::string mk; sim == "auto" && fs_read(root + "/Makefile", &mk)) {
+            const bool vl = mk.find("verilator --binary") != std::string::npos || mk.find("verilator --cc") != std::string::npos,
+                       iv = mk.find("iverilog") != std::string::npos, xs = mk.find("xvlog") != std::string::npos;
+            if (vl + iv + xs == 1) sim = vl ? "verilator" : iv ? "icarus" : "xsim";
+        }
+    }
+    // (Another machine's: which is installed there asked in the command itself.)
+    if (sim == "auto" && !is_remote(root))
+        sim = !Lsp::find_program("iverilog").empty() ? "icarus" : !Lsp::find_program("verilator").empty() ? "verilator" : !Lsp::find_program("xvlog").empty() ? "xsim" : "icarus";
+    return out;
+}
+
+// The testbench in front, the one its cursor is in (false: none is).
+bool FpgaGenFeature::testbench_in_front(SimConfig* out, std::string* folder) {
+    const Doc* d = docs_.front_doc();
+    if (!d || !hdl_source(d->ed.path) || hdl_benches(*d).empty()) return false;
+    *out = testbench_of(*d, testbench_at_cursor(*d), folder);
+    return true;
+}
+
+// The testbench the cursor is in, or the file's first ("": it has none).
+std::string FpgaGenFeature::testbench_at_cursor(const Doc& d) {
+    std::string top;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    for (const auto& [l, n] : hdl_benches(d))
+        if (l <= line || top.empty()) top = n;
+    return top;
+}
+
 // "Run this testbench": the testbench module the cursor is in (or the
 // file's first), simulated in the output terminal by blit.opt.hdl.simulator
 // ("auto": the project's own, else Icarus Verilog where it is installed,
@@ -556,49 +619,12 @@ void FpgaGenFeature::hdl_run_testbench(const std::string& which) {
             if (i >= 0 && static_cast<size_t>(i) < found.size()) run(found[static_cast<size_t>(i)]);
         });
     }
-    std::string top = which;
-    if (top.empty()) {
-        const u64 line = d->ed.buf.line_of(d->ed.cursor());
-        for (const auto& [l, n] : hdl_benches(*d))
-            if (l <= line || top.empty()) top = n;
-    }
+    const std::string top = which.empty() ? testbench_at_cursor(*d) : which;
     if (top.empty()) return status_.notify("No testbench in this file: a module with no ports, and an initial block", 1);
-    const std::string tb = full_path(d->ed.path);
-    const std::string* rootp = workspace_.open_folder();
-    const std::string root = rootp ? *rootp : parent_of(tb);
-    std::vector<std::string> files, incdirs;
-    std::string list;
-    if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(&list); fl && !fl->files.empty()) {
-        files = fl->files;
-        incdirs = fl->incdirs;
-    } else {
-        std::vector<std::string> dirs = {parent_of(tb)};
-        for (const std::string& base : {parent_of(parent_of(tb)), root})
-            for (const char* sub : {"rtl", "src", "hdl"}) dirs.push_back(base + "/" + sub);
-        for (size_t k = 0; k < dirs.size(); ++k) {
-            if (std::find(dirs.begin(), dirs.begin() + static_cast<std::ptrdiff_t>(k), dirs[k]) != dirs.begin() + static_cast<std::ptrdiff_t>(k)) continue;  // (each folder once)
-            for (const FsEntry& e : fs_list(dirs[k]))
-                if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) files.push_back(dirs[k] + "/" + e.name);
-        }
-    }
-    if (std::ranges::find(files, tb) == files.end()) files.push_back(tb);
-    std::string sim = workspace_.config().hdl_simulator;
-    std::vector<std::string> sim_options;
-    // ("auto": the project's own choice first, as its Simulate task makes
-    // it: .blit/sim.json's configuration, else the simulator its Makefile
-    // runs, so a Verilator project's waves are not written over by Icarus.)
-    if (sim == "auto" && !is_remote(root)) {
-        if (const SimConfigs* cs = hdl_tools_.sim_configs(root))
-            if (const SimConfig* c = sim_config_find(*cs); c && (c->tool == "verilator" || c->tool == "icarus" || c->tool == "xsim")) sim = c->tool, sim_options = c->options;
-        if (std::string mk; sim == "auto" && fs_read(root + "/Makefile", &mk)) {
-            const bool vl = mk.find("verilator --binary") != std::string::npos || mk.find("verilator --cc") != std::string::npos,
-                       iv = mk.find("iverilog") != std::string::npos, xs = mk.find("xvlog") != std::string::npos;
-            if (vl + iv + xs == 1) sim = vl ? "verilator" : iv ? "icarus" : "xsim";
-        }
-    }
-    // (Another machine's: which is installed there asked in the command itself.)
-    if (sim == "auto" && !is_remote(root))
-        sim = !Lsp::find_program("iverilog").empty() ? "icarus" : !Lsp::find_program("verilator").empty() ? "verilator" : !Lsp::find_program("xvlog").empty() ? "xsim" : "icarus";
+    std::string root;
+    const SimConfig bench = testbench_of(*d, top, &root);
+    const std::vector<std::string>&files = bench.files, &incdirs = bench.incdirs, &sim_options = bench.options;
+    const std::string& sim = bench.tool;
     const bool sv = std::ranges::any_of(files, [](const std::string& f) { return f.ends_with(".sv"); });
     std::string srcs;
     for (const std::string& f : files) srcs += " " + sh_word(from_dir(f, root));

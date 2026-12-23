@@ -1055,6 +1055,14 @@ if(BLIT_DEV)
   add_dependencies(blit_cosim_test blit_embed_lists)
   add_test(NAME cosimparse COMMAND blit_cosim_test ${CMAKE_SOURCE_DIR}/tests/cosim)
   add_test(NAME cosimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/cosim_runs.py $<TARGET_FILE:blit_cosim_test>)
+  # A simulation's checkpoints: a design told from its testbench and what has changed in it (tests/checkpoint_test.cpp),
+  # and runs saved and restarted with the simulators there are (tests/checkpoint_runs.py).
+  add_executable(blit_checkpoint_test tests/checkpoint_test.cpp src/editor/checkpointdesign.cpp src/editor/simcheckpoint.cpp src/editor/vcdsplice.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_checkpoint_test PRIVATE blit_lsp blit_core)
+  target_include_directories(blit_checkpoint_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_checkpoint_test blit_embed_lists)
+  add_test(NAME checkpointparse COMMAND blit_checkpoint_test ${CMAKE_SOURCE_DIR}/tests/checkpoint)
+  add_test(NAME checkpointruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/checkpoint_runs.py $<TARGET_FILE:blit_checkpoint_test>)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
@@ -1245,6 +1253,8 @@ if(BLIT_DEV)
   blit_drive_test(designgraph)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
+  # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
+  blit_drive_test(checkpoint)
     blit_drive_test(debug PARTS 2)
     blit_drive_test(cosimdebug)
     # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.

@@ -306,6 +306,16 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
                 start = x != ")";
                 continue;
             }
+            // (One instance alone after a generate's if, for or case label, with no begin.)
+            if ((x == "if" || x == "for") && k + 1 < stop && t[k + 1].text == "(") {
+                k = skip_group(t, k + 1);
+                start = true;
+                continue;
+            }
+            if (x == ":" && k + 1 < stop && t[k + 1].text != ":" && t[k - 1].text != ":") {
+                start = true;
+                continue;
+            }
             if (!start) continue;
             start = false;
             if (x == "typedef") {  // (a type's name, not a signal)
@@ -321,7 +331,11 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
                 k += 3;
                 type = t[k].text;
             }
-            if (k + 2 < stop && t[k + 1].ident && !keyword(t[k + 1].text) && (t[k + 2].text == ";" || t[k + 2].text == "," || t[k + 2].text == "=" || t[k + 2].text == "[")) {
+            // (TYPE name [3:0] (...) is an array of instances)
+            size_t past = k + 2;
+            while (past < stop && t[past].text == "[") past = skip_group(t, past) + 1;
+            const bool made = past < stop && t[past].text == "(";
+            if (!made && k + 2 < stop && t[k + 1].ident && !keyword(t[k + 1].text) && (t[k + 2].text == ";" || t[k + 2].text == "," || t[k + 2].text == "=" || t[k + 2].text == "[")) {
                 size_t q2 = k + 1;
                 while (q2 < stop) {
                     if (t[q2].ident) {

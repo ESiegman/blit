@@ -22,6 +22,7 @@ struct TclEvent;
 struct HdlIndex;
 struct FileList;
 struct WaveView;
+struct SimConfig;
 struct SimConfigs;
 class RegSpace;  // (regspace.hpp)
 struct TimingPath;
@@ -90,6 +91,9 @@ public:
     virtual void counterexample(const std::string& dump, const std::string& path, u32 line) = 0;
     virtual bool hdl_bench_at(const Doc& d, u64 line, std::string* name) = 0;
     virtual void hdl_run_testbench(const std::string& which) = 0;
+    // The Verilog testbench in front as a simulation's configuration, and the
+    // folder it runs in (false: none is in front).
+    virtual bool testbench_in_front(SimConfig* out, std::string* folder) = 0;
 
     // A VHDL testbench run (which: its entity, "": the one at the cursor).
     virtual void vhdl_testbench_run(const std::string& which) = 0;
@@ -113,6 +117,9 @@ public:
     // A simulation's run ended (its terminal tab, folder, the waves it wrote,
     // when it started): its waves opened as a simulation's are.
     virtual void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) = 0;
+    // The last simulation is one a feature runs itself: how it is run again
+    // on a save, and the waves it wrote.
+    virtual void sim_again_by(std::function<void()> again, const std::string& waves) = 0;
 
     // The wave tab's cursor moved to a time read from text (false: no wave
     // tab, or not in its dump).
