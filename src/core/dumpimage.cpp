@@ -475,7 +475,7 @@ std::shared_ptr<DumpImage> zephyr_log(std::string_view text, const Elf* elf, std
             const std::string_view l = trimmed(clean).empty() ? std::string_view{} : std::string_view(clean);
             if (tells(l)) {
                 if (told.size() < 64) told.emplace_back(dump_log_text(l));
-            } else if (!l.empty()) {
+            } else if (!l.empty() && l.find(" messages dropped ---") == std::string_view::npos) {
                 told.clear();
             }
             continue;
@@ -641,7 +641,8 @@ FaultReport dump_report(const DumpImage& d, const std::map<u64, SourceFrame>& wh
     const DumpThread& now = d.threads.front();
     r.title = "Crash dump: " + what;
     r.line = what + " in " + place(r.pc);
-    r.cause = what + (d.detail.empty() || d.reason == d.detail ? std::string() : " (" + d.reason + ")") + " in " + place(r.pc) + (now.name.empty() ? std::string() : ", in the thread " + now.name) + ".";
+    // (The processor's own words say more than the kernel's for the same: "CPU exception".)
+    r.cause = what + " in " + place(r.pc) + (now.name.empty() ? std::string() : ", in the thread " + now.name) + ".";
     auto line = [&](std::string text, u8 style = 0, u64 addr = 0) { r.lines.push_back({std::move(text), style, addr}); };
     line(r.cause, 2, r.pc);
     if (d.cut) line("The dump ends before its end: what it does not hold is shown as unavailable.", 4);

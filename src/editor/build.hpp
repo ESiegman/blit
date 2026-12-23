@@ -207,6 +207,9 @@ struct BuildTask {
     // one chosen, its name in place of ${choice}, and of ${choice_dir} with
     // "_" for each "/".
     std::string choices_from;
+    // A configuration whose program is run by another command (west's, which
+    // starts its QEMU), not as a program of this machine's: that command.
+    std::string launcher;
     // Its program is typed into (menuconfig): its tab has the keyboard.
     bool keys = false;
     // What it needs that the folder's machine does not have ("ESP-IDF is

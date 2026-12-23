@@ -5192,8 +5192,8 @@ void Debugger::debug_fault_take() {
     if (!u.background) debug_fault_fill(true);
     // (The editor at the line that faulted, not in the handler's spin loop
     // where the core stopped: gdb's unwind through a trap may not reach it.)
-    if (u.fault && u.fault->pc && !u.background)
-        if (const auto it = u.fault_where.find(u.dump ? u.fault->pc : u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
+    if (u.fault && u.fault->pc && !u.background && !u.dump)  // (a dump's innermost frame is where it faulted)
+        if (const auto it = u.fault_where.find(u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
             host_.open_at(u.remote.empty() ? it->second.path : u.here(it->second.path), it->second.line ? it->second.line - 1 : 0, false, true);
     ++gen_;
     host_.redraw();
@@ -6934,7 +6934,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             }
             const i64 stepped = std::exchange(u.stepped, 0);
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
-            u.reason = std::string(b["reason"].str());
+            u.reason = u.dump ? std::string("crash") : std::string(b["reason"].str());
             u.wave_switch = u.rocm && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
             if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's

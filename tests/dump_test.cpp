@@ -152,6 +152,17 @@ int main(int, char** argv) {
     std::string why;
     check("not a dump", dump_format_of("hello") ? "yes" : "no", "no");
     check("one that could not be made", dump_read("#CD:BEGIN#\n#CD:ERROR CANNOT DUMP#\n#CD:END#\n", nullptr, &why) ? "read" : why, "the board said it could not make the dump (#CD:ERROR CANNOT DUMP#)");
+    // The log's buffer too small for the crash: its first line lost, the rest still told.
+    {
+        CrashOptions o;
+        const std::shared_ptr<const AddrSource> src = std::make_shared<AddrSource>(Elf::read_file(dir + "/riscv.elf", &why));
+        o.elf = [src](std::string*) { return src; };
+        CrashScan lost(o);
+        std::vector<std::string> told;
+        for (const char* l : {"<err> os:   mtval: fffffff1", "--- 2 messages dropped ---", "<err> os:    mepc: 80000a92", "<err> os: >>> ZEPHYR FATAL ERROR 0: CPU exception on CPU 0", "<err> os: Halting system"})
+            lost.take_line(l, &told);
+        check("its first line lost", lost.found().size() == 1 ? base(lost.found()[0].path) + ":" + std::to_string(lost.found()[0].line) + " " + lost.found()[0].code : "none", "main.c:16 CPU exception");
+    }
     // One that begins again (the board started over): the last whole one.
     CrashScan scan({});
     std::vector<std::string> added;
