@@ -88,9 +88,9 @@ public:
     size_t take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
-    void until_fails(size_t times = 0);  // (0: as test.repeat says)
+    void until_fails(size_t times = 0, bool in_tab = false);  // (0: as test.repeat says; in_tab: the test chosen there)
     void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
-    void stress();                                  // "Stress the test": many runs of it at once (appteststress.hpp)
+    void stress(bool in_tab = false);               // "Stress the test": many runs of it at once (appteststress.hpp)
     bool stress_key(const SDL_KeyboardEvent& k);    // (its tab's)
     void stressed(u64 doc, std::vector<BuildScan::TestResult>* results);  // (a terminal's results: how far such a run is, taken out of them)
     std::string stress_dump();                      // (the tests: its tab's text, once it has ended)
@@ -117,6 +117,7 @@ private:
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
+    std::vector<size_t> meant(bool in_tab);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
     void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)

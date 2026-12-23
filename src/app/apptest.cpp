@@ -1997,14 +1997,22 @@ void TestsFeature::take_suites(const std::string& of, const std::vector<JsOutcom
 // chosen in the Tests tab) run again and again, test.max_runs times at most
 // (or `times`), until a run fails; the run it failed on said, and it is
 // marked flaky if it passed the runs before.
-void TestsFeature::until_fails(size_t times) {
+// The test meant: the one chosen, from the Tests tab's keys (in_tab); from a
+// command the one at the cursor, else that.
+std::vector<size_t> TestsFeature::meant(bool in_tab) {
+    const TestUi& u = *testui_;
+    std::vector<size_t> which = in_tab ? std::vector<size_t>{} : at_cursor();
+    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
+    return which;
+}
+
+void TestsFeature::until_fails(size_t times, bool in_tab) {
     TestUi& u = *testui_;
     if (tests_unready()) {
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
     }
-    std::vector<size_t> which = at_cursor();
-    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
+    const std::vector<size_t> which = meant(in_tab);
     if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
     u.repeat = static_cast<u32>(times ? times : static_cast<size_t>(workspace_.config().test_repeat));
     run(which);
@@ -2013,14 +2021,13 @@ void TestsFeature::until_fails(size_t times) {
 
 // "Stress the test": the same test, many times at once (appteststress.cpp
 // asks how many, and runs them).
-void TestsFeature::stress() {
+void TestsFeature::stress(bool in_tab) {
     TestUi& u = *testui_;
     if (tests_unready()) {
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
     }
-    std::vector<size_t> which = at_cursor();
-    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
+    const std::vector<size_t> which = meant(in_tab);
     if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
     StressOf of;
     for (const size_t i : which) of.tests.push_back(u.tests[i]);
@@ -3262,8 +3269,8 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             }
             break;
         case SDLK_U:  // (with Shift: many at once)
-            if (k.mod & SDL_KMOD_SHIFT) stress();
-            else until_fails();
+            if (k.mod & SDL_KMOD_SHIFT) stress(true);
+            else until_fails(0, true);
             break;
         case SDLK_M: hardware_show(); break;
         default: return false;
