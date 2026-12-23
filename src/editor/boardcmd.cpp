@@ -10,6 +10,7 @@
 #include "build.hpp"
 #include "flash.hpp"
 #include "shell.hpp"
+#include "zephyrproj.hpp"
 
 namespace blit {
 
@@ -139,9 +140,20 @@ constexpr MemoryTool kMemoryTools[] = {
 
 // The board's row, or OpenOCD's for one whose own tool only talks to a boot
 // ROM (esptool) but whose probe OpenOCD knows.
+// The tool the board's memory is reached with: the one it is flashed with.
+// Zephyr's west is told by its runner (whose names are the tools'); one that
+// is no such tool (nrfutil, nrfjprog) drives a J-Link.
+std::string memory_tool_for(const Board& b) {
+    std::string tool = flash_tool_for(b);
+    if (tool != "west") return tool;
+    const std::string runner = zephyr_runner_for(b, false);
+    if (std::ranges::any_of(kMemoryTools, [&](const MemoryTool& t) { return t.flash == runner; })) return runner;
+    return b.probe_kind == "jlink" || runner.starts_with("nrf") ? "jlink" : tool;
+}
+
 BoardMemory memory(const Board& b, const std::function<std::string(const MemoryTool&)>& words) {
     BoardMemory m;
-    const std::string tool = flash_tool_for(b);
+    const std::string tool = memory_tool_for(b);
     for (const MemoryTool& t : kMemoryTools)
         if (t.flash == tool || (t.flash == "openocd" && std::ranges::none_of(kMemoryTools, [&](const MemoryTool& o) { return o.flash == tool; }))) {
             const std::string c = words(t);
@@ -196,7 +208,7 @@ constexpr SaveTool kSaveTools[] = {
 BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string& file) {
     BoardMemory m;
     // (A debugger sees an ESP32's flash only through its cache: esptool's, whatever flashes it.)
-    const std::string tool = esp_chip(b.chip) ? "esptool" : flash_tool_for(b);
+    const std::string tool = esp_chip(b.chip) ? "esptool" : memory_tool_for(b);
     for (const std::string_view name : {std::string_view(tool), std::string_view("openocd")})
         for (const SaveTool& t : kSaveTools)
             if (t.flash == name && m.command.empty())

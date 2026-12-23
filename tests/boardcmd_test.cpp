@@ -64,6 +64,17 @@ int main() {
         check("and put together", board_flash_bytes({first, "0x080f0000: 41424344 00000045"}, 0x080e0000, 0x10008, &bytes) ? std::to_string(bytes.size()) + " " + bytes.substr(0x10000, 5) : "not all there", "65544 DCBAE");
         check("not without its end", board_flash_bytes({first, "0x080f0000: 41424344"}, 0x080e0000, 0x10008, &bytes) ? "read" : "not all there", "not all there");
     }
+    // Zephyr's west: by the tool its runner is.
+    {
+        Board z = b;
+        z.flash = "west", z.west.usual_flash = "pyocd", z.west.runners = {"pyocd", "openocd"};
+        check("west's runner", board_memory_read(z, 0x20000000, 3, 32).tool, "pyocd");
+        z.west.usual_flash = "nrfutil", z.west.runners = {"nrfutil"}, z.probe_kind = "jlink";
+        check("west's nrfutil: J-Link's own", board_memory_read(z, 0x20000000, 3, 32).tool, "JLinkExe");
+        check("its flash", board_flash_save(z, 0, 1024, "f").tool, "JLinkExe");
+        z.west.usual_flash = "linkserver", z.west.runners = {"linkserver"}, z.probe_kind = "stlink";
+        check("a runner that is no such tool: OpenOCD", board_memory_read(z, 0x20000000, 3, 32).tool, "openocd");
+    }
     b.flash = "pyocd";
     check("pyOCD counts bytes, and attaches without a reset", words(b, board_memory_read(b, 0x20000000, 3, 32)), "pyocd: pyocd cmd --connect attach -t stm32f411ceux -u 066D -c 'read32 0x20000000 12'");
     b.flash = "stm32cubeprogrammer";
