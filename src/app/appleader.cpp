@@ -873,6 +873,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
     cmd("hhs", "send the lines", "Send the lines to the instrument");
+    cmd("hho", "oscilloscope's traces\xE2\x80\xA6", "Capture an oscilloscope's traces\xE2\x80\xA6");
+    cmd("hhO", "stop the capture", "Stop the oscilloscope's capture");
+    cmd("hhr", "supply rails", "Show the supply rails");
+    cmd("hh0", "every rail off", "Turn every supply rail off");
     cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
     cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");

@@ -358,7 +358,8 @@ void ScpiFeature::log(ScpiUi& from) {
             if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);
             static u32 made = 0;
             u.vcd_path = dir + "/scpi-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
-            if (!fs_write(u.vcd_path, "$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return status_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
+            const i64 wall = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();  // (for the shared time cursor)
+            if (!fs_write(u.vcd_path, "$comment " + vcd_name(u.name) + ", unix_ns=" + std::to_string(wall) + " $end\n$timescale 1us $end\n$scope module " + vcd_name(u.name) + " $end\n$var real 64 ! " + vcd_name(q) + " $end\n$upscope $end\n$enddefinitions $end\n", &why)) return status_.notify("Cannot write " + u.vcd_path + ": " + why, 1);
             u.logging = q + " every " + typed.substr(e == std::string::npos ? typed.size() : e + 7);
             if (e == std::string::npos) u.logging += "1";
             u.samples = 0, u.any_value = false;

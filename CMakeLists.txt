@@ -630,6 +630,11 @@ if(BLIT_DEV)
   add_executable(blit_scpi_test tests/scpi_test.cpp src/editor/scpi.cpp)
   target_link_libraries(blit_scpi_test PRIVATE blit_core)
   add_test(NAME scpi COMMAND blit_scpi_test)
+
+  # Bench instruments by their descriptions, a scope's traces, the supply rails (tests/instrument_test.cpp).
+  add_executable(blit_instrument_test tests/instrument_test.cpp src/editor/instrument.cpp src/editor/scopetrace.cpp src/editor/supplyrails.cpp src/editor/scpi.cpp src/editor/timebus.cpp)
+  target_link_libraries(blit_instrument_test PRIVATE blit_core)
+  add_test(NAME instrument COMMAND blit_instrument_test)
   # What blit.async's tasks wait for (tests/httpask_test.cpp, tcpclient_test.cpp,
   # pathwatch_test.cpp): HTTP by curl, a TCP connection, a file or a folder.
   add_executable(blit_httpask_test tests/httpask_test.cpp src/editor/httpask.cpp)
@@ -1303,6 +1308,8 @@ if(BLIT_DEV)
     blit_drive_test(firmware)
     # Board and bench tools beside the firmware: an ESP32's partition table and NVS, through stand-ins.
     blit_drive_test(bench)
+    # Oscilloscopes' traces as waves, and supply rails set, run and logged, on simulated instruments.
+    blit_drive_test(instruments)
     # The project's Python: found for each project and subproject, and what takes it.
     blit_drive_test(python)
     # MATLAB: .m told from Objective-C's, its server told the MATLAB found, its tasks, a run's problems and figures, MAT-files as tables, live scripts (a stand-in for matlab, tests/fake-matlab.sh).

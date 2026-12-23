@@ -258,6 +258,7 @@ def test_one_script_on_two_boards(t, h):
 def test_nothing_while_not_armed(t, h):
     # Every way there is to reach hardware, asked while it is not armed: each
     # refused, and no stand-in hears of any.
+    t.write("fw/.blit/rails.csv", "rail,instrument,channel,volts\n3V3,%s,1,3.3\n" % h.scpi)
     b = h.blit()
     b("workdir:%s;frame;testdump" % h.p)
     h.heard()
@@ -275,11 +276,14 @@ def test_nothing_while_not_armed(t, h):
         "the board's meter": "hw.board('%s'):power():measure(10)",
         "the board's bus": "hw.board('%s'):can():send(1)",
         "the board's USB power": "hw.board('%s'):usb_power(false)",
+        "the board's instrument": "hw.board('%s'):supply('supply'):on()",
         "a power cycle": "hw.board('%s'):power_cycle(1)",
     }
     alone = {
         "a port": "hw.serial('%s')" % t.path("dev/ttyACM1"),
         "an instrument": "hw.instrument('%s'):write('OUTP ON')" % h.scpi,
+        "a supply": "hw.supply('%s'):on(1)" % h.scpi,
+        "the supply rails": "hw.rails()['3V3']:on()",
         "a PPK2": "hw.meter({ meter = 'ppk2', mode = 'source' })",
         "a SCPI meter": "hw.meter({ meter = 'scpi', address = '%s' })" % h.scpi,
         "a bus": "hw.can('can0'):send(0x123, 'x')",
@@ -296,6 +300,9 @@ def test_nothing_while_not_armed(t, h):
         ("Update the device…", "update the device"),
         ("Confirm the device's running image", "confirm the device's image"),
         ("Roll the device back to its other image", "roll the device back"),
+        ("Capture an oscilloscope's traces…", "capture an oscilloscope's traces"),
+        ("Show the supply rails", "reach the supply rails"),
+        ("Turn every supply rail off", "turn the supply rails off"),
     ):
         got = " ".join(b('lua:blit.run("%s");settle;messagewait:hardware is not armed for scripts' % name))
         t.check(name + ": refused", "A script tried to %s: hardware is not armed for scripts" % what in got, True)

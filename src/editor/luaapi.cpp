@@ -2213,6 +2213,8 @@ std::string lua_meta_text() {
         {"hardware.board", "fun(name?: string): blit.Board"},
         {"hardware.serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort"},
         {"hardware.instrument", "fun(address: string): blit.Instrument"},
+        {"hardware.supply", "fun(address: string): blit.Supply"},
+        {"hardware.rails", "fun(): blit.Rails"},
         {"hardware.meter", "fun(meter: string|{ meter: \"ppk2\"|\"scpi\", mode?: \"ampere\"|\"source\", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter"},
         {"hardware.can", "fun(bus: string, opts?: { dbc?: string }): blit.CanBus"},
         {"hardware.usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)"},
@@ -2308,13 +2310,21 @@ std::string lua_meta_text() {
         "---@field serial fun(self, opts?: { baud?: integer }): blit.SerialPort\n---@field reset fun(self)\n---@field halt fun(self)\n---@field resume fun(self)\n"
         "---@field read fun(self, at: integer|string, count?: integer, opts?: { bits?: 8|16|32 }): integer|integer[]\n"
         "---@field write fun(self, at: integer|string, values: integer|integer[], opts?: { bits?: 8|16|32 })\n---@field power fun(self): blit.Meter\n---@field can fun(self): blit.CanBus\n"
-        "---@field instrument fun(self, name: string): blit.Instrument\n---@field usb_power fun(self, on: boolean)\n---@field power_cycle fun(self, ms?: integer)\n\n"
+        "---@field instrument fun(self, name: string): blit.Instrument\n---@field supply fun(self, name: string): blit.Supply\n---@field usb_power fun(self, on: boolean)\n---@field power_cycle fun(self, ms?: integer)\n\n"
         "---@class blit.HardwareTest: blit.Board\n---@field board blit.Board\n---@field test string\n---@field check fun(self, ok: any, why?: string): any\n"
         "---@field equal fun(self, got: any, want: any, what?: string)\n---@field limit fun(self, name: string, value: number, limits?: { min?: number, max?: number, unit?: string }): boolean\n"
         "---@field skip fun(self, why?: string)\n---@field log fun(self, ...: any)\n\n"
         "---@class blit.SerialPort\n---@field read fun(self, n?: integer, opts?: { timeout?: integer }): string?, string?\n---@field line fun(self, opts?: { timeout?: integer }): string?, string?\n"
         "---@field expect fun(self, pattern: string, opts?: { timeout?: integer, plain?: boolean }): string, ...\n---@field clear fun(self)\n---@field write fun(self, bytes: string|number)\n"
         "---@field lines fun(self, to: { dtr?: boolean, rts?: boolean })\n---@field send_break fun(self)\n---@field close fun(self)\n\n"
+        "---@class blit.Supply\n---@field model string\n---@field channels string[]\n---@field set fun(self, channel: integer|string|nil, to: number|{ volts?: number, amps?: number })\n"
+        "---@field on fun(self, channel?: integer|string)\n---@field off fun(self, channel?: integer|string)\n---@field is_on fun(self, channel?: integer|string): boolean?\n"
+        "---@field measure fun(self, channel?: integer|string): { volts: number, amps: number, watts: number }\n---@field close fun(self)\n\n"
+        "---@class blit.Rail\n---@field name string\n---@field supply blit.Supply\n---@field channel string\n---@field volts number\n---@field amps number?\n"
+        "---@field set fun(self, to: number|{ volts?: number, amps?: number })\n---@field on fun(self, to?: number|{ volts?: number, amps?: number })\n---@field off fun(self)\n"
+        "---@field measure fun(self): { volts: number, amps: number, watts: number }\n\n"
+        "---@class blit.Rails\n---@field [string] blit.Rail\n---@field [integer] blit.Rail\n---@field off fun(self)\n---@field close fun(self)\n"
+        "---@field log fun(self, ms: integer, opts?: { every?: number, wave?: boolean }): table<string, { time: blit.Buffer, volts: blit.Buffer, amps: blit.Buffer }>\n\n"
         "---@class blit.Instrument\n---@field write fun(self, command: string, opts?: { timeout?: integer })\n---@field query fun(self, command: string, opts?: { timeout?: integer }): string\n"
         "---@field number fun(self, command: string, opts?: { timeout?: integer }): number\n---@field close fun(self)\n\n"
         "---@class blit.Measured\n---@field mean number\n---@field min number\n---@field max number\n---@field charge number\n---@field energy number\n---@field seconds number\n"

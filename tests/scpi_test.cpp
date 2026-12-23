@@ -59,6 +59,12 @@ int main() {
     check("the first of several", number("1.5,2.5"), "1.5");
     check("after a word", number("VOLT -3.3"), "-3.3");
     check("none", number("ON"), "none");
+    const auto block = [](const char* got) {
+        size_t begin = 0, size = 0;
+        const ScpiBlock b = scpi_block(got, &begin, &size);
+        return b == ScpiBlock::kMore ? std::string("more") : b == ScpiBlock::kNone ? "none" : std::to_string(begin) + "+" + std::to_string(size);
+    };
+    check("a block's head", block("#800001000x") + " " + block("DAT2,#15") + " " + block("") + " " + block("#") + " " + block("#41") + " " + block("OFF\n") + " " + block("#0ab"), "10+1000 8+5 more more more none none");
     check("a sign alone is not one", number("- 7"), "7");
 
     const int srv = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -85,6 +91,7 @@ int main() {
                 std::string a;
                 if (l == "*IDN?") a = "BLIT,FAKE-PSU,0001,1.0\r\n";
                 else if (l == "MEAS:VOLT?") a = std::to_string(++volts) + ".500\n";
+                else if (l == "WAV?") a = "C1:WF DAT2,#9000000005\n1#\n2\n\n";
                 if (!a.empty()) (void)!::write(c, a.data(), a.size());
             }
         }
@@ -102,13 +109,18 @@ int main() {
             link->send("MEAS:VOLT?", &v1, &why);
             link->send("MEAS:VOLT?", &v2, &why);
             check("answers (a \\r\\n's \\r off)", idn + " | " + v1 + " | " + v2, "BLIT,FAKE-PSU,0001,1.0 | 1.500 | 2.500");
+            std::string samples;
+            link->read_block("WAV?", &samples, &why);
+            link->send("*IDN?", &idn, &why);
+            check("a block with newlines in it, and the answer after it", samples + " | " + idn, "\n1#\n2 | BLIT,FAKE-PSU,0001,1.0");
+            check("a line where a block is due", link->read_block("*IDN?", &samples, &why) ? "read" : why, "it answered *IDN? with \"BLIT,FAKE-PSU,0001,1.0\", not a block of samples");
             std::string none;
             check("a command with no answer, asked as a query: the timeout", link->send("VOLT?X", &none, &why) ? "answered" : why, "no answer in 2 s");
         }
     }
     inst.join();
     ::close(srv);
-    check("what the instrument heard", heard, "*IDN?;VOLT 3.3;MEAS:VOLT?;MEAS:VOLT?;VOLT?X;");
+    check("what the instrument heard", heard, "*IDN?;VOLT 3.3;MEAS:VOLT?;MEAS:VOLT?;WAV?;*IDN?;*IDN?;VOLT?X;");
     std::string refused;
     const std::string want = "could not connect to 127.0.0.1:" + std::to_string(ntohs(sa.sin_port)) + ":";
     check("nobody there", scpi_open(a, 500, &refused) ? "opened" : refused.substr(0, want.size()), want);

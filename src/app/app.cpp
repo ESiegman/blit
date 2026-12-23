@@ -112,6 +112,7 @@
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
 #include "devicedesk.hpp"
@@ -3405,6 +3406,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
+        if (rails().key(k)) return;  // the supply rails: o, v, a, t, 0, l, x, m, e (apprails.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)

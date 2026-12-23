@@ -70,7 +70,7 @@ run configurations it is for (`{ "nucleo" }`; on the others it is skipped).
 | `t:serial({baud =})` | its serial port, open (see [Serial ports](#serial-ports)); the same one each time |
 | `t:read(at, count, {bits =})` | its memory while it runs, at an address or a variable's name: a number, or with a count a list. `bits` is 8, 16 or 32 |
 | `t:write(at, values, {bits =})` | a number, or a list of up to 256, written there |
-| `t:power()`, `t:can()`, `t:instrument(name)` | what is on its bench |
+| `t:power()`, `t:can()`, `t:instrument(name)`, `t:supply(name)` | what is on its bench |
 | `t:usb_power(on)`, `t:power_cycle(ms)` | its USB port switched; off for `ms` (500), then on |
 | `t.name`, `t.chip`, `t.port`, `t.baud`, `t.elf`, `t.tool`, `t.values` | what `.blit/run.json` says of it |
 
@@ -135,6 +135,44 @@ socket, a `/dev/usbtmc0`, a serial port or a VISA resource, as
 [the instrument tabs](embedded.md#bench-instruments-scpi) take them.
 `instrument:write("OUTP ON")` sends a command, `instrument:query("*IDN?")` gives its
 answer, and `instrument:number("MEAS:VOLT?")` the first number in it.
+
+### Supplies and rails
+
+`t:supply("supply")`, or `blit.hardware.supply("192.168.1.50")`, is an
+instrument as a power supply, whatever its make: blit sends the commands of
+[its description](embedded.md#describing-an-instrument). An error the supply
+reports fails the call.
+
+| | |
+| --- | --- |
+| `supply:set(ch, 3.3)`, `supply:set(ch, {volts =, amps =})` | a channel's volts, and the most amps |
+| `supply:on(ch)`, `supply:off(ch)`, `supply:is_on(ch)` | its output |
+| `supply:measure(ch)` | `{ volts =, amps =, watts = }` as it measures them |
+| `supply:close()` | let go of |
+
+`blit.hardware.rails()` is the project's [supply rails](embedded.md#supply-rails),
+each by its name in `.blit/rails.csv`:
+
+```lua
+local hw = blit.hardware
+
+hw.test("boots at the lowest supply", function(t)
+  local rails = hw.rails()
+  rails["3V3"]:on({ volts = 2.7, amps = 0.5 })
+  t:serial():expect("ready", { timeout = 2000 })
+  local log = rails:log(5000, { every = 50, wave = true })
+  t:limit("3V3 current", log["3V3"].amps:stats().max, { max = 0.2, unit = "A" })
+  rails:off()
+end)
+```
+
+| | |
+| --- | --- |
+| `rail:on()`, `rail:on({volts =, amps =})` | set to the table's first volts and amps, or to these, and turned on |
+| `rail:set(volts)`, `rail:off()`, `rail:measure()` | as a supply's |
+| `rails:log(ms, {every =, wave =})` | every rail measured for `ms`, every 100 ms unless told: each rail's `time` (seconds), `volts` and `amps` as [buffers](plugins.md#buffers-of-numbers-and-plots), by its name. `wave = true` opens them in a wave tab too |
+| `rails:off()` | every one turned off, the last of the table first |
+| `rails:close()` | the supplies let go of |
 
 ## Power
 

@@ -39,6 +39,8 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "apprtt.hpp"
+#include "apposcilloscope.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
 #include "appsize.hpp"
@@ -143,6 +145,10 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); }).needs |= kNeedEsp;
     cmds.own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
     cmds.own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
+    cmds.own("Capture an oscilloscope's traces\xE2\x80\xA6", {}, [this] { oscilloscope().capture(); });
+    cmds.own("Stop the oscilloscope's capture", {}, [this] { oscilloscope().stop(); });
+    cmds.own("Show the supply rails", {}, [this] { rails().show(); });
+    cmds.own("Turn every supply rail off", {}, [this] { rails().all_off(); });
     cmds.own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); }).needs |= kNeedMcu;
     cmds.own("Flash the filesystem image", {}, [this] { esp().fs_flash(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); }).needs |= kNeedMcu;
