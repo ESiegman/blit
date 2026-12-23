@@ -903,7 +903,7 @@ if(BLIT_DEV)
   add_executable(blit_zephyrproj_test tests/zephyrproj_test.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
   target_link_libraries(blit_zephyrproj_test PRIVATE blit_core)
   add_test(NAME zephyrproj COMMAND blit_zephyrproj_test)
-  add_executable(blit_boardfind_test tests/boardfind_test.cpp src/editor/boardfind.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  add_executable(blit_boardfind_test tests/boardfind_test.cpp src/editor/boardfind.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
   target_link_libraries(blit_boardfind_test PRIVATE blit_core)
   add_test(NAME boardfind COMMAND blit_boardfind_test)
   add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
@@ -1281,6 +1281,8 @@ if(BLIT_DEV)
     blit_drive_test(slowbuild)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
+    # Zephyr: west's builds for boards of two architectures and native_sim, flashed and debugged through a stand-in west; real core dumps opened at their fault; the board other tools' projects name.
+    blit_drive_test(zephyr)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.

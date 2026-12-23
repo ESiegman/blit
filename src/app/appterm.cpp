@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "appcrash.hpp"
 #include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"

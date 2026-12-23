@@ -1,7 +1,6 @@
 #include "probes.hpp"
 
 #include "json.hpp"
-#include "boarddebug.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -560,16 +559,6 @@ void board_on(Board* b, const ProbeRow& row) {
     if (b->port.empty()) b->port = row.port;
 }
 
-bool board_wants_probe(const Board& b) {
-    if (!b.set || !b.probe.empty() || !b.probe_kind.empty() || !b.probe_usb.empty() || !b.probe_gdb.empty()) return false;
-    if (board_simulated(board_preset(b))) return false;
-    // (These find the board by themselves, or by its port.)
-    const std::string tool = flash_tool_for(b);
-    for (const std::string_view own : {"esptool", "picotool", "uf2", "dfu-util"})
-        if (tool == own) return false;
-    if (const FlashTool* t = flash_tool(tool); t && t->kind == "program") return false;  // (an FPGA's cable)
-    return !b.chip.empty() || tool == "west";
-}
 
 bool board_mcu(const Board& b) {
     return b.flash != "openfpgaloader" && b.flash != "vivado" && b.flash != "pgrcmd" && b.flash != "xsdb" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());

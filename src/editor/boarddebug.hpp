@@ -83,4 +83,8 @@ std::string board_missing(std::string_view names, std::string_view host);
 // machines whose memory has them.
 std::string qemu_map_check(const std::string& machine, const std::string& elf);
 
+// Whether a probe is to be found for a board before it is flashed or
+// debugged: it names none, and what flashes it needs one.
+bool board_wants_probe(const Board& b);
+
 }  // namespace blit
