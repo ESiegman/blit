@@ -157,7 +157,10 @@ public:
     void add_var(WaveView& v, u32 var);
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);
-    void read_if_changed(WaveView& v);  // a dump changed on disk read again, its tab on show or not (the source's values are of it)
+    // A dump changed on disk read again, its tab on show or not (the source's
+    // values are of it). `known`: it has, whether the folder's watch has said
+    // so or not (a Mac's may not, for a file its writer still has open).
+    void read_if_changed(WaveView& v, bool known = false);
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
     // The register that the transfer at the cursor touches, in a decoded bus's
     // row chosen ("": none is there); false: the row chosen is not one.

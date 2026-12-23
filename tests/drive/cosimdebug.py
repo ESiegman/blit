@@ -73,7 +73,7 @@ def test_debug(t):
         at = line_of(p + "/fw/timer.c", "void timer_isr") + 1
         look = "cosimwait;debugwait:answers;settle;cosimdump;debugdump;frame;wavewait;wavedump;"
         out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;debugwait:stopped;%skey:F10;debugwait:stopped;%s"
-                  "key:F9;key:F5;debugwait:idle;settle;cosimdump" % (p, at, look, look), p + "/fw/timer.c", timeout=100, env=env)
+                  "key:F9;key:F5;debugwait:idle;cosimwait:over;settle;cosimdump" % (p, at, look, look), p + "/fw/timer.c", timeout=100, env=env)
         what = "%s, %s: " % (debugger, simulator)
         design, cursor = design_time(out), cursor_time(out)
         t.check(what + "stopped in the handler", any("timer_isr@%d" % at in l for l in out), True)
@@ -83,6 +83,19 @@ def test_debug(t):
         t.check(what + "the interrupt high, then cleared by the write stepped over", irq[:2], ["1", "0"])
         t.check(what + "the write on the bus, by its register", [l.split(" = ", 1)[1] for l in out if "decoded.wb" in l and ".write = " in l][1:2], ["W timer0.status = 0x00000001  done=1"])
         t.check(what + "over", out[-1].endswith(", its simulator ended"), True)
+
+
+def test_waves_with_no_watch(t):
+    # The folder's watch silent, as a Mac's may be of a file its writer still
+    # has open: the waves are read up to each stop all the same.
+    p = with_bench(t, "wb", simulators(t)[0])
+    with open(t.path("init.lua"), "a") as f:
+        f.write('blit.opt.panel.watch_poll = "always"\n')  # (looked at, once an hour)
+    look = "debugwait:stopped;cosimwait;debugwait:answers;settle;cosimdump;frame;wavewait;wavedump;"
+    out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;%skey:F10;%s" % (p, line_of(p + "/fw/timer.c", "void timer_isr") + 1, look, look),
+              p + "/fw/timer.c", timeout=170, env={**debuggers(t)[0][1], "BLIT_WATCH_POLL_MS": "3600000"})
+    cursor, design = cursor_time(out), design_time(out)
+    t.check("two stops, the cursor at each (%s, %s)" % (cursor, design), len(design) == 2 and design[0] < design[1] and there(cursor, design), True)
 
 
 def test_stopped_by_the_design(t):
