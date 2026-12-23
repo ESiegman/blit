@@ -30,7 +30,8 @@ public:
     // What changed in these folders since they were last seen. A folder
     // made is looked into (its files made); one taken away, its files as
     // last seen taken away. A folder not seen before tells only the files
-    // in it changed since the snapshots began.
+    // in it changed since the snapshots began. The file a save of blit's is
+    // written in until it takes the original's place (safewrite.hpp) is not told of.
     std::vector<FileChange> look(const std::vector<std::string>& dirs);
     // This folder seen with nothing in it (it was just made): what is there at the next look was made since.
     void seen_empty(const std::string& dir) { dirs_[dir]; }
