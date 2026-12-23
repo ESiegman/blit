@@ -102,6 +102,11 @@ int main() {
     check("a file", hardware_path("/home/me/dev/x"), false);
     check("relative", hardware_path("dev/ttyUSB0"), false);
     check("/dev itself", hardware_path("/dev"), false);
+    // Ports of debug servers and instruments.
+    check("OpenOCD's port", hardware_port(4444), "OpenOCD");
+    check("a SCPI instrument's port", hardware_port(5025), "a SCPI instrument");
+    check("a web server's port", hardware_port(80), "");
+    check("no port", hardware_port(0), "");
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

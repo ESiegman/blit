@@ -100,6 +100,7 @@ target_sources(blit PRIVATE
   hls.cpp
   holders.cpp
   htmldoc.cpp
+  httpask.cpp
   hungstacks.cpp
   ila.cpp
   imagetabs.cpp
@@ -147,6 +148,7 @@ target_sources(blit PRIVATE
   look.cpp
   loopback.cpp
   luaapi.cpp
+  luaapi_async.cpp
   luaapi_build.cpp
   luaapi_debug.cpp
   luaapi_embedded.cpp
@@ -189,6 +191,7 @@ target_sources(blit PRIVATE
   packs.cpp
   patchfiles.cpp
   pathmap.cpp
+  pathwatch.cpp
   pdftabs.cpp
   perfhud.cpp
   pgo.cpp
@@ -262,6 +265,7 @@ target_sources(blit PRIVATE
   systrace.cpp
   tabletabs.cpp
   tclsession.cpp
+  tcpclient.cpp
   termtabs.cpp
   tokens.cpp
   jsproject.cpp
