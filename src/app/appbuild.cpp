@@ -436,6 +436,7 @@ void App::build_found(u64 doc, std::vector<BuildProblem> found) {
     buildui_->builds.build_hidden(doc, hidden);
 }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
+    testing().stressed(doc, &results);  // (a test run many times at once: how far it is)
     testing().live(doc, results);  // (the Tests tab's run's: each as it ends)
     buildui_->builds.build_outcome(doc, std::move(results), outcome);
 }

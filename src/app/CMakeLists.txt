@@ -246,6 +246,7 @@ add_executable(blit
   apptest.cpp
   apptestchecks.cpp
   apptesthw.cpp
+  appteststress.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp
