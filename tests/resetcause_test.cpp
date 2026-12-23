@@ -117,7 +117,7 @@ int main() {
 
     const auto bad = [&](const char* text) { return reset_rules_read(text, &own, &why) ? "read" : why; };
     check("not JSON", bad("{"), "not JSON: line 1, column 2");
-    check("no list", bad("{}"), "it has no \"resets\" list");
+    check("no list", bad(R"({"resets":1})"), "it has no \"resets\" list");
     check("no registers", bad(R"({"resets":[{"name":"x"}]})"), "\"x\" names no \"registers\"");
     check("a register with no peripheral", bad(R"({"resets":[{"name":"x","registers":["CSR"]}]})"), "\"x\": \"CSR\" is not PERIPHERAL.REGISTER");
     check("a flag with no cause", bad(R"({"resets":[{"registers":["A.B"],"flags":[{"field":"F"}]}]})"), "\"reset 1\": a flag needs its \"field\" and its \"cause\"");

@@ -95,6 +95,7 @@
 #include "appdevices.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
+#include "appchip.hpp"
 #include "appregs.hpp"
 #include "apprtos.hpp"
 #include "appcrash.hpp"
@@ -298,10 +299,11 @@ struct App::Lent final : AppCore {
     bool board_stopped() override { return app.debug().board_stopped(); }
     std::string fault_title() override { return app.debug().fault_title(); }
     void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.dbg().debug_read_bytes(addr, len, std::move(then)); }
+    void write_memory(u64 addr, const std::string& bytes, std::function<void(bool)> then) override { app.dbg().debug_write_bytes(addr, bytes, std::move(then)); }
     void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.dbg().debug_repl(line, std::move(then)); }
     const Svd* svd() override { return app.debug().svd_now(); }
-    void board_regs_want(const std::vector<LiveSpan>& spans) override { app.dbg().debug_regs_want(spans); }
-    void board_regs_on(bool on) override { app.dbg().debug_regs_on(on); }
+    void board_regs_want(LiveFor who, const std::vector<LiveSpan>& spans) override { app.dbg().debug_regs_want(who, spans); }
+    void board_regs_on(LiveFor who, bool on) override { app.dbg().debug_regs_on(who, on); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
@@ -2004,6 +2006,7 @@ struct App::Lent final : AppCore {
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
         app.regs().stopped(stopped);
+        app.chip().stopped(stopped);
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
@@ -2160,6 +2163,7 @@ struct App::Features {
     RtosFeature rtos{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
     RegsFeature regs{core, core, core, core, core, core, core};
+    ChipFeature chip{core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2336,6 +2340,7 @@ CrashFeature& App::crash_decode() { return features().crash_decode; }
 RtosFeature& App::rtos() { return features().rtos; }
 PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
+ChipFeature& App::chip() { return features().chip; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }

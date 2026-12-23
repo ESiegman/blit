@@ -36,6 +36,7 @@
 #include "appmarkdown.hpp"
 #include "appemb.hpp"
 #include "apppio.hpp"
+#include "appchip.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
 #include "appscpi.hpp"
@@ -991,6 +992,13 @@ bool App::script_at(const std::string& arg, float* x, float* y) const {
 }
 
 void App::run_script(const char* script) {
+    // An embedded tab's or view's text, by whose it is.
+    const auto emb_dump = [this](const std::string& what) {
+        if (what == "pio") return pio().dump();
+        if (what == "regs" || what == "reset" || what == "snap") return regs().dump(what);
+        if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
+        return embedded().dump(what);
+    };
     std::string_view rest = script;
     if (!script_clock_ns_) script_clock_ns_ = now_ns();
     u64& clock_ns = script_clock_ns_;
@@ -2397,13 +2405,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
-        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap
-            const bool regs_own = arg == "regs" || arg == "reset" || arg == "snap";  // (appregs.cpp)
-            std::fprintf(stderr, "emb: %s\n", (arg == "pio" ? pio().dump() : regs_own ? regs().dump(arg) : embedded().dump(arg)).c_str());  // (pio: the PIO view's, apppio.cpp)
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover; appregs.cpp's: regs, reset, snap; appchip.cpp's: irqs, protection, rings; apppio.cpp's: pio
+            std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
             const size_t eq = arg.find('=');
             const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
-            auto dump = [&] { return what == "pio" ? pio().dump() : what == "regs" || what == "reset" || what == "snap" ? regs().dump(what) : embedded().dump(what); };  // (pio: the PIO view's, apppio.cpp)
+            auto dump = [&] { return emb_dump(what); };
             if (!settle_until([&] { return dump().find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", dump().c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());

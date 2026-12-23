@@ -1,0 +1,28 @@
+Interrupts: Arm NVIC
+recorded
+
+4 levels that interrupt one another, 2 orders within each (AIRCR.PRIGROUP is 5)
+
+                            level
+number interrupt  priority  -2  -1  0   1   2   3    main code
+   -14 NMI        fixed     ■   ▶   ▶   ▶   ▶   ▶    ▶
+   -13 HardFault  fixed     ·   ■   ▶   ▶   ▶   ▶    ▶
+   -12 MemManage  0         ·   ·   ■   ▶   ▶   ▶    ▶
+     8 TIMER0     1         ·   ·   ■   ▶   ▶   ▶    ▶
+     9 TIMER1     1         ·   ·   ■   ▶   ▶   ▶    ▶
+     0 UART0_RX   2         ·   ·   ·   ■   ▶   ▶    ▶
+         interrupts ETHERNET, SVCall, PendSV, SysTick, UART2_TX
+         is interrupted by NMI, HardFault, MemManage, TIMER0, TIMER1
+         of its level, taken before UART0_TX
+     1 UART0_TX   3         ·   ·   ·   ■   ▶   ▶    ▶
+    13 ETHERNET   4         ·   ·   ·   ·   ■   ▶    ▶
+    -5 SVCall     6         ·   ·   ·   ·   ·   ■    ▶
+    -2 PendSV     7         ·   ·   ·   ·   ·   ■    ▶
+    -1 SysTick    7         ·   ·   ·   ·   ·   ■    ▶
+     5 UART2_TX   7         ·   ·   ·   ·   ·   ■    ▶
+
+■ its own level: taken one after another, as listed, none interrupting another
+▶ interrupts a handler of that level
+· waits for the handlers of that level
+
+Enter names those one interrupts, or is interrupted by; a shows those not enabled
