@@ -348,6 +348,7 @@ const Plain kPlain[] = {
     {"gpu.status", &Config::gpu_status},
     {"wave.source_values", &Config::wave_source_values},
     {"debug.inline_values", &Config::debug_inline_values},
+    {"debug.registers", &Config::debug_registers},
     {"debug.debuginfod", &Config::debug_debuginfod},
     {"test.hypothesis_stats", &Config::test_hypothesis},
     {"python.strip_outputs", &Config::python_strip_outputs},

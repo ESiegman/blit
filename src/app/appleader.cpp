@@ -816,6 +816,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hI", "PIO state machines", "Show the PIO state machines");
     cmd("hn", "permissions", "Check the probe and serial port permissions");
     cmd("hG", "preview CubeMX generation", "Preview CubeMX's generation");
+    group("h,", "registers / memory");
+    cmd("h,s", "in the source", "Show registers in the source (or hide them)");
+    cmd("h,r", "why it last reset", "Show why the chip last reset");
+    cmd("h,m", "memory snapshot\xE2\x80\xA6", "Take a memory snapshot\xE2\x80\xA6");
+    cmd("h,c", "compare snapshots\xE2\x80\xA6", "Compare two memory snapshots\xE2\x80\xA6");
     group("ho", "rtos");
     cmd("hoo", "tasks and queues", "Show the RTOS's tasks and queues");
     cmd("hog", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");

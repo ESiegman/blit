@@ -106,17 +106,32 @@ private:
 
 // Spans to read: each variable's (address, size) gathered into reads of
 // at most `most` bytes, those within `gap` bytes of each other as one.
+// (`width`: the bits of each access, 8, 16 or 32: a register is read whole.)
 struct LiveSpan {
     u64 addr = 0;
     u32 len = 0;
+    u32 width = 8;
+    bool operator==(const LiveSpan&) const = default;
 };
 std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 most = 1024);
 
 // The reads' answers parsed: OpenOCD's `read_memory ADDR 8 N` (N numbers,
 // "0x3 0x0 ..."), QEMU's `xp /Nxb ADDR` ("0000000020000000: 0x03 0x00
-// ..." lines). False (why said) when it is not that: an error's words.
-bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why);
-bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why);
+// ..." lines); of 16 or 32 bits each (`width`), little-endian in the bytes.
+// False (why said) when it is not that: an error's words.
+bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
+bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why, u32 width = 8);
+
+// The board's registers as last read beside the debugger while it runs.
+struct LiveRegs {
+    bool session = false;  // (a board is being debugged; `running`: and it runs)
+    bool running = false;
+    std::string how;       // the second connection ("OpenOCD's Tcl port"), "" where there is none
+    std::string why_not;   // and why
+    u64 gen = 0;           // changes when what follows does
+    std::map<u64, std::string> bytes;  // (by the address of the span asked for)
+    std::string why;       // why they could not be read, "" when they were
+};
 
 // A request-answer link to a board's server: OpenOCD's Tcl port ("openocd")
 // or QEMU's QMP ("qemu"), dialed (`dial`: empty is TCP here), each read
@@ -128,8 +143,9 @@ public:
     LiveLink(const LiveLink&) = delete;
     LiveLink& operator=(const LiveLink&) = delete;
     // The bytes at addr; false (why) when it could not be had: the link
-    // is made again at the next read.
-    bool read(u64 addr, u32 n, std::string* out, std::string* why, int ms = 1000);
+    // is made again at the next read. In accesses of `width` bits (n a
+    // multiple of it): a peripheral's register is read whole, once.
+    bool read(u64 addr, u32 n, std::string* out, std::string* why, int ms = 1000, u32 width = 8);
     const std::string& kind() const { return kind_; }
 
 private:
