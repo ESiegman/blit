@@ -95,6 +95,7 @@
 #include "appdevices.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
+#include "appregs.hpp"
 #include "apprtos.hpp"
 #include "appcrash.hpp"
 #include "appblitcrash.hpp"
@@ -299,6 +300,10 @@ struct App::Lent final : AppCore {
     void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.dbg().debug_read_bytes(addr, len, std::move(then)); }
     void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.dbg().debug_repl(line, std::move(then)); }
     const Svd* svd() override { return app.debug().svd_now(); }
+    void board_regs_want(const std::vector<LiveSpan>& spans) override { app.dbg().debug_regs_want(spans); }
+    void board_regs_on(bool on) override { app.dbg().debug_regs_on(on); }
+    const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
+    std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
     Doc* find_doc(u64 id) override { return id ? app.find_doc(id) : nullptr; }
@@ -1917,6 +1922,7 @@ struct App::Lent final : AppCore {
     bool debug_hover_value(const std::string& expr, std::function<void(std::string value, std::string type)> then) override {
         return app.dbg().debug_hover_value(expr, std::move(then));
     }
+    bool register_at(const Doc& d, u64 line, size_t at, std::string* periph, std::string* reg) override { return app.regs().register_at(d, line, at, periph, reg); }
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) override {
         return app.dbg().debug_periph_hover(periph, reg, std::move(then));
     }
@@ -1998,6 +2004,7 @@ struct App::Lent final : AppCore {
         app.rtos().stopped(stopped);
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
+        app.regs().stopped(stopped);
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
@@ -2153,6 +2160,7 @@ struct App::Features {
     CrashFeature crash_decode{core, core};
     RtosFeature rtos{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
+    RegsFeature regs{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2328,6 +2336,7 @@ OwnCrashFeature& App::own_crashes() { return features().own_crashes; }
 CrashFeature& App::crash_decode() { return features().crash_decode; }
 RtosFeature& App::rtos() { return features().rtos; }
 PioFeature& App::pio() { return features().pio; }
+RegsFeature& App::regs() { return features().regs; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }

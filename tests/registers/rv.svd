@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The registers tests/registers/rv.c uses (tests/drive/registers.py). -->
+<device schemaVersion="1.3">
+  <name>RiscvBoard</name>
+  <size>32</size>
+  <access>read-write</access>
+  <peripherals>
+    <peripheral>
+      <name>GPIO0</name><description>Pins</description><baseAddress>0x10012000</baseAddress>
+      <registers>
+        <register><name>INPUT_VAL</name><description>Levels</description><addressOffset>0x0</addressOffset><access>read-only</access></register>
+        <register><name>INPUT_EN</name><description>Inputs</description><addressOffset>0x4</addressOffset></register>
+        <register><name>OUTPUT_EN</name><description>Outputs</description><addressOffset>0x8</addressOffset>
+          <fields>
+            <field><name>PIN5</name><description>The LED</description><bitOffset>5</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register><name>OUTPUT_VAL</name><description>Levels driven</description><addressOffset>0xC</addressOffset>
+          <fields>
+            <field><name>PIN5</name><description>The LED</description><bitOffset>5</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>PIN6</name><description>Nothing</description><bitOffset>6</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>RCU</name><description>Reset and clock unit</description><baseAddress>0x80002000</baseAddress>
+      <registers>
+        <register><name>RSTSCK</name><description>Why it was reset</description><addressOffset>0x24</addressOffset>
+          <fields>
+            <field><name>RSTFC</name><description>Clears the flags</description><bitOffset>24</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>EPRSTF</name><description>The pin</description><bitOffset>26</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>PORRSTF</name><description>Power</description><bitOffset>27</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>SWRSTF</name><description>Software</description><bitOffset>28</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>FWDGTRSTF</name><description>The watchdog</description><bitOffset>29</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

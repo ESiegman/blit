@@ -775,6 +775,62 @@ line that faulted says it too:
 UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC 0x08001a3c in motor.c:212
 ```
 
+#### Why it last reset
+
+**Show why the chip last reset** (`\h,r`) reads the register the chip keeps
+that in and says it in a line, then each flag that is set, what it means,
+those that come with another as a matter of course, and how they are
+cleared:
+
+```
+The independent watchdog ran out (IWDGRSTF)
+STM32, GD32 and CH32, read at this stop
+```
+
+It is read at each stop, and live while the board runs where the live watch
+can be. Starting to debug resets the board, which adds a cause of its own:
+**Attach to the running board** (`\ha`) joins it as it is. blit knows the
+STM32, GD32 and CH32 families, Nordic's nRF52, nRF53 and nRF91, the RP2040
+and RP2350, SAM, Kinetis, i.MX RT, the ESP32s, the FE310 and the K210, by
+the names their SVDs have for the register and its fields.
+
+Another chip is described in the project's `.blit/resets.json`, whose rules
+are looked at before blit's own:
+
+```json
+{ "resets": [ {
+    "name": "My SoC",
+    "registers": ["SYS.RSTINFO@0xF0001000"],
+    "flags": [
+      { "field": "WDT", "bits": "2", "cause": "the watchdog ran out", "implies": ["PIN"] },
+      { "field": "PIN", "bits": "0", "cause": "the reset pin was pulled low" } ],
+    "codes": [ { "field": "CAUSE", "bits": "7:4", "values": { "1": "power came on", "2": "the supply browned out" } } ],
+    "none": "nothing is recorded: it was cleared since",
+    "cleared": "Write 1 to RSTINFO's bit 31" } ] }
+```
+
+A register is named as the SVD names it, `PERIPHERAL.REGISTER`; `@ADDRESS`
+and each field's `bits` make it work with no SVD. `flags` are bits, one a
+cause, the most telling first; `implies` names those that are set with it
+anyway. `codes` are numbers, a cause each value.
+
+#### Memory compared
+
+**Take a memory snapshot…** (`\h,m`) keeps a stretch of the stopped
+board's memory: an expression (`rx_buf`, `*motor`: the whole object), or an
+expression or an address and a length (`rx_buf, 32`, `0x20000000, 4K`, up
+to 16 MB). One with a register in it that reading changes is refused, and
+says which. The last 50 are kept with blit's state for the project, so one
+from yesterday's build is there today.
+
+**Compare two memory snapshots…** (`\h,c`) asks for the earlier one, then
+for another, or for **the memory now**, which is read again at each stop.
+The tab has them side by side, sixteen bytes a row, the bytes that differ
+in the accent colour, rows that are the same folded away. **n** and **N** go
+to the next and the last row that differs, **a** shows every row or only
+those. Two that overlap are compared address by address; two that do not
+(the same buffer, moved by a new build), from the start of each.
+
 #### Peripherals
 
 A board whose run configuration names its SVD (`"svd":
@@ -850,8 +906,8 @@ read through a second connection to the board's server, which gdb cannot
 give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
 serves gdb and this at once, and a Cortex-M reads its memory while it
 runs), or QEMU's QMP (`xp`). A session started while the tab has
-expressions opens that connection; one started with none reads from the
-next session on. probe-rs's gdb server holds the probe alone, so for an
+expressions (or registers are shown in the source) opens that connection;
+one started with none reads from the next session on. probe-rs's gdb server holds the probe alone, so for an
 ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
 `board`; J-Link and pyOCD are not had yet. Values are read only while the
 tab is in front, and the tab is drawn again only when one changes; those
@@ -880,6 +936,43 @@ or it lives in a register: blit asks gdb where the name lives and says
 so on its lines instead of showing a stale value. **Probe this** on a
 probed name removes it; **Remove the probes** (`\du`) removes them all.
 Probes last as long as blit runs, as the live watch's expressions do.
+
+#### Registers in the source
+
+**Show registers in the source (or hide them)** (`\h,s`) draws the chip's
+registers, which its SVD names (see [Peripherals](#peripherals)), after the
+lines in view that read or write them:
+
+```
+TIMER0->CTRL = TIMER_CTRL_EN;       ● CTRL = 0x00000001  EN=1
+BOARD_LEDS = n & 3;                 ● LED0 = 0x00000002  LED1=1
+if (UART0->DATA) return;            ● DATA: not read: reading it changes it
+```
+
+After its value come the fields the line names, or, where it names none,
+those that changed and those that are not zero, up to four (`+3`: how many
+more). While the board runs they are read live, as often as the live watch
+is and through the same connection (OpenOCD's Tcl port or QEMU); with
+another debug server they are read at each stop, and say `(at the last
+stop)` while it runs. What changed is in the accent colour: at a stop,
+since the stop before; while it runs, since the last stop. Only the
+registers named in view are read, each whole, in one access of its own
+size, and never one that reading changes or one that is write only: those
+say so.
+
+A register is found however the source spells it: CMSIS's `GPIOA->ODR`,
+the Pico SDK's `sio_hw->gpio_out`, GigaDevice's `GPIO_OCTL(GPIOA)`,
+SiFive's `GPIO_REG(GPIO_OUTPUT_VAL)`, ESP-IDF's `GPIO_OUT_REG`, Rust's
+`dp.GPIOA.odr`; and through the project's own macros (`BOARD_LEDS`
+above), which blit expands from the file, the headers it includes and the
+`-D`s of its compile command, down to the address. The hover (**Cmd+I**,
+Vim's `K`) knows them the same way. C, C++ and Rust sources have them.
+
+They are off at first, since a chip's SVD may not say that reading one of
+its registers changes something: `"svd": { "no_read": [...] }` names more
+of those. `blit.opt.debug.registers = true` in `init.lua` shows them in every
+session. The connection that reads them live is opened as a session starts,
+if they are shown (or the live watch has expressions) by then.
 
 #### The live watch as a scope
 

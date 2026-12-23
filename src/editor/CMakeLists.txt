@@ -152,9 +152,12 @@ target_sources(blit PRIVATE
   logread.cpp
   matrixedit.cpp
   mdtable.cpp
+  memsnap.cpp
   numbercol.cpp
   numbuf.cpp
   refslot.cpp
+  regsource.cpp
+  resetcause.cpp
   splittree.cpp
   layouthistory.cpp
   toolchains.cpp

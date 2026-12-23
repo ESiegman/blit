@@ -84,6 +84,7 @@ public:
         virtual bool modal() = 0;          // (Vim's keys)
         virtual bool vim_normal_idle() = 0;  // (in Normal mode, nothing half typed)
         virtual bool inline_values() = 0;  // (debug.inline_values)
+        virtual bool registers() = 0;      // (debug.registers)
         virtual void notify(const std::string& text, int level = 0) = 0;
         // Whether a board may be flashed or attached to now: false when a
         // script asked and hardware is not armed for scripts (said so).
@@ -320,6 +321,12 @@ public:
     void debug_live_start(const BoardStreams& s);
     void debug_live_spans();
     void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
+    // The board's registers its sources name (appregs.cpp), read beside the
+    // live watch while it runs: exactly these spans; what was read last.
+    void debug_regs_want(const std::vector<struct LiveSpan>& spans);
+    void debug_regs_on(bool on);  // (whether they are to be: a session then opens the connection that reads them)
+    const struct LiveRegs& debug_regs();
+    std::shared_ptr<const struct Svd> debug_board_svd(std::string* why);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
     // Probes (the live watch drawn in the source while the board runs).

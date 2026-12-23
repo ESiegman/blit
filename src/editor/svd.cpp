@@ -321,21 +321,51 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why) {
 }
 
 void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
-    // (Registers whose read takes something away, which ST's SVDs (and
-    // others') do not mark with a readAction: a UART's received byte (and
-    // its RXNE, ORE flags), an SPI's or I2C's, an ADC's conversion (EOC),
-    // the RNG's number, a FIFO's word (SDMMC, DCMI, CRYP's output, SAI's,
-    // USB OTG's GRXSTSP), DFSDM's conversions. By the peripheral's name or
-    // group, then the register's (a cluster's last part).)
+    // (Registers whose read takes something away, which vendors' SVDs do
+    // not mark with a readAction: a UART's received byte (and its RXNE,
+    // ORE flags), an SPI's or I2C's, an ADC's conversion (EOC), the RNG's
+    // number, a FIFO's word (SDMMC, DCMI, CRYP's output, SAI's, USB OTG's
+    // GRXSTSP), DFSDM's conversions; a RISC-V PLIC's claim, which takes the
+    // interrupt; the RP2040's spinlocks, which a read locks. By the
+    // peripheral's name or group, then the register's (a cluster's last
+    // part; "^": the whole name, as an nRF's PSEL.RXD is only a pin's
+    // number), "*" for the rest of a name.)
     struct Rule {
         std::string_view family;
-        std::string_view regs[3];
+        std::string_view regs[5];
     };
     static const Rule kRules[] = {
-        {"USART", {"DR", "RDR"}}, {"UART", {"DR", "RDR"}},   {"LPUART", {"DR", "RDR"}},  {"SPI", {"DR", "RXDR"}},     {"I2S", {"DR", "RXDR"}},
-        {"I2C", {"DR", "RXDR"}},  {"ADC", {"DR"}},           {"RNG", {"DR"}},            {"DCMI", {"DR"}},            {"SDMMC", {"FIFO"}},
-        {"SDIO", {"FIFO"}},       {"CRYP", {"DOUT"}},        {"SAI", {"ADR", "BDR", "DR"}}, {"SPDIFRX", {"DR"}},      {"OTG", {"GRXSTSP"}},
-        {"USB_OTG", {"GRXSTSP"}}, {"DFSDM", {"RDATAR", "JDATAR"}}, {"FMPI2C", {"RXDR"}}, {"CEC", {"RXDR"}},           {"SWPMI", {"RDR"}},
+        {"USART", {"DR", "RDR", "DATA", "RXDATA"}},
+        {"UART", {"DR", "RDR", "RXDATA", "^RXD", "FIFO"}},
+        {"UART", {"UARTDR", "RBR", "DATA"}},
+        {"LPUART", {"DR", "RDR"}},
+        {"SPI", {"DR", "RXDR", "RXDATA", "SSPDR"}},
+        {"QSPI", {"RXDATA"}},
+        {"I2S", {"DR", "RXDR"}},
+        {"I2C", {"DR", "RXDR"}},
+        {"ADC", {"DR", "FIFO"}},
+        {"RNG", {"DR"}},
+        {"DCMI", {"DR"}},
+        {"SDMMC", {"FIFO"}},
+        {"SDIO", {"FIFO"}},
+        {"CRYP", {"DOUT"}},
+        {"SAI", {"ADR", "BDR", "DR"}},
+        {"SPDIFRX", {"DR"}},
+        {"OTG", {"*GRXSTSP*"}},
+        {"USB_OTG", {"*GRXSTSP*"}},
+        {"DFSDM", {"*RDATAR", "*JDATAR"}},
+        {"FMPI2C", {"RXDR"}},
+        {"CEC", {"RXDR"}},
+        {"SWPMI", {"RDR"}},
+        {"PLIC", {"*CLAIM*"}},
+        {"SIO", {"FIFO_RD", "SPINLOCK*", "*_POP_*"}},
+        {"PIO", {"RXF*"}},
+    };
+    const auto is = [](std::string_view name, std::string_view want) {
+        const bool any_before = want.starts_with('*'), any_after = want.ends_with('*');
+        if (any_before) want.remove_prefix(1);
+        if (any_after) want.remove_suffix(1);
+        return any_before && any_after ? name.find(want) != name.npos : any_before ? name.ends_with(want) : any_after ? name.starts_with(want) : name == want;
     };
     auto upper = [](std::string_view s) {
         std::string o(s);
@@ -353,10 +383,7 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more) {
             for (const Rule& rule : kRules) {
                 if (!name.starts_with(rule.family) && !group.starts_with(rule.family)) continue;
                 for (const std::string_view want : rule.regs)
-                    // (DFSDM's FLT0RDATAR, FLT1JDATAR by the end of the name;
-                    // USB OTG's FS_GRXSTSP_Device by what it has in it.)
-                    if (!want.empty() && (reg == want || (rule.family == "DFSDM" && reg.ends_with(want)) || (rule.family.ends_with("OTG") && reg.find(want) != std::string::npos)))
-                        r.read_clears = true;
+                    if (!want.empty() && (want[0] == '^' ? full == want.substr(1) : is(reg, want))) r.read_clears = true;
             }
         }
     }

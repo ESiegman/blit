@@ -1,0 +1,650 @@
+#include "regsource.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
+#include <utility>
+
+namespace blit {
+
+namespace {
+
+bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+std::string upper(std::string_view s) {
+    std::string o(s);
+    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return o;
+}
+
+bool same_nocase(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) { return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y)); });
+}
+
+// A piece of a line: a name, a number, or a mark ("->", "::", "<<", else
+// one character); where it is in the line (a macro's pieces: where the
+// macro's name is).
+struct Token {
+    std::string text;
+    u32 begin = 0, end = 0;
+    bool name() const { return std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_'; }
+    bool number() const { return std::isdigit(static_cast<unsigned char>(text[0])) != 0; }
+};
+
+// (Comments and strings left out.)
+std::vector<Token> tokens_of(std::string_view s) {
+    std::vector<Token> out;
+    for (size_t i = 0; i < s.size();) {
+        const char c = s[i];
+        if (std::isspace(static_cast<unsigned char>(c))) {
+            ++i;
+            continue;
+        }
+        if (s.substr(i, 2) == "//") break;
+        if (s.substr(i, 2) == "/*") {
+            const size_t e = s.find("*/", i + 2);
+            if (e == std::string_view::npos) break;
+            i = e + 2;
+            continue;
+        }
+        size_t e = i + 1;
+        if (c == '"' || c == '\'') {
+            // (A Rust lifetime ('a) or a digit's separator is no string: no quote to end it.)
+            size_t q = i + 1;
+            while (q < s.size() && s[q] != c) q += s[q] == '\\' ? 2 : 1;
+            if (q >= s.size() && c == '\'') {
+                i = e;
+                continue;
+            }
+            i = std::min(q, s.size() - 1) + 1;
+            continue;
+        }
+        if (word_char(c)) {
+            while (e < s.size() && (word_char(s[e]) || (s[e] == '\'' && std::isdigit(static_cast<unsigned char>(c)) && e + 1 < s.size() && std::isxdigit(static_cast<unsigned char>(s[e + 1]))))) ++e;
+        } else if (const std::string_view two = s.substr(i, 2); two == "->" || two == "::" || two == "<<" || two == ">>") {
+            e = i + 2;
+        }
+        out.push_back({std::string(s.substr(i, e - i)), static_cast<u32>(i), static_cast<u32>(e)});
+        i = e;
+    }
+    return out;
+}
+
+// A C or Rust number: 0x40020014UL, 1_000.
+std::optional<u64> number_of(std::string_view t) {
+    std::string d;
+    for (const char c : t)
+        if (c != '_' && c != '\'') d += c;
+    int base = 10;
+    size_t at = 0;
+    if (d.starts_with("0x") || d.starts_with("0X")) base = 16, at = 2;
+    else if (d.starts_with("0b") || d.starts_with("0B")) base = 2, at = 2;
+    char* end = nullptr;
+    const u64 v = std::strtoull(d.c_str() + at, &end, base);
+    if (end == d.c_str() + at) return {};
+    for (; *end; ++end)  // (its suffix)
+        if (!std::isalnum(static_cast<unsigned char>(*end))) return {};
+    return v;
+}
+
+// A sum, product or shift of numbers from token i on ("(0x40020000UL +
+// 0x14)"), i left after it: false when it is something else.
+struct Sum {
+    const std::vector<Token>& t;
+    size_t i;
+    int depth = 0;
+    std::optional<u64> atom() {
+        if (i >= t.size() || depth > 32) return {};
+        if (t[i].number()) return number_of(t[i++].text);
+        if (t[i].text == "(") {
+            // (A cast before a number: "(uint32_t)0x10", "(unsigned long)(...)".)
+            size_t c = i + 1;
+            while (c < t.size() && (t[c].name() || t[c].text == "*")) ++c;
+            if (c > i + 1 && c < t.size() && t[c].text == ")" && c + 1 < t.size() && (t[c + 1].number() || t[c + 1].text == "(")) {
+                i = c + 1;
+                ++depth;
+                const std::optional<u64> v = atom();
+                --depth;
+                return v;
+            }
+            ++i, ++depth;
+            const std::optional<u64> v = sum();
+            --depth;
+            if (!v || i >= t.size() || t[i].text != ")") return {};
+            ++i;
+            return v;
+        }
+        return {};
+    }
+    std::optional<u64> term() {
+        std::optional<u64> v = atom();
+        while (v && i < t.size() && t[i].text == "*") {
+            ++i;
+            const std::optional<u64> w = atom();
+            if (!w) return {};
+            v = *v * *w;
+        }
+        return v;
+    }
+    std::optional<u64> sum() {
+        std::optional<u64> v = term();
+        while (v && i < t.size() && (t[i].text == "+" || t[i].text == "-" || t[i].text == "|" || t[i].text == "<<")) {
+            const std::string op = t[i++].text;
+            const std::optional<u64> w = term();
+            if (!w) return {};
+            v = op == "+" ? *v + *w : op == "-" ? *v - *w : op == "|" ? *v | *w : *w < 64 ? *v << *w : 0;
+        }
+        return v;
+    }
+};
+
+// How a register is written in source, a row for each: the pieces between
+// blanks, P where the peripheral's name goes and R where the register's
+// does (each between "_" or the piece's ends), the rest as it is but for
+// upper and lower case.
+struct Spelling {
+    std::string_view of, form;
+    bool rust = false;    // (only in Rust)
+    bool exact = false;   // (the peripheral as the SVD writes it, or in capitals: "timer.count" is most likely a variable's member)
+};
+constexpr Spelling kSpellings[] = {
+    {"CMSIS", "P -> R"},
+    {"CMSIS on ARMv8-M", "P_NS -> R"},
+    {"CMSIS on ARMv8-M", "P_S -> R"},
+    {"Nordic's MDK", "NRF_P -> R"},
+    {"the Pico SDK", "P_hw -> R"},
+    {"the Pico SDK's secure and non-secure blocks", "P_ns_hw -> R"},
+    {"Rust's PAC crates, through a pointer", "P :: ptr ( ) ) . R", true},
+    {"Rust's PAC crates", "P . R", true},
+    {"ESP-IDF's register structs", "P . R", false, true},
+    {"ESP-IDF", "P_R_REG"},
+    {"TI's TivaWare", "P_R_R"},
+    {"LiteX", "P_R_write"},
+    {"LiteX", "P_R_read"},
+    {"LiteX", "CSR_P_R_ADDR"},
+    {"SiFive", "P_REG ( R )"},
+    {"GigaDevice", "R ( P )"},
+    {"a header of one name a register", "P_R", false, true},
+};
+
+struct Pattern {
+    const Spelling* row = nullptr;
+    std::vector<std::string> pieces;
+};
+
+const std::vector<Pattern>& patterns() {
+    static const std::vector<Pattern> all = [] {
+        std::vector<Pattern> out;
+        for (const Spelling& s : kSpellings) {
+            Pattern p;
+            p.row = &s;
+            for (size_t at = 0; at < s.form.size();) {
+                const size_t sp = std::min(s.form.find(' ', at), s.form.size());
+                p.pieces.emplace_back(s.form.substr(at, sp - at));
+                at = sp + 1;
+            }
+            out.push_back(std::move(p));
+        }
+        return out;
+    }();
+    return all;
+}
+
+// A piece of a pattern split at its "_": which parts are holes.
+std::vector<std::string_view> parts_of(std::string_view piece) {
+    std::vector<std::string_view> out;
+    for (size_t at = 0; at <= piece.size();) {
+        const size_t u = std::min(piece.find('_', at), piece.size());
+        out.push_back(piece.substr(at, u - at));
+        at = u + 1;
+    }
+    return out;
+}
+
+// What a name gives a piece's holes: every way to cut it (a "P_R" may be cut
+// at each of its "_"), as (peripheral, register).
+struct Cut {
+    std::string_view p, r;
+};
+std::vector<Cut> cuts_of(std::string_view piece, std::string_view name) {
+    const std::vector<std::string_view> parts = parts_of(piece);
+    const auto hole = [](std::string_view s) { return s == "P" || s == "R"; };
+    size_t first = 0, last = parts.size();
+    while (first < last && !hole(parts[first])) {  // (what is before the holes: "CSR_")
+        const std::string_view lit = parts[first];
+        if (name.size() <= lit.size() + 1 || !same_nocase(name.substr(0, lit.size()), lit) || name[lit.size()] != '_') return {};
+        name.remove_prefix(lit.size() + 1);
+        ++first;
+    }
+    while (last > first && !hole(parts[last - 1])) {
+        const std::string_view lit = parts[last - 1];
+        if (name.size() <= lit.size() + 1 || !same_nocase(name.substr(name.size() - lit.size()), lit) || name[name.size() - lit.size() - 1] != '_') return {};
+        name.remove_suffix(lit.size() + 1);
+        --last;
+    }
+    if (first == last) return {};
+    if (last - first == 1) return parts[first] == "P" ? std::vector<Cut>{{name, {}}} : std::vector<Cut>{{{}, name}};
+    std::vector<Cut> out;  // ("P_R")
+    for (size_t u = name.find('_', 1); u != std::string_view::npos && u + 1 < name.size(); u = name.find('_', u + 1)) out.push_back({name.substr(0, u), name.substr(u + 1)});
+    return out;
+}
+
+// The line's names with the project's macros in their places, each piece
+// where the macro was; macros in macros too, a few levels down.
+void expand(const std::vector<Token>& in, const RegMacros& macros, int depth, std::vector<Token>* out) {
+    constexpr size_t kMost = 4096;
+    for (size_t i = 0; i < in.size() && out->size() < kMost; ++i) {
+        const Token& t = in[i];
+        const auto it = depth < 12 && t.name() ? macros.find(t.text) : macros.end();
+        if (it == macros.end() || it->second.body.empty()) {
+            out->push_back(t);
+            continue;
+        }
+        const RegMacro& m = it->second;
+        u32 end = t.end;
+        std::vector<std::vector<Token>> args;
+        if (m.call) {
+            size_t j = i + 1;
+            if (j >= in.size() || in[j].text != "(") {
+                out->push_back(t);
+                continue;
+            }
+            int deep = 0;
+            args.emplace_back();
+            for (; j < in.size(); ++j) {
+                const std::string& x = in[j].text;
+                if (x == "(" && deep++ == 0) continue;
+                if (x == ")" && --deep == 0) break;
+                if (x == "," && deep == 1) args.emplace_back();
+                else args.back().push_back(in[j]);
+            }
+            if (j >= in.size()) {  // (its ")" is on another line)
+                out->push_back(t);
+                continue;
+            }
+            end = in[j].end;
+            i = j;
+        }
+        std::vector<Token> body;
+        for (Token& b : tokens_of(m.body)) {
+            const auto p = std::ranges::find(m.params, b.text);
+            if (m.call && p != m.params.end() && static_cast<size_t>(p - m.params.begin()) < args.size()) {
+                for (Token a : args[static_cast<size_t>(p - m.params.begin())]) a.begin = t.begin, a.end = end, body.push_back(std::move(a));
+            } else {
+                b.begin = t.begin, b.end = end;
+                body.push_back(std::move(b));
+            }
+        }
+        // (A macro that names itself is not expanded again: its own name is left out of what is looked up.)
+        if (std::ranges::any_of(body, [&](const Token& b) { return b.text == t.text; })) {
+            out->insert(out->end(), body.begin(), body.end());
+            continue;
+        }
+        expand(body, macros, depth + 1, out);
+    }
+}
+
+// "*(volatile uint32_t *)0x40020014" and "*(...)(BASE + 0x14)" from token i
+// (the "*"): the address, `end` the last token's.
+std::optional<u64> cast_address(const std::vector<Token>& t, size_t i, size_t* end) {
+    if (t[i].text != "*") return {};
+    size_t j = i + 1, open = 0;
+    while (j < t.size() && t[j].text == "(") ++j, ++open;  // ("*((volatile u32 *)0x...)")
+    if (!open || j >= t.size() || !t[j].name()) return {};
+    size_t names = 0;
+    while (j < t.size() && t[j].name()) ++j, ++names;
+    if (!names || j >= t.size() || t[j].text != "*") return {};
+    ++j;
+    while (j < t.size() && t[j].name()) ++j;  // ("* const")
+    if (j >= t.size() || t[j].text != ")") return {};
+    Sum s{t, j + 1};
+    const std::optional<u64> v = open > 1 ? s.sum() : s.atom();
+    if (!v) return {};
+    *end = s.i;
+    return v;
+}
+
+// A name with the digits it ends in taken off ("GPIO0", "UART1").
+std::string_view undigited(std::string_view s) {
+    while (!s.empty() && std::isdigit(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+    return s;
+}
+
+}  // namespace
+
+void reg_macros(std::string_view text, RegMacros* out, std::vector<std::string>* includes) {
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = std::min(text.find('\n', at), text.size());
+        std::string_view l = text.substr(at, nl - at);
+        const size_t from = l.find_first_not_of(" \t");
+        if (from == std::string_view::npos || l[from] != '#') {
+            at = nl + 1;
+            continue;
+        }
+        std::string whole;  // (its lines joined where each ends in a backslash)
+        for (;;) {
+            while (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+            const bool more = !l.empty() && l.back() == '\\';
+            if (more) l.remove_suffix(1);
+            whole += l;
+            at = nl + 1;
+            if (!more || at >= text.size()) break;
+            nl = std::min(text.find('\n', at), text.size());
+            l = text.substr(at, nl - at);
+        }
+        std::string_view d(whole);
+        d.remove_prefix(d.find('#') + 1);
+        while (!d.empty() && (d[0] == ' ' || d[0] == '\t')) d.remove_prefix(1);
+        const auto skip = [&](std::string_view w) {
+            if (!d.starts_with(w) || (d.size() > w.size() && word_char(d[w.size()]))) return false;
+            d.remove_prefix(w.size());
+            while (!d.empty() && (d[0] == ' ' || d[0] == '\t')) d.remove_prefix(1);
+            return true;
+        };
+        if (skip("include")) {
+            if (includes && d.size() > 2 && (d[0] == '"' || d[0] == '<')) {
+                const size_t e = d.find(d[0] == '"' ? '"' : '>', 1);
+                if (e != std::string_view::npos) includes->emplace_back(d.substr(1, e - 1));
+            }
+            continue;
+        }
+        if (!skip("define")) continue;
+        size_t n = 0;
+        while (n < d.size() && word_char(d[n])) ++n;
+        if (!n) continue;
+        const std::string name(d.substr(0, n));
+        d.remove_prefix(n);
+        RegMacro m;
+        if (!d.empty() && d[0] == '(') {
+            const size_t close = d.find(')');
+            if (close == std::string_view::npos) continue;
+            m.call = true;
+            std::string p;
+            for (const char c : d.substr(1, close - 1)) {
+                if (c == ',') m.params.push_back(std::exchange(p, {}));
+                else if (word_char(c)) p += c;
+            }
+            if (!p.empty()) m.params.push_back(std::move(p));
+            d.remove_prefix(close + 1);
+        }
+        while (!d.empty() && std::isspace(static_cast<unsigned char>(d[0]))) d.remove_prefix(1);
+        while (!d.empty() && std::isspace(static_cast<unsigned char>(d.back()))) d.remove_suffix(1);
+        if (d.size() > 4000) continue;  // (no register's)
+        m.body = std::string(d);
+        (*out)[name] = std::move(m);
+    }
+}
+
+RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
+    // (The names as the SVD writes them first, then what else each may go by, where no other has that name.)
+    for (const SvdPeripheral& p : svd_->peripherals) peripherals_.emplace(upper(p.name), &p);
+    std::map<std::string, std::vector<const SvdPeripheral*>, std::less<>> numbered;  // ("UART": UART0, UART1)
+    for (const SvdPeripheral& p : svd_->peripherals) {
+        const std::string n = upper(p.name);
+        for (const std::string_view end : {"_NS", "_S"})  // (a security state's own copy, as some name them)
+            if (n.ends_with(end)) peripherals_.emplace(n.substr(0, n.size() - end.size()), &p);
+        numbered[std::string(undigited(n))].push_back(&p);
+    }
+    for (const auto& [bare, those] : numbered) {
+        if (bare.empty() || those.size() != 1) continue;  // ("GPIO" for the only GPIO0, and "GPIO0" for the only GPIO)
+        peripherals_.emplace(bare, those[0]);
+        peripherals_.emplace(bare + "0", those[0]);
+    }
+    for (const SvdPeripheral& p : svd_->peripherals) {
+        auto& regs = regs_[&p];
+        for (const SvdRegister& r : p.registers) {
+            regs.emplace(upper(r.name), &r);
+            by_address_.emplace(r.address, At{&p, &r});
+        }
+        // ("RCC_CSR" in RCC, "UARTDR" in UART0: also by what is after the
+        // peripheral's or its group's name; "ISER[0]" and "BRR.BRR0" also
+        // as ISER0 and BRR0.)
+        const std::string n = upper(p.name), g = upper(p.group);
+        for (const SvdRegister& r : p.registers) {
+            const std::string full = upper(r.name);
+            for (const std::string_view before : {std::string_view(n), std::string_view(g), undigited(n)}) {
+                if (before.empty() || full.size() <= before.size() || !full.starts_with(before)) continue;
+                std::string_view rest = std::string_view(full).substr(before.size());
+                if (rest[0] == '_') rest.remove_prefix(1);
+                if (!rest.empty() && !std::isdigit(static_cast<unsigned char>(rest[0]))) regs.emplace(std::string(rest), &r);
+            }
+            std::string flat;
+            for (const char c : full)
+                if (c == '.') flat += '_';
+                else if (c != '[' && c != ']') flat += c;
+            regs.emplace(flat, &r);
+        }
+    }
+}
+
+RegIndex::At RegIndex::look(std::string_view peripheral, std::string_view reg, bool exact) const {
+    const auto p = peripherals_.find(upper(peripheral));
+    if (p == peripherals_.end()) return {};
+    if (exact && peripheral != p->second->name && peripheral != upper(peripheral)) return {};
+    const auto& regs = regs_.at(p->second);
+    const std::string name = upper(reg);
+    if (const auto r = regs.find(name); r != regs.end()) return {p->second, r->second};
+    // (The register with the family's name before it: "GPIO_OCTL" of GPIOA,
+    // "UART_REG_TXCTRL" of UART0.)
+    const std::string full = upper(p->second->name), group = upper(p->second->group);
+    for (size_t u = name.find('_', 2); u != std::string::npos && u + 1 < name.size(); u = name.find('_', u + 1)) {
+        std::string_view family(name.data(), u);
+        const bool reg_word = family.ends_with("_REG");
+        if (reg_word) family.remove_suffix(4);
+        if (family == full || family == group || full.starts_with(family)) {
+            if (const auto r = regs.find(name.substr(u + 1)); r != regs.end()) return {p->second, r->second};
+        }
+    }
+    return {};
+}
+
+const SvdRegister* RegIndex::named(std::string_view peripheral, std::string_view reg, const SvdPeripheral** of) const {
+    const At a = look(peripheral, reg, false);
+    if (of) *of = a.peripheral;
+    return a.reg;
+}
+
+namespace {
+
+// The bits a line shifts something into ("1 << 5", "(3u << (5 * 2))"), and
+// the names on it.
+struct LineNames {
+    std::vector<std::string> names;
+    u64 bits = 0;
+};
+
+LineNames names_on(const std::vector<Token>& raw, const std::vector<Token>& expanded) {
+    LineNames out;
+    for (const Token& t : raw)
+        if (t.name()) out.names.push_back(upper(t.text));
+    for (size_t i = 0; i + 2 < expanded.size(); ++i) {
+        if (!expanded[i].number() || expanded[i + 1].text != "<<") continue;
+        const std::optional<u64> v = number_of(expanded[i].text);
+        Sum s{expanded, i + 2};
+        const std::optional<u64> by = s.atom();
+        if (v && by && *by < 64) out.bits |= *v << *by;
+    }
+    return out;
+}
+
+bool field_named(const SvdRegister& r, const SvdField& f, const LineNames& on) {
+    if ((on.bits & f.mask()) && !(f.width >= r.size)) return true;
+    const std::string n = upper(f.name);
+    if (n.empty() || f.width >= r.size || n == upper(r.name)) return false;
+    for (std::string_view w : on.names) {
+        for (const std::string_view end : {"_MSK", "_POS", "_MASK", "_SHIFT", "_BIT", "_BITS", "_LSB", "_M", "_S", "_V"})
+            if (w.size() > end.size() && w.ends_with(end)) {
+                w.remove_suffix(end.size());
+                break;
+            }
+        if (w == n) return true;
+        if (w.size() > n.size() + 1 && w.ends_with(n) && w[w.size() - n.size() - 1] == '_') return true;
+        // (A value of it: USART_CR2_STOP_1, GPIO_MODER_MODER5_0.)
+        const std::string_view bare = undigited(w);
+        if (bare.size() < w.size() && bare.size() > n.size() + 1 && bare.back() == '_') {
+            const std::string_view v = bare.substr(0, bare.size() - 1);
+            if (v.size() > n.size() + 1 && v.ends_with(n) && v[v.size() - n.size() - 1] == '_') return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<RegUse> RegIndex::find(std::string_view line, const RegMacros& macros, std::string_view language) const {
+    std::vector<RegUse> out;
+    if (line.find_first_not_of(" \t") == std::string_view::npos) return out;
+    const bool rust = language == "rust";
+    if (!rust && line[line.find_first_not_of(" \t")] == '#') return out;  // (a macro's own definition, an #if)
+    const std::vector<Token> raw = tokens_of(line);
+    std::vector<Token> open;
+    if (!macros.empty()) expand(raw, macros, 0, &open);
+
+    const auto add = [&](u32 begin, u32 end, At a) {
+        if (std::ranges::any_of(out, [&](const RegUse& u) { return u.reg == a.reg; })) return;
+        out.push_back({begin, end, a.peripheral, a.reg, {}});
+    };
+    const auto scan = [&](const std::vector<Token>& t) {
+        for (size_t i = 0; i < t.size();) {
+            size_t next = i + 1;
+            if (size_t end = 0; const std::optional<u64> a = cast_address(t, i, &end)) {
+                if (const auto it = by_address_.find(*a); it != by_address_.end()) add(t[i].begin, t[end - 1].end, it->second);
+                i = end;
+                continue;
+            }
+            for (const Pattern& p : patterns()) {
+                if ((p.row->rust && !rust) || i + p.pieces.size() > t.size()) continue;
+                if (p.row->of.starts_with("ESP-IDF") && rust) continue;
+                std::vector<Cut> cuts{{}};
+                bool fits = true;
+                for (size_t k = 0; k < p.pieces.size() && fits; ++k) {
+                    const Token& tok = t[i + k];
+                    const std::string& piece = p.pieces[k];
+                    if (!word_char(piece[0])) {
+                        fits = tok.text == piece;
+                    } else if (!tok.name()) {
+                        fits = false;
+                    } else if (piece == "ptr") {
+                        fits = tok.text == piece || tok.text == "PTR";
+                    } else {
+                        std::vector<Cut> with;
+                        for (const Cut& c : cuts_of(piece, tok.text))
+                            for (const Cut& had : cuts) with.push_back({c.p.empty() ? had.p : c.p, c.r.empty() ? had.r : c.r});
+                        cuts = std::move(with);
+                        fits = !cuts.empty();
+                    }
+                }
+                if (!fits) continue;
+                size_t last = i + p.pieces.size() - 1;
+                At a;
+                for (const Cut& c : cuts) {
+                    // (One of an array: "NVIC->ISER[1]", "ISER1" or "ISER[1]" in the SVD; one with no number known is not one register.)
+                    if (last + 3 < t.size() && t[last + 1].text == "[" && t[last + 3].text == "]") {
+                        if (const std::optional<u64> n = t[last + 2].number() ? number_of(t[last + 2].text) : std::nullopt) a = look(c.p, std::string(c.r) + std::to_string(*n), p.row->exact);
+                        if (a.reg) last += 3;
+                    }
+                    if (!a.reg) a = look(c.p, c.r, p.row->exact);
+                    if (a.reg) break;
+                }
+                if (!a.reg) continue;
+                add(t[i].begin, t[last].end, a);
+                next = last + 1;
+                break;
+            }
+            i = next;
+        }
+    };
+    scan(raw);
+    if (!open.empty()) scan(open);
+    std::ranges::stable_sort(out, {}, &RegUse::begin);
+    if (out.empty()) return out;
+    const LineNames on = names_on(raw, open.empty() ? raw : open);
+    for (RegUse& u : out)
+        for (const SvdField& f : u.reg->fields)
+            if (field_named(*u.reg, f, on)) u.fields.push_back(&f);
+    return out;
+}
+
+std::string reg_name(const RegUse& use, bool full) { return full ? use.peripheral->name + "." + use.reg->name : use.reg->name; }
+
+std::vector<RegWord> reg_words(const RegUse& use, u64 value, const u64* before, bool full, size_t most) {
+    const SvdRegister& r = *use.reg;
+    std::vector<RegWord> out;
+    out.push_back({reg_name(use, full) + " = ", RegWord::kQuiet});
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::min<u32>((r.size + 3) / 4, 16)), static_cast<unsigned long long>(value));
+    out.push_back({b, before && *before != value ? RegWord::kChanged : RegWord::kValue});
+    std::vector<const SvdField*> shown = use.fields;
+    size_t left = 0;
+    if (shown.empty()) {
+        std::vector<const SvdField*> others;
+        for (const SvdField& f : r.fields) {
+            if (f.width >= r.size) continue;  // (the whole of it: the value says it)
+            if (before && svd_field_value(f, *before) != svd_field_value(f, value)) shown.push_back(&f);
+            else if (svd_field_value(f, value)) others.push_back(&f);
+        }
+        shown.insert(shown.end(), others.begin(), others.end());
+    }
+    if (shown.size() > most) left = shown.size() - most, shown.resize(most);
+    std::ranges::stable_sort(shown, std::greater{}, &SvdField::lsb);
+    for (const SvdField* f : shown) {
+        const u64 v = svd_field_value(*f, value);
+        std::string said = svd_value_name(*f, v);
+        if (said.size() > 24) said.resize(24);
+        // (A name that only repeats the number ("0", "B_0x1") says no more than it.)
+        if (said.empty() || std::isdigit(static_cast<unsigned char>(said[0])) || said.starts_with("B_0x")) {
+            std::snprintf(b, sizeof b, v > 9 ? "0x%llx" : "%llu", static_cast<unsigned long long>(v));
+            said = b;
+        }
+        out.push_back({"  " + f->name + "=", RegWord::kQuiet});
+        out.push_back({said, before && svd_field_value(*f, *before) != v ? RegWord::kChanged : RegWord::kValue});
+    }
+    if (left) out.push_back({"  +" + std::to_string(left), RegWord::kQuiet});
+    return out;
+}
+
+std::string reg_unread(const SvdRegister& r) {
+    if (r.read_clears) return "not read: reading it changes it";
+    if (r.access == "write-only" || r.access == "writeOnce") return "write only";
+    return {};
+}
+
+std::vector<LiveSpan> reg_spans(const std::vector<const SvdRegister*>& regs, u32 most) {
+    std::vector<LiveSpan> all;
+    for (const SvdRegister* r : regs) {
+        const u32 bits = r->size <= 8 ? 8 : r->size <= 16 ? 16 : 32;  // (a 64-bit one in two halves: a 32-bit bus has no wider access)
+        all.push_back({r->address, r->size <= 32 ? bits / 8 : r->size / 8, bits});
+    }
+    std::ranges::sort(all, [](const LiveSpan& a, const LiveSpan& b) { return a.addr != b.addr ? a.addr < b.addr : a.len > b.len; });
+    std::vector<LiveSpan> out;
+    for (const LiveSpan& s : all) {
+        if (!out.empty()) {
+            LiveSpan& o = out.back();
+            if (s.addr + s.len <= o.addr + o.len) continue;  // (the same one again)
+            if (s.width == o.width && s.addr == o.addr + o.len && o.len + s.len <= most) {
+                o.len += s.len;
+                continue;
+            }
+        }
+        out.push_back(s);
+    }
+    return out;
+}
+
+bool reg_from(const std::map<u64, std::string>& got, const SvdRegister& r, u64* value) {
+    const u32 len = std::min<u32>(std::max<u32>(r.size / 8, 1), 8);
+    auto it = got.upper_bound(r.address);
+    if (it == got.begin()) return false;
+    --it;
+    const u64 at = r.address - it->first;
+    if (at + len > it->second.size()) return false;
+    u64 v = 0;
+    for (u32 i = len; i-- > 0;) v = v << 8 | static_cast<u8>(it->second[static_cast<size_t>(at) + i]);
+    *value = v;
+    return true;
+}
+
+}  // namespace blit
