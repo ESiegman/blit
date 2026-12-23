@@ -706,15 +706,7 @@ struct Worker {
 }  // namespace
 
 const Reg* bits_register(const std::vector<std::pair<std::string, RegMap>>& maps, std::string_view signal, u64 width, std::string* from) {
-    // (A signal named for a register: its own name, or with what says it is one.)
-    std::vector<std::string> names{lower(signal.substr(signal.rfind('.') == std::string_view::npos ? 0 : signal.rfind('.') + 1))};
-    for (size_t i = 0; i < names.size() && names.size() < 32; ++i) {
-        const std::string n = names[i];
-        for (const std::string_view end : {"_q", "_d", "_r", "_reg", "_ff", "_next", "_nxt", "_i", "_o"})
-            if (n.size() > end.size() && n.ends_with(end)) names.push_back(n.substr(0, n.size() - end.size()));
-        for (const std::string_view start : {"r_", "reg_", "s_"})
-            if (n.size() > start.size() && n.starts_with(start)) names.push_back(n.substr(start.size()));
-    }
+    const std::vector<std::string> names = reg_signal_names(signal);
     auto alike = [](const Reg& a, const Reg& b) {
         return std::ranges::equal(a.fields, b.fields, [](const RegField& x, const RegField& y) { return x.name == y.name && x.lsb == y.lsb && x.width == y.width; });
     };

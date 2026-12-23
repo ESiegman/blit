@@ -144,6 +144,39 @@ int main() {
     check("a register from them", reg_from(got, *arm.named("USART2", "CR2"), &v) && v == 0x08070605 ? "ok" : std::to_string(v), "ok");
     check("(one not read)", reg_from(got, *arm.named("USART2", "DR"), &v) ? "read" : "not", "not");
 
+    // A jump from a name to its register, and every line of the firmware that names one.
+    const std::string ctrl = field("en", 0) + field("irq_en", 1);
+    const RegIndex soc(svd_of(periph("timer0", "0x40000000", reg("ctrl", "0x0", ctrl) + reg("load", "0x4")) + periph("timer1", "0x40001000", reg("ctrl", "0x0", ctrl) + reg("load", "0x4"))));
+    const std::string header =
+        "#define TIMER1_BASE 0x40001000u\n#define TIMER_CTRL_OFFSET 0x0\n#define TIMER_LOAD_OFFSET 0x4\n#define TIMER_CTRL_EN (1u << 0)\n"
+        "#define REG32(a) (*(volatile uint32_t *)(a))\n#define T1_CTRL REG32(TIMER1_BASE + TIMER_CTRL_OFFSET)\n#define OTHER 7\n";
+    RegMacros macros;
+    reg_macros(header, &macros);
+    const auto jump = [&](std::string_view line, std::string_view name) {
+        const std::optional<RegUse> u = soc.at(line, line.find(name), macros);
+        return !u ? std::string("none") : reg_name(*u, true) + (u->fields.empty() ? "" : "[" + u->fields[0]->name + "]");
+    };
+    check("a macro that is a register's address", jump("    T1_CTRL |= 1;", "T1_CTRL"), "timer1.ctrl");
+    check("an address worked out", jump("REG32(TIMER1_BASE + TIMER_LOAD_OFFSET) = 5;", "REG32"), "timer1.load");
+    check("an offset, of a family of two", jump("REG32(base + TIMER_LOAD_OFFSET) = 5;", "TIMER_LOAD"), "timer0.load");
+    check("its own #define", jump("#define TIMER_LOAD_OFFSET 0x4", "TIMER_LOAD"), "timer0.load");
+    check("a field's macro", jump("x = TIMER_CTRL_EN;", "TIMER_CTRL_EN"), "timer0.ctrl[en]");
+    check("an accessor's address", jump("Xil_Out32(0x40001000 + TIMER_LOAD_OFFSET, 5);", "Xil_Out32"), "timer1.load");
+    check("the kernel's, the address after the value", jump("writel(5, (void *)0x40001004);", "writel"), "timer1.load");
+    check("no register", jump("int x = OTHER;", "OTHER"), "none");
+    const std::vector<RegText> firmware = {
+        {"/p/regs.h", header, "c"},
+        {"/p/main.c", "#include \"regs.h\"\nvoid f(void) {\n    T1_CTRL = TIMER_CTRL_EN;\n    g(OTHER);\n    REG32(base + TIMER_LOAD_OFFSET) = 1;\n}\n", "c"},
+        {"/p/main.rs", "fn main() {\n    dp.TIMER1.ctrl.write(|w| w.en().set_bit());\n}\n", "rust"},
+    };
+    const auto lines_of = [&](const char* p, const char* r) {
+        std::string out;
+        for (const RegHit& h : reg_hits(soc, firmware, {soc.named(p, r)})) out += h.path.substr(3) + ":" + std::to_string(h.line + 1) + (h.defines ? "# " : " ");
+        return out;
+    };
+    check("a register's lines", lines_of("timer1", "ctrl"), "main.c:3 main.rs:2 regs.h:2# regs.h:4# regs.h:6# ");
+    check("one of a family", lines_of("timer1", "load"), "main.c:5 regs.h:3# ");
+
     if (!failed) std::printf("regsource: ok\n");
     return failed ? 1 : 0;
 }

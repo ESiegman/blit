@@ -60,6 +60,7 @@ struct IlaFeature::IlaUi {
     bool have = false;
     enum Busy : u8 { kIdle, kReading, kSetting, kWaiting, kProgramming, kLent } busy = kIdle;
     bool connected = false;  // Vivado has the cable open for it
+    bool reached = false;    // (and the FPGA answered on it)
     u64 since_ns = 0;  // (when the wait for the trigger started)
     i64 shown_s = -1;
     u32 wait_minutes = 1;
@@ -137,15 +138,34 @@ bool IlaFeature::taken() {
 void IlaFeature::show(bool vio) {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open a folder first", 1);
+    project(*root);
+    IlaUi& u = *ui_;
+    if (vio) u.to_vio = true, u.placed = false;
+    // (The captures kept in the project.)
+    u.captures.clear();
+    const std::string ila = project_state(u.root, "ila");
+    std::vector<FsEntry> kept = fs_list(ila);
+    std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
+    for (const FsEntry& e : kept)
+        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(ila + "/" + e.name, std::string());
+    Doc* d = panels_.view_open(&u.doc, "ILA");
+    d->no_numbers = true;
+    fill(-1);
+    if (!hdl_tools_.tcl_vivado()) return;
+    docs_.show_doc(u.doc);  // (the ILA tab in front again, with the keyboard)
+    read(true);
+}
+
+// The project it is for, and its probes file and bitstream as they are now.
+void IlaFeature::project(const std::string& root) {
     if (!ui_) ui_ = std::make_shared<IlaUi>();
     IlaUi& u = *ui_;
-    if (u.root != *root) {
+    if (u.root != root) {
         const u64 doc = u.doc;
         u = IlaUi{};
         u.doc = doc;
-        u.root = *root;
+        u.root = root;
     }
-    if (vio) u.to_vio = true, u.placed = false;
     // (The newest probes file under the project, and the bitstream beside it.)
     std::vector<SimDump> ltx, bits;
     std::string host, there;
@@ -165,38 +185,43 @@ void IlaFeature::show(bool vio) {
             if (b.path == want) u.bit = u.root + "/" + b.path;
     }
     if (u.bit.empty() && !bits.empty()) u.bit = u.root + "/" + bits.front().path;
-    // (The captures kept in the project.)
-    u.captures.clear();
-    const std::string ila = project_state(u.root, "ila");
-    std::vector<FsEntry> kept = fs_list(ila);
-    std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
-    for (const FsEntry& e : kept)
-        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(ila + "/" + e.name, std::string());
-    Doc* d = panels_.view_open(&u.doc, "ILA");
-    d->no_numbers = true;
-    fill(-1);
-    if (!hdl_tools_.tcl_vivado()) return;
-    docs_.show_doc(u.doc);  // (the ILA tab in front again, with the keyboard)
-    read(true);
+}
+
+void IlaFeature::hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) {
+    const std::string* root = workspace_.open_folder();
+    if (!root) return then(false, "Open a folder first");
+    if (!ui_ || ui_->root != *root) project(*root);
+    if (ui_->busy == IlaUi::kWaiting) return then(false, "Vivado waits for the ILA's trigger");
+    if (ui_->busy == IlaUi::kLent) return then(false, "The cable is in use by another tool");
+    const bool there = hdl_tools_.tcl_vivado_there();
+    if (!there && !hdl_tools_.tcl_vivado()) return then(false, "No Vivado to reach the FPGA with");
+    const auto send = [this, tcl, then] {
+        const u64 id = hdl_tools_.tcl_send(tcl, [then](const TclEvent& e) { then(e.ok, e.ok ? e.result : "Vivado: " + e.result); });
+        if (!id) then(false, "Vivado's session has ended");
+    };
+    if (there && ui_->connected && ui_->reached) return send();
+    read(true, [this, send, then](bool ok) { ok ? send() : then(false, ui_ ? ui_->said : std::string()); });
 }
 
 // The ILA's state asked of Vivado (connected first: the server, the
 // target, the FPGA, the probes file).
-void IlaFeature::read(bool connect) {
+void IlaFeature::read(bool connect, std::function<void(bool ok)> then) {
     IlaUi& u = *ui_;
     if (u.busy == IlaUi::kLent) return;
     if (connect) {
         if (const std::string who = devices_.devices().in_the_way(claim(), "ila"); !who.empty()) {
             u.said = "The cable is in use: " + who, u.said_error = true;
-            return fill(-1);
+            fill(-1);
+            return then ? then(false) : void();
         }
-        u.connected = true;
+        u.connected = true, u.reached = false;
     }
     u.busy = IlaUi::kReading;
     fill(-1);
-    hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this](const TclEvent& e) {
+    hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this, connect, then = std::move(then)](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
+        if (connect) v.reached = e.ok;
         if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
         std::string why;
         if (!e.ok) {
@@ -209,6 +234,7 @@ void IlaFeature::read(bool connect) {
             else if (v.said_error) v.said.clear(), v.said_error = false;
         }
         fill(-1);
+        if (then) then(e.ok);
     });
 }
 

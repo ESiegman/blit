@@ -25,10 +25,15 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     bool busy() const;
     std::string dump();
+    // Tcl for the FPGA on the board (another feature's: a bus bridge), run in
+    // the session that holds its cable, connected first if it is not; its
+    // answer, or why there is none.
+    void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then);
 
 private:
     struct IlaUi;
-    void read(bool connect);
+    void project(const std::string& root);
+    void read(bool connect, std::function<void(bool ok)> then = {});
     void send_set(const std::string& tcl);  // (a change sent to Vivado, then the state read again)
     void capture(bool now);
     bool taken();  // (it waits for its trigger, or the cable is lent: said)

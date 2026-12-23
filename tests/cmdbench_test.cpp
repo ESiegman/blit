@@ -173,6 +173,7 @@ int main() {
 
     // Really timed: a known difference in the right order; a command whose
     // every third run is far slower marked noisy; one that fails, not timed.
+    // (Known by far: a loaded machine takes 0.1 s more or less to start sh.)
     const std::string file = "cmdbench_test." + std::to_string(reinterpret_cast<std::uintptr_t>(&b) % 1000003) + ".json", count = file + ".n";
     auto timed = [&](CmdBench* out) {
         std::string text;
@@ -185,7 +186,7 @@ int main() {
         return cmdbench_read(text, out);
     };
     CmdBench t;
-    check("timed", run({"--warmup", "1", "--runs", "6", "--seconds", "0", "--export-json", file, "--", "sleep 0.12", "sleep 0.02"}) == 0 && timed(&t) && t.commands.size() == 2 && t.commands[0].times.size() == 6);
+    check("timed", run({"--warmup", "1", "--runs", "6", "--seconds", "0", "--export-json", file, "--", "sleep 0.6", "sleep 0.02"}) == 0 && timed(&t) && t.commands.size() == 2 && t.commands[0].times.size() == 6);
     if (t.commands.size() == 2) {
         const std::vector<CmdRank> r = cmdbench_rank(t);
         check("the quicker first, the slower known to be", r[0].at == 1 && r[1].against.verdict == 1);

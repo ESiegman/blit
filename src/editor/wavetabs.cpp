@@ -61,6 +61,7 @@
 #include "hdlexpr.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "regspace.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -294,11 +295,14 @@ struct WaveView {
         const Wave* on = nullptr;  // (the reading its variables are in: null, none yet)
         u64 upto = ~0ull;          // (how far that reading was read when it was decoded)
         size_t here = 0;           // (and how many of its lanes were here: another machine's come as they are wanted)
+        const RegSpace* regs = nullptr;  // (the registers it named)
+        bool names_registers() const { return !text.starts_with(kVirtual) && text.find(" regs=") != std::string::npos; }
         std::vector<u32> vars;
         bool rows = false;         // (its rows in the list)
         std::string error;
     };
     std::vector<Decoder> decoders;
+    std::shared_ptr<const RegSpace> regs;  // (the project's registers, as the decoders last had them)
     std::string decoded;  // (what the last decoding said, for the tests)
     std::vector<WaveRow> rows;
     // The scales of rows drawn as plots: each lane's (in each format) lowest
@@ -1081,19 +1085,24 @@ void rows_again(WaveView& v);
 void decode(WaveView& v, WaveTabs::Host& host) {
     if (!v.started || v.decoders.empty() || !(v.now.done || v.now.settled)) return;
     const size_t here = v.wave->lanes.size() - static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1}));
-    bool due = false;
-    for (const WaveView::Decoder& d : v.decoders) due |= d.on != v.wave.get() || d.upto != v.now.reached || d.here != here;
-    if (!due) return;
+    // (One that names registers waits for them to be read, and has them again when they are other ones.)
+    std::shared_ptr<const RegSpace> regs;
+    const bool named = std::ranges::any_of(v.decoders, &WaveView::Decoder::names_registers), ready = !named || host.registers(&regs);
+    const auto is_due = [&](const WaveView::Decoder& d) {
+        return (ready || !d.names_registers()) && (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || (d.names_registers() && d.regs != regs.get()));
+    };
+    if (std::ranges::none_of(v.decoders, is_due)) return;
     std::unique_lock lock(v.wave->mu, std::try_to_lock);
     if (!lock.owns_lock()) return;
     Wave& w = *v.wave;
     bool added = false;
     for (WaveView::Decoder& d : v.decoders) {
-        if (d.on == &w && d.upto == v.now.reached && d.here == here) continue;
+        if (!is_due(d)) continue;
         if (d.on != &w) d.vars.clear(), d.rows = false;
         d.on = &w;
         d.upto = v.now.reached;
         d.here = here;
+        d.regs = d.names_registers() ? regs.get() : nullptr;
         WaveDecode spec;
         std::vector<WaveDecoded> got;
         std::string why;
@@ -1104,7 +1113,7 @@ void decode(WaveView& v, WaveTabs::Host& host) {
             got.emplace_back();
             if (!wave_virtual_parse(std::string_view(d.text).substr(kVirtual.size()), &vs, &why) || !wave_virtual_run(w, vs, {}, &got.back(), &why)) got.clear();
         }
-        if (virt ? got.empty() : !wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why)) {
+        if (virt ? got.empty() : !wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why, regs.get())) {
             if (why != d.error) host.notify((virt ? "Not made: " : "Not decoded: ") + why, 1);
             d.error = v.decoded = why;
             continue;
@@ -1164,6 +1173,7 @@ void decode(WaveView& v, WaveTabs::Host& host) {
             d.rows = added = true;
         }
     }
+    if (named && ready) v.regs = regs;  // (kept while the decoders point at it)
     for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again: a decoded lane may have changed)
     lock.unlock();
     if (added) rows_again(v);
@@ -2428,12 +2438,16 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             std::vector<std::string> names;
             for (const WaveProtocol& p : kWaveProtocols) names.emplace_back(p.title);
             const i64 var = sig ? static_cast<i64>(sig->var) : -1;
+            std::shared_ptr<const RegSpace> ahead;
+            host.registers(&ahead);  // (being read while the protocol is chosen)
             host.ask_choice(v.doc, "Decode a protocol", std::move(names), {}, [this, var](WaveView& d, int i) {
                 if (i < 0 || static_cast<size_t>(i) >= std::size(kWaveProtocols)) return;
                 std::string guess;
+                std::shared_ptr<const RegSpace> regs;
+                host.registers(&regs);
                 {
                     std::shared_lock lock(d.wave->mu);
-                    guess = wave_decode_guess(*d.wave, kWaveProtocols[i].word, var < static_cast<i64>(d.wave->vars.size()) ? var : -1);
+                    guess = wave_decode_guess(*d.wave, kWaveProtocols[i].word, var < static_cast<i64>(d.wave->vars.size()) ? var : -1, regs.get());
                 }
                 host.ask_text(d.doc, "Decode (the protocol, then key=value: signals by their paths)", guess, [this](WaveView& e, const std::string& text) {
                     WaveDecode spec;
@@ -2712,14 +2726,18 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.undo.pop_back();
             edited();
             break;
-        case kWaveSource:
-            if (sig) {  // (with where the dump says the source declares it, an FST's source stem, for a design blit has no index of)
+        case kWaveSource: case kWaveDrivers:
+            if (std::string reg; WaveTabs::register_at_cursor(v, &reg)) {
+                if (reg.empty()) host.notify("No register at the cursor: a transfer that names one is boxed in the row", 1);
+                else host.register_place(reg, act == kWaveDrivers);
+                break;
+            }
+            if (sig && act == kWaveDrivers) {
+                host.drivers_of(w.path(sig->var));
+            } else if (sig) {  // (with where the dump says the source declares it, an FST's source stem, for a design blit has no index of)
                 const WaveVar& var = w.vars[sig->var];
                 host.source_at(w.path(sig->var), var.src && var.src <= w.sources.size() ? w.sources[var.src - 1] : std::string(), var.line);
             }
-            break;
-        case kWaveDrivers:
-            if (sig) host.drivers_of(w.path(sig->var));
             break;
         case kWaveWhy:
             if (sig) host.why_of(w.path(sig->var));
@@ -3219,6 +3237,18 @@ bool WaveTabs::value_at_cursor(const WaveView& v, u32 var, std::string* out) {
         }
     out->clear();
     wave_value(lane, lane.at(v.cursor), f, out);
+    return true;
+}
+
+bool WaveTabs::register_at_cursor(const WaveView& v, std::string* name) {
+    const i64 var = chosen_var(v);
+    const auto d = std::ranges::find_if(v.decoders, [&](const WaveView::Decoder& x) { return x.on == v.wave.get() && x.names_registers() && std::ranges::find(x.vars, var) != x.vars.end(); });
+    if (var < 0 || d == v.decoders.end()) return false;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return false;
+    const Lane& lane = v.wave->lanes[v.wave->vars[static_cast<size_t>(var)].lane];
+    const u64 i = lane.at(v.cursor);
+    *name = i < lane.size() ? bus_words_register(lane.text(i)) : std::string();
     return true;
 }
 
