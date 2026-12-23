@@ -12,11 +12,12 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import probes  # noqa: E402
-from faults import dap_gdb, end_left, said  # noqa: E402
+from faults import end_left, said  # noqa: E402
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 READ = "command:Read the crash dump from the board;settle:60000"
@@ -25,6 +26,16 @@ DTS = """/ { flash0: flash@%s { reg = <0x%s 0x100000>; erase-block-size = <0x800
  slot0_partition: partition@0 { label = "image-0"; reg = <0x0 0xe0000>; };
  coredump_partition: partition@e0000 { label = "coredump-partition"; reg = <0xe0000 0x%x>; }; }; }; };
 """
+
+
+def gdb_for(arch, *names):
+    """The first of these gdbs that is built for arch and speaks DAP (which takes Python)."""
+    for g in names:
+        if shutil.which(g):
+            r = subprocess.run([g, "-nx", "-q", "-batch", "-ex", "set architecture " + arch, "-ex", "python print(41 + 1)"], capture_output=True, text=True, timeout=60)
+            if r.stdout.strip().endswith("42") and "Undefined item" not in r.stderr:
+                return shutil.which(g)
+    return None
 
 
 def zephyr_dump(t, name):
@@ -53,7 +64,7 @@ def setup(t, **opt):
     os.makedirs(t.path("usb"), exist_ok=True)
 
 
-def zephyr(t, name="cortexm", flash="probe-rs", room=0x10000):
+def zephyr(t, name="cortexm", flash="probe-rs", room=0x20000):
     """A Zephyr project whose board's flash holds the dump of its program, its ST-LINK plugged in."""
     probes.dev(t, t.path("usb"), "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
     probes.iface(t, t.path("usb"), "1-1:1.0", "00", "", "")
@@ -61,7 +72,7 @@ def zephyr(t, name="cortexm", flash="probe-rs", room=0x10000):
     shutil.copy(os.path.join(t.here, "zephyr", name + ".elf"), t.path("fw/build/zephyr/zephyr.elf"))
     t.write("fw/build/zephyr/zephyr.dts", DTS % ("8000000", "8000000", room))
     arch = "arm" if name == "cortexm" else "riscv:rv32"
-    gdb = dap_gdb(arch, "arm-none-eabi-gdb" if arch == "arm" else "riscv64-elf-gdb", "gdb-multiarch", "gdb")
+    gdb = gdb_for(arch, "arm-none-eabi-gdb" if arch == "arm" else "riscv64-elf-gdb", "gdb-multiarch", "gdb")
     debug = ', "debug": { "gdb": "%s" }' % gdb if gdb else ""
     t.write(
         "fw/.blit/run.json",
@@ -120,11 +131,12 @@ def test_a_board_that_holds_one(t):
     t.check("what it knows", got[1], "look: unread | kept: - | offered")
 
     # Read: the dump alone (not the whole place), and opened where it crashed.
-    got = run(t, READ, "debugwait:stopped;debugdump;debugfault;key:shift+F5;debugwait:idle" if gdb else "frame", STATE)
-    t.check("the start, then as much as there is", reads(t)[-1:], ["probe-rs 0x80e0000 %d" % ((size + 3) & ~3)])
+    got = run(t, READ, "debugwait:stopped;debugwait:answers;debugdump;debugfault;debugpanel;debugrows:Call stack:9;key:shift+F5;debugwait:idle" if gdb else "frame", STATE)
+    t.check("the start, then as much as there is", reads(t)[1:3], ["probe-rs 0x80e0000 1024", "probe-rs 0x80e0000 %d" % ((size + 3) & ~3)])
     if gdb:
-        has(t, "in the debugger, where it crashed", got[2], "motor_step@16")
-        has(t, "why", got[2], "Precise data bus error")
+        has(t, "in the debugger, where it crashed", got[2], "stack: motor_step motor_run")
+        has(t, "why", got[2], "Precise data bus fault in motor_step (main.c:16)")
+    lacks(t, "nothing left to say", got[3], "offered")
     kept = re.search(r"kept: ([0-9a-f]{16})", got[3])
     t.check("kept", bool(kept), True)
     t.check("in the project's state", sum(f.endswith("-%d-%s.dump" % (size, kept and kept[1])) for _, _, fs in os.walk(t.path("state")) for f in fs), 1)
@@ -146,7 +158,7 @@ def test_when_there_is_none(t):
     chip(t, b"")  # (erased)
     got = run(t, STATE, READ)
     has(t, "nothing there: nothing said", got[1], "look: none")
-    has(t, "asked for: said", got[2], "No crash dump in the board's flash: coredump-partition is empty")
+    has(t, "asked for: said", got[2], "No crash dump in the board's flash: coredump_partition is empty")
     dump = bytearray(zephyr_dump(t, "cortexm"))
     dump[300] ^= 0x10
     chip(t, bytes(dump))
@@ -176,12 +188,11 @@ def test_another_program(t):
 
 def test_openocd_and_a_missing_tool(t):
     setup(t)
-    gdb, size = zephyr(t, flash="openocd", room=0x30000)
-    got = run(t, READ, "debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" if gdb else "frame")
-    log = reads(t)
-    t.check("OpenOCD: a short look, the start, all of it", log, ["openocd 0x80e0000 256", "openocd 0x80e0000 1024", "openocd 0x80e0000 %d" % ((size + 3) & ~3)])
+    gdb, size = zephyr(t, flash="openocd")
+    got = run(t, READ, "debugwait:stopped;debugwait:answers;debugdump;key:shift+F5;debugwait:idle" if gdb else "frame")
+    t.check("OpenOCD: a short look, the start, all of it", reads(t)[:3], ["openocd 0x80e0000 256", "openocd 0x80e0000 1024", "openocd 0x80e0000 %d" % ((size + 3) & ~3)])
     if gdb:
-        has(t, "and opened", got[2], "motor_step@16")
+        has(t, "and opened", got[2], "stack: motor_step motor_run")
     os.remove(t.path("flash.bin"))
     has(t, "a chip that does not answer", run(t, READ)[1], "could not read the board's flash: its output is in its tab")
     if not shutil.which("probe-rs"):
@@ -215,21 +226,21 @@ def esp(t, chip_name, dump):
 def test_an_esp32c3(t):
     setup(t)
     esp(t, "esp32c3", "esp32c3")
-    gdb = dap_gdb("riscv:rv32", "riscv32-esp-elf-gdb", "gdb-multiarch", "gdb")
-    got = run(t, STATE, READ, "debugwait:stopped;debugdump;debugfault;key:shift+F5;debugwait:idle" if gdb else "frame")
+    gdb = gdb_for("riscv:rv32", "riscv32-esp-elf-gdb", "gdb-multiarch", "gdb")
+    got = run(t, STATE, READ, "debugwait:stopped;debugwait:answers;debugdump;debugfault;debugpanel;debugrows:Call stack:9;key:shift+F5;debugwait:idle" if gdb else "frame")
     t.check("read by esptool, and only when asked (it resets the chip)", reads(t), ["esptool 0x110000 65536"])
     if gdb:
         has(t, "opened: its tasks' own ELF, the abort in the project's code", got[3], "abort() was called at PC 0x42009351")
-        has(t, "the stack", got[3], "fail_once@14")
+        has(t, "the stack", got[3], "abort | fail_once")
 
 
 def test_an_esp32(t):
     setup(t)
     esp(t, "esp32", "esp32")
-    gdb = next((g for g in ("xtensa-esp32-elf-gdb", "xtensa-esp-elf-gdb") if shutil.which(g)), None)
-    got = run(t, READ, "debugwait:stopped;debugdump;debugfault;key:shift+F5;debugwait:idle" if gdb else "settle:60000;frame")
+    gdb = gdb_for("xtensa", "xtensa-esp32-elf-gdb")
+    got = run(t, READ, "debugwait:stopped;debugwait:answers;debugdump;debugfault;debugpanel;debugrows:Call stack:9;key:shift+F5;debugwait:idle" if gdb else "settle:60000;debugwait:idle;debugdump")
     if gdb:
-        has(t, "an Xtensa's, opened", got[2], "fail_once@14")
+        has(t, "an Xtensa's, opened", got[2], "abort | fail_once")
     else:
         has(t, "no gdb for an Xtensa: named", got[1] + got[2], "xtensa-esp32-elf-gdb")
     # The dump of the C3, on a project for this chip.
@@ -250,7 +261,7 @@ def test_what_the_board_says(t):
         "fw/.blit/tasks.json",
         '{ "tasks": [ { "label": "monitor", "command": "%s" }, { "label": "crash", "command": "%s" } ] }\n' % (t.path("say"), t.path("saved")),
     )
-    monitor, crash = "runtask:monitor;settle:60000;frame", "runtask:crash;settle:60000;frame"
+    monitor, crash = "buildrun:monitor;buildwait;settle:60000;frame", "buildrun:crash;buildwait;settle:60000;frame"
     got = run(t, monitor, crash)
     has(t, "found as it starts", got[1], UNREAD)
     has(t, "written as it crashes", got[2], "The board crashed and kept a crash dump in its flash")

@@ -19,6 +19,7 @@
 #include "appcommands.hpp"
 #include "appterm.hpp"
 #include "apptermdock.hpp"
+#include "appcrash.hpp"
 #include "appdebug.hpp"
 #include "appflashdump.hpp"
 #include "appserial.hpp"

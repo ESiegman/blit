@@ -32,6 +32,7 @@
 #include "boardcmd.hpp"
 #include "boarddebug.hpp"
 #include "build.hpp"
+#include "config.hpp"
 #include "dumpplace.hpp"
 #include "flashfind.hpp"
 #include "fsimage.hpp"
@@ -120,7 +121,7 @@ struct FlashDumpFeature::Ui {
     std::stop_source stop;
     std::vector<std::function<void(std::string)>> gone;  // those waiting for it
 
-    bool offered = false;            // a dump is said to be there, and not read since
+    std::string offered;             // the words that say a dump is there, not read since ("" none)
     std::set<u64> told;              // the sizes a board said it holds, which had been read before
     std::string last_look, last_kept;  // (the tests)
 };
@@ -166,7 +167,7 @@ void FlashDumpFeature::read_board() {
     if (r->esp) return places(r);
     const BuildTask* const c = build_.board_config();
     if (!c) return status_.notify("Reading the board's crash dump needs a run configuration with a board, or an ESP-IDF project", 1);
-    if (board_simulated(c->board.debug)) return status_.notify("The run configuration's board is a simulator, whose flash is not kept", 1);
+    if (board_simulated(board_preset(c->board))) return status_.notify("The run configuration's board is a simulator, whose flash is not kept", 1);
     board_.probe_match(c->board, [this, r](const Board* b) {
         if (!b) return;
         r->board = *b;
@@ -206,6 +207,7 @@ void FlashDumpFeature::ask_place(const std::shared_ptr<Reading>& r) {
 }
 
 void FlashDumpFeature::start(const std::shared_ptr<Reading>& r, const DumpPlace& p) {
+    if (!ui_->offered.empty()) status_.unnotify(std::exchange(ui_->offered, {}));  // (being done)
     if (!p.why.empty()) return status_.notify("The crash dump in " + p.name + " cannot be read: " + p.why, 1);
     if (p.size > kMost) return status_.notify("The crash dump's place in " + p.name + " is " + size_words(p.size) + ", more than blit reads", 1);
     r->at = p.at, r->room = p.size & ~u64{3}, r->name = p.name;
@@ -225,8 +227,11 @@ void FlashDumpFeature::piece(const std::shared_ptr<Reading>& r, u64 size, std::f
     if (m.command.empty()) return status_.notify("The board's flash cannot be read: " + m.why, 1);
     DeviceClaim claim = board_claim(r->board, r->root, "reading its crash dump");
     if (!r->esp) claim.part = DevicePart::kDebug;  // (its serial monitor goes on)
+    char range[64];
+    std::snprintf(range, sizeof range, "%llu bytes at 0x%08llx", static_cast<unsigned long long>(size), static_cast<unsigned long long>(r->at));
+    const std::string saying = "echo " + sh_word("Reading " + r->name + ": " + range + ", with " + m.tool) + "; ";  // (most tools' words are the bytes: kept out of the tab)
     ++ui_->busy;
-    device_run(devices_, tasks_, status_, claim, r->root, m.command, "Read the crash dump", DeviceAfter::kAsWas, [this, r, size, file, tool = m.tool, then = std::move(then)](int status) {
+    device_run(devices_, tasks_, status_, claim, r->root, saying + m.command, "Read the crash dump", DeviceAfter::kAsWas, [this, r, size, file, tool = m.tool, then = std::move(then)](int status) {
         if (status == 127) return --ui_->busy, status_.notify(tool + " is not installed" + (is_remote(r->root) ? " there" : "") + ": the board's flash was not read", 1);
         if (status != 0) return --ui_->busy, status_.notify(tool + " could not read the board's flash: its output is in its tab", 1);
         tasks_.job([this, r, size, file, tool, then](std::stop_token stop) -> std::function<void()> {
@@ -279,7 +284,6 @@ void FlashDumpFeature::keep(const std::shared_ptr<Reading>& r, std::string bytes
         }
         return [this, file, id] {
             --ui_->busy;
-            ui_->offered = false;
             ui_->last_kept = id;
             debug_.debug_core({}, file);
         };
@@ -289,13 +293,14 @@ void FlashDumpFeature::keep(const std::shared_ptr<Reading>& r, std::string bytes
 // ---- said when there is one ----
 
 void FlashDumpFeature::offer(const std::string& text) {
-    ui_->offered = true;
+    if (!ui_->offered.empty()) status_.unnotify(ui_->offered);
+    ui_->offered = text;
     status_.notify_act(text, 1, "Read it", [this] { read_board(); });
 }
 
 void FlashDumpFeature::said(const FlashDumpSaid& s) {
     if (s.what == FlashDumpSaid::kSaved) return offer("The board crashed and kept a crash dump in its flash");
-    if (s.what != FlashDumpSaid::kFound || ui_->offered) return;
+    if (s.what != FlashDumpSaid::kFound || !ui_->offered.empty()) return;
     std::string root = workspace_.build_root();
     if (root.empty()) root = workspace_.default_workdir();
     ++ui_->busy;
@@ -304,7 +309,7 @@ void FlashDumpFeature::said(const FlashDumpSaid& s) {
         const bool known = std::ranges::any_of(kept_in(dir), [&](const Kept& k) { return k.size == s.size; });
         return [this, s, known] {
             --ui_->busy;
-            if (ui_->offered) return;
+            if (!ui_->offered.empty()) return;
             if (!known) return offer("The board holds a crash dump that has not been read");
             if (ui_->told.insert(s.size).second) status_.notify_act("The board holds a crash dump of the size of one read before", 0, "Read it", [this] { read_board(); });
         };
@@ -334,7 +339,7 @@ void FlashDumpFeature::look() {
     const std::string root = workspace_.build_root();
     const BuildTask* const c = build_.board_config();
     // (Only for a folder that is trusted: its board says which programs run.)
-    if (!workspace_.config().flash_dump_look || !c || board_simulated(c->board.debug) || !board_mcu(c->board) || !build_.trusted_for(root, *c) || esp_.here()) return;
+    if (!workspace_.config().flash_dump_look || !c || board_simulated(board_preset(c->board)) || !board_mcu(c->board) || !build_.trusted_for(root, *c) || esp_.here()) return;
     u.looked_at = std::max<u64>(1, SDL_GetTicks());
     ++u.busy;
     tasks_.job([this, root, ask = flash_ask(build_, root), b = c->board, seen = std::exchange(u.again, false) ? std::string() : u.seen](std::stop_token stop) mutable -> std::function<void()> {
@@ -346,11 +351,11 @@ void FlashDumpFeature::look() {
         if (!probe.empty()) b.probe_location = probe_location(b, devices);
         const std::vector<Kept> kept = probe.empty() ? std::vector<Kept>() : kept_in(project_state(root, "dumps"));
         return [this, root, places, b, probe, seen, kept] {
-            Ui& u = *ui_;
-            --u.busy;
-            u.last_look = places.empty() ? "no place" : probe.empty() ? "no probe" : probe == seen ? "looked before" : "";
-            if (!u.last_look.empty()) {
-                if (probe.empty()) u.seen.clear();  // (plugged in again, it is another board, or the same one having run on)
+            Ui& now = *ui_;
+            --now.busy;
+            now.last_look = places.empty() ? "no place" : probe.empty() ? "no probe" : probe == seen ? "looked before" : "";
+            if (!now.last_look.empty()) {
+                if (probe.empty()) now.seen.clear();  // (plugged in again, it is another board, or the same one having run on)
                 return;
             }
             DeviceClaim claim = board_claim(b, root, "looking for a crash dump");
@@ -358,11 +363,11 @@ void FlashDumpFeature::look() {
             const DumpPlace p = places[0];
             const BoardMemory m = board_memory_read(b, p.at, kFlashDumpGlance / 4, 32);
             if (m.command.empty() || !devices_.devices().in_the_way(claim).empty()) {
-                u.last_look = m.command.empty() ? "no tool" : "in use";
+                now.last_look = m.command.empty() ? "no tool" : "in use";
                 return;
             }
-            u.claim = claim, u.holding = true, u.stop = std::stop_source();
-            tasks_.job([this, root, p, probe, kept, cmd = m.command, mine = u.stop](std::stop_token closing) -> std::function<void()> {
+            now.claim = claim, now.holding = true, now.stop = std::stop_source();
+            tasks_.job([this, root, p, probe, kept, cmd = m.command, mine = now.stop](std::stop_token closing) -> std::function<void()> {
                 std::string out, bytes;
                 const std::stop_callback both(closing, [mine]() mutable { mine.request_stop(); });
                 const bool ran = fs_run(root, cmd, &out, 10'000, mine.get_token()) && board_flash_bytes({out}, p.at, kFlashDumpGlance, &bytes);
@@ -371,11 +376,11 @@ void FlashDumpFeature::look() {
                 const std::string id = marked ? flash_dump_id(h, std::string_view(bytes).substr(static_cast<size_t>(h.mark_at), h.mark_size)) : std::string();
                 const bool known = h.there && std::ranges::any_of(kept, [&](const Kept& k) { return marked ? k.id == id : k.size == h.size; });
                 return [this, ran, known, there = h.there, probe] {
-                    Ui& u = *ui_;
-                    u.holding = false;
-                    for (const auto& gone : std::exchange(u.gone, {})) gone({});
-                    if (ran) u.seen = probe;
-                    u.last_look = !ran ? "not read" : !there ? "none" : known ? "read before" : "unread";
+                    Ui& then = *ui_;
+                    then.holding = false;
+                    for (const auto& gone : std::exchange(then.gone, {})) gone({});
+                    if (ran) then.seen = probe;
+                    then.last_look = !ran ? "not read" : !there ? "none" : known ? "read before" : "unread";
                     if (there && !known) offer("The board holds a crash dump that has not been read");
                 };
             });
@@ -383,6 +388,6 @@ void FlashDumpFeature::look() {
     });
 }
 
-std::string FlashDumpFeature::dump() const { return "look: " + (ui_->last_look.empty() ? std::string("-") : ui_->last_look) + " | kept: " + (ui_->last_kept.empty() ? std::string("-") : ui_->last_kept) + (ui_->offered ? " | offered" : ""); }
+std::string FlashDumpFeature::dump() const { return "look: " + (ui_->last_look.empty() ? std::string("-") : ui_->last_look) + " | kept: " + (ui_->last_kept.empty() ? std::string("-") : ui_->last_kept) + (ui_->offered.empty() ? "" : " | offered"); }
 
 }  // namespace blit
