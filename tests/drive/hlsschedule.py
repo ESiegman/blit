@@ -19,7 +19,7 @@ def project(t, name, *tools):
     """A project with these tools' runs in it, the last one the newest: its folder."""
     t.init(INIT)
     d = t.path(name)
-    os.makedirs(d)
+    t.write(name + "/.clangd", "CompileFlags: {}\n")  # (else its lack is said, whenever that is found)
     for n, tool in enumerate(tools):
         at = os.path.join(d, tool)
         shutil.copytree(os.path.join(t.here, "hls", "schedule", tool), at)
@@ -40,6 +40,10 @@ def chosen(out):
     return [" \u00b7 ".join(l[2:].split(" \u00b7 ")[:3]) for l in out if l.startswith("> ")]
 
 
+def tab(out):
+    return next((l for l in out if l.startswith("tab ")), "none")
+
+
 def shown(out):
     """The diagram in front: which, and the loops in it with what keeps their passes apart."""
     out = [l for l in out if re.match(r"diagram \d|\| (loop|limit)\t", l)]
@@ -51,7 +55,7 @@ def test_vitis_hls(t):
     d = project(t, "p", "vitis")
     b = open_at(t, d, "vitis/src/fir.cpp")
     out = b("vim:8G;" + SHOW + ";diagramtab")
-    t.check("the tab", out[0], "tab HLS schedule: fir")
+    t.check("the tab", tab(out), "tab HLS schedule: fir")
     t.check("the line's operation, in the function it is in", chosen(out), ["o4: x_load (load) \u00b7 cycles 1 to 2 \u00b7 starts with the pass"])
     t.check("its loop, and what keeps the passes apart", shown(out), [
         "diagram 2 of 2 fir_Pipeline_MAC",
@@ -81,13 +85,13 @@ def test_bambu(t):
     d = project(t, "p", "vitis", "bambu")
     b = open_at(t, d, "bambu/dot.c")
     out = b("vim:4G;" + SHOW + ";diagramtab")
-    t.check("the newest run", out[0], "tab HLS schedule: dot")
+    t.check("the newest run", tab(out), "tab HLS schedule: dot")
     t.check("the line's operation", chosen(out), ["o1: load _33613 (load) \u00b7 cycles 2 to 3 \u00b7 starts with the pass"])
     t.check("its loop", shown(out), ["diagram 1 of 1 dot", "at line 3 \u00b7 ~dot.c:3 \u00b7 II 2 (1 wanted) \u00b7 4 cycles a pass", "MEMORY_CTRL_1-1 is needed 2 times a pass, and there is one"])
     t.check("the lines said to be worked out", any(l.startswith("Bambu's graphs name no line of the source") for l in out), True)
     t.check("the load after waits for the memory", chosen(b("key:j;key:j;key:j" + DUMP)), ["o2: load _33615 (load) \u00b7 cycles 3 to 4 \u00b7 shares its unit (MEMORY_CTRL_1-1) with load _33613"])
     os.utime(os.path.join(d, "vitis/hls/hls/syn/report/csynth.rpt"))
-    t.check("the other tool run again: its schedule", b("command:Go to the split on the left;" + SHOW + ";diagramtab")[0], "tab HLS schedule: fir")
+    t.check("the other tool run again: its schedule", tab(b(SHOW + ";diagramtab")), "tab HLS schedule: fir")
 
 
 def test_what_is_missing(t):
