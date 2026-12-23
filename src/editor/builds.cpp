@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -59,6 +60,8 @@
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+
+extern char** environ;  // (macOS declares it nowhere)
 
 namespace blit {
 
