@@ -121,7 +121,7 @@ public:
     // disk read again (its tab behind or not); the waves' states named again
     // (a state machine is new).
     virtual void wave_add_var(WaveView& v, u32 var) = 0;
-    virtual void wave_read_if_changed(WaveView& v) = 0;
+    virtual void wave_read_if_changed(WaveView& v, bool known) = 0;
     virtual void wave_names_again() = 0;
     // A decoder's line given to a dump that has none and no view kept.
     virtual void wave_first_decoder(WaveView& v, const std::string& line) = 0;

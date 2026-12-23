@@ -1735,7 +1735,7 @@ private:
     // A dump that changes (a rerun, or a simulation still writing it): read
     // again or read on, once its tab is on show; one shown or read again
     // for a run that ended (appsim.cpp).
-    void wave_read_if_changed(struct WaveView& v);  // appwave.cpp: a dump changed on disk read again, its tab behind or not
+    void wave_read_if_changed(struct WaveView& v, bool known);  // appwave.cpp: a dump changed on disk read again, its tab behind or not
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);

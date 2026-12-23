@@ -913,7 +913,7 @@ struct App::Lent final : AppCore {
     }
     void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
     void wave_first_decoder(WaveView& v, const std::string& line) override { app.wave_first_decoder(v, line); }
-    void wave_read_if_changed(WaveView& v) override { app.wave_read_if_changed(v); }
+    void wave_read_if_changed(WaveView& v, bool known) override { app.wave_read_if_changed(v, known); }
     void wave_names_again() override { app.wave_names_again(); }
     void tab_to_front(u64 id) override {
         Pane* p = nullptr;
