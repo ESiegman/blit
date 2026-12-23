@@ -95,6 +95,7 @@
 #include "appcan.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
+#include "appdeviceupdate.hpp"
 #include "appppk2.hpp"
 #include "apppio.hpp"
 #include "appbram.hpp"
@@ -158,6 +159,7 @@
 #include "appsize.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
+#include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appforward.hpp"
@@ -1056,6 +1058,7 @@ struct App::Lent final : AppCore {
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
     std::shared_ptr<const HwGate> hardware_gate() override { return app.hw_gate_; }
+    std::shared_ptr<const HwGate> hardware_gate_here() override { return app.hardware_gate_here(); }
     bool asking() override { return app.find_ask_id() != 0; }
     void install_toast(const std::string& text, const std::string& program, const std::string& host, std::function<void()> act) override {
         if (!app.script_) return;
@@ -1661,6 +1664,7 @@ struct App::Lent final : AppCore {
     TimeBus& time_bus() override { return app.time_bus(); }
     bool schematic_click(Doc& d, float px, float py) override {
         app.floorplan().click(d, px, py);
+        app.flash_wear().click(d, px, py);
         return app.hdl().schematic_click(d, px, py);
     }
     bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang, std::shared_ptr<const std::map<std::string, std::string>>* widgets) override {
@@ -2213,12 +2217,14 @@ struct App::Features {
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
-    BleFeature ble{core, core, core, core};
+    BleFeature ble{core, core, core, core, core};
+    DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
     StackFeature stack_depth{core, core, core, core, core};
     FoldersFeature session_folders{core, core};
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
+    FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
@@ -2402,6 +2408,8 @@ Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
+FlashWearFeature& App::flash_wear() { return features().flash_wear; }
+DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
 CanFeature& App::can_bus() { return features().can_bus; }
 BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }
@@ -2541,6 +2549,8 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "devices") return features_->device_list.busy();
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
+    if (which == "flash wear") return features_->flash_wear.busy();
+    if (which == "device updates") return features_->device_updates.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "block RAM") return features_->bram.busy();
     if (which == "fwimage") return features_->fwimage.busy();

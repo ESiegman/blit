@@ -93,6 +93,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
@@ -2541,6 +2542,8 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "flashweardump") {  // the Flash wear tab: each sector's erases and use, what is chosen
+            std::fprintf(stderr, "%s\n", flash_wear().dump().c_str());
         } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)

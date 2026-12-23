@@ -156,7 +156,54 @@ BoardMemory memory(const Board& b, const std::function<std::string(const MemoryT
     return m;
 }
 
+// One tool's words for saving a stretch of flash in a file.
+struct SaveTool {
+    std::string_view flash;
+    const char* program;
+    std::string (*save)(const Board& b, u64 at, u64 size, const std::string& file);
+};
+constexpr SaveTool kSaveTools[] = {
+    {"esptool", "esptool",
+     [](const Board& b, u64 at, u64 size, const std::string& file) {
+         std::string chip;
+         for (const char c : b.chip)
+             if (c != '-') chip += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+         return board_run_of("esptool esptool.py", "esptool") + (chip.starts_with("esp") ? " --chip " + sh_word(chip) : std::string()) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port)) +
+                " read_flash 0x" + hex_of(at) + " 0x" + hex_of(size) + " " + sh_word(file);
+     }},
+    {"picotool", "picotool",
+     [](const Board&, u64 at, u64 size, const std::string& file) {  // (-f: from its program into its boot ROM, and back)
+         return board_run_of("picotool", "picotool") + " save -f -r 0x" + hex_of(at) + " 0x" + hex_of(at + size) + " " + sh_word(file) + " -t bin";
+     }},
+    {"openocd", "openocd",
+     [](const Board& b, u64 at, u64 size, const std::string& file) { return openocd_words(b, " -c " + sh_word("dump_image {" + file + "} 0x" + hex_of(at) + " " + std::to_string(size))); }},
+    {"pyocd", "pyocd",
+     [](const Board& b, u64 at, u64 size, const std::string& file) {
+         return board_run_of("pyocd", "pyocd") + " cmd --connect attach" + pyocd_options(b) + " -c " + sh_word("savemem 0x" + hex_of(at) + " " + std::to_string(size) + " \"" + file + "\"");
+     }},
+    {"stm32cubeprogrammer", "STM32_Programmer_CLI",
+     [](const Board& b, u64 at, u64 size, const std::string& file) {
+         return board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b, true) + " -u 0x" + hex_of(at) + " 0x" + hex_of(size) + " " + sh_word(file);
+     }},
+    {"jlink", "JLinkExe",
+     [](const Board& b, u64 at, u64 size, const std::string& file) {
+         return file.find_first_of("'%\\") != std::string::npos ? std::string() : jlink_run(b, "savebin " + file + ", " + hex_of(at) + ", " + hex_of(size) + "\\n");
+     }},
+};
+
 }  // namespace
+
+BoardMemory board_flash_save(const Board& b, u64 at, u64 size, const std::string& file) {
+    BoardMemory m;
+    // (A debugger sees an ESP32's flash only through its cache: esptool's, whatever flashes it.)
+    const std::string tool = esp_chip(b.chip) ? "esptool" : flash_tool_for(b);
+    for (const std::string_view name : {std::string_view(tool), std::string_view("openocd")})
+        for (const SaveTool& t : kSaveTools)
+            if (t.flash == name && m.command.empty())
+                if (const std::string c = t.save(b, at, size, file); !c.empty()) m.command = board_prelude(b) + c, m.tool = t.program;
+    if (m.command.empty()) m.why = tool.empty() ? "the board says no probe and no flash tool" : tool + " does not read flash back, and the board names no probe and chip that OpenOCD knows";
+    return m;
+}
 
 BoardMemory board_memory_read(const Board& b, u64 at, u32 count, int bits) {
     return memory(b, [&](const MemoryTool& t) { return t.read(b, at, count, bits); });

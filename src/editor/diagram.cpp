@@ -26,6 +26,18 @@ DiagramColour DiagramPalette::tone(u8 which, float k) const {
     return {bg[0] + (c[0] - bg[0]) * k, bg[1] + (c[1] - bg[1]) * k, bg[2] + (c[2] - bg[2]) * k, 1};
 }
 
+DiagramColour diagram_heat(double k, bool dark) {
+    static constexpr u32 kSteps[] = {0xcce3fd, 0x9dc8f7, 0x6aabf1, 0x338ced, 0x2370cd, 0x1757ac, 0x0e3d7e};
+    const double at = std::clamp(k, 0.0, 1.0) * 6;
+    const size_t i = std::min<size_t>(5, static_cast<size_t>(at));
+    const u32 a = kSteps[dark ? 6 - i : i], b = kSteps[dark ? 5 - i : i + 1];
+    const auto part = [&](int shift) {
+        const double x = a >> shift & 255, y = b >> shift & 255;
+        return static_cast<float>((x + (y - x) * (at - static_cast<double>(i))) / 255);
+    };
+    return {part(16), part(8), part(0), 1};
+}
+
 std::vector<u8> diagram_series(const DiagramPalette& p, u8 avoid) {
     std::vector<u8> out;
     auto near_to = [&](const float* c, u8 o) {

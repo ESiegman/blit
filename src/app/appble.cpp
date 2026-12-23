@@ -5,166 +5,25 @@
 // or "text"), n turns its notifications on or off, its values coming in as
 // they change. For checking an ESP32's or a Pico W's GATT server from here.
 //
-// The radio is reached through bleak (MIT) in blit's helper, blit_ble.py,
-// run with a Python of blit's own venv (~/.local/share/blit/venvs/blit-ble),
-// installed only once it is asked for (install.cpp's "blit-ble:python").
-// blit writes the helper and its requirements.txt to
-// ~/.local/share/blit/ble/ each time it starts it. The helper speaks JSON
-// lines out, and takes commands a line each on its input.
+// The radio is reached through blit's helper (blehelper.hpp).
 
-#include <memory>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
+#include <algorithm>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <deque>
-#include <mutex>
-#include <thread>
+#include <memory>
 
 #include "appble.hpp"
 #include "ble.hpp"
-#include "fsio.hpp"
+#include "blehelper.hpp"
 #include "missing.hpp"
-#include "process.hpp"
 #include "wake.hpp"
 
 namespace blit {
 
-namespace {
-
-constexpr const char* kHelper = R"PY(# blit_ble: a BLE device scanned for, or connected to, through bleak (blit's
-# appble.cpp starts it). Out: a JSON object a line. In (when connected):
-# "read H", "write H HEX", "writenr H HEX", "notify H", "stop H", "quit",
-# a line each (H: a characteristic's handle).
-import asyncio
-import json
-import sys
-import time
-
-
-def say(**kw):
-    sys.stdout.write(json.dumps(kw) + "\n")
-    sys.stdout.flush()
-
-
-try:
-    from bleak import BleakClient, BleakScanner
-except ImportError as e:
-    say(error="bleak is not installed: " + str(e))
-    sys.exit(3)
-
-
-async def scan(seconds):
-    found = await BleakScanner.discover(timeout=seconds, return_adv=True)
-    for addr, (dev, adv) in found.items():
-        say(device=addr, name=adv.local_name or dev.name or "", rssi=adv.rssi,
-            services=list(adv.service_uuids or []),
-            manufacturer={str(k): v.hex() for k, v in (adv.manufacturer_data or {}).items()})
-    say(done=True)
-
-
-async def lines():
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader()
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
-    while True:
-        line = await reader.readline()
-        if not line:
-            return
-        yield line.decode().strip()
-
-
-async def connect(addr):
-    gone = asyncio.Event()
-    async with BleakClient(addr, disconnected_callback=lambda c: gone.set()) as client:
-        services = []
-        chars = {}
-        for s in client.services:
-            cs = []
-            for c in s.characteristics:
-                chars[c.handle] = c
-                cs.append({"uuid": c.uuid, "handle": c.handle, "description": c.description, "properties": list(c.properties)})
-            services.append({"uuid": s.uuid, "handle": s.handle, "description": s.description, "chars": cs})
-        say(connected=addr, mtu=client.mtu_size, services=services)
-
-        def notified(h):
-            return lambda _c, data: say(value=h, hex=bytes(data).hex(), t=time.time())
-
-        async def commands():
-            async for line in lines():
-                words = line.split()
-                if not words:
-                    continue
-                if words[0] == "quit":
-                    return
-                try:
-                    h = int(words[1])
-                    c = chars[h]
-                    if words[0] == "read":
-                        say(read=h, hex=bytes(await client.read_gatt_char(c)).hex())
-                    elif words[0] in ("write", "writenr"):
-                        await client.write_gatt_char(c, bytes.fromhex(words[2] if len(words) > 2 else ""), response=words[0] == "write")
-                        say(wrote=h)
-                    elif words[0] == "notify":
-                        await client.start_notify(c, notified(h))
-                        say(notifying=h)
-                    elif words[0] == "stop":
-                        await client.stop_notify(c)
-                        say(stopped=h)
-                except Exception as e:
-                    say(error=str(e) or type(e).__name__, handle=int(words[1]) if len(words) > 1 and words[1].isdigit() else None)
-
-        done, _ = await asyncio.wait([asyncio.create_task(commands()), asyncio.create_task(gone.wait())], return_when=asyncio.FIRST_COMPLETED)
-        if gone.is_set():
-            say(disconnected=True)
-
-
-def main():
-    try:
-        if sys.argv[1] == "scan":
-            asyncio.run(scan(float(sys.argv[2]) if len(sys.argv) > 2 else 5.0))
-        else:
-            asyncio.run(connect(sys.argv[2]))
-    except Exception as e:
-        say(error=str(e) or type(e).__name__)
-        return 2
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-)PY";
-
-constexpr const char* kRequirements = "bleak==3.1.0\n";
-
-std::string helper_dir() {
-    const char* home = std::getenv("HOME");
-    return home && *home ? std::string(home) + "/.local/share/blit/ble" : std::string();
-}
-
-// The Python with bleak: blit's venv's (BLIT_BLE_PYTHON, for the tests: another).
-std::string helper_python() {
-    if (const char* p = std::getenv("BLIT_BLE_PYTHON"); p && *p) return p;
-    const char* home = std::getenv("HOME");
-    return home && *home ? std::string(home) + "/.local/share/blit/venvs/blit-ble/bin/python3" : std::string();
-}
-
-}  // namespace
-
 struct BleFeature::BleUi {
     std::string addr, name;
     u64 tab = 0;
-    // The helper:
-    pid_t pid = -1;
-    int to = -1;
-    std::thread reader;
-    std::mutex mu;
-    std::deque<std::string> got;  // (its lines, not yet read)
-    bool posted = false, ended = false;
-    int code = 0;
+    std::unique_ptr<BleHelper> helper;
     BleLink link;  // what it said
     int asked = 0;  // (the main thread's: commands written whose answer, one each, has not come yet: what settle waits for)
     std::vector<i64> char_of_line;
@@ -174,42 +33,56 @@ struct BleFeature::BleUi {
         if (log.size() >= kLogMost) log.pop_front();
         log.push_back({now_ns(), sent, line});
     }
-    ~BleUi() {
-        if (to >= 0) {
-            (void)!::write(to, "quit\n", 5);
-            ::close(to);
-        }
-        if (pid > 0) {
-            for (int i = 0; i < 20 && ::waitpid(pid, nullptr, WNOHANG) == 0; ++i) ::usleep(50000);
-            ::kill(pid, SIGTERM);
-        }
-        // (its last holder may be the reader itself, for a moment: then it is let go)
-        if (reader.joinable()) reader.get_id() == std::this_thread::get_id() ? reader.detach() : reader.join();
-        if (pid > 0) ::waitpid(pid, nullptr, 0);
-    }
 };
 
-bool BleFeature::helper_ready(std::string* python) {
-    const std::string dir = helper_dir();
-    *python = helper_python();
-    std::string why;
-    if (dir.empty() || !fs_mkdirs(dir, &why) || !fs_write(dir + "/blit_ble.py", kHelper, &why) || !fs_write(dir + "/requirements.txt", kRequirements, &why)) {
-        status_.notify("Cannot write the BLE helper: " + why, 1);
-        return false;
-    }
-    if (::access(python->c_str(), X_OK) != 0) {
-        missing_note("blit-ble:python", "");
-        status_.notify("The BLE helper's Python package is not installed (bleak: blit offers to install it)", 1);
-        return false;
-    }
-    return true;
+// The device connected to is held as an update of it would (appdeviceupdate.cpp): one or the other has it.
+BleFeature::BleFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), devices_(devices) {
+    devices_.devices().holder({
+        .name = "ble",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                if (ui_ && ui_->helper && !ui_->helper->ended()) out.push_back(claim(ui_->addr, ui_->name));
+                return out;
+            },
+        .let_go =
+            [this](const DeviceClaim&, std::function<void(std::string)> gone) {
+                if (ui_ && ui_->helper) {
+                    ui_->helper.reset();
+                    ui_->link.state = "let go of: something else has it";
+                    fill();
+                }
+                gone({});
+            },
+        .take_back =
+            [this](const DeviceClaim&, const DeviceLeft&) {
+                if (ui_ && !ui_->helper && panels_.tab_open(ui_->tab)) connect(std::string(ui_->addr), std::string(ui_->name));
+            },
+    });
+}
+
+DeviceClaim BleFeature::claim(const std::string& addr, const std::string& name) const {
+    DeviceClaim c;
+    c.device.address = "ble:" + addr;
+    c.what = "the BLE tab of " + (name.empty() ? addr : name), c.holder = "ble";
+    return c;
+}
+
+bool BleFeature::helper_ready(BleHelperAt* at) {
+    bool missing = false;
+    const std::string why = ble_helper(at, &missing);
+    if (why.empty()) return true;
+    if (missing) missing_note("blit-ble:python", "");
+    status_.notify(why, 1);
+    return false;
 }
 
 void BleFeature::scan() {
-    std::string python;
-    if (!helper_ready(&python)) return;
+    BleHelperAt at;
+    if (!helper_ready(&at)) return;
     status_.notify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
-    tasks_.host_run({}, {python, "-u", helper_dir() + "/blit_ble.py", "scan", "5"}, helper_dir(), [this](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run({}, {at.python, "-u", at.script, "scan", "5"}, at.dir, [this](int code, const std::string& out, const std::string& err) {
         status_.unnotify("Scanning for BLE devices (5 s)\xE2\x80\xA6");
         BleScan scan = ble_scan_read(out);
         std::vector<BleDevice>& devs = scan.devices;
@@ -229,9 +102,9 @@ void BleFeature::scan() {
 }
 
 void BleFeature::connect(const std::string& addr, const std::string& name) {
-    std::string python;
-    if (!helper_ready(&python)) return;
-    if (ui_ && ui_->addr == addr && !ui_->ended) {
+    BleHelperAt at;
+    if (!helper_ready(&at)) return;
+    if (ui_ && ui_->addr == addr && ui_->helper && !ui_->helper->ended()) {
         panels_.view_open(&ui_->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
         return;
     }
@@ -239,42 +112,15 @@ void BleFeature::connect(const std::string& addr, const std::string& name) {
     ui_.reset();  // (one device at a time: the last one let go)
     auto u = std::make_shared<BleUi>();
     u->addr = addr, u->name = name, u->tab = tab;
-    const std::string script = helper_dir() + "/blit_ble.py";
-    ProcessSpec spec;
-    spec.argv = {python, "-u", script, "connect", addr};
-    spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kInherit;
-    Process p;
-    if (std::string why; !process_start(spec, &p, &why)) return status_.notify("BLE: could not start its helper: " + why, 1);
-    u->pid = p.pid, u->to = p.in;
-    std::weak_ptr<BleUi> w = u;
-    u->reader = std::thread([w, fd = p.out] {
-        std::string buf;
-        char chunk[4096];
-        for (;;) {
-            const ssize_t n = ::read(fd, chunk, sizeof chunk);
-            if (n < 0 && errno == EINTR) continue;
-            const std::shared_ptr<BleUi> ui = w.lock();
-            if (!ui) break;
-            bool post = false;
-            {
-                std::lock_guard l(ui->mu);
-                if (n > 0) {
-                    buf.append(chunk, static_cast<size_t>(n));
-                    for (size_t nl; (nl = buf.find('\n')) != std::string::npos;) ui->got.push_back(buf.substr(0, nl)), buf.erase(0, nl + 1);
-                } else {
-                    int status = 0;
-                    if (ui->pid > 0 && ::waitpid(ui->pid, &status, 0) == ui->pid) ui->code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status), ui->pid = -1;
-                    ui->ended = true;
-                }
-                post = !ui->posted;
-                ui->posted = true;
-            }
-            if (post) post_wake(Wake::kBle);
-            if (n <= 0) break;
-        }
-        ::close(fd);
-    });
     ui_ = u;
+    devices_.devices().take(claim(addr, name), [this, u, at](const std::string& no) {
+        if (ui_ != u) return;
+        std::string why = no;
+        if (no.empty()) u->helper = BleHelper::connect(at, u->addr, [] { post_wake(Wake::kBle); }, &why);
+        if (u->helper) return;
+        u->link.state = why;
+        status_.notify("BLE: not connected: " + why, 1);
+    });
     panels_.view_open(&u->tab, ("BLE: " + (name.empty() ? addr : name)).c_str());
     fill();
 }
@@ -317,15 +163,8 @@ void BleFeature::fill() {
 void BleFeature::done() {
     if (!ui_) return;
     BleUi& u = *ui_;
-    std::deque<std::string> got;
-    bool ended;
-    int code;
-    {
-        std::lock_guard l(u.mu);
-        got.swap(u.got);
-        u.posted = false;
-        ended = u.ended, code = u.code;
-    }
+    if (!u.helper) return;
+    const auto [got, ended, code] = u.helper->take();
     if (!panels_.tab_open(u.tab)) {  // (its tab closed: the device let go)
         ui_.reset();
         return;
@@ -350,16 +189,14 @@ void BleFeature::done() {
 }
 
 bool BleFeature::busy() const {
-    if (!ui_) return false;
-    std::lock_guard l(ui_->mu);
-    return ui_->posted || (!ui_->ended && (ui_->asked > 0 || ui_->link.state.starts_with("Connecting")));
+    if (!ui_ || !ui_->helper) return false;
+    return ui_->helper->waiting() || (!ui_->helper->ended() && (ui_->asked > 0 || ui_->link.state.starts_with("Connecting")));
 }
 
 void BleFeature::command(const std::string& line) {
-    if (!ui_ || ui_->to < 0 || ui_->ended) return status_.notify("Not connected to a BLE device", 1);
+    if (!ui_ || !ui_->helper || ui_->helper->ended()) return status_.notify("Not connected to a BLE device", 1);
     if (line != "quit" && !status_.hardware_armed("send to the BLE device")) return;
-    const std::string l = line + "\n";
-    if (::write(ui_->to, l.data(), l.size()) != static_cast<ssize_t>(l.size())) return status_.notify("BLE: the helper is not listening", 1);
+    if (!ui_->helper->send(line)) return status_.notify("BLE: the helper is not listening", 1);
     ui_->logged(true, line);
     if (line != "quit") ++ui_->asked;
 }

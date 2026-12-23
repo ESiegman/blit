@@ -47,6 +47,9 @@ struct DiagramPalette {
     bool dark() const { return bg[0] * 0.3f + bg[1] * 0.59f + bg[2] * 0.11f < 0.5f; }
 };
 
+// How much (0 to 1), as one hue from near the background to far from it.
+DiagramColour diagram_heat(double k, bool dark);
+
 // In a line of text, marks that start and end bold and italic (from a
 // Markdown string's ** and *).
 constexpr u32 kDiagramBold = 2, kDiagramItalic = 3;

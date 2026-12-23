@@ -62,6 +62,7 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
@@ -112,6 +113,7 @@
 #include "devicedesk.hpp"
 #include "appcan.hpp"
 #include "appble.hpp"
+#include "appdeviceupdate.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -3090,6 +3092,10 @@ void App::handle_event(const SDL_Event& e) {
                 ble().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kDeviceUpdate)) {  // a device's images: its link brought something, or time has passed
+                device_updates().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kScpi)) {  // an instrument answered, logged a reading, or its link ended
                 scpi().done();
                 break;
@@ -3382,6 +3388,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
@@ -3391,6 +3398,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
+        if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
@@ -3921,6 +3929,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    flash_wear().sync(); // (and a flash's wear)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
@@ -4061,6 +4070,8 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");
     add(feature_busy("ble"), "ble");
+    add(feature_busy("device updates"), "device updates");
+    add(feature_busy("flash wear"), "flash wear");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");

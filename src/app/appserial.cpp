@@ -29,6 +29,7 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "linktab.hpp"
+#include "portrows.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "seqtrace.hpp"
@@ -44,55 +45,11 @@ namespace blit {
 
 namespace {
 
-// A row of the picker: the port, and what it says.
-struct PortRow {
-    SerialPortId id;
-    std::string text;
-};
-
 void wake() {
     post_wake(Wake::kSerialPorts);
 }
 
 std::string base_name(const std::string& path) { return std::string(path_base(path)); }
-
-// Each port of each device (a worker's call: IOKit and sysfs are slow):
-// "cu.usbmodem1101  Pico SDK USB serial (RP2040) (Pico)  A58565170D696C53",
-// on Linux "ttyACM0  …  /dev/serial/by-id/usb-…", the device's name as the
-// probe picker has it, and the interface's name where a device has more
-// than one port (an FT2232's two channels). Those of another machine's
-// devices (`host`) say so last, "  on box", and are opened at their paths
-// there (found again by their serial numbers all the same).
-std::vector<PortRow> port_rows(const std::vector<UsbDevice>& devices, const std::string& host) {
-    std::vector<PortRow> rows;
-    for (const UsbDevice& d : devices) {
-        if (d.ports.empty() || d.cls == 9) continue;
-        const std::vector<ProbeRow> named = probe_rows({d});
-        const std::string name = !named.empty() ? named.front().name : !d.product.empty() ? d.product : "USB serial port";
-        for (size_t i = 0; i < d.ports.size(); ++i) {
-            const UsbPort& p = d.ports[i];
-            PortRow r;
-            const std::string by_id = host.empty() ? serial_by_id(p.path) : std::string();
-            r.id.path = !by_id.empty() ? by_id : p.path;
-            r.id.serial = d.serial;
-            r.id.vid = d.vid, r.id.pid = d.pid;
-            r.id.iface = p.iface;
-            r.id.name = name;
-            r.id.host = host;
-            r.text = base_name(p.path) + "  " + name;
-            if (!d.serial.empty()) r.text += "  " + d.serial;
-            if (d.ports.size() > 1) {  // (which of them: by its interface's name, else its number, as an FT2232's two say the same)
-                const bool own = !p.name.empty() && std::ranges::count(d.ports, p.name, &UsbPort::name) == 1;
-                r.text += own ? "  " + p.name : "  interface " + std::to_string(p.iface);
-            }
-            if (!by_id.empty()) r.text += "  " + by_id;
-            if (!host.empty()) r.text += "  on " + host;
-            rows.push_back(std::move(r));
-        }
-    }
-    std::ranges::stable_sort(rows, {}, &PortRow::text);
-    return rows;
-}
 
 // The speeds a find box offers (typed values are taken too): the common
 // ones, ESP8266's boot ROM's 74880, and the fast ones bridges reach.
