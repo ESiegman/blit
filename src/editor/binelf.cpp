@@ -169,6 +169,57 @@ std::vector<std::pair<std::string, std::string>> versions_of(const Elf& e) {
     return out;
 }
 
+// The relocations a compiler leaves in an object's debug information, by
+// the processor: what each writes, over how many bytes (0: a LEB128). A
+// processor with no rows here has its objects' read as they are, without
+// the linker's numbers.
+struct Relocation {
+    u16 machine;
+    u16 type;
+    u8 bytes;
+    BinFix::How how = BinFix::kSet;
+};
+constexpr Relocation kRelocations[] = {
+    {62, 1, 8}, {62, 10, 4}, {62, 11, 4}, {62, 17, 8}, {62, 21, 4},  // x86-64: 64, 32, 32S, DTPOFF64, DTPOFF32
+    {3, 1, 4}, {3, 32, 4},                                           // x86: 32, TLS_LDO_32
+    {kArm, 2, 4}, {kArm, 106, 4},                                    // Arm: ABS32, TLS_LDO32
+    {183, 257, 8}, {183, 258, 4},                                    // AArch64: ABS64, ABS32
+    {kRiscv, 1, 4}, {kRiscv, 2, 8}, {kRiscv, 33, 1, BinFix::kAdd}, {kRiscv, 34, 2, BinFix::kAdd}, {kRiscv, 35, 4, BinFix::kAdd}, {kRiscv, 36, 8, BinFix::kAdd},
+    {kRiscv, 37, 1, BinFix::kSub}, {kRiscv, 38, 2, BinFix::kSub}, {kRiscv, 39, 4, BinFix::kSub}, {kRiscv, 40, 8, BinFix::kSub},
+    {kRiscv, 54, 1}, {kRiscv, 55, 2}, {kRiscv, 56, 4}, {kRiscv, 60, 0}, {kRiscv, 61, 0, BinFix::kSub},
+    {94, 1, 4}, {8, 2, 4}, {8, 18, 8}, {20, 1, 4}, {21, 1, 4}, {21, 38, 8}, {22, 4, 4}, {22, 22, 8},  // Xtensa, MIPS, PowerPC, S/390
+};
+
+std::vector<BinFix> fixes_of(const Elf& e) {
+    std::vector<BinFix> out;
+    const auto& sections = e.sections();
+    for (const ElfSection& s : sections) {
+        const bool rela = s.type == 4;
+        if ((!rela && s.type != 9) || s.info >= sections.size() || !sections[s.info].name.starts_with(".debug") || s.link >= sections.size()) continue;
+        BinBytes b{e.data(s), e.little()}, table{e.data(sections[s.link]), e.little()};
+        const u32 word = e.address_size();
+        const u64 each = word * (rela ? 3 : 2), symbol = e.wide() ? 24 : 16;
+        for (u64 at = 0; at + each <= b.b.size(); at += each) {
+            const u64 info = b.at(at + word, word);
+            const u32 type = static_cast<u32>(e.wide() ? info & 0xffffffff : info & 0xff);
+            const auto r = std::ranges::find_if(kRelocations, [&](const Relocation& x) { return x.machine == e.machine() && x.type == type; });
+            if (r == std::end(kRelocations)) continue;
+            const Raw y = raw_symbol(table, (e.wide() ? info >> 32 : info >> 8) * symbol, {}, e.wide());
+            if (!table.ok) return out;
+            BinFix x;
+            // (With no number beside it, what the section has there is added to.)
+            x.how = rela || r->how != BinFix::kSet ? r->how : BinFix::kAdd, x.bytes = r->bytes;
+            x.section = s.info - 1u, x.at = b.at(at, word);
+            x.target = y.shndx && y.shndx < sections.size() ? y.shndx - 1u : ~0u;
+            u64 more = rela ? b.at(at + 2 * word, word) : 0;
+            if (rela && word == 4) more = static_cast<u64>(static_cast<i64>(static_cast<i32>(more)));
+            x.value = y.value + more;
+            out.push_back(x);
+        }
+    }
+    return out;
+}
+
 // The libraries it loads, where they are on this machine: in the folders it
 // names, then the system's. Each one found is read for what it gives.
 struct Found {
@@ -238,7 +289,7 @@ bool elf_read(const BinInput& in, BinFile* f, std::string* why) {
         if (const std::string arch = riscv_arch(*e); !arch.empty()) f->notes.emplace_back("built for", arch);
         f->facts.push_back(riscv_abi(f->code.flags));
     }
-    if (const std::string id = e->build_id(); !id.empty()) f->facts.push_back("build id " + id);
+    if (f->id = e->build_id(); !f->id.empty()) f->facts.push_back("build id " + f->id);
     if (!interpreter.empty()) f->notes.emplace_back("started by", interpreter);
     if (!dyn.soname.empty()) f->notes.emplace_back("known as", dyn.soname);
     if (dyn.now) f->notes.emplace_back("symbols bound", "all as it starts");
@@ -259,9 +310,19 @@ bool elf_read(const BinInput& in, BinFile* f, std::string* why) {
         if (o.loaded) o.flags = std::string("R") + (s.flags & 1 ? "W" : "") + (s.flags & 4 ? "X" : "");
         o.bytes = e->data(s);
         if (o.loaded) o.use = s.type == 8 ? BinSection::kZeroed : s.flags & 4 ? BinSection::kCode : s.flags & 1 ? BinSection::kData : BinSection::kReadOnly;
+        else if (s.type == 8) o.use = BinSection::kZeroed;
         else if (s.name.starts_with(".debug") || s.name.starts_with(".zdebug")) o.use = BinSection::kDebug;
         f->sections.push_back(std::move(o));
     }
+
+    // What is in the file beside them.
+    BinBytes head{*in.bytes, e->little()};
+    const bool wide = e->wide();
+    const u64 own = head.at(wide ? 52 : 40, 2), phoff = head.at(wide ? 32 : 28, wide ? 8 : 4), shoff = head.at(wide ? 40 : 32, wide ? 8 : 4);
+    f->extents.push_back({"file header", 0, own, ~0u});
+    if (!e->segments().empty()) f->extents.push_back({"program headers", phoff, e->segments().size() * (wide ? 56 : 32), ~0u});
+    if (!sections.empty()) f->extents.push_back({"section headers", shoff, sections.size() * (wide ? 64 : 40), ~0u});
+    if (e->type() == 1) f->fixes = [e] { return fixes_of(*e); };
 
     // Its own symbols (elf.hpp's), those others can use marked.
     std::unordered_set<std::string_view> exported;
