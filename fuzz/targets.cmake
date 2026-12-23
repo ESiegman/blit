@@ -12,7 +12,8 @@ list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
     src/core/missing.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
-# OPENEXR for those that read through OpenEXRCore and zstd, and PICTURES for
+# OPENEXR for those that read through OpenEXRCore and zstd, MATH for those
+# that read through MicroTeX, and PICTURES for
 # those that read through picture.h (ImageIO, CoreGraphics and PDFKit on a
 # Mac; libpng, libjpeg-turbo, giflib, libwebp and poppler's programs
 # elsewhere), and AGENT for blit-agent's (src/agent, with its fuzzer's
@@ -26,6 +27,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(json src/base/json.cpp)
   blit_fuzzer(archive src/archive/archive.cpp OPENEXR)
   blit_fuzzer(markdown src/editor/markdown.cpp src/base/strutil.cpp)
+  blit_fuzzer(math src/editor/mathdraw.cpp src/editor/raster.cpp MATH)
   blit_fuzzer(notemd src/editor/notemd.cpp src/base/strutil.cpp)
   blit_fuzzer(xml src/editor/xmltree.cpp)
   blit_fuzzer(wire src/agentcore/sample.cpp)

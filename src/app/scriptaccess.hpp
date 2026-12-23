@@ -60,6 +60,7 @@ public:
     virtual bool script_lib(const char* table, const char* name) = 0;
     virtual bool script_ensure() = 0;
     virtual void script_run_dir(const std::string& dir) = 0;
+    virtual void script_tasks_cancel(const std::string& owner) = 0;  // a plugin's tasks (blit.async)
     virtual void script_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_fire_hook(u32 event, u64 doc, const std::string& file, const std::string& match) = 0;
     virtual void script_mask() = 0;

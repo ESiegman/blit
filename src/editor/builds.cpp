@@ -1470,6 +1470,16 @@ void Builds::build_stop() {
     host_.redraw();
 }
 
+bool Builds::build_stop_named(const std::string& name) {
+    State& u = *s_;
+    State::Run* r = u.run_of(u.doc);
+    if (!u.running || !r || !r->running || r->name != name) return false;
+    const bool lasting = std::exchange(r->lasting, false);  // (the question a long task's Stop asks: a script's is not asked)
+    build_stop();
+    if (State::Run* now = u.run_of(u.doc)) now->lasting = lasting;
+    return true;
+}
+
 // The build's program has ended (term_sync tells): what it made may change
 // what the folder builds with (a build folder configured), so it is looked
 // at again; and what git sees there (files written, or a repository made by

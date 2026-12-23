@@ -26,6 +26,7 @@
 namespace blit {
 
 struct FrameDesc;
+struct MathHover;  // (lspaccess.hpp)
 
 class MarkdownFeature {
 public:
@@ -61,6 +62,11 @@ public:
     void unmade();
     bool busy() const;
     void wait();
+
+    // The math at a byte of the Markdown file in front, for the hover over
+    // it (LspAccess::math_at).
+    bool math_at(u64 at, u32 cols, u32 rows, MathHover* out);
+    u32 math_image(const std::string& picture);
 
     // A notebook's view: whether a tab is one; the notebook a tab is of
     // (itself, or the one its view shows; null: neither); Escape in its
@@ -117,6 +123,8 @@ private:
 
     ViewAccess& views_;
     std::shared_ptr<Worker> worker_;
+    struct Hovered;
+    std::shared_ptr<Hovered> hovered_;  // the formula the hover shows
 };
 
 }  // namespace blit

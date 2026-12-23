@@ -102,6 +102,7 @@ target_sources(blit PRIVATE
   hls.cpp
   holders.cpp
   htmldoc.cpp
+  httpask.cpp
   hungstacks.cpp
   ila.cpp
   imagetabs.cpp
@@ -149,6 +150,7 @@ target_sources(blit PRIVATE
   look.cpp
   loopback.cpp
   luaapi.cpp
+  luaapi_async.cpp
   luaapi_build.cpp
   luaapi_debug.cpp
   luaapi_embedded.cpp
@@ -161,6 +163,7 @@ target_sources(blit PRIVATE
   luaapi_share.cpp
   markdown.cpp
   matfile.cpp
+  mathdraw.cpp
   matlabdap.cpp
   matlabsession.cpp
   mcuboot.cpp
@@ -190,6 +193,7 @@ target_sources(blit PRIVATE
   packs.cpp
   patchfiles.cpp
   pathmap.cpp
+  pathwatch.cpp
   pdftabs.cpp
   perfhud.cpp
   pgo.cpp
@@ -263,6 +267,7 @@ target_sources(blit PRIVATE
   systrace.cpp
   tabletabs.cpp
   tclsession.cpp
+  tcpclient.cpp
   termtabs.cpp
   tokens.cpp
   jsproject.cpp
@@ -328,3 +333,7 @@ set_source_files_properties(wavetile.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DI
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(raster.cpp diagram.cpp chart.cpp memchart.cpp flowchart.cpp classdiagram.cpp sequence.cpp pie.cpp gantt.cpp mindmap.cpp memmapdraw.cpp wavedrom.cpp
   DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
+# (Formulas too; and MicroTeX, which this file alone uses, reports mistakes
+# with exceptions, caught there.)
+set_source_files_properties(mathdraw.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto;-fexceptions;-frtti"
+  OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/microtex/font/XITSMath-Regular.clm2)

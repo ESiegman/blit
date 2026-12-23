@@ -97,7 +97,7 @@ void FileSnapshots::gone(const std::string& dir, std::vector<FileChange>* out) {
     dirs_.erase(it);
     for (const auto& [name, st] : was) {
         if (st.dir) gone(dir + "/" + name, out);
-        else out->push_back({dir + "/" + name, FileChange::kDeleted});
+        if (!st.dir || tell_dirs_) out->push_back({dir + "/" + name, FileChange::kDeleted, st.dir});
     }
 }
 
@@ -124,15 +124,15 @@ void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* ou
         const auto w = was.find(name);
         const std::string path = dir + "/" + name;
         if (w == was.end()) {
-            if (!st.dir) out->push_back({path, FileChange::kCreated});
-            else if (depth < 32 && name != ".git") {  // (a folder made: what is in it, made)
+            if (!st.dir || tell_dirs_) out->push_back({path, FileChange::kCreated, st.dir});
+            if (st.dir && depth < 32 && name != ".git") {  // (a folder made: what is in it, made)
                 dirs_[path];
                 look_one(path, out, depth + 1);
             }
         } else if (w->second.dir != st.dir) {
             if (w->second.dir) gone(path, out);
-            else out->push_back({path, FileChange::kDeleted});
-            if (!st.dir) out->push_back({path, FileChange::kCreated});
+            if (!w->second.dir || tell_dirs_) out->push_back({path, FileChange::kDeleted, w->second.dir});
+            if (!st.dir || tell_dirs_) out->push_back({path, FileChange::kCreated, st.dir});
         } else if (!st.dir && (w->second.mtime != st.mtime || w->second.size != st.size)) {
             out->push_back({path, FileChange::kChanged});
         }
@@ -140,7 +140,7 @@ void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* ou
     for (const auto& [name, st] : was)
         if (!now.contains(name)) {
             if (st.dir) gone(dir + "/" + name, out);
-            else out->push_back({dir + "/" + name, FileChange::kDeleted});
+            if (!st.dir || tell_dirs_) out->push_back({dir + "/" + name, FileChange::kDeleted, st.dir});
         }
     was = std::move(now);  // (a std::map's entries stay put as others are added)
 }

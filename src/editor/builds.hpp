@@ -197,6 +197,7 @@ public:
     bool run_with_args(const std::string& args);
     std::string run_command(u64 doc) const;  // the command a run's tab ran ("": none known)  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();
+    bool build_stop_named(const std::string& name);  // the run under way, if it is that task's: stopped, without asking
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
     void build_forget(u64 doc);

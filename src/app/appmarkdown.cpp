@@ -25,7 +25,8 @@
 // they are shown at. The worker keeps the diagrams it drew lately, so that
 // typing elsewhere in the file never draws one again; the preview hands
 // their pixels to the pictures (appimage.cpp) by a name made from all that
-// went into them.
+// went into them. Math is drawn the same way (mathdraw.hpp), a picture to
+// each formula, over the blanks the text has for it.
 #include <SDL3/SDL.h>
 #include <unistd.h>
 
@@ -43,6 +44,8 @@
 
 #include "appmarkdown.hpp"
 #include "doc.hpp"
+#include "lspaccess.hpp"
+#include "notemd.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "appdocs.hpp"
@@ -57,6 +60,7 @@
 #include "diagrampage.hpp"
 #include "markdown.hpp"
 #include "nbview.hpp"
+#include "mathdraw.hpp"
 #include "remote.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
@@ -65,7 +69,7 @@
 
 namespace blit {
 
-// A diagram drawn: its pixels (or the mistake in it).
+// A diagram drawn: its pixels (or the mistake in it); a formula, too.
 struct MdDiagramPicture {
     std::vector<u8> rgba;
     int w = 0, h = 0;
@@ -98,7 +102,7 @@ struct MdView {
     std::string glyphs_font;
     std::string base;               // the folder its pictures are found from
     std::vector<std::string> pics;  // the pictures its text names (their files)
-    std::map<std::string, std::shared_ptr<const MdDiagramPicture>> diagrams;  // its diagrams' pictures, by name
+    std::map<std::string, std::shared_ptr<const MdDiagramPicture>> diagrams;  // its diagrams' and formulas' pictures, by name
     const ThemeColors* coloured = nullptr;  // the theme its colours were taken from
     float coloured_bg[3] = {-1, -1, -1};
     u32 top = 0;           // the first row shown
@@ -332,7 +336,7 @@ struct MarkdownFeature::Worker {
         std::string text, base;
         bool web = false;  // pictures on the web fetched (markdown.web_pictures)
         double density = 1;
-        int cw = 1, ch = 1;
+        int cw = 1, ch = 1, baseline = 0;
         std::map<std::string, PicSize> known;  // pictures asked about before
         // Code blocks coloured (not the first time: then it is drawn in
         // the frame, and comes again coloured), and where grammars are.
@@ -352,6 +356,7 @@ struct MarkdownFeature::Worker {
         std::vector<FontFile> fallbacks;
         float font_px = 26;
         u8 glyphs = kMdAllGlyphs;  // the raised and lowered characters the font can draw
+        u64 look = 0;  // (all of those, in a number)
     };
     struct Done {
         u64 view = 0, rev = 0, pictures = 0;
@@ -376,6 +381,15 @@ struct MarkdownFeature::Worker {
     // are drawn in (the worker's own). Only the worker uses them.
     std::map<u64, std::shared_ptr<MdDiagramPicture>> drawn;
     u64 asked = 0;
+    // Formulas drawn lately, as diagrams are (one that cannot be drawn with
+    // nothing in it, not tried again): those the last text drawn has, and
+    // more while they are not many.
+    struct Formula {
+        MdPic pic;
+        u64 used = 0;
+    };
+    std::map<u64, Formula> formulas;
+    size_t formula_bytes = 0;
     std::atomic<u64> laid = 0;  // how many it has laid out (for the tests: not one again when it has not changed)
     std::atomic<i64> day = kDiagramNoDay;  // the date the tests say it is (else the clock's)
     i64 today() const {
@@ -458,6 +472,51 @@ struct MarkdownFeature::Worker {
         return pic;
     }
 
+    // A formula's picture (mathdraw.hpp), in one of the preview's inks, on
+    // the text's baseline. False when it cannot be drawn: it is text then.
+    bool math(const Job& j, std::string_view tex, bool display, u32 room, u8 ink, MdPic* out) {
+        u64 h = 1469598103934665603ull;
+        auto mix = [&](const void* p, size_t n) {
+            for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
+        };
+        const float* const rgb = j.palette.ink[ink < kMdInkCount ? ink : static_cast<u8>(kMdText)];
+        const int cells[5] = {j.cw, j.ch, j.baseline, display, static_cast<int>(room)};
+        mix(tex.data(), tex.size());
+        mix(cells, sizeof cells), mix(rgb, sizeof(float) * 3), mix(&j.font_px, sizeof j.font_px);
+        const auto [it, fresh] = formulas.try_emplace(h);
+        Formula& f = it->second;
+        f.used = asked;
+        if (fresh) {
+            MathLook look;
+            look.em = j.font_px, look.cell_w = j.cw, look.cell_h = j.ch, look.baseline = j.baseline, look.room = room;
+            std::copy(rgb, rgb + 3, look.ink);
+            MathPicture m;
+            std::string why;
+            if (math_picture(tex, display, look, &m, &why)) {
+                auto pixels = std::make_shared<MdDiagramPicture>();
+                pixels->w = m.w, pixels->h = m.h, pixels->rgba = std::move(m.rgba);
+                formula_bytes += pixels->rgba.size();
+                char name[40];
+                std::snprintf(name, sizeof name, "math:%016llx", static_cast<unsigned long long>(h));
+                f.pic.src = name;
+                f.pic.cols = m.cols, f.pic.rows = m.rows, f.pic.text_row = m.text_row;
+                f.pic.w = static_cast<u32>(m.w), f.pic.h = static_cast<u32>(m.h), f.pic.dx = m.dx, f.pic.dy = m.dy;
+                f.pic.made = std::move(pixels);
+            }
+        }
+        *out = f.pic;
+        return out->cols != 0;
+    }
+    // After a text's rows: the formulas it has not, let go of when there are many.
+    void math_tidy_up() {
+        if (formulas.size() > 4096 || formula_bytes > (32u << 20))
+            std::erase_if(formulas, [&](const auto& kv) {
+                if (kv.second.used == asked) return false;
+                if (kv.second.pic.made) formula_bytes -= kv.second.pic.made->rgba.size();
+                return true;
+            });
+    }
+
     static Done draw(Job& j, std::map<std::string, std::vector<u8>>* coloured = nullptr, Worker* self = nullptr, NbCache* nb = nullptr) {
         Done d;
         d.view = j.view, d.rev = j.rev, d.pictures = j.pictures, d.width = j.width, d.tall = j.tall;
@@ -524,6 +583,16 @@ struct MarkdownFeature::Worker {
             d.diagrams[name] = pic;
             return kMdDiagramPicture;
         };
+        // Formulas too.
+        const MdMathFn math = [&](std::string_view tex, bool display, u32 room, u8 ink, MdPic* out) { return self && self->math(j, tex, display, room, ink, out); };
+        if (self) ++self->asked;
+        // The rows done: the pictures made for them, with them.
+        auto finish = [&] {
+            for (const MdRow& r : d.rows)
+                for (const MdPic& p : r.pics)
+                    if (p.made) d.diagrams.try_emplace(p.src, p.made);
+            if (self) self->math_tidy_up();
+        };
         if (j.notebook) {
             NbLook look;
             look.width = j.width;
@@ -531,15 +600,18 @@ struct MarkdownFeature::Worker {
             look.colour = j.colour && coloured ? colour : MdCodeFn{};
             look.picture = sized;
             look.keep = keep_picture;
+            look.math = math;
             look.widgets = j.widgets;
             look.glyphs = j.glyphs;
             // (the rows kept depend on the pictures known, and the room they have)
-            look.key = std::to_string(j.pictures) + " " + std::to_string(j.tall) + " " + std::to_string(j.cw) + "x" + std::to_string(j.ch) + " " + std::to_string(j.density) + (j.colour ? " c" : "") + " g" + std::to_string(j.glyphs);
+            look.key = std::to_string(j.pictures) + " " + std::to_string(j.tall) + " " + std::to_string(j.cw) + "x" + std::to_string(j.ch) + " " + std::to_string(j.density) + (j.colour ? " c" : "") + " g" + std::to_string(j.glyphs) + " " + std::to_string(j.look);
             d.rows = nb_render(j.text, *j.notebook, look, nb);
             for (const CellLines& c : notebook_cell_lines(j.text)) d.heads.push_back(static_cast<u32>(c.head));
+            finish();
             return d;
         }
-        d.rows = md_render(j.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs);
+        d.rows = md_render(j.text, j.width, size, j.colour && coloured ? colour : MdCodeFn{}, diagram, j.glyphs, math);
+        finish();
         return d;
     }
     void run(std::stop_token st) {
@@ -581,7 +653,8 @@ void MarkdownFeature::sync() {
         v.rows = std::move(d.rows);
         v.heads = std::move(d.heads);
         v.diagrams = std::move(d.diagrams);
-        for (const auto& [name, pic] : v.diagrams) panels_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
+        for (const auto& [name, pic] : v.diagrams)  // (a formula's when it is on show: there may be thousands)
+            if (name.starts_with("diagram:")) panels_.picture_made(name, pic->rgba.data(), pic->w, pic->h);
         ++v.renders;
         v.fresh = true;
         for (const std::string& path : d.wanted) {
@@ -598,13 +671,66 @@ void MarkdownFeature::sync() {
     if (!done.empty()) unmade();
 }
 
+// The hover over a formula in a Markdown file: the file's math, read when
+// it has changed since it was last asked for, and the formula shown.
+struct MarkdownFeature::Hovered {
+    u64 doc = 0, rev = ~0ull;
+    std::vector<NoteMath> math;
+    std::string name;
+    MdDiagramPicture picture;
+    u64 made = 0;  // (how many it has drawn: each a picture of its own name)
+};
+
 // The diagrams' pictures no preview names, let go of.
 void MarkdownFeature::unmade() {
     std::vector<const MdView*> views;
     layout_.each_tab([&](Doc& d, bool) {
         if (d.md) views.push_back(d.md.get());
     });
-    views_.pictures_unmade([&](const std::string& name) { return std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
+    views_.pictures_unmade([&](const std::string& name) { return (hovered_ && hovered_->name == name) || std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
+}
+
+bool MarkdownFeature::math_at(u64 at, u32 cols, u32 rows, MathHover* out) {
+    Doc* const d = docs_.front_doc();
+    if (!d || d->drawn_over() || docs_.front_language() != "markdown") return false;
+    if (!hovered_) hovered_ = std::make_shared<Hovered>();
+    Hovered& h = *hovered_;
+    if (h.doc != d->id || h.rev != d->ed.revision()) {
+        h.math = note_read(d->ed.buf.text(0, d->ed.buf.size())).math;
+        h.doc = d->id, h.rev = d->ed.revision();
+    }
+    const auto it = std::ranges::find_if(h.math, [&](const NoteMath& m) { return at >= m.from && at < m.to; });
+    if (it == h.math.end()) return false;
+    if (!out) return true;
+    const Font& font = frame_.font();
+    MathLook look;
+    look.em = font.px(), look.cell_w = font.cell_w(), look.cell_h = font.cell_h(), look.baseline = font.baseline(), look.room = cols;
+    std::copy(frame_.frame_theme().palette[0], frame_.frame_theme().palette[0] + 3, look.ink);
+    *out = {};
+    out->from = it->from, out->to = it->to;
+    out->said = md_math_text(it->tex);
+    // (As on lines of its own: a fraction in a line of text is hard to read,
+    // which is what the hover is for.)
+    MathPicture m;
+    if (!math_picture(it->tex, true, look, &m, &out->why)) return true;
+    if (m.rows > rows) {
+        look.em *= static_cast<float>(rows) / static_cast<float>(m.rows);
+        if (!math_picture(it->tex, true, look, &m, &out->why)) return true;
+    }
+    if (m.rows * static_cast<u32>(look.cell_h) < static_cast<u32>(m.h + look.cell_h / 4)) ++m.rows, m.dy += look.cell_h / 2;  // (off the box's edges)
+    h.name = "math:hover:" + std::to_string(++h.made);
+    h.picture.w = m.w, h.picture.h = m.h, h.picture.rgba = std::move(m.rgba);
+    out->picture = h.name;
+    out->cols = m.cols, out->rows = m.rows, out->dx = m.dx, out->dy = m.dy, out->w = m.w, out->h = m.h;
+    unmade();  // (the one it showed before)
+    return true;
+}
+
+u32 MarkdownFeature::math_image(const std::string& picture) {
+    if (!hovered_ || hovered_->name != picture) return 0;
+    const MdDiagramPicture& p = hovered_->picture;
+    if (panels_.picture_made(picture, p.rgba.data(), p.w, p.h)->state != PictureInfo::kReady) return 0;
+    return views_.picture_gpu(picture, p.w, p.h);
 }
 
 // For the tests: frames until every preview's text has been drawn as it is now (10 s at most).
@@ -788,7 +914,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             j.text = src->ed.buf.text(0, src->ed.buf.size());
             j.base = v.base;
             j.web = workspace_.config().markdown_web_pictures;
-            j.density = frame_.density(), j.cw = cw, j.ch = ch;
+            j.density = frame_.density(), j.cw = cw, j.ch = ch, j.baseline = font.baseline();
             for (const std::string& path : v.pics) {
                 const PictureInfo* p = views_.picture(path);
                 j.known[path] = {p->state == PictureInfo::kReady, p->full_w, p->full_h, p->state == PictureInfo::kFailed};
@@ -810,6 +936,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 v.glyphs_font = j.font_path;
             }
             j.glyphs = v.glyphs;
+            j.look = look;
             v.asked_rev = j.rev, v.asked_width = width, v.asked_tall = rows, v.asked_pictures = j.pictures, v.asked_web = j.web, v.asked_nb = nb_gen, v.asked_look = look;
             // (the first time: at once, so that it opens drawn; its code is
             // coloured on the worker. A notebook's, only there: its pictures
@@ -821,7 +948,8 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 worker_->done.push_back(std::move(d));
             }
             const bool fences = j.text.find("```") != std::string::npos || j.text.find("~~~") != std::string::npos;
-            if (!first || v.notebook || (fences && (j.colour || diagram_fences_in(j.text)))) {
+            const bool math = j.text.find('$') != std::string::npos || j.text.find("\\(") != std::string::npos || j.text.find("\\[") != std::string::npos;
+            if (!first || v.notebook || math || (fences && (j.colour || diagram_fences_in(j.text)))) {
                 std::lock_guard l(worker_->mu);
                 worker_->todo[j.view] = std::move(j);
                 ++worker_->posted;
@@ -939,7 +1067,7 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 const u32 r = k + top_row;
                 const PictureInfo* p = nullptr;
                 std::string path;
-                if (const auto made = v.diagrams.find(pic.src); made != v.diagrams.end()) {  // (a diagram's)
+                if (const auto made = v.diagrams.find(pic.src); made != v.diagrams.end()) {  // (a diagram's, a formula's)
                     path = pic.src;
                     p = panels_.picture_made(path, made->second->rgba.data(), made->second->w, made->second->h);
                 } else {
@@ -952,8 +1080,8 @@ void MarkdownFeature::layout(FrameDesc& fd) {
                 PictureDraw& d = fd.pictures[fd.picture_count++];
                 d = PictureDraw{};
                 d.image = image;
-                const int left = x + v.pad_x + static_cast<int>(kMargin + pic.col) * cw;
-                const int top = y + v.pad_y + (static_cast<int>(r) - static_cast<int>(pic.part)) * ch;
+                const int left = x + v.pad_x + static_cast<int>(kMargin + pic.col) * cw + pic.dx;
+                const int top = y + v.pad_y + (static_cast<int>(r) - static_cast<int>(pic.part)) * ch + pic.dy;
                 d.rect[0] = static_cast<float>(left), d.rect[1] = static_cast<float>(top);
                 d.rect[2] = static_cast<float>(left + static_cast<int>(pic.w)), d.rect[3] = static_cast<float>(top + static_cast<int>(pic.h));
                 d.clip[0] = x, d.clip[1] = y + v.pad_y + static_cast<int>(top_row) * ch, d.clip[2] = x + w, d.clip[3] = y + v.pad_y + static_cast<int>(all_rows) * ch;
@@ -1332,7 +1460,7 @@ std::string MarkdownFeature::dump(int how) {
                     if (run.tone) out += " t" + std::to_string(run.tone);
                     if (!run.link.empty()) out += " >" + run.link;
                 }
-                out += "]" + run.text;
+                out += "]" + (run.pic ? run.pic->said : run.text);
             }
             out += "\n";
         }
@@ -1450,6 +1578,7 @@ std::string MarkdownFeature::diagram_dump() {
         // same on every system, for the same font file).
         std::vector<std::string> pics;
         for (const auto& [name, pic] : v.diagrams) {
+            if (!name.starts_with("diagram:")) continue;  // (a formula's)
             u64 h = 1469598103934665603ull;
             for (const u8 b : pic->rgba) h = (h ^ b) * 1099511628211ull;
             char line[80];
