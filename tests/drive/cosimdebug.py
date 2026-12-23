@@ -73,7 +73,7 @@ def test_debug(t):
         at = line_of(p + "/fw/timer.c", "void timer_isr") + 1
         look = "cosimwait;debugwait:answers;settle;cosimdump;debugdump;frame;wavewait;wavedump;"
         out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;debugwait:stopped;%skey:F10;debugwait:stopped;%s"
-                  "key:F9;key:F5;debugwait:idle;settle;cosimdump" % (p, at, look, look), p + "/fw/timer.c", timeout=100, env=env)
+                  "key:F9;key:F5;debugwait:idle;cosimwait:over;settle;cosimdump" % (p, at, look, look), p + "/fw/timer.c", timeout=100, env=env)
         what = "%s, %s: " % (debugger, simulator)
         design, cursor = design_time(out), cursor_time(out)
         t.check(what + "stopped in the handler", any("timer_isr@%d" % at in l for l in out), True)

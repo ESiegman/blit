@@ -342,6 +342,7 @@ void CosimFeature::waves_read() {
 }
 
 bool CosimFeature::busy() const { return ui_->working > 0 || ui_->placing; }
+bool CosimFeature::simulating() const { return ui_->term != 0; }
 
 std::string CosimFeature::dump() const {
     const CosimUi& u = *ui_;
