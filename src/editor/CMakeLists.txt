@@ -374,6 +374,9 @@ target_sources(blit PRIVATE
   rtt.cpp
   schematic.cpp
   scpi.cpp
+  instrument.cpp
+  scopetrace.cpp
+  supplyrails.cpp
   scriptstore.cpp
   secboot.cpp
   secret.cpp
