@@ -11,9 +11,9 @@ class UsbDescFeature {
 public:
     UsbDescFeature(PanelHost& panels, Status& status, BuildAccess& build) : panels_(panels), status_(status), build_(build) {}
     void pick();
+    void show(const struct UsbDevice& dev);
 
 private:
-    void show(const struct UsbDevice& dev);
     PanelHost& panels_;
     Status& status_;
     BuildAccess& build_;

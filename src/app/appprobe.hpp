@@ -19,6 +19,7 @@ public:
         : tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     bool busy() const;
     void choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
+    void use(const ProbeRow& row);  // one chosen elsewhere (the Devices tab) written into the run configuration's board
     void sync();
     void settle();       // (the tests: the listing waited for)
     std::string dump();  // (the tests: the last listing's rows)

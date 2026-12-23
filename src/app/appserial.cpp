@@ -108,7 +108,6 @@ struct SerialFeature::SerialUi {
     std::string why;  // (mu) the other machine's could not be listed: why
     bool busy = false;
     std::vector<PortRow> rows;  // the last listing's, for the tests
-    std::vector<std::weak_ptr<SerialTab>> released;  // let go of for a flash, to give back
     // The docked picker (the Serial button with no board's port to open):
     // the ports listed for it, the one chosen, the speed, and where its
     // parts were drawn.
@@ -136,8 +135,18 @@ std::shared_ptr<LinkTab> link_of(const Doc& d) { return d.term ? TermTabs::link(
 
 }  // namespace
 
-// An open one's tab shown, with the keyboard.
-void SerialFeature::show(u64 doc) { terms_.tab_show_docked(doc, true); }
+// An open one's tab shown, with the keyboard; one that let go of its port
+// (the Devices tab's x) has it back, at once or when it is free.
+void SerialFeature::show(u64 doc) {
+    terms_.tab_show_docked(doc, true);
+    const std::shared_ptr<SerialTab> s = tab_of(doc);
+    if (!s || !s->released()) return;
+    DeviceClaim c = claim_of(s->id(), s->device());
+    c.holder = "serial";
+    c.key = doc;
+    devices_.devices().forget("serial", doc);
+    devices_.devices().wait(std::move(c));
+}
 
 // ---------------------------------------------------------------- opening one
 
@@ -199,29 +208,26 @@ void SerialFeature::sync() {
     const auto tabs = board_.serial_tabs();
     std::vector<std::string> items;
     for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id.serial, r.id.path, r.id.host) ? "  (open)" : ""));
-    auto take = [this](SerialPortId id) {
-        const auto now = board_.serial_tabs();
-        if (Doc* d = open_on(now, id.serial, id.path, id.host)) {  // (open already: its tab)
-            show(d->id);
-            return;
-        }
-        SerialConfig cfg;
-        cfg.baud = workspace_.config().serial_baud;
-        SerialReturn ret = SerialReturn::kCR;
-        serial_return_parse(workspace_.config().serial_line_end, &ret);
-        open(id, cfg, ret, nullptr);
-    };
-    status_.choose("Serial port", std::move(items), [rows = *listed, take](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(rows[static_cast<size_t>(i)].id);
+    status_.choose("Serial port", std::move(items), [this, rows = *listed](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < rows.size()) monitor(rows[static_cast<size_t>(i)].id);
     });
-    status_.choose_typed([this, take](const std::string& typed) {  // (a port that is on no USB device: /dev/ttyAMA0, a path typed)
+    status_.choose_typed([this](const std::string& typed) {  // (a port that is on no USB device: /dev/ttyAMA0, a path typed)
         std::string path = typed;
         while (!path.empty() && path.back() == ' ') path.pop_back();
         if (path.empty()) return;
-        take(port_at(path));
+        monitor(port_at(path));
     });
     if (!why.empty()) status_.find_ask_footer(why, true);
     else if (listed->empty()) status_.find_ask_footer("No USB serial ports are plugged in; a port's path may be typed", true);
+}
+
+void SerialFeature::monitor(const SerialPortId& id) {
+    if (Doc* d = open_on(board_.serial_tabs(), id.serial, id.path, id.host)) return show(d->id);  // (open already: its tab)
+    SerialConfig cfg;
+    cfg.baud = workspace_.config().serial_baud;
+    SerialReturn ret = SerialReturn::kCR;
+    serial_return_parse(workspace_.config().serial_line_end, &ret);
+    open(id, cfg, ret, nullptr);
 }
 
 // A port's path as typed (the picker's, the tests'): ssh://host/dev/ttyACM0
@@ -275,7 +281,15 @@ void SerialFeature::board() {
 // no patterns of a configuration's.
 void SerialFeature::open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) {
     if (!board) board = board_.board_config_on(id);
-    board_.serial_tab_open(id, cfg, ret, board_.crash_options(board));
+    // (Its port in use, by a flash or another of blit's tools: the tab waits
+    // for it, and opens it once it is free.)
+    DeviceClaim c = claim_of(id, {});
+    c.holder = "serial";
+    const std::string who = devices_.devices().in_the_way(c, "serial");
+    c.key = board_.serial_tab_open(id, cfg, ret, board_.crash_options(board), !who.empty());
+    if (who.empty() || !c.key) return;
+    status_.notify(base_name(id.path.empty() ? id.serial : id.path) + " is in use (" + who + "): it opens once it is free");
+    devices_.devices().wait(std::move(c));
 }
 
 // ---------------------------------------------------------------- the tab's commands
@@ -548,29 +562,55 @@ void SerialFeature::send_break() {
     terms_.term_sync();
 }
 
-// ---------------------------------------------------------------- around flashing
+// ---------------------------------------------------------------- its ports, shared (devicedesk.hpp)
 
-// The serial tabs on the board's port (its probe's serial number, or the
-// port) let go of it, each once its reader has closed it (a second at
-// most), so that the flash tool can open it; given back by reclaim.
-void SerialFeature::release(const Board& b) {
-    if (b.probe.empty() && b.port.empty()) return;
-    if (!serialui_) serialui_ = std::make_shared<SerialUi>();
-    std::string host, there;
-    split_remote(workspace_.build_root(), &host, &there);  // (the board is on the project's machine: a flash runs its tool there)
-    for (const auto& [d, s] : board_.serial_tabs()) {
-        if (s->released() || !s->is(b.probe, b.port, host)) continue;
-        s->release();
-        serialui_->released.push_back(s);
-    }
-    terms_.term_sync();
+// Each serial tab holds its port: a flash of the board on it, or anything
+// else that takes the port, has it let go of (once its reader has closed
+// it, a second at most) and given back.
+SerialFeature::SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
+                             BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
+      frame_(frame), layout_(layout), devices_(devices) {
+    devices_.devices().holder({
+        .name = "serial",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                for (const auto& [d, s] : board_.serial_tabs()) {
+                    if (s->released()) continue;
+                    out.push_back(claim_of(s->id(), s->device()));
+                    out.back().key = d->id;
+                }
+                return out;
+            },
+        .let_go =
+            [this](const DeviceClaim& c, const std::function<void(std::string)>& gone) {
+                if (const std::shared_ptr<SerialTab> s = tab_of(c.key)) s->release();
+                terms_.term_sync();
+                gone({});
+            },
+        .take_back = [this](const DeviceClaim& c, const DeviceLeft&) { if (const std::shared_ptr<SerialTab> s = tab_of(c.key)) s->reclaim(); },
+    });
 }
 
-void SerialFeature::reclaim() {
-    if (!serialui_) return;
-    for (const std::weak_ptr<SerialTab>& w : serialui_->released)
-        if (const std::shared_ptr<SerialTab> s = w.lock()) s->reclaim();
-    serialui_->released.clear();
+DeviceClaim SerialFeature::claim_of(const SerialPortId& id, const std::string& device) {
+    DeviceClaim c;
+    c.part = DevicePart::kPort;
+    c.device.host = id.host;
+    c.device.serial = id.serial;
+    auto add = [&](const std::string& p) {
+        if (!p.empty() && std::ranges::find(c.device.ports, p) == c.device.ports.end()) c.device.ports.push_back(p);
+    };
+    add(id.path), add(device);
+    if (id.host.empty()) add(serial_device(id.path)), add(serial_device(device));
+    c.what = "the serial monitor on " + base_name(!device.empty() ? device : !id.path.empty() ? id.path : id.serial);
+    return c;
+}
+
+std::shared_ptr<SerialTab> SerialFeature::tab_of(u64 doc) {
+    for (const auto& [d, s] : board_.serial_tabs())
+        if (d->id == doc) return s;
+    return nullptr;
 }
 
 // ---------------------------------------------------------------- for the tests

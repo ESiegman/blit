@@ -1180,13 +1180,13 @@ struct SerialCrash final : SerialScan {
 
 // A serial monitor's tab (serialtab.hpp): the device on the port, at that
 // speed and framing, Return sending `ret`; its crash dumps decoded as
-// `crash` says.
-std::shared_ptr<TermView> TermTabs::open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) {
+// `crash` says (lent: its port in use, waited for until it is given back).
+std::shared_ptr<TermView> TermTabs::open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent) {
     auto v = std::make_shared<TermView>();
     v->term.set_scrollback(host_.scrollback());
     v->dir = dir;  // (Cmd+click on a place the device prints: from the project)
     v->started_ns = now_ns();
-    v->serial = std::make_shared<SerialTab>(id, cfg, ret, v->mu, v->term);
+    v->serial = std::make_shared<SerialTab>(id, cfg, ret, v->mu, v->term, lent);
     v->pump = !id.host.empty();  // (on another machine: its agent opens it, serial_far_loop)
     v->serial->set_scan(std::make_unique<SerialCrash>(crash, *v));
     TermView* raw = v.get();

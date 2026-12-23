@@ -4,6 +4,7 @@
 // takes.
 #include <SDL3/SDL_events.h>
 
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -13,8 +14,7 @@ namespace blit {
 
 class CanFeature {
 public:
-    CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
-        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices);
     void open_log();
     void watch();
     void stop();
@@ -35,6 +35,7 @@ private:
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
+    DeviceAccess& devices_;
     std::shared_ptr<CanUi> ui_;
 };
 

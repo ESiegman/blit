@@ -55,6 +55,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::vector<std::string> tokens(const std::string& command) override { return token_env(command); }
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }
     bool hardware_armed(const std::string& what) override { return f.status_.hardware_armed(what); }
+    DeviceDesk& devices() override { return f.devices_.devices(); }
     void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
         if (what == kFolder) return f.status_.ask_folder(prompt, typed, std::move(answer));
         if (what == kText) return f.status_.ask(prompt, typed, std::move(answer));
@@ -179,13 +180,27 @@ struct DebugFeature::Host final : Debugger::Host {
 DebugFeature::DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts,
                            DocsAccess& pages, TestAccess& tests, PerfAccess& perf, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout,
-                           InputAccess& input, SessionAccess& session)
+                           InputAccess& input, SessionAccess& session, DeviceAccess& devices)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
       python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), tests_(tests), perf_(perf), terms_(terms), frame_(frame),
-      layout_(layout), input_(input), session_(session) {}
+      layout_(layout), input_(input), session_(session), devices_(devices) {}
 DebugFeature::~DebugFeature() = default;
 
-void DebugFeature::create() { ui_ = std::make_shared<Host>(*this); }
+void DebugFeature::create() {
+    ui_ = std::make_shared<Host>(*this);
+    // (Its board sessions' probes: a flash or a Board action ends the
+    // session, which begins again once the probe is free.)
+    devices_.devices().holder({
+        .name = "debugger",
+        .claims = [this] { return ui_ ? ui_->dbg.debug_board_claims() : std::vector<DeviceClaim>{}; },
+        .let_go =
+            [this](const DeviceClaim& c, std::function<void(std::string)> gone) {
+                if (!ui_) return gone({});
+                ui_->dbg.debug_board_let_go(c, std::move(gone));
+            },
+        .take_back = [this](const DeviceClaim& c, const DeviceLeft& left) { if (ui_) ui_->dbg.debug_board_take_back(c, left); },
+    });
+}
 void DebugFeature::gone() { ui_.reset(); }
 
 // A click in that cell sets a breakpoint on its line, or takes it away. A
@@ -254,28 +269,6 @@ u32 DebugFeature::gutter(const Doc& d, u64 line) { return ui_ ? ui_->dbg.debug_g
 std::vector<u64> DebugFeature::break_lines(const Doc& d) { return ui_ ? ui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool DebugFeature::console_doc(const Doc& d) const { return ui_ && ui_->dbg.debug_console_doc(d.id); }
 bool DebugFeature::board_ending() const { return ui_ && ui_->dbg.debug_board_ending(); }
-void DebugFeature::board_free(std::function<void()> then) {
-    if (!ui_) return then();
-    ui_->dbg.debug_board_free(std::move(then));
-}
-bool DebugFeature::board_holding(const std::string& what, bool again, std::function<void()> go) {
-    if (!ui_) return false;
-    const std::string name = ui_->dbg.debug_board_name();
-    if (name.empty()) {
-        if (!board_ending()) return false;
-        board_free(std::move(go));  // (the last session still letting go of it)
-        return true;
-    }
-    // (Its gdb server has the probe: the tool would say it is busy, or with
-    // ST's shared ST-LINK server, write under the session.)
-    status_.choose("Debugging " + name + " holds the probe", {"Don't", "Stop debugging, " + what + (again ? ", then debug again" : "")}, [this, again, go](int i) {
-        if (i != 1) return;
-        dbg().debug_end();
-        if (again) return dbg().debug_board(false);  // (built, flashed, debugged: once the probe is let go of)
-        board_free(go);
-    });
-    return true;
-}
 std::string DebugFeature::target() const { return ui_->dbg.debug_target(); }
 
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)

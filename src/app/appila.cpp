@@ -58,7 +58,8 @@ struct IlaFeature::IlaUi {
     std::string root, ltx, bit;  // the project, and its probes file and bitstream
     IlaState st;
     bool have = false;
-    enum Busy : u8 { kIdle, kReading, kSetting, kWaiting, kProgramming } busy = kIdle;
+    enum Busy : u8 { kIdle, kReading, kSetting, kWaiting, kProgramming, kLent } busy = kIdle;
+    bool connected = false;  // Vivado has the cable open for it
     u64 since_ns = 0;  // (when the wait for the trigger started)
     i64 shown_s = -1;
     u32 wait_minutes = 1;
@@ -73,6 +74,63 @@ struct IlaFeature::IlaUi {
 
 namespace {
 constexpr const char* kSettings[] = {"Samples", "Windows", "Trigger at", "Wait (min)"};
+}
+
+// Vivado's hardware session holds the FPGA's cable from its first read on:
+// whatever programs the FPGA has it closed (once the trigger waited for has
+// come, or its time is up: Vivado takes one command at a time), and opened
+// again after.
+IlaFeature::IlaFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), devices_(devices) {
+    devices_.devices().holder({
+        .name = "ila",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                if (ui_ && ui_->connected && hdl_tools_.tcl_vivado_there()) out.push_back(claim());
+                return out;
+            },
+        .let_go = [this](const DeviceClaim&, std::function<void(std::string)> gone) { let_go(std::move(gone)); },
+        .take_back =
+            [this](const DeviceClaim&, const DeviceLeft&) {
+                if (!ui_ || ui_->busy != IlaUi::kLent) return;
+                ui_->busy = IlaUi::kIdle;
+                if (hdl_tools_.tcl_vivado_there()) read(true);
+                else fill(-1);
+            },
+    });
+}
+
+DeviceClaim IlaFeature::claim() const {
+    DeviceClaim c;
+    c.device.host = device_host(ui_->root);
+    c.device.kind = "ftdi";  // (as probes.cpp's table has a Digilent or an FPGA board's cable)
+    c.device.serial = ila_target_serial(ui_->st.target);
+    c.part = DevicePart::kDebug;
+    c.what = "the ILA in Vivado";
+    return c;
+}
+
+void IlaFeature::let_go(std::function<void(std::string why)> gone) {
+    if (!ui_ || !ui_->connected) return gone({});
+    IlaUi& u = *ui_;
+    if (u.busy == IlaUi::kWaiting)
+        status_.notify("The cable is needed: Vivado lets go of it once the ILA's trigger comes, or after its " + std::to_string(u.wait_minutes) + " min");
+    u.connected = false;
+    u.busy = IlaUi::kLent;
+    fill(-1);
+    // (No answer but that it has: a session that has ended has let go too.)
+    const u64 id = hdl_tools_.tcl_send(ila_release_tcl(), [this, gone](const TclEvent&) {
+        if (ui_) ui_->busy = IlaUi::kLent, fill(-1);  // (a capture's end, meanwhile, said it was idle)
+        gone({});
+    });
+    if (!id) gone({});
+}
+
+bool IlaFeature::taken() {
+    if (ui_->busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1), true;
+    if (ui_->busy == IlaUi::kLent) return status_.notify("The cable is in use: the ILA is read again after that", 1), true;
+    return false;
 }
 
 // "Show the ILA": the tab, the session, and the ILA read.
@@ -126,12 +184,20 @@ void IlaFeature::show(bool vio) {
 // target, the FPGA, the probes file).
 void IlaFeature::read(bool connect) {
     IlaUi& u = *ui_;
+    if (u.busy == IlaUi::kLent) return;
+    if (connect) {
+        if (const std::string who = devices_.devices().in_the_way(claim(), "ila"); !who.empty()) {
+            u.said = "The cable is in use: " + who, u.said_error = true;
+            return fill(-1);
+        }
+        u.connected = true;
+    }
     u.busy = IlaUi::kReading;
     fill(-1);
     hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
-        v.busy = IlaUi::kIdle;
+        if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
         std::string why;
         if (!e.ok) {
             v.said = "Vivado: " + e.result, v.said_error = true;
@@ -150,11 +216,11 @@ void IlaFeature::read(bool connect) {
 void IlaFeature::send_set(const std::string& tcl) {
     if (!status_.hardware_armed("set the ILA's trigger on the FPGA")) return;
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
+    if (taken()) return;
     u.busy = IlaUi::kSetting;
     hdl_tools_.tcl_send("set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; " + tcl, [this](const TclEvent& e) {
         if (!ui_) return;
-        ui_->busy = IlaUi::kIdle;
+        if (ui_->busy != IlaUi::kLent) ui_->busy = IlaUi::kIdle;
         if (!e.ok) ui_->said = "Vivado: " + e.result, ui_->said_error = true;
         read(false);
     });
@@ -163,7 +229,7 @@ void IlaFeature::send_set(const std::string& tcl) {
 // Armed (r), or captured at once (t): the capture written and opened.
 void IlaFeature::capture(bool now) {
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
+    if (taken()) return;
     if (!u.have || u.st.ila.empty()) return status_.notify("No ILA to capture with", 1);
     u32 n = 1;
     for (const auto& [path, when] : u.captures) {
@@ -187,7 +253,7 @@ void IlaFeature::capture(bool now) {
     hdl_tools_.tcl_send(cmd, [this, path](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
-        v.busy = IlaUi::kIdle;
+        if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
         if (!e.ok) {
             v.said = "Vivado: " + e.result, v.said_error = true;
             fill(-1);
@@ -205,7 +271,7 @@ void IlaFeature::capture(bool now) {
 void IlaFeature::program() {
     if (!status_.hardware_armed("program the FPGA")) return;
     IlaUi& u = *ui_;
-    if (u.busy == IlaUi::kWaiting) return status_.notify("Waiting for the trigger", 1);
+    if (taken()) return;
     if (u.bit.empty()) return status_.notify("No bitstream (.bit) in the project", 1);
     u.busy = IlaUi::kProgramming;
     fill(-1);
@@ -213,7 +279,7 @@ void IlaFeature::program() {
              [this](const TclEvent& e) {
                  if (!ui_) return;
                  IlaUi& v = *ui_;
-                 v.busy = IlaUi::kIdle;
+                 if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
                  if (!e.ok) v.said = "Vivado: " + e.result, v.said_error = true;
                  else v.said = "Programmed with " + leaf(v.bit), v.said_error = false;
                  read(false);
@@ -303,6 +369,7 @@ void IlaFeature::fill(i64 line) {
             add("Waiting for the trigger \xC2\xB7 " + std::to_string(secs) + " s of " + std::to_string(u.wait_minutes) + " min", 3);
             break;
         }
+        case IlaUi::kLent: add("The cable is lent to another tool: read again after it", 4); break;
         case IlaUi::kIdle: add(u.said.empty() ? std::string(" ") : u.said, u.said_error ? 2 : 4); break;
     }
     nl();
@@ -352,7 +419,7 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
     if (shift) {
         if (k.key != SDLK_R) return false;
         panels_.key_taken();
-        read(true);
+        if (!taken()) read(true);
         return true;
     }
     if (line >= u.first_probe && line < u.first_probe + s.probes.size()) {
@@ -452,7 +519,7 @@ bool IlaFeature::key(const SDL_KeyboardEvent& k) {
     }
 }
 
-bool IlaFeature::busy() const { return ui_ && ui_->busy != IlaUi::kIdle; }
+bool IlaFeature::busy() const { return ui_ && ui_->busy != IlaUi::kIdle && ui_->busy != IlaUi::kLent; }
 
 std::string IlaFeature::dump() {
     if (!ui_) return "no ILA";

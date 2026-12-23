@@ -51,6 +51,8 @@ target_sources(blit PRIVATE
   dejagnutests.cpp
   d2.cpp
   d2parse.cpp
+  devicedesk.cpp
+  devicelist.cpp
   diagram.cpp
   diagramlang.cpp
   diagramsave.cpp

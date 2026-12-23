@@ -3,10 +3,12 @@
 // through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "bufferaccess.hpp"
+#include "deviceaccess.hpp"
 #include "hdlaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -16,8 +18,7 @@ namespace blit {
 
 class IlaFeature {
 public:
-    IlaFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools) {}
+    IlaFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, DeviceAccess& devices);
     void show(bool vio = false);
     int wait_ms() const;
     void tick();
@@ -30,6 +31,9 @@ private:
     void read(bool connect);
     void send_set(const std::string& tcl);  // (a change sent to Vivado, then the state read again)
     void capture(bool now);
+    bool taken();  // (it waits for its trigger, or the cable is lent: said)
+    DeviceClaim claim() const;
+    void let_go(std::function<void(std::string why)> gone);
     void program();
     void fill(i64 line);
     bool doc(const Doc& d) const;
@@ -38,6 +42,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     HdlAccess& hdl_tools_;
+    DeviceAccess& devices_;
     std::shared_ptr<IlaUi> ui_;
 };
 

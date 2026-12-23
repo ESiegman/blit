@@ -150,6 +150,7 @@
 namespace blit {
 
 namespace {
+u64 bench_loan = 0;  // (serialrelease's, until serialreclaim)
 float script_mouse_x = 0, script_mouse_y = 0;  // (where the scripted mouse last was)
 
 // How many times longer the scripts' timed checks (within:, nbspent:) may
@@ -2604,9 +2605,16 @@ void App::run_script(const char* script) {
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;
             (arg.starts_with("/") ? b.port : b.probe) = arg;
-            serial_mon().release(b);
+            if (bench_loan) device_desk().give_back(std::exchange(bench_loan, 0), {});
+            DeviceClaim c = board_claim(b, build_root(), "a flash of the tests'");
+            device_desk().borrow(c, [](u64 loan, const std::string& why) {
+                bench_loan = loan;
+                if (!loan) std::fprintf(stderr, "serialrelease: %s\n", why.c_str());
+            });
         } else if (verb == "serialreclaim") {  // and given back, as the flash's end does
-            serial_mon().reclaim();
+            if (bench_loan) device_desk().give_back(std::exchange(bench_loan, 0), {});
+        } else if (verb == "desk") {  // desk, who holds what, who lent it and who waits for it
+            std::fprintf(stderr, "%s\n", device_desk().dump().c_str());
         } else if (verb == "serialrtt") {  // serialrtt:N, N keys typed one at a time to a board that echoes them, each waited for: the round trip's median and 90th percentile (for measuring)
             Doc* d = nullptr;
             const std::shared_ptr<SerialTab> s = serial_mon().here(&d, false);

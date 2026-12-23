@@ -397,6 +397,9 @@
 -- blit.opt.test.max_runs = 100         -- the most runs "Run the test until it fails" makes
 -- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
 
+---------------------------------------------------------------- the hardware on the desk
+-- blit.opt.devices.machines = { "labpc" }  -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them
+
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
 -- blit.opt.serial.line_end = "cr"  -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)

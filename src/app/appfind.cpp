@@ -1166,6 +1166,7 @@ void App::Find::load_commands(App& a) {
         // (Other editors' words, VS Code's mostly, for the commands people look for by them.)
         static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {
             {"Choose the probe\xE2\x80\xA6", " board cable port"},
+            {"Show the devices", " hardware usb probe cable serial port meter instrument in use"},
             {"Comment or uncomment the lines", " toggle line comment"},
             {"Transform the text\xE2\x80\xA6", " sort lines unique duplicates reverse trim blanks uppercase lowercase title escape unescape encode decode base64 url hex"},
             {"Change the name's case (snake, camel, Pascal, kebab, upper)", " snake_case camelCase PascalCase kebab-case UPPER_CASE transform"},

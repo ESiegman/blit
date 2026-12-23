@@ -137,7 +137,7 @@ public:
     std::shared_ptr<TermView> open(const Start& s, std::string* why);
     // A serial monitor's (serialtab.hpp), and a board's stream's (linktab.hpp),
     // started from `dir` (where Cmd+click on a place it prints looks).
-    std::shared_ptr<TermView> open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
+    std::shared_ptr<TermView> open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent = false);
     std::shared_ptr<TermView> open_link(const std::string& dir, LinkSpec spec, SerialReturn ret, const CrashOptions& crash);
 
     static void set_doc(TermView& v, u64 doc);  // its tab's id (once it has a tab)
