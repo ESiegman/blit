@@ -43,13 +43,17 @@ std::string paste_reindent(std::string_view text, std::string_view indent, u32 t
     bool found = false;
     for (const std::string_view l : lines)
         if (!blank(l)) {
-            size_t bytes = 0;
-            by = static_cast<i64>(want) - static_cast<i64>(lead_cols(l, tab_width, &bytes));
-            if (indent.empty()) tabs = l.substr(0, bytes).find('\t') != std::string_view::npos;  // (no indentation to go by: the text's own kind)
+            by = static_cast<i64>(want) - static_cast<i64>(lead_cols(l, tab_width, nullptr));
             found = true;
             break;
         }
     if (!found) return std::string(text);
+    if (indent.empty())  // (no indentation to go by: the text's own kind)
+        tabs = std::ranges::any_of(lines, [&](std::string_view l) {
+            size_t bytes = 0;
+            (void)lead_cols(l, tab_width, &bytes);
+            return !blank(l) && l.substr(0, bytes).find('\t') != std::string_view::npos;
+        });
     std::string out;
     out.reserve(text.size() + lines.size() * 4);
     for (const std::string_view l : lines) {

@@ -7,6 +7,8 @@ lines, each with its note in brackets and what it says (> the chosen one).
 
 import os
 
+import remote
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = %s\n"
 SIZE = "1200x800"
 CODE = "int a;\n\nint f() {\n    return a;\n}\n\nint g() {\n    return 2;\n}\n"
@@ -25,8 +27,9 @@ def out(t, script, *files, **kw):
     return t.once(script, *files, size=SIZE, cwd=t.path("work"), **kw)
 
 
-def marks(t, script, *files):
-    return ([l for l in out(t, script + ";bookmarksdump", *files) if l.startswith("bookmarks ")] or [""])[-1]
+def marks(t, script, *files, **kw):
+    # (The first dump: the bookmarks are read on a thread as blit starts, and are here before the script goes on.)
+    return ([l for l in out(t, "bookmarksdump;" + script + ";bookmarksdump", *files, **kw) if l.startswith("bookmarks ")] or [""])[-1]
 
 
 def test_kept_and_followed(t):
@@ -67,6 +70,23 @@ def test_renamed(t):
     marks(t, "frame;key:Down;" + MARK % "second", t.write("work/x.txt", "one\ntwo\n"))
     t.check("a file renamed in the side panel: its bookmarks go with it", marks(t, "key:cmd+shift+E;panel;text:x;key:F2;text:y;key:Return;treewait;frame", a), "bookmarks y.txt 1 | >2 [second] two")
     t.check("and are there after a restart", marks(t, "frame", t.path("work/y.txt")), "bookmarks y.txt 1 | >2 [second] two")
+
+
+def test_on_another_machine(t):
+    setup(t)
+    there = remote.There(t)
+    env = {"BLIT_INIT": there.init}
+    here = t.write("here.txt", "here\n")
+    try:
+        mark = marks(t, "remotewait;frame;key:Down;" + MARK % "far away", there.r + "/notes.txt", env=env)
+        t.check("a line of a file there", mark, "bookmarks notes.txt 1 | >2 [far away] world")
+        t.write("there/work/notes.txt", "new\nhello\nworld\n")
+        got = marks(t, "frame;command:Go to the next bookmark;frame;remotewait;frame;remotewait;frame;statusdump", here, env=env)
+        t.check("changed there since: gone to and found", got, "bookmarks notes.txt 1 | >3 [far away] world")
+        got = out(t, "frame;command:Go to the next bookmark;frame;remotewait;frame;remotewait;frame;vimdump", here, env=env)
+        t.check("the cursor on its line", "3:1" in got[-1], True)
+    finally:
+        there.end()
 
 
 def test_the_list(t):

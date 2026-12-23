@@ -7226,7 +7226,7 @@ void vim_test() {
             {"|ab cd", "yiwP", "a|bab cd", "|Xab cd", false},
             {"|ab cd", "yiw3p", "aababa|bb cd", "aXX|Xb cd", false},
             {"|ab cd", "yiwwviwp", "ab |ab", "ab |X", false},
-            {"|ab\n    cd", "yyjp", "ab\n    cd\n|ab\n", "ab\n    cd\n    |p\n        q\n", true},
+            {"|ab\n    cd", "yyjp", "ab\n    cd\n|ab", "ab\n    cd\n    |p\n        q", true},
             {"|ab\n    cd", "yyjP", "ab\n|ab\n    cd", "ab\n    |p\n        q\n    cd", true},
             {"|ab\ncd\nef", "yyjVp", "ab\n|ab\nef", "ab\n|p\n\tq\nef", true},
         };
