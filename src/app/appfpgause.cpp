@@ -633,8 +633,8 @@ bool FpgaUseFeature::trend_key(const SDL_KeyboardEvent& k) {
         if (p == kTrendNone) return true;
         const std::string& said = u.commits[line];
         const std::string commit = said.empty() ? u.trend.trend.points[p].commit : said;
-        if (commit.empty()) git_.git_open_text({"diff", "--stat", "--patch", "HEAD"}, "Not committed yet");
-        else git_.git_open_text({"show", "--stat", "--patch", commit}, "Commit " + commit.substr(0, 8));
+        if (commit.empty()) git_.git_open_text({"diff", "--stat", "--patch", "--no-ext-diff", "HEAD"}, "Not committed yet");
+        else git_.git_open_text({"show", "--stat", "--patch", "--no-ext-diff", commit}, "Commit " + commit.substr(0, 8));
         return true;
     }
     if (k.key == SDLK_T) {

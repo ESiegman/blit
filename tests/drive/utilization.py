@@ -237,6 +237,9 @@ def test_vivado(t):
     out = run(t, "command:Show utilization by module;usewait;frame;usedump")
     t.check("the last build's modules", out[-1].split("|")[0], "top  LUT 348  FF 69  BRAM 2  DSP 1")
     t.check("the stage they were counted at", named(out[-1].split("|")[1], names), "from Build at <Register the buffer's output> Register the buffer's output (Vivado, Routed)")
+    t.init(INIT % "true")
+    out = named(run(t, "command:Show utilization and timing by commit;usewait;frame;gitwait;key:o;gitwait;frame;tabsdump;dump")[-2], names)
+    t.check("o in the Trend tab: the commit itself", "Commit <Widen the MAC>" in out, True)
     # Vivado's report in front, and one set against it that is a file.
     old = open(t.path("proj/build/hierarchy.rpt")).read()
     t.write("proj/old.rpt", old.replace("| 28 |", "| 20 |"))
