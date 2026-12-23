@@ -145,6 +145,7 @@
 #include "appci.hpp"
 #include "appila.hpp"
 #include "appbusregs.hpp"
+#include "apptrig.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
 #include "appgitlab.hpp"
@@ -559,6 +560,8 @@ struct App::Lent final : AppCore {
     bool tcl_vivado_there() override { return app.tcl().vivado_there(); }
     u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl().send(cmd, quiet); }
     void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) override { app.ila().hw_tcl(tcl, std::move(then)); }
+    std::vector<std::pair<std::string, u32>> ila_probes() override { return app.ila().probes(); }
+    void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<std::pair<std::string, u32>>&, std::string*, std::string*)> make) override { app.ila().run_program(name, minutes, std::move(make)); }
     bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
@@ -2126,6 +2129,7 @@ struct App::Features {
     JsonTreeFeature json_trees{core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core};
+    TrigFeature triggers{core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2306,6 +2310,7 @@ GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
 JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
+TrigFeature& App::triggers() { return features().triggers; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }
