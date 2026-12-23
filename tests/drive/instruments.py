@@ -331,7 +331,7 @@ def setup(t, files=()):
 
 def dumps(t, what):
     """The dumps blit wrote, oldest first: their text."""
-    out = sorted(glob.glob(t.path("**/numbers/%s-*.vcd" % what), recursive=True), key=lambda p: [int(n) for n in re.findall(r"-(\d+)", os.path.basename(p))])
+    out = sorted(glob.glob(t.path("**/numbers/%s-*.vcd" % what), recursive=True), key=os.path.getmtime)  # (not by the process ids in their names: those start over)
     texts = []
     for p in out:
         with open(p) as f:
@@ -416,6 +416,7 @@ def test_a_single_trace(t):
         out = t.once("workdir:%s;%smessagewait:%s: " % (p, CAPTURE % (s.at + " single 2 points=1000"), model), p + "/main.c")
         text = dumps(t, "scope")[-1]
         origin, got = vcd(text)
+        t.check(model + ": the dump is its own", model in text.split("$end")[1], True)
         t.check(model + ": one channel", len(got), 2)
         rail = next(v for k, v in got.items() if k != "scope.trigger")
         at = got["scope.trigger"][1][0]
