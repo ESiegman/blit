@@ -150,6 +150,8 @@ static void resets() {
     check("sv: one input into one clock", sv(on_a), "");
     check("sv: into two", sv(on_a + "always_ff @(posedge clk_b or negedge rst_n) if (!rst_n) q <= 0; else q <= a;\n"),
           "!2 reset m.rst_n in clk_a: let go into clk_a with no reset synchronizer | !3 reset m.rst_n in clk_b: let go into clk_b with no reset synchronizer");
+    check("sv: said where the reset is tested", sv("logic p; always_ff @(posedge clk_a\n or negedge rst_n)\n if (!rst_n) p <= 0;\n else p <= a;\nalways_ff @(posedge clk_b\n or negedge rst_n)\n if (!rst_n) q <= 0;\n else q <= a;\n"),
+          "!4 reset m.rst_n in clk_a: let go into clk_a with no reset synchronizer | !8 reset m.rst_n in clk_b: let go into clk_b with no reset synchronizer");
     const std::string sync = "logic [1:0] r;\nalways_ff @(posedge clk_b or negedge rst_n) if (!rst_n) r <= 0; else r <= {r[0], 1'b1};\n";
     check("sv: with a reset synchronizer", sv(on_a + sync + "always_ff @(posedge clk_b or negedge r[1]) if (!r[1]) q <= 0; else q <= a;\n"), "");
     check("sv: let go on another clock", sv(sync + "always_ff @(posedge clk_a or negedge r[1]) if (!r[1]) q <= 0; else q <= a;\n"), "!4 reset m.r[1] in clk_a: let go on clk_b");

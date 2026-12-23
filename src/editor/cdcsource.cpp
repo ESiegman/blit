@@ -53,6 +53,7 @@ struct Clocking {
     std::optional<Ref> clock;
     std::vector<Ref> resets;
     std::vector<std::string> reset_names;  // (as its process writes them)
+    std::vector<HdlPlace> reset_at;        // (where)
     int domain = -1;                       // in Design::domains
 };
 
@@ -347,7 +348,7 @@ struct Design {
             if (c) {
                 Clocking k;
                 if (c->clock && c->clock->op == Op::kSignal) k.clock = ref(id, *c->clock);
-                for (const RtlClocked::Reset& r : c->resets) k.resets.push_back(*ref(id, r.on)), k.reset_names.push_back(r.on.path);
+                for (const RtlClocked::Reset& r : c->resets) k.resets.push_back(*ref(id, r.on)), k.reset_names.push_back(r.on.path), k.reset_at.push_back({path, r.on.line, r.on.col});
                 clocking = static_cast<u32>(clockings.size());
                 clockings.push_back(std::move(k));
                 in_reset.insert(c->in_reset.begin(), c->in_reset.end());
@@ -920,7 +921,7 @@ struct Design {
     void find_resets(const std::vector<u32>& flops, const std::set<u32>& syncs, const std::function<void(CdcFound)>& keep) {
         struct Into {
             Ref reset;
-            u32 first = 0;
+            HdlPlace at;
             std::set<std::string> regs;
         };
         std::map<std::pair<std::string, int>, Into> inputs;  // an input of the design let go into a clock, as it is
@@ -928,8 +929,10 @@ struct Design {
             if (syncs.contains(w)) continue;
             const int d = domain_of(w);
             const std::string name = writes[w].module + "." + writes[w].local;
-            for (const Ref& used : clockings[writes[w].clocking].resets) {
-                const Ref r = root(used);
+            const Clocking& k = clockings[writes[w].clocking];
+            for (size_t i = 0; i < k.resets.size(); i++) {
+                const Ref r = root(k.resets[i]);
+                const HdlPlace& at = k.reset_at[i].line ? k.reset_at[i] : writes[w].at;
                 const Cone from = cone(r, 0);
                 bool said = false, any = false;
                 for (const Source& s : from) {
@@ -941,7 +944,7 @@ struct Design {
                     CdcFound f;
                     f.reset = f.flagged = true;
                     f.from = reset_shown(r), f.to = f.to_clock = clock_name(d), f.from_clock = clock_name(sd);
-                    f.at = writes[w].at;
+                    f.at = at;
                     f.what = "let go on " + f.from_clock;
                     f.message = "Asynchronous reset " + f.from + " is let go on " + f.from_clock + ", and " + name + " runs on " + f.to_clock + ": its registers can leave reset on different cycles. Give " + f.to_clock +
                                 " a reset synchronizer of its own";
@@ -949,7 +952,7 @@ struct Design {
                 }
                 if (any || !drivers(r).empty() || !nets[r.net].input) continue;
                 Into& x = inputs[{name_of(r), d}];
-                if (x.regs.empty()) x.reset = r, x.first = w;
+                if (x.regs.empty()) x.reset = r, x.at = at;
                 x.regs.insert(name);
             }
         }
@@ -959,7 +962,7 @@ struct Design {
             CdcFound f;
             f.reset = f.flagged = true;
             f.from = reset_shown(x.reset), f.to = f.to_clock = clock_name(key.second);
-            f.at = writes[x.first].at;
+            f.at = x.at;
             f.what = "let go into " + f.to_clock + " with no reset synchronizer";
             f.message = "Asynchronous reset " + f.from + " goes to registers on " + f.to_clock + " and on " + clock_name(other->first.second) + " as it is, and it can be let go in step with only one of them: " + *x.regs.begin() +
                         (x.regs.size() > 1 ? " and " + std::to_string(x.regs.size() - 1) + " more" : "") + " can leave reset on different cycles. Give " + f.to_clock + " a reset synchronizer";

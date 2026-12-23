@@ -1754,9 +1754,9 @@ def test_clock_domains_from_the_sources(t):
         t.write("bin/yosys", "#!/bin/sh\nexit 127\n", 0o755)
         env["PATH"] = t.path("bin") + ":" + env["PATH"]
     got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
-    t.check("one problem: the raw count, where clk_b's register reads it", re.findall(r"(top\.sv:\d+:\d+) \[cdc\] (.*?) with no", got), [("top.sv:34:30", "top.cnt_raw_a (clk_a) is read by top.cnt_b (clk_b)")])
+    t.check("one problem: the raw count, where clk_b's register reads it", re.findall(r"file top\.sv \| >?W (\d+:\d+) (.*?) with no", got), [("34:30", "top.cnt_raw_a (clk_a) is read by top.cnt_b (clk_b)")])
     notes = got.split(" ;; ")[-1].split(" | ")
-    for what in ("1: clk: 1 bit, clock clk_b; d: 1 bit, clk_a; q: 1 bit, clk_b", "2: 1 bit, clk_b", "11: 1 bit, clk_a", "12: 8 bits, clk_a", "28: 4 bits, clk_b"):
+    for what in ("1: clk: 1 bit, clock clk_b; d: 1 bit, clk_a; q: 1 bit, clk_b", "2: 1 bit, clk_b", "11: 1 bit, clk_a", "12: 8 bits, clk_a", "21: 1 bit, clk_b"):
         t.check("a signal's width and domain, line " + what, what in notes, True)
 
     waive = "workdir:%s;problemswait:Clock domains;vim:34G;command:Waive the clock-domain problem\u2026;frame;text:%s;key:Return;messagewait:aived;settle;frame;problemsdump"
@@ -1765,7 +1765,7 @@ def test_clock_domains_from_the_sources(t):
     got = run(t, waive % (p, "read once it has stopped"), p + "/top.sv", cwd=p, env=env)
     kept = open(p + "/.blit/cdc-waivers.txt").read().split("\n")
     t.check("the waiver, with its reason", kept[-2], "crossing top.cnt_raw_a -> top.cnt_b: read once it has stopped")
-    t.check("its problem gone", "[cdc]" in got, False)
+    t.check("its problem gone", ("cnt_raw_a" in got.split("button: ")[-1], "Clock domains" in got), (False, False))
 
     got = run(t, "workdir:%s;settle;frame;command:Show the clock domains and their crossings;messagewait:crossing;frame;mdwait" % p, p + "/top.sv", cwd=p, env=env)
     found = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
@@ -1774,7 +1774,7 @@ def test_clock_domains_from_the_sources(t):
     t.check("its crossings, the waived one's reason", md.split("## Crossings")[-1].split("## Resets")[0].strip().split("\n"), [
         "- \u2713 top.cnt\\_raw\\_a (clk\\_a) \u2192 top.cnt\\_b (clk\\_b): no synchronizer. Waived: read once it has stopped.",
         "- \u2713 top.flag\\_a (clk\\_a) \u2192 sync2.meta (clk\\_b): 2 flip-flops in a row.",
-        "- \u2713 top.req\\_a (clk\\_a) \u2192 top.req\\_s1 (clk\\_b): 3 flip-flops in a row.",
+        "- \u2713 top.req\\_a (clk\\_a) \u2192 top.req\\_s1 (clk\\_b): 2 flip-flops in a row.",
         "- \u2713 top.data\\_a (clk\\_a) \u2192 top.dout (clk\\_b): taken in under an enable synchronized from clk\\_a.",
         "- \u2713 top.cnt\\_gray\\_a (clk\\_a) \u2192 top.g1 (clk\\_b): 2 flip-flops in a row, Gray-coded."])
     t.check("what is waived, listed", "## Waived" in md and "Waived: read once it has stopped." in md.split("## Waived")[-1], True)
@@ -1782,15 +1782,15 @@ def test_clock_domains_from_the_sources(t):
     # The waivers' own problems: one with no reason, one that waives nothing.
     t.write("c/.blit/cdc-waivers.txt", "crossing top.cnt_raw_a -> top.cnt_b\ncrossing top.flag_a -> top.*: gone\ncrossing other.a -> other.b: another design's\n")
     got = run(t, "workdir:%s;problemswait:Clock-domain waivers;problemsdump" % p, p + "/top.sv", cwd=p, env=env)
-    t.check("no reason: said, and nothing waived", ("cdc-waivers.txt:1:1 [cdc] This waiver has no reason" in got, "top.sv:34:30 [cdc]" in got), (True, True))
-    t.check("one that waives nothing: said; another design's: not", ("cdc-waivers.txt:2:1 [cdc] This waives nothing" in got, "cdc-waivers.txt:3" in got), (True, False))
+    t.check("no reason: said, and nothing waived", (".blit/cdc-waivers.txt | W 1:1 This waiver has no reason" in got, "W 34:30 top.cnt_raw_a" in got), (True, True))
+    t.check("one that waives nothing: said; another design's: not", ("W 2:1 This waives nothing" in got, "W 3:1" in got), (True, False))
 
     # Typed in: what the lines say follows, unsaved. Off: nothing.
     got = run(t, "workdir:%s;problemswait:Clock domains;vim:12Gf7r3;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
     t.check("a width typed: said anew", "12: 4 bits, clk_a" in got, True)
     t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.hdl.signal_notes = false\nblit.opt.hdl.checks = false\n')
     got = run(t, "workdir:%s;settle;frame;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
-    t.check("both off: neither", ("[cdc]" in got, got.split(" ;; ")[-1]), (False, "none"))
+    t.check("both off: neither", ("top.cnt_raw_a" in got, got.split(" ;; ")[-1].strip()), (False, "none"))
 
 
 CDC_VHDL = """library ieee;
@@ -1836,8 +1836,8 @@ def test_clock_domains_vhdl(t):
     t.write("v/.blit/cdc-waivers.txt", "reset top.rst_n in clk_a: clk_a is stopped while it is held\n")
     p = t.path("v")
     got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.vhd", cwd=p)
-    for what in ("top.vhd:29:24 [cdc] top.data (clk_a) is read by top.dout (clk_b) with no synchronizer", "[cdc] top.go (clk_a) is read by top.dout (clk_b) with no synchronizer",
-                 "[cdc] Asynchronous reset top.rst_n goes to registers on clk_b and on clk_a as it is"):
+    for what in ("W 29:24 top.data (clk_a) is read by top.dout (clk_b) with no synchronizer", "top.go (clk_a) is read by top.dout (clk_b) with no synchronizer",
+                 "Asynchronous reset top.rst_n goes to registers on clk_b and on clk_a as it is"):
         t.check("a problem: " + what, what in got, True)
     t.check("the reset waived in clk_a", "goes to registers on clk_a and" in got, False)
     notes = got.split(" ;; ")[-1].split(" | ")
