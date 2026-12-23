@@ -251,7 +251,7 @@ Quick lookup for the most common targets:
 | What a slice or a concatenation in an HDL source stands for (its bits, fields, constants) | src/editor/bitslice.* (evaluated and drawn; knows no language), a reader a language: bitsliceverilog.cpp, bitslicevhdl.cpp; the declarations and widths: rtlmodel.hpp, rtlwidth.*; src/app/apphdlbits.cpp, said by `LspFeature::bits_said` in the hover |
 | A program in a bitstream's block RAM; memory files as rows | src/editor/bram.* (`bram_tools`: each vendor's tool, a row), memtext.* (a memory's text and an ELF as words), rawdisasm.* (words disassembled by the toolchain's objdump: `code_kinds`, a processor a row); src/app/appbram.cpp |
 | A design's registers and its bus: register maps in one address space, transfers said by their registers, C macro to flip-flop and back, a JTAG bus bridge | src/editor/regspace.* (`kFormats`: a row a kind of map; `.blit/registers.json`), wavedecode.* (a bus gives `BusAccess`), regrtl.* (the signals a register is named by), busbridge.* (`kKinds`: a row a bridge); src/app/appbusregs.cpp |
-| HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
+| HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp, appfloorplan.cpp; parsing: src/editor/hdl*.*; a placed design from any tool: a row of `floorplan_formats()` (src/editor/floorplan.cpp) |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |

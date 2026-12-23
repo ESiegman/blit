@@ -95,6 +95,9 @@ public:
     // where they are from.
     virtual void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) = 0;
 
+    // One of the Timing tab's paths drawn on the floorplan (appfloorplan.cpp).
+    virtual void floorplan_path(size_t which) = 0;
+
     // A simulation's run ended (its terminal tab, folder, the waves it wrote,
     // when it started): its waves opened as a simulation's are.
     virtual void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) = 0;
@@ -119,7 +122,8 @@ public:
     // was written).
     virtual std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) = 0;
 
-    // A click on a schematic's node (window pixels).
+    // A click on a schematic's node (window pixels), or on the floorplan (which
+    // is still the picture's, to be dragged: false).
     virtual bool schematic_click(Doc& d, float px, float py) = 0;
 
     // An XDC file's names; the FPGA reports' outline; HDL's server arguments.

@@ -62,6 +62,7 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
@@ -3215,6 +3216,10 @@ void App::handle_event(const SDL_Event& e) {
                 fpga_runs().sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kFloorplan)) {  // a floorplan read, or painted
+                floorplan().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
                 tcl().sync();
                 break;
@@ -3379,6 +3384,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
+        if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
@@ -3907,6 +3913,7 @@ bool App::loop_once(int block_ms) {
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
+    floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
     stream_health().tick();  // (the Stream health tab, as the streams go on: appstreamhealth.cpp)
@@ -4037,6 +4044,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("saving as root"), "saving as root");
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");
+    add(feature_busy("floorplan"), "floorplan");
     add(feature_busy("fwimage"), "images");
     add(feature_busy("block RAM"), "block RAM");
     add(feature_busy("ppk2"), "ppk2");

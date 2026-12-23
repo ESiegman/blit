@@ -88,6 +88,7 @@ add_executable(blit
   appflash.cpp
   appfocus.cpp
   appforward.cpp
+  appfloorplan.cpp
   appfpgagen.cpp
   appfpgamsg.cpp
   appfpgaresults.cpp

@@ -658,7 +658,7 @@ std::string table(const std::vector<std::vector<std::string>>& rows) {
 
 bool fpga_results_file(std::string_view name) {
     const std::string n = lower(name.substr(name.find_last_of('/') + 1));
-    for (const std::string_view e : {".rpt", ".twr", ".mrp", ".json", ".txt", ".summary", ".log", ".stat", ".utilization"})
+    for (const std::string_view e : {".rpt", ".twr", ".mrp", ".json", ".txt", ".summary", ".log", ".stat", ".utilization", ".floorplan"})
         if (n.ends_with(e)) return true;
     return false;
 }

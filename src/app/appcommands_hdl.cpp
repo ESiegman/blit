@@ -13,6 +13,7 @@
 #include "appflash.hpp"
 #include "appfpgagen.hpp"
 #include "appfpgamsg.hpp"
+#include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appfuzz.hpp"
 #include "apphdl.hpp"
@@ -86,6 +87,9 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the report's tables", {}, [this] { fpga_reports().tables(); }).needs |= kNeedHdl;
     cmds.own("Show the run's results", {}, [this] { fpga_runs().show_results(); }).needs |= kNeedFpga;
     cmds.own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); }).needs |= kNeedFpga;
+    cmds.own("Show the floorplan", {}, [this] { floorplan().show(false); }).needs |= kNeedFpga;
+    cmds.own("Show the routing congestion", {}, [this] { floorplan().show(true); }).needs |= kNeedFpga;
+    cmds.own("Read the floorplan from Vivado", {}, [this] { floorplan().from_vivado(); }).needs |= kNeedFpga;
     cmds.own("Show the pins", {}, [this] { pins().show(); }).needs |= kNeedFpga;
     cmds.own("Show the ILA", {}, [this] { ila().show(); }).needs |= kNeedFpga;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
