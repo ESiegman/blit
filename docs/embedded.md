@@ -406,7 +406,7 @@ same.
   else has it waits in line, in a terminal tab, until the board is yours.
 - **p** switches your board's power off and on, **c** opens its console in
   a terminal tab.
-- **Enter** lists all that the board can do, *Write firmware…* among it: a
+- **Enter** lists all that the board can do, *Write firmware to it…* among it: a
   file from this machine is written the way the farm does it (Labgrid's
   `bootstrap`, a Jumpstarter driver that has `flash`), and never while
   something else of blit's uses the board.

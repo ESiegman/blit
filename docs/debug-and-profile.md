@@ -766,8 +766,9 @@ addresses stay as they are:
   sources, settings, logs and variables, and every environment variable's
   value in the run configurations
 - keys and tokens by their shape, and private keys
-- those same values wherever else they are: a password in `secrets.h` is
-  taken out of the program, the log and the memory a variable showed too
+- those same values (of 6 characters or more) wherever else they are: a
+  password in `secrets.h` is taken out of the program, the log and the
+  memory a variable showed too
 - home folders (`~`), the project's folder (`<project>`), and the names of
   the user and the machines
 - the words of `blit.opt.debug.bundle_leave_out` (`{ "projectname" }`)
