@@ -164,6 +164,9 @@ the real thing.
 - [Tests that locate the fault](docs/build-and-test.md#locate-the-fault), and
   [mutation testing](docs/build-and-test.md#mutation-testing) with mutmut,
   mull or Stryker reports.
+- [Stressing a test](docs/build-and-test.md#stress-a-test): run a thousand
+  times, many at once, for the seeds that fail, each run again or debugged
+  with a key.
 
 <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/causal.png" alt="a causal profile from Coz: the lines ranked by how much faster the program would go" width="49%"> <img src="https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/decoder.png" alt="a UART line decoded under its signal in the waves" width="49%">
 

@@ -42,6 +42,7 @@
 #include "apptest.hpp"
 #include "apptestchecks.hpp"
 #include "apptesthw.hpp"
+#include "appteststress.hpp"
 #include "boardaccess.hpp"
 #include "build.hpp"
 #include "builds.hpp"
@@ -490,7 +491,8 @@ TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& ta
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
       python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views),
       checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)),
-      hardware_(std::make_unique<TestHardware>(panels, status, workspace, build, board, session, tests)) {}
+      hardware_(std::make_unique<TestHardware>(panels, status, workspace, build, board, session, tests)),
+      stress_(std::make_unique<TestStress>(panels, tasks, status, workspace, build, terms, stress_hooks())) {}
 
 TestsFeature::~TestsFeature() = default;
 
@@ -1031,6 +1033,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage) {
     // (Asked again while a run is on its way, being readied on another
     // machine: that run is the one asked for, so nothing to say.)
     if (u.preparing) return;
+    if (stress_->busy()) return status_.notify("A stress run is being got ready, or read: ask again in a moment", 1);
     if (u.running) return status_.notify("Tests are running: s in the Tests tab stops them", 1);
     if (u.reading) return status_.notify("The last run's reports are still being read: ask again in a moment", 1);
     // A task's output's tests: the task run again (with others, it is left out).
@@ -1544,6 +1547,10 @@ void TestsFeature::ended(u64 doc) {
     TestUi& u = *testui_;
     if (!u.running || hardware_->running() || doc != u.term) return;
     u.running = false;
+    if (stress_->running()) {
+        ++gen_;
+        return stress_->ended();
+    }
     struct Read {
         std::string path;
         u64 most = 0;
@@ -1990,18 +1997,142 @@ void TestsFeature::take_suites(const std::string& of, const std::vector<JsOutcom
 // chosen in the Tests tab) run again and again, test.max_runs times at most
 // (or `times`), until a run fails; the run it failed on said, and it is
 // marked flaky if it passed the runs before.
-void TestsFeature::until_fails(size_t times) {
+// The test meant: the one chosen, from the Tests tab's keys (in_tab); from a
+// command the one at the cursor, else that.
+std::vector<size_t> TestsFeature::meant(bool in_tab) {
+    const TestUi& u = *testui_;
+    std::vector<size_t> which = in_tab ? std::vector<size_t>{} : at_cursor();
+    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
+    return which;
+}
+
+void TestsFeature::until_fails(size_t times, bool in_tab) {
     TestUi& u = *testui_;
     if (tests_unready()) {
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
     }
-    std::vector<size_t> which = at_cursor();
-    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
+    const std::vector<size_t> which = meant(in_tab);
     if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
     u.repeat = static_cast<u32>(times ? times : static_cast<size_t>(workspace_.config().test_repeat));
     run(which);
     u.repeat = 0;
+}
+
+// "Stress the test": the same test, many times at once (appteststress.cpp
+// asks how many, and runs them).
+void TestsFeature::stress(bool in_tab) {
+    TestUi& u = *testui_;
+    if (tests_unready()) {
+        find();
+        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    const std::vector<size_t> which = meant(in_tab);
+    if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
+    StressOf of;
+    for (const size_t i : which) of.tests.push_back(u.tests[i]);
+    of.root = u.root;
+    of.pytest = python_module(u.python, "pytest");
+    const TestCase& t = of.tests[0];
+    of.framework = t.framework;
+    // (CTest's fixtures: set up once before all of them, cleared up after.)
+    const auto needs = [&](const TestCase& c, std::string_view what) {
+        std::vector<std::string> out;
+        for (const auto& [prop, values] : c.ctest_shared)
+            if (prop == what) out = values;
+        return out;
+    };
+    const auto fixtures = [&](std::string_view what) {
+        const std::vector<std::string> wanted = needs(t, "FIXTURES_REQUIRED");
+        std::string names;
+        for (const TestCase& c : u.tests)
+            if (c.runner == TestCase::kCTest && c.dir == t.dir && std::ranges::any_of(needs(c, what), [&](const std::string& f) { return std::ranges::find(wanted, f) != wanted.end(); }))
+                names += (names.empty() ? "" : "|") + exactly(c.id);
+        return names.empty() ? names : "ctest --test-dir " + sh_word(on_host(t.dir)) + " --output-on-failure -R " + sh_word("^(" + names + ")$");
+    };
+    if (t.runner == TestCase::kCTest) of.before = fixtures("FIXTURES_SETUP"), of.after = fixtures("FIXTURES_CLEANUP");
+    stress_->ask(std::move(of));
+}
+
+StressHooks TestsFeature::stress_hooks() {
+    // (The test as it is listed now: they may have been found again since.)
+    const auto listed = [this](const TestCase& t) {
+        const std::vector<TestCase>& all = testui_->tests;
+        const auto at = std::ranges::find_if(all, [&](const TestCase& c) { return c.runner == t.runner && c.dir == t.dir && c.id == t.id; });
+        return at == all.end() ? SIZE_MAX : static_cast<size_t>(at - all.begin());
+    };
+    StressHooks h;
+    h.may_run = [this] {
+        const TestUi& u = *testui_;
+        if (!u.running && !u.reading && !u.preparing) return true;
+        status_.notify("Tests are running: s in the Tests tab stops them", 1);
+        return false;
+    };
+    h.began = [this](u64 term) {
+        TestUi& u = *testui_;
+        u.term = term;
+        u.running = true;
+        u.stopping = false;
+        ++gen_;
+        status_.redraw();
+    };
+    h.stop = [this] {
+        TestUi& u = *testui_;
+        terms_.term_stop(u.term, u.stopping);
+        u.stopping = true;
+    };
+    h.took = [this, listed](const StressOf& of, const StressState& s) {
+        TestUi& u = *testui_;
+        for (const TestCase& one : of.tests) {
+            const size_t i = listed(one);
+            if (i == SIZE_MAX || !s.count.ended) continue;
+            TestCase& t = u.tests[i];
+            // (Of a parametrised test's cases: those the failures name.)
+            const auto f = std::ranges::find_if(s.failures, [&](const StressFailure& x) { return of.tests.size() == 1 || x.output.find(t.id) != std::string::npos; });
+            t.result = f == s.failures.end() ? TestCase::kPassed : TestCase::kFailed;
+            t.message.clear(), t.failure_output.clear(), t.failure_text.clear(), t.fail_path.clear();
+            t.fail_line = 0;
+            t.seconds = 0;
+            if (f == s.failures.end()) continue;
+            t.flaky = s.count.failed < s.count.ended;
+            t.message = stress_sum(s.count) + ": " + f->message;
+            t.failure_output = f->output;
+            u.failed_at[t.id] = u.saves;
+        }
+        ++gen_;
+        status_.redraw();
+    };
+    h.debug = [this, listed](const TestCase& t, const TestSeed& seed) {
+        if (const size_t i = listed(t); i != SIZE_MAX) debug(i, &seed);
+        else status_.notify(t.name + " is no longer among the tests");
+    };
+    h.show = [this, listed](const TestCase& t, const StressFailure& f) {
+        const size_t i = listed(t);
+        if (i == SIZE_MAX) return status_.notify(t.name + " is no longer among the tests");
+        TestCase& c = testui_->tests[i];
+        c.result = TestCase::kFailed;
+        c.message = "Run " + std::to_string(f.run) + ", seed " + std::to_string(f.seed) + ": " + f.message;
+        c.failure_output = f.output;
+        failure_show(i);
+        ++gen_;
+    };
+    return h;
+}
+
+bool TestsFeature::stress_key(const SDL_KeyboardEvent& k) { return testui_ && stress_->key(k); }
+
+void TestsFeature::stressed(u64 doc, std::vector<BuildScan::TestResult>* results) {
+    if (!testui_ || !stress_->running() || doc != testui_->term) return;
+    std::erase_if(*results, [&](const BuildScan::TestResult& r) {
+        if (r.framework != kStressResult) return false;
+        stress_->heard(r.name);
+        return true;
+    });
+}
+
+std::string TestsFeature::stress_dump() {
+    dump();
+    return stress_->dump();
 }
 
 // "Record the test until it fails (rr chaos mode)": as "Run the test until
@@ -2570,14 +2701,20 @@ void TestsFeature::run_here() {
     run(which);
 }
 
-void TestsFeature::debug(size_t i) {
+void TestsFeature::debug(size_t i, const TestSeed* seed) {
     TestUi& u = *testui_;
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
+    if (t.runner == TestCase::kPytest && seed) {
+        std::vector<std::string> args = {"-p", "blit_seed"}, env = seed->env;
+        const char* const path = is_remote(u.root) ? nullptr : std::getenv("PYTHONPATH");
+        env.push_back("PYTHONPATH=" + on_host(seed->plugin) + (path && *path ? ":" + std::string(path) : std::string()));
+        return debug_.debug_pytest(u.root, t.id, args, env);
+    }
     if (t.runner == TestCase::kPytest) return debug_.debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
     if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return debug_cocotb(i);
-    if (t.adapter) return debug_adapted(i);
-    if (t.runner == TestCase::kSuite) return debug_suite(i);
+    if (t.adapter) return debug_adapted(i, seed);
+    if (t.runner == TestCase::kSuite) return debug_suite(i, seed);
     if (t.runner == TestCase::kHardware) return status_.notify("A hardware test cannot be debugged: t:log says a value as it runs, and Debug runs the board's program");
     if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return status_.notify("Only CTest's, pytest's, Rust's, Vitest's, Jest's and a test program's own tests can be debugged");
     // (The program after a launcher CTest puts before it, valgrind's, env's:
@@ -2593,6 +2730,8 @@ void TestsFeature::debug(size_t i) {
                       1);
     std::string args;
     for (size_t k = at + 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
+    if (seed)
+        for (const std::string& a : seed->args) args += (args.empty() ? "" : " ") + sh_word(a);
     const bool local = !is_remote(t.dir);
     for (std::string& e : ctest_env(t, [&](const std::string& name) {
              for (size_t k = env.size(); k-- > 0;)
@@ -2604,13 +2743,14 @@ void TestsFeature::debug(size_t i) {
         std::erase_if(env, [&](const std::string& o) { return o.starts_with(name + "="); });
         env.push_back(std::move(e));
     }
+    if (seed) env.insert(env.end(), seed->env.begin(), seed->env.end());
     debug_.debug_once_in(t.command[at], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
 }
 
 // An adapter's test debugged: its program built as it is now (what is to
 // be done said if that fails), then run in the debugger with the arguments
 // that run that test alone.
-void TestsFeature::debug_adapted(size_t i) {
+void TestsFeature::debug_adapted(size_t i, const TestSeed* seed) {
     const TestCase t = testui_->tests[i];
     const std::string build = t.adapter->build(t);
     if (build.empty() && t.adapter->suite) return status_.notify(t.name + " is a file of checks, with no program of its own to debug");
@@ -2619,9 +2759,10 @@ void TestsFeature::debug_adapted(size_t i) {
     split_remote(t.dir, &host, &there);
     status_.notify("Building " + t.group + "\xE2\x80\xA6");
     const std::string cmd = project_env_exports(project_env(t.dir).vars) + "cd " + sh_word(on_host(t.dir)) + " && " + build;
-    tasks_.host_run(host, {"sh", "-c", cmd}, host.empty() ? t.dir : std::string(), [this, t, host](int status, const std::string& out, const std::string& err) {
+    tasks_.host_run(host, {"sh", "-c", cmd}, host.empty() ? t.dir : std::string(), [this, t, host, more = seed ? seed->env : std::vector<std::string>{}](int status, const std::string& out, const std::string& err) {
         std::vector<std::string> env;
         if (const BuildTask* c = build_.run_config()) env = c->env;
+        env.insert(env.end(), more.begin(), more.end());
         const std::string program = t.adapter->built(t, out, &env);
         if (status != 0 || program.empty()) return status_.notify("Cannot debug " + t.name + ", its program does not build: " + runner_said_line(err.empty() ? out : err), 1);
         std::string args;
@@ -2633,7 +2774,7 @@ void TestsFeature::debug_adapted(size_t i) {
 // One of Vitest's or Jest's debugged: the runner's own program under Node's
 // debugger, with that one test. (Vitest runs it in a process of its own,
 // which the debugger follows.)
-void TestsFeature::debug_suite(size_t i) {
+void TestsFeature::debug_suite(size_t i, const TestSeed* seed) {
     const TestCase& t = testui_->tests[i];
     const JsRunner* r = js_runner(t.framework);
     if (!r) return;
@@ -2649,6 +2790,10 @@ void TestsFeature::debug_suite(size_t i) {
     for (const std::string& a : r->debug(t.file, js_names_pattern({t.names}))) args += (args.empty() ? "" : " ") + sh_word(a);
     std::vector<std::string> env;
     if (const BuildTask* c = build_.run_config()) env = c->env;
+    if (seed) {
+        for (const std::string& a : seed->args) args += " " + sh_word(a);
+        env.insert(env.end(), seed->env.begin(), seed->env.end());
+    }
     debug_.debug_once_in(program, args, t.dir, env);
 }
 
@@ -3123,7 +3268,10 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
                 else failure_show(i, true);
             }
             break;
-        case SDLK_U: until_fails(); break;
+        case SDLK_U:  // (with Shift: many at once)
+            if (k.mod & SDL_KMOD_SHIFT) stress(true);
+            else until_fails(0, true);
+            break;
         case SDLK_M: hardware_show(); break;
         default: return false;
     }
@@ -3223,7 +3371,7 @@ std::string TestsFeature::dump(const std::string& how) {
                     build_.build_wait();
                     ended(u.term);
                 }
-                return !(u.looking || u.running || u.preparing || u.reading || !checks_->idle() || build_.build_first_busy());
+                return !(u.looking || u.running || u.preparing || u.reading || !checks_->idle() || stress_->busy() || build_.build_first_busy());
             },
             60'000);
     }

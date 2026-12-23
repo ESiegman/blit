@@ -219,6 +219,7 @@ Quick lookup for the most common targets:
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
 | What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
 | Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cargotests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
+| One test run many times at once: the scripts that run it, its seeds, what each failure said | src/editor/stressrun.*; src/app/appteststress.* |
 | Problems from build output | src/core/buildmatch.*, buildscan.hpp and the build*.cpp readers; how far it has got by its own count: src/editor/ninjaprogress.* |
 | Remote machines, ssh | src/core/remote.*, src/app/appremote.cpp, appremotemore.cpp; the agent: src/agent/ |
 | Profiling | src/core/profile.*, src/app/appprofile.cpp |
