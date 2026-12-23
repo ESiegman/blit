@@ -126,6 +126,11 @@ def test_the_commands(t):
         t.check("Compare two builds' sizes: the newer opened, the older beside it", (tab(b), page(b)[0].split("  ")[0]), ("Compare", "cxx-x64.o \u21c4 prog-x64.elf"))
     finally:
         b.close()
+    # (One that says it is an ELF and is not: said, and its bytes to be had.)
+    with open(p + "/broken.elf", "wb") as f:
+        f.write(b"\x7fELF" + bytes(12))
+    out = t.once("settle;bindump;command:Open the file as hex;frame;tabsdump", p + "/broken.elf", size="1600x900")
+    t.check("a damaged file: why, then its bytes", (out[-2], out[-1].split(" | ")[-1]), ("broken.elf: not an ELF this reads (its class or byte order)", "Hex: broken.elf"))
     # (A program given on the command line, in place of the empty tab.)
     out = t.once("settle;binwait:Sections;tabsdump;bindump", p + "/prog-x64.elf", size="1600x900")
     t.check("blit prog-x64.elf", (out[0], out[1].split("|")[3].split(" \u00b7 ")[0]), ("prog-x64.elf", "prog-x64.elf"))

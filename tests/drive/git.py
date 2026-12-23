@@ -1507,9 +1507,9 @@ def test_git_lfs(t):
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LFS_LOG": log}
     got = lines(t, "workdir:%s;frame;open:%s;frame;settle;docdump:2" % (t.path("ada"), t.path("ada/data/big.bin")), env=env)
     t.check("a pointer opened: said, with its size", any("A Git LFS pointer: big.bin (4.0 MiB) is not fetched" in l for l in got), True)
-    got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;settle;frame;docdump:3" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
+    got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;settle;frame;docdump:4" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
     t.check("fetched: git lfs pull for it alone", read(log).strip().split("\n")[-1], "pull --include=data/big.bin")
-    t.check("opened again as what it now is (a raw binary: the firmware image view)", any("Fetched big.bin" in l for l in got) and any("big.bin · binary · 15 B" in l for l in got), True)
+    t.check("opened again as what it now is (a raw binary: the binary inspector)", any("Fetched big.bin" in l for l in got) and any("big.bin · binary · firmware image · 15 B in memory" in l for l in got), True)
     t.write("ada/data/big.bin", ptr)
     got = lines(t, "workdir:%s;frame;command:Show the Git LFS files and locks;settle;frame;vim:gg;docdump:30" % t.path("ada"), env=env)
     text = "\n".join(got)

@@ -130,6 +130,11 @@ struct Doc {
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
+    // The file a page like that is of (the binary inspector's), and the one
+    // the tab in front stands for: what is done with "the file in front"
+    // (compared, its history, shown in its folder) is done with it.
+    std::string page_of;
+    const std::string& file() const { return ed.path.empty() ? page_of : ed.path; }
     // The command-line window's (q: q/ q?, appvim.cpp): which history it
     // shows (':' or '/'; 0: it is not one), and the split it was opened from.
     char cmdwin = 0;

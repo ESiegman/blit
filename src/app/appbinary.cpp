@@ -215,6 +215,7 @@ std::shared_ptr<BinaryFeature::Tab> BinaryFeature::make(const std::string& path,
     d->title = name;
     d->read_only = d->no_numbers = d->no_minimap = true;
     d->ed.path.clear();
+    d->page_of = path;
     d->ed.tab_width = 8;  // (an objdump's columns)
     d->code_styles = {"type", "string", "keyword"};  // (BinStyle's from kBinFieldA on)
     auto t = std::make_shared<Tab>(*this);
@@ -342,10 +343,17 @@ void BinaryFeature::compare_builds() {
     });
 }
 
-// "Open the file as hex" on one of these: its Hex tab, the whole file.
+// "Open the file as hex" on one of these: its Hex tab, the whole file. One
+// with nothing in it but its bytes, or that could not be read as what it
+// says it is: the hex view, where they are typed over.
 bool BinaryFeature::hex() {
     const auto whole = [](BinView& v) { v.show("Hex", {BinGoal::kWhole, 0, 0, 0}); };
-    if (Tab* const t = front(); t && t->view) return whole(*t->view), true;
+    if (Tab* const t = front()) {
+        const BinFile* const f = t->view ? t->view->file.get() : nullptr;
+        const bool raw = !f || (f->bytes && f->sections.size() == 1 && f->sections[0].bytes.size() == f->bytes->size());
+        if (raw && !t->path.empty()) return views_.hex_edit(t->path, 0), true;
+        return t->view ? (whole(*t->view), true) : false;
+    }
     const std::string path = docs_.front_path();
     if (!docs_.front_doc() || docs_.front_doc()->hex || !opens(path)) return false;
     return open(path, whole);
@@ -583,9 +591,10 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
 // by name; "click:NAME": a press on a block or a box so named.)
 std::string BinaryFeature::dump(const std::string& arg) {
     Tab* const t = front();
-    if (!t || !t->view) return "no inspector";
-    const BinPage& p = t->view->page();
+    if (!t) return "no inspector";
     std::string out;
+    if (!t->view) return panels_.tab_text(t->doc);  // (not read yet, or why it could not be)
+    const BinPage& p = t->view->page();
     if (arg == "strip") {
         const std::vector<int> edges = bin_edges(p.strip.blocks, 1000, 4);
         for (size_t i = 0; i < p.strip.blocks.size(); ++i) {

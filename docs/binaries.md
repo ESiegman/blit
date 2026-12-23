@@ -31,7 +31,7 @@ The commands there were before for each of these views lead to its tab:
 | Command | Where it goes |
 |---|---|
 | **Inspect a binary…** (`\Ci`) | Overview |
-| **Open the file as hex** (`\fX`) | Hex, the whole file |
+| **Open the file as hex** (`\fX`) | Hex, the whole file (a raw `.bin` opens in the [hex view](files.md#the-hex-view)) |
 | **Show where the bytes are** | Size, of the board's firmware |
 | **Compare the sizes with an earlier build…** | Size, against an earlier build |
 | **Compare two builds' sizes…** (`\CI`) | Compare |
@@ -183,9 +183,8 @@ other file, and **T** gives the list as a table.
 | ELF, 32 and 64 bits, either byte order | programs, shared libraries, objects, core files |
 | Mach-O, 32 and 64 bits, and universal files | programs, dylibs, bundles, objects |
 | `ar` archives (GNU, BSD and thin ones) | `.a` files, of ELF or Mach-O objects |
-| Firmware images | Intel HEX, S-records, UF2, ESP32 application images |
+| Firmware images | Intel HEX, S-records, UF2, ESP32 application images, other `.bin` files (shown at 0: they say nothing of where they go) |
 | Linker maps | GNU ld's and LLD's |
 
-A `.bin` with no header is bytes and nothing else: **Open the file as
-hex** shows it. A file on [another machine](remote.md) is not read there:
+A file on [another machine](remote.md) is not read there:
 copy it to this one first.

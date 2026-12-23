@@ -2281,13 +2281,13 @@ reads wrongly is worth a report with the `.SVDat`.
 ## Firmware images
 
 An ELF, Intel HEX (`.hex`), S-records (`.srec`, `.s19`, `.s28`, `.s37`,
-`.mot`), a UF2 or an ESP32 application image (a `.bin` starting with 0xE9)
-opens in the [binary inspector](binaries.md): the address ranges it puts
-bytes into, its size and entry, and what its header says (a UF2's family
-and blocks, an S-record's header; an ESP32 image's chip, flash mode and
-size, and each segment's load address and where that is). **Enter** on a
-range shows its bytes, a section's as it is where it runs. A `.hex` or
-`.srec` that is not one opens as text.
+`.mot`), a UF2 or a `.bin` opens in the [binary inspector](binaries.md): the
+address ranges it puts bytes into, its size and entry, and what its header
+says (a UF2's family and blocks, an S-record's header; an ESP32 app image, a
+`.bin` starting with 0xE9, its chip, flash mode and size, and each segment's
+load address and where that is). **Enter** on a range shows its bytes, a
+section's as it is where it runs. A `.hex` or `.srec` that is not one opens
+as text.
 
 ![a firmware image in the binary inspector: its flash and RAM, its sections and their bytes](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
 

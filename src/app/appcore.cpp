@@ -348,7 +348,7 @@ struct App::Lent final : AppCore {
     void snippet(std::string_view body, u64 from, u64 to, const std::string& selected) override { app.snippets().expand(body, from, to, selected); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
-        return d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
+        return d && !d->file().empty() ? full_path(d->file()) : std::string();
     }
     std::string front_file() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
