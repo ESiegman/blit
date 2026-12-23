@@ -448,6 +448,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
 - `splittree.cpp, splittree.hpp`: How a window is split, and how much room each split gets
 - `sql.cpp, sql.hpp`: SQLite, linked in (third_party/sqlite, compiled as C)
+- `sqldb.cpp, sqldb.hpp`: The databases blit runs SQL on, each kind an adapter
+- `sqldb_postgres.cpp`: PostgreSQL as sqldb.hpp has databases, through its own psql
+- `sqldb_sqlite.cpp`: SQLite as sqldb.hpp has databases
+- `sqltext.cpp, sqltext.hpp`: SQL as text: a file cut into its statements, what one is (whether it writes, to every row), the database a file names on its first line, and what completes t...
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
@@ -732,7 +736,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
 - `appsplit.cpp`: Splits: the window divided into panes, side by side or one above the other, each with its own tabs.
-- `appsql.cpp`: A database's query buffer (docs/research/blit/native-general.md 6.2)
+- `appsql.cpp, appsql.hpp`: SQL in the editor (appsql.cpp)
 - `appstack.cpp, appstack.hpp`: "Show the stack depth" (appstack.cpp)
 - `appstart.cpp`: The start screen: what blit shows when it starts with no file to open.
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.

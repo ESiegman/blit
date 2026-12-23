@@ -1862,7 +1862,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
         {"cu", "cuda"}, {"cuh", "cuda"},
         {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
-        {"td", "tablegen"},
+        {"td", "tablegen"}, {"sql", "sql"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
         {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
         {"mlapp", "matlab"},  // (an App Designer app: its code, read-only)

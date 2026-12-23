@@ -1,6 +1,6 @@
 #pragma once
 // The grammars blit has in it: of languages with no grammar of their own to
-// fetch, written for blit (src/syntax/NAME: grammar.js, and the parser made
+// fetch (or none that suits: SQL's), written for blit (src/syntax/NAME: grammar.js, and the parser made
 // from it), with their queries. Always there; one of the same name put in
 // the grammars' folder takes its place.
 #include <string_view>

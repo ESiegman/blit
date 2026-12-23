@@ -705,7 +705,7 @@ struct Parser {
         }
         if (key == "lsp.enabled" || key == "lsp.completion" || key == "lsp.inline_diagnostics" || key == "lsp.format_on_save" ||
             key == "lsp.inlay_hints" || key == "lsp.semantic_colors" || key == "lsp.highlight_uses" || key == "lsp.reference_counts" ||
-            key == "lsp.code_lenses" || key == "lsp.signature_marks" || key == "editor.word_completion" || key == "editor.postfix_completion" ||
+            key == "lsp.code_lenses" || key == "lsp.signature_marks" || key == "sql.check" || key == "editor.word_completion" || key == "editor.postfix_completion" ||
             key == "editor.final_newline") {
             bool* out = key == "lsp.enabled"          ? &c.lsp
                         : key == "lsp.completion"     ? &c.lsp_completion
@@ -719,6 +719,7 @@ struct Parser {
                         : key == "lsp.reference_counts" ? &c.lsp_ref_counts
                         : key == "lsp.code_lenses"    ? &c.lsp_code_lenses
                         : key == "lsp.signature_marks" ? &c.lsp_signatures
+                        : key == "sql.check"          ? &c.sql_check
                                                       : &c.lsp_inline;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
             else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
@@ -1397,6 +1398,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("lsp.signature_marks", flag(c.lsp_signatures)),
+    BLIT_GET("sql.check", flag(c.sql_check)),
     BLIT_GET("lsp.code_actions_on_save", list(c.lsp_actions_on_save)),
     BLIT_GET("git.forge", str(c.git_forge)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),

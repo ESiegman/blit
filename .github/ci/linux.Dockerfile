@@ -16,14 +16,15 @@
 # compositor tests/xwindows.py opens real windows on, as well as Xvfb.
 # The tools behind the suites' "real tool" cases are all here (perf, rr,
 # QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
-# pyarrow, uv, Rust, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
+# pyarrow, uv, PostgreSQL, Rust, Node with Vitest and Jest), so that those cases run rather than skip: .github/ci/ctest.py
 # fails a case on its expected list that skips (BLIT_CI_EXPECT).
 #
-# Both images by digest: a tag moves, and this file's hash is the image's
+# Both by their whole names (Podman, on the Arch box, knows no short ones)
+# and by digest: a tag moves, and this file's hash is the image's
 # tag (.github/actions/linux-image), so a new digest here builds a new one.
-FROM gcc:16@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde AS gcc
+FROM docker.io/library/gcc:16@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde AS gcc
 
-FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       cmake ninja-build pkg-config ccache git ca-certificates curl file xxd xz-utils make procps less bsdextrautils locales tzdata \
@@ -38,6 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-system-riscv qemu-utils \
       iverilog verilator yosys tcl ngspice ghdl openfpgaloader \
       linux-perf rr \
+      postgresql postgresql-client libnss-wrapper \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils cvise \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
