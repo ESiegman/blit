@@ -96,6 +96,8 @@
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
 #include "appscpi.hpp"
+#include "apposcilloscope.hpp"
+#include "apprails.hpp"
 #include "appdevices.hpp"
 #include "appfarm.hpp"
 #include "appbundle.hpp"
@@ -2250,6 +2252,8 @@ struct App::Features {
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
+    OscilloscopeFeature oscilloscope{core, core, core, core, core};
+    RailsFeature rails{core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     FarmFeature board_farm{core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
@@ -2454,6 +2458,8 @@ DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
+OscilloscopeFeature& App::oscilloscope() { return features().oscilloscope; }
+RailsFeature& App::rails() { return features().rails; }
 DevicesFeature& App::device_list() { return features().device_list; }
 FarmFeature& App::farm() { return features().board_farm; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
@@ -2597,7 +2603,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
-    if (which == "scpi") return features_->scpi.busy();
+    if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
     if (which == "devices") return features_->device_list.busy();
     if (which == "board farm") return features_->board_farm.busy();
     if (which == "debug bundle") return features_->debug_bundles.busy();

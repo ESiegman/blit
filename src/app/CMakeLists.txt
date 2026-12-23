@@ -219,6 +219,8 @@ add_executable(blit
   apprtt.cpp
   appschematic.cpp
   appscpi.cpp
+  apposcilloscope.cpp
+  apprails.cpp
   appscratch.cpp
   appsecboot.cpp
   appsecrets.cpp

@@ -111,6 +111,7 @@
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
 #include "appfarm.hpp"
@@ -3409,6 +3410,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (farm().key(k)) return;         // the Board farm tab's: Enter, s, c, p, r (appfarm.cpp)
         if (bundles().key(k)) return;      // a debug bundle's: Enter, d (appbundle.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
+        if (rails().key(k)) return;  // the supply rails: o, v, a, t, 0, l, x, m, e (apprails.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
         if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)

@@ -171,6 +171,8 @@ class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
+class OscilloscopeFeature;
+class RailsFeature;
 class CanFeature;
 class DeviceUpdateFeature;
 class PacketsFeature;
@@ -1759,7 +1761,8 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
+    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread; a scope's
+    // traces (apposcilloscope.cpp) and the supply rails (apprails.cpp).
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
@@ -2077,6 +2080,8 @@ private:
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
+    OscilloscopeFeature& oscilloscope();
+    RailsFeature& rails();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
     FarmFeature& farm();           // the Board farm tab (appfarm.cpp)
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
