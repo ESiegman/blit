@@ -117,7 +117,8 @@ public:
     u64 rows() const override { return rows_; }
     void row(u64 r, std::vector<std::string>& out) const override;
     std::string cell(u64 r, u32 c) const override;
-    std::string kind() const override { return "buffers"; }
+    static constexpr std::string_view kKind = "buffers";  // (no other source's: what tells one)
+    std::string kind() const override { return std::string(kKind); }
     const NumColumn& column(size_t c) const { return from_[c]; }
 
 private:

@@ -130,7 +130,7 @@ src/editor/git.*            git: running it on a thread of its own, reading what
 src/app/appgit.cpp          the Git tab, marks beside changed lines, blame, diff tabs, files read again
 src/editor/textbox.hpp      text as cells, for popups and the panel
 src/syntax/grammars.*       fetching and building tree-sitter grammars
-src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions), with their queries
+src/syntax/owngrammars.*    the grammars that are part of blit (gccmd/: GCC's machine descriptions; sql/: SQL), with their queries
 src/syntax/syntax.*         tree-sitter worker: loading grammars and queries, parsing, highlighting
 src/core/highlight.hpp      style runs, shared between the worker and the renderer
 src/base/match.*            Lua-pattern and regex matchers for query predicates
@@ -190,12 +190,15 @@ src/editor/mindmap.cpp      mindmaps laid out as a balanced tree from the root, 
 src/editor/wavedrom.cpp     WaveDrom timing diagrams: the signals' waves, points, arrows and constraints as drawings
 src/editor/timingcheck.*    WaveJSON read (as its examples write it), and its named constraints read and checked against the waves
 src/editor/statemachine.*   a Mermaid state diagram as a machine: stepped by its events, checked for what is unreachable or missing
-src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
+src/editor/diagramlang.*    the diagram languages (Mermaid, WaveDrom, PlantUML, D2, C4, blit's own blocks): their fences, files and readers, each saying its diagrams again as Mermaid with the line each statement is from and what is left out
 src/editor/diagramsay.hpp   what those readers share: statements with their lines, words as labels, a flowchart built up node by node
 src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind it is (plantuml.cpp), then sequence and state, class and component, activity, and mindmap, work breakdown and Gantt
 src/editor/d2*.cpp, c4.cpp  D2 read (its maps in d2parse.cpp), and C4's macros
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
+src/editor/sysblocks.*      systems of blocks (.blocks): their text read and checked, the canvas's edits as changes to it; sysblocksdraw.cpp lays them out on a grid, routes the wires and draws them
+src/app/appsyscanvas.*      the canvas: its keys and the mouse, over the diagram tab that follows the file
+src/editor/diagramsave.*    a diagram as a PNG's or an SVG's bytes
 src/editor/mathdraw.*       TeX's math as pictures: a formula tidied and checked, laid out by MicroTeX (third_party/microtex), painted, placed among a preview's cells
 src/editor/raster.*         the rasterizer of diagrams and math: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp  a chip's memory map: its text read and laid out, a linker script and a C header written, a script read back in, drawn as a diagram
@@ -204,6 +207,7 @@ src/editor/notefiles.*      the notes blit makes and writes in: a new note's fil
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due; a task ticked in its note
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
+src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to

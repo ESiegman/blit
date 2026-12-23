@@ -275,7 +275,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
 struct TableDone {
     enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
-    std::unique_ptr<TableSource> src;
+    std::shared_ptr<TableSource> src;
     std::string why;
     std::vector<u32> order;
     bool all = true;
@@ -306,6 +306,8 @@ struct TableDone {
     std::shared_ptr<const std::string> bytes;
     u64 page = 0, pages = 1, total = 0;
     bool cut = false;           // (more rows than kSqlRowsMost)
+    std::shared_ptr<TableSource> listing;  // (a database written to: its tables, listed again)
+    u64 row = 0;                           // (and the row to go back to)
 };
 
 // What a worker shares with the view, the view's to keep alive.
@@ -359,7 +361,9 @@ struct TableView {
     std::string member;
     u64 page = 0, pages = 1, data_total = 0;
     std::jthread pictured;  // (a dataset being written out to be shown as a picture)
-    std::string pending_sql;  // (a query buffer's statement, asked before the database was read)
+    std::string pending_sql;  // (a query buffer's statement and its answer, come before the database was read)
+    std::shared_ptr<TableSource> pending_rows;
+    bool pending_cut = false;
     std::string table;
     std::string error;
     std::vector<TableColumn> cols;
@@ -417,7 +421,6 @@ struct TableView {
 
     // The plot (p): of what, drawn by its own thread for a key (its size,
     // the theme, the rows, what is plotted), and as drawn.
-    const NumTable* nums = nullptr;  // (the source, when it is numbers in buffers: open_numbers)
     bool plot = false;
     i64 plot_x = -1;  // the column along x; -1: the rows' places
     std::vector<i64> plot_wanted;  // (a plot asked for before the columns are known: x, then the ys; made once they are)
@@ -817,7 +820,7 @@ struct TableTabs::Impl {
         v.plotter = {};
         auto j = std::make_shared<PlotJob>();
         j->src = v.src;
-        if (v.nums == v.src.get()) j->nums = v.nums;
+        if (v.src->kind() == NumTable::kKind) j->nums = static_cast<const NumTable*>(v.src.get());
         const u64 n = v.shown();
         const u64 r0 = std::min(v.plot_r0, n ? n - 1 : 0), r1 = std::min(v.plot_r1, n ? n - 1 : 0);
         j->first_place = r0 + 1;
@@ -1036,6 +1039,20 @@ struct TableTabs::Impl {
         read(v, [db, table, sql](std::stop_token stop, TableDone& d) {
             d.table = table;
             d.src = db->query(sql, kSqlRowsMost, stop, table, &d.cut, &d.why);
+        });
+    }
+
+    // A database's answer, already here, as what `sql` gives.
+    void answered(TableView& v, const std::string& sql, std::shared_ptr<TableSource> rows, bool cut, bool wrote) {
+        if (v.src && v.src == v.listing) v.listing_row = v.row;
+        v.src.reset();
+        v.table = sql;
+        read(v, [sql, rows = std::move(rows), cut, db = wrote ? v.db : nullptr](std::stop_token stop, TableDone& d) {
+            std::string why;
+            if (db) d.listing = db->objects(stop, &why);
+            d.table = sql;
+            d.src = rows;
+            d.cut = cut;
         });
     }
 
@@ -1380,14 +1397,33 @@ bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_pat
 bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
 bool TableTabs::is_mat_path(std::string_view path) { return blit::is_mat_path(path); }
 
-void TableTabs::query(TableView& v, const std::string& sql) {
-    if (!v.db) {
-        v.pending_sql = sql;
+void TableTabs::answer(TableView& v, const std::string& sql, std::shared_ptr<TableSource> rows, bool cut, bool wrote) {
+    if (!v.db || !v.listing) {
+        v.pending_sql = sql, v.pending_rows = std::move(rows), v.pending_cut = cut;
         return;
     }
     v.compute_on = false;
-    impl_->db_read(v, sql, sql);
+    impl_->answered(v, sql, std::move(rows), cut, wrote);
     impl_->host.redraw();
+}
+
+void TableTabs::database_changed(TableView& v) {
+    if (!v.db || !v.listing || v.reading) return;
+    // (An answer on show stays as it was given.)
+    std::string table;
+    std::vector<std::string> cells;
+    for (u64 r = 0; !v.table.empty() && r < v.listing->rows(); ++r)
+        if (v.listing->row(r, cells); !cells.empty() && cells[0] == v.table) table = v.table;
+    const bool list = v.src == v.listing;
+    impl_->read(v, [db = v.db, now = v.src, table, list, name = v.table, row = v.row](std::stop_token stop, TableDone& d) {
+        d.listing = db->objects(stop, &d.why);
+        if (!d.listing) return;
+        d.row = row;
+        if (list) return void(d.src = d.listing);
+        d.table = name;
+        if (table.empty()) d.src = now;
+        else d.src = db->query("SELECT * FROM " + SqlDb::quoted(table), kSqlRowsMost, stop, table, &d.cut, &d.why);
+    });
 }
 bool TableTabs::is_data_path(std::string_view path) { return is_data_table_path(path); }
 
@@ -1515,20 +1551,13 @@ std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, u64 d
     return v;
 }
 
-std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc) {
+std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::shared_ptr<TableSource> src, u64 doc, std::function<void(const std::string&)> enter) {
     auto v = std::make_shared<TableView>();
+    v->on_enter = std::move(enter);
     v->doc = doc;
     v->gpu = &impl_->gpu;
     v->name = name;
-    auto held = std::make_shared<std::unique_ptr<TableSource>>(std::move(src));
-    impl_->read(*v, [held](std::stop_token, TableDone& d) { d.src = std::move(*held); });
-    return v;
-}
-
-std::shared_ptr<TableView> TableTabs::open_numbers(const std::string& name, std::unique_ptr<NumTable> numbers, u64 doc) {
-    const NumTable* const nums = numbers.get();
-    std::shared_ptr<TableView> v = open_source(name, std::move(numbers), doc);
-    v->nums = nums;
+    impl_->read(*v, [src = std::move(src)](std::stop_token, TableDone& d) { d.src = src; });
     return v;
 }
 
@@ -1561,6 +1590,8 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 if (d.db) v.db = std::move(d.db);
                 if (d.bytes) v.data_bytes = std::move(d.bytes);
                 if (d.members && d.table.empty()) v.members = true;
+                if (d.listing) v.listing = std::move(d.listing);
+                if (d.src && d.src == v.src && v.db) continue;  // (an answer on show, its database written to since: as it was)
                 if (!d.src) {
                     if ((v.db || v.members) && v.listing) {  // (a table or query that failed: back to the list, saying why)
                         m.show(v, v.listing, v.listing_row);
@@ -1577,7 +1608,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     v.member = d.table, v.page = d.page, v.pages = d.pages, v.data_total = d.total;
                     if (!d.table.empty() || !v.members) v.table = d.table;
                 }
-                m.show(v, std::move(src), 0);
+                m.show(v, src, std::min(d.row, src->rows() ? src->rows() - 1 : 0));
                 if (d.compute) {
                     v.compute = std::make_unique<ComputeView>();
                     compute_start(*v.compute, d.compute);
@@ -1592,7 +1623,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     const std::string sql = std::move(v.pending_sql);
                     v.pending_sql.clear();
                     v.compute_on = false;
-                    m.db_read(v, sql, sql);
+                    m.answered(v, sql, std::move(v.pending_rows), v.pending_cut, false);
                 }
                 continue;
             }

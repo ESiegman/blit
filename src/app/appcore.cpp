@@ -85,6 +85,7 @@
 #include "appkconfig.hpp"
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
+#include "appsyscanvas.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
@@ -105,6 +106,7 @@
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appsql.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
@@ -440,7 +442,9 @@ struct App::Lent final : AppCore {
     void open_page(const std::string& title, std::string markdown, const std::string& url) override { app.docs().open(title, std::move(markdown), url); }
     u64 open_diagram(DiagramPage page) override { return app.diagram_tabs().open(std::move(page)); }
     void diagram_again(u64 tab, DiagramPage page) override { app.diagram_tabs().again(tab, std::move(page)); }
-    bool diagram_click(Doc& d, float px, float py) override { return app.diagram_tabs().click(d, px, py); }
+    bool diagram_click(Doc& d, float px, float py, int clicks) override { return app.sys_canvas().down(d, px, py, clicks) || (!app.sys_canvas().canvas(d) && app.diagram_tabs().click(d, px, py)); }
+    bool diagram_drag(float px, float py) override { return app.sys_canvas().motion(px, py); }
+    bool diagram_drop() override { return app.sys_canvas().up(); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
@@ -1251,6 +1255,7 @@ struct App::Lent final : AppCore {
         }
         if (into) app.focus_pane(into);
     }
+    void query_buffer(const std::string& db) override { app.sql().buffer_open(db); }
     bool report_cell_source(u64 doc, const std::string& cell) override { return app.fpga_reports().cell_source(doc, cell); }
     std::function<std::string()> python_for_reader(const std::string& dir) override {
         // (Waited for on the reader's thread: a first open before the
@@ -1887,6 +1892,7 @@ struct App::Lent final : AppCore {
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
@@ -2189,6 +2195,7 @@ struct App::Features {
     DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    SqlFeature sql{tables, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
@@ -2202,7 +2209,8 @@ struct App::Features {
     RttFeature rtt{core, core, core, core, core, core, core, core};
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
-    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
+    DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
+    SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2292,6 +2300,7 @@ IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
 PassesFeature& App::passes() { return features().passes; }
+SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
@@ -2366,6 +2375,7 @@ RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
+SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
 DiagramViewFeature& App::diagram_tabs() { return features().diagram_tabs; }
 MarkdownFeature& App::markdown() { return features().md_preview; }
 LeaderFeature& App::leader() { return features().command_menu; }

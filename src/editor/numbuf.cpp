@@ -219,7 +219,11 @@ NumTable::NumTable(std::vector<NumColumn> cols) : from_(std::move(cols)) {
 std::string NumTable::cell(u64 r, u32 c) const {
     if (c >= from_.size() || r >= rows_) return {};
     const NumColumn& f = from_[c];
-    if (f.even) return digits(f.start + f.step * static_cast<double>(r));
+    if (f.even) {  // (5e-06, where 5 steps of 1e-06 come to 4.9999999999999996e-06)
+        char b[64];
+        const auto e = std::to_chars(b, b + sizeof b, f.start + f.step * static_cast<double>(r), std::chars_format::general, 14);
+        return std::string(b, e.ptr);
+    }
     return r < f.span.size() ? f.span.text(r) : std::string();
 }
 

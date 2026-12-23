@@ -183,6 +183,11 @@ std::vector<Leaf> leader_tree() {
     cmd("fi", "install a program\xE2\x80\xA6", "Install a missing program\xE2\x80\xA6");
     cmd("fN", "PDF: go to page\xE2\x80\xA6", "Go to page\xE2\x80\xA6");
     cmd("fq", "query database", "Query this database in a buffer");
+    group("fQ", "SQL");
+    cmd("fQd", "query a database\xE2\x80\xA6", "Query a database\xE2\x80\xA6");
+    cmd("fQs", "run statement", "Run the SQL statement");
+    cmd("fQf", "run file", "Run the SQL file");
+    cmd("fQx", "stop", "Stop the SQL that runs");
     cmd("fj", "JSON as a tree", "Show as a tree");
     cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
@@ -1252,6 +1257,8 @@ std::vector<Leaf> leader_tree() {
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");
     cmd("um", "run state machine", "Run the state machine");
     cmd("uT", "check timing diagram", "Check the timing diagram");
+    cmd("uB", "block canvas", "Open the block canvas");
+    cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture\xE2\x80\xA6");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");

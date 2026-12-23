@@ -203,7 +203,7 @@ bool ImagesFeature::mouse_down(const SDL_MouseButtonEvent& b) {
     status_.redraw();
     if (views_.plot_mouse_down(d, b, px, py)) return true;  // (a live figure's axes: panned in its process)
     if (b.button == SDL_BUTTON_LEFT && hdl_tools_.schematic_click(*d, px, py)) return true;  // (a schematic's node: chosen)
-    if (b.button == SDL_BUTTON_LEFT && panels_.diagram_click(*d, px, py)) return true;     // (a diagram tab's node: chosen)
+    if (b.button == SDL_BUTTON_LEFT && panels_.diagram_click(*d, px, py, b.clicks)) return true;  // (a diagram tab's node: chosen, or a canvas's block taken hold of)
     pictures().tabs.mouse_down(*d->image, b, px, py);
     return true;
 }
@@ -211,6 +211,7 @@ bool ImagesFeature::mouse_down(const SDL_MouseButtonEvent& b) {
 bool ImagesFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
     const float px = m.x * frame_.density(), py = m.y * frame_.density();
     if (views_.plot_mouse_motion(px, py, (m.state & SDL_BUTTON_LMASK) != 0)) return true;
+    if (panels_.diagram_drag(px, py)) return status_.redraw(), true;
     bool held = false;
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (held || !d.image || !ImageTabs::held(*d.image)) return;
@@ -230,6 +231,7 @@ bool ImagesFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
 
 void ImagesFeature::mouse_up() {
     views_.plot_mouse_up();
+    if (panels_.diagram_drop()) status_.redraw();
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (d.image) ImageTabs::mouse_up(*d.image);
     });

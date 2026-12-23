@@ -1,9 +1,9 @@
 #pragma once
 // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own,
 // read and ordered on workers, a database's tables, rows from elsewhere;
-// TensorBoard's logs as a table; rocprof-compute's workloads compared; and a
-// database's query buffer (appsql.cpp): a feature of its own, through the
-// parts of AppCore it takes.
+// TensorBoard's logs as a table; rocprof-compute's workloads compared; what
+// a query buffer's statements give (appsql.hpp): a feature of its own,
+// through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <array>
@@ -36,8 +36,15 @@ public:
     void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
     void compute_compare_done();  // (Wake::kCompare)
     bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
-    void sql_buffer_open(const std::string& db = {});
-    bool sql_key(const SDL_KeyboardEvent& k);
+    // What a query buffer's statement gave (appsql.cpp): rows in their
+    // database's own table tab (`db`: its file), made under the split with
+    // the keyboard if no other split has it; or, for a database that has no tab, in
+    // the table tab `tab` (0, or closed: a new one under it; its number given
+    // back), Enter on a row given its first cell. The keyboard stays. (wrote:
+    // the statement did, too: the database's tables are listed again.)
+    void answer(const std::string& db, const std::string& sql, std::shared_ptr<TableSource> rows, bool cut, bool wrote);
+    u64 answer_in(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows, std::function<void(const std::string&)> enter = {});
+    void database_changed(const std::string& db);  // written to: its tabs read again
     void show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
     bool open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
     // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
@@ -67,8 +74,6 @@ private:
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     struct CompareUi;
     Tables& made();
-    static std::string sql_buffer_db(const Doc& d);
-    void query(const std::string& db, const std::string& sql);
     std::vector<TableView*> views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     Doc* hit(int px, int py, Pane** split);
     BufferAccess& docs_;

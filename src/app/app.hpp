@@ -135,6 +135,7 @@ class IrGraphFeature;
 class MemmapFeature;
 class PassesFeature;
 class SigSyncFeature;
+class SqlFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class DevDocsFeature;
@@ -214,6 +215,7 @@ class EmbFeature;
 class ImagesFeature;
 class DiagramRunFeature;
 class DiagramViewFeature;
+class SysCanvasFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2001,6 +2003,7 @@ private:
     MemmapFeature& memory_maps();
     PassesFeature& passes();
     SigSyncFeature& signatures();
+    SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
     DevDocsFeature& dev_docs();
@@ -2079,6 +2082,7 @@ private:
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
     DiagramRunFeature& diagram_runs();   // (appdiagramrun.hpp: state machines stepped, timing diagrams checked)
+    SysCanvasFeature& sys_canvas();      // (appsyscanvas.hpp: a system of blocks edited in its diagram tab)
     DiagramViewFeature& diagram_tabs();  // (appdiagramview.hpp: a feature's diagrams in tabs of their own)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
@@ -2624,6 +2628,7 @@ public:
         kNeedPicture = 1u << 16, // a picture in front
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
+        kNeedSql = 1u << 21,     // a .sql file in front
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)

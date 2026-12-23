@@ -177,7 +177,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -498,6 +498,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_statemachine_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME statemachine COMMAND blit_statemachine_test)
 
+  # SQL read: its statements, what writes, what may be typed next, an error's place (tests/sqltext_test.cpp).
+  add_executable(blit_sqltext_test tests/sqltext_test.cpp src/editor/sqltext.cpp)
+  target_link_libraries(blit_sqltext_test PRIVATE blit_base)
+  add_test(NAME sqltext COMMAND blit_sqltext_test)
+
+  # The databases it is run on: a SQLite file checked and run on, psql's answers and errors read (tests/sqldb_test.cpp).
+  add_executable(blit_sqldb_test tests/sqldb_test.cpp src/editor/sqldb.cpp src/editor/sqldb_postgres.cpp src/editor/sqldb_sqlite.cpp src/editor/sqltext.cpp src/editor/sql.cpp)
+  target_link_libraries(blit_sqldb_test PRIVATE blit_lsp blit_core blit_sqlite)
+  add_test(NAME sqldb COMMAND blit_sqldb_test)
+
   # A timing diagram's constraints read and checked, and drawn (tests/timingcheck_test.cpp).
   add_executable(blit_timingcheck_test tests/timingcheck_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_timingcheck_test PRIVATE blit_core blit_view blit_syntax)
@@ -512,6 +522,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_diagramlang_test PRIVATE blit_core blit_view blit_syntax)
   target_compile_definitions(blit_diagramlang_test PRIVATE BLIT_DIAGRAMS="${CMAKE_SOURCE_DIR}/tests/diagrams")
   add_test(NAME diagramlang COMMAND blit_diagramlang_test)
+
+  # Systems of blocks: their text, checks, edits, layout, wires and drawing (tests/sysblocks_test.cpp).
+  add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
+  target_compile_definitions(blit_sysblocks_test PRIVATE BLIT_SYSTEMS="${CMAKE_SOURCE_DIR}/tests/systems")
+  add_test(NAME sysblocks COMMAND blit_sysblocks_test)
+  # A diagram saved as a PNG or an SVG (tests/diagramsave_test.cpp).
+  add_executable(blit_diagramsave_test tests/diagramsave_test.cpp src/editor/diagramsave.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_diagramsave_test PRIVATE blit_core blit_view blit_syntax ZLIB::ZLIB)
+  add_test(NAME diagramsave COMMAND blit_diagramsave_test)
 
   # Traces as sequence diagrams: CAN, BLE, a serial port, the agent's messages (tests/seqtrace_test.cpp).
   add_executable(blit_seqtrace_test tests/seqtrace_test.cpp src/editor/seqtrace.cpp src/editor/can.cpp src/editor/ble.cpp)
@@ -925,6 +945,7 @@ if(BLIT_DEV)
     blit_drive_test(reference)
     blit_drive_test(drawer)
     blit_drive_test(preview)
+    blit_drive_test(canvas)
     blit_drive_test(picking)
     # More windows as real windows of an X server (Xvfb), not --offscreen:
     # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
@@ -967,6 +988,8 @@ if(BLIT_DEV)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
     blit_drive_test(sigsync)
+    # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
+    blit_drive_test(sql)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

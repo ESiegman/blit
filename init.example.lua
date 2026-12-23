@@ -151,6 +151,7 @@
 -- blit.opt.lsp.semantic_colors = true       -- the server's colours over tree-sitter's
 -- blit.opt.lsp.highlight_uses = true        -- mark the other uses of the name under the cursor
 -- blit.opt.lsp.reference_counts = true      -- how many references each definition on show has, after its line
+-- blit.opt.sql.check = true                 -- a .sql file's statements checked by the database its first line names, as they are typed
 -- blit.opt.lsp.signature_marks = true       -- a C or C++ declaration and its definition that no longer match, marked in both
 -- blit.opt.lsp.code_lenses = true         -- the servers' code lenses (references, Run test, ...) after their lines
 -- blit.opt.lsp.code_actions_on_save = {}   -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }

@@ -92,6 +92,11 @@ static void test_table() {
     cols[2].name = "b", cols[2].span = longer.span();
     const NumTable t(std::move(cols));
     check("rows of the longest", t.rows() == 5 && t.columns().size() == 3 && t.columns()[1].name == "a");
+    std::vector<NumColumn> fine(1);
+    fine[0].even = true, fine[0].step = 1e-6;
+    fine.push_back(NumColumn{"n", longer.span()});
+    fine[0].start = 1e-6;
+    check("even places as they are meant", NumTable(std::move(fine)).cell(4, 0), "5e-06");
     std::vector<std::string> row;
     t.row(2, row);
     check("a row", row.size() == 3 && row[0] == "2" && row[1] == "4" && row[2] == "0");
