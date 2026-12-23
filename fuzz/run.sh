@@ -46,6 +46,7 @@ seed flashwear
 seed kicad "$top"/tests/kicad/*.kicad_sch "$top"/tests/kicad/*.net
 seed ioc "$top"/tests/stm32/*.ioc "$top"/tests/stm32/*.xml "$top"/tests/kicad/*.ioc
 seed can
+seed packet
 seed ble
 seed texture "$top"/tests/images/*.png
 seed picture "$top"/tests/images/*.png "$top"/tests/images/*.gif "$top"/tests/images/*.svg "$top"/docs/*.png

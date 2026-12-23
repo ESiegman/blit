@@ -32,8 +32,9 @@ struct HwLinkSpec {
     SerialConfig config;
     // kInstrument (its timeout: an answer's)
     ScpiAddress address;
-    // kProgram: what it prints is what is read
+    // kProgram: what it prints is what is read; what is sent goes to its stdin (input: it reads one)
     std::vector<std::string> argv;
+    bool input = false;
     int timeout_ms = 5000;  // how long the first opening may take
     std::shared_ptr<const HwGate> gate;
     std::function<void()> notify;  // something is new (on its thread)
@@ -72,7 +73,7 @@ public:
     Look take();
     bool news();  // something new since this last said so
 
-    void send(std::string bytes);              // kSerial
+    void send(std::string bytes);              // kSerial, kProgram (with input)
     void lines(int dtr, int rts);              // kSerial: 1 on, 0 off, -1 as it is
     void send_break();                         // kSerial
     void ask(std::string command, bool answered);  // kInstrument (answered: it is a query)
