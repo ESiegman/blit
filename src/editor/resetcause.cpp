@@ -335,7 +335,7 @@ ResetReport reset_report(const ResetPlan& plan, const std::map<u64, std::string>
                 if ((n == "*" && k < i) || std::ranges::find(set[i].flag->fields, n) != set[i].flag->fields.end()) by = &set[k];
         }
         if (!by) told.push_back(set[i]);
-        else rows[set[i].row].text += " (as it does with " + by->field + ")", rows[set[i].row].style = 0;
+        else rows[set[i].row].text += " (set along with " + by->field + ")", rows[set[i].row].style = 0;
     }
     if (rows.empty()) out.headline = "The registers that say why it reset could not be read";
     else if (!code_said.empty()) out.headline = code_said;

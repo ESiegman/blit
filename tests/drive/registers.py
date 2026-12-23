@@ -77,7 +77,7 @@ def words(s):
 
 
 HINT = "||Starting to debug resets the board too, which leaves a cause of its own beside the first:|\"Attach to the running board\" joins it as it is."
-WATCHDOG = "The independent watchdog ran out (IWDGRSTF)|STM32, GD32 and CH32, %s||RCC.CSR  0x20100074  = 0x24000000||\u25cf IWDGRSTF = 1  the independent watchdog ran out|\u25cb SFTRSTF = 0  software asked for it, or a debugger did|\u25cb PORRSTF = 0  power came on, or fell too low|\u25cf PINRSTF = 1  the NRST pin was pulled low (as it does with IWDGRSTF)||The flags add up from reset to reset until a 1 is written to RMVF (RSTFC on a GD32)." + HINT
+WATCHDOG = "The independent watchdog ran out (IWDGRSTF)|STM32, GD32 and CH32, %s||RCC.CSR  0x20100074  = 0x24000000||\u25cf IWDGRSTF = 1  the independent watchdog ran out|\u25cb SFTRSTF = 0  software asked for it, or a debugger did|\u25cb PORRSTF = 0  power came on, or fell too low|\u25cf PINRSTF = 1  the NRST pin was pulled low (set along with IWDGRSTF)||The flags add up from reset to reset until a 1 is written to RMVF (RSTFC on a GD32)." + HINT
 SOFTWARE = "Software asked for it, or a debugger did (SWRSTF)|STM32, GD32 and CH32, read at this stop||RCU.RSTSCK  0x80002024  = 0x10000000||\u25cb FWDGTRSTF = 0  the independent watchdog ran out|\u25cf SWRSTF = 1  software asked for it, or a debugger did|\u25cb PORRSTF = 0  power came on, or fell too low|\u25cb EPRSTF = 0  the NRST pin was pulled low||The flags add up from reset to reset until a 1 is written to RMVF (RSTFC on a GD32)." + HINT
 
 
@@ -141,7 +141,7 @@ def test_reset_rules_of_the_projects(t):
     t.check("no SVD: the reset cause not known", got[2:], [unknown % core])
     t.write("fw/.blit/resets.json", '{ "resets": [ { "name": "Our board", "registers": ["SYS.WHY@0x20100074"], "flags": [ { "field": "DOG", "bits": "29", "cause": "the dog bit", "implies": ["PIN"] }, { "field": "PIN", "bits": "26", "cause": "the button was pressed" } ] } ] }')
     t.check("the project's rule", run(t, f, "key:F5;debugwait:stopped;break:20;key:F5;debugwait:stopped;" + WHY + ";embwait:reset=DOG = 1;embdump:reset", END),
-            "emb: The dog bit (DOG)|Our board, read at this stop||SYS.WHY  0x20100074  = 0x24000000||\u25cf DOG = 1  the dog bit|\u25cf PIN = 1  the button was pressed (as it does with DOG)" + HINT)
+            "emb: The dog bit (DOG)|Our board, read at this stop||SYS.WHY  0x20100074  = 0x24000000||\u25cf DOG = 1  the dog bit|\u25cf PIN = 1  the button was pressed (set along with DOG)" + HINT)
     t.write("fw/.blit/resets.json", '{ "resets": [ { "name": "Our board" } ] }')
     t.check("a rule that is none: said", run(t, f, "key:F5;debugwait:stopped;" + WHY + ";embdump:reset", END), unknown % (core + "|.blit/resets.json: \"Our board\" names no \"registers\""))
 
