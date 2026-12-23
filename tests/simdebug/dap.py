@@ -92,6 +92,8 @@ class Dap:
         return m["body"]["result"] if m["success"] else "no: " + m["message"]
 
     def close(self):
+        if self.p.stdin.closed:
+            return
         try:
             self.ask("disconnect", seconds=20)
         except (EOFError, TimeoutError, BrokenPipeError):

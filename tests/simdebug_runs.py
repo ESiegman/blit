@@ -15,8 +15,10 @@ import concurrent.futures
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "simdebug"))
@@ -151,6 +153,23 @@ def vhdl(r):
     r.eq("the waves, of all of it", r.changes() >= 45000, True)
 
 
+def endless(r):
+    """A testbench that never ends: paused as it runs, given a breakpoint as it runs, and its simulator ended with the session."""
+    d = r.dap
+    d.body("configurationDone")
+    time.sleep(1)
+    d.body("pause", threadId=1)
+    where = d.stop()
+    r.eq("paused somewhere", (where or "").startswith("counter"), True)
+    d.body("continue", threadId=1)
+    line = r.line("counter.sv", "r <= next(r)")
+    d.breaks(r.path("counter.sv"), line)
+    r.eq("a breakpoint set as it ran", d.stop(), "counter.sv:%d" % line)
+    d.close()
+    left = subprocess.run(["ps", "-A", "-o", "args="], capture_output=True, text=True).stdout
+    r.eq("no simulator left", [l for l in left.splitlines() if r.root in l], [])
+
+
 def cannot(r):
     r.eq("nvc: said at once", (r.told["success"], r.told.get("message")),
          (False, "nvc has no way to stop at a line of the sources: breakpoints and steps need another simulator (GHDL for VHDL)"))
@@ -208,6 +227,7 @@ def main():
     else:
         if here["iverilog"]:
             runs["icarus"] = (verilog, "icarus", SV, {})
+            runs["endless"] = (endless, "icarus", SV, dict(change={"counter_tb.sv": ("$finish;", "")}))
             runs["refused"] = (refused, "icarus", SV, dict(env={"PATH": bins + ":" + path}))
             runs["broken"] = (broken, "icarus", SV, dict(change={"counter.sv": ("state_t state;", "state_t state")}))
         if here["verilator"]:
