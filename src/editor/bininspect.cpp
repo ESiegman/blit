@@ -5,6 +5,9 @@
 
 #include "addrsrc.hpp"
 #include "binabi.hpp"
+#include "debuginfo.hpp"
+#include "elf.hpp"
+#include "fsio.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
 
@@ -14,15 +17,19 @@ const std::vector<BinTabKind>& bin_tabs() {
     static const auto any = [](const BinView&) { return true; };
     static const auto sections = [](const BinView& v) { return !v.file->sections.empty(); };
     static const auto symbols = [](const BinView& v) { return !v.file->symbols.empty(); };
+    static const auto debug = [](const BinView& v) {
+        return DebugInfo::has(*v.file) || std::ranges::any_of(debug_files_of(v.path, *v.file), [](const std::string& p) { return fs_kind(p) == 1; });
+    };
     static const std::vector<BinTabKind> kTabs = {
         {"Overview", any, bin_tab_overview},
         {"Sections", sections, bin_tab_sections},
         {"Hex", [](const BinView& v) { return v.file->bytes || !v.file->sections.empty(); }, bin_tab_hex},
         {"Symbols", symbols, bin_tab_symbols},
-        {"Size", [](const BinView& v) { return v.file->tree || v.file->loaded() > 0; }, bin_tab_size},
+        {"Size", [](const BinView& v) { return v.file->tree || v.file->loaded() > 0 || !v.file->extents.empty(); }, bin_tab_size},
         {"Instructions", sections, bin_tab_code},
         {"Compare", sections, bin_tab_compare},
         {"ABI", [](const BinView& v) { return !v.path.empty() && abi_reads(*v.file); }, bin_tab_abi},
+        {"Debug info", debug, bin_tab_debug},
     };
     return kTabs;
 }
@@ -96,8 +103,7 @@ void BinView::refresh(i64 line) {
         const std::string word = " " + std::to_string(n + 1) + " " + bin_tabs()[tabs_[n]].name + " ";
         words_.emplace_back(col, col + static_cast<u32>(word.size()));
         page_.add(word, tabs_[n] == at_ ? kBinAccent : kBinMuted);
-        page_.add(" ");
-        col += static_cast<u32>(word.size()) + 1;
+        col += static_cast<u32>(word.size());
     }
     page_.end();
     page_.line_of(" " + front_tab().keys(), kBinMuted);
@@ -137,6 +143,48 @@ std::shared_ptr<AddrSource> BinView::debug() {
         if (file->elf) debug_ = std::make_shared<AddrSource>(file->elf);
     }
     return debug_ && debug_->has_debug() ? debug_ : nullptr;
+}
+
+std::shared_ptr<const DebugInfo> bin_debug_info(const std::string& path, std::shared_ptr<const BinFile> f, std::string* from, std::string* why, std::stop_token stop) {
+    from->clear();
+    const auto file_at = [&](const std::string& p) -> std::shared_ptr<const BinFile> {
+        std::string bytes, no;
+        if (fs_kind(p) != 1 || !fs_read_whole(p, &bytes, &no, Elf::kMaxFile, stop)) return nullptr;
+        BinInput in;
+        in.path = p, in.bytes = std::make_shared<const std::string>(std::move(bytes));
+        return bin_read(std::move(in), &no);
+    };
+    // (What -gsplit-dwarf puts apart: where the compiler wrote it, else beside the program.)
+    const DebugSplit dwo = [&](const std::string& dir, const std::string& name) {
+        std::shared_ptr<const BinFile> d = file_at(name.starts_with('/') || dir.empty() ? name : dir + "/" + name);
+        const std::string beside(path_dir(path));
+        return d ? d : file_at((beside.empty() ? "" : beside + "/") + std::string(path_base(name)));
+    };
+    if (!DebugInfo::has(*f)) {
+        for (const std::string& p : debug_files_of(path, *f)) {
+            const std::shared_ptr<const BinFile> apart = file_at(p);
+            if (!apart || apart->id != f->id || !DebugInfo::has(*apart)) continue;  // (another build's)
+            *from = p;
+            return DebugInfo::read(apart, stop, why, dwo);
+        }
+    }
+    return DebugInfo::read(std::move(f), stop, why, dwo);
+}
+
+void BinView::with_info(std::function<void()> then) {
+    if (info_state_ == kRead) return then();
+    info_waits_.push_back(std::move(then));
+    if (info_state_ == kReading) return;
+    info_state_ = kReading;
+    host.work([this, f = file, p = path](std::stop_token stop) -> std::function<void()> {
+        std::string from, why;
+        std::shared_ptr<const DebugInfo> d = bin_debug_info(p, f, &from, &why, stop);
+        return [this, d = std::move(d), from = std::move(from), why = std::move(why)] {
+            info_ = d, info_from_ = from, info_why_ = why, info_state_ = kRead;
+            const std::vector<std::function<void()>> waits = std::exchange(info_waits_, {});
+            for (const std::function<void()>& w : waits) w();
+        };
+    });
 }
 
 std::string_view BinView::bytes_of(const BinSymbol& s) const {

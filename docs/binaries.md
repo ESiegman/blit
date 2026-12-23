@@ -1,13 +1,13 @@
 # Binaries
 
-Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes and instructions, two of them compared, and a library checked against an older build of it for what breaks the programs that use it.
+Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes, instructions and debug information, two of them compared, and a library checked against an older build of it for what breaks the programs that use it.
 
 **Out of the box**: nothing to install to read a file, whatever it was
 built for. The Instructions tab uses the objdump of the file's processor
 (LLVM's reads most of them) and names it when it is missing. The ABI tab
 uses [libabigail or abi-compliance-checker](#abi).
 
-On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [What it reads](#what-it-reads)
+On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [Debug info](#debug-info) · [What it reads](#what-it-reads)
 
 ## Opening one
 
@@ -128,7 +128,7 @@ is from (`/libc`).
 | Backspace | all of them, when only one section's are shown |
 | **T** | the list as a table |
 
-C++ names are shown demangled.
+C++ and Rust names are shown demangled.
 
 ## Size
 
@@ -144,6 +144,29 @@ itself shows its tree here too.
 | Backspace | the treemap one level out |
 | **t** | the treemap over the whole page, away, or beside the tree |
 | **s** | by name, or the biggest first |
+
+| **b** | the bytes by region, section, source file, symbol or template, in turn |
+| **c** | against another build; again: by itself |
+| **T** | the tree as a table |
+
+**b** adds up the same bytes in other ways. Each counts every byte of the
+file once, so its total is the file's size, and beside it has what the same
+things take in memory:
+
+- **by section**, with what is no section's (the headers, the symbol
+  table, the room between) by its name in parentheses. A section opens to
+  its source files, then their symbols.
+- **by source file**: its code and variables, and the debug information it
+  added. The file is told by the debug information, else by the linker's
+  map beside the program, else by the symbol table.
+- **by symbol**, each with how it is unwound (`.eh_frame`).
+- **by template**: all that was made from one, whatever its arguments
+  (`std::vector<…>`), opened to its members and each copy of them. A C++
+  template, or a Rust function or type with generic arguments.
+
+**c** chooses another build of it to set all of these against. Each line
+then has its change, the biggest first, and says what is new and what is
+gone.
 
 A click on a box of the treemap opens it, and its line in the tree. For a
 board's firmware, and against an earlier build, see
@@ -242,6 +265,40 @@ repository's objects: your files, branches and index are not touched, and
 the next commit builds only what differs. The build runs in a terminal tab,
 where it can be watched or stopped.
 
+## Debug info
+
+What the program's debug information (DWARF) holds. **v** goes between its
+five views, **/** filters each by name, **s** sorts it and **T** gives it
+as a table.
+
+- **files**: how many bytes of it each source file added, by what they are
+  for (entries, lines, names, places), beside the size of its code. What
+  several files use (a string kept once) is a line of its own, so the lines
+  add up to all of it. Enter on a file shows what it was compiled with and
+  its part of each section, **o** goes to its types, variables and
+  functions alone, **l** to its lines.
+- **types**: the structs, classes, unions and enums with their sizes, and
+  how many files describe each again. Enter shows the members with their
+  offsets and sizes, bit fields and bases, and the bytes nothing uses;
+  Enter on a member goes to its type. A filter finds typedefs and basic
+  types too.
+- **variables**: those with a place of their own, with their address, size
+  and type. Enter goes to the source, **x** to the bytes.
+- **functions**: Enter shows the parameters, the variables and what was
+  inlined, each with where it is: a register, a place on the stack, a
+  value, or that it was optimized out, and for which addresses. **g** goes
+  to the source, **d** to the instructions.
+- **lines**: a file's line table as the compiler wrote it. The marks say
+  where the debugger may stop (`no place to stop` where not), where a
+  function's own code starts and ends, and which `path` of several on one
+  line it is. Enter goes to the source line.
+
+A stripped program's is looked for beside it: a Mac's `.dSYM`, a `.debug`
+file (beside it, in `.debug/`, or the system's), one of the same build id.
+The types and functions a program built with `-gsplit-dwarf` keeps in
+`.dwo` files are read from those, where the compiler wrote them or beside
+the program; a `.dwo` can be opened by itself too.
+
 ## What it reads
 
 | Format | Files |
@@ -251,6 +308,10 @@ where it can be watched or stopped.
 | `ar` archives (GNU, BSD and thin ones) | `.a` files, of ELF or Mach-O objects |
 | Firmware images | Intel HEX, S-records, UF2, ESP32 application images, other `.bin` files (shown at 0: they say nothing of where they go) |
 | Linker maps | GNU ld's and LLD's |
+
+Debug information is DWARF 2 to 5, from any compiler, in ELF and Mach-O
+files, objects not yet linked too; packed with zlib, not with zstd. `.dwo`
+files are read one by one, not from a `.dwp` package.
 
 A file on [another machine](remote.md) is not read there:
 copy it to this one first.
