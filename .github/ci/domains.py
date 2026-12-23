@@ -92,7 +92,7 @@ DOMAINS = {
         markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit numbuf""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
+    "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
@@ -121,7 +121,7 @@ DOMAINS = {
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
     "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
-        appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
+        appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appchip appregs apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appwokwi appcapture
         appprov appstreamhealth""",

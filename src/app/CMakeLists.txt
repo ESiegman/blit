@@ -118,6 +118,7 @@ add_executable(blit
   appinstall.cpp
   appinstance.cpp
   appioc.cpp
+  appitrace.cpp
   appirqshare.cpp
   appir.cpp
   appirgraph.cpp

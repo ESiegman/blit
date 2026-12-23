@@ -142,6 +142,13 @@ target_sources(blit PRIVATE
   irpassesmlir.cpp
   irrtl.cpp
   isa.cpp
+  itrace.cpp
+  itraceetm.cpp
+  itraceinsn.cpp
+  itracelist.cpp
+  itracemtb.cpp
+  itraceriscv.cpp
+  itraceunit.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp

@@ -316,10 +316,10 @@ void ProfileFeature::trace_range_profile(TraceTab& t) {
     auto p = std::make_shared<Profile>();
     p->program = v.about.program.empty() ? leaf(v.path) : v.about.program;
     p->host = v.about.host;
-    p->backend = v.about.kind + " \xC2\xB7 " + trace_time(a) + " \xE2\x80\x93 " + trace_time(b) + " of the trace";
+    p->backend = v.about.kind + " \xC2\xB7 " + trace_time(a, v.about.unit) + " \xE2\x80\x93 " + trace_time(b, v.about.unit) + " of the trace";
     p->kind = "trace";
-    p->unit = "ns";
-    p->seconds = (b - a) * 1e-9;
+    p->unit = v.about.unit.empty() ? "ns" : v.about.unit;
+    if (v.about.unit.empty()) p->seconds = (b - a) * 1e-9;
     std::vector<std::string> names;  // (the frames' names, kept while they are added)
     std::vector<Profile::Frame> frames;
     for (u32 tr = 0; tr < ix.tracks().size(); ++tr) {
