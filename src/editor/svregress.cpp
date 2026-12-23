@@ -309,6 +309,34 @@ bool error_line(std::string_view l, bool* fatal) {
     return false;
 }
 
+// What VHDL's simulators and libraries say of a failure: GHDL's "tb.vhd:12:5:
+// @50ns:(assertion error): ...", and the alerts of OSVVM and UVVM, which a
+// test may expect (its end then says that it passed: `alert`).
+bool vhdl_error(std::string_view l, std::string_view next2, bool* alert, std::string* said) {
+    *alert = false;
+    if (const size_t at = l.find(":@"); at != std::string_view::npos && l.find("assertion error):", at) != std::string_view::npos) return *said = std::string(l), true;
+    if (const size_t at = l.find(":@"); at != std::string_view::npos && (l.find("(report error):", at) != std::string_view::npos || l.find("(report failure):", at) != std::string_view::npos || l.find("assertion failure):", at) != std::string_view::npos))
+        return *said = std::string(l), true;
+    if (l.starts_with("%%")) {
+        const size_t a = l.find(" Alert ");
+        if (a == std::string_view::npos || a > 40) return false;
+        std::string_view rest = l.substr(a + 7);
+        while (!rest.empty() && rest[0] == ' ') rest.remove_prefix(1);
+        if (!rest.starts_with("ERROR") && !rest.starts_with("FAILURE")) return false;
+        *alert = true;
+        for (const char c : rest)
+            if (c != ' ' || said->empty() || said->back() != ' ') *said += c;
+        return true;
+    }
+    if (l.starts_with("***  ") && l.ends_with("***") && l.find(" #") != std::string_view::npos && (l.find("ERROR #") != std::string_view::npos || l.find("FAILURE #") != std::string_view::npos)) {
+        *alert = true;
+        const std::string_view sev = l.substr(5, l.find(" #") - 5);
+        *said = std::string(sev) + ": " + std::string(next2);
+        return true;
+    }
+    return false;
+}
+
 bool unit_word(std::string_view w) { return w == "fs" || w == "ps" || w == "ns" || w == "us" || w == "ms" || w == "s" || w == "FS" || w == "PS" || w == "NS" || w == "US" || w == "MS"; }
 
 }  // namespace
@@ -427,13 +455,31 @@ LogVerdict regress_judge(std::string_view log, int status) {
     bool summary = false;
     u32 sum_err = 0, sum_fatal = 0, sum_warn = 0, n = 0;
     u32 line_err = 0, line_fatal = 0, line_warn = 0;
+    // (the first alert and how many, and whether the library said at the end that the test passed: those it expected)
+    std::string alert_said;
+    u32 alert_line = 0, alerts = 0;
+    bool passed_said = false, failed_said = false;
+    // The line k lines after `from`.
+    auto later = [&](size_t from, int k) {
+        for (; k > 0 && from < log.size(); --k) {
+            const size_t e = log.find('\n', from);
+            from = e == std::string_view::npos ? log.size() : e + 1;
+        }
+        std::string_view l = log.substr(std::min(from, log.size()), std::min<size_t>(log.find('\n', std::min(from, log.size())), log.size()) - std::min(from, log.size()));
+        l = bare(l);
+        if (l.starts_with("UVVM:")) l = bare(l.substr(5));
+        return l;
+    };
     for (size_t at = 0; at < log.size();) {
         size_t nl = log.find('\n', at);
         if (nl == std::string_view::npos) nl = log.size();
         const std::string_view raw = log.substr(at, nl - at);
         at = nl + 1;
         ++n;
-        const std::string_view l = bare(raw);
+        std::string_view l = bare(raw);
+        if (l.starts_with("UVVM:")) l = bare(l.substr(5));
+        if (l.starts_with(">> Simulation SUCCESS") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" PASSED ") != std::string_view::npos)) passed_said = true;
+        else if (l.starts_with(">> Simulation FAILED") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" FAILED ") != std::string_view::npos)) failed_said = true, passed_said = false;
         u32 c = 0;
         if (summary_count(l, "UVM_ERROR", &c)) {
             summary = true, sum_err = c;
@@ -448,11 +494,25 @@ LogVerdict regress_judge(std::string_view log, int status) {
             continue;
         }
         if (l.starts_with("UVM_WARNING")) ++line_warn;
-        bool fatal = false;
+        bool fatal = false, alert = false;
+        if (std::string said; vhdl_error(l, later(at, 1), &alert, &said)) {
+            if (alert) {
+                if (!alerts++) alert_said = std::move(said), alert_line = n;
+            } else {
+                ++line_err;
+                if (v.error.empty()) v.error = std::move(said), v.line = n;
+            }
+            continue;
+        }
         if (!error_line(l, &fatal)) continue;
         if (fatal) ++line_fatal;
         else ++line_err;
         if (v.error.empty()) v.error = std::string(l), v.line = n;
+    }
+    if ((alerts && !passed_said) || failed_said) {
+        line_err += std::max(alerts, 1u);
+        if (alerts && (v.error.empty() || alert_line < v.line)) v.error = alert_said, v.line = alert_line;
+        if (v.error.empty()) v.error = "the test's report says that it failed";
     }
     v.errors = summary ? sum_err : line_err;
     v.fatals = summary ? std::max(sum_fatal, line_fatal) : line_fatal;
@@ -488,7 +548,7 @@ std::string regress_cause(std::string_view error) {
             std::string_view w(s.data() + i, e2 - i);
             while (!w.empty() && w.back() == '.') w.remove_suffix(1);
             const bool path = w.find('/') != std::string_view::npos && w.size() > 1;
-            const bool source = w.ends_with(".sv") || w.ends_with(".v") || w.ends_with(".svh") || w.ends_with(".vh") || w.ends_with(".log");
+            const bool source = w.ends_with(".sv") || w.ends_with(".v") || w.ends_with(".svh") || w.ends_with(".vh") || w.ends_with(".vhd") || w.ends_with(".vhdl") || w.ends_with(".log");
             if (path || source) {
                 out += "<path>";
                 i += w.size();

@@ -1,0 +1,3 @@
+INFO: [USF-XSim-97] Finished
+WARNING: "/wrk/ci/data/verilog/src/unisims/FDRE.v" Line 150: Timing violation in scope /tb/dut/\q_reg[3] /TChk150_6254 at time 12400 ps $setuphold (posedge C,posedge D,(0:0:0),(0:0:0),notifier,in_clk_enable_p,in_clk_enable_p,C_dly,D_dly)
+$finish called at time : 100 ns : File "tb.v" Line 90

@@ -43,16 +43,22 @@ bool mentions(const std::vector<std::string>& v, std::string_view text) {
 }
 
 // The plusargs a run is given: the configuration's, then the run's, then its test's name.
-std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
-    std::vector<std::string> out = c.plusargs;
-    out.insert(out.end(), run.plusargs.begin(), run.plusargs.end());
-    if (!run.test.empty()) out.push_back("+UVM_TESTNAME=" + run.test);
-    return out;
-}
-
 std::string replaced(std::string s, std::string_view what, const std::string& with) {
     for (size_t at = 0; (at = s.find(what, at)) != std::string::npos; at += with.size()) s.replace(at, what.size(), with);
     return s;
+}
+
+// The run's own put in a configuration's words: {test}, {seed}, {job}.
+std::vector<std::string> filled(std::vector<std::string> v, const SimRun& run) {
+    for (std::string& w : v) w = replaced(replaced(replaced(w, "{test}", run.test), "{seed}", run.seed), "{job}", run.job);
+    return v;
+}
+
+std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
+    std::vector<std::string> out = filled(c.plusargs, run);
+    out.insert(out.end(), run.plusargs.begin(), run.plusargs.end());
+    if (!run.test.empty()) out.push_back("+UVM_TESTNAME=" + run.test);
+    return out;
 }
 
 }  // namespace
@@ -132,6 +138,7 @@ bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) 
         c.top = std::string(j["top"].str());
         c.bin = std::string(j["bin"].str());
         c.waves = j["waves"].boolean(true);
+        c.triggers = j["triggers"].boolean(true);
         out->configs.push_back(std::move(c));
     }
     if (!r["configs"].is_array()) {
@@ -160,6 +167,7 @@ std::string sim_configs_text(const SimConfigs& c) {
         if (!s.command.empty()) body += ", \"command\": " + q(s.command);
         if (!s.bin.empty()) body += ", \"bin\": " + q(s.bin);
         if (!s.waves) body += ", \"waves\": false";
+        if (!s.triggers) body += ", \"triggers\": false";
         auto put = [&](const char* key, const std::vector<std::string>& v) {
             if (v.empty()) return;
             body += ",\n      " + q(key) + ": [";
@@ -291,6 +299,25 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
     return {};
 }
 
+std::vector<std::string> sim_count_options(std::string_view tool) {
+    if (tool == "verilator") return {"--coverage-user"};
+    if (tool == "vcs") return {"-assert", "enable_diag"};
+    return {};
+}
+
+std::string sim_preprocess_command(const SimConfig& c, const std::string& flat, const std::string& out) {
+    if (c.tool != "verilator") return {};
+    return with_bin(c, "verilator -E -Wno-fatal" + words(c.options) + " -f " + sim_word(flat) + " > " + sim_word(out));
+}
+
+std::string sim_counted_list(const FileList& fl, const std::string& counted) {
+    // (its settings, C sources and library files are the compiler's still; the macros are put in already)
+    FileList rest = fl;
+    std::erase_if(rest.files, [](const std::string& f) { return f.ends_with(".sv") || f.ends_with(".v") || f.ends_with(".svh") || f.ends_with(".vh"); });
+    rest.files.push_back(counted);
+    return sim_flat_list(rest);
+}
+
 std::string sim_run_command(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run) {
     return with_bin(c, sim_run_line(c, flat, dir, run));
 }
@@ -301,6 +328,7 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         std::string cmd = c.command;
         cmd = replaced(cmd, "{test}", sim_word(run.test));
         cmd = replaced(cmd, "{seed}", sim_word(run.seed));
+        cmd = replaced(cmd, "{job}", sim_word(run.job));
         cmd = replaced(cmd, "{plusargs}", words(plus).empty() ? std::string() : words(plus).substr(1));
         cmd = replaced(cmd, "{top}", sim_word(c.top));
         cmd = replaced(cmd, "{dir}", sim_word(dir));
@@ -309,8 +337,15 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
     }
     const std::string& t = c.tool;
     const std::string seed = words(sim_seed_args(t, run.seed));
-    const std::string ropts = words(c.run_options);
-    if (t == "verilator") return sim_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
+    std::string ropts = words(filled(c.run_options, run));
+    const bool counts = run.count && !run.job.empty();
+    if (t == "verilator") {
+        // (It stops at the first $error otherwise, as the others do not: a
+        // job's other assertions would say nothing.)
+        if (!run.job.empty() && !mentions(plus, "+verilator+error+limit") && !mentions(c.run_options, "+verilator+error+limit")) ropts += " +verilator+error+limit+1000";
+        if (counts) ropts += " " + sim_word("+verilator+coverage+file+" + run.job + "/coverage.dat");
+        return sim_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
+    }
     if (t == "icarus") return "vvp -n " + sim_word(dir + "/sim.vvp") + seed + words(plus) + ropts;
     if (t == "questa") {
         // (The waves as a VCD the wave tab follows while it is written: every
@@ -318,21 +353,35 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         // options say how to optimize it. Tcl's braces quote the path.)
         const std::string vcd = sim_waves_file(c, dir);
         const std::string acc = vcd.empty() || mentions(c.run_options, "+acc") || mentions(c.run_options, "-voptargs") ? "" : " -voptargs=+acc";
-        const std::string script = vcd.empty() ? "run -all; quit -f" : "vcd file {" + vcd + "}; vcd add -r /*; run -all; vcd flush; quit -f";
+        // (Counted: its assertion report written once the run has ended, which
+        // $finish must not end vsim before.)
+        const std::string report = counts ? "catch {coverage report -assert -directive -details -output {" + run.job + "/assertions.txt}}; " : "";
+        const std::string script = vcd.empty() ? "run -all; " + report + "quit -f" : "vcd file {" + vcd + "}; vcd add -r /*; run -all; vcd flush; " + report + "quit -f";
+        if (counts) ropts += std::string(" -assertcover") + (mentions(c.run_options, "-onfinish") ? "" : " -onfinish stop");
         return "vsim -c -lib " + sim_word(dir + "/work") + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sim_word(script) + seed + words(plus) + ropts;
     }
-    if (t == "xcelium") return "xrun -R -xmlibdirpath " + sim_word(dir) + seed + words(plus) + ropts;
+    if (t == "xcelium") {
+        if (counts && !mentions(c.run_options, "-input")) ropts += " -input @run -input " + sim_word("@assertion -summary") + " -input @exit";
+        return "xrun -R -xmlibdirpath " + sim_word(dir) + seed + words(plus) + ropts;
+    }
     // (VHDL's: no plusargs nor seed of their own; the waves an FST, every signal.)
     if (t == "ghdl") {
         const std::string w = sim_waves_file(c, dir);
-        return "ghdl -r --std=08 --workdir=" + sim_word(dir) + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + (w.empty() ? std::string() : " --fst=" + sim_word(w)) + ropts;
+        // (Its run elaborates the design again: the libraries the compile was
+        // told of (-P), and what it was told to accept (-f...), are its too.)
+        std::string again;
+        for (const std::string& o : c.options)
+            if (o.starts_with("-P") || o.starts_with("-f") || o.starts_with("--ieee")) again += " " + sim_word(o);
+        return "ghdl -r --std=08 --workdir=" + sim_word(dir) + again + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + (w.empty() ? std::string() : " --fst=" + sim_word(w)) +
+               (counts ? " " + sim_word("--psl-report=" + run.job + "/psl.json") : std::string()) + ropts;
     }
     if (t == "nvc") {
         const std::string w = sim_waves_file(c, dir);
         return "nvc --std=2008 --work=" + sim_word("work:" + dir + "/work") + " -r " + sim_word(c.top.empty() ? std::string("tb") : c.top) +
                (w.empty() ? std::string() : " --format=fst --wave=" + sim_word(w)) + ropts;
     }
-    if (t == "vcs") return sim_word(dir + "/simv") + seed + words(plus) + ropts;
+    // (filter: a success is one whose left side matched)
+    if (t == "vcs") return sim_word(dir + "/simv") + seed + words(plus) + (counts && !mentions(c.run_options, "-assert") ? " -assert summary+filter" : "") + ropts;
     if (t == "xsim") {
         std::string tp;
         for (const std::string& p : plus) tp += " -testplusarg " + sim_word(p.starts_with('+') ? p.substr(1) : p);

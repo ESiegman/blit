@@ -106,6 +106,7 @@ class IlaFeature;
 class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
+class WaveScriptFeature;
 class DesignGraphFeature;
 class CosimFeature;
 class CiFeature;
@@ -1716,6 +1717,7 @@ private:
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
     void wave_sync();
     void wave_first_decoder(WaveView& v, const std::string& line);
+    void wave_timing_log(const std::string& dump, const std::string& text);  // a run's output: its timing violations marked on the dump it wrote
     void wave_layout(FrameDesc& fd);
     bool wave_hit(int px, int py, Pane** pane);
     bool wave_key(const SDL_KeyboardEvent& k);
@@ -2003,6 +2005,7 @@ private:
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
+    WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CosimFeature& cosim();
     CiFeature& ci();

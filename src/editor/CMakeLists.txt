@@ -90,6 +90,7 @@ target_sources(blit PRIVATE
   diagramsave.cpp
   hwlink.cpp
   hwtests.cpp
+  stressrun.cpp
   luaapi_hardware.cpp
   moduleuse.cpp
   moduleusetext.cpp
@@ -249,6 +250,7 @@ target_sources(blit PRIVATE
   luaapi_plugin.cpp
   luaapi_share.cpp
   luaapi_store.cpp
+  luaapi_waves.cpp
   luapack.cpp
   markdown.cpp
   matfile.cpp
@@ -375,12 +377,15 @@ target_sources(blit PRIVATE
   srcgraph.cpp
   srcplan.cpp
   streamtab.cpp
+  svchecks.cpp
   svconfig.cpp
   svcov.cpp
   svd.cpp
   svlog.cpp
+  svmatrix.cpp
   svreg.cpp
   svregress.cpp
+  svtrigger.cpp
   svuvm.cpp
   svxtrace.cpp
   syntaxdiff.cpp
@@ -395,6 +400,7 @@ target_sources(blit PRIVATE
   tokens.cpp
   jsproject.cpp
   jstests.cpp
+  goldenfiles.cpp
   langdebug.cpp
   testpick.cpp
   tests.cpp
@@ -438,7 +444,11 @@ target_sources(blit PRIVATE
   wavedecode.cpp
   wavedrom.cpp
   timingcheck.cpp
+  timinglog.cpp
   waveflow.cpp
+  waveline.cpp
+  wavemodel.cpp
+  wavescript.cpp
   wavetabs.cpp
   wavetile.cpp
   waveview.cpp
