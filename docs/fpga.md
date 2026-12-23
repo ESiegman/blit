@@ -384,8 +384,8 @@ blit_netlist build/top.edf
 **Show the pins** lists the top module's ports in the Pins tab, a row for
 each bit (`led[3]`), with what the project's constraint files set for it:
 its pin, I/O standard, bank, drive and slew, and the line that set its pin.
-The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.cst` and
-`.qsf` under the working folder, read as their tabs have them when they
+The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.fdc`,
+`.ldc`, `.cst` and `.qsf` under the working folder, read as their tabs have them when they
 are open: XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
 pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
 Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
@@ -402,10 +402,41 @@ have or that is not a user I/O, and two I/O standards in one bank that
 need different voltages. They are made again each time a constraint file
 in the working folder is saved, whether the Pins tab is open or not.
 
-### XDC files and the RTL
+### What the constraints cover
 
-In an `.xdc` or `.sdc` file, the top's ports
-complete first (with their direction and range), then XDC's commands
+**Show what the constraints cover** (`\ h v >`) links each constraint to
+the clocks and ports it names, in a diagram tab with two diagrams (`]`
+goes to the other):
+
+- **Clocks**: every clock the design's registers run on, found in the
+  sources, and the constraint that says its speed. One that nothing
+  constrains is red: a clock input with none, a clock divided by a
+  register (it needs its own `create_generated_clock`), one made from an
+  input with none. A clock from a PLL, a buffer or a gate follows the one
+  it is made from. Dotted arrows are the constraints that say something
+  else of a clock (`set_clock_groups`, `set_false_path`...).
+- **Ports**: every port of the top, its pin, and the delays and
+  exceptions on it. One with no pin is red, one with no timing amber.
+
+`t` opens the tables beside it, "Not covered" first, each row's place a
+link. Clocks with no constraint, and constraints that name a port or a
+clock the design has not got, are in the Problems tab too. The constraint
+the cursor is on, or the port or clock at the cursor in a source, is
+chosen as it opens.
+
+The formats are SDC, XDC, Lattice's LPF (`FREQUENCY`, `PERIOD`,
+`INPUT_SETUP`, `CLOCK_TO_OUT`, `MAXDELAY`, `MULTICYCLE`, `BLOCK`) and PDC
+(also `.fdc` and `.ldc`), nextpnr's `.pcf` (`set_frequency`), and pins
+alone from `.cst` and `.qsf`. The files are those the project's build
+script reads, else every one under the working folder. Tcl variables,
+loops and `expr` are worked out; a constraint blit can't follow is marked
+so. It is drawn again as a constraint file or a source is saved.
+
+### Constraint files and the RTL
+
+In a constraint file, the top's ports
+complete first (with their direction and range), then, in an `.xdc` or
+`.sdc` file, XDC's commands
 (`set_property`, `create_clock`, `get_ports`...), properties
 (`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
 hover (`K`, Cmd+I) on a port's name says its declaration as the source

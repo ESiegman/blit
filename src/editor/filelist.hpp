@@ -34,6 +34,16 @@ struct FileListProblem {
     bool warning = false;
 };
 
+// A thing a list says to read, or how: each as it comes, one named twice
+// twice (the graph of what a build reads: srcgraph.hpp).
+struct FileListRead {
+    enum Kind : u8 { kList, kFile, kLibFile, kLibDir, kIncDir, kDefine } kind = kFile;
+    std::string what;  // its path (absolute), or a macro ("NAME=VALUE")
+    std::string list;  // the list that says it ("": the first list itself, or no list does)
+    u32 line = 0, col = 0;
+    bool there = true;
+};
+
 struct FileList {
     std::vector<std::string> files;      // sources, in order, each once
     std::vector<std::string> incdirs;    // each once
@@ -44,6 +54,7 @@ struct FileList {
     std::vector<std::string> other;      // switches not understood, as written
     std::vector<std::string> lists;      // every list read, the first first
     std::vector<FileListProblem> problems;
+    std::vector<FileListRead> reads;     // all of it, in the order read
     std::string top;                     // --top / -top NAME, if it says one
 };
 
