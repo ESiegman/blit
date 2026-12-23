@@ -82,6 +82,18 @@ void finish(Reg& r) {
 
 }  // namespace
 
+std::vector<std::string> reg_signal_names(std::string_view signal) {
+    std::vector<std::string> names{lower(signal.substr(signal.rfind('.') == std::string_view::npos ? 0 : signal.rfind('.') + 1))};
+    for (size_t i = 0; i < names.size() && names.size() < 32; ++i) {
+        const std::string n = names[i];
+        for (const std::string_view end : {"_q", "_d", "_r", "_reg", "_ff", "_next", "_nxt", "_i", "_o", "_storage", "_status"})
+            if (n.size() > end.size() && n.ends_with(end)) names.push_back(n.substr(0, n.size() - end.size()));
+        for (const std::string_view start : {"r_", "reg_", "s_"})
+            if (n.size() > start.size() && n.starts_with(start)) names.push_back(n.substr(start.size()));
+    }
+    return names;
+}
+
 std::string reg_hex(u64 v, u32 bits) {
     char b[32];
     std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::max<u32>(1, (bits + 3) / 4)), static_cast<unsigned long long>(v));
@@ -519,6 +531,7 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
         r.width = static_cast<u32>(w);
         r.desc = prop(d, "desc");
         r.line = in.line;
+        r.from = d.name.empty() ? d.line : in.line;
         u32 next = 0;
         for (const RdlInst& f : d.kids) {
             if (!f.def || f.def->kind != "field") continue;

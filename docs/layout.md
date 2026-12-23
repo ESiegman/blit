@@ -210,6 +210,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
+- `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
 - `c4.cpp`: C4 diagrams (people, systems, containers, components, what they are deployed on, and the relations between them), written with C4's macros
 - `callorder.cpp, callorder.hpp`: A change reviewed in call order (A3)
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
@@ -445,7 +446,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
+- `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
+- `regspace.cpp, regspace.hpp`: A system's registers in one address space, whatever described them
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
@@ -584,6 +587,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbram.cpp, appbram.hpp`: An FPGA's block RAM: the program in it replaced inside the finished bitstream, which is then loaded, and a memory's text file (.mem, .coe, $readmemh's) as ro...
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
+- `appbusregs.cpp, appbusregs.hpp`: A design's registers and its bus (appbusregs.cpp)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)

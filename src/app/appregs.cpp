@@ -47,6 +47,7 @@
 namespace blit {
 
 std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
+RegMacros header_macros(const std::string& path, std::vector<std::string> includes, const std::string& root, std::stop_token stop);  // (appbusregs.cpp's too)
 
 namespace {
 
@@ -86,6 +87,8 @@ std::vector<std::string> folders_of(const std::string& path, const std::string& 
 
 // The macros of the headers a file includes, and of those they include: to
 // 8 MB of them (a vendor's device header is one or two).
+}  // namespace
+
 RegMacros header_macros(const std::string& path, std::vector<std::string> includes, const std::string& root, std::stop_token stop) {
     RegMacros out;
     const std::vector<std::string> folders = folders_of(path, root, &out);
@@ -113,6 +116,8 @@ RegMacros header_macros(const std::string& path, std::vector<std::string> includ
     }
     return out;
 }
+
+namespace {
 
 std::string joined(std::string s) {
     std::ranges::replace(s, '\n', '|');

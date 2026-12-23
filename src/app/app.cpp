@@ -69,6 +69,7 @@
 #include "appgitlab.hpp"
 #include "appgpu.hpp"
 #include "appjson.hpp"
+#include "appbusregs.hpp"
 #include "appila.hpp"
 #include "appci.hpp"
 #include "appcompare.hpp"
@@ -3372,6 +3373,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
+        if (bus_regs().key(k)) return;  // the registers over the bus: Enter, w, r, R, b, s, o, u (appbusregs.cpp)
         if (ila().key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
