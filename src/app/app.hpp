@@ -108,6 +108,7 @@ class BusRegsFeature;
 class TrigFeature;
 class WaveScriptFeature;
 class DesignGraphFeature;
+class CheckpointFeature;
 class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
@@ -134,6 +135,7 @@ class PacksFeature;
 class CaptureFeature;
 class ValidUsageFeature;
 class FuzzFeature;
+class TestbenchFeature;
 class RunsFeature;
 class EncodingFeature;
 class FpgaMsgFeature;
@@ -2007,6 +2009,7 @@ private:
     TrigFeature& triggers();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
+    CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
@@ -2032,6 +2035,7 @@ private:
     CaptureFeature& frame_capture();
     ValidUsageFeature& valid_usage();
     FuzzFeature& fuzz();
+    TestbenchFeature& testbenches();
     RunsFeature& runs();  // (appruns.hpp: the Recent Runs feed, the Runs tab, what changed)
     EncodingFeature& encodings();
     FpgaMsgFeature& fpga_msgs();

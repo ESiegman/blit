@@ -46,6 +46,9 @@ target_sources(blit PRIVATE
   c4.cpp
   callorder.cpp
   can.cpp
+  canbits.cpp
+  cankcd.cpp
+  canreplay.cpp
   cargo.cpp
   cargotests.cpp
   cdc.cpp
@@ -58,6 +61,7 @@ target_sources(blit PRIVATE
   cdcwaive.cpp
   chart.cpp
   checkfail.cpp
+  checkpointdesign.cpp
   citations.cpp
   classdiagram.cpp
   cmakeproj.cpp
@@ -72,6 +76,8 @@ target_sources(blit PRIVATE
   conread.cpp
   constraints.cpp
   cosim.cpp
+  covdb.cpp
+  covlines.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -199,6 +205,7 @@ target_sources(blit PRIVATE
   itracemtb.cpp
   itraceriscv.cpp
   itraceunit.cpp
+  j1939.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp
@@ -344,6 +351,8 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  tbgen.cpp
+  tbreplay.cpp
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp
@@ -364,6 +373,7 @@ target_sources(blit PRIVATE
   signatureedit.cpp
   signatures.cpp
   simprof.cpp
+  simcheckpoint.cpp
   simrun.cpp
   slowbuild.cpp
   slurm.cpp
@@ -383,6 +393,7 @@ target_sources(blit PRIVATE
   svchecks.cpp
   svconfig.cpp
   svcov.cpp
+  svcovreport.cpp
   svd.cpp
   svlog.cpp
   svmatrix.cpp
@@ -434,6 +445,7 @@ target_sources(blit PRIVATE
   usbdesc.cpp
   valgrind.cpp
   variants.cpp
+  vcdsplice.cpp
   vecregs.cpp
   vhdlindex.cpp
   vivadomsgs.cpp

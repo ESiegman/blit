@@ -18,12 +18,14 @@
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appfuzz.hpp"
+#include "apptestbench.hpp"
 #include "apphdl.hpp"
 #include "apphdlpkg.hpp"
 #include "apphls.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
+#include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
@@ -96,8 +98,16 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_ila_setup(); }).needs |= kNeedFpga;
     cmds.own("Run this testbench", {}, [this] { fpga_gen().hdl_run_testbench(); }).needs |= kNeedHdl;
     cmds.own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { fuzz().hdl_fuzz(); });
+    cmds.own("Run the simulation with checkpoints\xE2\x80\xA6", {}, [this] { checkpoints().run(); }).needs |= kNeedHdl;
+    cmds.own("Restart the simulation from the checkpoint before the cursor", {}, [this] { checkpoints().restart(); }).needs |= kNeedHdl;
+    cmds.own("Restart the simulation from a checkpoint\xE2\x80\xA6", {}, [this] { checkpoints().choose(); }).needs |= kNeedHdl;
+    cmds.own("Check the restarted simulation against a full run", {}, [this] { checkpoints().check(); }).needs |= kNeedHdl;
+    cmds.own("Show the simulation's checkpoints", {}, [this] { checkpoints().show(); }).needs |= kNeedHdl;
     cmds.own("Rerun the simulation on each save (on or off)", {}, [this] { sim_runs().on_save_toggle(); }).needs |= kNeedHdl;
     cmds.own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_testbench(); }).needs |= kNeedHdl;
+    cmds.own("Write a cocotb testbench for a module\xE2\x80\xA6", {}, [this] { testbenches().cocotb(); }).needs |= kNeedHdl;
+    cmds.own("Write a UVM testbench for a module\xE2\x80\xA6", {}, [this] { testbenches().uvm(); }).needs |= kNeedHdl;
+    cmds.own("Write a testbench that replays the waves\xE2\x80\xA6", {}, [this] { testbenches().replay(); }).needs |= kNeedHdl;
     cmds.own("Show the report's tables", {}, [this] { fpga_reports().tables(); }).needs |= kNeedHdl;
     cmds.own("Show the run's results", {}, [this] { fpga_runs().show_results(); }).needs |= kNeedFpga;
     cmds.own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); }).needs |= kNeedFpga;

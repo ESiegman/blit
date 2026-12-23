@@ -1,6 +1,7 @@
 #pragma once
 // What appsv.cpp's tabs are made of, for the files SvFeature is in
-// (appsv.cpp, and appsvmatrix.cpp: the assertions across seeds): a tab's
+// (appsv.cpp, appsvmatrix.cpp: the assertions across seeds, and
+// appsvcov.cpp: coverage): a tab's
 // kind, its text as it is made, what each of its lines is, and the
 // feature's own state.
 #include <map>
@@ -57,6 +58,7 @@ struct SvAct {
     i64 job = -1;
     std::string time;
     i64 group = -1, point = -1;
+    i64 bin = -1, run = -1;  // (coverage's) a bin of that point; a run's line
     std::string path;  // (a why's line) the signal to ask why of next
     i64 at = -1;       // and at what time
 };
@@ -199,8 +201,14 @@ struct SvFeature::SvUi {
     // The assertions last read, and from what.
     std::vector<AssertRow> asserts;
     std::string asserts_from;
-    // Functional coverage as last loaded, and each coverpoint's place in the sources.
-    FuncCov cov;
+    // Functional coverage as last loaded (appsvcov.cpp): what is shown, all
+    // of its runs' or `cov_run`'s alone; and each coverpoint's place in the sources.
+    FuncCov cov, cov_all;
+    i64 cov_run = -1;
+    std::string cov_lines;                            // what is said of the lines that ran
+    std::vector<std::pair<std::string, bool>> cov_said;  // what was not read (true), or the database does not say
+    std::shared_ptr<CovLoad> cov_load;                // (being read)
+    bool cov_looking = false;                         // (a regression's coverage looked for)
     std::string cov_from;
     std::map<std::string, std::map<std::string, HdlPlace>> cov_places;  // (group's short name, point)
     struct Notes {

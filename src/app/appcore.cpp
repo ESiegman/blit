@@ -125,6 +125,7 @@
 #include "appfpgamsg.hpp"
 #include "appencoding.hpp"
 #include "appfuzz.hpp"
+#include "apptestbench.hpp"
 #include "appruns.hpp"
 #include "appvalidusage.hpp"
 #include "appcapture.hpp"
@@ -154,6 +155,7 @@
 #include "apptrig.hpp"
 #include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
+#include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
@@ -787,6 +789,7 @@ struct App::Lent final : AppCore {
     void counterexample(const std::string& dump, const std::string& path, u32 line) override { app.sv().cex_property(dump, path, line); }
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name) override { return app.fpga_gen().hdl_bench_at(d, line, name); }
     void hdl_run_testbench(const std::string& which) override { app.fpga_gen().hdl_run_testbench(which); }
+    bool testbench_in_front(SimConfig* out, std::string* folder) override { return app.fpga_gen().testbench_in_front(out, folder); }
     bool gutter_line(float x, float y, u64* line, bool second) override {
         const int px = static_cast<int>(x * app.density_), py = static_cast<int>(y * app.density_), ch = app.text_ch();
         const Pane& p = *app.pane_;
@@ -904,6 +907,7 @@ struct App::Lent final : AppCore {
     }
     u64 term_run(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.builds().build_command(dir, cmd, title); }
     void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) override { app.sim_runs().ended(term, dir, waves, started); }
+    void sim_again_by(std::function<void()> again, const std::string& waves) override { app.sim_runs().again_by(std::move(again), waves); }
     void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) override {
         if (!app.script_ || !(app.script_->mask & script::bit(script::kEvUser))) return;
         ScriptUi::Queued q{script::kEvUser, app.pane_->doc->id, file, pattern, {}};
@@ -950,6 +954,7 @@ struct App::Lent final : AppCore {
     u64 new_id() override { return app.next_doc_id_++; }
     void pio_check(const std::string& path) override { app.pio().source_check(path); }
     void pins_saved(const std::string& path) override { app.pins().saved(path); }
+    void sim_run() override { app.sv().run_once({}, {}); }
     std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) override { return app.sv().project_list(root, list); }
     bool lsp_has_command(const std::string& name) override {
         for (const auto& [n, server] : app.lsp_->commands())
@@ -2180,6 +2185,7 @@ struct App::Features {
     TrigFeature triggers{core, core, core, core, core, core};
     WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
+    CheckpointFeature checkpoints{core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
@@ -2205,6 +2211,7 @@ struct App::Features {
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
+    TestbenchFeature testbenches{core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
     EncodingFeature encodings{core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
@@ -2276,7 +2283,7 @@ struct App::Features {
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
     TclFeature tcl{core, core, core, core, core, core, core};
-    SvFeature sv{core, core, core, core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
@@ -2374,6 +2381,7 @@ BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
+CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
@@ -2399,6 +2407,7 @@ PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
 ValidUsageFeature& App::valid_usage() { return features().valid_usage; }
 FuzzFeature& App::fuzz() { return features().fuzz; }
+TestbenchFeature& App::testbenches() { return features().testbenches; }
 RunsFeature& App::runs() { return features().recent_runs; }
 EncodingFeature& App::encodings() { return features().encodings; }
 FpgaMsgFeature& App::fpga_msgs() { return features().fpga_msgs; }
