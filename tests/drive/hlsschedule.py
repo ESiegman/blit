@@ -56,7 +56,7 @@ def test_vitis_hls(t):
     t.check("its loop, and what keeps the passes apart", shown(out), [
         "diagram 2 of 2 fir_Pipeline_MAC",
         "MAC \u00b7 fir.cpp:6 \u00b7 II 4 (1 wanted) \u00b7 9 cycles a pass \u00b7 128 passes \u00b7 516 cycles in all",
-        "acc_load must wait for the pass before's store_ln8, through acc (Vitis HLS)",
+        "acc_load must wait for store_ln8 of the pass before, through acc (Vitis HLS)",
         "add (cycle 6) needs store_ln8 from the pass before (cycle 9): 4 cycles apart"])
     t.check("every operation with its line", [l.split("(")[-1] for l in out if re.match(r"[> ] o7: ", l)], ["fir.cpp:8)"])
     t.check("down to the sum", chosen(b("key:j;key:j;key:j;key:j" + DUMP)), ["o8: add (fadd) \u00b7 cycles 6 to 9 \u00b7 mul ends 2.32 ns into its cycle: 2.34 ns more is past the 3.65 ns there is"])

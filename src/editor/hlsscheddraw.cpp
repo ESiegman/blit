@@ -136,8 +136,10 @@ struct Maker {
             for (const HlsNeed& w : o.needs) needs += (needs.empty() ? "o" : ",o") + std::to_string(w.op) + (w.carried ? "~" : "");
             const bool held = o.hold == HlsOp::kPorts || o.hold == HlsOp::kUnit || o.hold == HlsOp::kClock;
             const double clock = std::max(f.clock, 0.001);
+            // (one of several cycles with no time in its last, a call: all of that cycle)
+            const double end = o.last > o.first && o.end <= 0 ? 1.0 : std::clamp(o.end / clock, 0.0, 1.0);
             const char* kind = o.kind == "load" || o.kind == "read" ? "r" : o.kind == "store" || o.kind == "write" ? "w" : o.kind.starts_with("call") ? "c" : "o";
-            out->push_back("op\t" + n.id + "\t" + std::to_string(level) + "\t" + std::to_string(o.first) + "\t" + std::to_string(o.last) + "\t" + fixed(std::clamp(o.start / clock, 0.0, 1.0)) + "\t" + fixed(std::clamp(o.end / clock, 0.0, 1.0)) + "\t" + kind + "\t" +
+            out->push_back("op\t" + n.id + "\t" + std::to_string(level) + "\t" + std::to_string(o.first) + "\t" + std::to_string(o.last) + "\t" + fixed(std::clamp(o.start / clock, 0.0, 1.0)) + "\t" + fixed(end) + "\t" + kind + "\t" +
                            (held ? "1" : "0") + "\t" + clean(o.name) + "\t" + place_of(o.file, o.line, o.about) + "\t" + clean(o.why) + "\t" + needs);
             nodes->push_back(std::move(n));
         }

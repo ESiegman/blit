@@ -339,7 +339,7 @@ void read_log(std::string_view text, HlsSchedule* s) {
                 const std::string_view does = between(b, "('", "'"), needs = two == std::string_view::npos || two <= one ? std::string_view{} : between(b, "('", "'", two);
                 const size_t of = two == std::string_view::npos ? two : b.find("variable '", two), array = two == std::string_view::npos ? two : b.find("array '", two);
                 const std::string_view on = of != std::string_view::npos ? between(b, "variable '", "'", of) : array != std::string_view::npos ? between(b, "array '", "'", array) : std::string_view{};
-                if (!does.empty() && !needs.empty()) w.text = std::string(needs) + " must wait for the pass before's " + std::string(does) + (on.empty() ? "" : ", through " + std::string(on)) + " (Vitis HLS)";
+                if (!does.empty() && !needs.empty()) w.text = std::string(needs) + " must wait for " + std::string(does) + " of the pass before" + (on.empty() ? "" : ", through " + std::string(on)) + " (Vitis HLS)";
                 else w.text = "a pass must wait for the one before it (Vitis HLS): " + std::string(b.substr(0, b.size() - b.ends_with('.')));
             }
             // (said again for each interval tried: the last)

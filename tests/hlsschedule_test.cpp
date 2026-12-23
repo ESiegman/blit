@@ -111,7 +111,7 @@ static void vitis(const std::string& dir, HlsSchedule* out) {
           "add 6-9 fir.cpp:8 in MAC: mul ends 2.32 ns into its cycle: 2.34 ns more is past the 3.65 ns there is\n"
           "store_ln8 9-9 fir.cpp:8 in MAC: waits for add, ready 2.34 ns into the cycle\n"
           "loop MAC 1-9 II 4/1 x128 line 6\n"
-          "said: acc_load must wait for the pass before's store_ln8, through acc (Vitis HLS)\n"
+          "said: acc_load must wait for store_ln8 of the pass before, through acc (Vitis HLS)\n"
           "seen: add (cycle 6) needs store_ln8 from the pass before (cycle 9): 4 cycles apart\n");
     const HlsSchedule quiet = read(tool, reports);
     check("without its log: said, and the schedule alone tells why", joined(quiet.notes) + (quiet.functions.size() == 2 ? loop_said(quiet.functions[0].loops[0]) + "\n" + loop_said(quiet.functions[1].loops[0]) : "?"),
@@ -248,7 +248,7 @@ static void page(const HlsSchedule& vitis, const HlsSchedule& bambu, const std::
           "== fir (up -1): 6 cycles · clock 5.00 ns, 3.65 ns of it for operations · 12 operations that take no time are left out\n"
           "hlsschedule\n"
           "cycles\t0\t6\n"
-          "op\to0\t0\t0\t1\t0.00\t0.00\tc\t0\tcall_ln6\tfir.cpp:6\tstarts with the function\t\n"
+          "op\to0\t0\t0\t1\t0.00\t1.00\tc\t0\tcall_ln6\tfir.cpp:6\tstarts with the function\t\n"
           "op\to1\t0\t1\t1\t0.00\t0.08\to\t0\tbr_ln11\tfir.cpp:11\tcomes after the call call_ln6\t\n"
           "loop\tl0\t0\t2\t4\t3\t1\tSMOOTH\tfir.cpp:11\tII 3 (1 wanted) · 3 cycles a pass · 62 passes · 186 cycles in all\n"
           "limit\t0\t1\th has too few ports for the loads of one pass (Vitis HLS)\n"
@@ -266,7 +266,7 @@ static void page(const HlsSchedule& vitis, const HlsSchedule& bambu, const std::
           "op\to0\t0\t0\t0\t0.00\t0.08\tw\t0\tstore_ln4\tfir.cpp:4\tstarts with the function\t\n"
           "op\to1\t0\t0\t0\t0.00\t0.08\tw\t0\tstore_ln6\tfir.cpp:6\tstarts with the function\t\n"
           "loop\tl0\t0\t0\t8\t4\t1\tMAC\tfir.cpp:6\tII 4 (1 wanted) · 9 cycles a pass · 128 passes · 516 cycles in all\n"
-          "limit\t0\t1\tacc_load must wait for the pass before's store_ln8, through acc (Vitis HLS)\n"
+          "limit\t0\t1\tacc_load must wait for store_ln8 of the pass before, through acc (Vitis HLS)\n"
           "limit\t0\t1\tadd (cycle 6) needs store_ln8 from the pass before (cycle 9): 4 cycles apart\n"
           "op\to2\t1\t0\t0\t0.00\t0.12\to\t0\ticmp_ln6\tfir.cpp:6\tstarts with the pass\to6~\n"
           "op\to3\t1\t0\t0\t0.00\t0.14\to\t0\tadd_ln6\tfir.cpp:6\tstarts with the pass\to6~\n"
