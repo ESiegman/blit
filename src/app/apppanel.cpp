@@ -33,6 +33,7 @@
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
+#include "appbusregs.hpp"
 #include "apprefactor.hpp"
 #include "appvalidusage.hpp"
 #include "builds.hpp"
@@ -584,6 +585,7 @@ void App::panel_set_workdir(const std::string& path) {
     s.input = Side::kNoInput;
     s.touch();
     dirty_ = true;
+    if (pane_ && pane_->doc && !pane_->doc->ed.path.empty()) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a source open before its project was)
 }
 
 // (Distraction-free and presentation modes draw no panel: asked for, it

@@ -46,6 +46,8 @@ public:
     // every file changed on disk read again), opened to be read, not edited,
     // its Markdown shown rendered.
     virtual bool open_report(const std::string& path, const std::string* written) = 0;
+    // One written again: its text as it is now, where a tab has it.
+    virtual void report_written(const std::string& path, const std::string& text) = 0;
 
     // A page of Markdown in a tab (url: where it is from, for its links);
     // a dump's waves (in a split, in the place of its tab `in_at`, if one is

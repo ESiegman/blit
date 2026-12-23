@@ -1489,6 +1489,40 @@ a signal in the RTL or the waves, a register in its map, a transfer or a
 register anywhere above: the firmware's one line that uses it, or all of
 them in the quickfix list, the `#define`s last.
 
+**Whether they still agree**: a register's address, reset value, width and
+access are written down three times, in the map, in the RTL and in the
+firmware. blit holds the RTL and the firmware against the map, and lists
+what differs in Problems under "Registers", with a note at the map's line:
+
+- *The RTL*, Verilog, SystemVerilog or VHDL, by its logic and not by its
+  text: which address a write must have to change the register, which bits
+  of it, and how (written over, cleared by a 1, set by a 1); what a read
+  there gives, and whether it changes it; what a reset leaves, or the value
+  it is declared with where nothing resets it. The register is the signal
+  named for it, as for "Go to the hardware register", or else what a read
+  or a write of its address reaches. The sources are those of the project's
+  [file list](#verilog-file-lists), or every one in the project.
+- *The firmware*, C, C++ or Rust: constants (`#define`, `enum`, `const`) of
+  a base, an address, an offset, a mask, a shift, a width or a reset value;
+  structs laid over the registers, member by member, `const volatile` and
+  Rust's `RO` and `WO` included; and what the code does: a write to a
+  register that is read-only, a read of one that is write-only, `|=` on one
+  whose bits a 1 clears, an access of another width.
+
+"Check the registers against the RTL and the firmware" (`\huA`) also writes
+a report: what differs, what agrees and where each side has it, and what
+was not checked and why. A register is not checked when nothing is named
+for it, or when its logic cannot be followed: it is in a module whose source
+is not there, or behind a FIFO or a memory. blit then claims nothing about
+it. Generated files (PeakRDL's, LiteX's, blit's own C header) are read like
+any others.
+
+The check runs by itself when an HDL source or a map is opened, and again as
+one of those or a C or Rust file is saved. A chip vendor's SVD does not
+start it, unless `.blit/registers.json` names it, and neither does a project
+on another machine, until the command has been used. `blit.opt.hdl.checks =
+false` turns the automatic check off.
+
 **Read and written with no CPU running**, "Read and write registers over
 the bus" (`\hub`) lists the registers in a tab, over a bridge from JTAG
 to the design's bus:

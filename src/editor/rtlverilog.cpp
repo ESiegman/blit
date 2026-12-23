@@ -25,6 +25,7 @@ struct Reader {
     const std::vector<Tok>& t;
     const Names& names;
     size_t stop;
+    bool function = false;  // (a function's body: its variables' first values are statements of it)
 
     bool is(size_t i, std::string_view w) const { return i < stop && t[i].text == w; }
     bool opens(size_t i) const { return is(i, "(") || is(i, "[") || is(i, "{"); }
@@ -50,7 +51,10 @@ struct Reader {
             kids.push_back(choice(k, end));
             if (k == was) ++k;
         }
-        return rtl_make(Op::kUnknown, std::move(kids));
+        const bool repeat = kids.size() == 2 && k == end && is(end - 1, "}");  // ({8{x}}'s inside)
+        RtlExpr all = rtl_make(Op::kUnknown, std::move(kids));
+        if (repeat) all.mark = "repeat";
+        return all;
     }
 
     RtlExpr choice(size_t& k, size_t end) const {
@@ -71,18 +75,19 @@ struct Reader {
             size_t len = 1;
             const int p = verilog_operator(t, k, std::min(end, stop), &len);
             if (!p || p <= least) break;
-            const std::string op = t[k].text;
+            std::string op;
             const size_t at = k;
-            k += len;
+            while (k < at + len) op += t[k++].text;
             RtlExpr b = binary(k, end, p);
             if (p == 6) {
-                a = rtl_equal(std::move(a), std::move(b), op == "=");
+                a = rtl_equal(std::move(a), std::move(b), op[0] == '=');
                 continue;
             }
             const Op what = p == 1 || (p == 3 && is(at, "|")) ? Op::kOr : p == 2 || p == 5 ? Op::kAnd : Op::kOther;
             std::vector<RtlExpr> kids;
             kids.push_back(std::move(a)), kids.push_back(std::move(b));
             a = rtl_make(what, std::move(kids));
+            a.mark = std::move(op);
         }
         return a;
     }
@@ -92,13 +97,16 @@ struct Reader {
         const std::string& w = t[k].text;
         if (w == "!" || w == "~") {
             const bool reduces = w == "~" && (is(k + 1, "&") || is(k + 1, "|") || is(k + 1, "^"));
+            const std::string mark = reduces ? "1~" + t[k + 1].text : w;
             k += reduces ? 2 : 1;
             RtlExpr a = unary(k, end);
             // (!count, ~|count: a comparison with 0, not an inverse, where it is of more than a bit)
             const bool many = a.op == Op::kSignal && a.wide && (reduces || w == "!");
             std::vector<RtlExpr> kids;
             kids.push_back(std::move(a));
-            return rtl_make(many ? Op::kOther : Op::kNot, std::move(kids));
+            RtlExpr e = rtl_make(many ? Op::kOther : Op::kNot, std::move(kids));
+            e.mark = mark;
+            return e;
         }
         if (w == "&" || w == "|" || w == "^") {
             ++k;
@@ -106,19 +114,24 @@ struct Reader {
             if (a.op == Op::kSignal && !a.wide) return a;
             std::vector<RtlExpr> kids;
             kids.push_back(std::move(a));
-            return rtl_make(Op::kOther, std::move(kids));
+            RtlExpr e = rtl_make(Op::kOther, std::move(kids));
+            e.mark = "1" + w;
+            return e;
         }
         if (w == "+" || w == "-") {
             ++k;
             std::vector<RtlExpr> kids;
             kids.push_back(unary(k, end));
-            return rtl_make(Op::kOther, std::move(kids));
+            RtlExpr e = rtl_make(Op::kOther, std::move(kids));
+            e.mark = "1" + w;
+            return e;
         }
         return primary(k, end);
     }
 
     // A list's items, each an expression ((a, b), {a, b}, '{x: a}): what they read.
-    std::vector<RtlExpr> items(size_t open) const {
+    // `to`: what each is given to there.
+    std::vector<RtlExpr> items(size_t open, std::vector<std::string>* to = nullptr) const {
         std::vector<RtlExpr> out;
         const size_t close = std::min(hdl_skip_group(t, open), stop);
         size_t from = open + 1;
@@ -139,6 +152,11 @@ struct Reader {
                     }
                 }
                 if (first < k) out.push_back(expr(first, k));
+                if (first < k && to) {
+                    std::string name;
+                    for (size_t q = from; q + 1 < first; ++q) name += t[q].text;
+                    to->push_back(name == "default" ? "others" : name);
+                }
             }
             from = k + 1;
         }
@@ -157,7 +175,9 @@ struct Reader {
             while (k < end && (t[k].text[0] == '\'' || (t[k].text == "?" && t[k].off == t[k - 1].end))) number += t[k++].text;  // (8 'hff, 2'b1?)
             if (number.back() == '\'' && k < end && opens(k)) {  // (4'(x), '{a, b})
                 e.op = Op::kUnknown;
-                e.kids = items(k);
+                e.mark = is(k, "{") ? "each" : "cast";
+                if (is(k, "(")) e.path = number.substr(0, number.size() - 1);
+                e.kids = items(k, is(k, "{") ? &e.names : nullptr);
                 k = past(k);
                 return e;
             }
@@ -216,17 +236,26 @@ struct Reader {
         e.shown = path + part;
         if (k < end && is(k, "'")) {  // (state_t'(x))
             ++k;
+            e.path = std::move(path);
             if (k < end && opens(k)) {
+                e.mark = is(k, "{") ? "each" : "cast";
+                if (is(k, "{")) {
+                    e.kids = items(k, &e.names);
+                    k = past(k);
+                    return e;
+                }
                 for (RtlExpr& x : items(k)) e.kids.push_back(std::move(x));
                 k = past(k);
             }
             return e;
         }
         if (k < end && is(k, "(")) {  // (a call: what it is given is read)
+            e.path = std::move(path), e.mark = "call";
             for (RtlExpr& x : items(k)) e.kids.push_back(std::move(x));
             k = past(k);
             return e;
         }
+        e.path = std::move(path), e.part = std::move(part);
         if (scoped) return e;
         const std::string& root = t[from].text;
         if (names.consts.contains(root)) {
@@ -236,12 +265,33 @@ struct Reader {
         const auto d = names.dims.find(root);
         if (d == names.dims.end()) return e;
         e.op = Op::kSignal;
-        e.path = std::move(path), e.part = std::move(part);
         e.wide = !field && (e.wide || used < d->second);
         return e;
     }
 
     // ------------------------------------------------------- statements
+
+    std::string text(size_t from, size_t to) const {
+        std::string out;
+        for (size_t k = from; k < std::min(to, stop); ++k) out += (k > from && t[k].ident && t[k - 1].ident ? " " : "") + t[k].text;
+        return out;
+    }
+    // A for's head, "int i = 0; i < 4; i++": its parts from `from`, after the ; at a and at b, to `close`.
+    void over(size_t from, size_t a, size_t b, size_t close, RtlStmt::Over* o) const {
+        size_t eq = from;
+        while (eq < a && !is(eq, "=")) ++eq;
+        if (eq == from || eq >= a || b >= close) return;
+        o->name = t[eq - 1].text, o->first = text(eq + 1, a), o->until = text(a + 1, b);
+        size_t n = b + 1;
+        while (n < close && t[n].text != o->name) ++n;  // (++i)
+        if (n > b + 1 || is(n + 1, "+") || is(n + 1, "-")) {
+            const size_t op = n > b + 1 ? b + 1 : n + 1;
+            const bool by = n == b + 1 && is(n + 2, "=");
+            o->next = o->name + t[op].text + (by ? "(" + text(n + 3, close) + ")" : "1");
+        } else if (is(n + 1, "=")) {
+            o->next = text(n + 2, close);
+        }
+    }
 
     // The statement at i, onto `out`; the token after it.
     size_t stmt(size_t i, std::vector<RtlStmt>* out, bool* timed) const {
@@ -292,7 +342,7 @@ struct Reader {
             return k;
         }
         if (w == "case" || w == "casez" || w == "casex") {
-            s.kind = RtlStmt::Kind::kCase;
+            s.kind = RtlStmt::Kind::kCase, s.mark = w;
             size_t k = past(i + 1);
             s.reads.push_back(expr(i + 2, k - 1));
             if (is(k, "inside")) ++k;
@@ -335,6 +385,7 @@ struct Reader {
                     head.stop = std::min(a + 1, stop);
                     head.stmt(k + 1, out, timed);
                     if (a < close && b <= close) s.reads.push_back(expr(a + 1, b));
+                    over(k + 1, a, b, close, &s.over);
                 } else if (w != "foreach") {
                     s.reads.push_back(expr(k + 1, close));
                 }
@@ -368,8 +419,16 @@ struct Reader {
             if (is(left, "<")) s.at_once = false;
             while (left > i + 1 && (is(left - 1, "<") || is(left - 1, ">")) && t[left - 1].end == t[left].off) --left, s.at_once = true;  // (<<=)
         }
+        if (left != op && s.at_once)
+            for (size_t k = left; k < op; ++k) s.mark += t[k].text;
         if (!op) {
             if (i + 1 < end && (is(i + 1, "+") || is(i + 1, "-"))) return after;  // (i++)
+            if (w == "return" && i + 1 < end) {
+                s.kind = RtlStmt::Kind::kReturn;
+                s.reads.push_back(expr(i + 1, end));
+                out->push_back(std::move(s));
+                return after;
+            }
             if (!t[i].ident || verilog_keyword(w)) return after;
             s.kind = RtlStmt::Kind::kCall;
             s.reads.push_back(expr(i, end));
@@ -384,7 +443,9 @@ struct Reader {
             if (k < left) return after;  // (state_t x = y;: the block's own)
             s.targets.push_back(std::move(target));
         } else {
-            return after;  // (int i = 0;)
+            if (!function || !t[left - 1].ident) return after;  // (int i = 0;)
+            size_t k = left - 1;
+            s.targets.push_back(primary(k, left));
         }
         size_t from = op + 1;
         if (is(from, "#")) from = past(from + 1);  // (q <= #1 d)
@@ -532,12 +593,58 @@ void locals_in(const Reader& r, size_t k, size_t end, std::map<std::string, RtlW
     }
 }
 
+// The function whose word is at i, `past` after its end.
+void function_at(const Reader& all, size_t i, size_t past, std::map<std::string, RtlFunction>* to) {
+    Reader r = all;
+    r.function = true, r.stop = past - 1;  // (endfunction)
+    const std::vector<Tok>& t = r.t;
+    RtlFunction f;
+    size_t k = i + 1;
+    while (r.is(k, "automatic") || r.is(k, "static")) ++k;
+    if (!(t[k].ident && !type_word(t[k].text) && (r.is(k + 1, "(") || r.is(k + 1, ";")))) f.gives = type_at(r, &k);
+    if (k >= r.stop || !t[k].ident) return;
+    const std::string name = t[k++].text;
+    // Its arguments, in its ( ) or each `input` with a ; after it.
+    const auto takes = [&](size_t q, size_t end) {
+        RtlWidth w;
+        while (q < end) {
+            bool typed = false;
+            while (q < end && (r.is(q, "input") || r.is(q, "output") || r.is(q, "ref") || r.is(q, "const") || r.is(q, "var"))) ++q, w = {}, typed = true;
+            if (q < end && !(t[q].ident && !type_word(t[q].text) && (q + 1 >= end || r.is(q + 1, ",") || r.is(q + 1, "[")))) w = type_at(r, &q), typed = true;
+            (void)typed;
+            if (q >= end || !t[q].ident) return;
+            RtlWidth own = w;
+            const std::string& arg = t[q++].text;
+            while (r.is(q, "[")) own.array.push_back(range_text(r, q)), q = r.past(q);
+            f.takes.emplace_back(arg, std::move(own));
+            while (q < end && !r.is(q, ",")) q = r.past(q);
+            ++q;
+        }
+    };
+    if (r.is(k, "(")) takes(k + 1, hdl_skip_group(t, k)), k = r.past(k);
+    if (r.is(k, ";")) ++k;
+    locals_in(r, k, r.stop, &f.locals);
+    bool timed = false;
+    while (k < r.stop) {
+        if (r.is(k, "input")) {
+            const size_t end = r.to(k, ";");
+            takes(k, end);
+            k = end + 1;
+            continue;
+        }
+        k = std::max(r.stmt(k, &f.body, &timed), k + 1);
+    }
+    rtl_join_ifs(&f.body);
+    for (const auto& [arg, w] : f.takes) f.locals.erase(arg);
+    if (!timed) to->try_emplace(name, std::move(f));
+}
+
 RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
     RtlModule m;
     m.name = t[name].text;
     Names names;
     const Reader r{t, names, stop};
-    std::vector<std::pair<size_t, std::pair<size_t, size_t>>> nets;  // (wire a = b;: its name, its value)
+    std::vector<std::pair<size_t, std::pair<size_t, size_t>>> nets, starts;  // (wire a = b;: its name, its value; reg a = b;)
     // Its names first, wherever they are declared.
     size_t header = name + 1;
     while (header < stop && !r.is(header, ";")) header = r.past(header);
@@ -561,7 +668,11 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
             continue;
         }
         if (w == "parameter" || w == "localparam") {
-            if (i == 0 || t[i - 1].text != ",") constants_at(r, i, [&](size_t n, const RtlWidth& own, size_t, size_t) { local_width(&m.locals, t[n].text, own); });
+            if (i == 0 || t[i - 1].text != ",")
+                constants_at(r, i, [&](size_t n, const RtlWidth& own, size_t from, size_t to) {
+                    local_width(&m.locals, t[n].text, own);
+                    if (from < to) m.values.try_emplace(t[n].text, r.text(from, to));
+                });
             for (size_t k = i + 1; k < stop && !r.is(k, ";") && !r.is(k, ")"); k = r.past(k))
                 if (t[k].ident && !verilog_keyword(t[k].text) && (r.is(k + 1, "=") || r.is(k + 1, "[") || r.is(k + 1, ","))) names.consts.insert(t[k].text);
             continue;
@@ -582,7 +693,7 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
                     if (t[q].ident && (r.is(q - 1, "{") || r.is(q - 1, ","))) names.consts.insert(t[q].text);
             k = i;
             const RtlWidth own = type_at(r, &k);
-            if (!type) k = declared(r, k, 1, own, false, false, &names, &m, nullptr);
+            if (!type) k = declared(r, k, 1, own, false, false, &names, &m, &starts);
             else k = r.to(k, ";");
             i = k - 1;
             continue;
@@ -614,7 +725,7 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
                 k += 4, packed = 1;
             }
             while (r.is(k, "[")) ++packed, width.packed.push_back(range_text(r, k)), k = r.past(k);
-            k = declared(r, k, packed, width, i < header, w == "input", &names, &m, net ? &nets : nullptr);
+            k = declared(r, k, packed, width, i < header, w == "input", &names, &m, net ? &nets : &starts);
             i = std::max(k, i + 1) - 1;
             continue;
         }
@@ -626,7 +737,7 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
         RtlWidth own{type, {}, {}, {}};
         while (r.is(k, "[")) own.packed.push_back(range_text(r, k)), k = r.past(k);
         if (k + 1 < stop && t[k].ident && !verilog_keyword(t[k].text) && (r.is(k + 1, ";") || r.is(k + 1, ",") || r.is(k + 1, "=") || r.is(k + 1, "[")))
-            i = declared(r, k, 1, own, false, false, &names, &m, nullptr) - 1;
+            i = declared(r, k, 1, own, false, false, &names, &m, &starts) - 1;
     }
     for (const auto& [n, d] : names.dims) m.signals.emplace(n, d > 0);
     // Then what it does.
@@ -637,8 +748,10 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
         a.value = r.expr(value.first, value.second);
         m.assigns.push_back(std::move(a));
     }
+    for (const auto& [at, value] : starts) m.starts.try_emplace(t[at].text, r.expr(value.first, value.second));
     for (size_t i = header; i < stop; ++i) {
         if (const size_t past = past_block(t, i, stop); past != i) {
+            if (t[i].text == "function") function_at(r, i, past, &m.functions);
             i = past - 1;
             continue;
         }
@@ -647,6 +760,9 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
             std::vector<RtlStmt> unused;
             bool timed = false;
             i = std::max(r.stmt(i + 1, &unused, &timed), i + 1) - 1;
+            for (const RtlStmt& s : unused)
+                if (s.kind == RtlStmt::Kind::kAssign && s.targets.size() == 1 && s.targets[0].op == Op::kSignal && s.targets[0].part.empty() && !s.reads.empty() && !rtl_reads_signal(s.reads[0]))
+                    m.starts.try_emplace(s.targets[0].path, s.reads[0]);
         } else if (w == "always" || w == "always_comb" || w == "always_ff" || w == "always_latch") {
             RtlProcess p;
             i = std::max(r.process(i, &p), i + 1) - 1;
@@ -734,6 +850,45 @@ RtlExpr verilog_expr(const RtlModule& m, std::string_view text) {
 
 }  // namespace
 
+void verilog_defines(std::string_view text, std::map<std::string, std::string, std::less<>>* out) {
+    for (size_t at = text.find("`define"); at != std::string_view::npos; at = text.find("`define", at + 1)) {
+        const size_t line = text.rfind('\n', at) + 1;
+        if (text.substr(line, at - line).find("//") != std::string_view::npos) continue;
+        size_t k = at + 7;
+        while (k < text.size() && (text[k] == ' ' || text[k] == '\t')) ++k;
+        const size_t name = k;
+        while (k < text.size() && (std::isalnum(static_cast<unsigned char>(text[k])) || text[k] == '_')) ++k;
+        if (k == name || k >= text.size() || text[k] == '(') continue;
+        std::string_view body = text.substr(k, std::min(text.find('\n', k), text.size()) - k);
+        body = body.substr(0, std::min(body.find("//"), body.find("/*")));
+        while (!body.empty() && std::isspace(static_cast<unsigned char>(body.front()))) body.remove_prefix(1);
+        while (!body.empty() && std::isspace(static_cast<unsigned char>(body.back()))) body.remove_suffix(1);
+        if (body.empty() || body.back() == '\\') continue;
+        (*out)[std::string(text.substr(name, k - name))] = std::string(body);
+    }
+}
+
+std::string verilog_expanded(std::string_view text, const std::map<std::string, std::string, std::less<>>& defines) {
+    std::string out(text);
+    if (defines.empty()) return out;
+    for (int deep = 0; deep < 8; ++deep) {
+        std::string next;
+        size_t from = 0;
+        for (size_t at = out.find('`'); at != std::string::npos; at = out.find('`', at + 1)) {
+            size_t end = at + 1;
+            while (end < out.size() && (std::isalnum(static_cast<unsigned char>(out[end])) || out[end] == '_')) ++end;
+            const auto d = defines.find(std::string_view(out).substr(at + 1, end - at - 1));
+            if (d == defines.end()) continue;
+            next.append(out, from, at - from);
+            next += d->second;
+            from = end;
+        }
+        if (!from || next.size() > text.size() * 4 + 4096) break;
+        out = next + out.substr(from);
+    }
+    return out;
+}
+
 RtlFile rtl_read_verilog(std::string_view text) {
     RtlFile f;
     f.list_all = "always @*";
@@ -769,6 +924,7 @@ RtlFile rtl_read_verilog(std::string_view text) {
             continue;
         }
         if (const size_t past = past_block(t, i, t.size()); past != i) {
+            if (t[i].text == "function") function_at(r, i, past, &f.functions);
             i = past - 1;
             continue;
         }

@@ -25,15 +25,7 @@ bool same_nocase(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) { return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y)); });
 }
 
-// A piece of a line: a name, a number, or a mark ("->", "::", "<<", else
-// one character); where it is in the line (a macro's pieces: where the
-// macro's name is).
-struct Token {
-    std::string text;
-    u32 begin = 0, end = 0;
-    bool name() const { return std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_'; }
-    bool number() const { return std::isdigit(static_cast<unsigned char>(text[0])) != 0; }
-};
+using Token = RegToken;
 
 // (Comments and strings left out.)
 std::vector<Token> tokens_of(std::string_view s) {
@@ -363,6 +355,15 @@ std::string_view undigited(std::string_view s) {
 }
 
 }  // namespace
+
+std::vector<RegToken> reg_tokens(std::string_view line) { return tokens_of(line); }
+std::vector<RegToken> reg_expanded(const std::vector<RegToken>& tokens, const RegMacros& macros) {
+    std::vector<RegToken> out;
+    expand(tokens, macros, 0, &out);
+    return out;
+}
+std::optional<u64> reg_number(std::string_view text) { return number_of(text); }
+bool reg_accessor(std::string_view name) { return std::ranges::find(kAccessors, name, &Accessor::name) != std::end(kAccessors); }
 
 void reg_macros(std::string_view text, RegMacros* out, std::vector<std::string>* includes) {
     for (size_t at = 0; at < text.size();) {
@@ -704,7 +705,7 @@ bool RegIndex::names(std::string_view line, const RegMacros& macros, std::string
     return false;
 }
 
-std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& files, const std::vector<const SvdRegister*>& those, const std::function<bool()>& stop) {
+bool reg_each_file(const std::vector<RegText>& files, const std::vector<RegMacros>* own, const std::function<bool()>& stop, const std::function<void(size_t, const RegMacros&)>& with) {
     // Each file's own macros and includes, and where a header's name leads.
     struct Read {
         RegMacros macros;
@@ -716,6 +717,7 @@ std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& 
     for (size_t i = 0; i < files.size(); ++i) {
         if (files[i].language == "rust") continue;
         reg_macros(files[i].text, &read[i].macros, &read[i].includes);
+        if (own) read[i].macros = (*own)[i];
         by_leaf.emplace(std::string(leaf(files[i].path)), i);
     }
     const auto resolve = [&](std::string_view name, const std::string& from) -> size_t {
@@ -730,9 +732,8 @@ std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& 
         }
         return best;
     };
-    std::vector<RegHit> uses, defines;
     for (size_t i = 0; i < files.size(); ++i) {
-        if (stop && stop()) return {};
+        if (stop && stop()) return false;
         RegMacros macros = read[i].macros;
         std::set<size_t> seen{i};
         std::vector<size_t> todo{i};
@@ -745,6 +746,14 @@ std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& 
                     todo.push_back(h);
                 }
         }
+        with(i, macros);
+    }
+    return true;
+}
+
+std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& files, const std::vector<const SvdRegister*>& those, const std::function<bool()>& stop) {
+    std::vector<RegHit> uses, defines;
+    const auto one = [&](size_t i, const RegMacros& macros) {
         const std::string_view text = files[i].text;
         u32 line = 0;
         for (size_t at = 0; at < text.size(); ++line) {
@@ -754,13 +763,14 @@ std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& 
             while (!l.empty() && l.back() == '\r') l.remove_suffix(1);
             // (Nothing on it that could name one.)
             if (l.size() > 2000 || (l.find('_') == l.npos && l.find("->") == l.npos && l.find('.') == l.npos && l.find('*') == l.npos && l.find('(') == l.npos)) continue;
-            if ((line & 1023) == 0 && stop && stop()) return {};
+            if ((line & 1023) == 0 && stop && stop()) return;
             RegUse u;
             if (!index.names(l, macros, files[i].language, those, &u)) continue;
             const bool def = l[l.find_first_not_of(" \t")] == '#' && files[i].language != "rust";
             (def ? defines : uses).push_back({files[i].path, std::string(l), line, u.begin, u.end - u.begin, def});
         }
-    }
+    };
+    if (!reg_each_file(files, nullptr, stop, one)) return {};
     uses.insert(uses.end(), std::make_move_iterator(defines.begin()), std::make_move_iterator(defines.end()));
     return uses;
 }

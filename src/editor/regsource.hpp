@@ -39,6 +39,23 @@ using RegMacros = std::map<std::string, RegMacro, std::less<>>;
 // takes the earlier's place), and the files it includes ("" ones and <> ones).
 void reg_macros(std::string_view text, RegMacros* out, std::vector<std::string>* includes = nullptr);
 
+// A piece of a line: a name, a number, or a mark ("->", "::", "<<", else
+// one character); where it is in the line (a macro's pieces: where the
+// macro's name is). Comments and strings are left out.
+struct RegToken {
+    std::string text;
+    u32 begin = 0, end = 0;
+    bool name() const { return (text[0] >= 'a' && text[0] <= 'z') || (text[0] >= 'A' && text[0] <= 'Z') || text[0] == '_'; }
+    bool number() const { return text[0] >= '0' && text[0] <= '9'; }
+};
+std::vector<RegToken> reg_tokens(std::string_view line);
+// The same with the macros' values in their places, macros in macros too.
+std::vector<RegToken> reg_expanded(const std::vector<RegToken>& tokens, const RegMacros& macros);
+// A C or Rust number: 0x40020014UL, 1_000.
+std::optional<u64> reg_number(std::string_view text);
+// Whether a function reads or writes the register whose address it is given (Xil_Out32, writel).
+bool reg_accessor(std::string_view name);
+
 // A register a line names.
 struct RegUse {
     u32 begin = 0, end = 0;  // where, in the line's bytes
@@ -53,6 +70,9 @@ public:
     // The registers a line of source names, first to last, each once.
     // `language`: "rust" has the PAC crates' lower-case names; others C's.
     std::vector<RegUse> find(std::string_view line, const RegMacros& macros, std::string_view language = "c") const;
+    // The same, and those of a name that is several peripherals' alike
+    // (TIMER_CTRL_OFFSET, with timer0 and timer1): the first's.
+    std::vector<RegUse> find_alike(std::string_view line, const RegMacros& macros, std::string_view language = "c") const { return find_in(line, macros, language, true); }
     // The register the name at byte `col` of a line stands for, for a jump: as
     // find() has it, or a macro whose value is a register's address, one named
     // for a register's offset, address or field (TIMER_CTRL_EN_MASK), its own
@@ -92,6 +112,10 @@ struct RegHit {
     u32 line = 0, col = 0, len = 0;
     bool defines = false;
 };
+// Each of some files with the macros it sees: its own (`own`, where the
+// caller has them: one a file), and those of the headers it includes that
+// are among the files. False: stopped.
+bool reg_each_file(const std::vector<RegText>& files, const std::vector<RegMacros>* own, const std::function<bool()>& stop, const std::function<void(size_t, const RegMacros&)>& with);
 // The lines that name one of `those`, each file read with the macros of the
 // headers it includes that are among `files`: uses first, then #defines.
 std::vector<RegHit> reg_hits(const RegIndex& index, const std::vector<RegText>& files, const std::vector<const SvdRegister*>& those, const std::function<bool()>& stop = {});

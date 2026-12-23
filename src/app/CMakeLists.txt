@@ -177,6 +177,7 @@ add_executable(blit
   apppgo.cpp
   apppins.cpp
   apppio.cpp
+  appregagree.cpp
   appregs.cpp
   appplots.cpp
   appplugin.cpp
