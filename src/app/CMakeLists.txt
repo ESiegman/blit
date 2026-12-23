@@ -192,6 +192,7 @@ add_executable(blit
   appresults.cpp
   appright.cpp
   apprtos.cpp
+  appstreamhealth.cpp
   apprtt.cpp
   appschematic.cpp
   appscpi.cpp
