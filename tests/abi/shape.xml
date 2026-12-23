@@ -1,0 +1,452 @@
+<?xml version="1.0" encoding="utf-8"?>
+<reports>
+<report kind="binary" version="1.2">
+
+<test_info>
+  <library>library</library>
+  <version1>
+    <number>1</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version1>
+  <version2>
+    <number>2</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version2>
+</test_info>
+
+<test_results>
+  <headers>
+    <name>shape.h</name>
+  </headers>
+  <sources>
+    <name>shape.cpp</name>
+  </sources>
+  <libs>
+    <name>lib.so</name>
+  </libs>
+  <symbols>12</symbols>
+  <types>7</types>
+  <verdict>incompatible</verdict>
+  <affected>62.5</affected>
+</test_results>
+
+<problem_summary>
+  <added_symbols>3</added_symbols>
+  <removed_symbols>2</removed_symbols>
+  <problems_with_types>
+    <high>2</high>
+    <medium>5</medium>
+    <low>1</low>
+    <safe>1</safe>
+  </problems_with_types>
+  <problems_with_symbols>
+    <high>2</high>
+    <medium>2</medium>
+    <low>0</low>
+    <safe>0</safe>
+  </problems_with_symbols>
+  <problems_with_constants>
+    <low>0</low>
+  </problems_with_constants>
+</problem_summary>
+
+
+<added_symbols>
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <name>_Z9added_onei</name>
+      <name>_Z5scaleii</name>
+    </library>
+  </header>
+  <header name="shape.h">
+    <library name="lib.so">
+      <name>_ZNK5Shape6volumeEv</name>
+    </library>
+  </header>
+</added_symbols>
+
+<removed_symbols>
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <name>_Z5scalei</name>
+      <name>_Z11removed_onei</name>
+    </library>
+  </header>
+</removed_symbols>
+
+<problems_with_types severity="High">
+  <header name="shape.h">
+    <type name="Shape">
+      <problem id="Added_Virtual_Method">
+        <change target="_ZNK5Shape6volumeEv">Virtual method @target has been added to this class.</change>
+        <effect>The layout of v-table has been changed. Call of any virtual method at higher position in this class or its subclasses may result in crash or incorrect behavior of applications.</effect>
+        <overcome>You should add several padding virtual methods at end of class declaration and use them one by one in the course of interface evolution.</overcome>
+      </problem>
+      <affected>
+        <symbol name="_ZNK5Shape4areaEv" param="Shape::volume ( ) const">
+          <comment>This method is from Shape class.</comment>
+        </symbol>
+        <symbol name="_ZNK5Shape4edgeEv" param="Shape::volume ( ) const">
+          <comment>This method is from Shape class.</comment>
+        </symbol>
+      </affected>
+      <vtable>
+        <entry offset="0">
+          <old>(int (*)(...)) 0</old>
+          <new>(int (*)(...)) 0</new>
+        </entry>
+        <entry offset="8">
+          <old>(int (*)(...)) (&amp; typeinfo for Shape)</old>
+          <new>(int (*)(...)) (&amp; typeinfo for Shape)</new>
+        </entry>
+        <entry offset="16">
+          <old>~Shape</old>
+          <new>~Shape</new>
+        </entry>
+        <entry offset="24">
+          <old>~Shape</old>
+          <new>~Shape</new>
+        </entry>
+        <entry offset="32">
+          <old>Shape::area() const</old>
+          <new>Shape::volume() const</new>
+        </entry>
+        <entry offset="40">
+          <old>Shape::edge() const</old>
+          <new>Shape::area() const</new>
+        </entry>
+        <entry offset="48">
+          <old></old>
+          <new>Shape::edge() const</new>
+        </entry>
+      </vtable>
+
+    </type>
+    <type name="struct Options">
+      <problem id="DataType_Size_And_Stack">
+        <change old_size="64" new_size="96">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>Layout of parameter's stack of several functions has been changed and therefore parameters at higher positions in the stack may be incorrectly initialized by applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z6layout7Options" param="o">
+          <comment>1st parameter @param is of type struct Options.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="High">
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <symbol name="c_api">
+        <problem id="Parameter_Type_And_Size">
+          <change target="b" param_pos="2nd" old_value="int" old_size="32" new_value="long" new_size="64">Type of @param_pos parameter @target has been changed from @old_value (@old_size) to @new_value (@new_size).</change>
+          <effect>Layout of parameter's stack has been changed and therefore parameters at higher positions in the stack may be incorrectly initialized by applications.</effect>
+        </problem>
+      </symbol>
+      <symbol name="_Z5scalei">
+        <problem id="Symbol_Changed_Parameters">
+          <change>Parameters list has been changed.</change>
+          <effect old_value="_Z5scalei" new_value="_Z5scaleii">The name of the appropriate symbol for this function on binary level has been changed from @old_value to @new_value. This may cause undefined reference linker error in old client applications.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_types severity="Medium">
+  <header name="shape.h">
+    <type name="enum Colour">
+      <problem id="Enum_Member_Value">
+        <change target="kBlue" old_value="2" new_value="3">Value of member @target has been changed from @old_value to @new_value.</change>
+        <effect>Applications may execute a wrong branch of code in the library and therefore change the behavior.</effect>
+      </problem>
+      <problem id="Enum_Member_Value">
+        <change target="kGreen" old_value="1" new_value="2">Value of member @target has been changed from @old_value to @new_value.</change>
+        <effect>Applications may execute a wrong branch of code in the library and therefore change the behavior.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z5paint6Colour" param="c">
+          <comment>1st parameter @param is of type enum Colour.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Point">
+      <problem id="Moved_Field">
+        <change target="tag" old_value="1" new_value="2">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>Applications will access incorrect memory when attempting to access this field.</effect>
+      </problem>
+      <problem id="Moved_Field">
+        <change target="weight" old_value="2" new_value="0">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>Applications will access incorrect memory when attempting to access this field.</effect>
+      </problem>
+      <problem id="Moved_Field">
+        <change target="x" old_value="0" new_value="1">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>Applications will access incorrect memory when attempting to access this field.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z5weighPK5Point" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Point.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Medium">
+  <header name="shape.h">
+    <library name="lib.so">
+      <symbol name="g_count">
+        <problem id="Global_Data_Size">
+          <change old_size="32" new_size="64">Size of this global data has been changed from @old_size to @new_size.</change>
+          <effect>Applications will obtain a different value and execution may change.</effect>
+        </problem>
+        <problem id="Global_Data_Type_And_Size">
+          <change old_value="int" old_size="32" new_value="long" new_size="64">Type of this global data has been changed from @old_value (@old_size) to @new_value (@new_size).</change>
+          <effect>Applications will obtain a different value and execution may change.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_types severity="Low">
+  <header name="shape.h">
+    <type name="struct Options">
+      <problem id="Added_Field_And_Size">
+        <change target="depth">Field @target has been added to this type.</change>
+        <effect>1) This field will not be initialized by old clients.2) Size of the inclusive type has been changed.
+        NOTE: this field should be accessed only from the new library functions, otherwise it may result in crash or incorrect behavior of applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z6layout7Options" param="o">
+          <comment>1st parameter @param is of type struct Options.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Low">
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+<problems_with_types severity="Safe">
+  <header name="shape.h">
+    <type name="enum Colour">
+      <problem id="Added_Enum_Member">
+        <change target="kAmber" new_value="1">The member @target with value @new_value has been added.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z5paint6Colour" param="c">
+          <comment>1st parameter @param is of type enum Colour.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Safe">
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+</report>
+<report kind="source" version="1.2">
+
+<test_info>
+  <library>library</library>
+  <version1>
+    <number>1</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version1>
+  <version2>
+    <number>2</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version2>
+</test_info>
+
+<test_results>
+  <headers>
+    <name>shape.h</name>
+  </headers>
+  <sources>
+    <name>shape.cpp</name>
+  </sources>
+  <libs>
+    <name>lib.so</name>
+  </libs>
+  <symbols>12</symbols>
+  <types>7</types>
+  <verdict>incompatible</verdict>
+  <affected>12.5</affected>
+</test_results>
+
+<problem_summary>
+  <added_symbols>3</added_symbols>
+  <removed_symbols>2</removed_symbols>
+  <problems_with_types>
+    <high>0</high>
+    <medium>0</medium>
+    <low>1</low>
+    <safe>6</safe>
+  </problems_with_types>
+  <problems_with_symbols>
+    <high>0</high>
+    <medium>1</medium>
+    <low>2</low>
+    <safe>0</safe>
+  </problems_with_symbols>
+  <problems_with_constants>
+    <low>0</low>
+  </problems_with_constants>
+</problem_summary>
+
+
+<added_symbols>
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <name>_Z9added_onei</name>
+      <name>_Z5scaleii</name>
+    </library>
+  </header>
+  <header name="shape.h">
+    <library name="lib.so">
+      <name>_ZNK5Shape6volumeEv</name>
+    </library>
+  </header>
+</added_symbols>
+
+<removed_symbols>
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <name>_Z5scalei</name>
+      <name>_Z11removed_onei</name>
+    </library>
+  </header>
+</removed_symbols>
+
+<problems_with_types severity="High">
+</problems_with_types>
+
+<problems_with_symbols severity="High">
+</problems_with_symbols>
+
+<problems_with_types severity="Medium">
+</problems_with_types>
+
+<problems_with_symbols severity="Medium">
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <symbol name="_Z5scalei">
+        <problem id="Symbol_Changed_Parameters">
+          <change>Parameters list has been changed.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_types severity="Low">
+  <header name="shape.h">
+    <type name="struct Options">
+      <problem id="Added_Field">
+        <change target="depth">Field @target has been added to this type.</change>
+        <effect>This field will not be initialized or used by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z6layout7Options" param="o">
+          <comment>1st parameter @param is of type struct Options.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Low">
+  <header name="shape.cpp">
+    <library name="lib.so">
+      <symbol name="c_api">
+        <problem id="Parameter_Type">
+          <change target="b" param_pos="2nd" old_value="int" new_value="long">Type of @param_pos parameter @target has been changed from @old_value to @new_value.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+  <header name="shape.h">
+    <library name="lib.so">
+      <symbol name="g_count">
+        <problem id="Global_Data_Type">
+          <change old_value="int" new_value="long">Type of this global data has been changed from @old_value to @new_value.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+<problems_with_types severity="Safe">
+  <header name="shape.h">
+    <type name="struct Point">
+      <problem id="Moved_Field">
+        <change target="tag" old_value="1" new_value="2">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <problem id="Moved_Field">
+        <change target="weight" old_value="2" new_value="0">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <problem id="Moved_Field">
+        <change target="x" old_value="0" new_value="1">The relative position of field @target has been changed from @old_value to @new_value.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z5weighPK5Point" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Point.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="enum Colour">
+      <problem id="Added_Enum_Member">
+        <change target="kAmber" new_value="1">The member @target with value @new_value has been added.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <problem id="Enum_Member_Value">
+        <change target="kBlue" old_value="2" new_value="3">Value of member @target has been changed from @old_value to @new_value.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <problem id="Enum_Member_Value">
+        <change target="kGreen" old_value="1" new_value="2">Value of member @target has been changed from @old_value to @new_value.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="_Z5paint6Colour" param="c">
+          <comment>1st parameter @param is of type enum Colour.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Safe">
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+</report>
+</reports>
