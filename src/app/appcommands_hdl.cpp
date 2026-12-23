@@ -14,6 +14,7 @@
 #include "appfpgagen.hpp"
 #include "appfpgamsg.hpp"
 #include "appfloorplan.hpp"
+#include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfuzz.hpp"
 #include "apphdl.hpp"
@@ -98,6 +99,9 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the floorplan", {}, [this] { floorplan().show(false); }).needs |= kNeedFpga;
     cmds.own("Show the routing congestion", {}, [this] { floorplan().show(true); }).needs |= kNeedFpga;
     cmds.own("Read the floorplan from Vivado", {}, [this] { floorplan().from_vivado(); }).needs |= kNeedFpga;
+    cmds.own("Show the vendor's schematic", {}, [this] { netlist().show(); }).needs |= kNeedFpga;
+    cmds.own("Read the schematic from Vivado", {}, [this] { netlist().from_vivado(); }).needs |= kNeedFpga;
+    cmds.own("Draw the worst timing path from the vendor's netlist", {}, [this] { netlist().show_path(0); }).needs |= kNeedFpga;
     cmds.own("Show the pins", {}, [this] { pins().show(); }).needs |= kNeedFpga;
     cmds.own("Show the ILA", {}, [this] { ila().show(); }).needs |= kNeedFpga;
     cmds.own("Trigger on one event after another\xE2\x80\xA6", {}, [this] { triggers().show(); }).needs |= kNeedHdl;

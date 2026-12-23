@@ -94,6 +94,7 @@ class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
 class FloorplanFeature;
+class NetlistFeature;
 class IocFeature;
 class SizeFeature;
 class ContainersFeature;
@@ -1984,6 +1985,7 @@ private:
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
+    NetlistFeature& netlist();
     SizeFeature& size_view();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();

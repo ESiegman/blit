@@ -71,6 +71,7 @@ enum class Wake : std::int32_t {
     kIoc = 136,         // a CubeMX project's package painted, or its pin data fetched (appioc.cpp)
     kResults = 141,     // what an FPGA build came to has been read from its reports
     kFloorplan = 151,   // an FPGA design's floorplan has been read, or painted (appfloorplan.cpp)
+    kNetlist = 154,     // a vendor's netlist has been read, or a part of it drawn (appnetlist.cpp)
     kTcl = 142,         // a Tcl session has said something, or ended
     kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
     kMenu = 143,        // an item of the menu bar has been clicked (appcommands.cpp)

@@ -1,0 +1,316 @@
+//
+// Written by Synplify Pro 
+// Product Version "T-2022.09LR"
+// Source file index table:
+// Object locations will have the form <file>:<line>
+// file 0 "\c:\lscc\synpbase\lib\vlog\hypermods.v "
+// file 5 "\c:\work\meter\rtl\meter.v "
+
+
+module accum (clk,
+  rst,
+  add,
+  total);
+    input clk;
+    input rst;
+    input [7:0]add;
+    output [11:0]total;
+    wire \total_reg[0]_i_1_n_0 ;
+    wire \total_reg[0]_i_1_n_1 ;
+    wire \total_reg[0]_i_1_n_2 ;
+    wire \total_reg[3]_i_1_n_0 ;
+    wire \total_reg[3]_i_1_n_1 ;
+    wire \total_reg[3]_i_1_n_2 ;
+    wire \total_reg[5]_i_1_n_0 ;
+    wire \total_reg[5]_i_1_n_1 ;
+    wire \total_reg[5]_i_1_n_2 ;
+    wire \total_reg[6]_i_1_n_0 ;
+    wire \total_reg[6]_i_1_n_1 ;
+    wire \total_reg[6]_i_1_n_2 ;
+    wire \total_reg[8]_i_1_n_0 ;
+    wire \total_reg[10]_i_1_n_0 ;
+    wire \total_reg[10]_i_1_n_1 ;
+    wire \total_reg[10]_i_1_n_2 ;
+    wire \total_reg[8]_i_1_n_1 ;
+    wire \total_reg[8]_i_1_n_2 ;
+    wire GND ;
+    wire VCC ;
+// @5:24
+  CCU2D \total_reg[0]_i_1  (
+	.A0(add[0]),
+	.A1(add[1]),
+	.B0(total[0]),
+	.B1(total[1]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(GND),
+	.COUT(\total_reg[0]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[0]_i_1_n_1 ),
+	.S1(\total_reg[0]_i_1_n_2 )
+);
+// @5:24
+  CCU2D \total_reg[3]_i_1  (
+	.A0(add[2]),
+	.A1(add[3]),
+	.B0(total[2]),
+	.B1(total[3]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(\total_reg[0]_i_1_n_0 ),
+	.COUT(\total_reg[3]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[3]_i_1_n_1 ),
+	.S1(\total_reg[3]_i_1_n_2 )
+);
+// @5:24
+  CCU2D \total_reg[5]_i_1  (
+	.A0(add[4]),
+	.A1(add[5]),
+	.B0(total[4]),
+	.B1(total[5]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(\total_reg[3]_i_1_n_0 ),
+	.COUT(\total_reg[5]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[5]_i_1_n_1 ),
+	.S1(\total_reg[5]_i_1_n_2 )
+);
+// @5:24
+  CCU2D \total_reg[6]_i_1  (
+	.A0(add[6]),
+	.A1(add[7]),
+	.B0(total[6]),
+	.B1(total[7]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(\total_reg[5]_i_1_n_0 ),
+	.COUT(\total_reg[6]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[6]_i_1_n_1 ),
+	.S1(\total_reg[6]_i_1_n_2 )
+);
+// @5:24
+  CCU2D \total_reg[10]_i_1  (
+	.A0(GND),
+	.A1(GND),
+	.B0(total[10]),
+	.B1(total[11]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(\total_reg[8]_i_1_n_0 ),
+	.COUT(\total_reg[10]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[10]_i_1_n_1 ),
+	.S1(\total_reg[10]_i_1_n_2 )
+);
+// @5:24
+  CCU2D \total_reg[8]_i_1  (
+	.A0(GND),
+	.A1(GND),
+	.B0(total[8]),
+	.B1(total[9]),
+	.C0(GND),
+	.C1(GND),
+	.CIN(\total_reg[6]_i_1_n_0 ),
+	.COUT(\total_reg[8]_i_1_n_0 ),
+	.D0(GND),
+	.D1(GND),
+	.S0(\total_reg[8]_i_1_n_1 ),
+	.S1(\total_reg[8]_i_1_n_2 )
+);
+// @5:24
+  FD1S3IX \total_reg[3]  (
+	.D(\total_reg[3]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[3])
+);
+// @5:24
+  FD1S3IX \total_reg[6]  (
+	.D(\total_reg[6]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[6])
+);
+// @5:24
+  FD1S3IX \total_reg[2]  (
+	.D(\total_reg[3]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[2])
+);
+// @5:24
+  FD1S3IX \total_reg[0]  (
+	.D(\total_reg[0]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[0])
+);
+// @5:24
+  FD1S3IX \total_reg[8]  (
+	.D(\total_reg[8]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[8])
+);
+// @5:24
+  FD1S3IX \total_reg[9]  (
+	.D(\total_reg[8]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[9])
+);
+// @5:24
+  FD1S3IX \total_reg[10]  (
+	.D(\total_reg[10]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[10])
+);
+// @5:24
+  FD1S3IX \total_reg[5]  (
+	.D(\total_reg[5]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[5])
+);
+// @5:24
+  FD1S3IX \total_reg[4]  (
+	.D(\total_reg[5]_i_1_n_1 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[4])
+);
+// @5:24
+  FD1S3IX \total_reg[1]  (
+	.D(\total_reg[0]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[1])
+);
+// @5:24
+  FD1S3IX \total_reg[7]  (
+	.D(\total_reg[6]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[7])
+);
+// @5:24
+  FD1S3IX \total_reg[11]  (
+	.D(\total_reg[10]_i_1_n_2 ),
+	.CK(clk),
+	.CD(rst),
+	.Q(total[11])
+);
+  VHI VCC_cZ (
+	.Z(VCC)
+);
+  VLO GND_cZ (
+	.Z(GND)
+);
+endmodule /* accum */
+
+module limit (clk,
+  value,
+  over);
+    input clk;
+    input [11:0]value;
+    output over;
+    wire over_i_1_n_0;
+    wire over_i_2_n_0;
+    wire over_i_3_n_0;
+    wire over_i_4_n_0;
+    wire GND ;
+    wire VCC ;
+// @5:32
+  FD1S3AX over_reg (
+	.D(over_i_1_n_0),
+	.CK(clk),
+	.Q(over)
+);
+// @5:32
+  LUT4 over_i_1 (
+	.A(GND),
+	.B(over_i_2_n_0),
+	.C(over_i_3_n_0),
+	.D(over_i_4_n_0),
+	.Z(over_i_1_n_0)
+);
+// @5:32
+  LUT4 over_i_2 (
+	.A(value[4]),
+	.B(value[5]),
+	.C(value[2]),
+	.D(value[3]),
+	.Z(over_i_2_n_0)
+);
+// @5:32
+  LUT4 over_i_3 (
+	.A(value[0]),
+	.B(value[1]),
+	.C(value[6]),
+	.D(value[7]),
+	.Z(over_i_3_n_0)
+);
+// @5:32
+  LUT4 over_i_4 (
+	.A(GND),
+	.B(value[10]),
+	.C(value[9]),
+	.D(value[11]),
+	.Z(over_i_4_n_0)
+);
+  VHI VCC_cZ (
+	.Z(VCC)
+);
+  VLO GND_cZ (
+	.Z(GND)
+);
+endmodule /* limit */
+
+module meter (clk,
+  rst,
+  sample,
+  over,
+  shown);
+    input clk;
+    input rst;
+    input [7:0]sample;
+    output over;
+    output [7:0]shown;
+    wire [11:0]total;
+    wire GND ;
+    wire VCC ;
+    assign shown[0] = total[4];
+    assign shown[1] = total[5];
+    assign shown[2] = total[6];
+    assign shown[3] = total[7];
+    assign shown[4] = total[8];
+    assign shown[5] = total[9];
+    assign shown[6] = total[10];
+    assign shown[7] = total[11];
+  accum u_acc (
+	.add({sample[7], sample[6], sample[5], sample[4], sample[3], sample[2], sample[1], sample[0]}),
+	.clk(clk),
+	.rst(rst),
+	.total({total[11], total[10], total[9], total[8], total[7], total[6], total[5], total[4], total[3], total[2], total[1], total[0]})
+);
+  limit u_limit (
+	.clk(clk),
+	.over(over),
+	.value({total[11], total[10], total[9], total[8], total[7], total[6], total[5], total[4], total[3], total[2], total[1], total[0]})
+);
+  VHI VCC_cZ (
+	.Z(VCC)
+);
+  VLO GND_cZ (
+	.Z(GND)
+);
+endmodule /* meter */

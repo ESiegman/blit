@@ -955,6 +955,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hvE", "end Tcl session", "End the Tcl session");
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
+    group("h$", "vendor's schematic");
+    cmd("h$s", "show it", "Show the vendor's schematic");
+    cmd("h$t", "worst timing path", "Draw the worst timing path from the vendor's netlist");
+    cmd("h$v", "read it from Vivado", "Read the schematic from Vivado");
     group("hu", "simulation / uvm");
     group("h&", "firmware + design");
     cmd("hT", "targets panel", "Show Targets");

@@ -94,6 +94,7 @@
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appfloorplan.hpp"
+#include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
@@ -2540,14 +2541,18 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "netlistdump") {  // a vendor's schematic: what is drawn, what is chosen, the path
+            std::fprintf(stderr, "%s\n", netlist().dump().c_str());
+        } else if (verb == "netlistwait") {  // the netlist read (or written by Vivado) and drawn (60 s at most)
+            if (!settle_until([&] { return !netlist().busy(); }, 60'000)) std::fprintf(stderr, "netlistwait: still at it\n");
         } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)
             if (!settle_until([&] { return !floorplan().busy(); }, 60'000)) std::fprintf(stderr, "floorplanwait: still at it\n");
-        } else if (verb == "floorplanclick") {  // floorplanclick:NAME, a click on that cell of the floorplan in front, where it is drawn
+        } else if (verb == "floorplanclick" || verb == "netlistclick") {  // floorplanclick:NAME, netlistclick:NAME, a click on that cell of the floorplan or the vendor's schematic in front, where it is drawn
             float x = 0, y = 0;
-            if (!floorplan().window_at(arg, &x, &y)) {
-                std::fprintf(stderr, "floorplanclick: no cell %s on show\n", arg.c_str());
+            if (!(verb == "netlistclick" ? netlist().window_at(arg, &x, &y) : floorplan().window_at(arg, &x, &y))) {
+                std::fprintf(stderr, "%s: no cell %s on show\n", std::string(verb).c_str(), arg.c_str());
             } else {
                 e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 e.button.button = SDL_BUTTON_LEFT;

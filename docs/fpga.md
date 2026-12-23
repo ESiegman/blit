@@ -1,12 +1,13 @@
 # FPGAs
 
-FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, block designs, and software for a processor in the design from its hardware handoff.
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, a new program put in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, the vendor's own schematic, block designs, and software for a processor in the design from its hardware handoff.
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
 into tabs, and openFPGALoader or Vivado programs the board. A placed
 design is drawn on its chip, with its routing congestion
-([the floorplan](#the-floorplan)).
+([the floorplan](#the-floorplan)), and as the cells the vendor's tool made
+of it ([its schematic](#the-vendors-schematic)).
 
 ## FPGA reports
 
@@ -242,6 +243,8 @@ ends, and its clock.
 - `g s` opens the schematic's gate view as a cone back from where the path
   ends (or from the hop), in the instance its name is in.
 - `g f` draws the path (or the hop's) on [the floorplan](#the-floorplan).
+- `g v` draws the path (or the hop's) as cells, from
+  [the vendor's netlist](#the-vendors-schematic).
 
 ## The floorplan
 
@@ -307,6 +310,74 @@ blit_floorplan build/top.floorplan
 A `.floorplan` is text, a tile, cell or module a line, so another tool's
 script can write one too: the format is at the top of
 `src/editor/floorplan.hpp`.
+
+## The vendor's schematic
+
+**Show the vendor's schematic** (`\h$s`) draws the design as the vendor's
+tool made it, after synthesis or after routing: its LUTs, registers,
+carries and block RAMs, and the wires between them, a module at a time.
+(The schematic of the source, by yosys, is
+[another](hdl.md#schematics-and-state-machines).) The netlist is:
+
+- the one in front, else the newest in the project's folder, of the kinds
+  below;
+- else that of the design open in Vivado's [Tcl console](#the-tcl-console).
+
+| File | From |
+|---|---|
+| `.dcp` | a Vivado checkpoint. One that Vivado has encrypted is opened by the Tcl console's Vivado, which writes the netlist out and closes it again |
+| `.edf` `.edn` `.edi` `.edif` | EDIF: Vivado's `write_edif`, Synplify's for Diamond, Radiant and others, yosys's `write_edif` |
+| `_prim.v` `.vm` `.vg` `.vo` `.vqm` `.v` | structural Verilog: Lattice LSE's (Radiant, Diamond), Synplify's, Vivado's `write_verilog`, Quartus's, Gowin's, yosys's |
+| `.json` | yosys's `write_json` |
+
+**Read the schematic from Vivado** (`\h$v`) asks the console's Vivado for
+the design open in it, else for the project's newest checkpoint, also where
+a file could be read: what Vivado writes says which line of the sources
+each cell is from. (A checkpoint read without Vivado, and plain EDIF, have
+no lines: there `gd` goes to the declaration of the signal a register is
+named after.) A build that writes its netlist again draws an open schematic
+again.
+
+Only what is shown is laid out, so a large design opens as fast as a small
+one once its file is read. A module of more than 200 cells shows the 40 that
+make its outputs, to go on from with `<`, `a` and `/`. Registers are drawn
+as registers, and a net with nothing on show at its other end as a named
+stub.
+
+**A timing path**: `n` draws the build's worst [timing path](#the-timing-tab)
+as its cells alone, through whatever modules they are in, its wires lit;
+`gv` in the Timing tab, or `\h$t`, does so from there. `t` on a cell draws
+the worst path that goes through it.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l`, arrows, a click | choose a cell: the next that way, or the one under the click. The bottom row names it, with its type, its LUT table and, on a path, when the signal leaves it |
+| Enter | into a module; a primitive's line in the sources |
+| `gd` | the source line of either |
+| Backspace | what was shown before, or out of the module |
+| `a` | the chosen cell with what drives it and what it drives, in any module |
+| `<` `>` | what drives the chosen cell drawn too, or what it drives |
+| `t` | the worst timing path the cell is on |
+| `n`, Shift+N | the next timing path, or the one before |
+| `m` | the module the cell is in |
+| `/` | find a cell by a part of its name; again: the next |
+| `r` | read the netlist again |
+| `+` `-` `0` | zoom, as in a picture |
+| Esc | let go of what is chosen |
+
+Timing paths are those of Vivado's reports and nextpnr's; Lattice's own
+timing reports are not read as paths. Cells of a path that the netlist does
+not have (another build's) are counted in the bottom row.
+
+A build script can write Vivado's netlist and the lines itself: **Read the
+schematic from Vivado** leaves its Tcl in
+`.blit/netlist/blit_netlist.tcl`; copy that into the project and add, after
+`synth_design` or `route_design`:
+
+```tcl
+source blit_netlist.tcl
+blit_netlist build/top.edf
+```
 
 ## The Pins tab
 

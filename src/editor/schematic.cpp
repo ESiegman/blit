@@ -6,6 +6,7 @@
 #include <map>
 #include <queue>
 #include <set>
+#include <tuple>
 
 namespace blit {
 
@@ -46,6 +47,17 @@ SymOf sym_of(std::string_view t) {
     return {SchNode::kBox, "", false};
 }
 
+// Whether a vendor's primitive is a register, by its type: Xilinx's FDRE and
+// LDCE, Lattice's FD1P3AX and TRELLIS_FF, iCE40's SB_DFFE, Gowin's DFFR,
+// Intel's dffeas.
+bool primitive_flop(std::string_view type) {
+    std::string t(type);
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const std::string_view stem : {"fdre", "fdse", "fdce", "fdpe", "fdcp", "fdrse", "fd1", "fl1", "ldce", "ldpe", "ldcp", "ifs1", "ofs1", "trellis_ff", "sb_dff", "dff", "dlatch"})
+        if (t.starts_with(stem)) return true;
+    return false;
+}
+
 // A flop's label: what kind of register it is, from its type.
 std::string flop_label(std::string_view t) {
     if (t.find("dlatch") != std::string_view::npos || t.find("DLATCH") != std::string_view::npos) return "LATCH";
@@ -53,16 +65,19 @@ std::string flop_label(std::string_view t) {
     return "DFF";
 }
 
+bool clockish(std::string_view pin) { return pin == "CLK" || pin == "C" || pin == "CK" || pin == "clk"; }
+bool resetish(std::string_view pin) {
+    return pin == "SRST" || pin == "ARST" || pin == "CLR" || pin == "R" || pin == "ALOAD" || pin == "PRE" || pin == "CD" || pin == "PD" || pin == "LSR" || pin == "clrn";
+}
+
 // A pin's place in the drawn order: data first, then enables and resets, the clock last.
 int pin_rank(std::string_view p) {
-    if (p == "CLK" || p == "C") return 9;
-    if (p == "SRST" || p == "ARST" || p == "R" || p == "CLR" || p == "ALOAD") return 8;
-    if (p == "EN" || p == "E" || p == "CE") return 7;
+    if (clockish(p)) return 9;
+    if (resetish(p)) return 8;
+    if (p == "EN" || p == "E" || p == "CE" || p == "SP" || p == "ena") return 7;
     return 0;
 }
 
-bool clockish(std::string_view pin) { return pin == "CLK" || pin == "C"; }
-bool resetish(std::string_view pin) { return pin == "SRST" || pin == "ARST" || pin == "CLR" || pin == "R" || pin == "ALOAD"; }
 
 std::string lower(std::string_view s) {
     std::string o(s);
@@ -216,7 +231,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             n.label = sub ? sub->shown : c.type;
         } else if (!c.type.starts_with('$')) {  // (a blackbox, or a vendor's primitive)
             n.kind = SchNode::kCell;
-            n.sym = SchNode::kBox;
+            n.sym = primitive_flop(c.type) ? SchNode::kFlop : SchNode::kBox;
             n.label = c.type;
         } else {
             const SymOf so = sym_of(c.type);
@@ -235,9 +250,17 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                         }
         }
         // Its pins: data first, then enables and resets, the clock last; outputs in order.
+        // (A primitive's that is no register by their names, I0 to I5: a netlist has them in any order.)
         std::vector<size_t> order(c.conns.size());
         for (size_t k = 0; k < order.size(); ++k) order[k] = k;
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return pin_rank(c.conns[a].port) < pin_rank(c.conns[b].port); });
+        if (n.kind == SchNode::kCell && n.sym == SchNode::kBox && !c.type.starts_with('$'))
+            std::ranges::stable_sort(order, {}, [&](size_t k) {
+                const std::string_view p = c.conns[k].port;
+                const size_t stem = p.find_last_not_of("0123456789") + 1;
+                return std::tuple(p.substr(0, stem), p.size(), p.substr(stem));
+            });
+        else
+            std::ranges::stable_sort(order, {}, [&](size_t k) { return pin_rank(c.conns[k].port); });
         const int me = static_cast<int>(s.nodes.size());
         for (const size_t k : order) {
             const NlConn& conn = c.conns[k];
@@ -287,6 +310,12 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 while (j < bits.size() && bits[j] >= 0 && cut.contains(bits[j]) && !driver.contains(bits[j])) ++j;
                 const NlNet* net = m.net_of(bits[i]);
                 std::string name = net && !net->hidden ? net->name : net ? net->name : std::string("net");
+                // (some of a bus, a net a bit: from its last to its first, data[7:0])
+                if (const NlNet* last = j - i > 1 ? m.net_of(bits[j - 1]) : nullptr; net && last && last != net) {
+                    const size_t a = net->name.rfind('['), b = last->name.rfind('[');
+                    if (a != std::string::npos && b == a && net->name.find(']', a) + 1 == net->name.size() && last->name.find(']', b) + 1 == last->name.size() && net->name.compare(0, a, last->name, 0, b) == 0)
+                        name = last->name.substr(0, last->name.size() - 1) + ":" + net->name.substr(a + 1);
+                }
                 if (name.starts_with('$')) name = "\xE2\x80\xA6";
                 else name += " \xE2\x80\xA6";
                 s.stubs.push_back({ld.node, ld.pin, false, name, false, runs++});
@@ -394,6 +423,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 for (const SchPin& p : n.ins) in_w = std::max(in_w, font.width(p.name, small));
                 for (const SchPin& p : n.outs) out_w = std::max(out_w, font.width(p.name, small));
                 w = std::max(sz * 3.6f, in_w + out_w + font.width(n.label, sz, true) + sz * 1.6f);
+                if (!n.type.starts_with('$')) w = std::max(w, font.width(n.name, small));  // (a primitive's own name, under it, is long)
                 h += sz * 0.6f;
                 break;
             }
@@ -611,7 +641,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
     const int nx = static_cast<int>(xs.size()), ny = static_cast<int>(ys.size());
     const bool maze = !s.wires.empty() && static_cast<long long>(nx) * ny <= 3'000'000;  // (past that: each wire across and down, as it comes)
     auto index_of = [](const std::vector<float>& v, float at) {
-        const auto it = std::lower_bound(v.begin(), v.end(), at - 0.005f);
+        const auto it = std::lower_bound(v.begin(), v.end(), at - 0.015f);  // (lines_of drops a pin's line up to 0.01 past another's)
         return static_cast<int>(it - v.begin());
     };
     std::vector<u8> wall, close;
@@ -1033,12 +1063,14 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
     // Wires under the symbols; a bus thicker.
     for (const SchWire& w : s.wires) {
         if (w.pts.size() < 2) continue;
+        const i32 step = s.nodes[static_cast<size_t>(w.from)].on_path;
+        const bool on_path = step >= 0 && s.nodes[static_cast<size_t>(w.to)].on_path == step + 1;
         // (a part of a bus: the bus's width up to its ripper, the part's from there)
         auto stroke = [&](size_t from, size_t to, u32 width) {
             RasterPath path;
             path.move_to(X(w.pts[from].x), Y(w.pts[from].y));
             for (size_t k = from + 1; k <= to; ++k) path.line_to(X(w.pts[k].x), Y(w.pts[k].y));
-            d.shape(std::move(path), {}, wire, width > 1 ? line * 2.4f : line, {}, RasterStroke::kButt);
+            d.shape(std::move(path), {}, on_path ? accent : wire, width > 1 || on_path ? line * 2.4f : line, {}, RasterStroke::kButt);
         };
         const size_t last = w.pts.size() - 1;
         if (w.ripper > 0 && static_cast<size_t>(w.ripper) < last) {
@@ -1188,6 +1220,11 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
                 break;
         }
     }
+}
+
+SchPlace schematic_place(const Schematic& s, float size, float density, float side) {
+    const float margin = 2 * size, w = s.w + 2 * margin, h = s.h + 2 * margin;
+    return {margin, std::min({density, side / std::max(1.0f, w), side / std::max(1.0f, h)}), density};
 }
 
 int schematic_hit(const Schematic& s, float x, float y) {
