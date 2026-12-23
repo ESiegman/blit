@@ -19,6 +19,7 @@
 #include <linux/can.h>
 #include <linux/can/raw.h>
 #include <net/if.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #endif
@@ -258,6 +259,14 @@ struct CanPlayer::Shared {
 
     void run() {
         const std::vector<CanFrame>& frames = *spec.frames;
+#ifdef __linux__
+        // Ahead of the drawing, which would keep a frame waiting where the
+        // processors are few: granted only to users who may ask for it (a
+        // "realtime" group), and python-can's program is then as this
+        // thread. (On macOS a thread is as its maker, blit's most urgent.)
+        const sched_param first{.sched_priority = 1};
+        (void)::sched_setscheduler(0, SCHED_RR, &first);
+#endif
         std::string why;
         const std::unique_ptr<CanSink> sink = spec.open([this] { return stopping(); }, &why);
         if (!sink) return stopping() ? is(kStopped) : is(kFailed, why);
