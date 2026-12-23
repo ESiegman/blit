@@ -36,6 +36,8 @@
 #include "strutil.hpp"
 #include "termtabs.hpp"
 
+extern char** environ;
+
 namespace blit {
 
 namespace {
