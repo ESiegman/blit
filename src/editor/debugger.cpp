@@ -2643,9 +2643,19 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
     host_.job([this, program, file, elfs = host_.dump_elfs()](std::stop_token stop) -> std::function<void()> {
         constexpr u64 kMost = 1ull << 30;
         std::string bytes, why;
-        auto said = [this, file](const std::string& w) -> std::function<void()> { return [this, file, w] { host_.notify(base_name(file) + ": " + w, 2); }; };
+        auto said = [this, file](const std::string& w) -> std::function<void()> {
+            return [this, file, w] {
+                host_.unnotify_starting("Reading " + base_name(file));
+                host_.notify(base_name(file) + ": " + w, 2);
+            };
+        };
         if (!fs_read_whole(file, &bytes, &why, kMost, stop)) return said(why);
         if (!dump_format_of(bytes)) {
+            if (!program.empty())  // (of the program named: a core of a kind the debugger may know)
+                return [this, program, file] {
+                    host_.unnotify_starting("Reading " + base_name(file));
+                    debug_core_open(program, file);
+                };
             std::string kinds;
             for (const DumpFormat& f : dump_formats()) kinds += (kinds.empty() ? "" : ", ") + std::string(f.name);
             return said("no core dump blit knows (an ELF core, or one of: " + kinds + ")");
@@ -2681,6 +2691,7 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
         for (const std::string& e : elfs())
             if (std::shared_ptr<const DumpImage> d = open(e, &here)) return [this, e, here, file, local, d] { debug_dump_open(e, here, file, local, d); };
         return [this, file, mismatch] {
+            host_.unnotify_starting("Reading " + base_name(file));
             if (!mismatch.empty()) host_.notify("No ELF of the project's made this dump: " + mismatch, 1);
             const std::string root = host_.folder();
             host_.ask(Host::kFile, "The ELF the dump is of", (root.empty() ? host_.default_workdir() : root) + "/", [this, file](const std::string& p) { debug_dump(full_path(p), file); });
@@ -2688,6 +2699,7 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
     });
 }
 void Debugger::debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump) {
+    host_.unnotify_starting("Reading " + base_name(file));
     State& u = *s_;
     Board board;  // (for its gdb: the project's own, for a program of the project's here)
     BuildTask task;

@@ -754,6 +754,7 @@ void Builds::build_sync() {
         }
     }
     if (pick) {
+        host_.unnotify_starting("Listing what ");
         u.choosing = false;
         if (pick->root != u.root) {  // (the folder left since)
         } else if (!pick->why.empty()) {

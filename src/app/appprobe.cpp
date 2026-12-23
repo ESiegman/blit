@@ -19,6 +19,7 @@
 #include <optional>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "appprobe.hpp"
 #include "boarddebug.hpp"
@@ -67,6 +68,9 @@ struct ProbesFeature::ProbeUi {
     std::optional<Matched> matched;  // (mu)
     std::unordered_map<std::string, std::pair<std::string, std::string>> picked;  // by folder: the probe chosen of several (its ids and serial number)
     bool busy = false;           // listing, or writing
+    bool matching = false;       // that listing is match's
+    bool choosing_next = false;  // the picker was asked for meanwhile, with what it is for
+    std::function<void()> choose_next;
     std::function<void()> after; // what the board was chosen for (Flash with none): done once it is written
     std::vector<ProbeRow> rows;  // the last listing's, for the tests
     // Last, so that it is joined first, while all it uses is still there.
@@ -197,7 +201,10 @@ void ProbesFeature::choose(std::function<void()> after) {
     if (root.empty()) return status_.notify("Open a folder first");
     if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
     ProbeUi& u = *probeui_;
-    if (u.busy) return;
+    if (u.busy) {
+        if (u.matching) u.choose_next = std::move(after), u.choosing_next = true;  // (the picker's place, once the probes are listed)
+        return;
+    }
     u.after = std::move(after);
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
@@ -225,7 +232,7 @@ void ProbesFeature::match(const Board& board, std::function<void(const Board*)> 
     ProbeUi& u = *probeui_;
     if (u.busy) return go(nullptr);
     if (u.worker.joinable()) u.worker.join();
-    u.busy = true;
+    u.busy = u.matching = true;
     u.worker = std::jthread([&u, root = workspace_.build_root(), board, go = std::move(go)]() mutable {
         Matched m{root, std::move(board), {}, std::move(go)};
         std::vector<UsbDevice> devices;
@@ -261,7 +268,11 @@ void ProbesFeature::sync() {
         w.swap(u.wrote);
     }
     if (m) {
-        u.busy = false;
+        u.busy = u.matching = false;
+        if (std::exchange(u.choosing_next, false)) {  // (the user would rather choose)
+            m->go(nullptr);
+            return choose(std::exchange(u.choose_next, {}));
+        }
         if (m->root != workspace_.build_root()) return m->go(nullptr);
         auto with = [m = *m](const ProbeRow& r) {
             Board b = m.board;

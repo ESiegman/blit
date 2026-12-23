@@ -185,7 +185,8 @@ def test_native_sim(t):
         if not (shutil.which("lldb-dap") or shutil.which("gdb")):
             t.skip("no lldb-dap nor gdb here")
         b("open:%s/src/host.c;break:11;key:F5;debugwait:stopped" % app)
-        t.check("debugged", b.last("debugdump").split("; vars")[0], "stopped (breakpoint); stack: main@11")
+        # (What called main, the C library's, is named by one debugger and not by another.)
+        t.check("debugged", " ".join(b.last("debugdump").split("; vars")[0].split(" ")[:4]), "stopped (breakpoint); stack: main@11")
         b("key:shift+F5;debugwait:idle")
     finally:
         end(t, b)

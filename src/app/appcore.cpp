@@ -1543,6 +1543,7 @@ struct App::Lent final : AppCore {
     DeviceDesk& devices() override { return desk; }
     void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
     void probe_match(const Board& board, std::function<void(const Board*)> go) override { app.probe_picker().match(board, std::move(go)); }
+    bool probe_busy() override { return app.probe_picker().busy(); }
     void serial_monitor(const SerialPortId& id) override { app.serial_mon().monitor(id); }
     void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
     void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }

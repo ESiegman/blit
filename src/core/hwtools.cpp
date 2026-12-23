@@ -146,6 +146,9 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
             if (a[i].empty() || a[i][0] == '-') continue;
             for (const std::string_view s : {"flash", "debug", "debugserver", "attach", "rtt", "erase"})
                 if (a[i] == s) return "west " + a[i];
+            // (west build's own targets: -t flash)
+            for (size_t k = i + 1; a[i] == "build" && k + 1 < a.size() && a[k] != "--"; ++k)
+                if ((a[k] == "-t" || a[k] == "--target") && (hw_target(a[k + 1]) || a[k + 1] == "debug" || a[k + 1] == "debugserver" || a[k + 1] == "attach")) return "west build -t " + a[k + 1];
             return {};  // (west's first word is its command)
         }
         return {};
