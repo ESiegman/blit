@@ -32,8 +32,10 @@ public:
     void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
     bool timing_key(const SDL_KeyboardEvent& k);
     std::string timing_dump();
+    void began(u64 term, const std::string& key, const std::string& kind, const std::string& cmd, const std::string& dir, i64 started);
     void ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
     void sync();
+    u64 runs_kept() const;  // (goes up as a run is kept in the project's state.db)
     void show_results();
     void picture(bool routed);
     bool busy() const;

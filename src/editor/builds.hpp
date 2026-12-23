@@ -131,6 +131,8 @@ public:
         virtual void run_crashed(const std::string&, const std::string&, const std::string&, i64) {}  // (a run ended by a crash signal: its core or crash report offered)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
         // (An FPGA build's: what it came to read from the reports it wrote and its output, appfpgaresults.cpp.)
+        // And as a task's run begins, if it is one: its sources as they are now.
+        virtual void fpga_began(u64 doc, const std::string& key, const std::string& kind, const std::string& cmd, const std::string& dir, i64 started_at) = 0;
         virtual void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) = 0;
         virtual void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) = 0;  // (a GPU program's: its kernel log, its resource remarks, its rocr-debug-agent dump)
         // A task's run that went well: benchmark results it wrote (to a file
