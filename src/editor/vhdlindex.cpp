@@ -376,7 +376,7 @@ void vhdl_index_into(const std::string& path, std::string_view text, HdlIndex* i
             continue;
         }
         if (w == "package" && i + 2 < stop && t[i + 1].low == "body") {  // (its subprograms' bodies: nothing for the index)
-            size_t k = declarations(s, i + 3, stop, nullptr, nullptr);
+            size_t k = declarations(s, i + 4, stop, nullptr, nullptr);
             i = to_semi(t, k, stop);
             continue;
         }

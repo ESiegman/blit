@@ -19,11 +19,15 @@ RtlExpr rtl_equal(RtlExpr a, RtlExpr b, bool same) {
         if (b.one == same) return a;
         std::vector<RtlExpr> kids;
         kids.push_back(std::move(a));
-        return rtl_make(RtlExpr::Op::kNot, std::move(kids));
+        RtlExpr e = rtl_make(RtlExpr::Op::kNot, std::move(kids));
+        e.mark = "!";
+        return e;
     }
     std::vector<RtlExpr> kids;
     kids.push_back(std::move(a)), kids.push_back(std::move(b));
-    return rtl_make(RtlExpr::Op::kOther, std::move(kids));
+    RtlExpr e = rtl_make(RtlExpr::Op::kOther, std::move(kids));
+    e.mark = same ? "==" : "!=";
+    return e;
 }
 
 bool rtl_reads_signal(const RtlExpr& e) { return e.op == RtlExpr::Op::kSignal || std::ranges::any_of(e.kids, rtl_reads_signal); }
