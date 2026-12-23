@@ -19,6 +19,10 @@
 // in colour, timestamp, message, place), and the keys 1 to 5 show only
 // trace and up, debug and up, ... error alone, drawing again from the
 // records kept (none is dropped).
+//
+// What the stream did not deliver (streamloss.hpp) is noted in the tab where
+// it is missing, said once, and kept with its name and for the Stream
+// health tab (health()).
 #include <atomic>
 #include <deque>
 #include <memory>
@@ -31,6 +35,7 @@
 #include "loopback.hpp"
 #include "sysview.hpp"
 #include "rtt.hpp"
+#include "streamloss.hpp"
 #include "streamtab.hpp"
 #include "timebus.hpp"
 
@@ -44,6 +49,18 @@ struct LinkSpec {
     std::string elf;         // defmt's ELF
     std::string dir;         // defmt-print's folder (the project's: its places are relative to it)
     LoopbackDial dial;       // (the link's way of connecting: empty, TCP here)
+};
+
+// A stream as the Stream health tab shows it.
+struct StreamHealth {
+    bool open = false;
+    u64 came = 0;       // bytes, since the tab opened
+    bool has_ring = false;
+    RttRing ring;       // an RTT channel's, as last looked at
+    u64 most = 0, waited = 0;  // (the most it has held; how long the firmware waited for room, ns)
+    std::string sum;    // what was lost in all, "" nothing
+    u64 losses = 0;     // (in how many places)
+    std::vector<StreamLoss> last;
 };
 
 class LinkTab final : public StreamTab {
@@ -93,6 +110,12 @@ public:
     std::string sysview_bytes();
     std::string sysview_summary();
     void sysview_restart();
+    // Losses found beside the stream (its ring, looked at by apprtt.cpp),
+    // and the ring as it is; all that is known of it; that forgotten.
+    void lost(const std::vector<StreamLoss>& losses);
+    void ring_is(const RttRing& ring, u64 most, u64 waited);
+    StreamHealth health();
+    void health_clear();
     // defmt's: the lowest level shown (1 trace .. 5 error), drawn again.
     bool defmt() const { return spec_.plan.defmt; }
     void set_level(int lowest);
@@ -106,6 +129,8 @@ private:
     void defmt_run(std::stop_token stop);       // (its thread: its records read)
     void defmt_record(const DefmtRecord& r);
     void make_link();
+    void lose(const StreamLoss& l, bool in_text);  // (mu_ held; in_text: the stream says it itself)
+    void lose_due(bool end);                       // (mu_ held)
     void tail_run(std::stop_token stop);  // (a file's: read as it grows)
 
     LinkSpec spec_;
@@ -136,6 +161,17 @@ private:
     SysviewDecoder sv_dec_{false};
     bool sv_full_ = false;  // (256 MB kept: no more)
     void sysview_start();  // (the target told to start recording, and asked for its tasks and its description)
+
+    // What was lost (mu_).
+    LossBook book_;
+    LossGather gather_;
+    bool gathered_noted_ = true;  // (what is being gathered is to have a note in the tab)
+    u64 lost_said_ = 0;
+    u64 came_ = 0;
+    bool has_ring_ = false;
+    RttRing ring_;
+    u64 ring_most_ = 0, ring_waited_ = 0;
+    LossLines loss_lines_;  // (the link's thread)
 
     // The board's clock heard (defmt's thread, or the link's for SWO).
     std::mutex clock_mu_;

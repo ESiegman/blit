@@ -42,6 +42,16 @@
 # SystemView names its channel, and sends that file's bytes once its host
 # has sent the start command (1) down it, as SEGGER_SYSVIEW.c does; the
 # commands it got logged ("sysview commands ...").
+# $FAKE_RTT_RING, if set ("RATE FOR SIZE"): the firmware's side of channel 0
+# too, and OpenOCD's `read_memory ADDR 32 N` (src/target/target.c) of its
+# control block: a ring of SIZE bytes, written to in numbered lines, two a
+# second, but RATE bytes a second for FOR seconds, 2 s after its client
+# came; read, up to 1024 bytes ten times a second (src/rtt/rtt.c), into the
+# channel's server. A line with no room is skipped, as SEGGER_RTT.c does in
+# its default mode, and at the end "ring skipped N bytes" logged. The block
+# is 16 bytes into the memory `rtt setup` names.
+# $FAKE_SWO_OVERFLOWS, if set (N): N of the ITM's overflow packets after the
+# rest of the SWO's bytes, 20 ms apart.
 # $FAKE_RTT_LOG, if set, gets a line for each command, connection and
 # config string, for the tests to read.
 import os
@@ -65,6 +75,68 @@ UP = int(os.environ.get("FAKE_RTT_UP", "2"))
 FRAMES = os.environ.get("FAKE_RTT_FRAMES")
 NO_SETUP = os.environ.get("FAKE_RTT_NO_SETUP")  # (an OpenOCD whose rtt has only its server, as Espressif's: each of setup, start, channels answered with its usage)
 TAG = os.environ.get("FAKE_RTT_TAG", "").encode()  # (before each line: which board's it is)
+
+
+RING = os.environ.get("FAKE_RTT_RING")
+SWO_OVERFLOWS = int(os.environ.get("FAKE_SWO_OVERFLOWS", "0"))
+
+
+class Ring:
+    """Channel 0's up-buffer: its firmware and its reader played by the clock."""
+
+    def __init__(self, rate, for_s, size):
+        self.rate, self.for_s, self.size = rate, for_s, size
+        self.wr = self.rd = self.n = self.skipped = 0
+        self.data = bytearray(size)
+        self.mu = threading.Lock()
+
+    def block(self, up):
+        with self.mu:
+            b = b"SEGGER RTT".ljust(16, b"\0") + up.to_bytes(4, "little") + (1).to_bytes(4, "little")
+            for v in (0x08001000, 0x20001000, self.size, self.wr, self.rd, 0):
+                b += v.to_bytes(4, "little")
+            for _ in range(up - 1):
+                for v in (0x08001010, 0x20002000, 1024, 0, 0, 0):
+                    b += v.to_bytes(4, "little")
+            return b
+
+    def write(self):
+        self.n += 1
+        line = b"sample %06d: 21.5 C, 1013 hPa, 40 %%\r\n" % self.n
+        with self.mu:
+            if (self.rd - self.wr - 1) % self.size < len(line):
+                self.skipped += len(line)
+            else:
+                for c in line:
+                    self.data[self.wr] = c
+                    self.wr = (self.wr + 1) % self.size
+        return len(line)
+
+    def read(self):
+        with self.mu:
+            n = min((self.wr - self.rd) % self.size, 1024)
+            out = bytes(self.data[(self.rd + i) % self.size] for i in range(n))
+            self.rd = (self.rd + n) % self.size
+        return out
+
+    def run(self, client):
+        start = time.time()
+        due, read, told = start, start, False
+        while True:
+            now = time.time()
+            fast = 2 <= now - start < 2 + self.for_s
+            if now - start >= 2 + self.for_s and not told:
+                told = True
+                log("ring skipped %d bytes" % self.skipped)
+            while due <= now:
+                due += self.write() / self.rate if fast else 0.5
+            if read <= now:
+                read += 0.1
+                client.sendall(self.read())
+            time.sleep(0.001)
+
+
+ring = Ring(*[int(x) for x in RING.split()]) if RING else None
 
 
 def log(text):
@@ -151,6 +223,8 @@ def channel_client(c, ch, choose=False):
 
     threading.Thread(target=reader, daemon=True).start()
     try:
+        if ring and ch == 0:
+            ring.run(c)
         if name == "SysView":
             started.wait(10)
             c.sendall(open(SYSVIEW, "rb").read())
@@ -217,6 +291,9 @@ def swo_server(port):
             c, _ = s.accept()
             log("swo connected %d" % port)
             c.sendall(swo_bytes())
+            for _ in range(SWO_OVERFLOWS):
+                time.sleep(0.02)
+                c.sendall(bytes([0x70]))
 
     threading.Thread(target=loop, daemon=True).start()
 
@@ -237,7 +314,8 @@ def openocd(argv):
     state = {"tries": 0, "setup": None}
 
     def answer(cmd):
-        log("tcl " + cmd)
+        if not cmd.startswith("read_memory"):  # (some hundred a second)
+            log("tcl " + cmd)
         w = cmd.split()
         if NO_SETUP and w[:2] in (["rtt", "setup"], ["rtt", "start"], ["rtt", "channels"]):
             return "rtt\n  rtt server\n    rtt server start <port> <channel> [message]\n    rtt server stop <port>"
@@ -264,6 +342,10 @@ def openocd(argv):
                 log("rtt server %s busy" % w[3])
                 return "couldn't bind rtt to socket on port %s: Address already in use" % w[3]
             return ""
+        if ring and w[:1] == ["read_memory"]:
+            at, n = int(w[1], 0) - int(state["setup"] or "0", 0), int(w[3])
+            b = (bytes(16) + ring.block(UP)).ljust(4096, b"\0")[at:at + 4 * n]
+            return " ".join("0x%08x" % int.from_bytes(b[i:i + 4], "little") for i in range(0, len(b), 4))
         return "invalid command name \"%s\"" % w[0]
 
     while True:

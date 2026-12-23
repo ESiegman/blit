@@ -148,6 +148,7 @@ class DevDocsFeature;
 class OwnCrashFeature;
 class CrashFeature;
 class RtosFeature;
+class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
 class ChipFeature;
@@ -2026,6 +2027,7 @@ private:
     OwnCrashFeature& own_crashes();
     CrashFeature& crash_decode();
     RtosFeature& rtos();
+    StreamHealthFeature& stream_health();
     PioFeature& pio();
     RegsFeature& regs();
     ChipFeature& chip();

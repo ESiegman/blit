@@ -150,6 +150,7 @@ target_sources(blit PRIVATE
   libfuzz.cpp
   libraries.cpp
   linktab.cpp
+  streamloss.cpp
   lintwaive.cpp
   littests.cpp
   livewatch.cpp

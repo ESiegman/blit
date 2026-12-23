@@ -4,10 +4,15 @@
 // the tasks, their states, what they wait on, their stacks; the queues,
 // semaphores and mutexes the registry names; FreeRTOS's heap (heap_4's
 // free list, with and without the heap protector's canary; heap_1; none);
-// Zephyr's and ThreadX's threads.
+// Zephyr's and ThreadX's threads, and Zephyr's kernel objects; each task's
+// share of the CPU; the kernel read while it runs, its memory changing
+// between the reads and in the middle of one.
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "rtos.hpp"
 
@@ -105,6 +110,138 @@ static RtosView walk(const RtosLayout& l, const Target& t, int* rounds) {
         for (const auto& [a, n] : want) m.take(a, t.read(a, n), n);
     }
     return v;
+}
+
+// Shares of the CPU.
+static void shares_of_the_cpu() {
+    auto shares = [](const RtosView& v) {
+        std::string out;
+        for (const RtosTask& k : v.tasks) {
+            char b[48];
+            std::snprintf(b, sizeof b, "%s %.1f, ", k.name.c_str(), k.share);
+            out += b;
+        }
+        char b[80];
+        std::snprintf(b, sizeof b, "busy %.1f, %s", v.busy, v.share_from.c_str());
+        return out + b;
+};
+    // (Three tasks' counts, in 32 bits, at a time and tick.)
+    auto counted = [](i64 tick, u32 a, u32 b, u32 idle) {
+        RtosView v;
+        v.tick = tick;
+        v.current = {1};
+        const std::pair<const char*, u32> of[] = {{"a", a}, {"b", b}, {"IDLE", idle}};
+        for (u64 i = 0; i < 3; ++i) {
+            RtosTask k;
+            k.tcb = i + 1, k.name = of[i].first, k.run_time = of[i].second, k.run_bits = 32, k.state = i ? "ready" : "running";
+            v.tasks.push_back(k);
+        }
+        return v;
+};
+    constexpr u64 kMs = 1'000'000;
+    RtosShares s;
+    RtosView v = counted(100, 1000, 0xFFFFFF00u, 5000);
+    s.take(&v, 1000 * kMs);
+    check("one reading says nothing", shares(v), "a -1.0, b -1.0, IDLE -1.0, busy -1.0, ");
+    v = counted(1100, 1300, 0xFFFFFF00u + 600u, 5100);  // (b's count wrapped)
+    s.take(&v, 2000 * kMs);
+    check("counted", shares(v), "a 30.0, b 60.0, IDLE 10.0, busy 90.0, counted by the kernel");
+    v = counted(2100, 1300, 344, 6100);
+    s.take(&v, 3000 * kMs);
+    check("over the last two seconds", shares(v), "a 15.0, b 30.0, IDLE 55.0, busy 45.0, counted by the kernel");
+    v = counted(3100, 1300, 344, 7100);
+    s.take(&v, 4000 * kMs);
+    check("older ones forgotten", shares(v), "a 0.0, b 0.0, IDLE 100.0, busy 0.0, counted by the kernel");
+    v = counted(4100, 1300, 344, 7100);
+    s.take(&v, 5000 * kMs);
+    v = counted(5100, 1300, 344, 7100);
+    s.take(&v, 6000 * kMs);
+    check("one running all along, counted when it is switched out", shares(v), "a 100.0, b 0.0, IDLE 0.0, busy 100.0, counted by the kernel");
+    v = counted(10, 5, 5, 5);
+    s.take(&v, 7000 * kMs);
+    check("reset: begun again", shares(v), "a -1.0, b -1.0, IDLE -1.0, busy -1.0, ");
+    // (No count: which one runs, looked at.)
+    s.clear();
+    auto uncounted = [&] {
+        RtosView u = counted(1, 0, 0, 0);
+        for (RtosTask& k : u.tasks) k.run_time = -1;
+        return u;
+};
+    for (u64 i = 0; i < 8; ++i) s.saw({i % 4 ? 3u : 2u}, 1000 * kMs + i * kMs);
+    v = uncounted();
+    s.take(&v, 1010 * kMs);
+    check("too few looks", shares(v), "a -1.0, b -1.0, IDLE -1.0, busy -1.0, ");
+    for (u64 i = 0; i < 10; ++i) s.saw({i % 2 ? 3u : 2u}, 1020 * kMs + i * kMs);
+    v = uncounted();
+    s.take(&v, 1040 * kMs);
+    check("sampled", shares(v), "a 10.0, b 35.0, IDLE 55.0, busy 45.0, sampled 20 times");
+    for (u64 i = 0; i < 10; ++i) s.saw({1, 3}, 8000 * kMs + i * kMs);
+    v = uncounted();
+    v.current = {1, 3};
+    s.take(&v, 8020 * kMs);
+    check("two cores, the older looks forgotten", shares(v), "a 50.0, b 0.0, IDLE 50.0, busy 50.0, sampled 11 times");
+}
+
+// Read while it runs.
+static void read_while_it_runs(const RtosLayout& l) {
+    RtosLayout lt = l;
+    lt.types["tcb"]["ulRunTimeCounter"] = {84, 4};
+    lt.type_size["tcb"] = 88;
+    lt.read("S uxCurrentNumberOfTasks 536871124 4\n");
+    check("this build counts time", std::string(lt.counts_time() ? "yes" : "no") + (l.counts_time() ? " yes" : " no"), "yes no");
+    Target r;
+    for (u64 a = kRam; a < kRam + 0x7000; ++a) r.b[a] = 0;
+    const u64 rest = task(r, 0, "IDLE", 0, 64), work = task(r, 1, "work", 2, 200), wait = task(r, 2, "wait", 3, 96);
+    auto lists = [&](const std::vector<u64>& ready2, const std::vector<u64>& delayed) {
+        r.list(0x20000004 + 0 * 20, {rest + 4});
+        for (u64 p = 1; p < 5; ++p) r.list(0x20000004 + p * 20, {});
+        r.list(0x20000004 + 2 * 20, ready2);
+        r.list(0x20000068, delayed);
+        for (const u64 a : {0x2000007Cu, 0x20000090u, 0x200000A4u, 0x200000B8u}) r.list(a, {});
+};
+    lists({work + 4}, {wait + 4});
+    r.w(0x20000000, work), r.w(0x200000CC, 1000), r.w(0x200000D0, 1), r.w(0x200000D4, 3), r.w(work + 84, 700), r.w(rest + 84, 50);
+    int reads = 0;
+    std::function<void(int)> meanwhile;
+    const RtosLive::Read read = [&](u64 a, u32 n, std::string* b, std::string* why) {
+        if (meanwhile) meanwhile(reads);
+        ++reads;
+        *b = r.read(a, n);
+        if (b->size() == n) return true;
+        *why = "no memory there";
+        return false;
+};
+    RtosLive live(lt);
+    auto states = [](const RtosView& v) {
+        std::string out;
+        for (const RtosTask& k : v.tasks) out += k.name + " " + k.state + ", ";
+        return out + std::to_string(v.tick);
+};
+    RtosView v;
+    std::string why;
+    check("read", live.pass(read, 1'000'000'000, &v, &why) ? states(v) : "no: " + why, "wait blocked, work running, IDLE ready, 1000");
+    const int first = std::exchange(reads, 0);
+    lists({work + 4, wait + 4}, {});
+    r.w(0x20000000, wait), r.w(0x200000CC, 1500), r.w(work + 84, 1000), r.w(rest + 84, 150);
+    check("read again, changed", live.pass(read, 1'500'000'000, &v, &why) ? states(v) : "no: " + why, "wait running, work ready, IDLE ready, 1500");
+    if (reads >= first) std::printf("FAIL: the second read took %d reads, the first %d\n", reads, first), ++failed;
+    char got_share[64];
+    std::snprintf(got_share, sizeof got_share, "%.0f %.0f %.0f, busy %.0f", v.tasks[0].share, v.tasks[1].share, v.tasks[2].share, v.busy);
+    check("its shares", got_share, "0 75 25, busy 75");
+    // (Taken off one list and not on the next yet, as the lists are read: still there.)
+    lists({work + 4}, {});
+    r.w(0x20000000, work), r.w(wait + 20, 0);
+    check("a task between two lists", live.pass(read, 2'000'000'000, &v, &why) ? states(v).substr(0, 5) + std::to_string(v.tasks.size()) : "no: " + why, "wait 3");
+    // (Deleted: the kernel counts two.)
+    r.w(0x200000D4, 2);
+    check("a task deleted", live.pass(read, 2'500'000'000, &v, &why) ? states(v) : "no: " + why, "work running, IDLE ready, 1500");
+    // (The board gone.)
+    const Target had = std::exchange(r, {});
+    reads = 0;
+    check("nothing can be read", live.pass(read, 3'000'000'000, &v, &why) ? "read" : why, "no memory there");
+    if (reads > 3) std::printf("FAIL: %d reads of a board that gives none\n", reads), ++failed;
+    r = had;
+    check("and back", live.pass(read, 3'500'000'000, &v, &why) ? states(v) : "no: " + why, "work running, IDLE ready, 1500");
 }
 
 int main() {
@@ -271,6 +408,44 @@ int main() {
               "0x20001400: dead, priority 3 \xC2\xB7 stack 992 B free, least 960 B of 1024 B | "
               "sleeper: blocked, priority 7, waiting for a delay (or not started) \xC2\xB7 stack 976 B free, least 928 B of 1024 B | "
               "idle: ready, priority 15 \xC2\xB7 stack 992 B free, least 960 B of 1024 B | ");
+        // Its objects, those that are variables: a full message queue (sysworkq waits to
+        // send to it), a semaphore without a limit, a mutex main holds, a FIFO of two items.
+        RtosLayout zo = z;
+        zo.read("Z zmsgq 64\nT zmsgq wait_q 0 8\nT zmsgq msg_size 12 4\nT zmsgq max_msgs 16 4\nT zmsgq used_msgs 36 4\n"
+                "Z zsem 24\nT zsem wait_q 0 8\nT zsem count 8 4\nT zsem limit 12 4\n"
+                "Z zmutex 20\nT zmutex wait_q 0 8\nT zmutex owner 8 4\nT zmutex lock_count 12 4\n"
+                "Z zqueue 24\nT zqueue data_q 0 8\nT zqueue data_q.head 0 4\nT zqueue wait_q 12 8\n"
+                "S curr_tick 536871424 8\n"
+                "O zmsgq 536871936 samples\nO zsem 536872064 ticks\nO zsem 536872192 ready\nO zmutex 536872320 lock\nO zqueue 536872448 fifo\nO other 1 x\n");
+        check("the objects read", std::to_string(zo.objects.size()), "6");
+        zt.w(0x20000200, 987654, 8);
+        zt.w(0x20000400 + 12, 16), zt.w(0x20000400 + 16, 4), zt.w(0x20000400 + 36, 4);
+        zt.w(0x20000480 + 8, 7), zt.w(0x20000480 + 12, 0xFFFFFFFF);
+        zt.w(0x20000500 + 8, 0), zt.w(0x20000500 + 12, 1), zt.w(t3 + 12, 2, 1), zt.w(t3 + 8, 0x20000500);
+        zt.w(0x20000580 + 8, t0), zt.w(0x20000580 + 12, 1);
+        zt.w(0x20000600, 0x20000700), zt.w(0x20000700, 0x20000740 | 1), zt.w(0x20000740, 0);
+        auto queues_of = [](const RtosView& q) {
+            std::string out;
+            for (const RtosQueue& x : q.queues) out += x.name + ": " + rtos_queue_words(x) + " | ";
+            return out;
+        };
+        int zrounds = 0;
+        zv = walk(zo, zt, &zrounds);
+        check("Zephyr's objects", queues_of(zv),
+              "samples: queue, 4 of 4 waiting (16 B each) \xC2\xB7 sending: sysworkq | ticks: counting semaphore, 7 | "
+              "ready: binary semaphore, 0 of 1 \xC2\xB7 taking: sleeper | lock: mutex, held by main | fifo: queue, 2 waiting | ");
+        check("Zephyr's waits by name", zv.tasks[0].waiting + ", " + zv.tasks[3].waiting + ", tick " + std::to_string(zv.tick), "sending to samples, taking ready, tick 987654");
+        // (Read as it runs: an item taken off and used for something else, whose first word is no item's.)
+        zt.w(0x20000700, 0x61626364);
+        RtosMemory lm;
+        for (int i = 0; i < 50; ++i) {
+            rtos_walk(zo, lm, &zv, {{}, true});
+            const auto want = lm.wanted();
+            if (want.empty()) break;
+            lm.clear_wanted();
+            for (const auto& [ad, len] : want) lm.take(ad, zt.read(ad, len), len);
+        }
+        check("a list changing as it is read", rtos_queue_words(zv.queues.back()), "queue");
         RtosLayout nomon = z;
         nomon.types["zkernel"].erase("threads");
         rtos_walk(nomon, zm, &zv);
@@ -317,6 +492,13 @@ int main() {
               "rx: blocked, priority 4, waiting for queue uart queue \xC2\xB7 stack 974 B free, least 924 B of 1024 B | "
               "blinky: blocked, priority 8, waiting for a delay \xC2\xB7 stack 992 B free, least 960 B of 1024 B | ");
     }
+
+    // ---- whether a firmware has a kernel, by its symbols
+    for (const auto& [name, want] : std::vector<std::pair<std::string, bool>>{{"pxReadyTasksLists", true}, {"_kernel", true}, {"_tx_thread_created_ptr", true}, {"main", false}})
+        check(("a kernel by " + name).c_str(), rtos_in([&](std::string_view s) { return s == name; }) ? "yes" : "no", want ? "yes" : "no");
+
+    shares_of_the_cpu();
+    read_while_it_runs(l);
 
     // A task switched out by FreeRTOS's ARM_CM3 port: r4-r11, then the
     // core's frame (r0-r3, r12, lr, pc, xPSR); and by ARM_CM4F's, with
