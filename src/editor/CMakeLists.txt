@@ -162,6 +162,8 @@ target_sources(blit PRIVATE
   lintwaive.cpp
   littests.cpp
   livewatch.cpp
+  lockorder.cpp
+  logpoints.cpp
   loginpath.cpp
   logread.cpp
   matrixedit.cpp
@@ -353,6 +355,7 @@ target_sources(blit PRIVATE
   usbdesc.cpp
   valgrind.cpp
   variants.cpp
+  vecregs.cpp
   vhdlindex.cpp
   vivadomsgs.cpp
   vivadoproj.cpp

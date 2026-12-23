@@ -710,6 +710,12 @@ std::vector<Leaf> leader_tree() {
     cmd("dH", "debug under reset", "Debug the board, connecting under reset");
     cmd("dO", "another session", "Start another debugging session");
     cmd("dL", "debugger's log", "Show the debugger's log");
+    group("d,", "data");
+    cmd("d,v", "vector registers", "Show the vector registers");
+    cmd("d,l", "log points", "Show what the log points say");
+    cmd("d,p", "plot log points", "Plot the log points' numbers");
+    cmd("d,o", "lock order", "Show the order threads take locks");
+    cmd("d,r", "record lock order", "Record the order threads take locks (on or off)");
     group("dM", "memory");
     cmd("dMn", "next page", "Next page of memory");
     cmd("dMp", "previous page", "Previous page of memory");

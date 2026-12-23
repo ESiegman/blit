@@ -77,12 +77,15 @@
 #include "render.hpp"
 #include "elf.hpp"
 #include "livewatch.hpp"
+#include "lockorder.hpp"
+#include "logpoints.hpp"
 #include "rtos.hpp"
 #include "streamplot.hpp"
 #include "rtt.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vecregs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -685,6 +688,12 @@ struct DebugSession {
     u32 sweep_to = 0;
     std::string reason_next;  // (the next stop's reason, said so: the recording's end, a hit gone to)
     bool python_helpers = false;  // (blit's gdb Python defined in this session)
+    // The order its threads take locks in, while that is recorded (the
+    // debugger told so: lockorder.hpp); why it is not, where it cannot be.
+    std::shared_ptr<LockRecord> locks;
+    LockFeed lock_feed;
+    std::string locks_why;
+    bool locks_wait = false;  // (lldb's begin at main: lock_enable_command, where the first stop finds none was reached)
     // Run to the cursor: a breakpoint there until the next stop.
     std::string run_to_path;
     u32 run_to_line = 0;
@@ -957,6 +966,11 @@ struct Debugger::State : DebugSession {
         if (!b.hits.empty() && python.empty() && !script && used != "debugpy" && !hit_number(b.hits)) return "this debugger takes a hit count as a number (the hit it stops from)";
         return {};
     }
+    LogBook logs;  // what the logpoints have said, since the last session began on its own
+    // "Record the order threads take locks" is on; and the record last begun
+    // (kept to be looked at once its session has ended).
+    bool lock_record = false;
+    std::shared_ptr<const LockRecord> locks_shown;
     std::vector<std::string> functions;  // breakpoints by a function's name
     // The file whose gutter was drawn last: its full path and breakpoints, kept
     // while gen_ stands (the gutter asks about each line).
@@ -1657,7 +1671,7 @@ void Debugger::debug_send_breaks(const std::string& path) {
                 if (u.script) hits = u.script->hits(hits);
                 a += ",\"hitCondition\":" + json::quoted(hits);
             }
-            if (!b.log.empty()) a += ",\"logMessage\":" + json::quoted(b.log + "\n");
+            if (!b.log.empty()) a += ",\"logMessage\":" + json::quoted(log_mark(u.logs.point(path, l + 1, b.log), b.log) + "\n");
             a += "}";
             first = false;
         }
@@ -2254,6 +2268,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.origins.clear(), u.origin_watch = 0;
     u.sweep = DebugSession::kSweepNone, u.hits.clear(), u.hits_at.clear();
     u.sources_asked.clear();
+    u.locks.reset(), u.locks_why.clear(), u.lock_feed = {};
+    if (u.others.empty()) u.logs.clear();
     u.adapter = python ? std::string() : adapter;
     u.catches.clear();
     u.going = false;
@@ -4720,6 +4736,109 @@ void Debugger::debug_write_bytes(u64 addr, const std::string& bytes, std::functi
     });
 }
 
+// The vector registers of the frame chosen, as the target has them (vecregs.hpp).
+void Debugger::debug_vector_registers(std::function<void(VecRegs, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || !u.compiled()) return then({}, "The vector registers are a native program's (gdb's or lldb's): none is being debugged");
+    if (u.state != State::kStopped) return then({}, "The program is running: its registers are read when it stops");
+    if (u.gdb)
+        return debug_repl("python exec(" + json::quoted(vec_gdb_python()) + ")", [then](bool, const std::string& said) {
+            VecRegs r;
+            std::string why;
+            vec_read_gdb(said, &r, &why);
+            then(std::move(r), why);
+        });
+    debug_repl(kVecLldbHex, [this, then](bool, const std::string& hex) {
+        debug_repl(kVecLldbBytes, [this, then, hex](bool, const std::string& bytes) {
+            debug_repl(kVecLldbAll, [then, hex, bytes](bool, const std::string& all) {
+                VecRegs r;
+                std::string why;
+                vec_read_lldb(all, hex, bytes, &r, &why);
+                then(std::move(r), why);
+            });
+        });
+    });
+}
+
+std::string Debugger::debug_where() const {
+    const State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return {};
+    std::string s = u.frame < u.frames.size() ? display_name(u.frames[u.frame].name) : std::string();
+    if (u.threads.size() > 1)  // (which of them, by the name the panel has for it)
+        for (const State::Thread& t : u.threads)
+            if (t.id == u.thread) s += (s.empty() ? "" : ", ") + (t.name.empty() ? "thread " + std::to_string(t.id) : t.name);
+    return s;
+}
+std::string Debugger::debug_where_key() const {
+    const State& u = *s_;
+    return u.dap && u.state == State::kStopped && !u.frames.empty() ? std::to_string(u.thread) + "/" + std::to_string(u.frame) : std::string();
+}
+
+// What the logpoints have said (logpoints.hpp).
+const LogBook& Debugger::debug_logs() const { return s_->logs; }
+void Debugger::debug_logs_clear() { s_->logs.clear(); }
+
+// ---- the order threads take locks in (lockorder.hpp)
+
+// The session told to record it, if that is on: as it begins, or at a stop.
+void Debugger::debug_locks_begin() {
+    State& u = *s_;
+    if (!u.lock_record || u.locks || !u.locks_why.empty() || !u.dap || !u.compiled() || u.board || u.core || u.rr) return;
+    u.lock_feed = {};
+    u.locks_shown = u.locks = std::make_shared<LockRecord>();
+    const bool launched = u.how == "launch" && u.state != State::kStopped;
+    u.locks_wait = launched && !u.gdb;
+    for (const std::string& c : lock_start_commands(u.gdb, launched))
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted(c) + ",\"context\":\"repl\"}", [this, of = std::weak_ptr<LockRecord>(u.locks)](const Dap::Message& m) {
+            State& v = *s_;
+            if (m.success || of.expired() || v.locks != of.lock()) return;
+            v.locks_why = why_not(m.message);
+            host_.notify("The locks cannot be recorded: " + v.locks_why, 1);
+        });
+}
+
+// Its breakpoints taken back, at a stop; the record stays to be looked at.
+void Debugger::debug_locks_end() {
+    State& u = *s_;
+    if (!u.dap || !u.locks) return;
+    for (const std::string& c : lock_stop_commands(u.gdb)) u.dap->request("evaluate", "{\"expression\":" + json::quoted(c) + ",\"context\":\"repl\"}");
+    u.locks.reset();
+}
+
+bool Debugger::debug_locks_recording() const { return s_->lock_record; }
+
+void Debugger::debug_locks_record(bool on) {
+    State& u = *s_;
+    u.lock_record = on;
+    const auto each = [this, on] {
+        State& v = *s_;
+        if (!v.dap) return;
+        if (on) {
+            v.locks_why.clear();
+            if (v.state == State::kStopped) debug_locks_begin();
+        } else if (v.state == State::kStopped) {
+            debug_locks_end();  // (else at its next stop: a running program's debugger takes no commands)
+        }
+    };
+    each();
+    debug_each_other(each);
+}
+
+std::shared_ptr<const LockRecord> Debugger::debug_locks(std::string* state) const {
+    const State& u = *s_;
+    const std::shared_ptr<const LockRecord> shown = u.locks ? u.locks : u.locks_shown;
+    if (state) {
+        const bool live = u.dap && u.locks;
+        *state = !u.locks_why.empty() ? "Not recorded: " + u.locks_why
+                 : u.dap && (u.board || !u.compiled()) ? std::string("The locks of a board's program, or of one that is not native, are not recorded.")
+                 : live && u.state == State::kStopped ? std::string("As it is at this stop.")
+                 : live ? std::string("The program is running: this is made again when it stops.")
+                 : shown ? std::string(u.dap ? "Recording is off: this is what was recorded before." : "The program has ended.")
+                         : std::string();
+    }
+    return shown;
+}
+
 void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return then(false, "No session is stopped");
@@ -5969,6 +6088,8 @@ void Debugger::debug_restart() {
             v.vars.clear();
             v.output.clear();
             v.partial.clear(), v.cr = false;
+            if (v.others.empty()) v.logs.clear();
+            if (v.locks) v.locks_shown = v.locks = std::make_shared<LockRecord>();  // (the debugger's breakpoints stay)
             v.reason.clear();
             v.error.clear();
             v.exit_code = -1;
@@ -6607,6 +6728,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_send_instructions();
             debug_send_exceptions();
             debug_signals_apply();
+            debug_locks_begin();
             if (u.freeze && u.gdb) u.dap->request("evaluate", "{\"expression\":\"set scheduler-locking on\",\"context\":\"repl\"}");
             u.dap->request("configurationDone");
             // (As other clients do, the threads are asked for once now: lldb-dap answers the
@@ -6691,20 +6813,28 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (const json::Value r = b["capabilities"]["supportsRestartRequest"]; r.exists()) u.can_restart = r.boolean();
         } else if (m.name == "output") {
             const std::string_view cat = b["category"].str();
+            // (Blit's own among it: lldb's word of a lock taken, left out; the
+            // marks on what the logpoints say, each kept for their tab.)
+            std::string words(b["output"].str());
+            if (u.locks && !u.gdb && cat == "console" && !words.empty()) {
+                for (const LockEvent& e : u.lock_feed.take_console(&words)) u.locks->add(e);
+                if (words.empty()) continue;
+            }
+            for (const LogSaid& said : log_take(&words)) u.logs.add(said, now_ns());
             if (cat != "stdout" || u.gdb) {  // (the debugger's own words: a condition it could not evaluate is said there)
-                u.said_since += b["output"].str();
+                u.said_since += words;
                 if (u.said_since.size() > 4096) u.said_since.erase(0, u.said_since.size() - 4096);
                 if (u.state == State::kStopped && (u.reason == "breakpoint" || u.reason.ends_with(" breakpoint"))) debug_cond_failed();  // (said after the stop)
             }
             // (gdb tells of breakpoints in a program it has not loaded yet,
             // "No source file named ...", as if the program had said it.)
             // (And after, its word that it has put a breakpoint somewhere: "Breakpoint 2 at 0x...: file f.c, line 7.")
-            const bool gdb_own = u.gdb && cat == "stdout" && (!u.going || gdb_breakpoint_said(b["output"].str()));
+            const bool gdb_own = u.gdb && cat == "stdout" && (!u.going || gdb_breakpoint_said(words));
             // (gdb fetching a library's debug info from debuginfod: said, as it takes a while.)
-            if (const std::string_view o = b["output"].str(); u.gdb && o.starts_with("Downloading ") && (o.find("debug info") != std::string_view::npos || o.find("source file") != std::string_view::npos))
+            if (const std::string_view o = words; u.gdb && o.starts_with("Downloading ") && (o.find("debug info") != std::string_view::npos || o.find("source file") != std::string_view::npos))
                 host_.notify(std::string(o.substr(0, o.find('\n'))));
             // (Nor lldb's word of the commands blit gave it for the program's terminal, as it runs them.)
-            const std::string_view out = b["output"].str();
+            const std::string_view out = words;
             const bool for_tty = !u.tty.empty() && cat == "console" &&
                                  ((out == "Running preRunCommands:\n" && u.over.find("preRunCommands") == std::string::npos) ||
                                   (out.starts_with("(lldb) settings set target.") && out.find(u.tty) != std::string_view::npos));
@@ -6717,7 +6847,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             // program's run too, a logpoint's message, how it ended.)
             const bool own_start = cat == "console" && !u.going;
             if (!for_tty && (cat == "important" || own_start || gdb_own)) {
-                const std::string_view text = b["output"].str();
+                const std::string_view text = words;
                 for (size_t at = 0; at < text.size();) {
                     const size_t nl = std::min(text.find('\n', at), text.size());
                     u.said.emplace_back(std::string(text.substr(at, nl - at)), u.print_style);
@@ -6727,6 +6857,11 @@ void Debugger::debug_sync_session(bool* stopped) {
                 u.print(out);
             }
             u.print_style = 0;
+        } else if (m.name == kLockEvent) {  // (gdb's word of a lock taken or let go of)
+            LockEvent e;
+            if (!u.locks) continue;
+            if (std::string why; u.lock_feed.take_event(b, &e, &why)) u.locks->add(e);
+            else if (u.locks_why.empty()) u.locks_why = why;
         } else if (m.name == "exited") {
             u.exit_code = static_cast<int>(b["exitCode"].integer(-1));
             u.print("[exited with code " + std::to_string(u.exit_code) + "]\n");
@@ -6734,6 +6869,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.end_soon = true;
         }
     }
+    if (u.locks && (u.state == State::kStopped || u.end_soon))  // (the last lock before it stopped)
+        if (const auto e = u.lock_feed.last()) u.locks->add(*e);
+    if (u.state == State::kStopped && u.locks && std::exchange(u.locks_wait, false))
+        u.dap->request("evaluate", "{\"expression\":" + json::quoted(lock_enable_command()) + ",\"context\":\"repl\"}");
+    if (u.state == State::kStopped) u.lock_record ? debug_locks_begin() : debug_locks_end();  // (turned on or off as it ran)
     if (u.fault_names && u.fault_names->done) debug_fault_take();  // (a fault's addresses named)
     for (auto& [text, style] : u.said) {  // (to the debug console: every session's)
         if (!text.empty() && text.back() == '\r') text.pop_back();
