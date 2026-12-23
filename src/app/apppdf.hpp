@@ -32,6 +32,7 @@ public:
     void tex_saved(const std::string& path);  // (a LaTeX or Typst document built again, once it has been)
     void tex_forward();
     bool open(const std::string& full);
+    bool show_beside(const std::string& pdf);  // a PDF just written, in a split beside the file it is of (read again where it is open already)
     void show(int page, const std::string& find);
     void sync();
     void recheck();

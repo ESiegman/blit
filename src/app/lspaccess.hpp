@@ -165,6 +165,10 @@ public:
     virtual bool note_peek(u64 at) = 0;
     virtual bool note_uses(u64 at) = 0;
     virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // (A citation in Markdown, appcite.cpp, is followed to its entry in the
+    // .bib file, and its key completed, as a note's link is; and what its
+    // entry says, a line each: none, no citation is there.)
+    virtual std::vector<std::string> cite_hover(u64 off) = 0;
     // The same of SQL (appsql.hpp), as it is typed or asked for: the tables, columns and words that go there.
     virtual bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
     // The math at a byte of the file in front, when that is Markdown, drawn

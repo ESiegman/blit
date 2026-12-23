@@ -111,17 +111,23 @@ void PdfFeature::tex_build_root(const std::string& file) {
     });
 }
 
+bool PdfFeature::show_beside(const std::string& pdf) {
+    if (const u64 id = layout_.open_id(pdf)) {
+        recheck();
+        layout_.tab_shown_there(id);
+        return true;
+    }
+    bool shown = false;
+    layout_.in_other_split([&] { shown = open(pdf); });
+    return shown;
+}
+
 // The root's PDF in a split beside the source (read again where it is
 // open already), and for LaTeX, the cursor's place in it.
 void PdfFeature::tex_show_pdf(const std::string& root, bool built) {
     const std::string pdf = tex_pdf_of(root);
-    if (const u64 id = layout_.open_id(pdf)) {
-        recheck();
-        layout_.tab_shown_there(id);
-    } else {
-        if (!exists(pdf)) return status_.notify("No PDF: " + pdf, 1);
-        layout_.in_other_split([&] { open(pdf); });
-    }
+    if (!layout_.open_id(pdf) && !exists(pdf)) return status_.notify("No PDF: " + pdf, 1);
+    show_beside(pdf);
     if (built) status_.notify("Built " + leaf(pdf));
     status_.redraw();
 }

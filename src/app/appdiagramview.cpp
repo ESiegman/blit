@@ -20,6 +20,7 @@
 #include "blockdesign.hpp"
 #include "diagramlang.hpp"
 #include "diagramsave.hpp"
+#include "pngwrite.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
@@ -751,7 +752,7 @@ void DiagramViewFeature::save() {
                     RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
                     diagram_paint(dr, scale, font, &img);
                     diagram_opaque(img, look.palette);
-                    bytes = png_bytes(img.pixels().data(), img.w(), img.h());
+                    bytes = png_write(img.pixels().data(), img.w(), img.h());
                     size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
                 }
                 if (bytes.empty()) why = "it could not be packed";
