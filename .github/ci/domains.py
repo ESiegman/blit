@@ -110,6 +110,7 @@ DOMAINS = {
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
+        binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         bincompare binabi binabigail binabicc binabicommit binabitab appbinary appbinabi appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
