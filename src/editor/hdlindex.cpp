@@ -1,6 +1,8 @@
 #include "hdlindex.hpp"
 
 #include "hdlexpr.hpp"
+#include "hdltokens.hpp"
+#include "rtlcheck.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,175 +15,12 @@ namespace blit {
 
 namespace {
 
-struct Tok {
-    std::string text;
-    bool ident = false;
-    u32 line = 0, col = 0;
-    u32 off = 0, end = 0;  // where it is in the text: [off, end)
-};
+using Tok = HdlTok;
 
-// The text as words and marks: comments, strings and compiler directives'
-// lines (`define ... ) left out, escaped identifiers (\a.b ) as one word.
-// Of an `ifdef's arms, one alone: the first, unless a `define earlier in
-// the file says otherwise (an `ifndef of a name defined, an `elsif of one),
-// so that a model and the real IP it stands for under `ifdef SIM are not
-// both in the hierarchy.
-std::vector<Tok> tokens(std::string_view s) {
-    std::vector<Tok> out;
-    u32 line = 1, col = 1;
-    size_t i = 0;
-    std::set<std::string, std::less<>> defined;
-    struct Arm {
-        bool on = true;     // this arm is read
-        bool taken = false; // one of its arms has been
-        bool outer = true;  // the `ifdef it is in is read
-    };
-    std::vector<Arm> arms;
-    auto reading = [&] { return arms.empty() || (arms.back().on && arms.back().outer); };
-    auto step = [&] {
-        if (s[i] == '\n') ++line, col = 1;
-        else ++col;
-        ++i;
-    };
-    while (i < s.size()) {
-        const char c = s[i];
-        if (c == '\n' || c == ' ' || c == '\t' || c == '\r') {
-            step();
-            continue;
-        }
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') step();
-            continue;
-        }
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            step(), step();
-            while (i < s.size() && !(s[i] == '*' && i + 1 < s.size() && s[i + 1] == '/')) step();
-            if (i < s.size()) step(), step();
-            continue;
-        }
-        if (c == '"') {
-            step();
-            while (i < s.size() && s[i] != '"' && s[i] != '\n') {
-                if (s[i] == '\\' && i + 1 < s.size()) step();
-                step();
-            }
-            if (i < s.size()) step();
-            continue;
-        }
-        if (c == '`') {  // (a directive: the rest of its line; a macro's use: its name)
-            const size_t start = i;
-            step();
-            while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_')) step();
-            const std::string_view word = s.substr(start + 1, i - start - 1);
-            // (The name after it, on its line.)
-            auto name_after = [&] {
-                size_t k = i;
-                while (k < s.size() && (s[k] == ' ' || s[k] == '\t')) ++k;
-                const size_t b = k;
-                while (k < s.size() && (std::isalnum(static_cast<unsigned char>(s[k])) || s[k] == '_')) ++k;
-                return s.substr(b, k - b);
-            };
-            if (word == "ifdef" || word == "ifndef") {
-                const bool known = defined.contains(name_after());
-                const bool on = word == "ifdef" || !known;
-                arms.push_back({on, on, reading()});
-            } else if (word == "elsif" && !arms.empty()) {
-                Arm& a = arms.back();
-                a.on = !a.taken && defined.contains(name_after());
-                a.taken = a.taken || a.on;
-            } else if (word == "else" && !arms.empty()) {
-                Arm& a = arms.back();
-                a.on = !a.taken;
-                a.taken = true;
-            } else if (word == "endif" && !arms.empty()) {
-                arms.pop_back();
-            } else if (word == "define" && reading()) {
-                defined.insert(std::string(name_after()));
-            } else if (word == "undef" && reading()) {
-                const auto it = defined.find(name_after());
-                if (it != defined.end()) defined.erase(it);
-            }
-            if (word == "define" || word == "include" || word == "timescale" || word == "ifdef" || word == "ifndef" || word == "elsif" || word == "undef" ||
-                word == "default_nettype" || word == "resetall" || word == "celldefine" || word == "endcelldefine")
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') step();
-                    step();
-                }
-            continue;
-        }
-        if (!reading()) {  // (an arm not read: its words passed over)
-            if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$' || c == '\\') {
-                if (c == '\\')
-                    while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) step();
-                else
-                    while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_' || s[i] == '$' || s[i] == '\'')) step();
-            } else {
-                step();
-            }
-            continue;
-        }
-        Tok t;
-        t.line = line, t.col = col;
-        t.off = static_cast<u32>(i);
-        if (c == '\\') {  // (an escaped identifier: to the next space)
-            const size_t start = i;
-            while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) step();
-            t.text = std::string(s.substr(start, i - start)), t.ident = true;
-        } else if (std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$') {
-            const size_t start = i;
-            while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_' || s[i] == '$')) step();
-            t.text = std::string(s.substr(start, i - start)), t.ident = c != '$';
-        } else if (std::isdigit(static_cast<unsigned char>(c)) || c == '\'') {
-            const size_t start = i;
-            step();
-            while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_' || s[i] == '\'' || s[i] == '.')) step();
-            t.text = std::string(s.substr(start, i - start));
-        } else {
-            t.text = std::string(1, c);
-            step();
-        }
-        t.end = static_cast<u32>(i);
-        out.push_back(std::move(t));
-    }
-    return out;
-}
-
-bool keyword(std::string_view w) {
-    static const std::set<std::string_view> k = {
-        "module", "endmodule", "macromodule", "interface", "endinterface", "program", "endprogram", "package", "endpackage", "class", "endclass", "function",
-        "endfunction", "task", "endtask", "begin", "end", "if", "else", "case", "casex", "casez", "endcase", "default", "for", "foreach", "while", "do", "repeat",
-        "forever", "generate", "endgenerate", "genvar", "assign", "always", "always_ff", "always_comb", "always_latch", "initial", "final", "input", "output",
-        "inout", "ref", "wire", "reg", "logic", "bit", "byte", "int", "integer", "shortint", "longint", "real", "time", "var", "signed", "unsigned", "parameter",
-        "localparam", "typedef", "enum", "struct", "union", "packed", "import", "export", "return", "posedge", "negedge", "or", "and", "not", "assert",
-        "assume", "cover", "property", "sequence", "fork", "join", "join_any", "join_none", "modport", "clocking", "default_disable", "unique", "priority",
-        "automatic", "static", "const", "virtual", "extends", "new", "this", "super", "null", "tri", "supply0", "supply1", "wand", "wor", "string", "chandle",
-        "event", "void", "type", "bind", "covergroup", "endgroup", "specify", "endspecify", "defparam", "force", "release", "disable", "wait", "break", "continue"};
-    return k.contains(w);
-}
-
-bool decl_word(std::string_view w) {
-    return w == "input" || w == "output" || w == "inout" || w == "wire" || w == "reg" || w == "logic" || w == "bit" || w == "byte" || w == "int" ||
-           w == "integer" || w == "shortint" || w == "longint" || w == "real" || w == "time" || w == "var" || w == "parameter" || w == "localparam" ||
-           w == "genvar" || w == "tri" || w == "string" || w == "event";
-}
-
-// After `at` (an opening bracket), the index of its closing one.
-size_t skip_group(const std::vector<Tok>& t, size_t at) {
-    const char open = t[at].text[0], close = open == '(' ? ')' : open == '[' ? ']' : '}';
-    int depth = 0;
-    for (size_t i = at; i < t.size(); ++i) {
-        if (t[i].text.size() != 1) continue;
-        if (t[i].text[0] == open) ++depth;
-        else if (t[i].text[0] == close && --depth == 0) return i;
-    }
-    return t.size() - 1;
-}
-
-// The text of tokens [from, to] as written.
-std::string text_of(std::string_view src, const std::vector<Tok>& t, size_t from, size_t to) {
-    if (from > to || to >= t.size() || t[to].end > src.size()) return {};
-    return std::string(src.substr(t[from].off, t[to].end - t[from].off));
-}
+std::vector<Tok> tokens(std::string_view s) { return verilog_tokens(s); }
+bool keyword(std::string_view w) { return verilog_keyword(w); }
+size_t skip_group(const std::vector<Tok>& t, size_t at) { return hdl_skip_group(t, at); }
+std::string text_of(std::string_view src, const std::vector<Tok>& t, size_t from, size_t to) { return hdl_text_of(src, t, from, to); }
 
 // An enum typedef's names and values (`{IDLE, RUN = 2'd2, STOP}`: each one
 // more than the last, from 0), the braces at [open, close].
@@ -221,6 +60,12 @@ size_t typedef_at(const std::vector<Tok>& t, size_t i, size_t to, const std::str
         if (values && is_enum && enums) enums->try_emplace(t[name].text, enum_values(t, values, skip_group(t, values)));
     }
     return k;
+}
+
+bool decl_word(std::string_view w) {
+    return w == "input" || w == "output" || w == "inout" || w == "wire" || w == "reg" || w == "logic" || w == "bit" || w == "byte" || w == "int" ||
+           w == "integer" || w == "shortint" || w == "longint" || w == "real" || w == "time" || w == "var" || w == "parameter" || w == "localparam" ||
+           w == "genvar" || w == "tri" || w == "string" || w == "event";
 }
 
 // The declarations in [from, to): after a declaring word (and its types and
@@ -542,6 +387,9 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
         ix.modules.push_back(std::move(m));
         i = stop;
     }
+    std::map<std::string, HdlModule*> made;
+    for (HdlModule& m : ix.modules) made.try_emplace(m.name, &m);
+    rtl_note_ports(rtl_read_verilog(src), made);
     return ix;
 }
 
@@ -558,6 +406,11 @@ HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files) {
     for (const HdlFileIndex* f : files)
         if (!f->vhdl_path.empty()) vhdl_index_into(f->vhdl_path, f->vhdl, &ix, &instantiated);
     vhdl_link(&ix, &instantiated);
+    std::map<std::string, HdlModule*> made;
+    for (auto& [name, m] : ix.modules)
+        if (m.vhdl) made.emplace(name, &m);
+    for (const HdlFileIndex* f : files)
+        if (!f->vhdl_path.empty()) rtl_note_ports(rtl_read_vhdl(f->vhdl, &ix), made);
     for (const auto& [name, m] : ix.modules)
         if (!instantiated.contains(name)) ix.tops.push_back(name);
     return ix;

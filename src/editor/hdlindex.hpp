@@ -78,6 +78,9 @@ struct HdlModule {
     // A state machine's states that are localparams, not an enum: for each
     // signal a `case (signal)` is on, the localparams its items are named by.
     std::map<std::string, HdlEnum> case_names;
+    // What its processes use as a clock, and as an asynchronous reset (true: when high; rtlcheck.hpp).
+    std::set<std::string> clocks;
+    std::map<std::string, bool> resets;
     bool vhdl = false;  // a VHDL entity (with its architectures): its names all in lower case
 };
 
