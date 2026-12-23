@@ -203,7 +203,7 @@ def test_flashed_with_the_probe_that_fits(t):
     b = session(t, app, env={"BLIT_USB_ROOT": usb})
     try:
         b("command:Flash the board")
-        t.check("said", until(b, "toastdump", "Using"), "Using the J-Link 000801234567 for nRF52840_xxAA")
+        t.check("said", until(b, "toastdump", "Using").split(" | ")[0], "Using the J-Link 000801234567 for nRF52840_xxAA")
         t.check("built, then flashed through it", asked(t, app, "west flash"), ["west build -d build", "west flash -d build --skip-rebuild -r nrfutil --dev-id 000801234567"])
     finally:
         end(t, b)
@@ -331,6 +331,6 @@ def test_boards_of_other_projects(t):
             b("workdir:%s;frame;buildsettle" % p)
             t.check(file + ": flashed by its board", "Board: " in b.last("builddump") and "Flash" in b.last("builddump"), True)
             b("command:Flash the board")
-            t.check(file + ": by the probe that goes with it", until(b, "toastdump", "Using"), want)
+            t.check(file + ": by the probe that goes with it", until(b, "toastdump", "Using").split(" | ")[0], want)
         finally:
             end(t, b)
