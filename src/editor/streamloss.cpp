@@ -144,12 +144,12 @@ void RttRingWatch::take(const RttRing& r, u64 ns, std::vector<StreamLoss>* out) 
         if (from_) {
             StreamLoss l;
             l.ns = from_, l.for_ns = to_ - from_;
-            l.much = known_ ? static_cast<u64>(std::llround(lost_)) : 0;
+            l.much = static_cast<u64>(std::llround(pace() * static_cast<double>(stood_)));
             l.sure = StreamLoss::kAbout;
             l.why = "the RTT buffer (" + size_words(last_.size ? last_.size : was.size) + ") was full";
             out->push_back(std::move(l));
         }
-        from_ = to_ = 0, lost_ = 0, known_ = false;
+        from_ = to_ = stood_ = 0, under_ = {}, quiet_ = 0;
     };
     if (from_ && (ns > to_ + 500'000'000 || ns > from_ + 5'000'000'000)) finish();
     if (!r.size || !before || was.size != r.size || ns <= before) {  // (the first reading, or another program's ring)
@@ -167,22 +167,22 @@ void RttRingWatch::take(const RttRing& r, u64 ns, std::vector<StreamLoss>* out) 
     // say would not go on just then; nor does it count when the room there
     // was would have held what that long was worth.)
     auto stood = [&](u64 since, u64 until) {
-        const double pace = pace_.bytes > 0 ? pace_.of() : part_.of(), worth = pace * static_cast<double>(until - since);
-        if (pace > 0 && worth <= static_cast<double>(still_room_)) return pause(until - since);
+        const double now = pace();
+        if (now > 0 && now * static_cast<double>(until - since) <= static_cast<double>(still_room_)) return pause(until - since);
         if (r.mode == RttRing::kWait) {
             waited_ += until - since;
             return;
         }
         if (!from_) from_ = since;
-        to_ = until;
-        lost_ += worth, known_ = known_ || pace > 0;
+        to_ = until, stood_ += until - since;
     };
     // (The time it takes to fill up again is what says the firmware's pace; a
     // look that caught it standing for a part of the time says less.)
     bool cut = false;
     if (next_.ns > 0) {
         const bool full = !wrote && !drained && was.used();
-        (full || next_cut_ ? part_ : pace_).add(next_);
+        if (full || next_cut_) part_.add(next_);
+        else add(next_);
         next_ = {};
     }
     if (still_since_ && drained) {

@@ -191,7 +191,8 @@ int main() {
     if (waits.waited < 3'000'000'000 || waits.waited > 6'000'000'000) std::printf("FAIL: it waited %llu ms\n", static_cast<unsigned long long>(waits.waited / 1'000'000)), ++failed;
     if (waits.most < 980 || waits.most > 1023) std::printf("FAIL: the ring held %llu at most\n", static_cast<unsigned long long>(waits.most)), ++failed;
     const Played burst = play({.rate = 50'000, .on_for = 0.3});
-    if (burst.losses.empty() || burst.said > burst.lost + burst.lost / 4) std::printf("FAIL: bursts: lost %llu, said %llu in %zu\n", static_cast<unsigned long long>(burst.lost), static_cast<unsigned long long>(burst.said), burst.losses.size()), ++failed;
+    // (A burst after silence: its first stop comes between two looks, and is missed; the rest at the pace of the burst, not of the silence.)
+    if (burst.losses.size() != 6 || burst.said > burst.lost || burst.said < burst.lost * 2 / 5) std::printf("FAIL: bursts: lost %llu, said %llu in %zu\n", static_cast<unsigned long long>(burst.lost), static_cast<unsigned long long>(burst.said), burst.losses.size()), ++failed;
 
     if (!failed) std::printf("streamloss: all passed\n");
     return failed ? 1 : 0;

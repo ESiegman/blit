@@ -311,6 +311,7 @@ void LinkTab::lose_due(bool end) {
     if (!gather_.take(now, &l, end)) return;
     if (gathered_noted_) note("[lost here: " + loss_words(l) + "]", l.ns + l.for_ns);
     if (!lost_said_ || now > lost_said_ + 60'000'000'000ull) say(spec_.plan.name + " lost " + loss_words(l) + " (\"Show the streams' health\")", 1), lost_said_ = now;
+    l.noted = now;
     book_.add(std::move(l));
 }
 

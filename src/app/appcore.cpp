@@ -2162,7 +2162,7 @@ struct App::Features {
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core};
     RtosFeature rtos{core, core, core, core};
-    StreamHealthFeature stream_health{core, core, core, core};
+    StreamHealthFeature stream_health{core, core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
     RegsFeature regs{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};

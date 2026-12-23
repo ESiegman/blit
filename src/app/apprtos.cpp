@@ -305,9 +305,9 @@ void RtosFeature::fill(i64 at) {
         add(head, 0), line();
         if (board.running && !ui.live_why.empty()) add("Not read just now: " + ui.live_why, 5), line();
         if (board.running && board.how.empty()) add("Not live: " + board.why_not, 4), line();
-        std::string keys = freertos || zephyr ? "Enter goes to what a task waits on, or to a mutex's holder \xC2\xB7 r reads again" : "r reads again";
-        if (!v.share_from.empty()) keys += " \xC2\xB7 %: each one's share of the CPU, " + v.share_from;
+        const std::string keys = freertos || zephyr ? "Enter goes to what a task waits on, or to a mutex's holder \xC2\xB7 r reads again" : "r reads again";
         add(keys, 4), line();
+        if (!v.share_from.empty()) add("%: each one's share of the CPU, " + v.share_from, 4), line();
         size_t w = 4;
         for (const RtosTask& t : v.tasks) w = std::max(w, std::min<size_t>(t.name.size(), 24));
         for (const RtosQueue& q : v.queues) w = std::max(w, std::min<size_t>(q.name.size(), 24));

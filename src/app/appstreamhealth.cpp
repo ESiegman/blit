@@ -26,7 +26,7 @@ struct StreamHealthFeature::Ui {
     std::map<u64, Rate> rates;  // (by the stream's tab)
     std::string filled;
     struct Line {
-        u64 tab = 0, ns = 0;  // (a stream's, and a loss of it: when)
+        u64 tab = 0, ns = 0;  // (a stream's, and a loss of it: when it was noted)
     };
     std::vector<Line> lines;
 };
@@ -36,7 +36,7 @@ namespace {
 // What would be known of a loss in this stream, and from what.
 std::string how_known(const LinkSpec& spec, const StreamHealth& h) {
     std::vector<std::string> from;
-    if (h.has_ring) from.push_back("its ring, read while the board runs");
+    if (h.has_ring) from.push_back("its ring (read while the board runs)");
     if (spec.plan.sysview) from.push_back("SystemView's own count");
     if (spec.plan.kind == "swo") from.push_back("the trace's overflow packets");
     if (spec.plan.defmt) from.push_back("defmt frames cut short");
@@ -138,7 +138,7 @@ void StreamHealthFeature::fill(i64 at) {
         }
         if (h.losses) add("  lost " + h.sum + (h.losses > 1 ? ", in " + std::to_string(h.losses) + " places" : ""), 5), line(doc->id);
         else add("  nothing lost that can be known", 0), line(doc->id);
-        for (size_t i = h.last.size(); i-- > 0 && h.last.size() - i <= 20;) add("    " + clock_text(h.last[i].ns, false) + "  " + loss_words(h.last[i]), 0), line(doc->id, h.last[i].ns);
+        for (size_t i = h.last.size(); i-- > 0 && h.last.size() - i <= 20;) add("    " + clock_text(h.last[i].ns, false) + "  " + loss_words(h.last[i]), 0), line(doc->id, h.last[i].noted);
         if (h.losses > 20) add("    and " + std::to_string(h.losses - 20) + " before", 4), line(doc->id);
         add("  " + how_known(spec, h), 4), line(doc->id);
     }
@@ -147,6 +147,7 @@ void StreamHealthFeature::fill(i64 at) {
     if (text == ui.filled && at == panels_.tab_cursor_line(ui.doc)) return;
     ui.filled = text;
     panels_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+    debug_.view_faults(ui.doc);  // (the losses, in red)
 }
 
 bool StreamHealthFeature::key(const SDL_KeyboardEvent& k) {

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "bufferaccess.hpp"
+#include "debugaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "termaccess.hpp"
@@ -15,7 +16,8 @@ namespace blit {
 
 class StreamHealthFeature {
 public:
-    StreamHealthFeature(BufferAccess& docs, PanelHost& panels, Status& status, TermAccess& terms) : docs_(docs), panels_(panels), status_(status), terms_(terms) {}
+    StreamHealthFeature(BufferAccess& docs, PanelHost& panels, Status& status, TermAccess& terms, DebugAccess& debug)
+        : docs_(docs), panels_(panels), status_(status), terms_(terms), debug_(debug) {}
     void show();
     void tick();  // (once a turn of the loop: drawn again twice a second at most, while it is on show)
     bool key(const SDL_KeyboardEvent& k);
@@ -28,6 +30,7 @@ private:
     PanelHost& panels_;
     Status& status_;
     TermAccess& terms_;
+    DebugAccess& debug_;
     std::shared_ptr<Ui> ui_;
 };
 

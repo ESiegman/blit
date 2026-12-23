@@ -479,7 +479,7 @@ def test_an_overrun(t):
                     "healthwait:was full;wait:3000;healthdump;rttdump", "key:Down;" * 6 + "key:Return;frame;termdump",
                     HEALTH + ";key:C;frame;healthdump", path=s.path, lines=200, env={"FAKE_RTT_RING": "40000 2 1024", "FAKE_RTT_UP": "1"}).split(" ~ ")
         tabs = [l for l in got if l.startswith("Enter goes to where")]
-        t.check("before it: nothing lost, its ring all but empty", [w in tabs[0] for w in ("RTT 0: Terminal \u00b7 fw", "when full, what does not fit is skipped", "nothing lost that can be known", "Losses known from its ring, read while the board runs")], [True] * 4)
+        t.check("before it: nothing lost, its ring all but empty", [w in tabs[0] for w in ("RTT 0: Terminal \u00b7 fw", "when full, what does not fit is skipped", "nothing lost that can be known", "Losses known from its ring (read while the board runs)")], [True] * 4)
         said_ = next((l for l in got if l.startswith("blit: RTT 0: Terminal lost")), "")
         t.check("said, with how much and why", re.sub(r"[0-9.]+ K?B", "N", re.sub(r" over [0-9]+ ms| over N s", " over T", said_)), "blit: RTT 0: Terminal lost about N over T: the RTT buffer (N) was full (\"Show the streams' health\")")
         m = re.search(r"\|  lost about ([0-9.]+) KB", tabs[1])
@@ -502,9 +502,9 @@ def test_no_ring_to_look_at(t):
     try:
         firmware(s)
         board(s, STLINK + ', "debug": "openocd", "rtt": true')
-        got = s.run("command:Show the streams' health;frame;healthdump;command:Open the board's RTT;rttwait:kept 60;command:Show the streams' health;wait:600;healthwait:60 B came;healthdump", path=s.path, lines=2).split(" ~ ")
+        got = s.run("command:Show the streams' health;frame;healthdump;command:Open the board's RTT;rttwait:kept 60;command:Show the streams' health;wait:600;healthwait:60 B came;healthdump", path=s.path, lines=3).split(" ~ ")
         t.check("none open", got[0], "No stream of a board's is open: its RTT channels, SWO or semihosting (\"Open the board's RTT\")")
-        t.check("what cannot be known, said", got[1].count("Losses known from a logger's own \"messages dropped\" line (its ring can be read through OpenOCD's Tcl port, 0.12 or newer, not here)"), 2)
+        t.check("what cannot be known, said", got[2].count("Losses known from a logger's own \"messages dropped\" line (its ring can be read through OpenOCD's Tcl port, 0.12 or newer, not here)"), 2)
     finally:
         s.end()
 

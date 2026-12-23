@@ -25,8 +25,9 @@
 // each. From then on it reads the control block twenty times a second
 // (`read_memory`, which stops nothing), and more often while a channel's
 // ring fills up: how full each is, and what the firmware could not write
-// (streamloss.hpp), go to the tabs. Tabs stay when a session ends: their links try again, and take up
-// where they were when the next session serves the same ports.
+// (streamloss.hpp), go to the tabs. Tabs stay when a session ends: their
+// links try again, and take up where they were when the next session serves
+// the same ports.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -201,8 +202,8 @@ struct RttDriver {
             case kServers:
                 // (A port another program has: OpenOCD says so, "couldn't bind", and the tab waits.)
                 if (!a.empty() && (a.find("rror") != std::string::npos || a.find("couldn't") != std::string::npos)) said.push_back("OpenOCD: " + a), news = true;
-                if (--servers_left <= 0) {  // (then the rings are looked at: tick)
-                    channels = starting.empty() ? 0 : starting.back().number + 1;  // (every server answered for: the tabs, each with its server there)
+                if (--servers_left <= 0) {  // (every server answered for: the tabs, each with its server there)
+                    channels = starting.empty() ? 0 : starting.back().number + 1;  // (their rings, looked at from now on)
                     step = kDone;
                     found = std::move(starting);
                     ports = std::move(starting_ports);

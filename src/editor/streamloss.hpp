@@ -17,6 +17,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -32,6 +33,7 @@ struct StreamLoss {
     Unit unit = kBytes;
     Sure sure = kExact;
     std::string why;  // "the RTT buffer was full"
+    u64 noted = 0;   // when it was known, and noted in the stream's tab
 };
 // "about 2.1 KB", "at least 3 packets", "an unknown amount".
 std::string loss_much(const StreamLoss& l);
@@ -116,7 +118,16 @@ private:
             bytes = bytes * keep + p.bytes, ns = ns * keep + p.ns;
         }
     };
-    void pause(u64 ns) { pace_.add({0, static_cast<double>(ns)}); }  // (it only had nothing to write: its pace takes that in)
+    void add(const Pace& p) {
+        pace_.add(p);
+        if (!from_) return;
+        quiet_ += p.ns;
+        if (p.bytes > 0) under_.bytes += p.bytes, under_.ns += std::exchange(quiet_, 0);
+    }
+    void pause(u64 ns) { add({0, static_cast<double>(ns)}); }  // (it only had nothing to write: its pace takes that in)
+    // The best that is known of its pace: as it wrote between the stops of
+    // the loss under way (it may have been quieter before), else lately.
+    double pace() const { return under_.ns >= 1e7 ? under_.of() : pace_.bytes > 0 ? pace_.of() : part_.of(); }
     RttRing last_;
     u64 ns_ = 0, most_ = 0, waited_ = 0, close_until_ = 0;
     Pace pace_, part_, next_;               // the pace the firmware writes at while it can; from looks that caught it standing too; the last look's
@@ -125,9 +136,9 @@ private:
     u64 still_since_ = 0, still_room_ = 0;  // it has stood with data in it since then, with that much room
     u64 read_at_ = 0, stood_from_ = 0;      // some was read then, after it had stood since then
     // The loss under way.
-    u64 from_ = 0, to_ = 0;
-    double lost_ = 0;
-    bool known_ = false;
+    u64 from_ = 0, to_ = 0, stood_ = 0;  // (from the first stop to the end of the last; how long in all)
+    Pace under_;                         // (written between them, none of it forgotten)
+    double quiet_ = 0;                   // (it has written nothing since for that long: no part of that unless it goes on)
 };
 
 }  // namespace blit

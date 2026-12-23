@@ -115,6 +115,6 @@ def test_sampled(t):
     f = setup(t, "freertos", "-DLIVE", "-DUNCOUNTED")
     got = run(t, f, RUN, SHOW, "rtoswait:live, through QEMU's QMP;rtoswait:sampled;wait:5000;rtosdump")
     s = shares(got[2][0])
-    t.check("sampled", re.sub(r"sampled \d+ times", "sampled N times", got[2][0].split("|")[1]).split(" \u00b7 ")[-1], "%: each one's share of the CPU, sampled N times")
+    t.check("sampled", re.sub(r"sampled \d+ times", "sampled N times", got[2][0].split("|")[2]), "%: each one's share of the CPU, sampled N times")
     # (Some 150 looks: 60, 30 and 10 percent, give or take what so few can say.)
     t.check("about the same shares", near(s, {"blink": 60.0, "uart": 30.0, "logger": 0.0, "IDLE": 10.0}, 20), {"blink": 60.0, "uart": 30.0, "logger": 0.0, "IDLE": 10.0})
