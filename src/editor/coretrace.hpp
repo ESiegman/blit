@@ -87,9 +87,10 @@ struct InsnTiming {
     bool places = false;
 };
 // machine: whose instructions they are (0: any the project describes).
-// code: the program's bytes at an address (null: not known).
+// code: the program's bytes at an address (null: not known). stop: asked
+// now and then (what was seen until then is given).
 using CodeAt = std::function<std::string_view(u64)>;
-InsnTiming insn_timing(const Wave& w, const InsnBook& book, CoreWatch& watch, u16 machine, bool little, const CodeAt& code, u64 t0, u64 t1);
+InsnTiming insn_timing(const Wave& w, const InsnBook& book, CoreWatch& watch, u16 machine, bool little, const CodeAt& code, u64 t0, u64 t1, const std::function<bool()>& stop = {});
 // The same from a pipeline's stages (waveflow.hpp), whose IDs are
 // addresses: from an instruction's first stage to its last.
 InsnTiming insn_timing(const InsnBook& book, const WavePipe& pipe, u16 machine, bool little, const CodeAt& code);

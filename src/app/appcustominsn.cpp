@@ -204,7 +204,7 @@ void InsnFeature::load() {
             const bool little = !elf || elf->little();
             std::vector<CoreWatch> watches;
             (void)core_watches(*w, n.book->watches(), &watches, &n.watch_why);
-            for (CoreWatch& c : watches) n.timings.push_back(insn_timing(*w, *n.book, c, n.machine, little, code, w->start, w->end));
+            for (CoreWatch& c : watches) n.timings.push_back(insn_timing(*w, *n.book, c, n.machine, little, code, w->start, w->end, [&] { return stop.stop_requested(); }));
             // A pipeline's stages, where the project names them ("Show the pipeline diagram from the waves").
             if (std::string spec; fs_read(parent_of(on) + "/.blit/pipeline.txt", &spec) || fs_read(root + "/.blit/pipeline.txt", &spec)) {
                 WavePipeSpec p;

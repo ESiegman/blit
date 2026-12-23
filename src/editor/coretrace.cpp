@@ -172,7 +172,7 @@ u64 InsnTimes::median() const {
     return 0;
 }
 
-InsnTiming insn_timing(const Wave& w, const InsnBook& book, CoreWatch& watch, u16 machine, bool little, const CodeAt& code, u64 t0, u64 t1) {
+InsnTiming insn_timing(const Wave& w, const InsnBook& book, CoreWatch& watch, u16 machine, bool little, const CodeAt& code, u64 t0, u64 t1, const std::function<bool()>& stop) {
     InsnTiming out;
     out.name = watch.name, out.scope = watch.scope, out.spans = watch.spans();
     const auto custom = [&](u64 t, u64* pc, bool* placed) -> const CustomInsn* {
@@ -198,8 +198,9 @@ InsnTiming insn_timing(const Wave& w, const InsnBook& book, CoreWatch& watch, u1
     const bool tagged = watch.start_id.there() && watch.done_id.there();
     for (const u64 t : wave_edges(w, watch.clock)) {
         if (t < t0) continue;
-        if (t > t1) break;
-        const u64 cycle = out.cycles++;
+        const u64 cycle = out.cycles;
+        if (t > t1 || (!(cycle & 0xffff) && stop && stop())) break;
+        ++out.cycles;
         if (watch.unless.is(t)) {
             going.clear(), was = before = false;
             continue;
