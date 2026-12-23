@@ -116,13 +116,18 @@ int main() {
           "Enter: what a device can do   x: its user lets go of it   r: look again   a: another machine's\n"
           "\n"
           "this machine\n"
-          "  Probe  ST-LINK V3E  004D00283133510F37363734  ttyACM0  fw (STM32F411CEUx)  debugging fw \xC2\xB7 minicom (pid 401)\n"
-          "  Board  jlink  801005                                   motor (nRF52840)    not plugged in\n"
+          "  Probe  ST-LINK V3E  004D00283133510F37363734  ttyACM0  debugging fw \xC2\xB7 minicom (pid 401)  fw (STM32F411CEUx)\n"
+          "  Board  jlink  801005                                   not plugged in                    motor (nRF52840)\n"
           "\n"
           "box\n"
           "  No connection to box\n"
           "\n"
           "lab  looking\xE2\x80\xA6");
+    // (One long name moves its own row's columns, not all the rows'.)
+    check("a long name", device_page({rows[0], rows[6]}, {here}, {}, [](const std::string&) { return std::string("this machine"); }).text.substr(96),
+          "this machine\n"
+          "  Probe        ST-LINK V3E  004D00283133510F37363734  ttyACM0  debugging fw \xC2\xB7 minicom (pid 401)  fw (STM32F411CEUx)\n"
+          "  Serial port  CP210x serial bridge (CP2102N USB to UART Bridge Controller)  0001  ttyUSB2  free");
     std::string at;
     for (const int r : p.row_of) at += std::to_string(r) + " ";
     check("its rows", at, "-1 -1 -1 0 1 -1 -1 -1 -1 -1 ");

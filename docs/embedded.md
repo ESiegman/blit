@@ -340,10 +340,10 @@ they need `sudo`, and a group joined counts from the next login.
 debug probes, FPGA cables, boot ROMs, power meters, bench instruments,
 logic analyzers, CAN adapters and serial ports, under a heading for each
 machine. A row is the device's kind, its name and serial number, its
-ports, the run configurations it is the board of (or, for an FPGA cable,
-the boards openFPGALoader finds on it), and who is using it: a debug
-session, a serial monitor, a flash, a recording of blit's, or a program
-outside blit with its process id (`minicom (pid 4121)`). A run
+ports, who is using it, and the run configurations it is the board of (or,
+for an FPGA cable, the boards openFPGALoader finds on it). Its user is a
+debug session, a serial monitor, a flash, a recording of blit's, or a
+program outside blit with its process id (`minicom (pid 4121)`). A run
 configuration's board whose probe is not there says `not plugged in`.
 
 The machines are this one, the project's, those of the other folders open

@@ -289,9 +289,11 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
         p.text += "\n";
         p.row_of.push_back(row);
     };
-    // (The columns, the same for every machine.)
-    std::vector<std::string> kinds, names, ports, of;
-    size_t kw = 0, nw = 0, pw = 0, bw = 0;
+    // (The columns, the same for every machine. A name longer than most moves
+    // only its own row; whose board it is, the longest of them, is last.)
+    constexpr size_t kNameMost = 44;
+    std::vector<std::string> kinds, names, ports, who, of;
+    size_t kw = 0, nw = 0, pw = 0, uw = 0;
     for (const DeviceRow& r : rows) {
         kinds.push_back(device_kind_text(r.kind));
         std::string n = r.name;
@@ -305,10 +307,12 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
         if (b.empty())
             for (const ProbeRow& f : r.fpga) b += (b.empty() ? "" : " or ") + f.name;
         of.push_back(std::move(b));
+        std::string u = r.users();
+        who.push_back(!u.empty() ? std::move(u) : r.there ? "free" : "not plugged in");
         kw = std::max(kw, columns(kinds.back()));
-        nw = std::max(nw, columns(names.back()));
+        if (const size_t w = columns(names.back()); w <= kNameMost) nw = std::max(nw, w);
         pw = std::max(pw, columns(ports.back()));
-        bw = std::max(bw, columns(of.back()));
+        uw = std::max(uw, columns(who.back()));
     }
     std::vector<std::string> all;  // (the machines asked, then those only something in use names)
     for (const DeviceHost& h : hosts) all.push_back(h.host);
@@ -329,12 +333,11 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
             const DeviceRow& r = rows[i];
             if (r.id.host != host) continue;
             any = true;
-            const std::string who = r.users();
             line(static_cast<int>(i), {{"  " + padded(kinds[i], kw) + "  ", 4},
                                        {padded(names[i], nw) + "  ", static_cast<u8>(r.there ? 0 : 4)},
                                        {pw ? padded(ports[i], pw) + "  " : std::string(), 0},
-                                       {bw ? padded(of[i], bw) + "  " : std::string(), 0},
-                                       {!r.there && who.empty() ? "not plugged in" : who.empty() ? "free" : who, static_cast<u8>(who.empty() ? 4 : 3)}});
+                                       {of[i].empty() ? who[i] : padded(who[i], uw) + "  ", static_cast<u8>(r.users().empty() ? 4 : 3)},
+                                       {of[i], 0}});
         }
         if (!any && !asking && h != hosts.end() && h->why.empty()) line(-1, {{"  Nothing plugged in that blit knows", 4}});
     }

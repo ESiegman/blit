@@ -176,8 +176,11 @@ def row(lines, word, dev=None):
     l = next((l for l in lines if word in l), "no row with " + word)
     if not dev:
         return l
-    others = [u for u in l.split(" · ") if not u.endswith("(pid %d)" % dev.proc.pid)]
-    return " · ".join(others) + ("" if "(pid " in others[-1] or "monitor" in others[-1] else " · free")
+    parts = l.split(" · ")
+    its = next((i for i, u in enumerate(parts) if u.endswith("(pid %d)" % dev.proc.pid)), -1)
+    if its >= 0:
+        parts[its : its + 1] = [] if any("(pid " in u or "monitor" in u for u in parts[:its] + parts[its + 1 :]) else ["free"]
+    return " · ".join(parts)
 
 
 def test_the_list(t):
@@ -213,23 +216,23 @@ def test_the_list(t):
     try:
         b = t.blit(P + "/a.c", size="1900x900", env=env, cwd=P)
         got = page(t, b, "workdir:%s;frame;command:Show the devices" % P)
-        t.check("a probe, and whose board it is", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · fw (STM32F411CEUx) · free")
-        t.check("an FPGA's cable, and the board openFPGALoader finds on it", row(got, "FPGA cable").startswith("FPGA cable · Digilent FT2232 (FPGA) · 210183A8F2C1 · ttyUSB1 · Basys 3"), True)
+        t.check("a probe, and whose board it is", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · free · fw (STM32F411CEUx)")
+        t.check("an FPGA's cable, and the board openFPGALoader finds on it", row(got, "FPGA cable").startswith("FPGA cable · Digilent FT2232 (FPGA) · 210183A8F2C1 · ttyUSB1 · free · Basys 3"), True)
         t.check("a meter", row(got, "Meter"), "Meter · Power Profiler Kit II · D9C5E3F1 · free")
         t.check("an instrument", row(got, "Instrument"), "Instrument · DS1000Z Series · DS1ZA0001 · free")
-        t.check("a board whose probe is not plugged in", row(got, "motor"), "Board · jlink · 801005 · motor (nRF52840_xxAA) · not plugged in")
+        t.check("a board whose probe is not plugged in", row(got, "motor"), "Board · jlink · 801005 · not plugged in · motor (nRF52840_xxAA)")
         t.check("a keyboard is none of them", [l for l in got if "Keyboard" in l], [])
         # The serial monitor of its port, from the list; then let go of with x, and opened again.
         b("key:Return;frame;text:Serial monitor;key:Return;serialstate:open")
         got = page(t, b, "command:Show the devices")
-        t.check("Enter: its port's serial monitor; and who has it, said", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · fw (STM32F411CEUx) · the serial monitor on ttyACM9")
+        t.check("Enter: its port's serial monitor; and who has it, said", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · the serial monitor on ttyACM9 · fw (STM32F411CEUx)")
         got = page(t, b, "key:x;serialstate:released")
-        t.check("x: let go of", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · fw (STM32F411CEUx) · free")
+        t.check("x: let go of", row(got, "ST-LINK", dev), "Probe · ST-LINK V3E · 004D00283133510F37363734 · ttyACM9 · free · fw (STM32F411CEUx)")
         # A program outside blit has the port: said, by name.
         holder = subprocess.Popen([sys.executable, "-c", "import os, sys, time; f = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY); print('open', flush=True); time.sleep(600)", dev.port], stdout=subprocess.PIPE, text=True)
         holder.stdout.readline()
         got = page(t, b, "key:r")
-        t.check("held by a program outside blit", row(got, "ST-LINK", dev).endswith("fw (STM32F411CEUx) · python3 (pid %d)" % holder.pid), True)
+        t.check("held by a program outside blit", row(got, "ST-LINK", dev).endswith(" · python3 (pid %d) · fw (STM32F411CEUx)" % holder.pid), True)
         holder.kill()
         holder.wait()
         # Plugged out: gone from the list by itself, the board said to be away.
