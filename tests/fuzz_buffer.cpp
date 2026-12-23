@@ -5871,6 +5871,15 @@ void tests_test() {
     const std::vector<TestCase> ct = parse_ctest_json(R"({"kind":"ctestInfo","tests":[{"name":"Math.Adds","command":["/b/t","--gtest_filter=Math.Adds"],"properties":[{"name":"WORKING_DIRECTORY","value":"/b"}]},{"name":"plain","command":["/b/p"]}]})", "/p/build");
     check(ct.size() == 2 && ct[0].id == "Math.Adds" && ct[0].command.size() == 2 && ct[0].cwd == "/b" && ct[0].group == "build" && ct[0].dir == "/p/build",
           "ctest's tests: name, command, working directory, folder");
+    {  // (how a test is judged and what it must not share, for one run many times at once)
+        const std::vector<TestCase> cj = parse_ctest_json(
+            R"({"tests":[{"name":"j","command":["/b/t"],"properties":[{"name":"WILL_FAIL","value":true},{"name":"TIMEOUT","value":2.5},{"name":"LABELS","value":["slow"]},)"
+            R"({"name":"PASS_REGULAR_EXPRESSION","value":["a;b","c"]},{"name":"FIXTURES_REQUIRED","value":["db"]},{"name":"RUN_SERIAL","value":true}]}]})",
+            "/p/build");
+        using Props = std::vector<std::pair<std::string, std::vector<std::string>>>;
+        check(cj.size() == 1 && cj[0].ctest_judged == Props{{"WILL_FAIL", {"TRUE"}}, {"TIMEOUT", {"2.5"}}, {"PASS_REGULAR_EXPRESSION", {"a;b", "c"}}}, "ctest's properties that judge a test, kept");
+        check(cj.size() == 1 && cj[0].ctest_shared == Props{{"FIXTURES_REQUIRED", {"db"}}, {"RUN_SERIAL", {"TRUE"}}}, "and those of what it shares");
+    }
     {  // (a test's ENVIRONMENT and ENVIRONMENT_MODIFICATION, for the debugger and as shell words; a launcher before its program)
         const std::vector<TestCase> ce = parse_ctest_json(
             R"({"tests":[{"name":"e","command":["/usr/bin/valgrind","--leak-check=full","/b/t","-v"],"properties":[{"name":"ENVIRONMENT","value":["DATA_DIR=/d","MODE=fast"]},)"

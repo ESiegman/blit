@@ -1588,8 +1588,11 @@ void Font::draw_icon(u32 id, u32 slot) {
     for (int y = 0; y < h; ++y) std::memset(pixels_ + static_cast<size_t>(sy + y) * atlas_w_ + sx, 0, static_cast<size_t>(w));
     // A square about as tall as a capital letter and a half, sitting just
     // below the baseline.
-    const int side = std::max(4, std::min(w - 2, static_cast<int>(std::lround(h * 0.60))));
-    const int x0 = (w - side) / 2, y0 = std::clamp(baseline_ - static_cast<int>(std::lround(side * 0.86)), 0, h - side);
+    // (One of one cell: beside the digits, as wide as they are.)
+    const bool one = id == kIconBug;
+    const int side = std::max(4, std::min(one ? cell_w_ - 1 : w - 2, static_cast<int>(std::lround(h * 0.60))));
+    const int x0 = ((one ? cell_w_ : w) - side) / 2;
+    const int y0 = std::clamp(one ? baseline_ - static_cast<int>(std::lround(h * 0.29)) - side / 2 : baseline_ - static_cast<int>(std::lround(side * 0.86)), 0, h - side);
 
     auto rect = [](float u, float v, float a, float b, float c, float d) { return u >= a && u < c && v >= b && v < d; };
     auto disc = [](float u, float v, float cx, float cy, float r) { return (u - cx) * (u - cx) + (v - cy) * (v - cy) < r * r; };
@@ -1623,6 +1626,11 @@ void Font::draw_icon(u32 id, u32 slot) {
                 return page(u, v) && !(rect(u, v, 0.45f, 0.36f, 0.55f, 0.45f) || rect(u, v, 0.45f, 0.52f, 0.55f, 0.61f) ||
                                        rect(u, v, 0.45f, 0.68f, 0.55f, 0.77f));
             case kIconBinary: return disc(u, v, 0.5f, 0.5f, 0.42f) && !disc(u, v, 0.5f, 0.5f, 0.17f);
+            case kIconBug: {  // (a body, a head, three legs and a feeler a side)
+                const float s = std::min(u, 1 - u), x = (u - 0.5f) / 0.23f, y = (v - 0.62f) / 0.32f;
+                return x * x + y * y < 1 || disc(u, v, 0.5f, 0.25f, 0.15f) || near(s, v, 0.30f, 0.52f, 0.07f, 0.38f, 0.05f) || near(s, v, 0.28f, 0.66f, 0.05f, 0.66f, 0.05f) ||
+                       near(s, v, 0.30f, 0.80f, 0.08f, 0.94f, 0.05f) || near(s, v, 0.42f, 0.16f, 0.30f, 0.05f, 0.045f);
+            }
             default: return page(u, v);
         }
     };

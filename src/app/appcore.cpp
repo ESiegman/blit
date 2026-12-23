@@ -151,6 +151,7 @@
 #include "appila.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
@@ -786,16 +787,21 @@ struct App::Lent final : AppCore {
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name) override { return app.fpga_gen().hdl_bench_at(d, line, name); }
     void hdl_run_testbench(const std::string& which) override { app.fpga_gen().hdl_run_testbench(which); }
     bool testbench_in_front(SimConfig* out, std::string* folder) override { return app.fpga_gen().testbench_in_front(out, folder); }
-    bool gutter_line(float x, float y, u64* line) override {
+    bool gutter_line(float x, float y, u64* line, bool second) override {
         const int px = static_cast<int>(x * app.density_), py = static_cast<int>(y * app.density_), ch = app.text_ch();
         const Pane& p = *app.pane_;
-        if (px < p.x0 || px >= p.x0 + app.text_cw() + app.look().edge || py < p.text_y || py >= p.y1) return false;
+        const int cw = app.text_cw();
+        const bool two = p.doc->gutter_debug && app.gutter_px();
+        const int x0 = p.x0 + (second ? cw : 0), x1 = second ? x0 + cw : p.x0 + cw + (two ? 0 : app.look().edge);
+        if ((second && !two) || px < x0 || px >= x1 || py < p.text_y || py >= p.y1) return false;
         const i64 r = py - p.text_y + std::llround(p.scroll_y);
         if (r < 0 || static_cast<u64>(r / ch) >= app.view_line_count()) return false;
         *line = app.line_of_row(static_cast<u64>(r / ch));
         return true;
     }
-    void debug_pytest(const std::string& root, const std::string& id) override { app.dbg().debug_pytest(root, id); }
+    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args, const std::vector<std::string>& env) override {
+        app.dbg().debug_pytest(root, id, args, env);
+    }
     void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) override {
         app.dbg().debug_take_once(program, args, cwd, env);
         app.debug().start();
@@ -930,6 +936,7 @@ struct App::Lent final : AppCore {
     }
     void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
     void wave_first_decoder(WaveView& v, const std::string& line) override { app.wave_first_decoder(v, line); }
+    void wave_timing_log(const std::string& dump, const std::string& text) override { app.wave_timing_log(dump, text); }
     void wave_read_if_changed(WaveView& v, bool known) override { app.wave_read_if_changed(v, known); }
     void wave_names_again() override { app.wave_names_again(); }
     void tab_to_front(u64 id) override {
@@ -2169,6 +2176,7 @@ struct App::Features {
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
+    WaveScriptFeature wave_scripts{core, core, core, core, core, core};
     DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CheckpointFeature checkpoints{core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
@@ -2363,6 +2371,7 @@ JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
+WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }

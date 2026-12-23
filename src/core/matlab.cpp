@@ -75,6 +75,8 @@ std::string matlab_root_fresh(const std::string& path_env) {
             if (up.ends_with("/bin") && is_file(up.substr(0, up.size() - 4) + "/bin/matlab")) return up.substr(0, up.size() - 4);
         }
     }
+    // (The tests' (lsp.cpp): what is not on their PATH is not installed. A real MATLAB would be started, and ask its user to sign in.)
+    if (std::getenv("BLIT_PROGRAM_DIRS")) return {};
     std::string found;
 #if defined(__APPLE__)
     found = newest("/Applications", "MATLAB_", ".app");

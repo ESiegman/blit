@@ -549,7 +549,15 @@ std::vector<Leaf> leader_tree() {
     cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");
     cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
+    cmd("rU", "stress test\xE2\x80\xA6", "Stress the test\xE2\x80\xA6");
     cmd("rF", "test failure diff", "Show the test's failure");
+    group("rE", "expected files");
+    cmd("rEe", "review the changed ones", "Review the changed expected files");
+    cmd("rEy", "accept this change", "Accept this expected change");
+    cmd("rEn", "reject this change", "Reject this expected change");
+    cmd("rEa", "accept every change", "Accept every expected change");
+    cmd("rEr", "reject every change", "Reject every expected change");
+    cmd("rEu", "undo the last", "Undo the last expected change");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
     cmd("rV", "show coverage", "Show or hide coverage");
     cmd("rx", "tests panel", "Show Tests");
@@ -1289,6 +1297,12 @@ std::vector<Leaf> leader_tree() {
     cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
     cmd("WE", "signal from expression\xE2\x80\xA6", "Waves: add a signal from an expression\xE2\x80\xA6");
     cmd("Ww", "why this value", "Waves: why the signal has its value at the cursor");
+    cmd("WI", "translate with script\xE2\x80\xA6", "Waves: translate with a script\xE2\x80\xA6");
+    cmd("WM", "compare with model\xE2\x80\xA6", "Waves: compare with a model\xE2\x80\xA6");
+    cmd("WX", "timing violations\xE2\x80\xA6", "Waves: mark timing violations from a log\xE2\x80\xA6");
+    cmd("W)", "next violation", "Waves: next timing violation");
+    cmd("W(", "previous violation", "Waves: previous timing violation");
+    cmd("W!", "run scripts again", "Waves: run the tab's scripts and models again");
     cmd("W<", "narrower names", "Waves: narrow the names column");
     cmd("W>", "wider names", "Waves: widen the names column");
 

@@ -32,7 +32,7 @@ public:
 
 private:
     struct FpgaGenUi;
-    SimConfig testbench_of(const Doc& d, const std::string& top, std::string* folder);
+    std::string testbench_simulator(const std::string& root, std::vector<std::string>* options);
     std::string testbench_at_cursor(const Doc& d);
     BufferAccess& docs_;
     Status& status_;
