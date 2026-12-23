@@ -8,11 +8,13 @@
 // AppCore. App lends it (App::Lent, appcore.cpp); calls are from the
 // main thread.
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "askhistory.hpp"
 #include "common.hpp"
+#include "hwgate.hpp"
 
 namespace blit {
 
@@ -96,6 +98,9 @@ public:
     // button that arms it. Every entry point that writes to hardware asks
     // first and does nothing when the answer is false.
     virtual bool hardware_armed(const std::string& what) = 0;
+    // Whether scripts may write to hardware, for what is done for one later
+    // or on another thread: asked again right before the write.
+    virtual std::shared_ptr<const HwGate> hardware_gate() = 0;
 
     // A missing program offered in a message with Install on it (text: what it
     // says), or on the message that said it was missing already, if one did.

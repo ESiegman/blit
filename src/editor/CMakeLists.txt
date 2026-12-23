@@ -10,6 +10,7 @@ target_sources(blit PRIVATE
   atspi.cpp
   benchres.cpp
   bibtex.cpp
+  boardcmd.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
@@ -32,6 +33,7 @@ target_sources(blit PRIVATE
   cargotests.cpp
   cdc.cpp
   cdcsource.cpp
+  bram.cpp
   chipdesc.cpp
   chipexpr.cpp
   chiprules.cpp
@@ -69,6 +71,10 @@ target_sources(blit PRIVATE
   diagram.cpp
   diagramlang.cpp
   diagramsave.cpp
+  hwlink.cpp
+  hwtests.cpp
+  luaapi_hardware.cpp
+  ppk2.cpp
   sysblocks.cpp
   sysblocksdraw.cpp
   diagramtab.cpp
@@ -162,11 +168,14 @@ target_sources(blit PRIVATE
   lintwaive.cpp
   littests.cpp
   livewatch.cpp
+  lockorder.cpp
+  logpoints.cpp
   loginpath.cpp
   logread.cpp
   matrixedit.cpp
   mdtable.cpp
   memsnap.cpp
+  memtext.cpp
   numbercol.cpp
   numbuf.cpp
   refslot.cpp
@@ -178,6 +187,7 @@ target_sources(blit PRIVATE
   layouthistory.cpp
   toolchains.cpp
   symbolfilter.cpp
+  usbpower.cpp
   usekind.cpp
   look.cpp
   loopback.cpp
@@ -259,6 +269,7 @@ target_sources(blit PRIVATE
   refactorplan.cpp
   rapl.cpp
   raster.cpp
+  rawdisasm.cpp
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
@@ -347,6 +358,7 @@ target_sources(blit PRIVATE
   usbdesc.cpp
   valgrind.cpp
   variants.cpp
+  vecregs.cpp
   vhdlindex.cpp
   vivadomsgs.cpp
   vivadoproj.cpp

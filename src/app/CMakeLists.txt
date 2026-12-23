@@ -23,6 +23,7 @@ add_executable(blit
   appcallorder.cpp
   appcan.cpp
   appcapture.cpp
+  appbram.cpp
   appchip.cpp
   appci.cpp
   appcite.cpp
@@ -57,6 +58,7 @@ add_executable(blit
   appcxxtools.cpp
   appcython.cpp
   appdebug.cpp
+  appdebugdata.cpp
   appdebugview.cpp
   appdesktop.cpp
   appdesktopfeature.cpp
@@ -114,6 +116,7 @@ add_executable(blit
   apphexdiff.cpp
   apphistory.cpp
   apphls.cpp
+  apphwscripts.cpp
   appila.cpp
   appimage.cpp
   appinstall.cpp
@@ -236,6 +239,7 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptesthw.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp

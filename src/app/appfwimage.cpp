@@ -28,6 +28,7 @@
 #include "job.hpp"
 #include "mainqueue.hpp"
 #include "probes.hpp"
+#include "rawdisasm.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
@@ -358,14 +359,12 @@ bool FwImageFeature::key(const SDL_KeyboardEvent& k) {
 }
 
 // A function of an ELF here disassembled with its source lines: by its
-// machine's cross objdump (Arm's, RISC-V's, Xtensa's), else llvm-objdump
-// (every machine's), else the system's; in a tab of its own.
+// machine's cross objdump, else llvm-objdump (every machine's), else the
+// system's (rawdisasm.hpp's objdumps_for); in a tab of its own.
 void FwImageFeature::disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len) {
-    const std::string cross = machine == 40    ? "arm-none-eabi-objdump"
-                              : machine == 243 ? "riscv64-unknown-elf-objdump riscv32-esp-elf-objdump riscv64-elf-objdump"
-                              : machine == 94  ? "xtensa-esp32-elf-objdump xtensa-esp32s3-elf-objdump xtensa-esp-elf-objdump"
-                                               : "";
-    const std::string cmd = "for o in " + cross + " llvm-objdump objdump; do command -v \"$o\" >/dev/null 2>&1 && exec \"$o\" -d -l -C " +
+    std::string tools;
+    for (const std::string& o : objdumps_for(machine)) tools += o + " ";
+    const std::string cmd = "for o in " + tools + "; do command -v \"$o\" >/dev/null 2>&1 && exec \"$o\" -d -l -C " +
                             std::format("--start-address=0x{:x} --stop-address=0x{:x} ", addr, addr + std::max<u64>(len, 2)) + sh_word(elf) +
                             "; done; echo 'no objdump' >&2; exit 127";
     const std::string dir = elf.substr(0, elf.rfind('/')), title = elf.substr(elf.rfind('/') + 1) + ": " + name + " (instructions)";

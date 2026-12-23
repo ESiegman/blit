@@ -40,6 +40,9 @@ public:
     // The Tests tab's runners looked for again.
     virtual void tests_changed() = 0;
 
+    // Hardware armed for scripts, by the user (a button they pressed).
+    virtual void hardware_arm() = 0;
+
     // A test's mark in the gutter.
     virtual bool test_gutter(const Doc& d, u64 line) = 0;
 };

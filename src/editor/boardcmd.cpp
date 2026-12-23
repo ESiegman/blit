@@ -1,0 +1,229 @@
+// The commands that do one thing to a board, by the tool it is flashed with
+// (boardcmd.hpp).
+#include "boardcmd.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <functional>
+
+#include "build.hpp"
+#include "flash.hpp"
+#include "shell.hpp"
+
+namespace blit {
+
+std::string board_prelude(const Board& b) {
+    std::string s = "pick() { for p; do command -v \"$p\" >/dev/null 2>&1 && { printf '%s' \"$p\"; return 0; }; done; return 1; }; ";
+    if (!b.tool_dirs.empty()) {
+        std::string dirs;
+        for (const std::string& d : b.tool_dirs) dirs += sh_word(d) + ":";
+        s += "PATH=" + dirs + "\"$PATH\"; ";
+    }
+    return s;
+}
+
+std::string board_run_of(const std::string& programs, const std::string& first) {
+    return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; exit 127; }; \"$S\"";
+}
+
+std::string board_shown(const std::string& c) {
+    const size_t p = c.find("S=$(pick ");
+    if (p == std::string::npos) return c;
+    const size_t name_end = c.find_first_of(" )", p + 9), s = c.find("\"$S\"", p);
+    if (name_end == std::string::npos || s == std::string::npos) return c;
+    return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4);
+}
+
+// (A board flashed through the chip's DFU boot ROM is reached the same
+// way, over USB: it may have no debug probe at all.)
+std::string cubeprog_connect(const Board& b, bool running) {
+    if (flash_tool_for(b) == "dfu-util") return " -c port=usb1";
+    return std::string(" -c port=SWD") + (running ? " mode=HOTPLUG" : "") + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b)));
+}
+
+std::string probe_rs_options(const Board& b) {
+    std::string p = " --chip " + sh_word(b.chip);
+    if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
+    return p;
+}
+
+std::string openocd_start(const Board& b) {
+    const std::string iface = openocd_interface(b), target = openocd_target(b);
+    if (iface.empty() || target.empty()) return {};
+    return " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+}
+
+std::string pyocd_options(const Board& b) {
+    std::string device = b.flash_device;
+    if (device.empty())
+        for (const char c : b.chip)
+            if (c != '-' && c != '_' && c != ' ') device += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return " -t " + sh_word(device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
+}
+
+std::string jlink_run(const Board& b, const std::string& lines) {
+    return "f=$(mktemp) && printf '" + lines + "exit\\n' >\"$f\" && " + board_run_of("JLinkExe", "JLinkExe (SEGGER's J-Link Commander)") + " -NoGui 1 -ExitOnError 1 -device " +
+           sh_word(b.flash_device.empty() ? b.chip : b.flash_device) + " -if SWD -speed 4000 -autoconnect 1" + (b.probe.empty() ? std::string() : " -USB " + sh_word(b.probe)) + " -CommandFile \"$f\"";
+}
+
+namespace {
+
+std::string hex_of(u64 v, int digits = 0) {
+    char b[24];
+    std::snprintf(b, sizeof b, digits > 4 ? "%08llx" : digits > 2 ? "%04llx" : digits > 0 ? "%02llx" : "%llx", static_cast<unsigned long long>(v));
+    return b;
+}
+
+// One tool's words for reading and writing a running chip's memory.
+struct MemoryTool {
+    std::string_view flash;  // the flash tool it goes with
+    const char* program;
+    // The commands (each after board_prelude), "" when the board does not say enough for it.
+    std::string (*read)(const Board& b, u64 at, u32 count, int bits);
+    std::string (*write)(const Board& b, u64 at, const std::vector<u32>& values, int bits);
+};
+
+std::string openocd_words(const Board& b, const std::string& commands) {
+    const std::string start = openocd_start(b);
+    if (start.empty()) return {};
+    return board_run_of("openocd", "openocd") + start + commands + " -c exit 2>&1";  // (its words go to its standard error)
+}
+const char* openocd_unit(int bits) { return bits == 8 ? "b" : bits == 16 ? "h" : "w"; }
+
+constexpr MemoryTool kMemoryTools[] = {
+    {"probe-rs", "probe-rs",
+     [](const Board& b, u64 at, u32 count, int bits) {
+         return b.chip.empty() ? std::string() : board_run_of("probe-rs", "probe-rs") + " read" + probe_rs_options(b) + " --non-interactive b" + std::to_string(bits) + " 0x" + hex_of(at) + " " + std::to_string(count);
+     },
+     [](const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+         if (b.chip.empty()) return std::string();
+         std::string s = board_run_of("probe-rs", "probe-rs") + " write" + probe_rs_options(b) + " --non-interactive b" + std::to_string(bits) + " 0x" + hex_of(at);
+         for (const u32 v : values) s += " 0x" + hex_of(v);
+         return s;
+     }},
+    {"openocd", "openocd",
+     [](const Board& b, u64 at, u32 count, int bits) { return openocd_words(b, " -c " + sh_word(std::string("md") + openocd_unit(bits) + " 0x" + hex_of(at) + " " + std::to_string(count))); },
+     [](const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+         std::string s;
+         for (const u32 v : values) s += " -c " + sh_word(std::string("mw") + openocd_unit(bits) + " 0x" + hex_of(at) + " 0x" + hex_of(v)), at += static_cast<u64>(bits / 8);
+         return openocd_words(b, s);
+     }},
+    {"pyocd", "pyocd",
+     [](const Board& b, u64 at, u32 count, int bits) {
+         return board_run_of("pyocd", "pyocd") + " cmd --connect attach" + pyocd_options(b) + " -c " + sh_word("read" + std::to_string(bits) + " 0x" + hex_of(at) + " " + std::to_string(count * static_cast<u32>(bits / 8)));
+     },
+     [](const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+         std::string s = "write" + std::to_string(bits) + " 0x" + hex_of(at);
+         for (const u32 v : values) s += " 0x" + hex_of(v);
+         return board_run_of("pyocd", "pyocd") + " cmd --connect attach" + pyocd_options(b) + " -c " + sh_word(s);
+     }},
+    {"stm32cubeprogrammer", "STM32_Programmer_CLI",
+     [](const Board& b, u64 at, u32 count, int bits) {
+         return board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b, true) + " -r" + std::to_string(bits) + " 0x" + hex_of(at) + " " +
+                std::to_string(count * static_cast<u32>(bits / 8));
+     },
+     [](const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+         std::string s = board_run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b, true) + " -w" + std::to_string(bits) + " 0x" + hex_of(at);
+         for (const u32 v : values) s += " 0x" + hex_of(v, bits / 4);
+         return s;
+     }},
+    {"jlink", "JLinkExe",
+     [](const Board& b, u64 at, u32 count, int bits) { return jlink_run(b, "mem" + std::to_string(bits) + " " + hex_of(at) + ", " + hex_of(count) + "\\n"); },  // (all in hex)
+     [](const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+         std::string s;
+         for (const u32 v : values) s += "w" + std::to_string(bits / 8) + " " + hex_of(at) + ", " + hex_of(v) + "\\n", at += static_cast<u64>(bits / 8);
+         return jlink_run(b, s);
+     }},
+};
+
+// The board's row, or OpenOCD's for one whose own tool only talks to a boot
+// ROM (esptool) but whose probe OpenOCD knows.
+BoardMemory memory(const Board& b, const std::function<std::string(const MemoryTool&)>& words) {
+    BoardMemory m;
+    const std::string tool = flash_tool_for(b);
+    for (const MemoryTool& t : kMemoryTools)
+        if (t.flash == tool || (t.flash == "openocd" && std::ranges::none_of(kMemoryTools, [&](const MemoryTool& o) { return o.flash == tool; }))) {
+            const std::string c = words(t);
+            if (c.empty()) break;
+            m.command = board_prelude(b) + c;
+            m.tool = t.program;
+            return m;
+        }
+    m.why = tool.empty() ? "the board says no probe and no flash tool" : tool + " cannot reach a running chip's memory, and the board names no probe and chip that OpenOCD knows";
+    if (tool == "probe-rs") m.why = "the board says no chip";
+    if (tool == "openocd") m.why = "no OpenOCD interface and target are known for the board (its flash object's interface and target)";
+    return m;
+}
+
+}  // namespace
+
+BoardMemory board_memory_read(const Board& b, u64 at, u32 count, int bits) {
+    return memory(b, [&](const MemoryTool& t) { return t.read(b, at, count, bits); });
+}
+
+BoardMemory board_memory_write(const Board& b, u64 at, const std::vector<u32>& values, int bits) {
+    return memory(b, [&](const MemoryTool& t) { return t.write(b, at, values, bits); });
+}
+
+bool board_memory_values(std::string_view out, u64 at, u32 count, int bits, std::vector<u32>* values) {
+    const auto hex = [](std::string_view t, u64* v) {
+        if (t.starts_with("0x") || t.starts_with("0X")) t.remove_prefix(2);
+        if (t.empty() || t.size() > 16) return false;
+        *v = 0;
+        for (const char c : t) {
+            if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+            *v = *v << 4 | static_cast<u64>(c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
+        }
+        return true;
+    };
+    const size_t digits = static_cast<size_t>(bits / 4);
+    values->assign(count, 0);
+    std::vector<bool> have(count);
+    size_t next = 0;  // (of lines that say no address)
+    for (size_t p = 0; p < out.size();) {
+        const size_t nl = std::min(out.find('\n', p), out.size());
+        std::string_view line = out.substr(p, nl - p);
+        p = nl + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        // Its address, if it says one ("0x20000000: ", "20000000 = ").
+        u64 from = 0;
+        const size_t sep = line.find_first_of(":=");
+        const bool addressed = sep != std::string_view::npos;
+        if (addressed) {
+            std::string_view a = line.substr(0, sep);
+            while (!a.empty() && a.front() == ' ') a.remove_prefix(1);
+            while (!a.empty() && a.back() == ' ') a.remove_suffix(1);
+            if (!hex(a, &from)) continue;
+            line.remove_prefix(sep + 1);
+        }
+        std::vector<u32> got;
+        bool other = false;
+        for (size_t i = 0; i < line.size();) {
+            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+            const size_t start = i;
+            while (i < line.size() && line[i] != ' ' && line[i] != '\t') ++i;
+            if (start == i) break;
+            std::string_view t = line.substr(start, i - start);
+            u64 v = 0;
+            if (const bool x = t.starts_with("0x"); t.size() - (x ? 2 : 0) != digits || !hex(t, &v)) {
+                other = true;  // (pyOCD's characters after the values; or a line of a tool's own words)
+                break;
+            }
+            got.push_back(static_cast<u32>(v));
+        }
+        if (got.empty() || (!addressed && other)) continue;
+        for (size_t i = 0; i < got.size(); ++i) {
+            size_t k = next++;
+            if (addressed) {
+                const u64 a = from + i * static_cast<u64>(bits / 8);
+                if (a < at || (a - at) % static_cast<u64>(bits / 8)) continue;
+                k = static_cast<size_t>((a - at) / static_cast<u64>(bits / 8));
+            }
+            if (k < count) (*values)[k] = got[i], have[k] = true;
+        }
+    }
+    return std::ranges::all_of(have, [](bool h) { return h; });
+}
+
+}  // namespace blit

@@ -39,6 +39,7 @@
 #include "font.hpp"
 #include "fsio.hpp"
 #include "githunk.hpp"
+#include "hwgate.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
 #include "keyshow.hpp"
@@ -152,6 +153,7 @@ class RtosFeature;
 class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
+class BramFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
@@ -221,6 +223,7 @@ class DiagFeature;
 class SerialFeature;
 class FirmwareFeature;
 class FlashFeature;
+class HwScriptsFeature;
 class RttFeature;
 class EmbFeature;
 class ImagesFeature;
@@ -231,6 +234,7 @@ class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
+class DebugDataFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2036,6 +2040,8 @@ private:
     RegsFeature& regs();
     ItraceFeature& itrace();
     ChipFeature& chip();
+    BramFeature& bram();
+    DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
@@ -2105,6 +2111,7 @@ private:
     SerialFeature& serial_mon();
     FirmwareFeature& firmware();
     FlashFeature& flashing();
+    HwScriptsFeature& hw_scripts();  // boards and devices for scripts (apphwscripts.hpp)
     RttFeature& rtt();
     EmbFeature& embedded();
     ImagesFeature& images();      // (appimage.hpp: the pictures, image tabs, an SVG's picture)
@@ -2409,6 +2416,7 @@ private:
     Pane* pane_right_of(std::unique_ptr<SplitNode>& node);  // a new pane with no files yet, along the right of all of node (the first window's)
     Pane* pane_under_all(std::unique_ptr<Pane>* away);  // a pane along the window's bottom, under every split (away's, put back, else a new one)
     void split_room(Pane* p, float room);       // the share of the room it and its other half have that it gets
+    void tab_beside(u64 id, bool dock);
     void move_doc(Pane* from, size_t index, Pane* to, size_t at);
     void focus_towards(Edge edge);
     bool splits_key(const SDL_KeyboardEvent& k);
@@ -2727,6 +2735,7 @@ private:
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
     bool script_lib(const char* table, const char* name);  // blit[table][name], a function, on the stack
+    bool script_call_text(const char* table, const char* name, const std::string& text);  // blit[table][name](text), if there is one
     void script_plugins();
     void plugin_load(const std::string& name);
     void script_run_dir(const std::string& dir);
@@ -2770,7 +2779,7 @@ private:
     std::string hardware_word() const;
     int hardware_wait_ms() const;
     void hardware_tick();
-    u64 hw_armed_until_ = 0;  // (0: not armed)
+    std::shared_ptr<HwGate> hw_gate_ = std::make_shared<HwGate>();  // (whether scripts may write to hardware, hwgate.hpp)
     u64 hw_minute_shown_ = 0;  // (the minutes left last drawn)
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;

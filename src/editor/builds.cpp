@@ -472,11 +472,16 @@ struct Builds::State {
     struct First {
         std::string what, task;
         std::function<void()> go;
+        std::function<void(const std::string&)> no;  // (told in its place when the build fails)
         u64 doc = 0;  // its run's terminal
         bool ended = false;
         int status = 0;
     };
     std::optional<First> first;
+    void first_off(const char* why) {  // (what waited for it is not to run)
+        const std::optional<First> f = std::exchange(first, std::nullopt);
+        if (f && f->no) f->no(why);
+    }
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
 };
@@ -830,7 +835,7 @@ void Builds::run_config_take() {
 
 // ---------------------------------------------------------------- a build first
 
-void Builds::build_first(const std::string& what, std::function<void()> go, const BuildTask* config) {
+void Builds::build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) {
     State& u = *s_;
     const std::string root = host_.root();
     // (The folder's tasks, looked at now if it is here and has not been yet:
@@ -840,12 +845,17 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     if (u.first && !u.first->ended && u.running && u.doc == u.first->doc) {  // (one under way: it is this that waits for it now)
         u.first->what = what;
         u.first->go = std::move(go);
+        if (const auto before = std::exchange(u.first->no, std::move(no))) before("something else waits for the build now");
         return;
     }
+    const auto not_begun = [&](const std::string& why, int level = 0) {
+        host_.notify(why, level);
+        if (no) no(why);
+    };
     const BuildTask* t = nullptr;
     if (const BuildTask* c = config ? config : run_config(); c && !c->before.empty()) {
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == c->before || b.system + ": " + b.name == c->before); });
-        if (it == u.tasks.end()) return host_.notify("No task called " + c->before + " to build before " + what);
+        if (it == u.tasks.end()) return not_begun("No task called " + c->before + " to build before " + what);
         t = &*it;
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
         // (A preset's or another folder's build is named "Build (debug)",
@@ -871,7 +881,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     }
     if (!t) return go();
     const BuildTask b = *t;
-    if (!b.missing.empty()) return host_.notify(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
+    if (!b.missing.empty()) return not_begun(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
     // (F5 on a CMake project that names no build type: built as Debug, so
     // that the program has its debug information and its breakpoints are
     // met; a build type the project's cache or the Build tab names is kept.)
@@ -891,10 +901,10 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
         }
     const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options))) : b.cmd;
     const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
-    if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
+    if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
-    u.first = State::First{what, b.name, std::move(go), doc, false, 0};
+    u.first = State::First{what, b.name, std::move(go), std::move(no), doc, false, 0};
 }
 
 bool Builds::build_first_busy() const {
@@ -908,7 +918,12 @@ void Builds::build_first_take() {
     if (!u.first || !u.first->ended) return;
     State::First f = std::move(*u.first);
     u.first.reset();
-    if (f.status != 0) return host_.notify(f.task + " failed: " + f.what + " did not start");
+    if (f.status != 0) {
+        const std::string why = f.task + " failed: " + f.what + " did not start";
+        host_.notify(why);
+        if (f.no) f.no(why);
+        return;
+    }
     f.go();
 }
 
@@ -1061,7 +1076,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     const u64 old = !lasting && u.term && host_.editor_of(u.term) ? u.term : 0;
     const State::Run* prev = u.run_of(old);
     const u64 old_order = prev ? prev->order : 0;  // (its problems' place, which this run's take once it has gone)
-    if (u.first && !u.first->ended && u.first->doc == old) u.first.reset();  // (a build that something waited for, ended by this one: it is called off)
+    if (u.first && !u.first->ended && u.first->doc == old) u.first_off("its build was called off");  // (a build that something waited for, ended by this one: it is called off)
     std::vector<BuildProblem> carry;
     if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
         for (const BuildProblem& q : u.problems)
@@ -1464,7 +1479,7 @@ void Builds::build_stop() {
     const bool again = r->stopped;
     r->stopped = true;
     host_.term_stop(u.doc, again);
-    u.first.reset();  // (and what waited for it, called off)
+    u.first_off("its build was called off");  // (and what waited for it)
     ++c_.prob_gen;  // (its heading in the Problems tab: stopping)
     ++c_.gen;
     host_.redraw();
@@ -1594,7 +1609,7 @@ void Builds::build_forget(u64 doc) {
         r->stopped = true;
         if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, static_cast<double>(now_ns() - r->started_ns) * 1e-9);
     }
-    if (u.first && u.first->doc == doc && !u.first->ended) u.first.reset();
+    if (u.first && u.first->doc == doc && !u.first->ended) u.first_off("its build was closed");
     if (doc == u.doc && u.running) {
         u.running = false;
         u.doc = 0;
