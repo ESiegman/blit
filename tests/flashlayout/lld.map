@@ -1,0 +1,29 @@
+     VMA      LMA     Size Align Out     In      Symbol
+ 8000000  8000000      f5c     4 .text
+ 8000000  8000000       20     4         a3900.o:(.text)
+ 8000000  8000000        0     1                 $t
+ 8000001  8000001       20     1                 _start
+ 8000018  8000018        0     1                 $d
+ 8000020  8000020      f3c     4         a3900.o:(.rodata)
+ 8000020  8000020        0     1                 $d
+ 8000020  8000020      f3c     1                 big
+20000000  8000f5c        4     4 .data
+20000000  8000f5c        4     4         a3900.o:(.data)
+20000000  8000f5c        0     1                 $d
+20000000  8000f5c        4     1                 counter
+20000004 20000004      4b0     4 .bss
+20000004 20000004      4b0     4         a3900.o:(.bss)
+20000004 20000004        0     1                 $d
+20000004 20000004      4b0     1                 zero
+200004b4 200004b4      34c     1 .heap
+200004b4 200004b4      34c     1         . = ORIGIN(RAM) + LENGTH(RAM)
+       0        0       41     1 .comment
+       0        0       41     1         <internal>:(.comment)
+       0        0       2e     1 .ARM.attributes
+       0        0       2e     1         a3900.o:(.ARM.attributes)
+       0        0       b0     4 .symtab
+       0        0       b0     4         <internal>:(.symtab)
+       0        0       4b     1 .shstrtab
+       0        0       4b     1         <internal>:(.shstrtab)
+       0        0       2c     1 .strtab
+       0        0       2c     1         <internal>:(.strtab)

@@ -588,6 +588,10 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->flash_xcf = text_of(f["xcf"]);
         out->flash_script = text_of(f["script"]);
         out->flash_cfgmem = text_of(f["cfgmem"]);
+        const auto number = [](json::Value v) { return v.is_string() ? text_of(v) : v.exists() ? std::to_string(v.integer()) : std::string(); };
+        out->flash_size = number(f["size"]);
+        out->flash_mapped = number(f["mapped"]);
+        for (const json::Value p : f["parts"]) out->flash_parts.push_back({text_of(p["name"]), text_of(p["file"]), number(p["at"]), number(p["room"])});
         out->under_reset = f["under_reset"].type() == json::Type::Bool && f["under_reset"].boolean();
         out->flash_sectors = f["sectors"].type() == json::Type::Bool && !f["sectors"].boolean() ? std::string("off") : text_of(f["sectors"]);
     }

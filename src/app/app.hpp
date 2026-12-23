@@ -161,6 +161,7 @@ class StreamHealthFeature;
 class PioFeature;
 class RegsFeature;
 class BramFeature;
+class FlashLayoutFeature;
 class ItraceFeature;
 class ChipFeature;
 class Ppk2Feature;
@@ -2055,6 +2056,7 @@ private:
     ItraceFeature& itrace();
     ChipFeature& chip();
     BramFeature& bram();
+    FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
