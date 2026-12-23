@@ -27,6 +27,7 @@
 #include "instance.hpp"
 #include "loginpath.hpp"
 #include "matlabsession.hpp"
+#include "simdap.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "sign.hpp"
@@ -181,6 +182,8 @@ int main(int argc, char** argv) {
 #endif
     // MATLAB's debugger, for the Debug tab (matlabdap.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();
+    // A simulation's, line by line (simdap.cpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--sim-dap")) return blit::sim_dap_main();
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
     // "Benchmark commands", in its terminal (cmdbench.hpp).

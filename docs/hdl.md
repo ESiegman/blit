@@ -1492,6 +1492,56 @@ the records cost little). It needs gprof and Verilator's own
 `verilator_profcfunc` and `verilator_gantt`. A configuration with a
 command of its own is not profiled. (Tested with Verilator 5.032.)
 
+### Debug RTL line by line
+
+F5 in a Verilog, SystemVerilog or VHDL file, with nothing chosen to
+debug in the Debug tab, debugs the active simulation configuration. "Debug
+the simulation line by line…" (`\huL`) does it from any file, and asks
+for a test and a seed first. The project has to be on this machine.
+
+The debugger is the one for [programs](debug-and-profile.md), with the
+same keys:
+
+- **Breakpoints** go on lines of the RTL or the testbench. A condition is
+  an expression of the design's own names (`r == 3 && en`, or `r = 3` in
+  VHDL), and a log message can name them (`r is {r}`). A line where
+  nothing is done gets no breakpoint, and the Debug tab says why.
+- **Step over** goes to the process's next statement, or, once it has
+  none left, to the next one the simulator runs. **Step into** goes into a
+  function or a task, or to whatever statement comes next in any
+  process. **Step out** goes to the caller.
+- **"Step to the next clock edge"** (`\d>`, "Step a clock" in the Debug
+  tab) runs to the same process's next clock edge, in the same instance.
+  From a testbench it is the next edge of any clocked process under it.
+- The **call stack** is the process or the function, then the instances
+  around it. Each frame has its ports, signals, parameters, variables and
+  instances under Variables. An instance opens to show its own. **Threads**
+  are the design's processes.
+
+The waves open beside the source at the first stop, and their cursor
+goes to the time of each stop. A simulator writes a time's changes once
+all of it is over, so the waves show the values just before the stop: at
+a clock's edge, those that the flip-flops take in. Variables shows them
+as they are now. A testbench with a `$dumpfile` of its own is left to
+write that one, and blit follows it.
+
+| Simulator | How it is stopped | Tried with |
+| --- | --- | --- |
+| Icarus Verilog | blit's calls, through VPI | Icarus 13.0 |
+| Verilator (5 or newer) | blit's calls, through DPI | Verilator 5.048 |
+| Questa, Xcelium, VCS | blit's calls, through DPI | not tried: blit's developers have none of them |
+| GHDL | GHDL's own debugger (`--interp`, in its mcode and LLVM JIT builds) | GHDL 6.0.0 |
+| Vivado's simulator | its Tcl console | a stand-in made from AMD's guides, not the real one |
+| NVC | it cannot stop at a line, and blit says so | |
+
+blit's calls are put in copies of the sources, in
+`.blit/sim/NAME/debug`; your files are not changed. A source that its
+simulator will not compile with them is used as it is, and blit says that
+there are no stops in it. A configuration with a `command` of its own
+cannot be debugged this way. GHDL's debugger writes no waves that can be
+read meanwhile, so blit runs the simulation a second time beside it, up to
+each stop, for them.
+
 ### FuseSoC, Bender and SPICE
 
 #### FuseSoC cores and Bender packages

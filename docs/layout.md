@@ -559,9 +559,15 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signatureedit.cpp`: Which declaration goes with which definition, what of the two no longer matches, and the edits that carry one side to the other or write the one that is miss...
 - `signatures.cpp, signatures.hpp`: The signatures of a C or C++ file's functions, declared or defined, read without a compiler or a language server
+- `simbuild.cpp, simbuild.hpp`: A simulation configuration (svconfig.hpp) made one to be debugged
 - `simcheckpoint.cpp, simcheckpoint.hpp`: A simulation with checkpoints
+- `simdap.cpp, simdap.hpp`: blit --sim-dap: a simulation's debugger as a debug adapter (simdap.cpp).
+- `simdrive.cpp, simdrive.hpp`: A simulation held at a statement by whichever simulator runs it, through one interface
+- `simprobe.cpp, simprobe.hpp`: A SystemVerilog design made one that can be stopped at a line, by any simulator
+- `simprobevhdl.cpp`: VHDL's statements, processes, subprograms and instances, for the debugger of a simulation (simprobe.hpp's ProbeDesign).
 - `simprof.cpp, simprof.hpp`: Where a Verilator simulation's time goes
 - `simrun.cpp, simrun.hpp`: Simulation runs (native-fpga.md 7)
+- `simstop.cpp, simstop.hpp`: Stopping a simulation at a line, whichever simulator runs it
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
@@ -593,6 +599,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `svd.cpp, svd.hpp`: A chip's peripherals from its CMSIS-SVD file
 - `svlog.cpp, svlog.hpp`: A simulation's log read (appsv.cpp shows it)
 - `svmatrix.cpp, svmatrix.hpp`: Assertions against seeds in one grid (appsvmatrix.cpp shows it)
+- `svpre.cpp, svpre.hpp`: A Verilog source as a compiler sees it once its directives are done
 - `svreg.cpp, svreg.hpp`: Register maps (appsv.cpp shows them as a table)
 - `svregress.cpp, svregress.hpp`: Regressions (appsv.cpp runs them)
 - `svtrigger.cpp, svtrigger.hpp`: Counting what triggers a design's assertions, for a simulator that says only which failed (Verilator)
@@ -912,6 +919,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)
 - `appsim.cpp, appsim.hpp`: "Rerun the simulation on each save (on or off)" and "Open the last run's waves" (appsim.cpp)
+- `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
 - `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
@@ -1001,6 +1009,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `termaccess.hpp`: TermAccess: the terminals
 - `testaccess.hpp`: TestAccess: the tests
 - `viewaccess.hpp`: ViewAccess: views of data a feature opens
+- `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
 - `workspace.hpp`: Workspace: where blit is working.
 
 ## src/agent

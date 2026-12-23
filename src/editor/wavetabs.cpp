@@ -381,6 +381,7 @@ struct WaveView {
     i64 vrow = -1;  // V: rows chosen, from this one to sel
     // Time: the cursor, markers, a stretch being chosen (v), and the view:
     // the time at the traces' left edge and a device pixel's.
+    u64 ran_to = 0;  // (where the run writing it has stopped: a simulator writes a time's changes only once it is over)
     u64 cursor = 0;
     u64 marks[26] = {};
     u32 marked = 0;
@@ -928,7 +929,7 @@ bool peek(WaveView& v) {
     const Wave& w = *v.wave;
     WaveView::Progress& p = v.now;
     const WaveView::Progress was = p;
-    p.header = w.header, p.done = w.done, p.settled = w.settled, p.writing = w.writing, p.reached = w.reached, p.start = w.start, p.end = w.end, p.changes = w.changes;
+    p.header = w.header, p.done = w.done, p.settled = w.settled, p.writing = w.writing, p.reached = w.reached, p.start = w.start, p.end = w.changes ? std::max(w.end, v.ran_to) : w.end, p.changes = w.changes;
     p.error = w.error, p.notes = w.notes.size();
     p.bytes = v.load ? v.load->read() : 0;
     if (w.absent.size() != v.absent.size() || (!w.absent.empty() && p.bytes != was.bytes)) v.absent = w.absent;
@@ -1085,7 +1086,8 @@ WaveSaved saved_of(const WaveView& v) {
     s.cursor = v.cursor, s.has_cursor = true;
     s.names = v.names_want;
     s.from = v.left, s.to = v.left + v.trace_w() * v.tpp;
-    if (v.fit) s.from = s.to = 0;
+    if (v.want_to > v.want_from) s.from = v.want_from, s.to = v.want_to;  // (not drawn yet)
+    else if (v.fit || v.tx1 <= v.tx0) s.from = s.to = 0;  // (or a pane with no room for the traces: no stretch to keep)
     // (Decoders' rows are made again from their lines, the rows put back as they were then.)
     std::set<u32> decoded;
     for (const WaveView::Decoder& d : v.decoders) {
@@ -3653,13 +3655,17 @@ bool WaveTabs::set_cursor_time(WaveView& v, u64 t) {
     {
         std::shared_lock lock(v.wave->mu);
         const Wave& w = *v.wave;
-        if ((w.done || w.settled) && (t < w.start || t > w.end)) return false;
+        if ((w.done || w.settled) && (t < w.start || t > std::max(w.end, v.ran_to))) return false;
     }
     v.cursor = t;
     v.show_time(t);
     v.touched = true;
     ++v.gen;
     return true;
+}
+
+void WaveTabs::set_ran_to(WaveView& v, u64 t) {
+    if (std::exchange(v.ran_to, t) != t) peek(v);
 }
 
 std::shared_ptr<const Wave> WaveTabs::dump(const WaveView& v) { return v.wave; }
