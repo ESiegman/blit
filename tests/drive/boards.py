@@ -383,7 +383,7 @@ def test_reading_the_flash_back(t):
         flash[0x10] ^= 0xFF
         open(P + "/flash.bin", "wb").write(flash)
         got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
-        t.check("a byte changed: found", said(got.split(" ;; ")[-1]), ["cm.elf \u21c4 the flash", "Bytes in memory  1 difference", "  \u25b8 0x00000010  1 B  differ"])
+        t.check("a byte changed: found, and what is there named", said(got.split(" ;; ")[-1]), ["cm.elf \u21c4 the flash", "Bytes in memory  1 difference", "  \u25b8 0x00000010  1 B  differ  square"])
     finally:
         end_qemus(t)
 
