@@ -24,7 +24,6 @@ PROTECTION = "command:Show the memory protection map"
 RINGS = "command:Show the DMA rings"
 END = registers.END
 NO_BOARD = "No board is being debugged: F5 starts a session on one, \"Attach to the running board\" joins it as it runs"
-LOOP = {"arm": "wait(400000)", "rv": "wait(400000)"}
 
 
 def setup(t, arch, more=""):
@@ -63,12 +62,13 @@ def shut(text):
 def units(t, arch):
     """Both architectures' test: each tab at a stop, then live, then with the session over."""
     f = setup(t, arch)
-    stop = "break:%d;key:F5;debugwait:stopped;" % line_of(f, LOOP[arch])
-    got = registers.run(t, f, IRQS + ";embdump:irqs", "key:F5;debugwait:stopped;" + stop + "key:F5;debugwait:stopped;embwait:irqs=main code;embdump:irqs",
+    line = "break:%d;" % line_of(f, "wait(400000)")
+    got = registers.run(t, f, IRQS + ";embdump:irqs",
+                        # (At the second wait, as the recording was; its breakpoint then taken away.)
+                        "key:F5;debugwait:stopped;" + line + "key:F5;debugwait:stopped;key:F5;debugwait:stopped;" + line + IRQS + ";embwait:irqs=main code;embdump:irqs",
                         PROTECTION + ";embwait:protection=decided by;embdump:protection",
                         RINGS + ";embwait:rings=whose;embdump:rings",
-                        # (On, its breakpoint taken away: the ring turns while the board runs.)
-                        "break:%d;key:F5;debugwait:answers;embwait:rings=read live;embwait:rings=%s;embwait:rings=%s;embdump:rings" % ((line_of(f, LOOP[arch]),) + TURNS[arch]),
+                        "key:F5;debugwait:answers;embwait:rings=read live;embwait:rings=%s;embwait:rings=%s;embdump:rings" % TURNS[arch],
                         IRQS + ";embwait:irqs=read live;embdump:irqs;" + PROTECTION + ";embdump:protection",
                         END + ";embdump:irqs;embdump:protection;embdump:rings").split(" ;; ")
     end = "||a names a ring by its first descriptor"
