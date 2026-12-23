@@ -746,7 +746,7 @@ void SvFeature::regress_fill() {
         if (compiling) o.put("  \xC2\xB7 compiling", kStAccent);
     }
     o.end();
-    o.put("Enter its log \xC2\xB7 r run it again \xC2\xB7 R the failed ones again \xC2\xB7 f failures only \xC2\xB7 a assertions by seed \xC2\xB7 c compare with a kept run" + std::string(live ? " \xC2\xB7 s stop" : ""), kStMuted);
+    o.put("Enter its log \xC2\xB7 r run it again \xC2\xB7 R the failed ones again \xC2\xB7 f failures only \xC2\xB7 a assertions by seed \xC2\xB7 v coverage \xC2\xB7 c compare with a kept run" + std::string(live ? " \xC2\xB7 s stop" : ""), kStMuted);
     o.end();
     const auto clusters = regress_clusters(run.jobs);
     if (!clusters.empty()) {
@@ -1026,117 +1026,7 @@ void SvFeature::waves_flag() {
     status_.redraw();
 }
 
-// ---------------------------------------------------------------- functional coverage
-
-void SvFeature::cov_pick() {
-    const std::string* root = workspace_.open_folder();
-    if (!root) return status_.notify("No project folder open", 1);
-    std::vector<std::pair<i64, std::string>> found;
-    for (const std::string& f : files_under(*root, {".dat", ".xml", ".txt", ".rpt", ".report"}, 6, 8000)) {
-        const std::string n = lower(leaf(f));
-        if (n.find("cov") != std::string::npos) found.push_back({mtime(f), f});
-    }
-    std::ranges::sort(found, std::greater<>());
-    if (found.empty()) return status_.notify("No coverage report in the project (a file with \"cov\" in its name: Verilator's coverage.dat, a text or XML report)", 1);
-    std::vector<std::string> items, paths;
-    for (const auto& [st, f] : found) items.push_back(f.substr(root->size() + 1)), paths.push_back(f);
-    status_.choose("Load functional coverage from", items, [this, paths](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < paths.size()) cov_load(paths[static_cast<size_t>(i)]);
-    });
-}
-
-void SvFeature::cov_load(const std::string& path) {
-    SvUi& u = ui();
-    std::string text, why;
-    if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1);
-    FuncCov c;
-    if (!cov_read(text, &c, &why)) return status_.notify(leaf(path) + ": " + why, 1);
-    u.cov = std::move(c);
-    u.cov_from = path;
-    ++u.cov_gen;
-    // Each coverpoint's place: "NAME: coverpoint" / "NAME: cross" in a covergroup of the sources.
-    u.cov_places.clear();
-    for (const SvFile& f : sources()) {
-        std::string group;
-        u32 ln = 0;
-        for (size_t at = 0; at <= f.text.size();) {
-            size_t nl = f.text.find('\n', at);
-            if (nl == std::string::npos) nl = f.text.size();
-            const std::string_view l = std::string_view(f.text).substr(at, nl - at);
-            at = nl + 1;
-            ++ln;
-            if (const size_t k = l.find("covergroup "); k != std::string_view::npos && (k == 0 || l[k - 1] == ' ' || l[k - 1] == '\t')) {
-                size_t s = k + 11;
-                while (s < l.size() && l[s] == ' ') ++s;
-                size_t e = s;
-                while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
-                group = std::string(l.substr(s, e - s));
-                continue;
-            }
-            if (l.find("endgroup") != std::string_view::npos) group.clear();
-            if (group.empty()) continue;
-            for (const char* kw : {"coverpoint", "cross"}) {
-                const size_t k = l.find(kw);
-                if (k == std::string_view::npos) continue;
-                const size_t colon = l.rfind(':', k);
-                if (colon == std::string_view::npos) continue;
-                size_t e = colon;
-                while (e > 0 && l[e - 1] == ' ') --e;
-                size_t s = e;
-                while (s > 0 && (std::isalnum(static_cast<unsigned char>(l[s - 1])) || l[s - 1] == '_')) --s;
-                if (s < e) u.cov_places[group][std::string(l.substr(s, e - s))] = {f.path, ln, static_cast<u32>(s + 1)};
-                break;
-            }
-        }
-    }
-    Doc* d = show_tab("Coverage: " + leaf(path), kSvCov);
-    cov_fill(*d);
-}
-
-void SvFeature::cov_fill(Doc& d) {
-    SvUi& u = ui();
-    SvOut o;
-    u32 cov = 0, cnt = 0;
-    for (const CovGroup& g : u.cov.groups) cov += g.covered(), cnt += g.counted();
-    char pct[32];
-    std::snprintf(pct, sizeof pct, "%.1f%%", cnt ? 100.0 * cov / cnt : 100.0);
-    o.put("Functional coverage " + std::string(pct), kStAccent);
-    o.put("  \xC2\xB7 " + std::to_string(cov) + " of " + std::to_string(cnt) + " bins  \xC2\xB7 " + leaf(u.cov_from), kStMuted);
-    o.end();
-    o.put("Enter the coverpoint in the source \xC2\xB7 x a cross as a matrix", kStMuted);
-    o.end();
-    for (size_t gi = 0; gi < u.cov.groups.size(); ++gi) {
-        const CovGroup& g = u.cov.groups[gi];
-        o.end();
-        std::snprintf(pct, sizeof pct, "%5.1f%%", g.percent());
-        o.put(std::string(pct) + "  ", g.percent() >= 100 ? kStOk : kStWarn);
-        o.put(g.name, kStAccent);
-        o.put("  " + std::to_string(g.covered()) + "/" + std::to_string(g.counted()), kStMuted);
-        SvAct ga;
-        ga.group = static_cast<i64>(gi);
-        o.end(ga);
-        const auto places = u.cov_places.find(cov_short(g.name));
-        for (size_t pi = 0; pi < g.points.size(); ++pi) {
-            const CovPoint& p = g.points[pi];
-            SvAct a;
-            a.group = static_cast<i64>(gi), a.point = static_cast<i64>(pi);
-            if (places != u.cov_places.end())
-                if (const auto it = places->second.find(p.name); it != places->second.end()) a.file = it->second.file, a.line = it->second.line;
-            std::snprintf(pct, sizeof pct, "%5.1f%%", p.percent());
-            o.put(std::string(pct) + "    ", p.percent() >= 100 ? kStOk : p.covered() == 0 ? kStError : kStWarn);
-            o.put(pad(p.name + (p.cross ? " (cross)" : ""), 24));
-            o.put(cov_note(p), kStMuted);
-            o.end(a);
-            for (const CovBin& b : p.bins) {
-                const bool hit = b.hits >= std::max<u64>(1, b.at_least);
-                o.put("              " + pad(b.name, 24), b.ignored ? kStMuted : hit ? kStPlain : kStError);
-                o.put(std::to_string(b.hits) + (b.ignored ? "  (ignored)" : ""), b.ignored ? kStMuted : hit ? kStOk : kStError);
-                o.end(a);
-            }
-        }
-    }
-    fill(d, o);
-}
+// ---------------------------------------------------------------- functional coverage (its reading and its tab: appsvcov.cpp)
 
 void SvFeature::cov_cross(size_t gi, size_t pi) {
     SvUi& u = ui();
@@ -1194,17 +1084,16 @@ void SvFeature::cov_marks(FrameDesc& fd, Font& font) {
             nt.texts.clear();
             std::copy(std::begin(key), std::end(key), std::begin(nt.key));
             for (const CovGroup& cg : u.cov.groups) {
-                const auto places = u.cov_places.find(cov_short(cg.name));
-                if (places == u.cov_places.end()) continue;
+                if (cg.repeats) continue;
                 for (const CovPoint& p : cg.points) {
-                    const auto it = places->second.find(p.name);
-                    if (it == places->second.end() || it->second.file != file || it->second.line == 0) continue;
+                    const HdlPlace at = cov_place(cg, p);
+                    if (at.file != file || at.line == 0) continue;
                     const std::string said = cov_note(p);
                     TextBox box;
                     box.resize(std::min<u32>(static_cast<u32>(said.size()), 160), 1);
                     box.put(font, 0, 0, said, p.percent() >= 100 ? kInkAdded : p.covered() == 0 ? kInkDiagnostic : kInkMuted);
-                    nt.lines.push_back({it->second.line - 1, std::move(box.cells)});
-                    nt.texts.push_back(std::to_string(it->second.line) + ": " + said);
+                    nt.lines.push_back({at.line - 1, std::move(box.cells)});
+                    nt.texts.push_back(std::to_string(at.line) + ": " + said);
                 }
             }
         }
@@ -2147,6 +2036,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             }
             if (k.key == SDLK_S && !shift) return regress_stop(), took();
             if (k.key == SDLK_A && !shift) return matrix_show(), took();
+            if (k.key == SDLK_V && !shift) return cov_of_jobs(run), took();
             if (k.key == SDLK_F && !shift) {
                 t.failed_only = !t.failed_only;
                 regress_fill();
@@ -2232,12 +2122,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             return false;
         case kSvCov:
-            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
-            if (k.key == SDLK_X && !shift) {
-                if (a && a->group >= 0 && a->point >= 0) cov_cross(static_cast<size_t>(a->group), static_cast<size_t>(a->point));
-                return took();
-            }
-            return false;
+            return cov_key(*d, a, k) && took();
         case kSvRand:
             if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_P && !shift) return rand_preview(d->id), took();
@@ -2336,6 +2221,7 @@ std::string SvFeature::dump_text() {
 bool SvFeature::busy() const {
     if (!svui_) return false;
     if (svui_->reg && !svui_->reg->done) return true;
+    if (svui_->cov_load || svui_->cov_looking) return true;
     if (svui_->again_waits || (svui_->checks && svui_->checks->reading)) return true;
     if ((svui_->rand_engine && svui_->rand_engine->running()) || svui_->rand_pending) return true;
     return false;

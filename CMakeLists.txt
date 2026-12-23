@@ -1085,7 +1085,7 @@ if(BLIT_DEV)
   add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)
   target_link_libraries(blit_cxxtext_test PRIVATE blit_core)
   add_test(NAME cxxtext COMMAND blit_cxxtext_test)
-  add_executable(blit_sv_test tests/sv_test.cpp src/editor/svconfig.cpp src/editor/svregress.cpp src/editor/svlog.cpp src/editor/svcov.cpp src/editor/svuvm.cpp src/editor/svreg.cpp src/editor/svxtrace.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp src/editor/xmltree.cpp)
+  add_executable(blit_sv_test tests/sv_test.cpp src/editor/svconfig.cpp src/editor/svregress.cpp src/editor/svlog.cpp src/editor/svcov.cpp src/editor/svcovreport.cpp src/editor/svuvm.cpp src/editor/svreg.cpp src/editor/svxtrace.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_sv_test PRIVATE blit_lsp)
   add_test(NAME svparse COMMAND blit_sv_test)
   # Testbenches written from a module's ports and from a dump (tests/tb_test.cpp), and run with the
@@ -1098,6 +1098,10 @@ if(BLIT_DEV)
   add_executable(blit_svchecks_test tests/svchecks_test.cpp src/editor/svchecks.cpp src/editor/svmatrix.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_svchecks_test PRIVATE blit_lsp)
   add_test(NAME svchecks COMMAND blit_svchecks_test)
+  # Coverage: simulators' reports read, runs merged with who reached each bin, databases' tools.
+  add_executable(blit_svcov_test tests/svcov_test.cpp src/editor/svcov.cpp src/editor/svcovreport.cpp src/editor/covlines.cpp src/editor/covdb.cpp src/editor/xmltree.cpp src/editor/svmatrix.cpp src/editor/svchecks.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
+  target_link_libraries(blit_svcov_test PRIVATE blit_lsp)
+  add_test(NAME svcov COMMAND blit_svcov_test)
   # Firmware against the simulated RTL: what blit writes for a run (tests/cosim_test.cpp), and the runs
   # themselves with the simulators and compilers there are (tests/cosim_runs.py).
   add_executable(blit_cosim_test tests/cosim_test.cpp src/editor/cosim.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -1106,6 +1110,14 @@ if(BLIT_DEV)
   add_dependencies(blit_cosim_test blit_embed_lists)
   add_test(NAME cosimparse COMMAND blit_cosim_test ${CMAKE_SOURCE_DIR}/tests/cosim)
   add_test(NAME cosimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/cosim_runs.py $<TARGET_FILE:blit_cosim_test>)
+  # A simulation's checkpoints: a design told from its testbench and what has changed in it (tests/checkpoint_test.cpp),
+  # and runs saved and restarted with the simulators there are (tests/checkpoint_runs.py).
+  add_executable(blit_checkpoint_test tests/checkpoint_test.cpp src/editor/checkpointdesign.cpp src/editor/simcheckpoint.cpp src/editor/vcdsplice.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_checkpoint_test PRIVATE blit_lsp blit_core)
+  target_include_directories(blit_checkpoint_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_checkpoint_test blit_embed_lists)
+  add_test(NAME checkpointparse COMMAND blit_checkpoint_test ${CMAKE_SOURCE_DIR}/tests/checkpoint)
+  add_test(NAME checkpointruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/checkpoint_runs.py $<TARGET_FILE:blit_checkpoint_test>)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
@@ -1303,6 +1315,8 @@ if(BLIT_DEV)
   blit_drive_test(designgraph)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
+  # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
+  blit_drive_test(checkpoint)
     blit_drive_test(debug PARTS 2)
     blit_drive_test(cosimdebug)
     # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.

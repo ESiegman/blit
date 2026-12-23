@@ -59,6 +59,7 @@ target_sources(blit PRIVATE
   cdcwaive.cpp
   chart.cpp
   checkfail.cpp
+  checkpointdesign.cpp
   citations.cpp
   classdiagram.cpp
   cmakeproj.cpp
@@ -73,6 +74,8 @@ target_sources(blit PRIVATE
   conread.cpp
   constraints.cpp
   cosim.cpp
+  covdb.cpp
+  covlines.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -374,6 +377,7 @@ target_sources(blit PRIVATE
   signatureedit.cpp
   signatures.cpp
   simprof.cpp
+  simcheckpoint.cpp
   simrun.cpp
   slowbuild.cpp
   slurm.cpp
@@ -393,6 +397,7 @@ target_sources(blit PRIVATE
   svchecks.cpp
   svconfig.cpp
   svcov.cpp
+  svcovreport.cpp
   svd.cpp
   svlog.cpp
   svmatrix.cpp
@@ -444,6 +449,7 @@ target_sources(blit PRIVATE
   usbdesc.cpp
   valgrind.cpp
   variants.cpp
+  vcdsplice.cpp
   vecregs.cpp
   vhdlindex.cpp
   vivadomsgs.cpp

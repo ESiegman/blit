@@ -112,6 +112,7 @@
 #include "apphls.hpp"
 #include "apptrig.hpp"
 #include "appdesigngraph.hpp"
+#include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
@@ -2557,6 +2558,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
         } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most); cosimwait:over, its simulator ended too
             settle_until([&] { return !cosim().busy() && (arg != "over" || !cosim().simulating()); }, 60'000);
+        } else if (verb == "checkpointwait") {  // a simulation with checkpoints over, and its waves joined (60 s at most)
+            settle_until([&] { return !checkpoints().busy(); }, 60'000);
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
             settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "handoffwait") {  // a hardware handoff read, and the software made of it written (60 s at most)

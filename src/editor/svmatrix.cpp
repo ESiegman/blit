@@ -143,7 +143,7 @@ RegressJob results_job(const std::string& path, std::string_view text) {
         for (size_t k = parts.size(); k-- > 0 && j.seed.empty();)
             if (said || k + 1 == parts.size()) j.seed = take_seed(&parts[k], said);
     // The test: the last name that is not one every run's file has.
-    static const std::set<std::string_view> kCommon{"", "run", "sim", "log", "logs", "transcript", "output", "out", "coverage", "assertions", "assert", "report", "reports", "results", "result", "xrun", "vsim", "simv", "psl"};
+    static const std::set<std::string_view> kCommon{"", "cov", "run", "sim", "log", "logs", "transcript", "output", "out", "coverage", "assertions", "assert", "report", "reports", "results", "result", "xrun", "vsim", "simv", "psl"};
     for (size_t k = parts.size(); k-- > 0 && j.test.empty();)
         if (!kCommon.contains(str_lower(parts[k]))) j.test = parts[k];
     if (const std::string t = after_key(text, "+UVM_TESTNAME="); !t.empty()) j.test = t;

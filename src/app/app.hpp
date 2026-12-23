@@ -108,6 +108,7 @@ class BusRegsFeature;
 class TrigFeature;
 class WaveScriptFeature;
 class DesignGraphFeature;
+class CheckpointFeature;
 class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
@@ -2013,6 +2014,7 @@ private:
     TrigFeature& triggers();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
+    CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();

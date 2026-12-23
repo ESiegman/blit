@@ -19,6 +19,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
+#include "testaccess.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
 
@@ -30,9 +31,9 @@ struct FrameDesc;
 class SvFeature {
 public:
     SvFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LspAccess& code,
-              ScriptAccess& scripts, TermAccess& terms, ViewAccess& views)
+              ScriptAccess& scripts, TermAccess& terms, ViewAccess& views, TestAccess& tests)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), code_(code), scripts_(scripts),
-          terms_(terms), views_(views) {}
+          terms_(terms), views_(views), tests_(tests) {}
     std::shared_ptr<const struct FileList> project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
     void config_pick();
     void config_edit();
@@ -47,7 +48,7 @@ public:
     void asserts_here();
     void matrix_show();    // the assertions of a regression's jobs across its seeds (appsvmatrix.cpp)
     void matrix_folder();  // ... of a folder of results
-    void cov_pick();
+    void cov_pick();       // coverage's reports and databases (appsvcov.cpp)
     void cov_marks(FrameDesc& fd, Font& font);  // (each frame) a coverpoint's coverage after its line
     // Whether its tab has been made; a counterexample's dump's failed
     // property, its place (the tests', for "Explain the failed assertion").
@@ -97,8 +98,15 @@ private:
     void log_diff(const std::string& a, const std::string& b);
     void asserts_show(const std::string& output, const std::string& from);
     void waves_flag();  // (the assertions' failures over the waves on show)
-    void cov_load(const std::string& path);
+    struct CovLoad;
+    void cov_of_jobs(const struct RegressRun& run);
+    void cov_load(const std::string& title, const std::string& root, std::vector<struct CovRun> from);
+    void cov_step();
+    void cov_done();
     void cov_fill(Doc& d);
+    struct HdlPlace cov_place(const struct CovGroup& g, const struct CovPoint& p);
+    void cov_only(i64 run);
+    bool cov_key(Doc& d, const struct SvAct* a, const SDL_KeyboardEvent& k);
     void cov_cross(size_t group, size_t point);
     std::vector<struct SvFile> sources();
     void rand_preview(u64 doc);
@@ -118,6 +126,7 @@ private:
     ScriptAccess& scripts_;
     TermAccess& terms_;
     ViewAccess& views_;
+    TestAccess& tests_;
     std::shared_ptr<SvUi> svui_;
     std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place
 };

@@ -20,6 +20,7 @@ public:
     void on_save_toggle();  // "Rerun the simulation on each save (on or off)"
     void saved(const std::string& path);
     void ended(u64 term, const std::string& dir, const std::string& cmd, i64 started);
+    void again_by(std::function<void()> again, const std::string& waves);
     void sync();
     void last_waves();
     bool busy() const;
