@@ -2,7 +2,8 @@
  * made again at each run): what the firmware asks is read from one pipe and
  * given to blit_cosim.sv, and what came of it is written to the other.
  * Called through DPI, or through VPI ($blit_cosim_next) where
- * BLIT_COSIM_VPI is defined, for a simulator with no DPI. */
+ * BLIT_COSIM_VPI is defined, for a simulator with no DPI. Verilator's is
+ * built with BLIT_COSIM_VERILATOR. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -18,7 +19,7 @@
 #ifdef BLIT_COSIM_VPI
 #include <vpi_user.h>
 #endif
-#ifdef VERILATOR /* (which compiles this as C++) */
+#ifdef BLIT_COSIM_VERILATOR /* (which compiles this as C++) */
 #include <verilated.h>
 #endif
 
@@ -77,7 +78,7 @@ static struct ask next(const struct told* t) {
     }
     fflush(stdout); /* (what the design said, before what the firmware does next) */
     if (!whole(asks, &a, sizeof a, 0)) memset(&a, 0, sizeof a);
-#ifdef VERILATOR
+#ifdef BLIT_COSIM_VERILATOR
     if (a.op == SYNC) Verilated::runFlushCallbacks(); /* (it takes no $dumpflush) */
 #endif
     return a;

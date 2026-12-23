@@ -754,6 +754,7 @@ bool cosim_run(const Cosim& c, const std::string& root, const std::string& dir, 
     s.waves = false;  // (the bench writes them, whatever the simulator)
     s.c_files = {simulator};
     if (s.tool == "verilator" && std::ranges::none_of(s.options, [](const std::string& o) { return o.starts_with("--trace"); })) s.options.push_back("--trace");
+    if (s.tool == "verilator") s.options.insert(s.options.end(), {"-CFLAGS", "-DBLIT_COSIM_VERILATOR"});  // (its own macro is newer than Ubuntu 26.04's)
     constexpr std::string_view kWaves = "BLIT_WAVES_HERE";
     s.plusargs.push_back(std::string(s.tool == "xsim" ? "" : "+") + std::string(kWaves));
 
