@@ -142,6 +142,11 @@ target_sources(blit PRIVATE
   hexdiff.cpp
   hipify.cpp
   hls.cpp
+  hlsschedbambu.cpp
+  hlsscheddraw.cpp
+  hlsschedguess.cpp
+  hlsschedule.cpp
+  hlsschedvitis.cpp
   holders.cpp
   htmldoc.cpp
   httpask.cpp

@@ -196,6 +196,7 @@ src/editor/plantuml*.cpp    PlantUML read: what its kinds share and which kind i
 src/editor/d2*.cpp, c4.cpp  D2 read (its maps in d2parse.cpp), and C4's macros
 src/editor/diagramtab.*,    src/app/appdiagramview.cpp  diagram tabs: a feature's diagrams (diagrampage.hpp) laid out with their words, a node lit, painted on a thread into a picture tab
 src/editor/irgraph.*        a compiler's IR as diagrams: a function's control flow, its dominator tree, a file's calls, large ones in groups
+src/editor/hlssched*.cpp    HLS schedules: Vitis HLS's and Bambu's read into one model (hlsschedule.hpp), what holds each operation and loop back, lines worked out from the source, drawn
 src/editor/sysblocks.*      systems of blocks (.blocks): their text read and checked, the canvas's edits as changes to it; sysblocksdraw.cpp lays them out on a grid, routes the wires and draws them
 src/app/appsyscanvas.*      the canvas: its keys and the mouse, over the diagram tab that follows the file
 src/editor/diagramsave.*    a diagram as a PNG's or an SVG's bytes

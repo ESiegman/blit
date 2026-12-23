@@ -887,7 +887,8 @@ connected) says "Not set up" and offers to set them up. The commands for
 a kind of target or code the project has none of are left out of the
 command search, the command menu and the macOS menu bar (an RP2040's, an
 nRF's or another Cortex-M's sources count as a microcontroller's; a
-Vitis HLS project's C++ counts as an FPGA's for the HLS commands, and
+Vitis HLS project's C++ counts as an FPGA's for the HLS commands, a
+folder with any HLS tool's run in it has **Show the HLS schedule**, and
 another machine's folder, not looked through, keeps them all). To
 offer a kind's commands always, or never, whatever the project has:
 `blit.opt.commands.fpga`, `.hdl`, `.mcu`, `.esp32`, `.stm32`, `.gpu` or
