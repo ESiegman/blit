@@ -79,7 +79,7 @@ def test_lattice(t):
         "piece fw.bin 0x00020000+0x00002328 [Makefile:4]",
         "error " + over + " [Makefile:4]",
     ])
-    t.check("in the Problems tab", "Flash layout 1 | file Makefile | E 4 " + over in out, True)
+    t.check("in the Problems tab", "Flash layout 1 | file Makefile | >E 4 " + over in out, True)
     t.check("its tab", "tab Flash layout" in out, True)
     t.write("proj/Makefile", make % "0x30000")
     out = run(t, SHOW + DUMP)

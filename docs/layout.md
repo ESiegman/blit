@@ -279,6 +279,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
+- `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
+- `flashlayout.cpp, flashlayout.hpp`: What one flash will hold, as a plan of it
+- `flashparts.cpp, flashparts.hpp`: What a flash's layout is read from (flashlayout.hpp), each kind a reader or a row of a table here
 - `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
 - `floorplannextpnr.cpp`: nextpnr's design (--write FILE.json), as a Floorplan (floorplan.hpp)
@@ -478,6 +481,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `regagreefw.cpp`: The firmware held against the register maps (regagree.hpp)
 - `regagreertl.cpp`: The RTL held against the register maps (regagree.hpp).
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
+- `regionuse.cpp, regionuse.hpp`: How full a program's memory regions are after a build
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
 - `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
 - `regspace.cpp, regspace.hpp`: A system's registers in one address space, whatever described them
@@ -701,6 +705,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
+- `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
