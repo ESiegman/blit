@@ -116,6 +116,9 @@ const std::vector<GrammarSource>& builtin_grammars() {
         {.name = "tablegen", .repo = "tree-sitter-grammars/tree-sitter-tablegen", .rev = "b1170880c61355aaf38fc06f4af7d3c55abdabc4", .comment = "//",
          .display = "TableGen", .queries = "nvim-treesitter/nvim-treesitter@52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b:runtime/queries/tablegen"},
         {.name = "gccmd", .comment = ";;", .display = "GCC machine description"},
+        // SQL of any dialect: blit's own too (the ones there are of one
+        // dialect each, or 47 MB of C to compile).
+        {.name = "sql", .comment = "--", .display = "SQL"},
         // MATLAB (.m, told from Objective-C's by its first line). Its own
         // queries are in folders for each editor, with Neovim's old capture
         // names: nvim-treesitter's, which pins this same commit.

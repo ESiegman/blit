@@ -138,6 +138,7 @@ class IrGraphFeature;
 class MemmapFeature;
 class PassesFeature;
 class SigSyncFeature;
+class SqlFeature;
 class EditorConfigFeature;
 class PyImportsFeature;
 class DevDocsFeature;
@@ -2012,6 +2013,7 @@ private:
     MemmapFeature& memory_maps();
     PassesFeature& passes();
     SigSyncFeature& signatures();
+    SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();
     PyImportsFeature& py_imports();
     DevDocsFeature& dev_docs();
@@ -2636,6 +2638,7 @@ public:
         kNeedPicture = 1u << 16, // a picture in front
         kNeedSerial = 1u << 17,  // a serial port's tab open
         kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
+        kNeedSql = 1u << 21,     // a .sql file in front
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)

@@ -53,7 +53,7 @@ struct TableFeature::Tables final : TableTabs::Host {
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { feature.compute_compare(doc, path, std::move(m)); }
     std::function<std::string()> python_for(const std::string& full) override { return feature.views_.python_for_reader(parent_of(full)); }
     void open_picture(const std::string& full) override { feature.views_.open_data_picture(full); }
-    void query_buffer(const std::string& db) override { feature.sql_buffer_open(db); }
+    void query_buffer(const std::string& db) override { feature.views_.query_buffer(db); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = feature.docs_.find_doc(doc)) d->title = title;
         feature.status_.redraw();
@@ -190,14 +190,13 @@ bool TableFeature::open_source(const std::string& name, std::function<std::uniqu
     return true;
 }
 
-// A query buffer's statement (appsql.cpp) asked of its database: in the
-// database's table tab, wherever it is; made under the split with the
-// keyboard if it is not open. The keyboard stays where it is.
-void TableFeature::query(const std::string& db, const std::string& sql) {
+// A query buffer's answers (appsql.cpp).
+void TableFeature::answer(const std::string& db, const std::string& sql, std::shared_ptr<TableSource> rows, bool cut, bool wrote) {
     Tables& t = made();
     Doc* tab = nullptr;
-    layout_.each_tab([&](Doc& d, bool) {
-        if (!tab && d.table && d.ed.path == db) tab = &d;
+    const Pane* here = layout_.tab_split(docs_.front_id());  // (one behind the .sql file would hide it)
+    layout_.each_tab_split([&](Pane* split, Doc& d, bool) {
+        if (!tab && split != here && d.table && d.ed.path == db) tab = &d;
     });
     if (tab) layout_.tab_shown_there(tab->id);
     else
@@ -206,8 +205,28 @@ void TableFeature::query(const std::string& db, const std::string& sql) {
             d.read_only = true;
             d.table = t.tabs.open(db, d.id);
         });
-    t.tabs.query(*tab->table, sql);
+    t.tabs.answer(*tab->table, sql, std::move(rows), cut, wrote);
     status_.redraw();
+}
+
+u64 TableFeature::answer_in(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows, std::function<void(const std::string&)> enter) {
+    Tables& t = made();
+    Doc* d = tab ? docs_.find_doc(tab) : nullptr;
+    auto fill = [&](Doc& to) {
+        to.title = title;
+        to.read_only = true;
+        to.table = t.tabs.open_source(title, std::move(rows), to.id, std::move(enter));
+    };
+    if (d && d->table && layout_.tab_split(d->id) != layout_.tab_split(docs_.front_id())) fill(*d), layout_.tab_shown_there(d->id);
+    else d = layout_.view_tab_below(fill);
+    status_.redraw();
+    return d->id;
+}
+
+void TableFeature::database_changed(const std::string& db) {
+    layout_.each_tab([&](Doc& d, bool) {
+        if (d.table && d.ed.path == db) made().tabs.database_changed(*d.table);
+    });
 }
 
 // Rows made here (a JSON array's: appjson.cpp) in a table tab of their own, beside the one in front.

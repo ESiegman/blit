@@ -506,6 +506,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_statemachine_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME statemachine COMMAND blit_statemachine_test)
 
+  # SQL read: its statements, what writes, what may be typed next, an error's place (tests/sqltext_test.cpp).
+  add_executable(blit_sqltext_test tests/sqltext_test.cpp src/editor/sqltext.cpp)
+  target_link_libraries(blit_sqltext_test PRIVATE blit_base)
+  add_test(NAME sqltext COMMAND blit_sqltext_test)
+
+  # The databases it is run on: a SQLite file checked and run on, psql's answers and errors read (tests/sqldb_test.cpp).
+  add_executable(blit_sqldb_test tests/sqldb_test.cpp src/editor/sqldb.cpp src/editor/sqldb_postgres.cpp src/editor/sqldb_sqlite.cpp src/editor/sqltext.cpp src/editor/sql.cpp)
+  target_link_libraries(blit_sqldb_test PRIVATE blit_lsp blit_core blit_sqlite)
+  add_test(NAME sqldb COMMAND blit_sqldb_test)
+
   # A timing diagram's constraints read and checked, and drawn (tests/timingcheck_test.cpp).
   add_executable(blit_timingcheck_test tests/timingcheck_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_timingcheck_test PRIVATE blit_core blit_view blit_syntax)
@@ -971,6 +981,8 @@ if(BLIT_DEV)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.
     blit_drive_test(refactor)
     blit_drive_test(sigsync)
+    # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
+    blit_drive_test(sql)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     blit_drive_test(profiles)

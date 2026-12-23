@@ -259,6 +259,10 @@ target_sources(blit PRIVATE
   sphinxinv.cpp
   spice.cpp
   sql.cpp
+  sqldb.cpp
+  sqldb_postgres.cpp
+  sqldb_sqlite.cpp
+  sqltext.cpp
   streamtab.cpp
   svconfig.cpp
   svcov.cpp

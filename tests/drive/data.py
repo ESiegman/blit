@@ -250,8 +250,9 @@ def test_query_buffer_statements(t):
              "people.db 1 rows 2 cols select 'x;y' as b,   2 as c | cursor 1,1 | cols bT c# | rows 1:x;y,2",
              "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city | cursor 1,1 | cols cityT n# | rows 1:Rome,2 2:Oslo,1 3:Paris,1"])
     w = t.write("w.sql", "-- blit: query %s\ndelete from people;\n" % p)
-    got = run(t, "key:Down;%s;tablewait;frame;tabledump" % ENTER, w)
-    t.check("nothing written", got.split(" | ")[-1], "only what reads")
+    got = run(t, "key:Down;%s;tablewait;asked" % ENTER, w)
+    import sqlite3
+    t.check("one that writes: asked about first (nobody here to ask: yes), then run", ("Run this on people.db? It writes to the database." in got, "every row is changed" in got, sqlite3.connect(p).execute("select count(*) from people").fetchone()), (True, True, (0,)))
 
 
 JSON = '{"name": "blit", "modules": {"top": {"cells": [1, 2, {"a": true}]}, "x y": null}, "list": [{"id": 1, "n": "a"}, {"id": 2, "n": "b", "extra": 3.5}]}\n'
