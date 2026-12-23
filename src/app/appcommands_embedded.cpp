@@ -20,6 +20,7 @@
 #include "appfwimage.hpp"
 #include "appfwlibs.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appirqshare.hpp"
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
@@ -105,6 +106,10 @@ BLIT_COMMANDS(Embedded, 2500) {
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     cmds.own("Open the board's RTT", {}, [this] { rtt().open(); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_rec().show(); }).needs |= kNeedMcu;
+    cmds.own("Record an instruction trace (or end it)", {}, [this] { itrace().record(); }).needs |= kNeedMcu;
+    cmds.own("Show the instruction trace", {}, [this] { itrace().show(); }).needs |= kNeedMcu;
+    cmds.own("Show the instruction trace's timeline", {}, [this] { itrace().timeline(); }).needs |= kNeedMcu;
+    cmds.own("Show the instruction trace's coverage", {}, [this] { itrace().coverage(); }).needs |= kNeedMcu;
     cmds.own("Restart the SystemView recording", {}, [this] { sysview_rec().restart(); });
     cmds.own("Show the SWO trace's exceptions and PC samples", {}, [this] { rtt().swo_show(); }).needs |= kNeedStm;
     cmds.own("Stop the board's RTT server", {}, [this] { rtt().stop(); }).needs |= kNeedMcu;

@@ -75,6 +75,8 @@ struct TraceView {
 
     void init();          // lines built, the whole trace in the window
     void build_lines();   // (after a fold or a hide)
+    double length() const;  // the trace's, at least what a view of it can be of
+    double least() const { return about.unit.empty() ? 50 : 10; }  // the shortest stretch shown
     void fit();
     void pan(double views);       // by a part of the window (the cursor goes with it)
     void zoom(double by);         // about the cursor (by < 1: in)
@@ -104,7 +106,7 @@ private:
     void clamp_window();
 };
 
-std::string trace_time(double ns);                // "850 ns", "12.3 µs", "4.56 ms", "1.234 s"
+std::string trace_time(double ns, std::string_view unit = {});  // "850 ns", "12.3 µs", "4.56 ms", "1.234 s"; of another unit (TraceAbout's), "1,234 instructions"
 std::string trace_short_name(std::string_view n);  // a kernel's or a function's name without its return type and arguments
 
 }  // namespace blit

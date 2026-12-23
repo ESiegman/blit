@@ -148,6 +148,7 @@
 #include "appcontainers.hpp"
 #include "appsize.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appfpgaresults.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
@@ -2005,6 +2006,7 @@ struct App::Lent final : AppCore {
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
         app.regs().stopped(stopped);
+        app.itrace().stopped(stopped);
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
@@ -2161,6 +2163,7 @@ struct App::Features {
     RtosFeature rtos{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
     RegsFeature regs{core, core, core, core, core, core, core};
+    ItraceFeature itrace{core, core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
@@ -2337,6 +2340,7 @@ CrashFeature& App::crash_decode() { return features().crash_decode; }
 RtosFeature& App::rtos() { return features().rtos; }
 PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
+ItraceFeature& App::itrace() { return features().itrace; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 DevicesFeature& App::device_list() { return features().device_list; }
