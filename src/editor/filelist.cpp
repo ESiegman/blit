@@ -159,7 +159,9 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
     const std::string top_dir = run_dir.empty() ? folder_of(normal(path)) : normal(run_dir);
     std::function<void(const std::string&, const std::string&, const FileListProblem*)> one = [&](const std::string& list, const std::string& base, const FileListProblem* from) {
         std::string text;
-        if (!io.read || !io.read(list, &text)) {
+        const bool there = io.read && io.read(list, &text);
+        fl.reads.push_back({FileListRead::kList, list, from ? from->list : std::string(), from ? from->line : 0, from ? from->col : 0, there});
+        if (!there) {
             if (from) {
                 FileListProblem p = *from;
                 p.message = "no such file list: " + list;
@@ -181,8 +183,15 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
         add_once(fl.lists, list);
         const std::vector<FileListWord> words = filelist_words(text, io.env);
         auto problem = [&](const FileListWord& w, std::string message, bool warning = false) { fl.problems.push_back({list, w.line, w.col, std::move(message), warning}); };
-        auto check = [&](const std::string& p, bool dir, const FileListWord& w, std::string_view what) {
-            if (io.exists && !io.exists(p, dir)) problem(w, "no such " + std::string(what) + ": " + p);
+        auto check = [&](const std::string& p, FileListRead::Kind kind, const FileListWord& w) {
+            const bool dir = kind == FileListRead::kIncDir || kind == FileListRead::kLibDir;
+            const bool is = !io.exists || io.exists(p, dir);
+            fl.reads.push_back({kind, p, list, w.line, w.col, is});
+            if (!is) problem(w, std::string("no such ") + (dir ? "folder" : "file") + ": " + p);
+        };
+        auto define = [&](const std::string& d, const FileListWord& w) {
+            fl.defines.push_back(d);
+            fl.reads.push_back({FileListRead::kDefine, d, list, w.line, w.col, true});
         };
         auto value = [&](size_t& k) -> const FileListWord* {
             if (k + 1 >= words.size()) {
@@ -203,36 +212,36 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
             } else if (starts_ci(t, "+incdir+")) {
                 for (const std::string& d : plus_parts(t, 8)) {
                     const std::string a = absolute(d, base, io.env);
-                    check(a, true, w, "folder");
+                    check(a, FileListRead::kIncDir, w);
                     add_once(fl.incdirs, a);
                 }
             } else if (t == "-I" || t == "--include-directory" || t == "-incdir") {
                 const FileListWord* v = value(k);
                 if (!v) continue;
                 const std::string a = absolute(v->text, base, io.env);
-                check(a, true, *v, "folder");
+                check(a, FileListRead::kIncDir, *v);
                 add_once(fl.incdirs, a);
             } else if (t.size() > 2 && t.starts_with("-I")) {
                 const std::string a = absolute(t.substr(2), base, io.env);
-                check(a, true, w, "folder");
+                check(a, FileListRead::kIncDir, w);
                 add_once(fl.incdirs, a);
             } else if (starts_ci(t, "+define+")) {
-                for (const std::string& d : plus_parts(t, 8)) fl.defines.push_back(d);
+                for (const std::string& d : plus_parts(t, 8)) define(d, w);
             } else if (t == "-D" || t == "--define-macro") {
-                if (const FileListWord* v = value(k)) fl.defines.push_back(v->text);
+                if (const FileListWord* v = value(k)) define(v->text, *v);
             } else if (t.size() > 2 && t.starts_with("-D")) {
-                fl.defines.push_back(t.substr(2));
+                define(t.substr(2), w);
             } else if (t == "-y") {
                 const FileListWord* v = value(k);
                 if (!v) continue;
                 const std::string a = absolute(v->text, base, io.env);
-                check(a, true, *v, "folder");
+                check(a, FileListRead::kLibDir, *v);
                 add_once(fl.libdirs, a);
             } else if (t == "-v") {
                 const FileListWord* v = value(k);
                 if (!v) continue;
                 const std::string a = absolute(v->text, base, io.env);
-                check(a, false, *v, "file");
+                check(a, FileListRead::kLibFile, *v);
                 add_once(fl.libfiles, a);
             } else if (starts_ci(t, "+libext+")) {
                 for (const std::string& e : plus_parts(t, 8)) add_once(fl.libexts, e);
@@ -245,7 +254,7 @@ FileList filelist_read(const std::string& path, const FileListIo& io, const std:
                 if (takes_value(t) && k + 1 < words.size()) fl.other.push_back(words[++k].text);
             } else {
                 const std::string a = absolute(t, base, io.env);
-                check(a, false, w, "file");
+                check(a, FileListRead::kFile, w);
                 add_once(fl.files, a);
             }
         }

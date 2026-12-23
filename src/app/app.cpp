@@ -74,6 +74,7 @@
 #include "appjson.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appdesigngraph.hpp"
 #include "appila.hpp"
 #include "appci.hpp"
 #include "appcompare.hpp"
@@ -1519,6 +1520,7 @@ bool App::save() {
         assembly().asm_saved(path);     // (its assembly made again)
         hdl().hdl_list_check(path);  // (a Verilog file list: checked again)
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
+        design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)

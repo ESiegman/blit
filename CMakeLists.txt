@@ -579,6 +579,14 @@ if(BLIT_DEV)
   add_executable(blit_busbridge_test tests/busbridge_test.cpp src/editor/busbridge.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_busbridge_test PRIVATE blit_core)
   add_test(NAME busbridge COMMAND blit_busbridge_test)
+  # What an HDL build reads: lists, scripts, includes, macros (tests/srcgraph_test.cpp).
+  add_executable(blit_srcgraph_test tests/srcgraph_test.cpp src/editor/srcgraph.cpp src/editor/srcplan.cpp src/editor/tclread.cpp src/editor/flowpage.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_srcgraph_test PRIVATE blit_core)
+  add_test(NAME srcgraph COMMAND blit_srcgraph_test)
+  # Constraints linked to the clocks and ports they name (tests/constraints_test.cpp).
+  add_executable(blit_constraints_test tests/constraints_test.cpp src/editor/constraints.cpp src/editor/conread.cpp src/editor/pins.cpp src/editor/tclread.cpp src/editor/flowpage.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_constraints_test PRIVATE blit_core)
+  add_test(NAME constraints COMMAND blit_constraints_test)
   # Trigger sequences, run on captures and written out for analysers (tests/trigseq_test.cpp).
   add_executable(blit_trigseq_test tests/trigseq_test.cpp src/editor/trigseq.cpp src/editor/trigsamples.cpp src/editor/trigwrite.cpp src/editor/ila.cpp)
   target_link_libraries(blit_trigseq_test PRIVATE blit_core)
@@ -1195,6 +1203,7 @@ if(BLIT_DEV)
   blit_drive_test(busregs)
   blit_drive_test(agree)
   blit_drive_test(triggers)
+  blit_drive_test(designgraph)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
     blit_drive_test(debug PARTS 2)

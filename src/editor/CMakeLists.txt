@@ -54,6 +54,8 @@ target_sources(blit PRIVATE
   compute.cpp
   configsync.cpp
   containers.cpp
+  conread.cpp
+  constraints.cpp
   cosim.cpp
   coredumps.cpp
   corereg.cpp
@@ -92,6 +94,7 @@ target_sources(blit PRIVATE
   engine.cpp
   espparts.cpp
   filelist.cpp
+  flowpage.cpp
   flash.cpp
   floorplan.cpp
   floorplandraw.cpp
@@ -327,6 +330,8 @@ target_sources(blit PRIVATE
   sqldb_postgres.cpp
   sqldb_sqlite.cpp
   sqltext.cpp
+  srcgraph.cpp
+  srcplan.cpp
   streamtab.cpp
   svconfig.cpp
   svcov.cpp
@@ -341,6 +346,7 @@ target_sources(blit PRIVATE
   syntaxtree.cpp
   systrace.cpp
   tabletabs.cpp
+  tclread.cpp
   tclsession.cpp
   tcpclient.cpp
   termtabs.cpp

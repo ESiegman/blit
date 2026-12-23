@@ -911,6 +911,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvn", "pins", "Show the pins");
     cmd("hvi", "ILA", "Show the ILA");
     cmd("hvv", "VIO", "Show the VIO probes");
+    cmd("hv<", "what the build reads", "Show what the build reads");
+    cmd("hv>", "what constraints cover", "Show what the constraints cover");
     cmd("hvS", "trigger sequence\xE2\x80\xA6", "Trigger on one event after another\xE2\x80\xA6");
     cmd("hvj", "HLS C simulation", "Run the HLS C simulation");
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");

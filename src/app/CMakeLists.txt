@@ -249,6 +249,7 @@ add_executable(blit
   apptrace.cpp
   appsystrace.cpp
   apptrig.cpp
+  appdesigngraph.cpp
   apptrustzone.cpp
   appulp.cpp
   appundo.cpp
