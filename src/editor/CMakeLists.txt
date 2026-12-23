@@ -9,6 +9,7 @@ target_sources(blit PRIVATE
   asm.cpp
   atspi.cpp
   benchres.cpp
+  bibtex.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
@@ -33,6 +34,7 @@ target_sources(blit PRIVATE
   cdcwaive.cpp
   chart.cpp
   checkfail.cpp
+  citations.cpp
   classdiagram.cpp
   cmakeproj.cpp
   compdefs.cpp
@@ -56,6 +58,8 @@ target_sources(blit PRIVATE
   dejagnutests.cpp
   d2.cpp
   d2parse.cpp
+  devicedesk.cpp
+  devicelist.cpp
   diagram.cpp
   diagramlang.cpp
   diagramsave.cpp
@@ -66,6 +70,7 @@ target_sources(blit PRIVATE
   dired.cpp
   diskuse.cpp
   doclib.cpp
+  docpdf.cpp
   docstub.cpp
   editorconfig.cpp
   embcheck.cpp
@@ -202,8 +207,10 @@ target_sources(blit PRIVATE
   pathmap.cpp
   pathwatch.cpp
   pdftabs.cpp
+  pdfwrite.cpp
   perfhud.cpp
   pgo.cpp
+  picturelink.cpp
   picturestore.cpp
   pie.cpp
   pins.cpp
@@ -213,6 +220,7 @@ target_sources(blit PRIVATE
   plantumlplan.cpp
   plantumlsequence.cpp
   plotfiles.cpp
+  pngwrite.cpp
   postfix.cpp
   probes.cpp
   profnames.cpp

@@ -32,6 +32,9 @@ class Editor;
 class Syntax;
 struct BoardDebug;
 struct BoardStreams;
+class DeviceDesk;  // (devicedesk.hpp)
+struct DeviceClaim;
+struct DeviceLeft;
 struct ScriptDebugger;
 struct GridSpec;
 struct TextBox;
@@ -85,6 +88,8 @@ public:
         // Whether a board may be flashed or attached to now: false when a
         // script asked and hardware is not armed for scripts (said so).
         virtual bool hardware_armed(const std::string& what) = 0;
+        // Who has each probe (devicedesk.hpp): a board session takes its own.
+        virtual DeviceDesk& devices() = 0;
         // The find box: text typed (or a file's path, or a folder's), one of several chosen,
         // and what is typed in it now.
         enum Ask : u8 { kText, kFile, kFolder, kNewFile };  // (kFile: one there; kNewFile: where to write, there or not)
@@ -237,8 +242,24 @@ public:
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
     void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
+    void debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);  // (of `c`, whichever is chosen now)
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
-    void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
+    // How a board's session begins: attached to as it is, or reset and run
+    // to main; and one ended for a flash or a Board action, begun again
+    // (going on, if it was).
+    struct BoardStart {
+        bool attach = false;
+        bool again = false;
+        bool go_on = false;
+    };
+    void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
+    void debug_board_open(const BuildTask& c, const BoardDebug& plan, const std::string& elf, BoardStart start);
+    // The probes its board sessions hold (one still letting go of its own
+    // too); one ended for whoever needs its probe, `gone` called once that
+    // is free; and begun again, the board left so.
+    std::vector<DeviceClaim> debug_board_claims() const;
+    void debug_board_let_go(const DeviceClaim& c, std::function<void(std::string why)> gone);
+    void debug_board_take_back(const DeviceClaim& c, const DeviceLeft& left);
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
     // Python and native together (debug_mixed_start): the native side's own

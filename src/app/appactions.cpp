@@ -38,6 +38,7 @@ struct BoardActionsFeature::ActionUi {
     bool done = false, busy = false;
     std::string out;
     bool ok = false;
+    u64 loan = 0;       // the board, borrowed for it (devicedesk.hpp)
     std::string after;  // (a write's: what it was, said once it is read again)
     std::jthread th;
     ~ActionUi() {  // (its own thread may hold it last, for a moment: then it is let go)
@@ -283,20 +284,27 @@ void BoardActionsFeature::actions() {
     }
 }
 
+namespace {
+std::string lower_first(std::string s) {
+    if (!s.empty()) s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
+    return s;
+}
+}  // namespace
+
 void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) {
     if (!status_.hardware_armed(a.title.empty() ? std::string("run a board action") : "run the board action \"" + a.title + "\"")) return;
-    // (A board session's gdb server holds the probe: ended first, asked.)
-    if (debug_.debug_board_holding(a.title.empty() ? std::string("then do it") : "then " + std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(a.title[0])))) + a.title.substr(1), false,
-                            [this, config, a] { action(config, a); }))
-        return;
     const std::string root = workspace_.build_root();
     // (What writes the chip, an erase, read-out protection: what blit
     // flashed last is no longer known to be there, and the next flash
     // writes the whole image. Asked first, and forgotten once it runs.)
     const bool writes = a.id != "reset" && a.id != "reset-ur" && a.id != "halt" && a.id != "resume" && a.id != "option-bytes" && a.id != "efuses";
-    auto run = [this, root, writes](const BoardAction& act) {
+    // (Whoever has the probe or the port lets go of it meanwhile, a debug
+    // session, a serial monitor, and has it back: the session not after
+    // what wrote the chip.)
+    const DeviceClaim want = board_claim(config.board, root, lower_first(a.title));
+    auto run = [this, root, writes, want](const BoardAction& act) {
         if (writes) board_.flash_forget();
-        tasks_.run_command(root, act.command, act.title);
+        device_run(devices_, tasks_, status_, want, root, act.command, act.title, writes ? DeviceAfter::kUnknown : DeviceAfter::kAsWas);
     };
     if (a.irreversible) {
         if (!config.board.irreversible)
@@ -310,8 +318,8 @@ void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) 
         return;
     }
     if (!a.effect.empty()) {  // (undone only by erasing the flash: asked, its effect in words)
-        status_.choose(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
-            if (i == 1) tasks_.run_command(root, a.command, a.title);
+        status_.choose(a.title, {"Don't", a.effect + ". Do it."}, [a, run](int i) {
+            if (i == 1) run(a);
         });
         if (!a.shown.empty()) status_.find_ask_footer("Runs: " + a.shown, true);
         return;
@@ -356,14 +364,26 @@ void BoardActionsFeature::table_read(const std::string& write) {
     // (A write, then a read of all of them again if it went; the write's failure said as its own.)
     const std::string cmd = write.empty() ? ui.read_cmd : "{ " + write + "; } && { " + ui.read_cmd + "; }";
     if (ui.th.joinable()) ui.th.join();
-    ui.th = std::jthread([keep, root, cmd] {
-        std::string out;
-        const bool ok = fs_run(root, "{ " + cmd + "; } 2>&1", &out, 180'000);
-        std::lock_guard l(keep->mu);
-        keep->out = std::move(out);
-        keep->ok = ok;
-        keep->done = true;
-        post_wake(Wake::kBoardAction);
+    // (The board borrowed for it, until table_done.)
+    devices_.devices().borrow(board_claim(ui.config.board, root, std::string(write.empty() ? "reading " : "writing ") + (ui.kind == "efuses" ? "its eFuses" : "its option bytes")),
+                              [keep, root, cmd](u64 loan, const std::string& why) {
+        keep->loan = loan;
+        if (!loan) {
+            std::lock_guard l(keep->mu);
+            keep->out = why;
+            keep->ok = false;
+            keep->done = true;
+            return post_wake(Wake::kBoardAction);
+        }
+        keep->th = std::jthread([keep, root, cmd] {
+            std::string out;
+            const bool ok = fs_run(root, "{ " + cmd + "; } 2>&1", &out, 180'000);
+            std::lock_guard l(keep->mu);
+            keep->out = std::move(out);
+            keep->ok = ok;
+            keep->done = true;
+            post_wake(Wake::kBoardAction);
+        });
     });
 }
 
@@ -376,6 +396,7 @@ void BoardActionsFeature::table_done() {
         ui.done = false;
     }
     ui.busy = false;
+    if (ui.loan) devices_.devices().give_back(std::exchange(ui.loan, 0), ui.after.empty() ? DeviceAfter::kAsWas : DeviceAfter::kUnknown);
     std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(ui.out) : parse_option_bytes(ui.out);
     if (rows.empty() && ui.kind != "efuses") rows = decode_option_registers(ui.config.board.chip, ui.out);  // (read through probe-rs or OpenOCD)
     if (rows.empty() || !ui.ok) {

@@ -52,6 +52,15 @@ const std::vector<FontFile>& font_fallbacks();
 // looks for first is installed (uipaint.cpp).
 std::string system_sans_font();
 std::vector<FontFile> font_fallbacks_for(u32 cp);
+// The faces pages are set in (docpdf.hpp): a family's regular, bold, italic
+// and bold italic, by its name, or of the file of one of them; "": the
+// first of a few good text families this system has, all four of them where
+// it can be. One it has not is "" (made from another by who draws it), and
+// all are where the family is not found. Any thread may ask.
+struct PrintFaces {
+    FontFile regular, bold, italic, bold_italic;
+};
+PrintFaces print_faces(const std::string& family);
 
 struct FontSpec {
     std::string family;             // family name or a font file path; empty = a system monospace font

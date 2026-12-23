@@ -93,6 +93,10 @@ public:
     // The clipboard's text, set and read.
     virtual void clip_set(const std::string& text) = 0;
     virtual std::string clip_get() = 0;
+    // A picture on it, as its file's bytes, and the first file here copied in
+    // a file manager ("" none).
+    virtual std::string clip_picture() = 0;
+    virtual std::string clip_file() = 0;
     virtual void clip_put(const std::string& text) = 0;  // (put there, not kept in its history: clip_set's)
 
     // The box that opens files told that a folder there has been listed.

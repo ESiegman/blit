@@ -330,6 +330,9 @@
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
+-- blit.opt.markdown.citation_style = "numbers"  -- how [@key] is written: "numbers" ([1], IEEE) or "author-year" ((Knuth, 1984), APA); a document's own: citations: author-year in its front matter
+-- blit.opt.markdown.paper = "letter"      -- an exported PDF's pages: "letter" or "a4"
+-- blit.opt.markdown.pdf_font = ""         -- the family its text is in ("Noto Serif"); "", the system's
 
 ---------------------------------------------------------------- the look
 -- blit.opt.look.rounding = 6          -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
@@ -397,6 +400,9 @@
 -- blit.opt.test.jobs = 0               -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
 -- blit.opt.test.max_runs = 100         -- the most runs "Run the test until it fails" makes
 -- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
+
+---------------------------------------------------------------- the hardware on the desk
+-- blit.opt.devices.machines = { "labpc" }  -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none

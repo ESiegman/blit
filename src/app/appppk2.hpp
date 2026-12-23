@@ -3,6 +3,7 @@
 // "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp): a
 // feature of its own, through the parts of AppCore it takes.
 #include "buildaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
@@ -11,8 +12,7 @@ namespace blit {
 
 class Ppk2Feature {
 public:
-    Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
-        : panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices);
     void record();
     void stop();
     void done();
@@ -22,10 +22,12 @@ public:
 private:
     struct Ppk2Ui;
     void start(bool source, int mv);
+    DeviceClaim claim() const;
     PanelHost& panels_;
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
+    DeviceAccess& devices_;
     std::shared_ptr<Ppk2Ui> ui_;
 };
 

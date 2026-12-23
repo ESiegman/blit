@@ -327,6 +327,7 @@ struct Config {
     bool term_env_preset = true;
     bool term_env_run = true;
     bool term_env_file = true;
+    std::vector<std::string> devices_machines;  // more machines whose hardware the Devices tab lists, as ssh names them (appdevices.cpp)
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
@@ -432,6 +433,10 @@ struct Config {
 
     // [markdown]
     bool markdown_web_pictures = false;  // the preview fetches pictures on the web (else their alt text shows, as a link)
+
+    std::string markdown_citation_style = "numbers";  // citations and their references (bibtex.hpp): "numbers" ([1]) or "author-year"
+    std::string markdown_paper = "letter";            // an exported PDF's pages: "letter" or "a4"
+    std::string markdown_pdf_font;                    // the family its text is in ("": the system's)
 
     // [look]
     float look_rounding = 6;          // corner radius, in points, that everything rounded is sized from; 0: square corners

@@ -109,6 +109,10 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
 // run.json's text set (the board made if it has none): "svd" to a pack's.
 bool board_set_text(std::string& text, std::string_view config, std::string_view key, const std::string& value, std::string* why);
 
+// Whether a board is a microcontroller's, as far as it says: flashed with no
+// FPGA's tool, and naming a chip, a probe that is no FTDI cable, or a tool.
+bool board_mcu(const Board& b);
+
 // What a board's probe is called (the table's name for its ids, else its
 // kind) and its serial number; "" when it has no probe.
 std::string board_probe_text(const Board& b);

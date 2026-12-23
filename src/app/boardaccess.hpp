@@ -23,6 +23,8 @@ struct BoardStreams;  // (rtt.hpp)
 struct BoardDebug;    // (boarddebug.hpp)
 struct CompletionItem;  // (lsp.hpp)
 struct SerialPortId;  // (serial.hpp)
+struct ProbeRow;      // (probes.hpp)
+struct UsbDevice;     // (usb.hpp)
 struct SerialConfig;
 class SerialTab;  // (serialtab.hpp)
 enum class SerialReturn : u8;
@@ -51,12 +53,13 @@ public:
     // The serial monitors' tabs (serialtab.hpp), hidden ones too, each with
     // its document; one opened in the terminals' split with the keyboard on
     // it (the device on the port, at that speed and framing, Return sending
-    // `ret`, its crash dumps decoded as `crash` says): its tab's number; what
+    // `ret`, its crash dumps decoded as `crash` says; lent: its port in use,
+    // SerialTab::reclaim opens it): its tab's number; what
     // a run configuration's crash dumps are decoded with (null: the newest
     // ELF the build made, and no patterns); the run configuration whose
     // board is on a port (null: none).
     virtual std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> serial_tabs() = 0;
-    virtual u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) = 0;
+    virtual u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent = false) = 0;
     virtual CrashOptions crash_options(const BuildTask* config) = 0;
     virtual const BuildTask* board_config_on(const SerialPortId& id) = 0;
 
@@ -66,18 +69,23 @@ public:
 
     // A serial monitor opened on a port (appserial.cpp), its crash dumps
     // decoded with the ELF and patterns of `board` (a run configuration's;
-    // null: the one whose port it is, else the newest ELF); the serial tabs
-    // let go of a port for a flash given it back.
+    // null: the one whose port it is, else the newest ELF).
     virtual void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) = 0;
-    virtual void serial_reclaim() = 0;
 
-    // For flashing the board (appflash.cpp): the serial tabs on a board's port
-    // let go of it while its tool runs (serial_reclaim gives it back); the
-    // probe chosen for the board ("Choose the probe"; `after`: once the run
-    // configurations have it); a finder's Flash task's firmware on the run
-    // configuration's board (appfirmware.cpp).
-    virtual void serial_release(const Board& b) = 0;
+    // For flashing the board (appflash.cpp): the probe chosen for it ("Choose
+    // the probe"; `after`: once the run configurations have it); a finder's
+    // Flash task's firmware on the run configuration's board
+    // (appfirmware.cpp).
     virtual void probe_choose(std::function<void()> after) = 0;
+
+    // For the Devices tab (appdevices.cpp): a port's serial monitor, opened at
+    // the settings' speed (or its tab shown); a probe written into the run
+    // configuration's board; a USB device's descriptors; an instrument
+    // connected to at an address.
+    virtual void serial_monitor(const SerialPortId& id) = 0;
+    virtual void probe_use(const ProbeRow& row) = 0;
+    virtual void usb_descriptors_show(const UsbDevice& d) = 0;
+    virtual void instrument_connect(const std::string& address) = 0;
     virtual BuildTask firmware_board(const BuildTask& task) = 0;
 
     // For the embedded tools (appemb.cpp): the serial tab in front, else the

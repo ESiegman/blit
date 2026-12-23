@@ -234,6 +234,8 @@ def test_scpi_instrument(t):
     m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
     t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
+    out = t.once(connect + "desk;command:Close the tab;desk;wait:300;settle;desk", p + "/setup.scpi")
+    t.check("its tab closed, nobody has the instrument", [out[0], out[-1]], ["whole: the instrument's tab", "nothing held"])
     state["heard"].clear()
     out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])

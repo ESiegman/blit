@@ -398,6 +398,11 @@ void TclFeature::sync() {
             u.warm.clear();
             u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
             changed = true;
+            // (What blit itself had asked: not to be answered now, which it is told.)
+            TclEvent none;
+            none.result = "the session has ended";
+            for (auto& [id, a] : std::exchange(u.asked, {}))
+                if (a.quiet) a.quiet(none);
             continue;
         }
         const auto it = u.asked.find(e.id);
@@ -824,6 +829,7 @@ void TclFeature::warm_take() {
     if (took) fill(false);
 }
 
+bool TclFeature::vivado_there() const { return tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado"; }
 bool TclFeature::vivado_running() const { return tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && !tclui_->session->remote(); }
 
 bool TclFeature::busy() const { return tclui_ && !tclui_->asked.empty(); }

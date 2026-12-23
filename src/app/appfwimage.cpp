@@ -26,6 +26,7 @@
 #include "fsio.hpp"
 #include "fwimage.hpp"
 #include "job.hpp"
+#include "mainqueue.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
@@ -481,8 +482,6 @@ void FwImageFeature::readback() {
         spec.argv.insert(spec.argv.end(), {"-c", "dump_image " + files.back() + " " + hex32(r.addr) + " " + std::to_string(r.bytes.size())});
     }
     spec.argv.insert(spec.argv.end(), {"-c", "shutdown"});
-    status_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
-    ++keep->busy;
     if (!keep->jobs) keep->jobs = std::make_unique<Jobs>();
     spec.sink = [want, files, compare](JobEvent&& e) {
         if (e.kind != JobEvent::kExit) return;
@@ -501,7 +500,19 @@ void FwImageFeature::readback() {
         }
         compare(std::move(got), {});
     };
-    keep->jobs->start(std::move(spec));
+    // (Whoever has the probe, a session that runs, lets go of it meanwhile.)
+    DeviceDesk& desk = devices_.devices();
+    desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, keep, want, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
+        if (!loan) return status_.notify("The flash was not read back: " + no, 1);
+        status_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
+        ++keep->busy;
+        spec.sink = [this, &desk, loan, done = std::move(spec.sink)](JobEvent&& e) {
+            const bool over = e.kind == JobEvent::kExit;
+            done(std::move(e));
+            if (over) tasks_.main_queue().post([&desk, loan] { desk.give_back(loan, DeviceAfter::kAsWas); });  // (the sink's thread is the job's)
+        };
+        keep->jobs->start(std::move(spec));
+    });
 }
 
 std::string FwImageFeature::dump() {

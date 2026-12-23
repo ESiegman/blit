@@ -80,7 +80,7 @@ the start screen, locally or on another machine.
 | [**Another machine, a container**](docs/remote.md) | `blit ssh://host/path`, `docker://`, `podman://` and `k8s://` open a folder elsewhere, with the tree, search, Git, language servers, builds, the debugger and the profiler all running there through a small agent blit carries over. Dev containers from `devcontainer.json`. |
 | [**Debugging and profiling**](docs/debug-and-profile.md) | Breakpoints of every kind, watches, disassembly and memory; recordings to run backwards and ask where a value came from (rr); flame graphs from perf or xctrace; causal profiles with Coz; energy from RAPL; parameter sweeps. |
 | [**Notes**](docs/notes.md) | A folder of Markdown notes in a window of their own, searched as you type by words, tags and folders, with a line captured from code in two keys. |
-| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, LaTeX and Typst, PDFs, pictures, tables from CSV, SQLite, Parquet, HDF5 and MAT-files, and SQL run on SQLite and PostgreSQL. |
+| [**Files that aren't code**](docs/files.md) | Markdown with Mermaid, citations and export to PDF, LaTeX and Typst, PDFs, pictures, tables from CSV, SQLite, Parquet, HDF5 and MAT-files, and SQL run on SQLite and PostgreSQL. |
 
 ### C and C++
 

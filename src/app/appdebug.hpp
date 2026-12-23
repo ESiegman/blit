@@ -19,6 +19,7 @@
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "debugaccess.hpp"
+#include "deviceaccess.hpp"
 #include "docsaccess.hpp"
 #include "frameaccess.hpp"
 #include "inputaccess.hpp"
@@ -50,7 +51,7 @@ public:
     DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
                  TestAccess& tests, PerfAccess& perf, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
-                 SessionAccess& session);
+                 SessionAccess& session, DeviceAccess& devices);
     ~DebugFeature();
     DebugFeature(const DebugFeature&) = delete;
     DebugFeature& operator=(const DebugFeature&) = delete;
@@ -91,14 +92,10 @@ public:
     void console(bool toggle);
     void wait(const std::string& state);
 
-    // A board: its session ending, the probe let go of (then); a session
-    // holding the probe a flash or a Board action needs, asked first
-    // ("Stop debugging, WHAT", and debug again); a stop passed over on the
-    // way to main; stopped; its fault's title; its SVD; the peripherals
-    // tab and its keys, the live watch's; "Probe this".
+    // A board: its session ending, the probe let go of; a stop passed over
+    // on the way to main; stopped; its fault's title; its SVD; the
+    // peripherals tab and its keys, the live watch's; "Probe this".
     bool board_ending() const;
-    void board_free(std::function<void()> then);
-    bool board_holding(const std::string& what, bool again, std::function<void()> go);
     bool board_stopped(const json::Value& body);
     bool board_stopped();
     std::string fault_title();
@@ -147,6 +144,7 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     SessionAccess& session_;
+    DeviceAccess& devices_;
     std::shared_ptr<Host> ui_;
 };
 

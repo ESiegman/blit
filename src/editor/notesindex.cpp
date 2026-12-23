@@ -3,6 +3,7 @@
 
 #include <utility>
 
+#include "fsio.hpp"
 #include "watch.hpp"
 
 namespace blit {
@@ -130,6 +131,17 @@ void NotesIndex::ask(std::function<void(NotesDb*)> ask) {
 
 void NotesIndex::look_up(std::function<void(NotesDb*)> ask) {
     looks_.post([this, ask = std::move(ask)](const CancelToken& token) { answer(looker_, ask, token); }, {Priority::kInteractive, false, 0});
+}
+
+std::string notes_file_named(const std::string& folder, std::string_view name) {
+    std::vector<std::string> todo{folder};
+    for (size_t k = 0; k < todo.size() && k < 20'000; ++k)
+        for (const FsEntry& e : fs_list(todo[k])) {
+            if (e.name.starts_with('.')) continue;
+            if (e.dir) todo.push_back(todo[k] + "/" + e.name);
+            else if (e.name == name) return todo[k] + "/" + e.name;
+        }
+    return {};
 }
 
 }  // namespace blit

@@ -124,7 +124,7 @@ Other top-level folders: `shaders/` (GLSL plus compiled `gen/`), `tests/`,
   - core: `BufferAccess`, `PanelHost`, `TaskRunner`, `Status`,
     `Workspace`, `BuildAccess`
   - one per domain: `GitAccess`, `ForgeAccess`, `DebugAccess`,
-    `BoardAccess`, `HdlAccess`, `LspAccess`, `RefactorAccess`,
+    `BoardAccess`, `DeviceAccess`, `HdlAccess`, `LspAccess`, `RefactorAccess`,
     `PythonAccess`, `NotebookAccess`, `MatlabAccess`, `ScriptAccess`,
     `DocsAccess`, `TestAccess`, `PerfAccess`, `TermAccess`
   - lent by App's core: `FrameAccess`, `LayoutAccess`, `InputAccess`,
@@ -147,7 +147,7 @@ it.
 Every editor file is in one domain (`DOMAINS` in `.github/ci/domains.py`,
 by file name without its `app` prefix): ui, iface, data, traces, build,
 devices, embedded, gpu, perf, python, debug, notebook, matlab, git, tests,
-fpga, remote, terminal, forge, docs, notes, views, setup, runs, scripts, lsp,
+fpga, remote, terminal, forge, docs, notes, pages, views, setup, runs, scripts, lsp,
 editor.
 
 - **Logic** (src/editor) may include its own domain and those listed for
@@ -226,6 +226,9 @@ Quick lookup for the most common targets:
 | A diagram language (PlantUML, D2, C4) | src/editor/diagramlang.cpp (the table: fences, files, reader); a reader says its diagrams as Mermaid through diagramsay.hpp; tests/diagrams/ has a file to each kind |
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | A state diagram run and checked, a timing diagram's constraints | src/editor/statemachine.*, timingcheck.* (pure); src/app/appdiagramrun.cpp (the runs, their keys, the texts followed) |
+| Citations (`[@key]`, .bib files) | src/editor/bibtex.* (the files read, an entry as a reference in each style), citations.* (found in a text, and the text written again as plain Markdown with links and a list, its lines mapped back: the preview and the PDF both draw that); src/app/appcite.cpp (the files found and kept, completion, hover, following) |
+| Export to PDF | src/editor/docpdf.* (Markdown's blocks, mdparse.hpp, as boxes dealt onto pages), pdfwrite.* (the PDF's objects: text, shapes, formulas, pictures, links, the outline; a picture packed: pngwrite.*); src/app/appexport.cpp |
+| Pictures pasted or dropped into Markdown | src/editor/picturelink.* (names, links); src/app/apppicturelink.cpp; the clipboard's in appclip.cpp |
 | A system of blocks drawn on a canvas (`.blocks`), a diagram saved as a picture | src/editor/sysblocks.* (the text read, checked and edited: pure), sysblocksdraw.cpp (its layout, wires and drawing); src/app/appsyscanvas.cpp (keys and mouse, over the diagram tab); src/editor/diagramsave.* (PNG and SVG), `DiagramViewFeature::save` |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in), notelinks.* (which note a link names, names completed, mentions, a move's edits, the tabs' rows), notetemplate.* (templates, the daily notes' days), notetasks.* (tasks by due day, one ticked); src/app/appnotes.cpp (the commands), appnotelinks.cpp (links followed, listed and rewritten, the Links and Tags tabs), appnotetasks.cpp (the Tasks tab). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
@@ -234,6 +237,7 @@ Quick lookup for the most common targets:
 | Source, IR and assembly linked, line by line | src/editor/lineplaces.hpp (every place a line of a compiler's output is of, filled in by read_asm and the IRs' adapters), `AsmFeature::asm_marks` (what is lit) and `panes_open` (the three side by side, the assembly by the IR's compiler) in src/app/appasm.cpp |
 | An IR's control flow, dominator tree and calls, drawn | what each adapter says of its functions (`IrText::functions` in src/editor/ir.hpp); src/editor/irgraph.* (dominators, large graphs split into groups, the diagram tab's page); src/app/appirgraph.cpp (the commands, drawn again as the IR changes); src/app/appdiagramview.cpp (`marks`: the chosen box's lines lit in the other splits) |
 | Compilers' syntax trees (Clang's, GCC's) in a tab | src/editor/syntaxtree.* (the parts adapters share: the source in tokens, the tab's text), an adapter each in irclangast.cpp and irgcctree.cpp; shown and linked both ways by `AsmFeature::asm_marks` (src/app/appasm.cpp) |
+| Hardware shared, the Devices tab | src/editor/devicedesk.*, devicelist.*; src/app/deviceaccess.hpp, appdevices.cpp |
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | A chip's memory map (.memmap): regions and sections laid out and drawn, its linker script and C header written, a script read back in | src/editor/memmap.* (its first comment says the text's lines; what differs by processor is a row of `memmap_targets`), memmapld.cpp (a script read), memmapdraw.cpp (the picture, a diagram kind); src/app/appmemmap.cpp (the commands, the picture's keys) |
 | What a slice or a concatenation in an HDL source stands for (its bits, fields, constants) | src/editor/bitslice.* (evaluated and drawn; knows no language), a reader a language: bitsliceverilog.cpp, bitslicevhdl.cpp; the declarations and widths: rtlmodel.hpp, rtlwidth.*; src/app/apphdlbits.cpp, said by `LspFeature::bits_said` in the hover |
@@ -329,6 +333,17 @@ uses and graphs work from what it says. Give `tests/ir_test.cpp` a real dump of
 in place of `show`: it reads the compiler's dump into `SyntaxNode`s
 (src/editor/syntaxtree.hpp), each with its piece of the source, and is
 tested in `tests/syntaxtree_test.cpp`.
+
+**Something that uses a probe, a cable, a port or a meter.** Never stop
+another feature by name: take `DeviceAccess` and go through the desk
+(src/editor/devicedesk.hpp). A command in a terminal tab runs with
+`device_run()`; anything else calls `devices().borrow()` with a
+`DeviceClaim` (a run configuration's board: `board_claim()`), works once it
+has its loan, and `give_back()`s it, saying how the device was left. A
+feature that keeps hold of a device registers a `DeviceHolder` in its
+constructor: what it holds now, how it lets go, how it takes it back. It
+is then in the Devices tab too. A new kind of device is a row of the table
+in src/editor/devicelist.cpp (or, for a probe, probes.cpp).
 
 **Something that writes to hardware** (flashes, resets or programs a board,
 sends to a port, a bus or an instrument). Start its entry point with

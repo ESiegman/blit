@@ -119,10 +119,12 @@ i64 stamp_of(const std::string& path) {
 
 bool is_web(std::string_view path) { return path.starts_with("http://") || path.starts_with("https://"); }
 
+}  // namespace
+
 // A picture on the web: the copy in blit's cache, if it was fetched in the
 // last day; else fetched (by the system) and kept there. One that cannot
 // be fetched now is shown from an older copy, if there is one.
-bool web_read(const std::string& url, std::string* bytes, std::string* why, std::stop_token st) {
+bool picture_web_read(const std::string& url, std::string* bytes, std::string* why, std::stop_token st) {
     u64 h = 1469598103934665603ull;
     for (const char c : url) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
     char name[40];
@@ -148,8 +150,6 @@ bool web_read(const std::string& url, std::string* bytes, std::string* why, std:
     *why = err;
     return false;
 }
-
-}  // namespace
 
 struct PictureStore::Impl {
     Renderer& gpu;
@@ -234,7 +234,7 @@ struct PictureStore::Impl {
             } else {
                 d.stamp = stamp_of(job.path);
                 std::string bytes;
-                if (is_web(job.path) ? web_read(job.path, &bytes, &d.error, st) : fs_read_whole(job.path, &bytes, &d.error, kMostBytes, st, &d.stamp)) {
+                if (is_web(job.path) ? picture_web_read(job.path, &bytes, &d.error, st) : fs_read_whole(job.path, &bytes, &d.error, kMostBytes, st, &d.stamp)) {
                     if (!blit_picture_read(bytes.data(), bytes.size(), kMostSide, &d.pic, why, sizeof why)) d.error = why;
                     else if (d.pic.frames > 1) blit_frames_read(bytes.data(), bytes.size(), kMostSide, kMostFrameBytes, &d.frames);
                 }

@@ -255,6 +255,12 @@ date: 2026-12-18
 What is in code, in a comment (`<!-- ... -->`) or after a backslash
 (`\#not-a-tag`) is only text. A number alone (`#12`) is not a tag.
 
+Citations (`[@knuth84]`, from a `.bib` file in the notes folder), pictures
+pasted or dropped into a note, and a note as a PDF (`\Ne`):
+[Citations](files.md#citations), [Pictures put into a
+document](files.md#pictures-put-into-a-document) and [Export to
+PDF](files.md#export-to-pdf).
+
 ## Finding in notes
 
 **Find in notes…** (`\sI`, or the command search) looks through every note

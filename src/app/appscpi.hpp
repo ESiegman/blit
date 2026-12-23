@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "bufferaccess.hpp"
+#include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 
@@ -15,8 +16,9 @@ namespace blit {
 
 class ScpiFeature {
 public:
-    ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status) : docs_(docs), panels_(panels), status_(status) {}
-    void connect();
+    ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, DeviceAccess& devices);
+    void connect();                               // (its address asked for)
+    void connect_to(const std::string& address);
     void done();
     bool busy() const;
     u64 readings() const;  // the readings the logs have taken so far, those not yet written in too (the tests' scpiwait)
@@ -26,6 +28,7 @@ public:
 private:
     struct ScpiUi;
     static void run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
+    static void start(const std::shared_ptr<ScpiUi>& u);  // its link's thread
     ScpiUi* front();
     void fill(ScpiUi& u);
     void send(ScpiUi& u, std::vector<std::string> cmds);
@@ -36,6 +39,7 @@ private:
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
+    DeviceAccess& devices_;
     std::map<u64, std::shared_ptr<ScpiUi>> tabs_;  // (by its tab)
     std::string last_;
 };

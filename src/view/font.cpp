@@ -495,6 +495,56 @@ std::vector<std::string> installed_files() {
 
 }  // namespace
 
+PrintFaces print_faces(const std::string& family) {
+    PrintFaces out;
+    FT_Library lib = nullptr;
+    if (FT_Init_FreeType(&lib)) return out;
+    const auto of_file = [&](const std::string& path, int index) {
+        FT_Face f = nullptr;
+        if (FT_New_Face(lib, path.c_str(), index, &f)) return false;
+        const std::string name = squash(f->family_name ? f->family_name : ""), style = squash(f->style_name ? f->style_name : "");
+        const bool scalable = FT_IS_SCALABLE(f);
+        FT_Done_Face(f);
+        if (!scalable) return false;
+        out = {};
+        out.regular = {path, index};
+        const auto sibling = [&](const std::vector<std::string>& styles, FontFile* to) { find_sibling(lib, path, name, style, styles, &to->path, &to->index); };
+        sibling({"bold", "semibold", "demibold", "medium"}, &out.bold);
+        sibling({"italic", "oblique", "regularitalic"}, &out.italic);
+        sibling({"bolditalic", "boldoblique", "semibolditalic", "mediumitalic"}, &out.bold_italic);
+        return true;
+    };
+    if (!family.empty()) {
+        std::string path = looks_like_path(family) ? expand_home(family) : std::string();
+        int index = 0;
+        if (!path.empty() || find_font_in(lib, family, "Regular", &path, &index)) of_file(path, index);
+    } else {
+        // (Files of families known to have all four faces, then what the
+        // window's own words are in.)
+        static const char* const kText[] = {
+            "/System/Library/Fonts/HelveticaNeue.ttc",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        };
+        PrintFaces most;
+        for (const char* path : kText) {
+            if (!of_file(path, 0)) continue;
+            if (!out.bold.path.empty() && !out.italic.path.empty()) break;
+            if (most.regular.path.empty()) most = out;
+            out = {};
+        }
+        if (out.regular.path.empty()) out = most;
+        if (out.regular.path.empty())
+            if (const std::string sans = system_sans_font(); !sans.empty()) of_file(sans, 0);
+    }
+    FT_Done_FreeType(lib);
+    return out;
+}
+
 // ---------------------------------------------------------------- setup
 
 Font::~Font() {

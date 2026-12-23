@@ -3210,7 +3210,8 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     // Math in Markdown: it drawn, no taller than the rows a hover has.
     const bool math = code_.math_at(off, std::clamp(static_cast<u32>(frame_.window_w() / frame_.font().cell_w()), 20u, kInfoCols + 4) - 4, kHoverRows - 4, &a.hover_math);
     if (!math) a.hover_math = {};
-    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    const std::vector<std::string> cited = code_.cite_hover(off);  // (a citation in Markdown: its entry)
+    if (at_cursor && !math && number.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         status_.notify(why_none(*docs_.front_doc()));
         return;
@@ -3287,6 +3288,13 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
             if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
             a.hover_lines.push_back(std::move(l));
         }
+    }
+    for (size_t i = 0; i < cited.size(); ++i) {
+        if (i == 0 && !a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+        Line l;
+        l.text = cited[i];
+        if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+        a.hover_lines.push_back(std::move(l));
     }
     if (std::vector<std::string> port; hdl_tools_.xdc_port_info(off, &port, nullptr)) {  // (a port of the top in an XDC file: its declaration, apppins.cpp)
         if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
@@ -3738,7 +3746,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math)
+            if (periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || !code_.cite_hover(docs_.front_doc()->ed.cursor()).empty() || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math, or a citation)
                 show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }
