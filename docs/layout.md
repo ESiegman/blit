@@ -246,6 +246,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `coredumps.cpp, coredumps.hpp`: The cores systemd keeps, as coredumpctl lists them (appcpp.cpp offers to debug one).
 - `corereg.cpp, corereg.hpp`: A board's core, decoded (milestone 18)
 - `cosim.cpp, cosim.hpp`: Firmware run against the RTL before there is a bitstream
+- `covdb.cpp, covdb.hpp`: Simulators' coverage databases that only their vendor's own tool opens, each a row of `cov_db_kinds`
+- `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)
 - `cython.cpp, cython.hpp`: Cython's annotation (cython -a)
@@ -552,7 +554,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
-- `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsv.cpp shows it after the sources' coverpoints a...
+- `svcov.cpp, svcov.hpp`: Functional coverage (covergroups, their coverpoints, crosses and bins) as the simulators report it, read (appsvcov.cpp shows it, appsv.cpp puts it after the...
+- `svcovreport.cpp`: The coverage reports of the vendors' own tools, and the UCIS standard's, read into svcov.hpp's form
 - `svd.cpp, svd.hpp`: A chip's peripherals from its CMSIS-SVD file
 - `svlog.cpp, svlog.hpp`: A simulation's log read (appsv.cpp shows it)
 - `svmatrix.cpp, svmatrix.hpp`: Assertions against seeds in one grid (appsvmatrix.cpp shows it)
@@ -876,8 +879,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstreamhealth.cpp, appstreamhealth.hpp`: "Show the streams' health" (appstreamhealth.cpp)
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)
+- `appsvcov.cpp`: Coverage loaded into the editor
 - `appsvmatrix.cpp`: Assertions across seeds
-- `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, and appsvmatrix.cpp: the assertions across seeds)
+- `appsvtab.hpp`: What appsv.cpp's tabs are made of, for the files SvFeature is in (appsv.cpp, appsvmatrix.cpp: the assertions across seeds, and appsvcov.cpp: coverage)
 - `appsyntaxdiff.cpp, appsyntaxdiff.hpp`: "Git: Compare the file by its syntax with a commit…" (appsyntaxdiff.cpp)
 - `appsyscanvas.cpp, appsyscanvas.hpp`: The canvas a system of blocks is drawn on (appsyscanvas.cpp)
 - `appsystrace.cpp`: System calls on a timeline (G7, systrace.hpp)
