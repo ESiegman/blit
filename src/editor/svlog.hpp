@@ -45,17 +45,25 @@ struct AssertRow {
     std::string path;   // its scope in the design: tb.dut.a_valid ("" not said)
     std::string file;   // its place, as written
     u32 line = 0;
+    u32 last = 0;       // its statement's last line, where that is another (its $error's line is what a failure may say)
     u32 fails = 0, passes = 0;
+    u32 warns = 0;         // failures that are only warnings
+    bool counted = false;  // the tool says how often it held after being triggered (passes; 0: never triggered)
+    bool cover = false;    // a cover, whose passes are its hits
+    bool every = false;    // path stands for every instance (Verilator's "tb.u*.a_valid"): the counts are of all
+    bool worded = false;   // named by its scope (path) and its message (name): it has no place in the sources
+    u32 at = 0;            // the output's line of its first failure (from 1; 0: none)
     std::vector<std::string> times;  // each failure's time, as written ("50 ns", "50")
     std::string message;             // its first failure's message
 };
 // Verilator's "%Error: tb.sv:12: Assertion failed in TOP.tb.a_valid",
 // Questa's "** Error: ..." with "Time: ... Scope: ... File: ... Line: ..."
-// under it (and its "assertion report" table's counts), Xcelium's "*E,ASRTST
+// under it, GHDL's "tb.vhd:12:5:@50ns:(assertion error): ...", Xcelium's "*E,ASRTST
 // (./tb.sv,12): (time 50 NS) Assertion tb.a_valid has failed", VCS's
 // "\"tb.sv\", 12: tb.a_valid: started at 30ns failed at 50ns" (and its
 // "succeeded"), and $error's "ERROR: tb.sv:12: ..." with "Time: ..." under
 // it (Icarus). In the order each first failed (those that never did last).
+// The counts a simulator prints at its end are svchecks.hpp's.
 std::vector<AssertRow> assert_rows(std::string_view output);
 
 }  // namespace blit

@@ -100,7 +100,7 @@ std::vector<HdlTok> verilog_tokens(std::string_view s) {
                 const auto it = defined.find(name_after());
                 if (it != defined.end()) defined.erase(it);
             }
-            if (word == "define" || word == "include" || word == "timescale" || word == "ifdef" || word == "ifndef" || word == "elsif" || word == "undef" ||
+            if (word == "define" || word == "include" || word == "line" || word == "timescale" || word == "ifdef" || word == "ifndef" || word == "elsif" || word == "undef" ||
                 word == "default_nettype" || word == "resetall" || word == "celldefine" || word == "endcelldefine")
                 while (i < s.size() && s[i] != '\n') {
                     if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') step();

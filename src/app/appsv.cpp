@@ -18,7 +18,8 @@
 //     time sent to the waves, two logs compared with their times and seeds
 //     masked;
 //   - the assertions a run's output says failed, and their failures drawn
-//     over the waves;
+//     over the waves; those of a regression's jobs, or of a folder of
+//     results, as a grid of assertions against seeds (appsvmatrix.cpp);
 //   - functional coverage (svcov.hpp): a report's covergroups, each
 //     coverpoint's coverage after its line in the source, a cross as a
 //     matrix;
@@ -40,6 +41,7 @@
 #include <set>
 
 #include "appsv.hpp"
+#include "appsvtab.hpp"
 #include "appsim.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
@@ -60,6 +62,7 @@
 #include "svreg.hpp"
 #include "svregress.hpp"
 #include "svuvm.hpp"
+#include "svtrigger.hpp"
 #include "svxtrace.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -72,27 +75,10 @@ namespace blit {
 
 namespace {
 
-enum SvKind : u8 { kSvRegress, kSvLog, kSvAsserts, kSvClasses, kSvFactory, kSvConfigDb, kSvRand, kSvRegs, kSvCov, kSvCross, kSvXTrace, kSvCompare, kSvConflicts, kSvWhy, kSvFlow, kSvPipe, kSvExplain };
-
-// The tab's styles: 3 the accent and 4 quieter (view_fill's), and these.
-constexpr u8 kStPlain = 0, kStAccent = 3, kStMuted = 4, kStError = 5, kStWarn = 6, kStOk = 7;
-
 std::string lower(std::string_view s) {
     std::string out(s);
     for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return out;
-}
-
-std::string leaf(const std::string& p) { return std::string(path_base(p)); }
-
-std::string folder(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string(".") : p.substr(0, s);
-}
-
-std::string pad(std::string s, size_t n) {
-    if (s.size() < n) s.resize(n, ' ');
-    return s;
 }
 
 std::string secs(double s) {
@@ -129,8 +115,6 @@ FileListIo here_io() {
     return io;
 }
 
-std::string shq(std::string_view w) { return sh_word(w); }
-
 bool hdl_file(const std::string& p) { return p.ends_with(".sv") || p.ends_with(".svh") || p.ends_with(".v") || p.ends_with(".vh"); }
 
 // A template for .blit/sim.json, from the file lists the folder has.
@@ -148,134 +132,6 @@ std::string config_template(const std::vector<std::string>& lists, const std::st
 }
 
 }  // namespace
-
-// What a line of a tab is: a place in a source, a job, a time, a coverpoint.
-struct SvAct {
-    std::string file;
-    u32 line = 0;
-    i64 job = -1;
-    std::string time;
-    i64 group = -1, point = -1;
-    std::string path;  // (a why's line) the signal to ask why of next
-    i64 at = -1;       // and at what time
-};
-
-struct SvTab {
-    u8 kind = 0;
-    // A why's: the signal and time shown, and those shown before it (b goes back).
-    std::string why_path;
-    i64 why_at = -1;
-    std::vector<std::pair<std::string, i64>> trail;
-    // A pipeline's: each cycle's time, the column its cells start at (two a cycle), and its Kanata log.
-    std::vector<u64> col_times;
-    u32 col0 = 0;
-    std::string kanata, kanata_path;
-    std::vector<SvAct> acts;  // (each line's, from the first)
-    // A log's: its lines, each read, and what is shown of them.
-    std::string path;
-    std::vector<std::string> lines;
-    std::vector<LogLine> parsed;
-    LogSev least = LogSev::kNone;
-    std::string component, id;
-    // A regression's: the run shown (the one going on, or one kept).
-    bool live = false;
-    RegressRun run;
-    std::string kept;  // (a kept run's file)
-    bool failed_only = false;
-    // A class's constraints, and its preview.
-    SvRandClass rc;
-    std::vector<std::vector<std::string>> samples;
-    u32 sample_fails = 0;
-    std::vector<SvConflict> conflicts;
-    std::vector<std::string> bounds;
-    std::string note;
-    // A register map's.
-    RegMap map;
-    // A cross's: which.
-    size_t group = 0, point = 0;
-};
-
-// A tab's text as it is made: runs of styles, and each line's act.
-struct SvOut {
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    std::vector<SvAct> acts;
-    void put(std::string_view s, u8 st = kStPlain) {
-        if (s.empty()) return;
-        off.push_back(static_cast<u32>(text.size()));
-        style.push_back(st);
-        text += s;
-    }
-    void end(SvAct a = {}) {
-        off.push_back(static_cast<u32>(text.size()));
-        style.push_back(kStPlain);
-        text += '\n';
-        acts.push_back(std::move(a));
-    }
-};
-
-struct SvFeature::SvUi {
-    // The configurations, as last read (.blit/sim.json), and why they could not be.
-    std::string cfg_path, cfg_why;
-    i64 cfg_stamp = -1;
-    SimConfigs cfgs;
-    // The active configuration's lists put together, written flat for the servers.
-    std::string fl_key, flat;
-    std::vector<std::pair<std::string, i64>> fl_stamps;
-    std::shared_ptr<const FileList> fl;
-    // "Run the simulation…": its terminal and its log.
-    u64 run_term = 0;
-    std::string run_log, run_name;
-    std::string run_dir, run_waves;  // (the run's folder; the dump blit's run line writes there, its name, if it writes one: opened as the run ends)
-    i64 run_started = 0;
-    // The dump a run about to start writes (Questa's and xsim's, by blit's
-    // run line: sim_waves_file), kept to be opened as it ends.
-    void waves_for(const SimConfig& c, const std::string& dir) {
-        const std::string w = sim_waves_file(c, dir);
-        run_dir = dir;
-        run_waves = w.empty() ? std::string() : leaf(w);
-        run_started = static_cast<i64>(std::time(nullptr));
-    }
-    // The regression going on (or the last).
-    struct Regress {
-        RegressRun run;
-        std::string root, dir, json, submit;
-        u32 workers = 1, timeout = 0;
-        SimConfigs cfgs;
-        std::map<std::string, std::string> flats;      // (each configuration's flat list)
-        std::map<std::string, int> compile;            // (each configuration's compile: -1 going, 0 done, 1 failed)
-        std::map<std::string, std::string> compile_error;
-        std::vector<std::shared_ptr<Engine>> compilers;
-        std::map<size_t, std::shared_ptr<Engine>> engines;  // (each job going, by its index)
-        std::map<size_t, u64> began;
-        size_t next = 0;
-        bool compiled = false, done = false, stopped = false;
-        u64 started_ns = 0;
-    };
-    std::shared_ptr<Regress> reg;
-    u64 regress_doc = 0;
-    // The assertions last read, and from what.
-    std::vector<AssertRow> asserts;
-    std::string asserts_from;
-    // Functional coverage as last loaded, and each coverpoint's place in the sources.
-    FuncCov cov;
-    std::string cov_from;
-    std::map<std::string, std::map<std::string, HdlPlace>> cov_places;  // (group's short name, point)
-    struct Notes {
-        u64 key[4] = {};
-        std::vector<std::pair<u64, std::vector<u32>>> lines;
-        std::vector<std::string> texts;
-    };
-    std::map<u64, Notes> notes;
-    std::vector<GridNote> view_notes[kMaxViews];
-    u64 cov_gen = 1;
-    // A constraint preview's run, and whether what it printed is still to be
-    // taken in (its engine has ended a moment before that happens here).
-    std::shared_ptr<Engine> rand_engine;
-    bool rand_pending = false;
-    u64 tab_ids[24] = {};
-};
 
 SvFeature::SvUi& SvFeature::ui() {
     if (!svui_) svui_ = std::make_shared<SvUi>();
@@ -443,6 +299,101 @@ void SvFeature::run_ask() {
     });
 }
 
+// The commands that compile a configuration, each tried when the one before
+// it failed: with what counts how often its assertions are triggered
+// (sim_count_options), then without. A simulator that cannot count them
+// itself is given the sources with covers put in beside the assertions
+// (svtrigger.hpp), which takes its preprocessor first (the engine given
+// back); `then` is called here if there is nothing to wait for, and else on
+// the main thread later. None: the configuration has a command of its own.
+std::shared_ptr<Engine> SvFeature::compile_ways(const SimConfig& c, const FileList& fl, const std::string& root, const std::string& flat, std::function<void(std::vector<std::string>)> then) {
+    const std::string dir = build_dir(root, c.name);
+    const std::string plain = sim_compile_command(c, fl, flat, dir);
+    const std::vector<std::string> more = c.triggers ? sim_count_options(c.tool) : std::vector<std::string>();
+    if (plain.empty() || more.empty()) {
+        then(plain.empty() ? std::vector<std::string>() : std::vector<std::string>{plain});
+        return nullptr;
+    }
+    SimConfig counted = c;
+    counted.options.insert(counted.options.end(), more.begin(), more.end());
+    const std::string pp = dir + "/preprocessed.sv", with = dir + "/counted.sv", list = dir + "/counted.f";
+    const std::string first = sim_preprocess_command(c, flat, pp);
+    if (first.empty()) {
+        then({sim_compile_command(counted, fl, flat, dir), plain});
+        return nullptr;
+    }
+    EngineSpec es;
+    es.cwd = root;
+    es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && " + first};
+    return Engine::run(std::move(es), {}, [this, counted, fl, dir, plain, pp, with, list, then](const EngineExit& x) {
+        const bool made = x.started && x.code == 0;
+        tasks_.main_queue().post([this, counted, fl, dir, plain, pp, with, list, then, made] {
+            if (!made) return then({plain});  // (what is wrong is said by the compile)
+            tasks_.job([counted, fl, dir, plain, pp, with, list, then](std::stop_token) -> std::function<void()> {
+                std::string text, err;
+                u32 covers = 0;
+                bool ok = fs_read(pp, &text, 256u << 20);
+                if (ok) text = sva_with_triggers(text, &covers);
+                ok = ok && covers && fs_write(with, text, &err) && fs_write(list, sim_counted_list(fl, with), &err);
+                std::vector<std::string> ways;
+                if (ok) ways.push_back(sim_compile_command(counted, fl, list, dir));
+                ways.push_back(plain);
+                return [then, ways] { then(ways); };
+            });
+        });
+    });
+}
+
+// A job run again by itself in the output terminal, with its test and its
+// seed, as its regression ran it (and with its waves, where the run line
+// writes them). `cell`: its place in the grid of assertions, whose column
+// is what this run came to once it has ended (-1: none).
+void SvFeature::job_again(const RegressJob& j, i64 cell) {
+    const std::string* root = workspace_.open_folder();
+    if (!root) return;
+    SvUi& u = ui();
+    std::string why;
+    const SimConfigs* cs = configs(*root, &why);
+    const SimConfig* c = cs ? sim_config_find(*cs, j.config) : nullptr;
+    if (!c) return status_.notify(!cs ? why : j.config.empty() ? std::string("No simulation configuration") : "No configuration " + j.config, 1);
+    if (u.again_waits) return status_.notify("A run is being made ready");
+    // (While the regression goes on, its build is the one to run: made again it would go from under the jobs.)
+    bool built = false;
+    if (u.reg && !u.reg->done && u.reg->root == *root)
+        if (const auto it = u.reg->compile.find(c->name); it != u.reg->compile.end()) {
+            if (it->second != 0) return status_.notify(c->name + (it->second < 0 ? " is being compiled for the regression: run it again after that" : " did not compile"), 1);
+            built = true;
+        }
+    const std::string dir = build_dir(*root, c->name);
+    const FileList fl = sim_config_list(*c, *root, here_io());
+    const std::string flat = write_flat(*root, *c, fl);
+    SimRun run;
+    run.test = j.test, run.seed = j.seed, run.plusargs = j.plusargs;
+    run.job = dir + "/last", run.count = c->triggers;
+    std::weak_ptr<SvUi::Checks> grid;
+    if (cell >= 0) grid = u.checks;
+    auto go = [this, r = *root, conf = *c, dir, flat, run, id = j.id, grid, cell](const std::vector<std::string>& ways) {
+        SvUi& u2 = ui();
+        u2.again_waits = false;
+        u2.again = nullptr;
+        u2.run_log = dir + "/last.log";
+        u2.waves_for(conf, dir);
+        u2.run_name = id;
+        u2.run_job = run.job;
+        u2.run_grid = grid, u2.run_cell = cell;
+        std::string compile;
+        for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; }";
+        const std::string status = dir + "/last.status";
+        const std::string body = (compile.empty() ? std::string() : "{ " + compile + "; } && ") + sim_run_command(conf, flat, dir, run);
+        u2.run_term = terms_.term_run(r, "rm -rf " + shq(run.job) + "; mkdir -p " + shq(run.job) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u2.run_log) + "; exit $(cat " + shq(status) + ")",
+                                      "Simulation: " + id);
+    };
+    if (built) return go({});
+    u.again_waits = true;
+    std::shared_ptr<Engine> e = compile_ways(*c, fl, *root, flat, go);
+    if (e && u.again_waits) u.again = std::move(e);
+}
+
 void SvFeature::run_once(const std::string& test, const std::string& seed) {
     const std::string* root = workspace_.open_folder();
     if (!root) return;
@@ -462,6 +413,7 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     const std::string go = sim_run_command(*c, flat, dir, run);
     u.run_log = dir + "/last.log";
     u.waves_for(*c, dir);
+    u.run_job.clear(), u.run_grid.reset();
     u.run_name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
     // (its output kept as the log, and its status kept through the pipe)
     const std::string status = dir + "/last.status";
@@ -530,8 +482,10 @@ void SvFeature::run_ended(u64 doc, int status) {
     u.run_term = 0;
     std::string text;
     if (!fs_read(u.run_log, &text, 64u << 20)) return;
-    u.asserts = assert_rows(text);
+    u.asserts = checks_read(text).rows;
     u.asserts_from = u.run_name;
+    if (const std::shared_ptr<SvUi::Checks> grid = u.run_grid.lock(); grid && grid == u.checks) matrix_again(static_cast<size_t>(u.run_cell), u.run_log, u.run_job, status);
+    u.run_grid.reset();
     // (Questa's and xsim's waves, which blit's run line had them write: the
     // wave tab opens them, as a Verilator or Icarus task's are, if this run
     // wrote them.)
@@ -614,6 +568,7 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     r->submit = !submit.empty() ? submit : cs->submit;
     r->started_ns = SDL_GetTicksNS();
     u.reg = r;
+    u.checks_last = false;
     // Each configuration's list written, and compiled once, before the jobs.
     std::set<std::string> used;
     for (const RegressJob& j : r->run.jobs) used.insert(j.config);
@@ -622,33 +577,39 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
         const FileList fl = sim_config_list(c, *root, here_io());
         r->flats[c.name] = write_flat(*root, c, fl);
         const std::string dir = build_dir(*root, c.name);
-        const std::string compile = sim_compile_command(c, fl, r->flats[c.name], dir);
-        if (compile.empty()) {
-            r->compile[c.name] = 0;
-            continue;
-        }
         r->compile[c.name] = -1;
-        EngineSpec es;
-        es.cwd = *root;
-        es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && " + compile + " > " + shq(dir + "/compile.log") + " 2>&1"};
-        std::weak_ptr<SvUi::Regress> weak = r;
-        const std::string cname = c.name, log = dir + "/compile.log";
-        r->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-            tasks_.main_queue().post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
-                const std::shared_ptr<SvUi::Regress> rr = weak.lock();
-                if (!rr || rr->stopped) return;
-                if (code == 0) {
-                    rr->compile[cname] = 0;
-                } else {
-                    std::string text;
-                    fs_read(log, &text, 16u << 20);
-                    const LogVerdict v = regress_judge(text, code < 0 ? 127 : code);
-                    rr->compile[cname] = 1;
-                    rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
-                }
-                regress_next();
-            });
-        }));
+        const std::weak_ptr<SvUi::Regress> weak = r;
+        std::shared_ptr<Engine> first = compile_ways(c, fl, *root, r->flats[c.name], [this, weak, cname = c.name, dir](const std::vector<std::string>& ways) {
+            const std::shared_ptr<SvUi::Regress> made = weak.lock();
+            if (!made || made->stopped) return;
+            if (ways.empty()) {
+                made->compile[cname] = 0;
+                return;
+            }
+            const std::string log = dir + "/compile.log";
+            std::string compile;
+            for (const std::string& w : ways) compile += (compile.empty() ? "{ " : " || { ") + w + "; } > " + shq(log) + " 2>&1";
+            EngineSpec es;
+            es.cwd = made->root;
+            es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && { " + compile + "; }"};
+            made->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
+                tasks_.main_queue().post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
+                    const std::shared_ptr<SvUi::Regress> rr = weak.lock();
+                    if (!rr || rr->stopped) return;
+                    if (code == 0) {
+                        rr->compile[cname] = 0;
+                    } else {
+                        std::string text;
+                        fs_read(log, &text, 16u << 20);
+                        const LogVerdict v = regress_judge(text, code < 0 ? 127 : code);
+                        rr->compile[cname] = 1;
+                        rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
+                    }
+                    regress_next();
+                });
+            }));
+        });
+        if (first) r->compilers.push_back(std::move(first));
     }
     status_.notify("Regression " + name + ": " + std::to_string(r->run.jobs.size()) + (r->run.jobs.size() == 1 ? " job" : " jobs") + " on " + std::to_string(r->workers) +
            (r->workers == 1 ? " worker" : " workers") + (r->submit.empty() ? std::string() : ", submitted with " + r->submit.substr(0, r->submit.find(' '))));
@@ -682,7 +643,8 @@ void SvFeature::regress_next() {
         c.waves = false;
         SimRun run;
         run.test = j.test, run.seed = j.seed, run.plusargs = j.plusargs;
-        const std::string cmd = "cd " + shq(r.root) + " && " + sim_run_command(c, r.flats[c.name], build_dir(r.root, c.name), run);
+        run.job = job_folder(j), run.count = c.triggers;
+        const std::string cmd = "mkdir -p " + shq(run.job) + " && cd " + shq(r.root) + " && " + sim_run_command(c, r.flats[c.name], build_dir(r.root, c.name), run);
         EngineSpec es;
         es.cwd = r.root;
         es.timeout_ms = r.timeout * 1000;
@@ -736,6 +698,7 @@ void SvFeature::regress_next() {
                             ScriptField{"failed", {}, static_cast<double>(failed), 'n'}, ScriptField{"stopped", {}, r.stopped ? 1.0 : 0.0, 'b'}, ScriptField{"seconds", {}, r.run.seconds, 'f'}});
     }
     regress_fill();
+    matrix_sync();
 }
 
 void SvFeature::regress_stop() {
@@ -783,7 +746,7 @@ void SvFeature::regress_fill() {
         if (compiling) o.put("  \xC2\xB7 compiling", kStAccent);
     }
     o.end();
-    o.put("Enter its log \xC2\xB7 r run it again \xC2\xB7 R the failed ones again \xC2\xB7 f failures only \xC2\xB7 c compare with a kept run" + std::string(live ? " \xC2\xB7 s stop" : ""), kStMuted);
+    o.put("Enter its log \xC2\xB7 r run it again \xC2\xB7 R the failed ones again \xC2\xB7 f failures only \xC2\xB7 a assertions by seed \xC2\xB7 c compare with a kept run" + std::string(live ? " \xC2\xB7 s stop" : ""), kStMuted);
     o.end();
     const auto clusters = regress_clusters(run.jobs);
     if (!clusters.empty()) {
@@ -1021,7 +984,7 @@ void SvFeature::asserts_here() {
 
 void SvFeature::asserts_show(const std::string& output, const std::string& from) {
     SvUi& u = ui();
-    if (!output.empty()) u.asserts = assert_rows(output), u.asserts_from = from;
+    if (!output.empty()) u.asserts = checks_read(output).rows, u.asserts_from = from;
     Doc* d = show_tab("Assertions", kSvAsserts);
     SvOut o;
     u32 failed = 0;
@@ -1216,6 +1179,7 @@ void SvFeature::cov_cross(size_t gi, size_t pi) {
 
 // A coverpoint's coverage after its line, in the sources on show.
 void SvFeature::cov_marks(FrameDesc& fd, Font& font) {
+    matrix_marks(fd, font);
     if (!svui_ || svui_->cov.groups.empty()) return;
     SvUi& u = *svui_;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
@@ -2117,6 +2081,28 @@ void SvFeature::explain(const std::string& given) {
 
 // ---------------------------------------------------------------- keys
 
+void SvFeature::go_source(const SvAct& act, const std::string& near) {
+    const std::string* root = workspace_.open_folder();
+    if (act.file.empty() || !act.line) return status_.notify("This line names no place in a source");
+    std::string f = act.file;
+    if (fs_kind(f) != 1) f = source_of(f, near, root ? *root : std::string(), hdl_tools_.hdl_project_list().get());
+    if (f.empty()) return status_.notify("No " + act.file + " here", 1);
+    docs_.go_to(f, act.line, 0);
+}
+
+void SvFeature::go_time(const SvAct& act) {
+    if (act.time.empty()) return status_.notify("This line has no time");
+    TextPlace tp;
+    if (!place_in_text(act.time, 0, &tp, true) || !tp.time) {
+        char* end = nullptr;
+        const unsigned long long n = std::strtoull(act.time.c_str(), &end, 10);
+        if (end == act.time.c_str()) return status_.notify("Not a time: " + act.time, 1);
+        tp = {};
+        tp.time = true, tp.digits = n;
+    }
+    if (!hdl_tools_.wave_go_time(tp)) status_.notify("No wave tab open, or " + act.time + " is not in its dump", 1);
+}
+
 bool SvFeature::key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
     if (!d || !d->sv || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
@@ -2131,25 +2117,6 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
         return true;
     };
     const std::string* root = workspace_.open_folder();
-    auto go_source = [&](const SvAct& act) {
-        if (act.file.empty() || !act.line) return status_.notify("This line names no place in a source");
-        std::string f = act.file;
-        if (fs_kind(f) != 1) f = source_of(f, folder(t.path), root ? *root : std::string(), hdl_tools_.hdl_project_list().get());
-        if (f.empty()) return status_.notify("No " + act.file + " here", 1);
-        docs_.go_to(f, act.line, 0);
-    };
-    auto go_time = [&](const SvAct& act) {
-        if (act.time.empty()) return status_.notify("This line has no time");
-        TextPlace tp;
-        if (!place_in_text(act.time, 0, &tp, true) || !tp.time) {
-            char* end = nullptr;
-            const unsigned long long n = std::strtoull(act.time.c_str(), &end, 10);
-            if (end == act.time.c_str()) return status_.notify("Not a time: " + act.time, 1);
-            tp = {};
-            tp.time = true, tp.digits = n;
-        }
-        if (!hdl_tools_.wave_go_time(tp)) status_.notify("No wave tab open, or " + act.time + " is not in its dump", 1);
-    };
     const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
     switch (t.kind) {
         case kSvRegress:
@@ -2164,24 +2131,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             }
             if (t.kind != kSvRegress) return false;
             if (k.key == SDLK_R && !shift) {  // (the job again, in the output terminal, exactly)
-                if (!j || !root) return took();
-                const SimConfigs* cs = configs(*root, nullptr);
-                const SimConfig* c = cs ? sim_config_find(*cs, j->config) : nullptr;
-                if (!c) return status_.notify("No configuration " + j->config, 1), took();
-                SimRun run2;
-                run2.test = j->test, run2.seed = j->seed, run2.plusargs = j->plusargs;
-                const std::string dir = build_dir(*root, c->name);
-                const FileList fl = sim_config_list(*c, *root, here_io());
-                const std::string flat = write_flat(*root, *c, fl);
-                const std::string compile = sim_compile_command(*c, fl, flat, dir);
-                SvUi& u = ui();
-                u.run_log = dir + "/last.log";
-                u.waves_for(*c, dir);
-                u.run_name = j->id;
-                const std::string status = dir + "/last.status";
-                const std::string body = (compile.empty() ? std::string() : compile + " && ") + sim_run_command(*c, flat, dir, run2);
-                u.run_term = terms_.term_run(*root, "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")",
-                                           "Simulation: " + j->id);
+                if (j) job_again(*j);
                 return took();
             }
             if (k.key == SDLK_R && shift) {  // (every failed job again, as a run of its own)
@@ -2196,6 +2146,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
                 return took();
             }
             if (k.key == SDLK_S && !shift) return regress_stop(), took();
+            if (k.key == SDLK_A && !shift) return matrix_show(), took();
             if (k.key == SDLK_F && !shift) {
                 t.failed_only = !t.failed_only;
                 regress_fill();
@@ -2224,7 +2175,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             return false;
         }
         case kSvLog: {
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             if (k.key == SDLK_V && !shift) {
                 t.least = t.least == LogSev::kNone ? LogSev::kInfo : t.least == LogSev::kInfo ? LogSev::kWarning : t.least == LogSev::kWarning ? LogSev::kError : LogSev::kNone;
@@ -2275,19 +2226,20 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             }
             return false;
         }
+        case kSvMatrix: return matrix_key(*d, k) && took();
         case kSvAsserts:
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             return false;
         case kSvCov:
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_X && !shift) {
                 if (a && a->group >= 0 && a->point >= 0) cov_cross(static_cast<size_t>(a->group), static_cast<size_t>(a->point));
                 return took();
             }
             return false;
         case kSvRand:
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_P && !shift) return rand_preview(d->id), took();
             return false;
         case kSvWhy:
@@ -2300,7 +2252,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
                     if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? docs_.find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
                     return took();
                 }
-                return go_source(*a), took();
+                return go_source(*a, folder(t.path)), took();
             }
             if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
             if (k.key == SDLK_B && !shift) {
@@ -2343,12 +2295,12 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             }
             return false;
         case kSvRegs:
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             if (k.key == SDLK_S && !shift) return regs_write(false), took();
             if (k.key == SDLK_H && !shift) return regs_write(true), took();
             return false;
         default:
-            if (enter) return a ? (go_source(*a), took()) : took();
+            if (enter) return a ? (go_source(*a, folder(t.path)), took()) : took();
             return false;
     }
 }
@@ -2377,12 +2329,14 @@ std::string SvFeature::dump_text() {
             if (!(c == ' ' && !tidy.empty() && tidy.back() == ' ')) tidy += c;
         out += " | " + tidy;
     }
+    if (d->sv->kind == kSvMatrix) out += " | at the cursor: " + matrix_said(*d);
     return out;
 }
 
 bool SvFeature::busy() const {
     if (!svui_) return false;
     if (svui_->reg && !svui_->reg->done) return true;
+    if (svui_->again_waits || (svui_->checks && svui_->checks->reading)) return true;
     if ((svui_->rand_engine && svui_->rand_engine->running()) || svui_->rand_pending) return true;
     return false;
 }
