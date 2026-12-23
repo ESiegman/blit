@@ -174,10 +174,15 @@ public:
     // once it is read to its end), the view brought to it.
     static bool unit_ns(const WaveView& v, double* ns);
     static bool set_cursor_time(WaveView& v, u64 t);
+    // The stretch of time shown at first, in a dump with no view kept.
+    static void first_stretch(WaveView& v, double from, double to);
     // The dump itself (hold its mu shared while reading it), and the
     // stretch of time a question is asked over: the one chosen with v,
     // else the whole run.
     static std::shared_ptr<const Wave> dump(const WaveView& v);
+    // A decoder's line (wavedecode.hpp) given to a dump no view is kept for
+    // and none was given to yet, as one typed is.
+    void first_decoder(WaveView& v, const std::string& line);
     static std::pair<u64, u64> stretch(const WaveView& v);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them

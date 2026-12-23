@@ -19,6 +19,8 @@
 #include "apphdlpkg.hpp"
 #include "apphls.hpp"
 #include "appbusregs.hpp"
+#include "apptrig.hpp"
+#include "appcosim.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
 #include "appreport.hpp"
@@ -63,6 +65,12 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Go to the firmware that uses the register", {}, [this] { bus_regs().firmware(); });
     cmds.own("Read and write registers over the bus", {}, [this] { bus_regs().show(); });
     cmds.own("Edit the register maps and the bus bridge", {}, [this] { bus_regs().edit_maps(); });
+    cmds.own("Co-simulate the firmware and the design", {}, [this] { cosim().run(); });
+    cmds.own("Debug the firmware against the simulated design", {}, [this] { cosim().debug(); });
+    cmds.own("Set up a co-simulation for a module\xE2\x80\xA6", {}, [this] { cosim().set_up(); });
+    cmds.own("Choose the co-simulation\xE2\x80\xA6", {}, [this] { cosim().choose(); });
+    cmds.own("Edit the co-simulations", {}, [this] { cosim().edit(); });
+    cmds.own("Stop the firmware when the design does\xE2\x80\xA6", {}, [this] { cosim().stop_when(); });
     cmds.own("Write the register map as a UVM package", {}, [this] { sv().regs_write(false); }).needs |= kNeedHdl;
     cmds.own("Write the register map as a C header", {}, [this] { sv().regs_write(true); }).needs |= kNeedHdl;
     cmds.own("Trace the X at the waves' cursor back", {}, [this] { sv().xtrace(); }).needs |= kNeedHdl;
@@ -88,6 +96,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the timing paths", {}, [this] { fpga_runs().timing_show(); }).needs |= kNeedFpga;
     cmds.own("Show the pins", {}, [this] { pins().show(); }).needs |= kNeedFpga;
     cmds.own("Show the ILA", {}, [this] { ila().show(); }).needs |= kNeedFpga;
+    cmds.own("Trigger on one event after another\xE2\x80\xA6", {}, [this] { triggers().show(); }).needs |= kNeedHdl;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
     cmds.own("Run the HLS C simulation", {}, [this] { hls().step(0); }).needs |= kNeedHls;
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;

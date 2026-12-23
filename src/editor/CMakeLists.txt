@@ -53,6 +53,7 @@ target_sources(blit PRIVATE
   compute.cpp
   configsync.cpp
   containers.cpp
+  cosim.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -356,6 +357,9 @@ target_sources(blit PRIVATE
   traceview.cpp
   textscan.cpp
   tree.cpp
+  trigsamples.cpp
+  trigseq.cpp
+  trigwrite.cpp
   triton.cpp
   trust.cpp
   trustzone.cpp
