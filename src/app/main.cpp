@@ -23,6 +23,7 @@
 #include "app.hpp"
 #include "benchres.hpp"
 #include "cmdbench.hpp"
+#include "dumpserver.hpp"
 #include "elfdiff.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
@@ -188,6 +189,8 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
     // "Benchmark commands", in its terminal (cmdbench.hpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bench-commands")) return blit::cmdbench_main(argc, argv);
+    // A crash dump served to gdb, which starts this itself (dumpserver.hpp).
+    if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);
 #if !defined(_WIN32)

@@ -132,7 +132,8 @@ may differ from it in a way the stand-in does not show.
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
 files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
-Probe, ITM and RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR.
+Probe, ITM and RTT on a board, `west flash` and `west debugserver` with a
+probe, Lauterbach, Keil and IAR.
 
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
