@@ -107,6 +107,8 @@ public:
 
     // One of the Timing tab's paths drawn on the floorplan (appfloorplan.cpp).
     virtual void floorplan_path(size_t which) = 0;
+    // One drawn from the netlist the vendor's tool made (appnetlist.cpp).
+    virtual void netlist_path(size_t which) = 0;
 
     // A simulation's run ended (its terminal tab, folder, the waves it wrote,
     // when it started): its waves opened as a simulation's are.

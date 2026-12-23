@@ -105,7 +105,7 @@ DOMAINS = {
         svreg regspace busbridge
         embcheck scpi loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
-        rtlcheck rtlmodel rtlverilog rtlvhdl
+        rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs

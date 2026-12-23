@@ -9,7 +9,8 @@
 // nextpnr gives it, else the HDL path map's place for the cell or net); g w
 // adds the path's registers to the waves; g s shows the schematic's gate
 // view as a cone back from where the path ends; g f draws the path on the
-// floorplan (appfloorplan.cpp).
+// floorplan (appfloorplan.cpp); g v draws it from the netlist the vendor's
+// tool made (appnetlist.cpp).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -307,6 +308,7 @@ bool FpgaResultsFeature::timing_key(const SDL_KeyboardEvent& k) {
         if (k.key == SDLK_W) timing_waves(row.path, row.hop);
         if (k.key == SDLK_S) timing_schematic(row.path, row.hop);
         if (k.key == SDLK_F) hdl_tools_.floorplan_path(static_cast<size_t>(row.path));
+        if (k.key == SDLK_V) hdl_tools_.netlist_path(static_cast<size_t>(row.path));
         return true;
     }
     if (k.key == SDLK_G && !shift) {
