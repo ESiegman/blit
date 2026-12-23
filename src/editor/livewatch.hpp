@@ -122,6 +122,17 @@ std::vector<LiveSpan> live_spans(std::vector<LiveSpan> vars, u32 gap = 32, u32 m
 bool live_tcl_bytes(std::string_view answer, u32 n, std::string* out, std::string* why, u32 width = 8);
 bool live_xp_bytes(std::string_view answer, u64 addr, u32 n, std::string* out, std::string* why, u32 width = 8);
 
+class LiveLink;
+// Something else read through the same connection while the board runs (the
+// RTOS's objects, apprtos.cpp): `run` called on the reader's thread every
+// `every_ms`, reading what it needs, one thing leading to the next; true
+// when it has news for the main thread, which is then woken.
+struct LiveJob {
+    std::string name;
+    u32 every_ms = 250;
+    std::function<bool(LiveLink& link)> run;
+};
+
 // Whose registers are read beside the debugger: each has a list of its own.
 enum class LiveFor : u8 { kSource, kUnits, kCount };  // (those the sources in view name; the chip's units' tabs)
 

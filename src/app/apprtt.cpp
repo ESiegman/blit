@@ -22,8 +22,12 @@
 // driver (RttDriver) talks to its Tcl port: it sets RTT up, starts it again
 // until the program has made its block, lists the channels and starts a
 // server for each, and the main thread opens (or finds again) a tab for
-// each. Tabs stay when a session ends: their links try again, and take up
-// where they were when the next session serves the same ports.
+// each. From then on it reads the control block twenty times a second
+// (`read_memory`, which stops nothing), and more often while a channel's
+// ring fills up: how full each is, and what the firmware could not write
+// (streamloss.hpp), go to the tabs. Tabs stay when a session ends: their
+// links try again, and take up where they were when the next session serves
+// the same ports.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -47,6 +51,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "linktab.hpp"
+#include "livewatch.hpp"
 #include "loopback.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -110,6 +115,17 @@ struct RttDriver {
     std::vector<u16> starting_ports;   // (mu)
     bool news = false;              // (mu)
     std::vector<std::string> said;  // (mu) for the main thread: what went wrong
+    // The rings looked at (mu): the block's bytes asked for, and the answer
+    // waited for; where it was found (from `addr` on); each channel's watch.
+    u32 ptr = 4;
+    u64 block = 0;
+    u32 asked = 0;  // (bytes; 0: nothing asked)
+    u64 asked_at = 0;
+    int refused = 0;
+    std::map<int, RttRingWatch> rings;
+    int channels = 0;
+    std::vector<std::pair<int, StreamLoss>> lost;  // (for the main thread)
+    u64 rings_told = 0;
     u32 tries = 0;                  // (mu) the times `rtt start` found nothing (the tests')
     std::jthread ticker;
 
@@ -127,6 +143,8 @@ struct RttDriver {
         buf.clear();
         step = kSetup;
         tries = 0;
+        block = 0, asked = 0, refused = 0;
+        rings.clear();
         send("rtt setup " + hex_of(addr) + " " + std::to_string(size ? size : 0x400) + " {SEGGER RTT}");
     }
     void closed() {
@@ -185,18 +203,62 @@ struct RttDriver {
                 // (A port another program has: OpenOCD says so, "couldn't bind", and the tab waits.)
                 if (!a.empty() && (a.find("rror") != std::string::npos || a.find("couldn't") != std::string::npos)) said.push_back("OpenOCD: " + a), news = true;
                 if (--servers_left <= 0) {  // (every server answered for: the tabs, each with its server there)
+                    channels = starting.empty() ? 0 : starting.back().number + 1;  // (their rings, looked at from now on)
                     step = kDone;
                     found = std::move(starting);
                     ports = std::move(starting_ports);
                     news = true;
                 }
                 break;
+            case kDone:
+                if (asked) ring_answer(a);
+                break;
             default:
                 break;
         }
     }
+    // (mu held) The control block's bytes: where in them it is, once, then
+    // each channel's ring.
+    void ring_answer(const std::string& a) {
+        std::string bytes, why;
+        const u32 n = std::exchange(asked, 0);
+        if (!live_tcl_bytes(a, n, &bytes, &why, 32)) {  // (busy, or an OpenOCD before 0.12, which has no read_memory)
+            ++refused;
+            return;
+        }
+        refused = 0;
+        if (!block) {
+            if (const size_t at = bytes.find("SEGGER RTT"); at != std::string::npos) block = addr + at;
+            else refused = 5;
+            return;
+        }
+        const u64 now = StreamTab::wall_ns();
+        const std::vector<RttRing> all = rtt_rings(bytes, ptr);
+        std::vector<StreamLoss> found_lost;
+        for (size_t i = 0; i < all.size(); ++i) {
+            rings[static_cast<int>(i)].take(all[i], now, &found_lost);
+            for (StreamLoss& l : found_lost) lost.emplace_back(static_cast<int>(i), std::move(l)), news = true;
+            found_lost.clear();
+        }
+        if (now > rings_told + 500'000'000) rings_told = now, news = true;
+    }
+    // (mu held)
+    void ring_ask() {
+        const u64 now = now_ns();
+        if (asked && now < asked_at + 2'000'000'000) return;
+        if (!addr || !channels || refused >= 5) return;
+        asked = block ? rtt_rings_size(channels, ptr) : static_cast<u32>(std::clamp<u64>((size + 3) & ~3ull, 256, 65536));
+        asked_at = now;
+        send("read_memory " + hex_of(block ? block : addr) + " 32 " + std::to_string(asked / 4));
+    }
+    bool close() {
+        std::lock_guard lock(mu);
+        const u64 now = StreamTab::wall_ns();
+        return step == kDone && std::ranges::any_of(rings, [&](const auto& r) { return r.second.close(now); });
+    }
     void tick() {
         std::lock_guard lock(mu);
+        if (step == kDone) ring_ask();
         if (step == kWaiting && now_ns() >= due) {
             step = kStart;
             send("rtt start");
@@ -391,6 +453,7 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
         if (const auto e = Elf::read_file(readable(elf), &unread)) re = rtt_elf(*e);
         d->addr = !c.board.rtt_address.empty() ? std::strtoull(c.board.rtt_address.c_str(), nullptr, 0) : re.addr;
         d->size = re.size;
+        d->ptr = re.ptr;
         RttDriver* raw = d.get();
         Loopback::Options o;
         o.end.port = s.tcl_port;
@@ -411,7 +474,7 @@ void RttFeature::serve(const BuildTask& c, const std::string& elf, const BoardSt
         d->ticker = std::jthread([raw](std::stop_token stop) {
             while (!stop.stop_requested()) {
                 raw->tick();
-                SDL_Delay(50);
+                SDL_Delay(raw->close() ? 3 : 50);
             }
         });
         u.drivers.push_back(std::move(d));
@@ -836,15 +899,27 @@ void RttFeature::sync() {
         std::vector<RttChannel> found;
         std::vector<u16> ports;
         std::vector<std::string> said;
+        std::map<int, std::vector<StreamLoss>> lost;
+        std::map<int, RttRingWatch> rings;
         {
             std::lock_guard lock(d->mu);
             if (!d->news) continue;
             d->news = false;
+            for (auto& [ch, l] : d->lost) lost[ch].push_back(std::move(l));
+            d->lost.clear();
+            rings = d->rings;
             found.swap(d->found);
             ports.swap(d->ports);
             said.swap(d->said);
         }
         for (const std::string& s : said) status_.notify(s, 1);
+        for (const auto& [doc, t] : terms_.term_links()) {
+            if (t->spec().board != d->board || t->spec().plan.kind != "rtt") continue;
+            const int ch = t->spec().plan.channel;
+            if (const auto r = rings.find(ch); r != rings.end() && r->second.ring().size) t->ring_is(r->second.ring(), r->second.most(), r->second.waited());
+            if (const auto l = lost.find(ch); l != lost.end()) t->lost(l->second);
+        }
+        if (found.empty()) continue;
         const std::optional<BuildTask> named = config(d->board);
         if (!named) continue;
         const BuildTask* c = &*named;

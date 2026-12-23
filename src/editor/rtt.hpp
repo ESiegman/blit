@@ -57,6 +57,7 @@ struct RttElf {
     bool block = false;    // it has `_SEGGER_RTT`
     u64 addr = 0, size = 0;
     bool defmt = false;    // it has a `.defmt` section
+    u32 ptr = 4;           // an address's size
 };
 RttElf rtt_elf(const Elf& elf);
 

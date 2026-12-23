@@ -39,6 +39,7 @@ int gdb_port(const Board& b, const std::string& preset) {
 
 RttElf rtt_elf(const Elf& elf) {
     RttElf r;
+    r.ptr = elf.address_size();
     // (SEGGER's RTT, and the Rust crates that speak it, defmt-rtt and
     // rtt-target, name the control block `_SEGGER_RTT`: SEGGER_RTT.c, and
     // defmt-rtt 1.3.1 src/lib.rs's #[no_mangle] static.)
