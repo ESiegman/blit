@@ -167,6 +167,8 @@ class ChipFeature;
 class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
+class DeviceUpdateFeature;
+class FlashWearFeature;
 class BleFeature;
 class KconfigFeature;
 class StackFeature;
@@ -2063,6 +2065,8 @@ private:
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
+    DeviceUpdateFeature& device_updates();
+    FlashWearFeature& flash_wear();
     BleFeature& ble();
     KconfigFeature& kconfig();
     StackFeature& stack_depth();
@@ -2792,6 +2796,7 @@ private:
     // the user for script.hardware_arm_minutes, or disarmed; its word on
     // the bottom line while armed; said once it lapses.
     bool hardware_armed(const std::string& what);
+    std::shared_ptr<const HwGate> hardware_gate_here();  // (Status::hardware_gate_here)
     void hardware_arm(bool on);
     std::string hardware_word() const;
     int hardware_wait_ms() const;

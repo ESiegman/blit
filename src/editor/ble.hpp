@@ -32,6 +32,7 @@ struct BleChar {
     std::string value, error;  // value: its bytes in hex, as last read or notified
     bool notifying = false;
     u64 changes = 0;
+    size_t room = 20;  // the most bytes a write without a response takes
 };
 struct BleLink {
     std::vector<BleChar> chars;

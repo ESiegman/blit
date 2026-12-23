@@ -16,7 +16,6 @@ constexpr float kNearlyFull = 0.9f;
 DiagramColour hex(u32 rgb) {
     return {static_cast<float>(rgb >> 16 & 255) / 255, static_cast<float>(rgb >> 8 & 255) / 255, static_cast<float>(rgb & 255) / 255, 1};
 }
-DiagramColour mix(DiagramColour a, DiagramColour b, float k) { return {a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, 1}; }
 
 // Six hues told apart by those who do not see red or green, for a light
 // background and a dark one; the modules past them share a grey. (Any two
@@ -28,11 +27,7 @@ constexpr u32 kFull = 0xdc3c3d;  // nearly full: said in the legend
 // How full, as one hue from near the background to far from it.
 DiagramColour heat(double k, const DiagramPalette& pal) {
     if (k >= kNearlyFull) return hex(kFull);
-    static constexpr u32 kSteps[] = {0xcce3fd, 0x9dc8f7, 0x6aabf1, 0x338ced, 0x2370cd, 0x1757ac, 0x0e3d7e};
-    const double at = std::clamp(k / static_cast<double>(kNearlyFull), 0.0, 1.0) * 6;
-    const size_t i = std::min<size_t>(5, static_cast<size_t>(at));
-    const auto step = [&](size_t n) { return hex(kSteps[pal.dark() ? 6 - n : n]); };
-    return mix(step(i), step(i + 1), static_cast<float>(at - static_cast<double>(i)));
+    return diagram_heat(k / static_cast<double>(kNearlyFull), pal.dark());
 }
 
 struct Box {

@@ -203,6 +203,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bitsliceverilog.cpp`: Verilog and SystemVerilog for bitslice.hpp
 - `bitslicevhdl.cpp`: VHDL for bitslice.hpp
 - `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
+- `blehelper.cpp, blehelper.hpp`: blit's BLE helper, blit_ble.py
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
@@ -219,6 +220,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `can.cpp, can.hpp`: CAN bus frames and DBC files (appcan.cpp)
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
+- `cbor.cpp, cbor.hpp`: CBOR (RFC 8949), as much of it as devices speak
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
@@ -283,6 +285,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `flashfind.cpp, flashfind.hpp`: The flash layouts a project has (flashlayout.hpp), found where its build tools say them
 - `flashlayout.cpp, flashlayout.hpp`: What one flash will hold, as a plan of it
 - `flashparts.cpp, flashparts.hpp`: What a flash's layout is read from (flashlayout.hpp), each kind a reader or a row of a table here
+- `flashwear.cpp, flashwear.hpp`: How worn each sector of a board's flash is, from what the filesystem (or the wear levelling under it) counts for itself in the flash
+- `flashweardraw.cpp, flashweardraw.hpp`: A flash's wear drawn (flashwear.hpp has it)
+- `flashwearesp.cpp`: The wear of ESP-IDF's wear levelling (flashwear.hpp), the layer under FAT on an ESP32 (esp_vfs_fat_spiflash_mount_rw_wl).
+- `flashwearlfs.cpp`: LittleFS's wear (flashwear.hpp).
 - `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
 - `floorplannextpnr.cpp`: nextpnr's design (--write FILE.json), as a Floorplan (floorplan.hpp)
@@ -470,6 +476,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `plantumlsequence.cpp`: PlantUML's sequence and state diagrams, as Mermaid's (plantuml.hpp).
 - `plotfiles.cpp, plotfiles.hpp`: A live figure's files read (blit_mpl and blit_session write them beside its picture; appplots.cpp draws and brushes it)
 - `pngwrite.cpp, pngwrite.hpp`: Pixels written as a PNG (a pasted picture that came as a TIFF or a BMP, a diagram saved), and packed the way a PNG packs them, which a PDF's pictures are too...
+- `portrows.cpp, portrows.hpp`: The serial ports of the USB devices plugged in, as a picker lists them ("Open a serial port…", "Device images and updates…").
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
 - `ppk2.cpp, ppk2.hpp`: A Nordic PPK2 through blit's own helper, blit_ppk2.py (its text is in ppk2.cpp)
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
@@ -532,6 +539,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
+- `smp.cpp, smp.hpp`: SMP, the Simple Management Protocol (MCUmgr's) that updates a device which boots with MCUboot
+- `smpsession.cpp, smpsession.hpp`: A device updated over SMP (smp.hpp), one step after another
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
 - `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
@@ -701,6 +710,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
 - `appdevices.cpp, appdevices.hpp`: The Devices tab ("Show the devices", appdevices.cpp)
+- `appdeviceupdate.cpp, appdeviceupdate.hpp`: Device updates (appdeviceupdate.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdiagramrun.cpp, appdiagramrun.hpp`: "Run the state machine" and "Check the timing diagram" (appdiagramrun.cpp)
 - `appdiagramview.cpp, appdiagramview.hpp`: The diagram tabs (appdiagramview.cpp)
@@ -725,6 +735,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
 - `appflashlayout.cpp, appflashlayout.hpp`: What the board's flash will hold, before it is flashed (flashlayout.hpp)
+- `appflashwear.cpp, appflashwear.hpp`: Flash wear (appflashwear.cpp)
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)

@@ -244,6 +244,15 @@ target_sources(blit PRIVATE
   matlabdap.cpp
   matlabsession.cpp
   mcuboot.cpp
+  blehelper.cpp
+  cbor.cpp
+  flashwear.cpp
+  flashweardraw.cpp
+  flashwearesp.cpp
+  flashwearlfs.cpp
+  portrows.cpp
+  smp.cpp
+  smpsession.cpp
   memchart.cpp
   handoff.cpp
   handofflitex.cpp
