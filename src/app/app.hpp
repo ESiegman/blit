@@ -103,6 +103,7 @@ class JsonTreeFeature;
 class IlaFeature;
 class BusRegsFeature;
 class TrigFeature;
+class DesignGraphFeature;
 class CosimFeature;
 class CiFeature;
 class FolderCompareFeature;
@@ -1990,6 +1991,7 @@ private:
     IlaFeature& ila();
     BusRegsFeature& bus_regs();
     TrigFeature& triggers();
+    DesignGraphFeature& design_graphs();
     CosimFeature& cosim();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();

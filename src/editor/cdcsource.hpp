@@ -67,6 +67,26 @@ struct CdcSources {
     bool cut = false;  // more instances than are looked at: the rest of the design is not in it
 };
 
+// A clock of the design under `top`: one its registers run on, however many
+// names it has on its way to them, with where it comes from.
+struct CdcClock {
+    std::string name;            // from the top down: "clk", "u_div.clk_out"
+    std::string module, signal;  // the module that declares it, its name there
+    HdlPlace at;                 // where
+    enum From : u8 {
+        kPort,     // an input of the top
+        kDivided,  // a register's output
+        kLogic,    // gates (a gated clock, a mux of several)
+        kBox,      // an instance the design has no source of (a PLL, a clock buffer, an oscillator)
+        kNowhere,  // nothing drives it
+    } from = kPort;
+    std::vector<std::string> of;  // what it is made from: the clock of that register, the signals of those gates, the inputs the instance is given
+    std::string box, box_module;  // (kBox) the instance, its module
+    std::vector<std::string> also;  // its other names, along the way (from the top down)
+    size_t registers = 0;         // how many registers run on it
+};
+std::vector<CdcClock> cdc_clocks(const HdlIndex& ix, const std::vector<CdcSourceFile>& files, const std::string& top, std::stop_token stop = {});
+
 CdcSources cdc_sources(const HdlIndex& ix, const std::vector<CdcSourceFile>& files, std::stop_token stop = {});
 
 }  // namespace blit

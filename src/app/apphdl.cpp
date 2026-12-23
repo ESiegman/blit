@@ -19,6 +19,7 @@
 #include "doc.hpp"
 #include "flash.hpp"
 #include "buildscan.hpp"
+#include "constraints.hpp"
 #include "filelist.hpp"
 #include "hdlindex.hpp"
 #include "fsio.hpp"
@@ -131,7 +132,7 @@ bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || p
 void HdlFeature::hdl_list_check(const std::string& path) {
     if (path.ends_with(".sv") || path.ends_with(".v") || vhdl_source_name(path)) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
     if (path.ends_with(".pio")) return board_.pio_check(path);  // (an RP2040's PIO program: pioasm's check, apppio.cpp)
-    if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return board_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
+    if (constraint_file(path)) return board_.pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
     if (path.ends_with("/.blit/cdc-waivers.txt")) return cdc_look(true, {});  // (what clock-domain problems the project accepts)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
@@ -314,6 +315,10 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
                     for (std::string& x : v) x = prefix + x;
                 };
                 mark(fl.files), mark(fl.incdirs), mark(fl.libdirs), mark(fl.libfiles), mark(fl.lists);
+                for (FileListRead& rd : fl.reads) {
+                    if (rd.kind != FileListRead::kDefine) rd.what = prefix + rd.what;
+                    if (!rd.list.empty()) rd.list = prefix + rd.list;
+                }
                 for (FileListProblem& pr : fl.problems) {
                     pr.list = prefix + pr.list;
                     if (const size_t colon = pr.message.find(": /"); colon != std::string::npos) pr.message.insert(colon + 2, prefix);  // ("no such file: ssh://host/...")

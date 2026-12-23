@@ -184,7 +184,12 @@ struct Design {
     std::map<std::string, int> domain_at;
     std::deque<RtlExpr> own;  // (expressions made here: a port's connection)
     std::vector<std::string> boxes;               // each instance with no source
-    std::vector<std::vector<Ref>> box_nets;       // and what it is connected to
+    std::vector<std::string> box_modules;         // its module
+    std::vector<std::vector<Ref>> box_nets;       // and what it is connected to,
+    struct BoxPort {
+        std::string name, dir;  // ("": not said)
+    };
+    std::vector<std::vector<BoxPort>> box_ports;  // each by which port
     std::set<std::string> clock_names, reset_names;  // (of roots)
     std::map<std::string, Cone> cones;
     std::set<std::string> cone_open;
@@ -258,23 +263,39 @@ struct Design {
         above->erase(m.name);
     }
 
+    // Whether no source given says what a module does.
+    bool empty_source(const HdlModule& m) const {
+        const auto it = sources.of.find(m.name);
+        return it == sources.of.end() || std::ranges::all_of(it->second, [](const auto& x) { return x.second->processes.empty() && x.second->assigns.empty(); });
+    }
+
     void add_child(u32 parent, const HdlInstance& in, std::set<std::string>* above) {
         const auto child = ix.modules.find(in.module);
         const std::string at = insts[parent].at + in.name + ".";
         const RtlFile* file = insts[parent].file;
         if (!file) return;
         const RtlModule& rtl = *insts[parent].rtl;
-        if (child == ix.modules.end()) {
+        // (No source here, or one with ports alone, as a tool writes for a PLL it makes: what is in it is not known.)
+        const bool hollow = child != ix.modules.end() && child->second.instances.empty() && empty_source(child->second);
+        if (child == ix.modules.end() || hollow) {
             const u32 box = static_cast<u32>(boxes.size());
             boxes.push_back(insts[parent].at + in.name);
-            box_nets.emplace_back();
-            for (const HdlConn& c : in.conns)
-                each_signal(file->expr(rtl, c.expr.empty() ? c.port : c.expr), [&](const RtlExpr& s) {
+            box_modules.push_back(in.module);
+            box_nets.emplace_back(), box_ports.emplace_back();
+            auto join = [&](const std::string& port, const std::string& expr, const std::string& dir) {
+                each_signal(file->expr(rtl, expr.empty() ? port : expr), [&](const RtlExpr& s) {
                     const Ref r = *ref(parent, s);
                     nets[r.net].boxes.push_back(box);
-                    box_nets[box].push_back(r);
+                    box_nets[box].push_back(r), box_ports[box].push_back({lower(port), dir});
                 });
-            return;
+            };
+            if (hollow) {
+                for (const auto& [port, c] : hdl_connections(ix, in))
+                    if (const auto p = std::ranges::find(child->second.ports, port, &HdlPort::name); p != child->second.ports.end()) join(port, c.expr, p->dir);
+            } else {
+                for (const HdlConn& c : in.conns) join(c.port, c.expr, {});
+            }
+            if (!hollow) return;
         }
         const HdlModule& m = child->second;
         std::map<std::string, Ref> bound;
@@ -971,6 +992,110 @@ struct Design {
         }
     }
 
+    // ----------------------------------------------------------- clocks
+
+    // The ports of a module with no source here are told by their names: an
+    // output's (CLKOUT0, CLKOP, O), a clock input's (CLKIN1, REFCLK, I); an
+    // output where its declaration is here, by that.
+    static bool out_port(const BoxPort& of) {
+        if (!of.dir.empty()) return of.dir != "input";
+        const std::string& p = of.name;
+        return p == "o" || p == "q" || p.find("out") != std::string::npos || p.starts_with("clko") || p.starts_with("clkhf") || p.starts_with("clklf") || p.starts_with("osc") || p.ends_with("_o");
+    }
+    static bool clock_port(const BoxPort& of) {
+        const std::string& p = of.name;
+        return p == "i" || p == "c" || ((p.find("clk") != std::string::npos || p.find("clock") != std::string::npos || p.starts_with("ref") || p == "ib" || p == "pad") && p.find("fb") == std::string::npos);
+    }
+    // The instance that drives a net (its first, by an output's name if one has it by one).
+    u32 driver_box(u32 net, u32 not_this) const {
+        u32 best = ~0u;
+        for (const u32 b : nets[net].boxes) {
+            if (b == not_this) continue;
+            if (best == ~0u) best = b;
+            for (size_t i = 0; i < box_nets[b].size(); ++i)
+                if (box_nets[b][i].net == net && out_port(box_ports[b][i])) return b;
+        }
+        return best;
+    }
+    // What an instance makes its outputs from: its clock inputs (all its
+    // inputs, where none is one by its name), through the instances before it.
+    void behind(u32 box, std::vector<std::string>* out, std::set<std::string>* seen, int depth) {
+        if (box == ~0u || depth > 12) return;
+        const bool named = std::ranges::any_of(box_ports[box], [](const BoxPort& p) { return clock_port(p) && !out_port(p); });
+        for (size_t i = 0; i < box_nets[box].size(); ++i) {
+            const BoxPort& port = box_ports[box][i];
+            if (out_port(port) || (named && !clock_port(port))) continue;
+            const Ref o = root(box_nets[box][i]);
+            const std::string name = name_of(o);
+            const Net& n = nets[o.net];
+            if (port.dir.empty() && !n.input && n.writes.empty() && n.boxes.size() < 2 && !clock_names.contains(name)) continue;  // (it goes nowhere else: an output, left with no name to tell)
+            if (!seen->insert(name).second) continue;
+            out->push_back(name);
+            if (!n.input && n.writes.empty()) behind(driver_box(o.net, box), out, seen, depth + 1);
+        }
+    }
+
+    std::vector<CdcClock> clocks() {
+        std::vector<std::set<std::pair<u32, std::string>>> regs(domains.size());
+        for (u32 w = 0; w < writes.size(); ++w)
+            if (const int d = domain_of(w); d >= 0) regs[static_cast<size_t>(d)].insert({writes[w].to.net, writes[w].to.rest});
+        std::vector<CdcClock> out(domains.size());
+        auto also = [](CdcClock* to, const std::string& n) {
+            if (n != to->name && std::ranges::find(to->also, n) == to->also.end()) to->also.push_back(n);
+        };
+        auto made_of = [](CdcClock* to, std::string n) {
+            if (n != to->name && std::ranges::find(to->of, n) == to->of.end()) to->of.push_back(std::move(n));
+        };
+        std::set<int> done;
+        for (const Clocking& c : clockings) {
+            if (c.domain < 0) continue;
+            CdcClock& k = out[static_cast<size_t>(c.domain)];
+            k.name = domains[static_cast<size_t>(c.domain)].name;
+            Ref r = *c.clock;  // (its names on the way back to where it comes from)
+            const Ref end = root(r);
+            also(&k, name_of(r));
+            for (int n = 0; n < 64 && name_of(r) != k.name; ++n) {
+                const std::vector<u32> d = drivers(r);
+                if (d.size() != 1 || !writes[d[0]].value) break;
+                const RtlExpr& v = bare(*writes[d[0]].value);
+                if (v.op != Op::kSignal) break;
+                r = *ref(writes[d[0]].inst, v);
+                also(&k, name_of(r));
+            }
+            if (!done.insert(c.domain).second) continue;
+            const Net& net = nets[end.net];
+            k.module = net.module, k.signal = net.local, k.registers = regs[static_cast<size_t>(c.domain)].size();
+            if (const auto m = ix.modules.find(net.module); m != ix.modules.end())
+                if (const auto s = m->second.signals.find(net.local); s != m->second.signals.end()) k.at = s->second;
+            const std::vector<u32> d = drivers(end);
+            if (net.input) {
+                k.from = CdcClock::kPort;
+            } else if (d.empty()) {
+                k.from = net.boxes.empty() ? CdcClock::kNowhere : CdcClock::kBox;
+                if (net.boxes.empty()) continue;
+                std::set<std::string> seen = {k.name};
+                const u32 box = driver_box(end.net, ~0u);
+                k.box = boxes[box], k.box_module = box_modules[box];
+                behind(box, &k.of, &seen, 0);
+            } else {
+                for (const u32 id : d) {
+                    const Write& x = writes[id];
+                    if (x.kind == Write::kFlop) {
+                        k.from = CdcClock::kDivided;
+                        if (clockings[x.clocking].clock) made_of(&k, name_of(root(*clockings[x.clocking].clock)));
+                        continue;
+                    }
+                    if (k.from != CdcClock::kDivided) k.from = CdcClock::kLogic;
+                    if (x.value) each_signal(*x.value, [&](const RtlExpr& s) { made_of(&k, name_of(root(*ref(x.inst, s)))); });
+                    for (const RtlExpr* cond : x.conds) each_signal(*cond, [&](const RtlExpr& s) { made_of(&k, name_of(root(*ref(x.inst, s)))); });
+                }
+            }
+        }
+        std::erase_if(out, [](const CdcClock& k) { return k.name.empty(); });
+        std::ranges::stable_sort(out, std::ranges::greater{}, &CdcClock::registers);
+        return out;
+    }
+
     // ---------------------------------------------------------- signals
 
     std::string domain_text(const Ref& r, const std::string& local) {
@@ -1016,18 +1141,35 @@ std::string joined(const std::vector<std::string>& v) {
 
 }  // namespace
 
-CdcSources cdc_sources(const HdlIndex& ix, const std::vector<CdcSourceFile>& files, std::stop_token stop) {
-    CdcSources out;
+static Modules modules_of(const std::vector<CdcSourceFile>& files) {
     Modules sources;
+    std::vector<const RtlFile*> read;
     for (const CdcSourceFile& f : files) {
         if (!f.rtl) continue;
         for (const RtlModule& m : f.rtl->modules) sources.of[m.name].push_back({&f, &m});
         for (const auto& [n, w] : f.rtl->types) sources.types.try_emplace(n, w);
+        read.push_back(f.rtl.get());
     }
-    std::vector<const RtlFile*> read;
-    for (const CdcSourceFile& f : files)
-        if (f.rtl) read.push_back(f.rtl.get());
-    out.constants = sources.constants = rtl_constants(read);
+    sources.constants = rtl_constants(read);
+    return sources;
+}
+
+std::vector<CdcClock> cdc_clocks(const HdlIndex& ix, const std::vector<CdcSourceFile>& files, const std::string& top, std::stop_token stop) {
+    const auto m = ix.modules.find(top);
+    if (m == ix.modules.end()) return {};
+    const Modules sources = modules_of(files);
+    Design d(ix, sources, std::move(stop));
+    std::set<std::string> above;
+    d.add_instance(m->second, "", {}, d.values_of(m->second, nullptr, {}), true, &above);
+    d.note_reads();
+    d.find_domains();
+    return d.clocks();
+}
+
+CdcSources cdc_sources(const HdlIndex& ix, const std::vector<CdcSourceFile>& files, std::stop_token stop) {
+    CdcSources out;
+    const Modules sources = modules_of(files);
+    out.constants = sources.constants;
     Said said;
     std::set<std::string> clocks;
     std::map<std::tuple<bool, std::string, std::string>, CdcFound> each;

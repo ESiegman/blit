@@ -147,6 +147,7 @@
 #include "appila.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appdesigngraph.hpp"
 #include "appcosim.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
@@ -2144,6 +2145,7 @@ struct App::Features {
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};
+    DesignGraphFeature design_graphs{core, core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
@@ -2328,6 +2330,7 @@ JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
+DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CosimFeature& App::cosim() { return features().cosim; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
