@@ -1,0 +1,157 @@
+// Timing and pin constraints linked to a design's clocks and ports
+// (constraints.hpp), in SDC, XDC and Lattice's LPF and PDC: what covers each
+// clock, those nothing covers, and names the design has not got.
+#include <cstdio>
+#include <memory>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "constraints.hpp"
+#include "hdlindex.hpp"
+#include "rtlmodel.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const std::string& what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what.c_str(), want.c_str(), got.c_str());
+    ++failed;
+}
+static void has(const std::string& what, const std::string& all, const std::string& part) {
+    if (all.find(part) != std::string::npos) return;
+    std::printf("FAIL: %s\n    wanted %s\n    in     %s\n", what.c_str(), part.c_str(), all.c_str());
+    ++failed;
+}
+
+using Files = std::vector<std::pair<std::string, std::string>>;
+
+struct Read {
+    HdlIndex ix;
+    Constraints c;
+    ConLinks l;
+};
+static Read read(const Files& hdl, const Files& constraints) {
+    Read r;
+    r.ix = hdl_index(hdl);
+    std::vector<CdcSourceFile> all;
+    for (const auto& [path, text] : hdl) all.push_back({path, std::make_shared<const RtlFile>(vhdl_source_name(path) ? rtl_read_vhdl(text, &r.ix) : rtl_read_verilog(text))});
+    for (const auto& [path, text] : constraints) constraints_read(path, text, &r.c);
+    const std::string top = constraint_top(r.ix, r.c, "");
+    r.l = constraint_links(r.ix, top, cdc_clocks(r.ix, all, top), r.c);
+    return r;
+}
+static std::string clocks(const Read& r) {
+    std::string s;
+    for (const ConClock& k : r.l.clocks) {
+        char period[32] = "";
+        if (k.period > 0) std::snprintf(period, sizeof period, " %.4g", k.period);
+        s += (s.empty() ? "" : " | ") + k.name + (k.state == ConClock::kNone ? " NONE" : k.state == ConClock::kFollows ? " follows" : k.state == ConClock::kOutside ? " outside" : "") + period + ": " + k.why;
+    }
+    return s;
+}
+static std::string ports(const Read& r) {
+    std::string s;
+    for (const ConPort& p : r.l.ports) s += (s.empty() ? "" : " ") + p.name + ":" + std::to_string(p.pinned) + "/" + std::to_string(p.timed) + "/" + std::to_string(p.bits) + (p.clock ? "c" : "");
+    return s;
+}
+static std::string problems(const Read& r) {
+    std::string s;
+    for (const ConProblem& p : r.l.problems) s += (s.empty() ? "" : " | ") + p.file.substr(p.file.rfind('/') + 1) + ":" + std::to_string(p.line) + " " + p.message;
+    return s;
+}
+
+// A top of two clocks, one divided, one from a PLL.
+static const Files kSv = {{"/p/top.sv",
+                           "module top (input clk, input clk_usb, input rst_n, input [3:0] sw, output logic [3:0] led, output logic tx);\n"  // 1
+                           "  logic slow, fast;\n"
+                           "  pll u_pll (.clkin(clk), .clkout(fast));\n"
+                           "  always_ff @(posedge clk) slow <= ~slow;\n"
+                           "  always_ff @(posedge slow) led <= sw;\n"
+                           "  always_ff @(posedge fast) tx <= sw[0];\n"
+                           "  logic [7:0] u;\n"
+                           "  always_ff @(posedge clk_usb) u <= u + 1;\n"
+                           "endmodule\n"},
+                          {"/p/pll.v", "(* blackbox *) module pll (input clkin, output clkout); endmodule\n"}};
+static const Files kVhdl = {{"/p/top.vhd",
+                             "library ieee; use ieee.std_logic_1164.all;\n"
+                             "entity top is port (clk, clk_usb : in std_logic; d : in std_logic; q, u : out std_logic); end entity;\n"
+                             "architecture rtl of top is begin\n"
+                             "  process (clk) begin if rising_edge(clk) then q <= d; end if; end process;\n"
+                             "  process (clk_usb) begin if rising_edge(clk_usb) then u <= d; end if; end process;\n"
+                             "end architecture;\n"}};
+
+static const std::string kLost = "slow NONE: divided from clk by a register, and wants a constraint of its own";
+
+static void each_format() {
+    const std::string usb = kLost + " | clk_usb NONE: an input no constraint says the speed of";
+    check("SDC", clocks(read(kSv, {{"/p/t.sdc", "create_clock -name sys -period 10 [get_ports clk]\n"}})), usb + " | clk 10: by t.sdc:1 | fast follows: from clk through u_pll (pll)");
+    check("XDC", clocks(read(kSv, {{"/p/t.xdc", "create_clock -period 8.000 -name sys -waveform {0 4} [get_ports { clk }];\nset_property -dict { PACKAGE_PIN E3 IOSTANDARD LVCMOS33 } [get_ports clk]\n"}})), usb + " | clk 8: by t.xdc:1 | fast follows: from clk through u_pll (pll)");
+    check("LPF", clocks(read(kSv, {{"/p/t.lpf", "# a comment\nLOCATE COMP \"clk\" SITE \"P3\";\nFREQUENCY PORT \"clk\" 25 MHZ;\n"}})), usb + " | clk 40: by t.lpf:3 | fast follows: from clk through u_pll (pll)");
+    check("PDC", clocks(read(kSv, {{"/p/t.pdc", "create_clock -name {sys} -period 83.333 [get_ports clk]\nldc_set_location -site {35} [get_ports clk]\n"}})), usb + " | clk 83.33: by t.pdc:1 | fast follows: from clk through u_pll (pll)");
+    check("PCF", clocks(read(kSv, {{"/p/t.pcf", "set_io clk 35\nset_frequency clk 12\n"}})), usb + " | clk 83.33: by t.pcf:2 | fast follows: from clk through u_pll (pll)");
+    check("VHDL", clocks(read(kVhdl, {{"/p/t.xdc", "create_clock -period 10 [get_ports clk]\n"}})), "clk_usb NONE: an input no constraint says the speed of | clk 10: by t.xdc:1");
+    check("none at all", clocks(read(kVhdl, {})), "clk NONE: an input no constraint says the speed of | clk_usb NONE: an input no constraint says the speed of");
+}
+
+static void covered() {
+    const std::string all = "create_clock -name sys -period 10 [get_ports clk]\ncreate_clock -name usb -period 20.833 [get_ports clk_usb]\n";
+    check("a divided clock's own", clocks(read(kSv, {{"/p/t.sdc", all + "create_generated_clock -name slow_ck -source [get_ports clk] -divide_by 2 [get_pins slow_reg/Q]\n"}})),
+          "clk 10: by t.sdc:1 | slow 20: by t.sdc:3 | fast follows: from clk through u_pll (pll) | clk_usb 20.83: by t.sdc:2");
+    check("by its net, in an LPF", clocks(read(kSv, {{"/p/t.lpf", "FREQUENCY PORT \"clk\" 100 MHz;\nFREQUENCY PORT \"clk_usb\" 48 MHz;\nPERIOD NET \"slow\" 20 ns;\n"}})),
+          "clk 10: by t.lpf:1 | slow 20: by t.lpf:3 | fast follows: from clk through u_pll (pll) | clk_usb 20.83: by t.lpf:2");
+    check("a clock outside the chip", clocks(read(kVhdl, {{"/p/t.sdc", all + "create_clock -name virt -period 5\nset_input_delay -clock virt 1 [get_ports d]\n"}})),
+          "clk 10: by t.sdc:1 | clk_usb 20.83: by t.sdc:2 | virt outside 5: outside the chip: the delays are from it");
+    check("a PLL's input not said", clocks(read(kSv, {{"/p/t.sdc", "create_clock -name usb -period 20 [get_ports clk_usb]\n"}})),
+          "clk NONE: an input no constraint says the speed of | " + kLost + " | fast NONE: made through u_pll (pll) from clk, which no constraint says the speed of | clk_usb 20: by t.sdc:1");
+    check("ports", ports(read(kSv, {{"/p/t.xdc", all + "set_property PACKAGE_PIN E3 [get_ports clk]\nset_property PACKAGE_PIN A1 [get_ports {led[0]}]\nset_property PACKAGE_PIN A2 [get_ports {led[1]}]\nset_output_delay -clock sys 2 [get_ports {led[*]}]\nset_input_delay -clock sys 1 [get_ports {sw[0]}]\nset_false_path -from [get_ports rst_n]\n"}})),
+          "clk:1/1/1c clk_usb:0/1/1c rst_n:0/1/1 sw:0/1/4 led:2/4/4 tx:0/0/1");
+    check("all inputs but one", ports(read(kSv, {{"/p/t.sdc", all + "set_input_delay 1 -clock sys [remove_from_collection [all_inputs] [get_ports rst_n]]\n"}})), "clk:0/1/1c clk_usb:0/1/1c rst_n:0/0/1 sw:0/4/4 led:0/0/4 tx:0/0/1");
+}
+
+static void lost() {
+    check("names the design has not got", problems(read(kVhdl, {{"/p/t.sdc", "create_clock -name sys -period 10 [get_ports clk]\ncreate_clock -name usb -period 20 [get_ports clk_usb]\ncreate_clock -name old -period 5 [get_ports clk_old]\nset_clock_groups -asynchronous -group sys -group gone\nset_output_delay 1 -clock sys [get_ports led]\n"}})),
+          "t.sdc:3 create_clock: the design has no port clk_old (its top is top) | t.sdc:4 set_clock_groups: the design has no clock gone | t.sdc:5 set_output_delay: the design has no port led (its top is top)");
+    check("an uncovered clock, at its place", problems(read(kVhdl, {{"/p/t.sdc", "create_clock -name sys -period 10 [get_ports clk]\n"}})), "top.vhd:2 No constraint says how fast clock clk_usb is (1 register): an input no constraint says the speed of");
+    has("a constraint it cannot follow is said", problems(read(kVhdl, {{"/p/t.sdc", "create_clock -name sys -period 10 [get_ports clk]\ncreate_clock -period 5 [get_ports $nope]\n"}})), "A clock constraint blit cannot follow may be its");
+    check("a testbench is no top", read({kVhdl[0], {"/p/tb.sv", "module tb; logic clk; top dut(.clk(clk)); endmodule\n"}}, {{"/p/t.sdc", "create_clock -period 10 [get_ports clk]\n"}}).l.top, "top");
+}
+
+static void page() {
+    const std::string sdc = "create_clock -name sys -period 10 [get_ports clk]\nset_input_delay 1 -clock sys [get_ports d]\n";
+    const Read r = read(kVhdl, {{"/p/t.sdc", sdc}});
+    const DiagramPage p = constraint_page(r.l, r.c, "/p", "/p/t.sdc", 1, "");
+    check("the page", p.title + ": " + p.heading + ", " + p.diagrams[0].name + ", " + p.diagrams[1].name, "Constraints: What the constraints of top cover, Clocks, Ports");
+    check("the line's constraint is chosen", p.chosen < 0 ? "none" : p.nodes[static_cast<size_t>(p.chosen)].file + ":" + std::to_string(p.nodes[static_cast<size_t>(p.chosen)].line), "/p/t.sdc:1");
+    has("an uncovered clock is listed", p.details, "| clock clk\\_usb | [top.vhd:2](/p/top.vhd#L2) |");
+    const DiagramPage q = constraint_page(r.l, r.c, "/p", "", 0, "clk_usb");
+    has("the name at the cursor is chosen", q.chosen < 0 ? "none" : q.nodes[static_cast<size_t>(q.chosen)].about, "clk_usb: ");
+}
+
+static void broken() {
+    const Files texts = {{"/p/t.xdc", "set p 10\nforeach c {clk clk_usb} { create_clock -period $p [get_ports $c] }\nset_clock_groups -asynchronous -group [get_clocks {a b}] -group {c}\nset_property -dict {PACKAGE_PIN A1} [get_ports {led[0]}]\nset_false_path -from [get_clocks -of_objects [get_pins u/x]] -to [all_outputs]"},
+                         {"/p/t.lpf", "FREQUENCY NET \"clk\" 25.0 MHZ PAR_ADJ 5;\nLOCATE COMP \"led[0]\" SITE \"A1\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nBLOCK PATH FROM CLKNET \"a\" TO CLKNET \"b\";\nINPUT_SETUP PORT \"d\" 1 ns CLKNET \"clk\"; # c"}};
+    std::mt19937 rnd(3);
+    for (const auto& [path, whole] : texts)
+        for (size_t n = 0; n <= whole.size(); ++n) {
+            std::string t = whole.substr(0, n);
+            for (int round = 0; round < 2; ++round) {
+                const Read r = read(kSv, {{path, t}});
+                (void)constraint_page(r.l, r.c, "/p", path, 2, "clk");
+                if (t.size() > 1) std::swap(t[rnd() % t.size()], t[rnd() % t.size()]);
+            }
+        }
+}
+
+int main() {
+    each_format();
+    covered();
+    lost();
+    page();
+    broken();
+    if (failed == 0) std::puts("constraints_test: ok");
+    return failed ? 1 : 0;
+}

@@ -22,99 +22,6 @@ std::string ext_of(std::string_view path) {
     return lower(path.substr(dot + 1));
 }
 
-// ---------------------------------------------------------------- Tcl, as constraint files write it
-
-struct TclCmd {
-    std::vector<std::string> words;  // (a braced word without its braces; a quoted one without its quotes; a bracketed one with its brackets)
-    u32 line = 0;
-};
-
-// The commands of a Tcl text (comments, continuations and ; taken as Tcl takes them).
-std::vector<TclCmd> tcl_commands(std::string_view s) {
-    std::vector<TclCmd> out;
-    TclCmd cmd;
-    u32 line = 1;
-    size_t i = 0;
-    auto end_cmd = [&] {
-        if (!cmd.words.empty()) out.push_back(std::move(cmd));
-        cmd = TclCmd{};
-    };
-    while (i < s.size()) {
-        const char c = s[i];
-        if (c == '\n' || c == ';') {
-            if (c == '\n') ++line;
-            ++i;
-            end_cmd();
-            continue;
-        }
-        if (c == ' ' || c == '\t' || c == '\r') {
-            ++i;
-            continue;
-        }
-        if (c == '\\' && i + 1 < s.size() && (s[i + 1] == '\n' || (s[i + 1] == '\r' && i + 2 < s.size() && s[i + 2] == '\n'))) {  // (a line continued)
-            i += s[i + 1] == '\n' ? 2 : 3;
-            ++line;
-            continue;
-        }
-        if (c == '#' && cmd.words.empty()) {
-            while (i < s.size() && s[i] != '\n') ++i;
-            continue;
-        }
-        if (cmd.words.empty()) cmd.line = line;
-        std::string w;
-        if (c == '{') {
-            int depth = 0;
-            size_t j = i;
-            for (; j < s.size(); ++j) {
-                if (s[j] == '\n') ++line;
-                if (s[j] == '\\') {
-                    ++j;
-                    continue;
-                }
-                if (s[j] == '{') ++depth;
-                else if (s[j] == '}' && --depth == 0) break;
-            }
-            w = std::string(s.substr(i + 1, std::min(j, s.size()) - i - 1));
-            i = std::min(j + 1, s.size());
-        } else if (c == '"') {
-            size_t j = i + 1;
-            for (; j < s.size() && s[j] != '"'; ++j) {
-                if (s[j] == '\n') ++line;
-                if (s[j] == '\\') ++j;
-            }
-            w = std::string(s.substr(i + 1, std::min(j, s.size()) - i - 1));
-            i = std::min(j + 1, s.size());
-        } else {
-            int depth = 0;  // (brackets, kept whole)
-            size_t j = i;
-            for (; j < s.size(); ++j) {
-                const char d = s[j];
-                if (d == '\\' && j + 1 < s.size()) {
-                    ++j;
-                    continue;
-                }
-                if (d == '[') ++depth;
-                else if (d == ']' && depth > 0) --depth;
-                else if (depth == 0 && (d == ' ' || d == '\t' || d == '\n' || d == ';' || d == '\r')) break;
-                else if (d == '\n') ++line;
-            }
-            w = std::string(s.substr(i, j - i));
-            i = j;
-        }
-        cmd.words.push_back(std::move(w));
-    }
-    end_cmd();
-    return out;
-}
-
-// A Tcl list's elements (braces taken off).
-std::vector<std::string> tcl_words(std::string_view s) {
-    std::vector<std::string> out;
-    for (TclCmd& c : tcl_commands(s))
-        for (std::string& w : c.words) out.push_back(std::move(w));
-    return out;
-}
-
 // The port names [get_ports ...] (or a bare name) gives; none for -of, -filter, all_inputs and the like.
 std::vector<std::string> port_names(std::string_view obj) {
     std::string_view s = obj;
@@ -186,8 +93,9 @@ void tcl_settings(std::string_view path, std::string_view text, std::vector<PinS
     }
 }
 
-// Lines of words (PCF), or ;-ended statements (LPF, CST): each with its line.
-std::vector<TclCmd> statements(std::string_view text, bool semicolons) {
+}  // namespace
+
+std::vector<TclCmd> pins_statements(std::string_view text, bool semicolons) {
     std::vector<TclCmd> out;
     u32 line = 1;
     TclCmd cur;
@@ -235,20 +143,18 @@ std::vector<TclCmd> statements(std::string_view text, bool semicolons) {
     return out;
 }
 
-}  // namespace
-
 bool pins_constraint_file(std::string_view path) {
     const std::string e = ext_of(path);
-    return e == "xdc" || e == "sdc" || e == "pcf" || e == "lpf" || e == "pdc" || e == "cst" || e == "qsf";
+    return e == "xdc" || e == "sdc" || e == "pcf" || e == "lpf" || e == "pdc" || e == "cst" || e == "qsf" || e == "fdc" || e == "ldc";
 }
 
 std::vector<PinSetting> pins_read(std::string_view path, std::string_view text) {
     std::vector<PinSetting> out;
     const std::string e = ext_of(path), file(path);
-    if (e == "xdc" || e == "sdc" || e == "pdc" || e == "qsf") {
+    if (e == "xdc" || e == "sdc" || e == "pdc" || e == "qsf" || e == "fdc" || e == "ldc") {
         tcl_settings(path, text, &out);
     } else if (e == "pcf") {  // set_io [-nowarn] [-pullup yes] NAME PIN
-        for (const TclCmd& c : statements(text, false)) {
+        for (const TclCmd& c : pins_statements(text, false)) {
             if (c.words[0] != "set_io") continue;
             std::vector<std::string> plain;
             for (size_t k = 1; k < c.words.size(); ++k) {
@@ -261,7 +167,7 @@ std::vector<PinSetting> pins_read(std::string_view path, std::string_view text) 
             if (plain.size() >= 2) out.push_back({plain[plain.size() - 2], "pin", plain.back(), file, c.line});
         }
     } else if (e == "lpf" || e == "cst") {
-        for (const TclCmd& c : statements(text, true)) {
+        for (const TclCmd& c : pins_statements(text, true)) {
             const std::vector<std::string>& w = c.words;
             const std::string head = lower(w[0]);
             if (head == "locate" && w.size() >= 5 && lower(w[1]) == "comp" && lower(w[3]) == "site") {  // LOCATE COMP "x" SITE "A1"

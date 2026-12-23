@@ -21,6 +21,7 @@
 #include "apphls.hpp"
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
+#include "appdesigngraph.hpp"
 #include "appcosim.hpp"
 #include "appila.hpp"
 #include "apppins.hpp"
@@ -101,6 +102,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the pins", {}, [this] { pins().show(); }).needs |= kNeedFpga;
     cmds.own("Show the ILA", {}, [this] { ila().show(); }).needs |= kNeedFpga;
     cmds.own("Trigger on one event after another\xE2\x80\xA6", {}, [this] { triggers().show(); }).needs |= kNeedHdl;
+    cmds.own("Show what the build reads", {}, [this] { design_graphs().sources(); }).needs |= kNeedHdl;
+    cmds.own("Show what the constraints cover", {}, [this] { design_graphs().constraints(); }).needs |= kNeedFpga;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
     cmds.own("Run the HLS C simulation", {}, [this] { hls().step(0); }).needs |= kNeedHls;
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "tclread.hpp"
 
 namespace blit {
 
@@ -26,6 +27,9 @@ struct PinSetting {
     u32 line = 0;  // from 1
 };
 
+// A constraint file that is not Tcl as its statements' words, quotes taken
+// off: a line each (PCF), or each ended by ; (LPF, CST).
+std::vector<TclCmd> pins_statements(std::string_view text, bool semicolons);
 // Whether blit reads a file as constraints, by its name.
 bool pins_constraint_file(std::string_view path);
 // The settings a constraint file's text makes (`path` says its kind).

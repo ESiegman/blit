@@ -32,6 +32,7 @@
 #include "netlog.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
+#include "constraints.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
@@ -157,7 +158,7 @@ bool PinsFeature::prepare(std::string* why) {
     std::string host, there;
     if (split_remote(u.root, &host, &there)) {
         std::string out;
-        if (fs_run(u.root, files_written_command(-1, {"*.xdc", "*.sdc", "*.pcf", "*.lpf", "*.pdc", "*.cst", "*.qsf"}), &out, 20'000)) found = sim_find_read(out, -1);
+        if (fs_run(u.root, files_written_command(-1, {"*.xdc", "*.sdc", "*.pcf", "*.lpf", "*.pdc", "*.fdc", "*.ldc", "*.cst", "*.qsf"}), &out, 20'000)) found = sim_find_read(out, -1);
         if (fs_run(u.root, files_written_command(-1, {"*.xpr", "*.tcl", "Makefile"}), &out, 20'000)) parts = sim_find_read(out, -1);
     } else {
         found = files_written_here(u.root, 0, pins_constraint_file);
@@ -755,12 +756,12 @@ const HdlModule* PinsFeature::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
     return it == (*keep)->modules.end() ? nullptr : &it->second;
 }
 
-// The top's port named at `off` in an XDC or SDC file (`sw` in `[get_ports
+// The top's port named at `off` in a constraint file (`sw` in `[get_ports
 // {sw[3]}]`): what it is, a line each (its declaration as its source has
 // it; where), and its place. False where the word there is no port of the top.
 bool PinsFeature::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) {
     const Doc* d = docs_.front_doc();
-    if (!d || !xdc_path(d->ed.path)) return false;
+    if (!d || !constraint_file(d->ed.path)) return false;
     const Buffer& b = d->ed.buf;
     const u64 line = b.line_of(std::min<u64>(off, b.size())), start = b.line_start(line);
     const std::string text = b.text(start, std::min<u64>(d->ed.line_end(line) - start, 4000));
@@ -796,7 +797,7 @@ bool PinsFeature::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPla
     return true;
 }
 
-// "Go to the port's declaration" (and gd in an XDC file with no server):
+// "Go to the port's declaration" (and gd in a constraint file with no server):
 // the top's port named at the cursor, in its source.
 bool PinsFeature::xdc_goto_port(bool say) {
     HdlPlace at;
@@ -808,11 +809,11 @@ bool PinsFeature::xdc_goto_port(bool say) {
     return docs_.go_to(at.file, at.line, at.col);
 }
 
-// What an XDC or SDC file completes with, where no server completes it:
-// the top's ports, then the constraint commands, properties and values
+// What a constraint file completes with, where no server completes it:
+// the top's ports, then (in an XDC or SDC file) the constraint commands, properties and values
 // Vivado's XDC has.
 void PinsFeature::xdc_items(std::vector<CompletionItem>* out) {
-    if (!docs_.front_doc() || !xdc_path(docs_.front_doc()->ed.path)) return;
+    if (!docs_.front_doc() || !constraint_file(docs_.front_doc()->ed.path)) return;
     auto item = [&](const std::string& label, const std::string& detail, u8 kind) {
         CompletionItem it;
         it.label = it.filter = it.insert = label;
@@ -823,6 +824,7 @@ void PinsFeature::xdc_items(std::vector<CompletionItem>* out) {
     std::shared_ptr<const HdlIndex> keep;
     if (const HdlModule* top = xdc_top(&keep))
         for (const HdlPort& p : top->ports) item(p.name, p.dir + (p.range.empty() ? "" : " " + p.range) + " \xC2\xB7 " + top->name, 5);  // (Field)
+    if (!xdc_path(docs_.front_doc()->ed.path)) return;  // (another tool's file: its own commands are not these)
     for (const char* c : {"set_property", "create_clock", "create_generated_clock", "get_ports", "get_pins", "get_nets", "get_cells", "get_clocks", "current_design",
                           "set_input_delay", "set_output_delay", "set_false_path", "set_max_delay", "set_min_delay", "set_multicycle_path", "set_clock_groups",
                           "set_input_jitter", "set_clock_uncertainty", "set_case_analysis", "all_inputs", "all_outputs", "all_clocks"})
