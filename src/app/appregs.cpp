@@ -8,7 +8,7 @@
 //     Only the registers named in view are read, each whole and alone, and
 //     never one whose read changes it;
 //   - "Show why the chip last reset": the register its cause is kept in,
-//     decoded by rules that are data (resetcause.hpp, .blit/resets.json);
+//     decoded by rules that are data (resetcause.hpp, .blit/chip.json);
 //   - "Take a memory snapshot": a stretch of the board's memory kept in a
 //     file, and "Compare two memory snapshots": two of them, or one and the
 //     memory now, byte by byte (memsnap.hpp).
@@ -192,7 +192,7 @@ bool RegsFeature::on() const { return ui_->on.value_or(workspace_.config().debug
 void RegsFeature::source_toggle() {
     RegsUi& ui = *ui_;
     ui.on = !on();
-    debug_.board_regs_on(*ui.on);
+    debug_.board_regs_on(LiveFor::kSource, *ui.on);
     status_.redraw();
     if (!*ui.on) return status_.notify("Registers are no longer shown in the source");
     const LiveRegs& live = debug_.board_regs();
@@ -230,7 +230,7 @@ void RegsFeature::stopped(bool stopped) {
         ++ui.session;
         ui.plan.reset(), ui.index.reset();
         ui.views.clear();
-        debug_.board_regs_want({});
+        debug_.board_regs_want(LiveFor::kSource, {});
         return;
     }
     ui.before = std::exchange(ui.last, {});
@@ -303,7 +303,7 @@ void RegsFeature::want() {
                 if (panels_.on_show(d.doc) && reg_unread(*r).empty()) regs.push_back(r);
     if (ui.plan && panels_.tab_open(ui.reset_doc) && panels_.on_show(ui.reset_doc))
         for (const SvdRegister& r : ui.plan->registers) regs.push_back(&r);
-    debug_.board_regs_want(reg_spans(regs));
+    debug_.board_regs_want(LiveFor::kSource, reg_spans(regs));
 }
 
 void RegsFeature::marks(FrameDesc& fd, size_t window) {
@@ -427,7 +427,7 @@ void RegsFeature::reset_plan_make() {
     ui.rules.clear(), ui.rules_why.clear();
     // (The project's own rules first: a chip blit does not know, or one it reads wrongly.)
     const std::string root = workspace_.build_root();
-    if (std::string text; !root.empty() && fs_read(root + "/.blit/resets.json", &text, 1u << 20) && !reset_rules_read(text, &ui.rules, &ui.rules_why)) ui.rules.clear();
+    if (std::string text; !root.empty() && fs_read(root + "/.blit/chip.json", &text, 1u << 20) && !reset_rules_read(text, &ui.rules, &ui.rules_why)) ui.rules.clear();
     if (!ui.rules.empty()) {
         ui.plan = reset_plan(ui.rules, ui.index.get());
         if (ui.plan->rule) return;
@@ -476,9 +476,9 @@ void RegsFeature::reset_fill() {
     } else if (!ui.plan || !ui.plan->rule) {
         line("This chip's reset cause is not known to blit");
         if (!ui.why.empty()) line(ui.why, 4);
-        if (!ui.rules_why.empty()) line(".blit/resets.json: " + ui.rules_why, 3);
+        if (!ui.rules_why.empty()) line(".blit/chip.json: " + ui.rules_why, 3);
         line("");
-        line("Which register keeps it and what its bits mean can be told in .blit/resets.json,", 4);
+        line("Which register keeps it and what its bits mean can be told in .blit/chip.json,", 4);
         line("the project's own: docs/embedded.md, \"Why it last reset\", has the form.", 4);
     } else {
         // (Each register from where it is newest.)
@@ -496,7 +496,7 @@ void RegsFeature::reset_fill() {
             line("");
             for (const ResetLine& l : said.lines) line(l.text, l.style);
         }
-        if (!ui.rules_why.empty()) line(""), line(".blit/resets.json: " + ui.rules_why, 3);
+        if (!ui.rules_why.empty()) line(""), line(".blit/chip.json: " + ui.rules_why, 3);
         line("");
         line("Starting to debug resets the board too, which leaves a cause of its own beside the first:", 4);
         line("\"Attach to the running board\" joins it as it is.", 4);

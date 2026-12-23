@@ -794,8 +794,9 @@ STM32, GD32 and CH32 families, Nordic's nRF52, nRF53 and nRF91, the RP2040
 and RP2350, SAM, Kinetis, i.MX RT, the ESP32s, the FE310 and the K210, by
 the names their SVDs have for the register and its fields.
 
-Another chip is described in the project's `.blit/resets.json`, whose rules
-are looked at before blit's own:
+Another chip is described in the project's `.blit/chip.json`, whose rules
+are looked at before blit's own (its other units too: [Describing a
+chip](#describing-a-chip)):
 
 ```json
 { "resets": [ {
@@ -813,6 +814,149 @@ A register is named as the SVD names it, `PERIPHERAL.REGISTER`; `@ADDRESS`
 and each field's `bits` make it work with no SVD. `flags` are bits, one a
 cause, the most telling first; `implies` names those that are set with it
 anyway. `codes` are numbers, a cause each value.
+
+#### Interrupts, memory protection and DMA rings
+
+Three tabs show what the chip's units are set to, on an Arm chip and on a
+RISC-V one alike. Each is read at a stop; **the interrupts** and **the
+rings** are read live too while the board runs, where the live watch can
+be (through OpenOCD's Tcl port or QEMU), and the first line says which. A
+tab that is open as a session starts opens that connection.
+
+**Show the interrupt priorities** (`\h,i`) lists the interrupts that are
+enabled, the most urgent first, and which interrupts which:
+
+```
+4 levels that interrupt one another, 2 orders within each
+(AIRCR.PRIGROUP is 5)
+
+                            level
+number interrupt  priority  -1  0   1   2   3    main code
+   -13 HardFault  fixed     ■   ▶   ▶   ▶   ▶    ▶
+     8 TIMER0     1         ·   ■   ▶   ▶   ▶    ▶
+     0 UART0_RX   2         ·   ·   ■   ▶   ▶    ▶
+     1 UART0_TX   3         ·   ·   ■   ▶   ▶    ▶
+```
+
+A column is a level. `▶`: it interrupts a handler of that level; `■`: its
+own, whose interrupts are taken one after another; `·`: it waits. On a
+Cortex-M the levels are what the priority grouping leaves to preempt, as
+wide as the SVD's `nvicPrioBits`; UART0's two above share one, and differ
+only in their order. On a RISC-V chip with a PLIC a handler is interrupted
+only if it turns interrupts on again, so the mark is `▷` and the condition
+is said below; each of its contexts has a matrix of its own. What keeps an
+interrupt from being taken now is said beside it (BASEPRI, the PLIC's
+threshold), and above the table what stops them all (PRIMASK, `mstatus`).
+Which are running and which wait is said too, but the PLIC does not tell
+which it is handling. **Enter** on one names those it interrupts, those
+that interrupt it and those of its level; **a** shows those not enabled.
+SysTick is listed whether it runs or not, since reading its control
+register clears a flag.
+
+**Show the memory protection map** (`\h,p`) is the address space from its
+lowest address, a line for each stretch in which the same holds:
+
+```
+                                                     region
+address                 size       privileged  user  0  1  2   decided by
+0x20000000 - 0x20000fff 4 KB       rw-         ---      ░░ ██  region 2  write-back
+0x20001000 - 0x203fffff 4 MB       rw-         rw-      ██     region 1  write-back
+```
+
+`██` is the region that decides, `░░` one that covers the stretch but is
+overruled: on an Armv7-M MPU the highest number decides, on a RISC-V PMP
+the lowest, and on an Armv8-M MPU two that overlap are a fault. Subregions
+that are off, the default map, a PMP's locked regions and its Smepmp rules
+(`mseccfg`) are taken into account, and the SVD's peripherals are named
+where they are. Regions that decide nothing are listed below the map. An
+MPU shows one region at a time: blit chooses each in turn (`MPU_RNR`) and
+puts the register back, which it can do only while the board is stopped.
+
+**Show the DMA rings** (`\h,d`) follows each descriptor ring of the chip's
+DMA from the register that holds its start:
+
+```
+6 descriptors of 16 bytes from 0x20000000: 4 the DMA's, 2 the firmware's
+
+    0  □ ■ ■ ■ ■ □
+         ↑ the DMA is here
+
+     # whose         at          buffer      bytes
+     0 the firmware  0x20000000  0x20000060  64       first, last
+→    1 the DMA       0x20000010  0x200000a0  64
+```
+
+It says when a receive ring has nothing left for the DMA to fill, when a
+ring does not close, and when the DMA is somewhere else. blit knows the
+descriptors of the Ethernet controllers of the STM32F1 to F7, H5 and H7,
+the CH32, the ESP32, the SAM E5x and E70, Zynq and PolarFire SoC, Kinetis
+and i.MX RT, and those of the GDMA of the ESP32-S3, C3, C6 and H2. **a**
+adds a ring by its first descriptor, whichever registers the chip has:
+`rx_ring`, a pointer to it, or an address; **d** takes it away.
+
+#### Describing a chip
+
+What blit knows of these units is data, and a project adds its own in
+`.blit/chip.json`: a soft core's interrupt controller, another protection
+unit, a DMA engine of your own. Its descriptions are looked at before
+blit's, and read again each time a tab is opened and at each stop.
+
+```json
+{ "interrupts": [ {
+    "name": "My SoC",
+    "registers": { "intc": "INTC@0xF0000000" },
+    "end": "16",
+    "enabled": "@intc[n]", "pending": "@(intc + 4)[n]",
+    "set": "@(intc + 0x40 + 4 * n)", "level": "set[7:4]", "order": "set[3:0]",
+    "urgent": "low" } ],
+  "rings": [ {
+    "name": "My DMA", "direction": "receive",
+    "registers": { "base": "DMA.BASE@0xF0001000", "current?": "DMA.CURRENT" },
+    "head": "@base", "now": "@current", "size": "16",
+    "owner": "@at[31]", "buffer": "@(at + 4)", "length": "@at[15:0]",
+    "next": "@at[30] ? head : at + size",
+    "says": [ { "if": "@at[29]", "say": "error" } ] } ] }
+```
+
+`registers` names addresses: `PERIPHERAL.REGISTER`, or `PERIPHERAL` alone
+for its base, as the SVD has them; `|` between names to be tried in turn;
+`@ADDRESS` for a chip whose SVD does not have it. A description fits a
+chip that has them all, but those whose name ends in `?`, and whose `if`,
+where it has one, is not 0. `let` names expressions the ones after it use.
+
+Everything else is an expression, with C's operators on unsigned numbers,
+and:
+
+| Written | Means |
+|---|---|
+| `@name`, `@(address)` | the 32-bit word there |
+| `$mie`, `$pmpaddr{n}` | a register of the core's, as the debugger names it |
+| `x[7:4]`, `x[n]` | those bits of it, or that one |
+| `has(x)` | 1 where `x` can be read |
+| `known(address)` | 1 where the SVD has a register there |
+| `pick(i, a, b, ...)`, `ones(x)` | the `i`-th of the values after it; how many bits are set |
+| `irqs`, `priority_bits`, `word` | the SVD's interrupts and `nvicPrioBits`; the bits of a register of the core's |
+
+- **`interrupts`**: for each `n` from `first` (0) to before `end`, its
+  `enabled`, `pending`, `active`, `set` (its priority as the register has
+  it), `priority` (as it is shown), `level` and `order`, and `never` where
+  a priority is never taken. `urgent` says whether the `low` or the `high`
+  level comes first, `nests` on what condition one interrupts another,
+  `held` what keeps one from being taken. `fixed` lists the core's own.
+- **`protection`**: `on`, `count`, and for each region `n` its `region` (1:
+  it is in use), `start`, `size` and each mode's `access`: `r`, `w` and `x`,
+  joined with `|`. `parts` and `off` are its subregions, `wins` which of two
+  that overlap decides (`last`, `first` or `none`), `spans` what holds where
+  no region does. `select` names the `register` that chooses a region, and
+  the addresses it then `shows`.
+- **`rings`**: from `head`, each descriptor at `at` (the `i`-th): `owner`
+  (1: the hardware's), `buffer`, `length` and `next`, 0 where it ends. `now`
+  is where the DMA is, `hardware` and `software` what the two are called.
+
+`says` and `notes` are words about a region or a descriptor and about the
+whole, each with an `if`; `{expression}` in them is worked out. `each` is
+for several of a kind: up to `most`, `t` their number, while its `if`
+holds. blit's own descriptions, in src/editor/chiprules.cpp, are examples.
 
 #### Memory compared
 

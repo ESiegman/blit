@@ -28,6 +28,7 @@
 
 namespace blit {
 
+enum class LiveFor : u8;  // (livewatch.hpp)
 class Editor;
 class Syntax;
 struct BoardDebug;
@@ -321,10 +322,11 @@ public:
     void debug_live_start(const BoardStreams& s);
     void debug_live_spans();
     void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
-    // The board's registers its sources name (appregs.cpp), read beside the
-    // live watch while it runs: exactly these spans; what was read last.
-    void debug_regs_want(const std::vector<struct LiveSpan>& spans);
-    void debug_regs_on(bool on);  // (whether they are to be: a session then opens the connection that reads them)
+    // The board's registers its sources name (appregs.cpp) and its units'
+    // (appchip.cpp), read beside the live watch while it runs: exactly the
+    // spans each wants; what was read last.
+    void debug_regs_want(LiveFor who, const std::vector<struct LiveSpan>& spans);
+    void debug_regs_on(LiveFor who, bool on);  // (whether they are to be: a session then opens the connection that reads them)
     const struct LiveRegs& debug_regs();
     std::shared_ptr<const struct Svd> debug_board_svd(std::string* why);
     bool debug_live_key(const SDL_KeyboardEvent& k);
@@ -348,6 +350,8 @@ public:
     bool debug_board_stopped() const;
     std::string debug_fault_title() const;  // (the fault stopped at, in a few words; "" for none)
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
+    // Memory written as it is, asked for at once: nothing asked for later comes before it (false: it could not be).
+    void debug_write_bytes(u64 addr, const std::string& bytes, std::function<void(bool ok)> then);
     // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
     void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
     void debug_fault_fill(bool fresh);
