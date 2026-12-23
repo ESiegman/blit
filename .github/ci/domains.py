@@ -87,7 +87,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram
+    "data": """sql xmltree chart diagram diagramtab diagramsave sysblocks sysblocksdraw statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit""",
@@ -153,7 +153,7 @@ DOMAINS = {
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview appdiagramrun""",
+        appcompare appdiagramview appdiagramrun appsyscanvas""",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
     "setup": "project libraries install appinstall appproj appprojects appprojbox",

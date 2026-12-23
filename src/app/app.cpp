@@ -17,6 +17,7 @@
 #include "appleader.hpp"
 #include "appdiagramrun.hpp"
 #include "appdiagramview.hpp"
+#include "appsyscanvas.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appgit.hpp"
@@ -1406,6 +1407,8 @@ bool App::save() {
     if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
+    if (pane_->doc->diagram)
+        if (const Doc* text = find_doc(diagram_tabs().follows(*pane_->doc)); text && !text->ed.path.empty() && !text->read_only) return save_docs({text->id}), !text->ed.modified();  // (a file's diagram: the file)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
         std::string err;
@@ -2280,6 +2283,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
+    sys_canvas().sync();    // (a block the mouse holds, where it is now)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
     preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
@@ -3374,6 +3378,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (markdown().key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
+        if (sys_canvas().key(k)) return;    // a system of blocks' canvas (appsyscanvas.cpp), before its tab's own keys
         if (memory_maps().key(k)) return;  // a memory map's picture: a r c x J K w (appmemmap.cpp)
         if (diagram_runs().key(k)) return;  // a state machine's run (appdiagramrun.cpp), before its tab's own keys
         if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
