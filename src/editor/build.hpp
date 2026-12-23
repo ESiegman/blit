@@ -88,6 +88,18 @@ struct Board {
     // true } lets those that cannot be undone (read-out protection level 2,
     // an eFuse burnt) be asked for; without it they are refused.
     bool irreversible = false;
+    // An FPGA's block RAM a program is put into, in its finished bitstream
+    // (bram.hpp): "memory": { "program" (else its elf), "placed" (what the
+    // design was placed with: the file its $readmemh reads), "design" (what
+    // the tool takes: the .asc, .config or .mmi, else the newest), "build"
+    // (the task that builds the program alone), "instance" (which memory of
+    // an .mmi's), "base" (the address its first word is at), "width" (a
+    // word's bits), "tool", "pack" (more options for the packer) }.
+    struct Memory {
+        std::string program, placed, design, build, instance, base, tool;
+        int width = 0;
+        std::vector<std::string> pack;
+    } memory;
 };
 
 // The flash tools' names the board object takes (flash.cpp's table).

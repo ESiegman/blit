@@ -23,7 +23,8 @@ public:
     FlashFeature(TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, BoardAccess& board, DeviceAccess& devices)
         : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), devices_(devices) {}
     // (then: what waits for it, told whether it went well or was not needed;
-    // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board)
+    // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board;
+    // or a run configuration, its board's image made already: nothing is built first)
     void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
     bool busy() const;  // an image being found, or a flash running
     void sync();

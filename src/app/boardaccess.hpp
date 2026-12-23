@@ -116,6 +116,9 @@ public:
     // CMSIS packs looked for.
     virtual void flash_board(std::function<void(bool)> then) = 0;
     virtual bool flash_busy() = 0;
+    // The bitstream a run configuration's board names, made already, loaded
+    // into its FPGA (into_flash: written into its flash, asked first).
+    virtual void fpga_load(const BuildTask& c, bool into_flash) = 0;
     virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
     virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
     virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;

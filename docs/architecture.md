@@ -244,6 +244,7 @@ Quick lookup for the most common targets:
 | Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | A chip's memory map (.memmap): regions and sections laid out and drawn, its linker script and C header written, a script read back in | src/editor/memmap.* (its first comment says the text's lines; what differs by processor is a row of `memmap_targets`), memmapld.cpp (a script read), memmapdraw.cpp (the picture, a diagram kind); src/app/appmemmap.cpp (the commands, the picture's keys) |
 | What a slice or a concatenation in an HDL source stands for (its bits, fields, constants) | src/editor/bitslice.* (evaluated and drawn; knows no language), a reader a language: bitsliceverilog.cpp, bitslicevhdl.cpp; the declarations and widths: rtlmodel.hpp, rtlwidth.*; src/app/apphdlbits.cpp, said by `LspFeature::bits_said` in the hover |
+| A program in a bitstream's block RAM; memory files as rows | src/editor/bram.* (`bram_tools`: each vendor's tool, a row), memtext.* (a memory's text and an ELF as words), rawdisasm.* (words disassembled by the toolchain's objdump: `code_kinds`, a processor a row); src/app/appbram.cpp |
 | HDL, FPGA | src/app/apphdl*.cpp, appfpga*.cpp, appila.cpp, apptiming.cpp; parsing: src/editor/hdl*.* |
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |

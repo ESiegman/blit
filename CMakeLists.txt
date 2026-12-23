@@ -787,6 +787,15 @@ if(BLIT_DEV)
   add_executable(blit_devicelist_test tests/devicelist_test.cpp src/editor/devicelist.cpp src/editor/holders.cpp src/editor/scpi.cpp src/editor/ila.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicelist_test PRIVATE blit_core)
   add_test(NAME devicelist COMMAND blit_devicelist_test)
+  # Memory files as words, a program's ELF as words, and the ELF they are
+  # disassembled from (tests/memtext_test.cpp).
+  add_executable(blit_memtext_test tests/memtext_test.cpp src/editor/memtext.cpp src/editor/rawdisasm.cpp)
+  target_link_libraries(blit_memtext_test PRIVATE blit_core)
+  add_test(NAME memtext COMMAND blit_memtext_test)
+  # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).
+  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_bram_test PRIVATE blit_core)
+  add_test(NAME bram COMMAND blit_bram_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
   add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
@@ -1162,6 +1171,8 @@ if(BLIT_DEV)
     blit_drive_test(registers)
     # Its interrupts, memory protection and DMA rings, on the same two.
     blit_drive_test(chip_units)
+    # A program put in a bitstream's block RAM, and a memory's text file as rows.
+    blit_drive_test(blockram)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

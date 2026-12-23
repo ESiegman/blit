@@ -4,10 +4,13 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 
 #include "fsio.hpp"
 #include "json.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -969,6 +972,39 @@ int bitstream_spi_width(std::string_view b) {
 std::string vivado_cfgmem(const Board& b) {
     if (!b.flash_cfgmem.empty()) return b.flash_cfgmem;
     return std::string(look_up(kCfgmem, b.flash_board));
+}
+
+std::string newest_made(const std::string& root, const std::vector<std::string>& kinds) {
+    std::string host, there;
+    if (split_remote(root, &host, &there)) {
+        std::string names, out;
+        for (const std::string& k : kinds) names += (names.empty() ? "-name " : " -o -name ") + sh_quote("*" + k);
+        if (!fs_run(root, "find . -maxdepth 6 -path '*/.*' -prune -o -type f \\( " + names + " \\) -exec ls -t {} + 2>/dev/null", &out, 20'000)) return {};
+        for (const std::string& k : kinds)
+            for (std::string_view line : str_split(out, '\n')) {
+                if (line.starts_with("./")) line.remove_prefix(2);
+                if (line.ends_with(k)) return std::string(line);
+            }
+        return {};
+    }
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<fs::path> best(kinds.size());
+    std::vector<fs::file_time_type> when(kinds.size());
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (it->is_directory(ec)) {
+            if (name.starts_with('.') || name == "node_modules" || it.depth() >= 5) it.disable_recursion_pending();
+            continue;
+        }
+        const size_t kind = static_cast<size_t>(std::ranges::find_if(kinds, [&](const std::string& k) { return name.ends_with(k); }) - kinds.begin());
+        if (kind == kinds.size() || !it->is_regular_file(ec)) continue;
+        const fs::file_time_type t = it->last_write_time(ec);
+        if (best[kind].empty() || t > when[kind]) best[kind] = it->path(), when[kind] = t;
+    }
+    for (const fs::path& p : best)
+        if (!p.empty()) return p.lexically_relative(root).string();
+    return {};
 }
 
 std::string vivado_installed(const std::string& there) {

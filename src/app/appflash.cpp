@@ -81,45 +81,6 @@ void wake() {
     post_wake(Wake::kFlash);
 }
 
-// The newest bitstream (.bit, else .bin) under a folder, as a path from it
-// ("" none): walked here, asked of `find` there (a worker's call). With
-// `ext` (".xcf"), the newest file of that one kind.
-std::string newest_bitstream(const std::string& root, std::string_view ext = {}) {
-    const std::string first = ext.empty() ? ".bit" : std::string(ext), second = ext.empty() ? ".bin" : std::string(ext);
-    std::string host, there;
-    if (split_remote(root, &host, &there)) {
-        std::string out;
-        if (!fs_run(root, "find . -maxdepth 6 -path '*/.*' -prune -o -type f \\( -name '*" + first + "' -o -name '*" + second + "' \\) -exec ls -t {} + 2>/dev/null", &out, 20'000)) return {};
-        std::string bin;
-        for (size_t at = 0; at < out.size();) {
-            const size_t nl = std::min(out.find('\n', at), out.size());
-            std::string line = out.substr(at, nl - at);
-            at = nl + 1;
-            if (line.starts_with("./")) line = line.substr(2);
-            if (line.ends_with(first)) return line;
-            if (bin.empty() && line.ends_with(second)) bin = line;
-        }
-        return bin;
-    }
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    fs::path best[2];
-    fs::file_time_type when[2];
-    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (it->is_directory(ec)) {
-            if (name.starts_with('.') || name == "node_modules" || it.depth() >= 5) it.disable_recursion_pending();
-            continue;
-        }
-        const int kind = name.ends_with(first) ? 0 : name.ends_with(second) ? 1 : -1;
-        if (kind < 0 || !it->is_regular_file(ec)) continue;
-        const fs::file_time_type t = it->last_write_time(ec);
-        if (best[kind].empty() || t > when[kind]) best[kind] = it->path(), when[kind] = t;
-    }
-    const fs::path& p = !best[0].empty() ? best[0] : best[1];
-    return p.empty() ? std::string() : p.lexically_relative(root).string();
-}
-
 // The folder of the configuration's ELF (else "build"), where ESP-IDF's
 // build writes flasher_args.json beside it.
 std::string elf_of(const std::string& root, const BuildTask& c) {
@@ -164,13 +125,13 @@ std::string pico_build(const std::string& root, const std::string& elf) {
 bool find_image(const std::string& root, const BuildTask& c, const std::string& tool, FlashImage* img, std::string* why) {
     const Board& b = c.board;
     if (tool == "pgrcmd") {  // (its chain file names the bitstream)
-        const std::string xcf = !b.flash_xcf.empty() ? b.flash_xcf : newest_bitstream(root, ".xcf");
+        const std::string xcf = !b.flash_xcf.empty() ? b.flash_xcf : newest_made(root, {".xcf"});
         if (xcf.empty()) return *why = "No chain file for pgrcmd: the board's flash.xcf, or an .xcf under the folder", false;
         img->parts.push_back({{}, xcf});
         return true;
     }
     if (fpga_tool(tool)) {
-        const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_bitstream(root);
+        const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_made(root, {".bit", ".bin"});
         if (bit.empty()) return *why = "No bitstream to load: the board's bitstream, or a .bit the build made", false;
         img->parts.push_back({{}, bit});
         return true;
@@ -550,7 +511,10 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
         return board_.probe_choose([this, mode, force] { board(mode, force); });
     }
     flashui_->then = std::move(then);
-    BuildTask c = config ? board_.firmware_board(*config) : *found;
+    // (A run configuration given is taken as it is, its image made already:
+    // a bitstream whose block RAM was written again, appbram.cpp.)
+    const bool made = config && config->config;
+    BuildTask c = config && !made ? board_.firmware_board(*config) : *found;
     if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;
     std::string tool = flash_tool_for(c.board);
@@ -564,11 +528,13 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     if (!guessed && !flash_tool(tool)) return no("No flash tool called " + tool);
     const bool fpga = !guessed && fpga_tool(tool);
     if (mode != FlashMode::kFlash && !fpga) return no(who + "'s board is not an FPGA's" + (tool.empty() ? std::string() : " (it is flashed with " + tool + ")"));
-    build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, [this, root, c, tool, guessed, mode, force] {
+    const auto go = [this, root, c, tool, guessed, mode, force] {
         if (flashui_->busy || flashui_->asking) return;
         if (!flashui_->loan && devices_.devices().in_the_way(claim(c)).empty()) borrow(c, [](const std::string&) {});  // (at once: nobody has it)
         look(root, c, tool, guessed, mode, force);
-    }, &c);
+    };
+    if (made) return go();
+    build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, go, &c);
 }
 
 // Its device, all of it: the tool may take the probe or its port, and

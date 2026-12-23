@@ -101,6 +101,7 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
+        bram memtext rawdisasm
         embcheck scpi loopback devicedesk devicelist holders""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl
@@ -121,7 +122,7 @@ DOMAINS = {
     "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
-        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appchip appregs apprtos apprtt appscpi
+        applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appwokwi appcapture
         appprov""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
