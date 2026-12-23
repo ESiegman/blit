@@ -129,6 +129,7 @@ std::string sh(const std::string& dir, const std::string& cmd) {
 }
 
 void trial() {
+    ::setenv("SHELL", "/bin/sh", 1);  // (fs_run's: a CI runner's account may have /usr/bin/false)
     const char* tmp = std::getenv("TMPDIR");
     const std::string top = std::string(tmp ? tmp : "/tmp") + "/golden files", root = top + "/p", work = top + "/work";
     std::filesystem::remove_all(top);
