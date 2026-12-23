@@ -110,8 +110,8 @@ static void resets() {
     // Loads a signal.
     check("sv: a reset that loads a signal", sv("always @(posedge clk or posedge rst) if (rst) v <= d; else v <= v + 1;\n"), "2:47 Asynchronous reset rst loads v from d");
     check("sv: a parameter, a loop's memory", sv("parameter P = 4'd3;\ninteger i; logic [3:0] mem [0:3];\nalways @(posedge clk or posedge rst) if (rst) begin v <= P; for (i = 0; i < 4; i = i + 1) mem[i] <= i; end else begin v <= d; mem[d[1:0]] <= d; end\n"), "");
-    check("vhdl: a reset that loads a signal", vhdl("", "process (clk, rst, d) begin if rst = '1' then v <= d; elsif rising_edge(clk) then v <= \"0000\"; end if; end process;\n"),
-          "7:47 Asynchronous reset rst loads v from d");
+    check("vhdl: a reset that loads a signal", vhdl("", "process (clk, rst) begin if rst = '1' then v <= d; elsif rising_edge(clk) then v <= \"0000\"; end if; end process;\n"),
+          "7:44 Asynchronous reset rst loads v from d");
     check("vhdl: a constant", vhdl("", "process (clk, rst) begin if rst = '1' then v <= (others => '0'); elsif rising_edge(clk) then v <= d; end if; end process;\n"), "");
 
     // Leaves a register out.
