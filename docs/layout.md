@@ -384,6 +384,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `memmap.cpp, memmap.hpp`: A chip's memory map as text (a .memmap file)
 - `memmapdraw.cpp`: A memory map drawn (memmap.hpp has the map, diagram.hpp the drawing)
 - `memmapld.cpp`: An existing GNU ld script read as a memory map (memmap.hpp)
+- `memsnap.cpp, memsnap.hpp`: Snapshots of a chip's memory, and two of them compared byte by byte
 - `mindmap.cpp`: Mindmaps, laid out as a balanced tree from the root, for the Markdown preview's pictures (diagram.hpp).
 - `misra.cpp, misra.hpp`: MISRA C checked with cppcheck's misra addon
 - `mltbx.cpp, mltbx.hpp`: A MATLAB toolbox packaged (an .mltbx, by MATLAB's own matlab.addons.toolbox.packageToolbox) and what a function needs (the Dependency Analyzer's files and pr...
@@ -443,10 +444,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `refactorplan.cpp, refactorplan.hpp`: What a change to many files (a rename, a code action, Replace in files, the #includes of a file moved) would do, to be looked over before it is done (apprefa...
 - `refslot.cpp, refslot.hpp`: The reference slot's list (appreference.cpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
+- `regsource.cpp, regsource.hpp`: A chip's registers as source code names them
 - `remotefiles.cpp, remotefiles.hpp`: Files on other machines, read, written and listed off the main thread (remotefiles.cpp; remote.hpp has the connections)
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
+- `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator
 - `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
@@ -748,6 +751,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
+- `appregs.cpp, appregs.hpp`: A board's registers in the source, why it last reset, and its memory kept and compared (appregs.cpp)
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
 - `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)

@@ -3163,7 +3163,8 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
             periph = text.substr(p0, a0 - 2 - p0), reg = text.substr(a0, a1 - a0);
         }
         const u64 asked = off;
-        if (periph.empty() || reg.empty()) return false;
+        // (Else named another way: a macro, an offset from a base, Rust's.)
+        if ((periph.empty() || reg.empty() || !debug_.debug_periph_hover(periph, reg, {})) && !debug_.register_at(*docs_.front_doc(), line, at, &periph, &reg)) return false;
         if (!ask) return debug_.debug_periph_hover(periph, reg, {});
         return debug_.debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
                 Assist& h = *assist_;

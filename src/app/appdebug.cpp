@@ -51,6 +51,7 @@ struct DebugFeature::Host final : Debugger::Host {
     bool modal() override { return f.workspace_.config().modal; }
     bool vim_normal_idle() override { return f.input_.vim_idle(); }
     bool inline_values() override { return f.workspace_.config().debug_inline_values; }
+    bool registers() override { return f.workspace_.config().debug_registers; }
     bool debuginfod() override { return f.workspace_.config().debug_debuginfod; }
     std::vector<std::string> tokens(const std::string& command) override { return token_env(command); }
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }

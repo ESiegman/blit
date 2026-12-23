@@ -549,6 +549,17 @@ if(BLIT_DEV)
   add_executable(blit_svd_test tests/svd_test.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_svd_test PRIVATE blit_core)
   add_test(NAME svd COMMAND blit_svd_test)
+  # The registers a line of source names, each vendor's way (tests/regsource_test.cpp); why a chip
+  # last reset, by rules that are data (tests/resetcause_test.cpp); memory snapshots (tests/memsnap_test.cpp).
+  add_executable(blit_regsource_test tests/regsource_test.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_regsource_test PRIVATE blit_core)
+  add_test(NAME regsource COMMAND blit_regsource_test)
+  add_executable(blit_resetcause_test tests/resetcause_test.cpp src/editor/resetcause.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_resetcause_test PRIVATE blit_core)
+  add_test(NAME resetcause COMMAND blit_resetcause_test)
+  add_executable(blit_memsnap_test tests/memsnap_test.cpp src/editor/memsnap.cpp)
+  target_link_libraries(blit_memsnap_test PRIVATE blit_core)
+  add_test(NAME memsnap COMMAND blit_memsnap_test)
   # MCUboot's images and slots (tests/mcuboot_test.cpp).
   add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/editor/mcuboot.cpp)
   target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)
@@ -1155,6 +1166,8 @@ if(BLIT_DEV)
     blit_drive_test(crash)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
     blit_drive_test(faults)
+    # Registers in the source, the reset cause and memory snapshots, on an Arm and a RISC-V chip on QEMU.
+    blit_drive_test(registers)
     blit_drive_test(sizes)
     blit_drive_test(fwimages)
     blit_drive_test(power)

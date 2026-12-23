@@ -149,6 +149,7 @@ class OwnCrashFeature;
 class CrashFeature;
 class RtosFeature;
 class PioFeature;
+class RegsFeature;
 class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
@@ -2025,6 +2026,7 @@ private:
     CrashFeature& crash_decode();
     RtosFeature& rtos();
     PioFeature& pio();
+    RegsFeature& regs();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
