@@ -34,6 +34,9 @@ struct Add { Add(const char* suite, const char* name, void (*body)()) { tests().
 inline void expect(bool ok, const char* file, int line, const std::string& what) {
     if (!ok) std::printf("%s:%d: Failure\n%s\n\n", file, line, what.c_str()), ++failures();
 }
+template <class A, class B> void expect_eq(const A& a, const B& b, const char* as, const char* bs, const char* file, int line) {
+    expect(a == b, file, line, std::string("Expected equality of these values:\n  ") + as + "\n    Which is: " + std::to_string(a) + "\n  " + bs);
+}
 inline int run_all(int argc, char** argv) {
     std::string filter, output;
     bool list = false;
@@ -63,7 +66,7 @@ inline int run_all(int argc, char** argv) {
 }
 }  // namespace testing
 #define TEST(suite, name) static void suite##name(); static testing::Add add_##suite##name(#suite, #name, suite##name); static void suite##name()
-#define EXPECT_EQ(a, b) testing::expect((a) == (b), __FILE__, __LINE__, "Expected equality of these values:\n  " #a "\n    Which is: " + std::to_string(a) + "\n  " #b)
+#define EXPECT_EQ(a, b) testing::expect_eq(a, b, #a, #b, __FILE__, __LINE__)
 """
 
 # The race: a reader that does not wait for the writer. Which of them goes
