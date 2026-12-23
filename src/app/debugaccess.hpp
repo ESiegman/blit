@@ -21,6 +21,7 @@ struct FileCoverage;
 struct Svd;
 struct LinkSpec;  // (linktab.hpp)
 struct CrashOptions;  // (crashscan.hpp)
+struct Doc;       // (doc.hpp)
 struct LiveSpan;  // (livewatch.hpp)
 struct LiveRegs;
 
