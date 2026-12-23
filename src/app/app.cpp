@@ -63,6 +63,7 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -111,6 +112,7 @@
 #include "appchip.hpp"
 #include "appregs.hpp"
 #include "appppk2.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appdevices.hpp"
 #include "devicedesk.hpp"
@@ -2891,6 +2893,7 @@ void App::handle_event(const SDL_Event& e) {
             if (cfg_.git) git_->refresh();
             config_sync().look();  // (a commit or a push made elsewhere)
             script_focus(true);  // and init.lua, if it was changed in another program
+            flash_dump().look_again();  // (a board plugged in meanwhile: a crash dump in its flash)
             profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
@@ -3404,6 +3407,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (device_list().key(k)) return;  // the Devices tab's: Enter, x, r, a (appdevices.cpp)
+        if (rails().key(k)) return;  // the supply rails: o, v, a, t, 0, l, x, m, e (apprails.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
         if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)
@@ -3952,6 +3956,7 @@ bool App::loop_once(int block_ms) {
     packets().sync(); // (the packets' file read again, their devices let go of with their tab)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    flash_dump().tick(); // (a connected board looked at for a crash dump in its flash)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
@@ -4098,6 +4103,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ble"), "ble");
     add(feature_busy("device updates"), "device updates");
     add(feature_busy("flash wear"), "flash wear");
+    add(feature_busy("crash dumps in flash"), "crash dumps in flash");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");

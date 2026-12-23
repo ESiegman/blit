@@ -132,7 +132,8 @@ may differ from it in a way the stand-in does not show.
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
 files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
-Probe, ITM and RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR.
+Probe, ITM and RTT on a board, `west flash` and `west debugserver` with a
+probe, Lauterbach, Keil and IAR.
 
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
@@ -140,7 +141,8 @@ counterexamples explained, Vitis HLS, Bambu, VIO, Triton, rocprofv3 across ranks
 nvc and vhdl_ls, probes on a real board, glab and GitLab, latexmk, Typst,
 texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,
-imgtool and MCUboot slots, device updates over SMP, flash wear read off a board, SCPI instruments, BLE devices, the filesystem
+imgtool and MCUboot slots, device updates over SMP, flash wear and crash dumps read off a board's flash, SCPI instruments (oscilloscope captures and
+supply rails among them), BLE devices, the filesystem
 image tools, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
 gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
 and Kubernetes, and the hardware handoffs with AMD's `xsdb` and `hw_server`

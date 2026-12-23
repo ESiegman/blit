@@ -11,6 +11,7 @@
 
 namespace blit {
 
+struct Board;
 struct ProbeRow;
 
 class ProbesFeature {
@@ -20,6 +21,13 @@ public:
     bool busy() const;
     void choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
     void use(const ProbeRow& row);  // one chosen elsewhere (the Devices tab) written into the run configuration's board
+    // A board that names no probe given the one plugged in that goes with it
+    // (probes_for): said, when there is one; asked for, when there are
+    // several (kept for the folder until blit ends); as it is when it needs
+    // none, or none fits. `go` is called on the main thread, at once where
+    // nothing is looked for; with null when none was chosen, or the one it
+    // needs is not there (said).
+    void match(const Board& board, std::function<void(const Board*)> go);
     void sync();
     void settle();       // (the tests: the listing waited for)
     std::string dump();  // (the tests: the last listing's rows)

@@ -11,6 +11,7 @@ target_sources(blit PRIVATE
   benchres.cpp
   bibtex.cpp
   boardcmd.cpp
+  dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
@@ -53,7 +54,10 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildlist.cpp
+  boardfind.cpp
   buildsdk.cpp
+  buildzephyr.cpp
+  zephyrproj.cpp
   busbridge.cpp
   bustiming.cpp
   c4.cpp
@@ -381,6 +385,9 @@ target_sources(blit PRIVATE
   rtt.cpp
   schematic.cpp
   scpi.cpp
+  instrument.cpp
+  scopetrace.cpp
+  supplyrails.cpp
   scriptstore.cpp
   secboot.cpp
   secret.cpp

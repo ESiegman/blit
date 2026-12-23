@@ -80,6 +80,7 @@ public:
         virtual void system_say(const std::string& title, const std::string& body, u64 doc) = 0;  // that notification (held while presenting)
         virtual bool inline_problems() = 0;  // (lsp.inline: the cursor line's first error in words after it)
         virtual void notify(const std::string& text, int level = 0) = 0;
+        virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
         // Whether a task that writes to hardware may run now: false when a
         // script asked and hardware is not armed for scripts (said so).
         virtual bool hardware_armed(const std::string& what) = 0;

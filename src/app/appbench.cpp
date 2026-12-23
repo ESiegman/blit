@@ -42,6 +42,7 @@
 #include "appdebugdata.hpp"
 #include "appregs.hpp"
 #include "apprtt.hpp"
+#include "apprails.hpp"
 #include "appscpi.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
@@ -95,6 +96,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -1022,6 +1024,7 @@ void App::run_script(const char* script) {
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
         if (what == "flashlayout") return flash_layout().dump();
+        if (what == "flashdump") return flash_dump().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
@@ -2715,7 +2718,8 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt().dump().c_str());
         } else if (verb == "scpiwait") {  // scpiwait:N, the instruments' logs have taken N readings between them (10 s at most)
             const u64 n = static_cast<u64>(std::atoll(arg.c_str()));
-            if (!settle_until([&] { return scpi().readings() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(scpi().readings()), static_cast<unsigned long long>(n));
+            const auto got = [&] { return scpi().readings() + rails().readings(); };
+            if (!settle_until([&] { return got() >= n; }, 10'000)) std::fprintf(stderr, "scpiwait: %llu readings, not %llu\n", static_cast<unsigned long long>(got()), static_cast<unsigned long long>(n));
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_mon().settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows

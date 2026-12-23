@@ -96,6 +96,8 @@
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
 #include "appscpi.hpp"
+#include "apposcilloscope.hpp"
+#include "apprails.hpp"
 #include "appdevices.hpp"
 #include "appdeviceupdate.hpp"
 #include "appppk2.hpp"
@@ -167,6 +169,7 @@
 #include "appcontainers.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -1521,6 +1524,7 @@ struct App::Lent final : AppCore {
     u64 serial_tab_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent) override {
         return app.term_open_serial(id, cfg, ret, crash, lent);
     }
+    std::function<std::vector<std::string>()> crash_elfs() override { return app.crash_decode().elfs(); }
     CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
     const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
     void term_send(const Doc& d, std::string_view bytes) override { app.terms().send(d, bytes); }
@@ -1552,6 +1556,8 @@ struct App::Lent final : AppCore {
     void serial_open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board) override { app.serial_mon().open(id, cfg, ret, board); }
     DeviceDesk& devices() override { return desk; }
     void probe_choose(std::function<void()> after) override { app.probe_picker().choose(std::move(after)); }
+    void probe_match(const Board& board, std::function<void(const Board*)> go) override { app.probe_picker().match(board, std::move(go)); }
+    bool probe_busy() override { return app.probe_picker().busy(); }
     void serial_monitor(const SerialPortId& id) override { app.serial_mon().monitor(id); }
     void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
     void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }
@@ -2072,6 +2078,7 @@ struct App::Lent final : AppCore {
         app.regs().stopped(stopped);
         app.itrace().stopped(stopped);
         app.chip().stopped(stopped);
+        if (!stopped) app.flash_dump().look_again(true);  // (ended: a crash in it may have left a dump)
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
@@ -2237,7 +2244,7 @@ struct App::Features {
     PyImportsFeature py_imports{core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
-    CrashFeature crash_decode{core, core};
+    CrashFeature crash_decode{core, core, core, core, core};
     RtosFeature rtos{core, core, core, core};
     StreamHealthFeature stream_health{core, core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
@@ -2248,6 +2255,8 @@ struct App::Features {
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
+    OscilloscopeFeature oscilloscope{core, core, core, core, core};
+    RailsFeature rails{core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
     PacketsFeature packets{core, core, core, core, core, core, core};
@@ -2260,6 +2269,7 @@ struct App::Features {
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
     FlashWearFeature flash_wear{esp, core, core, core, core, core, core, core, core};
+    FlashDumpFeature flash_dump{esp, core, core, core, core, core, core, core};
     ContainerFeature dev_container{core, core, core, core};
     MatlabToolsFeature matlab_tools{core, core, core, core, core};
     SyntaxDiffFeature syntax_diff{core, core, core, core, core};
@@ -2449,9 +2459,12 @@ FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
+OscilloscopeFeature& App::oscilloscope() { return features().oscilloscope; }
+RailsFeature& App::rails() { return features().rails; }
 DevicesFeature& App::device_list() { return features().device_list; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
 FlashWearFeature& App::flash_wear() { return features().flash_wear; }
+FlashDumpFeature& App::flash_dump() { return features().flash_dump; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
 PacketsFeature& App::packets() { return features().packets; }
 BusTimingFeature& App::bus_timing() { return features().bus_timing; }
@@ -2591,11 +2604,12 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
-    if (which == "scpi") return features_->scpi.busy();
+    if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
     if (which == "devices") return features_->device_list.busy();
     if (which == "hardware for scripts") return features_->hw_scripts.busy();
     if (which == "ble") return features_->ble.busy();
     if (which == "flash wear") return features_->flash_wear.busy();
+    if (which == "crash dumps in flash") return features_->flash_dump.busy();
     if (which == "device updates") return features_->device_updates.busy();
     if (which == "capture") return features_->frame_capture.busy();
     if (which == "block RAM") return features_->bram.busy();
