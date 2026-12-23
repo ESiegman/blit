@@ -152,6 +152,7 @@
 #include "appcontainers.hpp"
 #include "appsize.hpp"
 #include "appioc.hpp"
+#include "appitrace.hpp"
 #include "appfpgaresults.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
@@ -2018,6 +2019,7 @@ struct App::Lent final : AppCore {
         app.embedded().stopped(stopped);
         app.pio().stopped(stopped);
         app.regs().stopped(stopped);
+        app.itrace().stopped(stopped);
         app.chip().stopped(stopped);
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
@@ -2178,6 +2180,7 @@ struct App::Features {
     StreamHealthFeature stream_health{core, core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
     RegsFeature regs{core, core, core, core, core, core, core};
+    ItraceFeature itrace{core, core, core, core, core, core, core, core};
     ChipFeature chip{core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
@@ -2358,6 +2361,7 @@ RtosFeature& App::rtos() { return features().rtos; }
 StreamHealthFeature& App::stream_health() { return features().stream_health; }
 PioFeature& App::pio() { return features().pio; }
 RegsFeature& App::regs() { return features().regs; }
+ItraceFeature& App::itrace() { return features().itrace; }
 ChipFeature& App::chip() { return features().chip; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
