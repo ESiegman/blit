@@ -19,6 +19,7 @@
 
 #include "appfpgaresults.hpp"
 #include "doc.hpp"
+#include "floorplan.hpp"
 #include "fpgaresults.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -50,6 +51,7 @@ struct FpgaRead {
     std::string key, name, dir, words, page;
     std::vector<TimingPath> paths;  // (the worst paths of the newest report that had them)
     std::string placed, routed;     // (nextpnr's pictures of the design placed and routed, as kept in blit's cache)
+    std::string design;             // (the placed design itself, where the tool wrote one: floorplan.hpp)
 };
 
 bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
@@ -61,7 +63,7 @@ std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + st
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
 FpgaRead read_results(const FpgaLook& l) {
-    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}};
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}, {}};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
@@ -71,7 +73,7 @@ FpgaRead read_results(const FpgaLook& l) {
     std::vector<SimDump> found;
     if (split_remote(l.dir, &host, &there)) {
         std::string listed;
-        if (fs_run(l.dir, files_written_command(ago, {"*.rpt", "*.twr", "*.mrp", "*.json", "*.txt", "*.summary", "*.log", "*.stat", "*.utilization"}), &listed, 20'000))
+        if (fs_run(l.dir, files_written_command(ago, {"*.rpt", "*.twr", "*.mrp", "*.json", "*.txt", "*.summary", "*.log", "*.stat", "*.utilization", "*.floorplan"}), &listed, 20'000))
             found = sim_find_read(listed, ago);
     } else {
         found = files_written_here(l.dir, l.started - 2, fpga_results_file);
@@ -80,6 +82,12 @@ FpgaRead read_results(const FpgaLook& l) {
     // (oldest first: of two of the same stage, the newer's taken)
     for (auto it = found.rbegin(); it != found.rend(); ++it) {
         std::string text;
+        // (A placed design may be far larger than a report: told by its start.)
+        std::string why;
+        if (fs_read_range(l.dir + "/" + it->path, 0, 64 << 10, 64 << 10, &text, &why, {}) && floorplan_file(it->path, text)) {
+            out.design = l.dir + "/" + it->path;
+            continue;
+        }
         if (!fs_read(l.dir + "/" + it->path, &text)) continue;
         fpga_results_take(it->path, text, &r);
         if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) out.paths = std::move(p);
@@ -104,7 +112,6 @@ FpgaRead read_results(const FpgaLook& l) {
             if (fs_mkdirs(cache_dir() + "/fpga", &err) && fs_write(kept, text, &err)) into = kept;
         }
     }
-    if (r.empty() && out.placed.empty() && out.routed.empty()) return out;
     if (r.empty()) return out;
     if (said) r.from.insert(r.from.begin(), "the run's output");
     const std::string kept = kept_path(l);
@@ -140,6 +147,8 @@ struct FpgaResultsFeature::FpgaUi {
         std::string name, placed, routed;
     };
     std::map<std::string, Pictures> pictures;  // each task's last placed and routed pictures (kept copies)
+    std::map<std::string, std::pair<std::string, std::string>> designs;  // each task's last placed design, and the folder it ran in
+    u64 builds = 0;    // those ended
     std::string last;  // the task whose results came last
     std::jthread worker;  // (last: it stops first)
 
@@ -210,6 +219,8 @@ void FpgaResultsFeature::sync() {
             if (!r.routed.empty()) p.routed = r.routed;
             fpgaui_->last = r.key;
         }
+        ++fpgaui_->builds;
+        if (!r.design.empty()) fpgaui_->designs[r.key] = {r.design, r.dir}, fpgaui_->last = r.key;
         if (r.words.empty()) continue;
         build_.build_results(r.term, r.words);
         pages_.docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
@@ -229,6 +240,16 @@ bool FpgaResultsFeature::last_paths(std::vector<TimingPath>* paths, std::string*
     if (it == fpgaui_->paths.end()) return false;
     *paths = it->second.paths, *name = it->second.name, *dir = it->second.dir;
     return true;
+}
+
+std::string FpgaResultsFeature::design(std::string* dir, u64* builds) const {
+    if (builds) *builds = fpgaui_ ? fpgaui_->builds : 0;
+    if (!fpgaui_) return {};
+    auto it = fpgaui_->designs.find(build_.build_chosen());
+    if (it == fpgaui_->designs.end()) it = fpgaui_->designs.find(fpgaui_->last);
+    if (it == fpgaui_->designs.end()) return {};
+    *dir = it->second.second;
+    return it->second.first;
 }
 
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.

@@ -277,6 +277,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `findbox.hpp`: The box that finds things (appfind.cpp draws it)
 - `flash.cpp, flash.hpp`: Flashing a board, and programming an FPGA
+- `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
+- `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
+- `floorplannextpnr.cpp`: nextpnr's design (--write FILE.json), as a Floorplan (floorplan.hpp)
 - `flowchart.cpp`: Flowcharts (graph, flowchart) and state diagrams, laid out in layers (Sugiyama's way, as Mermaid's own dagre does)
 - `foldercmp.cpp, foldercmp.hpp`: Two folders compared, read (appcompare.cpp runs diff and shows it)
 - `folderopts.cpp, folderopts.hpp`: A folder's own language server settings, read from its .blit/init.lua or .blit/local.lua without running them as blit's scripts are
@@ -691,6 +694,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfindfile.cpp`: Finding in the file in front (the box's kFindFile: its matches chosen, counted and lit, a terminal's lines searched in place of a file's text) and replacing...
 - `appfirmware.cpp, appfirmware.hpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp)
 - `appflash.cpp, appflash.hpp`: Flashing the board, and programming an FPGA (appflash.cpp, flash.hpp)
+- `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
 - `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)

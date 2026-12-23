@@ -93,6 +93,7 @@ class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
+class FloorplanFeature;
 class IocFeature;
 class SizeFeature;
 class ContainersFeature;
@@ -1982,6 +1983,7 @@ private:
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
+    FloorplanFeature& floorplan();
     SizeFeature& size_view();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();

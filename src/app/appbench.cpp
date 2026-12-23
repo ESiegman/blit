@@ -93,6 +93,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appfloorplan.hpp"
 #include "appfpgaresults.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
@@ -2539,6 +2540,22 @@ void App::run_script(const char* script) {
             settle_until([&] { return !ila().busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", fpga_runs().timing_dump().c_str());
+        } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
+            std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
+        } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)
+            if (!settle_until([&] { return !floorplan().busy(); }, 60'000)) std::fprintf(stderr, "floorplanwait: still at it\n");
+        } else if (verb == "floorplanclick") {  // floorplanclick:NAME, a click on that cell of the floorplan in front, where it is drawn
+            float x = 0, y = 0;
+            if (!floorplan().window_at(arg, &x, &y)) {
+                std::fprintf(stderr, "floorplanclick: no cell %s on show\n", arg.c_str());
+            } else {
+                e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                e.button.button = SDL_BUTTON_LEFT;
+                e.button.x = x / density_, e.button.y = y / density_, e.button.clicks = 1;
+                handle(e);
+                e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                handle(e);
+            }
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
             settle_until([&] { return !fpga_runs().busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened

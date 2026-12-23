@@ -4,7 +4,9 @@ FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-
 
 **Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
 project's build is a Build tab task, its timing and resource use are read
-into tabs, and openFPGALoader or Vivado programs the board.
+into tabs, and openFPGALoader or Vivado programs the board. A placed
+design is drawn on its chip, with its routing congestion
+([the floorplan](#the-floorplan)).
 
 ## FPGA reports
 
@@ -87,7 +89,8 @@ pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
 wrote during the run; a name with "rout" in it is the routed one) in a
 tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
-and an open tab is drawn again when the next run writes them.
+and an open tab is drawn again when the next run writes them. For one
+that can be asked what is where, see [the floorplan](#the-floorplan).
 
 ### Vivado's messages
 
@@ -238,6 +241,72 @@ ends, and its clock.
   schematic's `g w` does.
 - `g s` opens the schematic's gate view as a cone back from where the path
   ends (or from the hop), in the instance its name is in.
+- `g f` draws the path (or the hop's) on [the floorplan](#the-floorplan).
+
+## The floorplan
+
+**Show the floorplan** (`\hvF`) draws the chip with the design's cells
+where they were placed, coloured by module, and **Show the routing
+congestion** (`\hvZ`) the same chip by how full its routing is. The
+design is:
+
+- the one in front, else the one the last FPGA build wrote, else the
+  newest in the project's folder or its `build` folder: what nextpnr
+  writes with **`--write FILE.json`** (add it to the
+  task's command; not yosys's netlist, which has no places in it), for the
+  iCE40, the ECP5 and any other family it places;
+- else Vivado's. **Read the floorplan from Vivado** (`\hvY`) asks the
+  [Tcl console](#the-tcl-console)'s Vivado (started if it isn't running)
+  for the design open in it, else for the build's routed checkpoint
+  (`build/post_route.dcp`, or the newest `*_routed.dcp` of a project's
+  runs), which it opens and closes again.
+
+A build that writes the design again draws an open floorplan again.
+
+The six modules with the most cells have a colour each, and the rest are
+grey; the list beside the chip names them, with their cells. Logic, block
+RAM, DSP and I/O tiles are told apart by their outlines. The bottom row
+says what is chosen: a cell's name, module, source line, type and place.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l`, arrows, a click | choose a tile and its first cell (the next one with cells, that way); a click, the cell under it |
+| Tab, Shift+Tab | the tile's next cell, the one before |
+| Enter, `gd` | the cell's line in the sources |
+| `c`, Shift+C | the next view: modules, congestion, routing across, routing up and down |
+| `[` `]` | modules less deep, or deeper (`u_cpu`, or `u_cpu.u_alu`) |
+| `m` | only the chosen cell's module (with those in it) in colour; again: all |
+| `n`, Shift+N | the build's next [timing path](#the-timing-tab), or the one before, drawn from cell to cell |
+| `b` | the fullest tiles, one after another (the twenty fullest) |
+| `/` | find a cell by its name or its module's; again with the same words: the next |
+| `r` | read the design again |
+| `+` `-` `0` | zoom, as in a picture |
+| Esc | let go of the path, then the lit module, then what is chosen |
+
+Where nextpnr's design does not say what line a cell was made from (most
+LUTs: yosys gives them its own library's), the line is that of the signal
+the cell's name starts with, and the bottom row says so; a memory's block
+RAM goes to the memory's declaration.
+
+A tile's congestion is how many of the wires that leave it for other
+tiles are taken, of those it has: across and up and down apart, and the
+fuller of the two in the **congestion** view. Red is 90% and more. Where
+blit does not know how many a tile has, the fullest tile is taken for all
+of them, and the picture says so.
+
+A script build can write the file itself, with no session: **Read the
+floorplan from Vivado** leaves its Tcl in
+`.blit/floorplan/blit_floorplan.tcl`; copy that into the project and add,
+after `route_design`:
+
+```tcl
+source blit_floorplan.tcl
+blit_floorplan build/top.floorplan
+```
+
+A `.floorplan` is text, a tile, cell or module a line, so another tool's
+script can write one too: the format is at the top of
+`src/editor/floorplan.hpp`.
 
 ## The Pins tab
 
