@@ -67,6 +67,7 @@
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
 #include "apptest.hpp"
+#include "apptestgolden.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appprojbox.hpp"
@@ -957,6 +958,9 @@ int App::run_bench() {
 //   gitbefore              print the box of a change's old text: its heading, then its lines (- taken away, + added)
 //   gutterclick:N          a click on the change's mark beside line N of the file in front
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
+//   bugclick:N             a click in its second cell beside line N (a test's debug button)
+//   testbuttons            print the lines of the file in front that have a test's buttons beside them, and which
+//   goldendump             print the tab of the changed expected files, once their tests have run
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
 //                          later rows) and change mark (+ added, ~ changed, - lines taken out, . neither)
 //   pan:DX,DY              a touchpad stroke; step:MS lets MS milliseconds of scrolling pass
@@ -1427,10 +1431,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", git().note_dump().c_str());
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git().before_dump().c_str());
-        } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
+        } else if (verb == "gutterclick" || verb == "breakclick" || verb == "bugclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; or the second, a test's debug button; N,alt: with Alt held)
             const double ch = text_ch(), cw = text_cw();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
-                         px = verb == "breakclick" ? pane_->x0 + cw / 2 : pane_->text_x - cw / 2;
+                         px = verb == "breakclick" ? pane_->x0 + cw / 2 : verb == "bugclick" ? pane_->x0 + cw * 3 / 2 : pane_->text_x - cw / 2;
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             e.button.button = SDL_BUTTON_LEFT;
             e.button.x = static_cast<float>(px / density_);
@@ -2025,6 +2029,15 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", dbg().debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
         } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
             std::fprintf(stderr, "%s\n", py_tools().pytools_dump(arg).c_str());
+        } else if (verb == "testbuttons") {  // the lines of the file in front with a test's buttons beside them, as the gutter has them: "3 run debug, 9 run"
+            std::string said;
+            const Doc& d = *pane_->doc;
+            for (u64 l = 0; l < d.ed.buf.line_count(); ++l)
+                if (testing().gutter(d, l)) said += (said.empty() ? "" : ", ") + std::to_string(l + 1) + " run" + (testing().gutter_debug(d, l) ? " debug" : "");
+            std::fprintf(stderr, "%s\n", said.empty() ? "no test buttons" : said.c_str());
+        } else if (verb == "goldendump") {  // the changed expected files' tab, its lines with " | " between them (waited for)
+            testing().dump();
+            std::fprintf(stderr, "%s\n", testing().golden().dump().c_str());
         } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
             std::fprintf(stderr, "%s\n", testing().failure_dump().c_str());
         } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none

@@ -419,6 +419,7 @@ const Plain kPlain[] = {
     {"matlab.release", &Config::matlab_release},
     {"hdl.filelist", &Config::hdl_filelist},
     {"gpu.arch", &Config::gpu_arch},
+    {"test.golden_update", &Config::test_golden_update},
     {"python.pytest_args", &Config::python_pytest_args},
     {"keys.leader", &Config::key_leader},
 };
@@ -894,6 +895,10 @@ struct Parser {
             return;
         }
         if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
+        if (key == "test.golden_files") {
+            if (!as_string_array(v, &c.test_golden_files)) warn("test.golden_files should be a list like [\"tests/data/*.txt\"]");
+            return;
+        }
         if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when the command Show or hide who changed each line (git blame), or the Git tab's Blame, turns it on"));
         if (key == "search.ignore") {
             if (!as_string_array(v, &c.search_ignore)) warn("search.ignore should be a list like [\"*.log\", \"/dist/\"]");
@@ -1441,6 +1446,7 @@ const Getter kGetters[] = {
     BLIT_GET("serial.line_end", str(c.serial_line_end)),
     BLIT_GET("rtt.line_end", str(c.rtt_line_end)),
     BLIT_GET("test.jobs", num(c.test_jobs)),
+    BLIT_GET("test.golden_files", list(c.test_golden_files)),
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("devices.machines", list(c.devices_machines)),

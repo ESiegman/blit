@@ -548,6 +548,13 @@ std::vector<Leaf> leader_tree() {
     cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
     cmd("rF", "test failure diff", "Show the test's failure");
+    group("rE", "expected files");
+    cmd("rEe", "review the changed ones", "Review the changed expected files");
+    cmd("rEy", "accept this change", "Accept this expected change");
+    cmd("rEn", "reject this change", "Reject this expected change");
+    cmd("rEa", "accept every change", "Accept every expected change");
+    cmd("rEr", "reject every change", "Reject every expected change");
+    cmd("rEu", "undo the last", "Undo the last expected change");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
     cmd("rV", "show coverage", "Show or hide coverage");
     cmd("rx", "tests panel", "Show Tests");

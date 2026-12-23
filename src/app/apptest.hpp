@@ -35,6 +35,9 @@ namespace blit {
 class BoardAccess;
 class SessionAccess;
 class TestChecks;
+struct TestCase;
+class TestGolden;
+struct GoldenTrial;
 class TestHardware;
 
 class TestsFeature {
@@ -46,7 +49,8 @@ public:
     void create();
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
-    void run(const std::vector<size_t>& which, bool coverage = false);
+    // (trial: run to have the expected files written again, to be looked over: apptestgolden.hpp)
+    void run(const std::vector<size_t>& which, bool coverage = false, const std::shared_ptr<const GoldenTrial>& trial = {});
     void run_touched();  // the tests the change touches (testpick.hpp)
     void run_failed();
     void run_here();
@@ -64,6 +68,10 @@ public:
     void live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void on_save_toggle();
+    // "Review the changed expected files": the received files beside them, and
+    // the failed tests (`which`; none: all of them) run to write them again.
+    void golden_review(const std::vector<size_t>& which = {});
+    TestGolden& golden() { return *golden_; }
     void hardware_show();  // (what the hardware tests measured: apptesthw.hpp)
     void hardware_changed();  // (the boards may have)
     std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
@@ -71,6 +79,7 @@ public:
     u64 gen() const;
     u64 shown_gen() const { return gen_; }  // (what the Tests tab shows: counts up whenever it may have changed)
     u32 gutter(const Doc& d, u64 line);
+    u32 gutter_debug(const Doc& d, u64 line);  // (the cell after it: a test's debug button)
     bool gutter_click(const SDL_MouseButtonEvent& b);
     void panel_draw(struct TextBox& box, bool focused);
     void panel_click(int row, int col, const SDL_MouseButtonEvent& b);
@@ -95,6 +104,8 @@ private:
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void debug(size_t i);
+    void debug_these(const std::vector<size_t>& which);  // (a definition's: all its cases in one session, where its runner can)
+    void press(u64 line, const std::vector<size_t>& which, bool debugged);  // (a button beside a test: one not in the list built and looked for first)
     void debug_cocotb(size_t i);
     void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
     void debug_suite(size_t i);
@@ -106,6 +117,8 @@ private:
     void take_hypothesis(const std::string& jsonl);
     void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     std::vector<size_t> at_cursor();
+    i64 unlisted_at_cursor();
+    void debug_program(const TestCase& t);  // (one of a C or C++ program's, CTest's or its own)
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
@@ -128,6 +141,7 @@ private:
     ViewAccess& views_;
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::unique_ptr<TestHardware> hardware_;
+    std::unique_ptr<TestGolden> golden_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };

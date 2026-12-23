@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -878,7 +878,9 @@ tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task th
 test`, `make check`, `npm test`: one whose name ends in "test", "tests"
 or "check", not CMake's or Python's, whose runners list theirs) is an
 entry of its own, under "Build tab": running it runs the task, and it is
-marked by how the task ended. They are
+marked by how the task ended. A GoogleTest, Catch2 or doctest program
+that CMake builds and no `add_test()` runs is asked for its tests too,
+where its name or a source's has "test" or "spec" in it. They are
 grouped by build folder and by file, each with how its last run went: a
 tick, a cross with the failure's message, a dash for one skipped, a dot
 for one not run. Where none are found, the tab says what pytest (or the
@@ -890,7 +892,8 @@ above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
-it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+it until it fails, **e** reviews the [expected files](#expected-files) the
+failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
@@ -911,9 +914,15 @@ pytest could not collect, which stops its run, is said, with why). Where
 a test is defined (`TEST(A, B)`, `TEST_F`, `TEST_CASE("x")`, `SCENARIO`;
 `describe`, `it` and `test` with a name; `def test_x`, in a `Test` class or not: each its own, though a module and
 its class have one of the same name) its mark beside the line number
-shows how it went, and a click on it runs it (Option-click debugs it); a
-parametrised test's mark is all its cases', a cross if one failed, and
-they all run. The test at the cursor is the one defined nearest above it
+shows how it went (an open triangle, not run yet), and a click on it runs
+it; the bug after it debugs it (as does Option-click on the first). A
+parametrised test's mark is all its cases' (GoogleTest's `TEST_P` and
+`TYPED_TEST`, Catch2's `TEMPLATE_TEST_CASE` too), a cross if one failed,
+and they all run, or are debugged in one go. A GoogleTest, Catch2 or
+doctest test written since its program was built, or whose program never
+was, has both buttons as well: the folder is built first, then that test
+is looked for and run. Two programs with a test of the same name are told
+apart by the sources CMake says each is made from. The test at the cursor is the one defined nearest above it
 ("No test here" if that is not one the runner has). A run
 asked for before the tests are found runs once they are; opening a file
 with tests in it looks for them. In a project on another machine they
@@ -951,6 +960,51 @@ values are each on a line, under each other, the part where they differ
 lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
+
+### Expected files
+
+A test that compares what it made with a file (a golden file, a snapshot)
+fails when the output changes, rightly or not. **e** in the Tests tab, or
+"Review the changed expected files" (`\` r E e), shows every such change as
+one diff in a tab, and nothing is written until you accept it:
+
+- **y** accepts the change the cursor is on (on a file's heading, all of
+  the file's), **n** rejects it, and the cursor goes to the next one;
+  **Y** and **N** decide all that are left. The `[Accept]` and `[Reject]`
+  beside each change, each file and at the top do the same.
+- **u** takes the last decision back, as often as there are any.
+- **]** and **[** go to the next change and the one before, Enter to its
+  place in the expected file, and **r** runs those tests again.
+
+In a snapshot file (syrupy's, Jest's, Vitest's) a change is one test's
+snapshot, by its name; in any other file, each run of lines that differ. A
+file that does not exist yet, one the tests no longer write, and one that is
+not text are each one change. A file that something else has changed since is
+left alone, and said.
+
+The changes come from two places. What a test left beside its expected file
+is one: `x.received.txt` for `x.approved.txt`, insta's `x.snap.new`,
+`x.txt.actual`, an `actual/` folder beside `expected/`. It takes the expected
+file's place when accepted, and is taken away once all of its changes are
+decided. The other is the failed tests, run once more and told to write their
+expected files; the files are then put back as they were (also when the run
+is stopped) and what they became is the diff. How they are told:
+
+- pytest: the option its own `--help` names for it (`--snapshot-update` of
+  syrupy and pytest-snapshot, `--force-regen` of pytest-regressions, a
+  `conftest.py`'s `--update-golden`).
+- Any other test, and pytest too: an environment variable the project's own
+  code reads, such as `UPDATE_GOLDEN` or `REGENERATE_SNAPSHOTS`, set to 1.
+- Vitest and Jest: `-u`. Rust's insta: `INSTA_UPDATE`.
+- `blit.opt.test.golden_update` says it where none of these is found:
+  `"RENEW=yes"` is a variable, `"--rewrite"` an option of pytest's or of a
+  test program's.
+
+Files count as expected ones by their folder (`golden`, `__snapshots__`,
+`expected`, `testdata`, `approved`, `baseline`, `reference`, `fixtures` and
+the like), by their name (`*.golden`, `*.expected`, `*.snap`, `*.approved.*`)
+or by being in git: a tracked file such a run changes is put back and shown
+too. `blit.opt.test.golden_files = {"tests/data/*.txt"}` adds more.
 
 ### In the tab
 

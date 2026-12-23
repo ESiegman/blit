@@ -245,6 +245,7 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptestgolden.cpp
   apptesthw.cpp
   apptex.cpp
   apptiming.cpp

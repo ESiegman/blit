@@ -363,6 +363,7 @@ target_sources(blit PRIVATE
   tokens.cpp
   jsproject.cpp
   jstests.cpp
+  goldenfiles.cpp
   langdebug.cpp
   testpick.cpp
   tests.cpp
