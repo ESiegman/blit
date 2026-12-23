@@ -105,7 +105,14 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
     struct {
         u64 symbols = 0, count = 0, strings = 0, strings_size = 0;
     } table;
+    struct Relocated {
+        u32 section, at, count;
+    };
+    std::vector<Relocated> relocations;  // (an object's, of its debug information)
     std::vector<std::string> libraries;  // (by their ordinal, from 1)
+    const auto room = [&](const char* name, u64 from, u64 size) {
+        if (from && size) f->extents.push_back({name, from, size, ~0u});
+    };
     u64 main_at = ~0ull, text = 0;
     u64 at = wide ? 32 : 28;
     for (u32 i = 0; i < commands; ++i) {
@@ -145,7 +152,8 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                     const std::string prot = type == 1 ? code ? "RX" : segment.starts_with("__DATA") ? "RW" : "R" : g.flags;
                     if (o.loaded) o.flags = prot;
                     o.use = debug ? BinSection::kDebug : zero ? BinSection::kZeroed : code ? BinSection::kCode : prot.find('W') != std::string::npos ? BinSection::kData : BinSection::kReadOnly;
-                    if (!zero) o.bytes = b.cut(o.offset, o.size);
+                    if (!zero && o.offset) o.bytes = b.cut(o.offset, o.size);  // (at 0: a .dSYM's, whose program has it)
+                    if (type == 1 && debug) relocations.push_back({static_cast<u32>(f->sections.size()), static_cast<u32>(b.at(q + 8, 4)), static_cast<u32>(b.at(q + 12, 4))});
                     f->sections.push_back(std::move(o));
                 }
                 if (!g.name.empty()) f->segments.push_back(std::move(g));
@@ -170,6 +178,7 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                     id += kHex[v >> 4], id += kHex[v & 15];
                 }
                 f->facts.push_back("uuid " + id);
+                f->id = std::move(id);
                 break;
             }
             case 0x28: main_at = b.at(at + 8, 8); break;  // LC_MAIN: an offset from __TEXT
@@ -182,7 +191,19 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
             case 0x24: case 0x25: case 0x2f: case 0x30:  // LC_VERSION_MIN_...
                 f->notes.emplace_back("built for", std::string(cmd == 0x24 ? "macOS " : cmd == 0x25 ? "iOS " : cmd == 0x2f ? "tvOS " : "watchOS ") + version(b.at(at + 8, 4)));
                 break;
-            case 0x1d: f->notes.emplace_back("signed", size_words(b.at(at + 12, 4)) + " of signature"); break;  // LC_CODE_SIGNATURE
+            case 0x1d:  // LC_CODE_SIGNATURE
+                f->notes.emplace_back("signed", size_words(b.at(at + 12, 4)) + " of signature");
+                room("signature", b.at(at + 8, 4), b.at(at + 12, 4));
+                break;
+            case 0xb: room("table of indirect symbols", b.at(at + 56, 4), b.at(at + 60, 4) * 4); break;  // LC_DYSYMTAB
+            case 0x22:  // LC_DYLD_INFO
+                for (const auto& [k, name] : {std::pair{8u, "rebasing"}, {16u, "binding"}, {24u, "weak binding"}, {32u, "lazy binding"}, {40u, "exports"}}) room(name, b.at(at + k, 4), b.at(at + k + 4, 4));
+                break;
+            case 0x1e: room("split segment table", b.at(at + 8, 4), b.at(at + 12, 4)); break;
+            case 0x26: room("where functions start", b.at(at + 8, 4), b.at(at + 12, 4)); break;
+            case 0x29: room("data in code", b.at(at + 8, 4), b.at(at + 12, 4)); break;
+            case 0x33: room("exports", b.at(at + 8, 4), b.at(at + 12, 4)); break;
+            case 0x34: room("fixups", b.at(at + 8, 4), b.at(at + 12, 4)); break;
             case 0x21: case 0x2c:  // LC_ENCRYPTION_INFO
                 if (b.at(at + 16, 4)) f->notes.emplace_back("encrypted", size_words(b.at(at + 12, 4)) + " of it");
                 break;
@@ -192,6 +213,25 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
         if (!b.ok) return *why = "cut short in its load commands", false;
     }
     if (main_at != ~0ull) f->entry = text + main_at, f->has_entry = true;
+    f->extents.push_back({"file header", 0, at, ~0u});
+    room("symbol table", table.symbols, table.count * (wide ? 16 : 12));
+    room("symbols' names", table.strings, table.strings_size);
+    if (type == 1 && !relocations.empty())
+        f->fixes = [bytes = in.bytes, relocations, symbols = table.symbols, count = table.count, wide, little] {
+            // (Those against a symbol: its address added to what is there. The rest are right already.)
+            std::vector<BinFix> out;
+            BinBytes from{*bytes, little};
+            for (const Relocated& s : relocations)
+                for (u64 i = 0; i < s.count && from.ok; ++i) {
+                    const u64 where = from.at(s.at + 8 * i, 4), info = from.at(s.at + 8 * i + 4, 4);
+                    const u64 number = little ? info & 0xffffff : info >> 8;
+                    const bool external = little ? info >> 27 & 1 : info >> 4 & 1;
+                    const u64 length = little ? info >> 25 & 3 : info >> 5 & 3, kind = little ? info >> 28 : info & 15;
+                    if (!external || kind || number >= count || where & 0x80000000) continue;
+                    out.push_back({BinFix::kAdd, static_cast<u8>(1u << length), s.section, ~0u, where, from.at(symbols + number * (wide ? 16 : 12) + 8, wide ? 8 : 4)});
+                }
+            return out;
+        };
 
     // The symbols. Among them, the linker's notes (stabs) of the objects it
     // took each function and variable from.
@@ -297,9 +337,11 @@ bool universal_read(const BinInput& in, BinFile* f, std::string* why) {
         const BinFormat* const format = bin_format(p.name, part.substr(0, 4096));
         p.what = format ? format->name : "";
         p.opens = format;
+        f->extents.push_back({"the program for " + p.name, p.offset, part.size(), static_cast<u32>(i)});
         f->parts.push_back(std::move(p));
     }
     if (!b.ok) return *why = "cut short in its list of processors", false;
+    f->extents.push_back({"file header", 0, 8 + n * each, ~0u});
     return true;
 }
 
