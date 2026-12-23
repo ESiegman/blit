@@ -168,6 +168,7 @@ class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
 class DeviceUpdateFeature;
+class FlashDumpFeature;
 class FlashWearFeature;
 class BleFeature;
 class KconfigFeature;
@@ -2067,6 +2068,7 @@ private:
     CanFeature& can_bus();
     DeviceUpdateFeature& device_updates();
     FlashWearFeature& flash_wear();
+    FlashDumpFeature& flash_dump();
     BleFeature& ble();
     KconfigFeature& kconfig();
     StackFeature& stack_depth();

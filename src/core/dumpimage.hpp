@@ -7,7 +7,9 @@
 // variables, memory, the threads) is shown of the dump.
 //
 // A kind of dump is a row of dump_formats(): Zephyr's (subsys/debug/
-// coredump), as text in a log ("#CD:5a45...") and as the bytes themselves.
+// coredump), as text in a log ("#CD:5a45..."), as the bytes themselves and
+// as its flash backend saves them; ESP-IDF's (dumpesp.hpp), as its flash
+// partition and a log have it.
 // What a processor's registers are numbered is a row of dump_machines().
 //
 // Everything in a dump is a board's word, often cut short by the crash it
@@ -36,11 +38,23 @@ struct DumpMachine {
 };
 const std::vector<DumpMachine>& dump_machines();
 
+// gdb's numbers for the registers of an Xtensa core, which differ by the
+// chip and the toolchain that made its gdb (Zephyr's scripts/coredump/
+// gdbstubs/arch/xtensa.py): the first of a0 to a15, the first of LBEG, LEND
+// and LCOUNT; -1 for one the core has not.
+struct XtensaRegs {
+    u8 soc, toolchain;  // (Zephyr's numbers for them; toolchain 0: any)
+    u32 g;              // the g packet's registers
+    int pc, exccause, excvaddr, sar, ps, scompare1, a0, lbeg, windowbase, windowstart;
+};
+const XtensaRegs* xtensa_regs(u8 soc, u8 toolchain);  // (null: not known)
+
 struct DumpThread {
     u64 id = 0;         // its thread object's address (0: not known)
     std::string name;   // "main" ("" not known)
-    std::string state;  // "running", "pending", "suspended"
-    int priority = 0;
+    std::string state;  // "running", "pending", "suspended" ("" not known)
+    static constexpr int kNoPriority = 1 << 30;
+    int priority = 0;   // (kNoPriority: not known)
     bool current = false;     // the one that was running
     std::map<u32, u64> regs;  // by gdb's numbers; one not here is not known
 };
@@ -53,6 +67,9 @@ struct DumpImage {
     std::string detail;  // what the processor says of it, where the dump or the log does: "Load access fault"
     std::vector<std::string> log;  // the lines of the log that told of the crash, without their times
     bool cut = false;    // it ends before its end
+    u64 fault = 0;       // where it went wrong, where that is not the PC it stopped at (0: it is): abort()'s caller
+    std::string chip;        // the chip it says it is of, as its maker's tools name it: "esp32s3" ("" it says none)
+    std::string elf_sha256;  // the start of its program's ELF's SHA-256, in hex, as much as it keeps ("" it says none)
     struct Block {
         u64 addr = 0;
         std::string bytes;
@@ -85,6 +102,19 @@ std::shared_ptr<DumpImage> dump_read(std::string_view bytes, const Elf* elf, std
 // A log line without what the logger puts before its text (its time,
 // level and module): "[00:00:00.120,000] <err> os: ***** MPU FAULT *****".
 std::string_view dump_log_text(std::string_view line);
+
+// What Zephyr's flash backend writes before a dump: where the dump is after
+// it, its bytes, and what is wrong with it ("" nothing).
+struct ZephyrFlashHeader {
+    u32 at = 0;
+    u64 size = 0;
+    u16 sum = 0;  // (its bytes added up)
+    std::string why;
+};
+bool zephyr_flash_header(std::string_view bytes, ZephyrFlashHeader* h);
+
+// How a thread is said beside its name: "pending, priority 5" ("" nothing is known).
+std::string dump_thread_words(const DumpThread& t);
 
 // Whether the dump was made by this ELF's program, as far as can be told:
 // "" when it may be, else why not.

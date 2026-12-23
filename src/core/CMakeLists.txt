@@ -26,6 +26,8 @@ add_library(blit_core STATIC
   cxxtext.cpp
   dot.cpp
   editor.cpp
+  dumpesp.cpp
+  dumpflash.cpp
   dumpimage.cpp
   dumpserver.cpp
   elf.cpp

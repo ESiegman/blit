@@ -11,6 +11,7 @@ target_sources(blit PRIVATE
   benchres.cpp
   bibtex.cpp
   boardcmd.cpp
+  dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp

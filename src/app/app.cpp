@@ -63,6 +63,7 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -2889,6 +2890,7 @@ void App::handle_event(const SDL_Event& e) {
             if (cfg_.git) git_->refresh();
             config_sync().look();  // (a commit or a push made elsewhere)
             script_focus(true);  // and init.lua, if it was changed in another program
+            flash_dump().look_again();  // (a board plugged in meanwhile: a crash dump in its flash)
             profiles_check();    // (and the profiles for the display it is on)
             dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
@@ -3950,6 +3952,7 @@ bool App::loop_once(int block_ms) {
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    flash_dump().tick(); // (a connected board looked at for a crash dump in its flash)
     netlist().sync();   // (a vendor's schematic, for a new theme or font)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
@@ -4095,6 +4098,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("ble"), "ble");
     add(feature_busy("device updates"), "device updates");
     add(feature_busy("flash wear"), "flash wear");
+    add(feature_busy("crash dumps in flash"), "crash dumps in flash");
     add(debug().board_ending(), "board debugger");
     add(const_cast<App*>(this)->modal().shell_busy(), "shell");
     add(workbench_busy(), "workbench");

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "dumpesp.hpp"
+#include "sha256.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -85,12 +87,7 @@ constexpr Vector kX86Vectors[] = {
 // that made its gdb (scripts/coredump/gdbstubs/arch/xtensa.py): PC,
 // EXCCAUSE, EXCVADDR, SAR, PS, SCOMPARE1, A0 (to A15 after it), LBEG (LEND
 // and LCOUNT after it), WINDOWBASE and WINDOWSTART; -1 not dumped.
-struct XtensaRow {
-    u8 soc, toolchain;  // (toolchain 0: any)
-    u32 g;              // the g packet's registers
-    int pc, exccause, excvaddr, sar, ps, scompare1, a0, lbeg, windowbase, windowstart;
-};
-constexpr XtensaRow kXtensas[] = {
+constexpr XtensaRegs kXtensas[] = {
     {1, 0, 111, 0, 77, 83, 33, 38, 39, 89, -1, 34, 35},             // sample_controller
     {2, 0, 105, 0, 143, 149, 68, 73, 76, 157, 65, 69, 70},          // ESP32
     {4, 0, 105, 0, 99, 115, 65, 70, -1, 155, -1, 66, 67},           // ESP32-S2
@@ -113,9 +110,7 @@ bool xtensa_block(std::string_view data, DumpImage& d, DumpThread& t, std::strin
     const u8 soc = static_cast<u8>(r.get(1));
     const u32 version = static_cast<u32>(r.get(2));
     const u8 toolchain = version >= 2 ? static_cast<u8>(r.get(1)) : 1;
-    const XtensaRow* row = nullptr;
-    for (const XtensaRow& x : kXtensas)
-        if (x.soc == soc && (x.toolchain == 0 || x.toolchain == toolchain)) row = &x;
+    const XtensaRegs* row = xtensa_regs(soc, toolchain);
     if (!row) {
         *why = "its Xtensa core (number " + std::to_string(soc) + ") is not one blit knows the registers of";
         return false;
@@ -430,6 +425,30 @@ std::shared_ptr<DumpImage> zephyr_binary(std::string_view bytes, const Elf* elf,
 
 bool is_zephyr_binary(std::string_view b) { return b.size() >= 12 && b.starts_with("ZE") && b[3] == 0 && b[2] >= 1 && b[2] <= 8 && b[5] == 0; }
 
+// As the flash backend saves it: its header ('C', 'D', version, size,
+// flags, checksum, error; packed), as many bytes on as the flash is written
+// at a time, then the dump.
+bool is_zephyr_flash(std::string_view b) {
+    ZephyrFlashHeader h;
+    return zephyr_flash_header(b, &h);
+}
+std::shared_ptr<DumpImage> zephyr_flash(std::string_view bytes, const Elf* elf, std::string* why) {
+    ZephyrFlashHeader h;
+    if (!zephyr_flash_header(bytes, &h)) return *why = "it is not what Zephyr's flash backend writes", nullptr;
+    if (!h.why.empty()) return *why = h.why, nullptr;
+    bytes.remove_prefix(h.at);
+    const bool whole = bytes.size() >= h.size;
+    if (whole) {
+        bytes = bytes.substr(0, static_cast<size_t>(h.size));
+        u16 sum = 0;
+        for (const char c : bytes) sum = static_cast<u16>(sum + static_cast<unsigned char>(c));
+        if (sum != h.sum) return *why = "its checksum is not its bytes': the flash was written over, or the dump was not written whole", nullptr;
+    }
+    const std::shared_ptr<DumpImage> d = zephyr_binary(bytes, elf, why);
+    if (d && !whole) d->cut = true;
+    return d;
+}
+
 constexpr std::string_view kPrefix = "#CD:";
 bool is_zephyr_log(std::string_view b) { return b.find("#CD:BEGIN#") != std::string_view::npos; }
 
@@ -528,6 +547,37 @@ std::shared_ptr<DumpImage> zephyr_log(std::string_view text, const Elf* elf, std
 
 }  // namespace
 
+bool zephyr_flash_header(std::string_view b, ZephyrFlashHeader* h) {
+    if (b.size() < 32 || !b.starts_with(std::string_view("CD\x01\0", 4))) return false;
+    // (Its size is a size_t: what follows it says whether the chip is one of 64 bits.)
+    for (const u32 word : {4u, 8u}) {
+        Reader r{b.substr(4)};
+        const u64 size = r.get(word);
+        r.get(2);  // flags: none yet
+        const u16 sum = static_cast<u16>(r.get(2));
+        const i64 error = static_cast<i32>(static_cast<u32>(r.get(4)));
+        const u32 packed = 12 + word;
+        u32 at = 0;
+        for (u32 write = 1; write <= 512 && !at; write *= 2)
+            if (const u32 a = (packed + write - 1) / write * write; a < b.size() && is_zephyr_binary(b.substr(a))) at = a;
+        if (!at || (word == 4 && at >= 20 && at < 32 && size == 0)) continue;
+        if (word == 8 && size > 1ull << 32) continue;
+        h->at = at, h->size = size, h->sum = sum;
+        if (error) h->why = "the board met an error as it wrote it (" + std::to_string(error) + "), and it is not whole";
+        else if (size < 12) h->why = "its header says it is empty";
+        return true;
+    }
+    h->why = "its header is not followed by a dump of Zephyr's";
+    return true;
+}
+
+const XtensaRegs* xtensa_regs(u8 soc, u8 toolchain) {
+    const XtensaRegs* row = nullptr;
+    for (const XtensaRegs& x : kXtensas)
+        if (x.soc == soc && (x.toolchain == 0 || toolchain == 0 || x.toolchain == toolchain)) row = &x;
+    return row;
+}
+
 const std::vector<DumpMachine>& dump_machines() {
     // (gdb's numbers: arm-m-profile's r0 to r15 and xPSR, riscv's x0 to x31
     // and pc, aarch64's x0 to x30, sp, pc and cpsr, i386's and amd64's own
@@ -542,7 +592,10 @@ const std::vector<DumpMachine>& dump_machines() {
 const std::vector<DumpFormat>& dump_formats() {
     static const std::vector<DumpFormat> k = {
         {"Zephyr", is_zephyr_binary, zephyr_binary, {}, {}},
+        {"Zephyr's flash", is_zephyr_flash, zephyr_flash, {}, {}},
+        {"ESP-IDF", is_esp_dump, esp_dump_read, {}, {}},
         {"Zephyr's log", is_zephyr_log, zephyr_log, "#CD:BEGIN#", "#CD:END#"},
+        {"ESP-IDF's log", is_esp_dump_log, esp_dump_read_log, "= CORE DUMP START =", "= CORE DUMP END ="},
     };
     return k;
 }
@@ -608,6 +661,10 @@ std::string_view dump_log_text(std::string_view line) {
 std::string dump_mismatch(const DumpImage& d, const Elf& elf) {
     if (elf.machine() != d.machine.elf || (d.machine.elf != 94 && elf.address_size() != d.machine.word))
         return "the dump is of a program for " + std::string(d.machine.name) + ", and the ELF is one for " + elf.machine_name() + (elf.wide() ? " (64-bit)" : "");
+    if (!d.elf_sha256.empty()) {
+        const std::string own = sha256_hex(elf.bytes()).substr(0, d.elf_sha256.size());
+        return own == d.elf_sha256 ? std::string() : "it was made by another build: its ELF's SHA-256 begins " + d.elf_sha256.substr(0, 16) + ", and this one's " + own.substr(0, 16);
+    }
     // Where it stopped is code of the program's, unless it jumped out of it:
     // then its caller is. Neither: another build's.
     auto code = [&](u64 a) { return a && elf.function_at(d.machine.elf == 40 ? a & ~1ull : a) != nullptr; };
@@ -619,8 +676,15 @@ std::string dump_mismatch(const DumpImage& d, const Elf& elf) {
     return "the dump stopped at " + hex_u64(d.pc()) + ", which is no code of this ELF: it is another build's";
 }
 
+std::string dump_thread_words(const DumpThread& t) {
+    std::string s = t.state;
+    if (t.id && t.priority != DumpThread::kNoPriority) s += (s.empty() ? "" : ", ") + ("priority " + std::to_string(t.priority));
+    return s;
+}
+
 std::vector<u64> dump_addresses(const DumpImage& d) {
     std::vector<u64> out;
+    if (d.fault) out.push_back(d.fault);
     for (const DumpThread& t : d.threads)
         if (const auto it = t.regs.find(d.machine.pc); it != t.regs.end()) out.push_back(it->second);
     return out;
@@ -629,7 +693,7 @@ std::vector<u64> dump_addresses(const DumpImage& d) {
 FaultReport dump_report(const DumpImage& d, const std::map<u64, SourceFrame>& where) {
     FaultReport r;
     r.fault = true;
-    r.pc = d.pc();
+    r.pc = d.fault ? d.fault : d.pc();
     auto place = [&](u64 a) {
         const auto it = where.find(a);
         if (it == where.end() || it->second.function.empty()) return hex_u64(a);
@@ -646,8 +710,8 @@ FaultReport dump_report(const DumpImage& d, const std::map<u64, SourceFrame>& wh
     line(r.cause, 2, r.pc);
     if (d.cut) line("The dump ends before its end: what it does not hold is shown as unavailable.", 4);
     line("");
-    line(d.format + "'s dump of a " + std::string(d.machine.name) + " program", 4);
-    line("PC  " + hex_u64(r.pc) + "  " + place(r.pc), 0, r.pc);
+    line(d.format + "'s dump of a program for " + std::string(d.machine.name) + (d.chip.empty() ? std::string() : " (" + d.chip + ")"), 4);
+    line("PC  " + hex_u64(d.pc()) + "  " + place(d.pc()), 0, d.pc());
     if (!d.log.empty()) {
         line("");
         line("What the log said", 3);
@@ -659,7 +723,8 @@ FaultReport dump_report(const DumpImage& d, const std::map<u64, SourceFrame>& wh
         for (const DumpThread& t : d.threads) {
             const auto it = t.regs.find(d.machine.pc);
             const u64 pc = it == t.regs.end() ? 0 : it->second;
-            line((t.name.empty() ? hex_u64(t.id) : t.name) + "  " + t.state + ", priority " + std::to_string(t.priority) + (pc ? "  " + place(pc) : std::string()), 0, pc);
+            const std::string words = dump_thread_words(t);
+            line((t.name.empty() ? hex_u64(t.id) : t.name) + (words.empty() ? "" : "  " + words) + (pc ? "  " + place(pc) : std::string()), 0, pc);
         }
     }
     return r;

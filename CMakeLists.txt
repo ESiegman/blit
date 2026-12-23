@@ -217,6 +217,11 @@ if(BLIT_DEV)
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
   add_test(NAME dump COMMAND blit_dump_test ${CMAKE_SOURCE_DIR}/tests/zephyr)
+
+  # The crash dump a board keeps in its flash (tests/flashdump_test.cpp).
+  add_executable(blit_flashdump_test tests/flashdump_test.cpp src/editor/dumpplace.cpp)
+  target_link_libraries(blit_flashdump_test PRIVATE blit_core)
+  add_test(NAME flashdumpread COMMAND blit_flashdump_test ${CMAKE_SOURCE_DIR}/tests/flashdump ${CMAKE_SOURCE_DIR}/tests/zephyr)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
@@ -1341,6 +1346,8 @@ if(BLIT_DEV)
     blit_drive_test(blockram)
     # What the flash will hold: a bitstream over the firmware, partitions over each other, memory regions full after a build.
     blit_drive_test(flashlayout)
+    # The crash dump a board keeps in its flash: read by (a stand-in) probe-rs, OpenOCD and esptool, opened, refused, said.
+    blit_drive_test(flashdump)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.

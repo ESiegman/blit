@@ -273,4 +273,33 @@ bool board_memory_values(std::string_view out, u64 at, u32 count, int bits, std:
     return std::ranges::all_of(have, [](bool h) { return h; });
 }
 
+size_t board_flash_pieces(u64 size) { return static_cast<size_t>((size + kBoardReadMost - 1) / kBoardReadMost); }
+
+BoardMemory board_flash_read(const Board& b, u64 at, u64 size, const std::string& file) {
+    BoardMemory all;
+    for (size_t i = 0; i < board_flash_pieces(size); ++i) {
+        const u64 done = i * u64{kBoardReadMost};
+        const BoardMemory m = board_memory_read(b, at + done, static_cast<u32>(std::min<u64>(size - done, kBoardReadMost) / 4), 32);
+        if (m.command.empty()) return m;
+        const std::string out = sh_word(file + "." + std::to_string(i));
+        // (What it printed is shown only when it fails: it is the dump's bytes otherwise.)
+        all.command += (i ? " && ( " : "( ") + m.command + " ) >" + out + " || { s=$?; tail -n 30 " + out + "; exit $s; }";
+        all.tool = m.tool;
+    }
+    return all;
+}
+
+bool board_flash_bytes(const std::vector<std::string>& texts, u64 at, u64 size, std::string* bytes) {
+    bytes->clear();
+    if (texts.size() != board_flash_pieces(size)) return false;
+    for (size_t i = 0; i < texts.size(); ++i) {
+        const u64 done = i * u64{kBoardReadMost};
+        std::vector<u32> values;
+        if (!board_memory_values(texts[i], at + done, static_cast<u32>(std::min<u64>(size - done, kBoardReadMost) / 4), 32, &values)) return false;
+        for (const u32 v : values)
+            for (int k = 0; k < 4; ++k) *bytes += static_cast<char>(v >> (8 * k));
+    }
+    return true;
+}
+
 }  // namespace blit

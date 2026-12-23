@@ -95,6 +95,7 @@
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
@@ -1021,6 +1022,7 @@ void App::run_script(const char* script) {
         if (what == "irqs" || what == "protection" || what == "rings") return chip().dump(what);
         if (what == "memory") return bram().dump();
         if (what == "flashlayout") return flash_layout().dump();
+        if (what == "flashdump") return flash_dump().dump();
         return embedded().dump(what);
     };
     std::string_view rest = script;
