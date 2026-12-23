@@ -162,6 +162,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::vector<std::string> pytest_args() override { return command_words(f.workspace_.config().python_pytest_args); }
     std::string python_named(const std::string& python, const std::string& root) override { return f.python_.python_named(python, root); }
     bool ran_there(const std::string& dir) override { return f.build_.ran_there(dir); }
+    bool sim_debug() override { return f.debug_.debug_sim_here(); }
     void board_stopped(bool stopped) override { f.debug_.board_stopped_tell(stopped); }
     void plot_show(const std::string& path) override { f.panels_.show_waves(path, false, false); }
     void plot_changed(const std::string& path) override { f.panels_.waves_changed(path); }

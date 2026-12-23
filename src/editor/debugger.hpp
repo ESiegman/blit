@@ -171,6 +171,7 @@ public:
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
+        virtual bool sim_debug() { return false; }  // (F5 on an HDL file, nothing else chosen: its project's simulation debugged; false: it says none)
         virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
         // A frame's source that is not here (built in a container, on CI,
         // on another machine): as the paths map has it (paths.map, and those
@@ -235,6 +236,9 @@ public:
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
     void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, through blit --matlab-dap)
+    // A simulation line by line, through blit --sim-dap (simdap.cpp), given `arguments`; `stopped` before each stop.
+    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped);
+    bool debug_simulation() const;
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});

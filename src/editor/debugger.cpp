@@ -848,6 +848,7 @@ struct Debugger::State : DebugSession {
         std::string program, expression;
         std::function<void(const std::string&)> then;
     } stop_call;
+    std::function<void(u64, const std::string&)> sim_stopped;  // (debug_sim's)
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
     bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
@@ -1191,7 +1192,7 @@ struct Debugger::State : DebugSession {
         return it == formats.end() ? 0 : it->second;
     }
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize, kOrigin, kOperand, kHit, kRecord, kMoreFrames };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize, kOrigin, kOperand, kHit, kRecord, kMoreFrames, kClock };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -4134,6 +4135,21 @@ void Debugger::debug_matlab(const BuildTask& rc) {
                  ": its stack, variables and stepping in the Debug tab");
 }
 
+// A simulation debugged line by line: blit's own adapter (blit --sim-dap,
+// simdap.cpp) builds it to be stopped and drives its simulator; at each stop
+// it says the design's time first, and the waves as far as there.
+void Debugger::debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) {
+    State& u = *s_;
+    if (u.state != State::kIdle) return host_.notify("The debugger is running a program: \"Stop debugging\" first", 1);
+    u.sim_stopped = std::move(stopped);
+    if (!debug_open({}, root, false, sh_word(program_path()) + " --sim-dap")) return;
+    debug_begin("launch", arguments);
+    if (!host_.panel_px()) host_.panel_toggle();
+    host_.panel_show_debug();
+}
+
+bool Debugger::debug_simulation() const { return s_->state != State::kIdle && s_->adapter.ends_with(" --sim-dap"); }
+
 void Debugger::debug_start() {
     State& u = *s_;
     if (u.state == State::kStopped) return debug_command("continue");
@@ -4181,6 +4197,7 @@ void Debugger::debug_start() {
             return debug_matlab(rc);
         }
     }
+    if (u.program.empty() && u.from.empty() && host_.sim_debug()) return;  // (an HDL file in front: its simulation)
     if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
         if (std::string made = host_.build_program(); !made.empty()) {
             u.program = std::move(made);
@@ -6335,7 +6352,7 @@ void Debugger::debug_command(const std::string& what) {
     u.values_keep();  // (the next stop's values that differ, marked changed)
     for (State::Watch& w : u.watches) w.before = w.failed ? std::string() : w.value;
     // (One it refuses, gdb's step out of main, leaves it stopped where it was: debug_refused.)
-    const std::string said = what == "next" ? "step over" : what == "stepIn" ? "step in" : what == "stepOut" ? "step out" : what;
+    const std::string said = what == "next" ? "step over" : what == "stepIn" ? "step in" : what == "stepOut" ? "step out" : what == "blitStepClock" ? "step to the next clock edge" : what;
     u.dap->request(what, "{\"threadId\":" + std::to_string(u.thread) + (by_instruction ? ",\"granularity\":\"instruction\"" : "") + (u.freeze ? ",\"singleThread\":true" : "") + "}",
                    [this, stops = u.stops, said](const Dap::Message& m) {
                        if (!m.success) debug_refused(stops, said, m.message);
@@ -6909,7 +6926,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.state = State::kRunning;
             u.gdb = u.dap->errors().find(kGdbSays) != std::string::npos;  // (said before it started: here by now)
             u.rocm = u.dap->errors().find("blit-debugger: gdb (rocgdb)") != std::string::npos;
-            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
+            u.used = !u.python.empty() ? "debugpy" : u.script ? u.script->name : u.rocm ? "rocgdb" : u.board ? "gdb" : u.adapter.ends_with("--matlab-dap") ? "MATLAB's" : debug_simulation() ? "the simulator's" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
             // A run configuration's commands for the debugger, before the
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
@@ -7002,6 +7019,8 @@ void Debugger::debug_sync_session(bool* stopped) {
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
             if (!args.empty()) static_cast<State&>(u).children.push_back(std::move(args));
+        } else if (m.name == "blitSimStopped") {  // (a simulation's time, and its waves: before its stop, or as they are ready)
+            if (u.sim_stopped) u.sim_stopped(static_cast<u64>(std::max<i64>(0, b["ps"].integer())), std::string(b["waves"].str()));
         } else if (m.name == "blitChild" && u.script) {
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
@@ -8283,6 +8302,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         control(State::kOver, "\xE2\x86\xB7", "Step over", "F10");
         control(State::kInto, "\xE2\x86\x93", "Step into", "F7");
         control(State::kOut, "\xE2\x86\x91", "Step out", "Shift+F11");
+        if (debug_simulation()) control(State::kClock, "\xE2\x86\xA6", "Step a clock", "");
         if (u.back()) {  // (a replay's, a recording's: backwards too)
             control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Shift+F10");
             control(State::kBackOut, "\xE2\x86\x9F", "Step back out", host_.chord_text(SDLK_F11, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
@@ -8770,6 +8790,7 @@ void Debugger::debug_do(u32 i) {
         case State::kBackContinue: debug_reverse("continue"); break;
         case State::kInto: debug_command("stepIn"); break;
         case State::kOut: debug_command("stepOut"); break;
+        case State::kClock: debug_command("blitStepClock"); break;
         case State::kStop: debug_command("stop"); break;
         case State::kRestart: debug_restart(); break;
         case State::kAttachBoard: debug_board(true); break;

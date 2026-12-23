@@ -35,7 +35,7 @@ def tab(b):
     """The inspector's tab in front, by the keys it says."""
     keys = b.one("bindump").split("|")[1].strip()
     for name, start in (("Overview", "Enter opens a library"), ("Sections", "Enter its bytes"), ("Hex", "n p the next"), ("Symbols", "Enter its source"),
-                        ("Size", "Enter opens and shuts"), ("Instructions", "Enter the line's source"), ("Compare", "c ")):
+                        ("Debug info", "Enter opens and shuts \u00b7 o its types"), ("Size", "Enter opens and shuts"), ("Instructions", "Enter the line's source"), ("Compare", "c ")):
         if keys.startswith(start):
             return name
     return keys
@@ -52,7 +52,7 @@ def test_a_program(t):
     b = t.blit(p + "/prog.c", size="1600x900", cwd=p)
     try:
         b("open:" + p + "/prog-x64.elf;settle")
-        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare")
+        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare 8 Debug info")
         lines = page(b)
         t.check("what it is", lines[0], "prog-x64.elf \u00b7 ELF \u00b7 executable, at any address \u00b7 x86-64 \u00b7 7.4 KB in memory \u00b7 5.9 KB file \u00b7 entry 0x00001612")
         t.check("the library it needs, found beside it as its run path says", [l for l in lines if "libhelp" in l], ["  libhelp.so  " + p + "/libhelp.so"])
@@ -62,14 +62,14 @@ def test_a_program(t):
         b("bindump:click:.text;frame")
         t.check("a section pressed: its line", (tab(b), b.one("bindump:strip").count(" chosen")), ("Hex", 1) if tab(b) == "Hex" else ("Sections", 1))
         went = []
-        for k in "1234567":
+        for k in "12345678":
             b("key:" + k + ";settle;frame")
             went.append(tab(b))
-        t.check("1 to 7: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare"])
+        t.check("1 to 8: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare", "Debug info"])
         b("key:Tab;frame")
         t.check("Tab: round to the first", tab(b), "Overview")
         b("key:shift+Tab;frame")
-        t.check("Shift+Tab: back", tab(b), "Compare")
+        t.check("Shift+Tab: back", tab(b), "Debug info")
         b("key:4;settle;frame")
         lines = page(b)
         t.check("a symbol needed, and the library that gives it", [re.sub(r"\s+", " ", l).strip() for l in lines if l.startswith("  help ")], ["help needed global libhelp.so"])
@@ -107,6 +107,39 @@ def test_other_formats(t):
         t.check("an archive's member, in an inspector of its own", (b.one("tabsdump").split(" | ")[-1], page(b)[0].split(" \u00b7 ")[1:3]), ("libprog.a(prog.o)", ["ELF", "object"]))
         b("open:" + p + "/help-universal.o;settle")
         t.check("a file for two processors", [l.split()[0] for l in page(b) if l.endswith("  Mach-O")], ["x86-64", "AArch64"])
+    finally:
+        b.close()
+
+
+def test_what_each_byte_is(t):
+    # The size by section, source file, symbol and template, against another
+    # build; the debug information, its variables' bytes and functions'
+    # sources. (One program by two compilers: tests/debuginfo.)
+    t.init(INIT)
+    p = t.path("d")
+    shutil.copytree(os.path.join(t.here, "debuginfo"), p)
+    b = t.blit(p + "/shapes.cpp", size="1600x900", cwd=p)
+    try:
+        b("open:" + p + "/gcc5.elf;settle;key:5;settle;frame")
+        t.check("the memory's regions first", (tab(b), page(b)[1]), ("Size", "from gcc5.elf (ELF)"))
+        went = []
+        for _ in range(4):
+            b("key:b;settle;frame")
+            went.append((page(b)[0], page(b)[1]))
+        t.check("each way adds up to the file", went, [("13.8 KB in the file \u00b7 928 B in memory", "by " + w) for w in ("section", "source file", "symbol", "template")])
+        t.check("a template's copies together", [l.split("  ")[-1] for l in page(b) if "shop::Ring" in l], ["\u25b8 shop::Ring<\u2026>"])
+        b("key:c;key:ctrl+U;text:" + p + "/gcc4.elf;key:Return;settle;key:b;settle;key:b;settle;frame")
+        t.check("against another build", (page(b)[1], [re.sub(r"\s+", " ", l).strip() for l in page(b) if ".debug_loc " in l]), ("by section, compared with gcc4.elf", ["\u2212197 B \u25b8 .debug_loc (gone)"]))
+        b("key:8;settle;frame")
+        t.check("what each file added", (tab(b), [l.split()[-1] for l in page(b) if l.startswith("\u25b8")]), ("Debug info", ["shapes.cpp", "scale.cpp"]))
+        b("key:v;key:v;frame")
+        b(go_to(page(b), "  0x00402020 ") + "key:x;settle;frame")
+        t.check("a variable's bytes", (tab(b), [l[:21] for l in page(b) if l.startswith("00402020")]), ("Hex", ["00402020  01 00 00 00"]))
+        b("key:8;key:v;frame")
+        b(go_to(page(b), "\u25b8 0x0040031f ") + "key:Return;settle;frame")
+        t.check("a function's own", [re.split(r"\s{2,}", l.strip())[:4] for l in page(b) if l.startswith("      variable")], [["variable", "wide", "const int", "rax"]])
+        b(go_to(page(b), "\u25be 0x0040031f ") + "key:g;settle;frame")
+        t.check("its source", re.search(r"^scale\.cpp \|.* Ln 6,", b.one("statusdump")) is not None, True)
     finally:
         b.close()
 

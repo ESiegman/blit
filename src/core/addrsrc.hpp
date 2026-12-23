@@ -56,6 +56,8 @@ public:
     bool has_debug() const;
     // The compilation units found (for the tests and the benchmarks).
     size_t units() const;
+    // Every source file its units' line tables name, once each.
+    std::vector<std::string> files() const;
     // Every unit's tables read now (the benchmark's measure of the whole).
     void read_all() const;
 
@@ -66,7 +68,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// A C++ (Itanium ABI) name demangled; the name unchanged when it is not one.
+// A C++ (Itanium ABI) or Rust (v0) name demangled; the name unchanged when it is not one.
 std::string demangled(std::string_view name);
 
 // A frame as `addr2line -pfiC` prints it: "pid_step at /p/motor.c:212",

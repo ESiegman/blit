@@ -1,0 +1,123 @@
+ELF SONAME changed
+Leaf changes summary: 19 artifacts changed (1 filtered out)
+Changed leaf types summary: 9 (1 filtered out) leaf types changed
+Removed/Changed/Added functions summary: 0 Removed, 7 Changed, 0 Added function
+Removed/Changed/Added variables summary: 1 Removed, 1 Changed, 1 Added variable
+
+SONAME changed from 'libmore.so.1' to 'libmore.so.2'
+
+7 functions with some sub-type change:
+
+  [C] 'function int add(int)' at more.c:5:1 has some sub-type changes:
+    parameter 2 of type 'int' was added
+
+  [C] 'function int cbf(cb)' at more.c:3:1 has some sub-type changes:
+    parameter 1 of type 'typedef cb' changed:
+      underlying type 'int (int)*' changed:
+        pointer type changed from: 'int (int)*' to: 'int (int, int)*'
+
+  [C] 'function int drop(int, int)' at more.c:5:1 has some sub-type changes:
+    parameter 2 of type 'int' was removed
+
+  [C] 'function void ret()' at more.c:5:1 has some sub-type changes:
+    return type changed:
+      type name changed from 'void' to 'int'
+      type size changed from 0 to 32 (in bits)
+
+  [C] 'function int same(handle_t2)' at more.c:3:1 has some sub-type changes:
+    parameter 1 of type 'typedef handle_t2' changed:
+      underlying type 'int' changed:
+        type name changed from 'int' to 'unsigned int'
+
+  [C] 'function unsigned int sgn(int)' at more.c:5:1 has some sub-type changes:
+    return type changed:
+      type name changed from 'unsigned int' to 'int'
+    parameter 1 of type 'int' changed:
+      type name changed from 'int' to 'unsigned int'
+
+  [C] 'function int va(const char*, int)' at more.c:5:1 has some sub-type changes:
+    parameter 2 of type 'int' changed:
+      type name changed from 'int' to 'variadic parameter type'
+      type size changed from 32 to 0 (in bits)
+
+1 Removed variable:
+
+  [D] 'int gonevar'    {gonevar}
+
+1 Added variable:
+
+  [A] 'int newvar'    {newvar}
+
+1 Changed variable:
+
+  [C] 'int arr[4]' was changed to 'int arr[8]' at more.h:16:1:
+    size of symbol changed from 16 to 32
+    type of variable changed:
+      type name changed from 'int[4]' to 'int[8]'
+      array type size changed from 128 to 256
+      array type subrange 1 changed length from 4 to 8
+
+'struct Bits at more.h:7:1' changed:
+  there are data member changes:
+    'unsigned int b' offset changed from 3 to 4 (in bits)
+  one impacted interface:
+    function int bits(Bits*)
+
+'struct Gone at more.h:3:1' changed:
+  type size changed from 64 to 32 (in bits)
+  1 data member deletion:
+    'int a', at offset 0 (in bits) at more.h:3:1
+  there are data member changes:
+    'int b' offset changed from 32 to 0 (in bits)
+  one impacted interface:
+    function int gone(Gone*)
+
+'struct Inner at more.h:5:1' changed:
+  type size changed from 32 to 64 (in bits)
+  there are data member changes:
+    type 'int' of 'Inner::q' changed:
+      type name changed from 'int' to 'long int'
+      type size changed from 32 to 64 (in bits)
+  one impacted interface:
+    function int outer(Outer*)
+
+'struct Opaque at more.c:4:1' changed:
+  type size changed from 32 to 64 (in bits)
+  1 data member insertion:
+    'int more', at offset 32 (in bits) at more.c:4:1
+  one impacted interface:
+    function int opq(Opaque*)
+
+'struct Outer at more.h:6:1' changed:
+  type size changed from 64 to 128 (in bits)
+  there are data member changes:
+    type 'struct Inner' of 'Outer::in' changed, as reported earlier
+    'int z' offset changed from 32 to 64 (in bits)
+  one impacted interface:
+    function int outer(Outer*)
+
+'struct Pad at more.h:1:1' changed:
+  1 data member insertion:
+    'char extra', at offset 8 (in bits) at more.h:1:1
+  one impacted interface:
+    function int pad(Pad*)
+
+'struct Tail at more.h:2:1' changed:
+  type size changed from 32 to 64 (in bits)
+  1 data member insertion:
+    'int more', at offset 32 (in bits) at more.h:2:1
+  one impacted interface:
+    function int tail(Tail*)
+
+'struct Ty at more.h:4:1' changed:
+  there are data member changes:
+    type 'float' of 'Ty::b' changed:
+      type name changed from 'float' to 'int'
+  one impacted interface:
+    function int ty(Ty*)
+'union U at more.h:8:1' changed:
+  type size changed from 32 to 64 (in bits)
+  1 data member insertion:
+    'double d' at more.h:8:1
+  one impacted interface:
+    function int un(U*)

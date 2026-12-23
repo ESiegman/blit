@@ -14,9 +14,16 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  binabi.cpp
+  binabicc.cpp
+  binabicommit.cpp
+  binabigail.cpp
+  binabitab.cpp
   binarchive.cpp
+  binbreak.cpp
   bincode.cpp
   bincompare.cpp
+  bindebug.cpp
   binelf.cpp
   binfile.cpp
   binhex.cpp
@@ -88,7 +95,10 @@ target_sources(blit PRIVATE
   datafile.cpp
   datagen.cpp
   debugformat.cpp
+  debuginfo.cpp
   debugger.cpp
+  debugshare.cpp
+  debugsplit.cpp
   debugtext.cpp
   dejagnutests.cpp
   d2.cpp
@@ -116,6 +126,7 @@ target_sources(blit PRIVATE
   doclib.cpp
   docpdf.cpp
   docstub.cpp
+  dwarfwords.cpp
   editorconfig.cpp
   embcheck.cpp
   energy.cpp
@@ -379,9 +390,15 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  simbuild.cpp
+  simdap.cpp
+  simdrive.cpp
+  simprobe.cpp
+  simprobevhdl.cpp
   simprof.cpp
   simcheckpoint.cpp
   simrun.cpp
+  simstop.cpp
   slowbuild.cpp
   slurm.cpp
   slx.cpp
@@ -404,6 +421,7 @@ target_sources(blit PRIVATE
   svd.cpp
   svlog.cpp
   svmatrix.cpp
+  svpre.cpp
   svreg.cpp
   svregress.cpp
   svtrigger.cpp

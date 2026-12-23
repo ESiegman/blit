@@ -40,12 +40,15 @@ bool ar_read(const BinInput& in, BinFile* f, std::string* why) {
         const bool own = name == "/" || name == "//" || name == "/SYM64/";
         const u64 next = data + (thin && !own ? 0 : size + (size & 1));
         if (!(thin && !own) && size > b.size() - data) return *why = "its member " + name + " runs past the end of the file", false;
+        f->extents.push_back({"members' headers", at, 60, ~0u});
+        if (own || name.starts_with("__.SYMDEF")) f->extents.push_back({name == "//" ? "long names" : "index of symbols", data, size, ~0u});
         at = next;
         if (name == "//") long_names = b.substr(static_cast<size_t>(data), static_cast<size_t>(size));
         if (own) continue;
         if (name.starts_with("#1/")) {  // (BSD's: the name before the data)
             const u64 n = std::min(decimal(std::string_view(name).substr(3)), size);
             name = BinBytes{b}.text(data, n);
+            f->extents.push_back({"members' headers", data, n, ~0u});
             data += n, size -= n;
         } else if (name.size() > 1 && name[0] == '/' && name[1] >= '0' && name[1] <= '9') {  // (GNU's: in the table of long ones)
             const u64 from = decimal(std::string_view(name).substr(1));
@@ -76,6 +79,10 @@ bool ar_read(const BinInput& in, BinFile* f, std::string* why) {
                         s.part = number;
                         s.offset += data;
                         f->sections.push_back(std::move(s));
+                    }
+                    for (BinExtent x : m->extents) {
+                        x.offset += data, x.part = number;
+                        f->extents.push_back(std::move(x));
                     }
                     for (BinSymbol s : m->symbols) {
                         if (s.section != ~0u) s.section += first;
