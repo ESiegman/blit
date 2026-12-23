@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "bufferaccess.hpp"
-#include "buildaccess.hpp"
 #include "debugaccess.hpp"
 #include "frame.hpp"
 #include "frameaccess.hpp"
@@ -29,7 +28,7 @@ using RegMacros = std::map<std::string, RegMacro, std::less<>>;
 
 class RegsFeature {
 public:
-    RegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, FrameAccess& frame);
+    RegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug, FrameAccess& frame);
     ~RegsFeature();
     void source_toggle();  // "Show registers in the source (or hide them)"
     void reset_show();     // "Show why the chip last reset"
@@ -60,7 +59,6 @@ private:
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
-    BuildAccess& build_;
     DebugAccess& debug_;
     FrameAccess& frame_;
     std::unique_ptr<RegsUi> ui_;

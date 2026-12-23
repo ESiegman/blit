@@ -31,6 +31,7 @@
 #include "config.hpp"
 #include "cxxtext.hpp"
 #include "debugger.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "headermove.hpp"
 #include "livewatch.hpp"
@@ -175,8 +176,8 @@ struct RegsFeature::RegsUi {
     std::string typed;
 };
 
-RegsFeature::RegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug, FrameAccess& frame)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), frame_(frame), ui_(std::make_unique<RegsUi>()) {}
+RegsFeature::RegsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DebugAccess& debug, FrameAccess& frame)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), debug_(debug), frame_(frame), ui_(std::make_unique<RegsUi>()) {}
 RegsFeature::~RegsFeature() = default;
 
 bool RegsFeature::on() const { return ui_->on.value_or(workspace_.config().debug_registers); }
@@ -194,6 +195,7 @@ void RegsFeature::source_toggle() {
     ui.tried = false;
     if (!index_ready()) return status_.notify(ui.why, 1);
     const std::string only = ui.why.empty() ? "" : ". " + ui.why;
+    if (debug_.board_stopped()) debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     if (!live.how.empty()) return status_.notify("Registers are read live through " + live.how + ", after the lines that name them" + only);
     status_.notify("Registers are read at each stop, not live: " + live.why_not + only);
 }
@@ -227,7 +229,7 @@ void RegsFeature::stopped(bool stopped) {
         return;
     }
     ui.before = std::exchange(ui.last, {});
-    debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
+    if (on() || panels_.tab_open(ui.reset_doc)) debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     if (panels_.tab_open(ui.snap_doc) && ui.with_now && !ui.taking) {
         snapshot_read(ui.b.name, ui.b.addr, ui.b.bytes.size(), [this](MemSnapshot s) {
             ui_->b = std::move(s);
@@ -352,11 +354,11 @@ void RegsFeature::marks(FrameDesc& fd, size_t window) {
                     for (const RegUse& u : uses) drawn.regs.push_back(u.reg);
                     if (uses.empty()) continue;
                     // The note: each register's words, its value's source said where it is not now.
-                    struct Piece {
+                    struct Words {
                         std::string text;
                         Ink ink;
                     };
-                    std::vector<Piece> pieces{{"\xE2\x97\x8F ", ink::kAccent}};
+                    std::vector<Words> pieces{{"\xE2\x97\x8F ", ink::kAccent}};
                     const TabLooks looks = panels_.tab_looks();
                     for (size_t i = 0; i < uses.size(); ++i) {
                         const RegUse& u = uses[i];
@@ -374,15 +376,15 @@ void RegsFeature::marks(FrameDesc& fd, size_t window) {
                         }
                         const bool known = from == kNow && reg_from(was, *u.reg, &past);
                         for (const RegWord& w : reg_words(u, v, known ? &past : nullptr, full))
-                            pieces.push_back({w.text, w.kind == RegWord::kChanged ? ink::kAccentStrong : w.kind == RegWord::kValue ? value_ink_in_editor(looks, w.text) : ink::kMuted});
+                            pieces.push_back({w.text, w.kind == RegWord::kChanged ? ink::kAccentStrong : w.kind == RegWord::kValue ? value_ink_in_editor(looks, "0") : ink::kMuted});
                         if (from == kThen) pieces.push_back({" (at the last stop)", ink::kMuted});
                     }
                     RegsUi::Drawn::Note note{line, d->ed.col_between(start, d->ed.line_end(line)) + 3, {}, {}};
                     u32 wide = 0, at = 0;
-                    for (const Piece& p : pieces) wide += width_of(p.text), note.text += p.text + (p.ink.ink == ink::kAccentStrong.ink && p.ink.style == ink::kAccentStrong.style ? "*" : "");
+                    for (const Words& p : pieces) wide += width_of(p.text), note.text += p.text + (p.ink.ink == ink::kAccentStrong.ink && p.ink.style == ink::kAccentStrong.style ? "*" : "");
                     TextBox box;
                     box.resize(std::min<u32>(wide, 200), 1);
-                    for (const Piece& p : pieces) at = box.put(font, 0, at, p.text, p.ink.ink, p.ink.style);
+                    for (const Words& p : pieces) at = box.put(font, 0, at, p.text, p.ink.ink, p.ink.style);
                     note.cells = std::move(box.cells);
                     drawn.notes.push_back(std::move(note));
                 }
@@ -431,6 +433,7 @@ void RegsFeature::reset_plan_make() {
 void RegsFeature::reset_show() {
     RegsUi& ui = *ui_;
     panels_.view_open(&ui.reset_doc, "Reset cause");
+    if (debug_.board_stopped()) debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     ui.tried = false, ui.plan.reset(), ui.reset_seen = 0;
     tick();
 }

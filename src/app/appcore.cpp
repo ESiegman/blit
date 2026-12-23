@@ -2159,7 +2159,7 @@ struct App::Features {
     CrashFeature crash_decode{core, core};
     RtosFeature rtos{core, core, core, core};
     PioFeature pio{core, core, core, core, core, core, core};
-    RegsFeature regs{core, core, core, core, core, core, core, core};
+    RegsFeature regs{core, core, core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
