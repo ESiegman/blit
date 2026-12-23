@@ -96,6 +96,15 @@ struct RtlWidth {
     std::string type;
     std::vector<std::string> packed, array;
     std::vector<RtlWidth> fields;
+    std::string name = {};   // a field's own
+    bool side_by_side = false;  // its fields are bits of one number (struct packed)
+    bool either = false;        // its fields are the same bits, each by another name (a union)
+};
+
+// A package's constant: how wide it says it is, and its value, as written.
+struct RtlConst {
+    RtlWidth width;
+    std::string value;
 };
 
 struct RtlModule {
@@ -103,6 +112,9 @@ struct RtlModule {
     std::set<std::string> inputs;
     std::map<std::string, bool> signals;  // each signal, and whether it is more than one bit
     std::map<std::string, RtlWidth> widths;  // (those whose declaration is in this source)
+    // Its constants', and its processes' and subprograms' own variables'; of
+    // a name declared twice with different widths, RtlWidth::type is "?".
+    std::map<std::string, RtlWidth> locals;
     std::vector<RtlProcess> processes;
     std::vector<RtlAssign> assigns;
 };
@@ -110,6 +122,7 @@ struct RtlModule {
 struct RtlFile {
     std::vector<RtlModule> modules;
     std::map<std::string, RtlWidth> types;  // the types it declares, a package's and its modules' own, by name
+    std::map<std::string, RtlConst> constants;  // its packages', by name
     std::string list_all;    // how the language writes a list of all that is read: "always @*"
     std::string clocked;     // and what it calls a clocked process, "clocked block"
     // An expression of the language in a module (an instance's connection).

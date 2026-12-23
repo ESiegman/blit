@@ -65,46 +65,11 @@ struct Reader {
         return rtl_make(Op::kChoose, std::move(kids));
     }
 
-    // The binary operator at k: its strength (0: none), how many marks it is.
-    int operator_at(size_t k, size_t end, size_t* len) const {
-        auto next = [&](size_t n, std::string_view w) { return k + n < end && is(k + n, w) && t[k + n].off == t[k + n - 1].end; };
-        *len = 1;
-        const std::string& w = t[k].text;
-        if (w == "inside") return 7;
-        if (w.size() != 1) return 0;
-        switch (w[0]) {
-            case '|': return next(1, "|") ? (*len = 2, 1) : 3;
-            case '&':
-                if (next(1, "&")) return *len = next(2, "&") ? 3 : 2, 2;
-                return 5;
-            case '^': return *len = next(1, "~") ? 2 : 1, 4;
-            case '~': return next(1, "^") ? (*len = 2, 4) : 0;
-            case '=':
-                if (!next(1, "=")) return 0;
-                return *len = next(2, "=") || next(2, "?") ? 3 : 2, 6;
-            case '!':
-                if (!next(1, "=")) return 0;
-                return *len = next(2, "=") || next(2, "?") ? 3 : 2, 6;
-            case '<':
-            case '>': {
-                const std::string_view same = w[0] == '<' ? "<" : ">";
-                if (next(1, same)) return *len = next(2, same) ? 3 : 2, 8;
-                return *len = next(1, "=") ? 2 : 1, 7;
-            }
-            case '+':
-            case '-': return 9;
-            case '*': return *len = next(1, "*") ? 2 : 1, 10;
-            case '/':
-            case '%': return 10;
-            default: return 0;
-        }
-    }
-
     RtlExpr binary(size_t& k, size_t end, int least) const {
         RtlExpr a = unary(k, end);
         while (k < end) {
             size_t len = 1;
-            const int p = operator_at(k, end, &len);
+            const int p = verilog_operator(t, k, std::min(end, stop), &len);
             if (!p || p <= least) break;
             const std::string op = t[k].text;
             const size_t at = k;
@@ -515,6 +480,58 @@ size_t declared(const Reader& r, size_t k, u32 packed, const RtlWidth& width, bo
     return k;
 }
 
+RtlWidth type_at(const Reader& r, size_t* at);
+
+// Another declaration of a name: its width, or "?" where they differ.
+void local_width(std::map<std::string, RtlWidth>* to, const std::string& name, const RtlWidth& w) {
+    const auto [it, fresh] = to->try_emplace(name, w);
+    if (!fresh && (it->second.type != w.type || it->second.packed != w.packed || it->second.array != w.array)) it->second = {"?", {}, {}, {}};
+}
+
+// The constants declared from t[k], after `localparam` or `parameter`: each
+// with the type before it (or the one before it in the list's), and its
+// value's tokens [from, to).
+template <class F>
+void constants_at(const Reader& r, size_t k, F each) {
+    RtlWidth width;
+    bool typed = true;  // (a type may stand here)
+    while (k < r.stop && !r.is(k, ";") && !r.is(k, ")")) {
+        if (r.is(k, "parameter") || r.is(k, "localparam")) {
+            ++k, width = {}, typed = true;
+            continue;
+        }
+        if (r.is(k, "type")) return;  // (a type's own parameter)
+        if (typed && !(r.t[k].ident && (r.is(k + 1, "=") || r.is(k + 1, ",")))) width = type_at(r, &k);
+        typed = false;
+        if (k >= r.stop || !r.t[k].ident) return;
+        const size_t name = k++;
+        RtlWidth own = width;
+        while (r.is(k, "[")) own.array.push_back(range_text(r, k)), k = r.past(k);
+        const size_t from = r.is(k, "=") ? k + 1 : k;
+        while (k < r.stop && !r.is(k, ",") && !r.is(k, ";") && !r.is(k, ")")) k = r.past(k);
+        each(name, own, std::min(from, k), k);
+        if (r.is(k, ",")) ++k, typed = k + 1 < r.stop && !r.is(k + 1, "=");
+    }
+}
+
+// The variables blocks and subprograms declare for themselves, in [k, end).
+void locals_in(const Reader& r, size_t k, size_t end, std::map<std::string, RtlWidth>* to) {
+    for (; k < end; ++k) {
+        if (!type_word(r.t[k].text) || r.t[k].text == "signed" || r.t[k].text == "unsigned") continue;
+        const RtlWidth w = type_at(r, &k);
+        while (k < end && r.t[k].ident && !verilog_keyword(r.t[k].text)) {
+            const std::string& name = r.t[k++].text;
+            RtlWidth own = w;
+            while (r.is(k, "[")) own.array.push_back(range_text(r, k)), k = r.past(k);
+            if (!r.is(k, "(")) local_width(to, name, own);  // (a function's own name)
+            while (k < end && r.is(k, "=")) while (k < end && !r.is(k, ",") && !r.is(k, ";") && !r.is(k, ")")) k = r.past(k);
+            if (!r.is(k, ",") || (k + 2 < end && r.t[k + 1].ident && r.t[k + 2].ident)) break;
+            ++k;
+        }
+        --k;
+    }
+}
+
 RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
     RtlModule m;
     m.name = t[name].text;
@@ -527,6 +544,7 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
     bool start = false;  // (a statement may start here)
     for (size_t i = name + 1; i < stop; ++i) {
         if (const size_t past = past_block(t, i, stop); past != i) {
+            if (t[i].text == "function" || t[i].text == "task") locals_in(r, i + 1, past, &m.locals);
             i = past - 1, start = true;
             continue;
         }
@@ -537,10 +555,13 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
             std::vector<RtlStmt> unused;
             bool timed = false;
             if (r.is(k, "@")) k = r.is(k + 1, "*") ? k + 2 : r.past(k + 1);
-            i = std::max(r.stmt(k, &unused, &timed), i + 1) - 1, start = true;
+            const size_t past = std::max(r.stmt(k, &unused, &timed), i + 1);
+            locals_in(r, k, std::min(past, stop), &m.locals);
+            i = past - 1, start = true;
             continue;
         }
         if (w == "parameter" || w == "localparam") {
+            if (i == 0 || t[i - 1].text != ",") constants_at(r, i, [&](size_t n, const RtlWidth& own, size_t, size_t) { local_width(&m.locals, t[n].text, own); });
             for (size_t k = i + 1; k < stop && !r.is(k, ";") && !r.is(k, ")"); k = r.past(k))
                 if (t[k].ident && !verilog_keyword(t[k].text) && (r.is(k + 1, "=") || r.is(k + 1, "[") || r.is(k + 1, ","))) names.consts.insert(t[k].text);
             continue;
@@ -559,9 +580,9 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
             if (w == "enum")
                 for (size_t q = k + 1; q < close; q = r.past(q))
                     if (t[q].ident && (r.is(q - 1, "{") || r.is(q - 1, ","))) names.consts.insert(t[q].text);
-            k = close + 1;
-            while (r.is(k, "[")) k = r.past(k);
-            if (!type) k = declared(r, k, 1, {w, {}, {}, {}}, false, false, &names, &m, nullptr);
+            k = i;
+            const RtlWidth own = type_at(r, &k);
+            if (!type) k = declared(r, k, 1, own, false, false, &names, &m, nullptr);
             else k = r.to(k, ";");
             i = k - 1;
             continue;
@@ -602,9 +623,10 @@ RtlModule module_at(const std::vector<Tok>& t, size_t name, size_t stop) {
         size_t k = i;
         if (k + 3 < stop && r.is(k + 1, ":") && r.is(k + 2, ":")) k += 3;
         const std::string& type = t[k++].text;
-        while (r.is(k, "[")) k = r.past(k);
+        RtlWidth own{type, {}, {}, {}};
+        while (r.is(k, "[")) own.packed.push_back(range_text(r, k)), k = r.past(k);
         if (k + 1 < stop && t[k].ident && !verilog_keyword(t[k].text) && (r.is(k + 1, ";") || r.is(k + 1, ",") || r.is(k + 1, "=") || r.is(k + 1, "[")))
-            i = declared(r, k, 1, {type, {}, {}, {}}, false, false, &names, &m, nullptr) - 1;
+            i = declared(r, k, 1, own, false, false, &names, &m, nullptr) - 1;
     }
     for (const auto& [n, d] : names.dims) m.signals.emplace(n, d > 0);
     // Then what it does.
@@ -666,13 +688,15 @@ RtlWidth type_at(const Reader& r, size_t* at) {
         if (what == "enum") {
             if (open > k) w = type_at(r, &k);
             else w.type = "int";
-        } else if (what == "struct" && r.is(open, "{")) {
+        } else if (r.is(open, "{")) {
+            w.either = what == "union";
+            for (size_t q = k; q < open; ++q) w.side_by_side |= r.is(q, "packed");
             const size_t close = hdl_skip_group(t, open);
             for (size_t q = open + 1; q < close;) {
                 const RtlWidth field = type_at(r, &q);
                 while (q < close && t[q].ident) {
                     RtlWidth f = field;
-                    ++q;
+                    f.name = t[q++].text;
                     while (r.is(q, "[")) f.array.push_back(range_text(r, q)), q = r.past(q);
                     w.fields.push_back(std::move(f));
                     if (!r.is(q, ",")) break;
@@ -681,9 +705,11 @@ RtlWidth type_at(const Reader& r, size_t* at) {
                 q = r.to(q, ";") + 1;
             }
         } else {
-            w.type = what;  // (a union: as wide as its widest, which nobody asks)
+            w.type = what;
         }
-        *at = r.is(open, "{") ? r.past(open) : open;
+        k = r.is(open, "{") ? r.past(open) : open;
+        while (r.is(k, "[")) w.packed.push_back(range_text(r, k)), k = r.past(k);
+        *at = k;
         return w;
     }
     while (k < r.stop && type_word(t[k].text)) {
@@ -720,7 +746,6 @@ RtlFile rtl_read_verilog(std::string_view text) {
         if (t[i].text != "typedef" || r.is(i + 1, "class")) continue;
         size_t k = i + 1;
         RtlWidth w = type_at(r, &k);
-        while (r.is(k, "[")) w.packed.push_back(range_text(r, k)), k = r.past(k);
         if (k >= t.size() || !t[k].ident) continue;
         for (size_t q = k + 1; r.is(q, "["); q = r.past(q)) w.array.push_back(range_text(r, q));
         f.types.try_emplace(t[k].text, std::move(w));
@@ -734,6 +759,45 @@ RtlFile rtl_read_verilog(std::string_view text) {
         while (stop < t.size() && t[stop].text != "endmodule") ++stop;
         f.modules.push_back(module_at(t, name, stop));
         i = stop;
+    }
+    for (size_t i = 0; i + 1 < t.size(); ++i) {  // (the packages', and those outside any module)
+        if (t[i].text == "module" || t[i].text == "macromodule" || t[i].text == "interface" || t[i].text == "class" || t[i].text == "program") {
+            const std::string end = "end" + (t[i].text == "macromodule" ? "module" : t[i].text);
+            size_t k = i + 1;
+            while (k < t.size() && t[k].text != end) ++k;
+            if (k < t.size()) i = k;
+            continue;
+        }
+        if (const size_t past = past_block(t, i, t.size()); past != i) {
+            i = past - 1;
+            continue;
+        }
+        if (t[i].text == "enum" && i > 0 && t[i - 1].text == "typedef") {  // (its names: each its value, or one more than the last's)
+            size_t open = i + 1;
+            while (open < t.size() && !r.is(open, "{") && !r.is(open, ";")) open = r.past(open);
+            const size_t close = r.is(open, "{") ? hdl_skip_group(t, open) : t.size();
+            if (close + 1 >= t.size() || !t[close + 1].ident) continue;
+            std::string value;
+            u64 after = 0;
+            for (size_t k = open + 1; k < close; ++k) {
+                const size_t name = k;
+                while (k < close && !r.is(k, ",") && !r.is(k, "=")) k = r.past(k);
+                if (r.is(k, "=")) {
+                    const size_t from = k + 1;
+                    while (k < close && !r.is(k, ",")) k = r.past(k);
+                    if (k > from) value = hdl_text_of(text, t, from, k - 1), after = 0;
+                }
+                if (r.is(name + 1, "[")) break;  // (A[3]: three of them, which nobody writes)
+                f.constants.try_emplace(t[name].text, RtlConst{{t[close + 1].text, {}, {}, {}}, value.empty() ? std::to_string(after) : after ? "(" + value + ") + " + std::to_string(after) : value});
+                ++after;
+            }
+            i = close;
+            continue;
+        }
+        if (t[i].text != "parameter" && t[i].text != "localparam") continue;
+        constants_at(r, i, [&](size_t n, const RtlWidth& own, size_t from, size_t to) {
+            if (from < to) f.constants.try_emplace(t[n].text, RtlConst{own, hdl_text_of(text, t, from, to - 1)});
+        });
     }
     return f;
 }

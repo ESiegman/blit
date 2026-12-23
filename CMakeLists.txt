@@ -682,6 +682,10 @@ if(BLIT_DEV)
   add_executable(blit_cdcsource_test tests/cdcsource_test.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdcsource_test PRIVATE blit_core)
   add_test(NAME cdcsource COMMAND blit_cdcsource_test)
+  # What a slice or a concatenation in an HDL source stands for: its bits, fields and constants (tests/bitslice_test.cpp).
+  add_executable(blit_bitslice_test tests/bitslice_test.cpp src/editor/bitslice.cpp src/editor/bitsliceverilog.cpp src/editor/bitslicevhdl.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_bitslice_test PRIVATE blit_core)
+  add_test(NAME bitslice COMMAND blit_bitslice_test)
   # The cores systemd keeps, from coredumpctl's JSON (tests/coredumps_test.cpp).
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)
@@ -706,6 +710,21 @@ if(BLIT_DEV)
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)
   add_test(NAME ninjaprogress COMMAND blit_ninjaprogress_test)
+  # A script's numbers (tests/numbuf_test.cpp): every type, plots that read
+  # them where they are, and the copy made when they are written meanwhile.
+  add_executable(blit_numbuf_test tests/numbuf_test.cpp src/editor/numbuf.cpp)
+  target_link_libraries(blit_numbuf_test PRIVATE blit_core)
+  target_include_directories(blit_numbuf_test PRIVATE src/editor)
+  add_test(NAME numbuf COMMAND blit_numbuf_test)
+  # What a script keeps (tests/scriptstore_test.cpp), and Lua values as bytes (tests/luapack_test.cpp).
+  add_executable(blit_scriptstore_test tests/scriptstore_test.cpp src/editor/scriptstore.cpp)
+  target_link_libraries(blit_scriptstore_test PRIVATE blit_core)
+  target_include_directories(blit_scriptstore_test PRIVATE src/editor)
+  add_test(NAME scriptstore COMMAND blit_scriptstore_test)
+  add_executable(blit_luapack_test tests/luapack_test.cpp src/editor/luapack.cpp src/editor/numbuf.cpp)
+  target_link_libraries(blit_luapack_test PRIVATE blit_view blit_lsp blit_lua SDL3::SDL3)
+  target_include_directories(blit_luapack_test PRIVATE src/editor src/app)
+  add_test(NAME luapack COMMAND blit_luapack_test)
   # Lines aligned, number sequences and columns, tables and matrices edited (tests/columns_test.cpp).
   add_executable(blit_columns_test tests/columns_test.cpp src/editor/aligntext.cpp src/editor/matrixedit.cpp src/editor/mdtable.cpp src/editor/numbercol.cpp)
   target_link_libraries(blit_columns_test PRIVATE blit_core)
@@ -1046,6 +1065,8 @@ if(BLIT_DEV)
     blit_drive_test(lua)
     # Lua that waits (blit.async, blit.http, blit.tcp, blit.fs.watch), and what a plugin's end calls off.
     blit_drive_test(luaasync)
+    # What scripts keep, their numbers and plots, and pipes.
+    blit_drive_test(luadata)
     blit_drive_test(start)
     blit_drive_test(targets)
     blit_drive_test(toolwindows)

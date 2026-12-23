@@ -13,6 +13,9 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  bitslice.cpp
+  bitsliceverilog.cpp
+  bitslicevhdl.cpp
   ble.cpp
   blockdesign.cpp
   boarddebug.cpp
@@ -155,6 +158,7 @@ target_sources(blit PRIVATE
   mdtable.cpp
   memsnap.cpp
   numbercol.cpp
+  numbuf.cpp
   refslot.cpp
   regsource.cpp
   resetcause.cpp
@@ -167,6 +171,7 @@ target_sources(blit PRIVATE
   loopback.cpp
   luaapi.cpp
   luaapi_async.cpp
+  luaapi_buffer.cpp
   luaapi_build.cpp
   luaapi_debug.cpp
   luaapi_embedded.cpp
@@ -175,8 +180,11 @@ target_sources(blit PRIVATE
   luaapi_layout.cpp
   luaapi_lsp.cpp
   luaapi_panel.cpp
+  luaapi_pipe.cpp
   luaapi_plugin.cpp
   luaapi_share.cpp
+  luaapi_store.cpp
+  luapack.cpp
   markdown.cpp
   matfile.cpp
   mathdraw.cpp
@@ -256,6 +264,7 @@ target_sources(blit PRIVATE
   rtt.cpp
   schematic.cpp
   scpi.cpp
+  scriptstore.cpp
   secboot.cpp
   secret.cpp
   secretscan.cpp

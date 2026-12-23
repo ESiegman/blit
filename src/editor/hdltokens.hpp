@@ -22,6 +22,9 @@ struct HdlTok {
 // arm of each `ifdef read.
 std::vector<HdlTok> verilog_tokens(std::string_view s);
 bool verilog_keyword(std::string_view w);
+// The binary operator at t[k], before `end`: how strongly it binds (0: none; 6
+// ==, 7 <, 8 a shift, 9 a sum), and how many marks it is.
+int verilog_operator(const std::vector<HdlTok>& t, size_t k, size_t end, size_t* len);
 // VHDL: comments left out, a string and a character literal each one mark.
 std::vector<HdlTok> vhdl_tokens(std::string_view s);
 bool vhdl_reserved(std::string_view w);  // (of a word in lower case)

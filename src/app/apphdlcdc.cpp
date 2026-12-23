@@ -85,8 +85,7 @@ namespace {
 
 bool hdl_doc(const Doc* d) {
     if (!d || d->loading || d->wave || d->sch) return false;
-    const std::string& p = d->ed.path;
-    return p.ends_with(".sv") || p.ends_with(".v") || p.ends_with(".svh") || p.ends_with(".vh") || vhdl_source_name(p);
+    return hdl_source_name(d->ed.path);
 }
 
 bool has_word(std::string_view line, std::string_view word, bool any_case) {
@@ -365,6 +364,14 @@ std::string HdlFeature::cdc_marks_dump() {
     if (it == cdc_->drawn.end() || it->second.texts.empty()) return "none";
     std::string out;
     for (const std::string& t : it->second.texts) out += (out.empty() ? "" : " | ") + t;
+    return out;
+}
+
+HdlFeature::HdlRead HdlFeature::cdc_read() const {
+    HdlRead out;
+    if (!cdc_ || !cdc_->now) return out;
+    out.ix = cdc_->ix, out.now = cdc_->now;
+    for (const auto& [path, s] : cdc_->sources) out.files.push_back({path, s.rtl});
     return out;
 }
 

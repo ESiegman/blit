@@ -174,6 +174,7 @@ std::string hdl_instance_text(const HdlModule& m, const std::string& name, const
 // port map (...)`, a component's) are its own. hdl_index reads a .vhd or
 // .vhdl source this way.
 bool vhdl_source_name(std::string_view path);
+bool hdl_source_name(std::string_view path);  // (VHDL's, or Verilog's or SystemVerilog's)
 void vhdl_index_into(const std::string& path, std::string_view text, HdlIndex* ix, std::set<std::string>* instantiated);
 void vhdl_link(HdlIndex* ix, std::set<std::string>* instantiated);  // (after every source: the modules the instances name)
 // An instance of an entity (`u : entity work.e generic map (...) port map
