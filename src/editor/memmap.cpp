@@ -424,6 +424,25 @@ const std::vector<MemTarget>& memmap_targets() {
          "\n"
          "section .isr_vector in FLASH align 512 keep\n"
          "section .ARM.exidx in FLASH\n"},
+        {"aarch64", "Arm, 64 bits (Cortex-A)", "aarch64", {},
+         "region OCM rwx at 0xFFFC0000 size 256K \"on the chip\"\n"
+         "region DDR rwx at 0x00000000 size 1024M\n"
+         "device UART at 0xFF000000 size 4K\n"
+         "\n"
+         "script ENTRY(_start)\n"
+         "stack_size = 16K\n"
+         "\n"
+         "section .init in OCM keep\n"},
+        {"microblaze", "MicroBlaze", "microblaze", {},
+         "region BRAM rwx at 0x00000000 size 64K \"block RAM, with the vectors at its start\"\n"
+         "region DDR  rwx at 0x80000000 size 256M\n"
+         "device UART at 0x40600000 size 64K\n"
+         "\n"
+         "script ENTRY(_start)\n"
+         "stack_size = 4K\n"
+         "\n"
+         "section .vectors in BRAM at 0x00000000 keep\n"
+         "section .init in BRAM keep\n"},
     };
     return rows;
 }

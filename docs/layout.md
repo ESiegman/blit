@@ -210,6 +210,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
 - `build.cpp, build.hpp`: What a folder builds with
 - `buildkeep.cpp, buildkeep.hpp`: The compile times of builds that have ended, kept at the commit checked out (compiletimes.hpp)
+- `buildlist.cpp`: An entry added to a list of a file of .blit's (build.hpp)
 - `builds.cpp, builds.hpp`: Building (builds.cpp)
 - `buildsdk.cpp`: Firmware's build systems, found natively (answer 27)
 - `busbridge.cpp, busbridge.hpp`: The bridges that read and write a design's registers with no CPU running
@@ -298,6 +299,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`), for the Waves view (debugger.cpp)
+- `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
+- `handofflitex.cpp`: LiteX's hardware handoff (handoff.hpp)
+- `handoffxsa.cpp`: AMD's hardware handoff (handoff.hpp)
 - `hdlblocks.cpp, hdlblocks.hpp`: An interface-level block diagram of a module (the research notes' A4, after Fuhrmann and von Hanxleden, and ELK's port-constrained layouts)
 - `hdlexpr.cpp, hdlexpr.hpp`: A Verilog-style expression of numbers and names, read once and worked out as often as asked, each name's value given by the caller
 - `hdlindex.cpp, hdlindex.hpp`: A Verilog/SystemVerilog design's hierarchy, from its sources' text
@@ -452,6 +456,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
+- `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
 - `pydeps.cpp, pydeps.hpp`: What a Python project depends on, read from its files (apppytools.cpp shows it)
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
@@ -505,6 +510,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
 - `snippet.cpp, snippet.hpp`: Snippets, as language servers write them (and as one's own are written in Lua)
+- `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
+- `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
@@ -700,6 +707,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
+- `apphandoff.cpp, apphandoff.hpp`: Software for the processor in an FPGA design (softproj.hpp makes it)
 - `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp)
 - `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)
 - `apphdlcdc.cpp`: The design's clock domains, read from its sources as they are now (cdcsource.hpp, on a worker; no synthesis and no vendor's tool)

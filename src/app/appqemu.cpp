@@ -97,36 +97,9 @@ constexpr const char* kQemuMachines[] = {"mps2-an385 (Cortex-M3)", "mps2-an386 (
 
 bool run_json_add(const std::string& path, const std::string& config, std::string* why) {
     std::string text;
-    if (!fs_read(path, &text, 4u << 20) || text.find_first_not_of(" \t\r\n") == std::string::npos)
-        return fs_mkdirs(parent_of(path), why) && fs_write(path, "{ \"configurations\": [\n  " + config + "\n] }\n", why);
-    const size_t key = text.find("\"configurations\"");
-    const size_t open = key == std::string::npos ? std::string::npos : text.find('[', key);
-    if (open == std::string::npos) return *why = "it has no \"configurations\" list", false;
-    int depth = 0;
-    bool str = false, any = false;
-    for (size_t i = open; i < text.size(); ++i) {
-        const char c = text[i];
-        if (str) {
-            if (c == '\\') ++i;
-            else if (c == '"') str = false;
-            continue;
-        }
-        if (c == '"') str = true;
-        if (c == '[' || c == '{') ++depth;
-        else if (c == ']' || c == '}') {
-            if (--depth == 0) {
-                text.insert(i, std::string(any ? "," : "") + "\n  " + config + "\n");
-                return fs_write(path, text, why);
-            }
-        }
-        if (depth >= 1 && i > open && c != ' ' && c != '\n' && c != '\t' && c != '\r') any = true;
-    }
-    return *why = "its \"configurations\" list does not end", false;
+    (void)fs_read(path, &text, 4u << 20);
+    return json_list_add(&text, "configurations", config, why) && fs_mkdirs(parent_of(path), why) && fs_write(path, text, why);
 }
-
-namespace {
-
-}  // namespace
 
 void QemuFeature::debug_pick() {
     const std::string root = workspace_.build_root();

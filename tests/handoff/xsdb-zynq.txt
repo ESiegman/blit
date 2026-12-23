@@ -1,0 +1,20 @@
+# xsdb on a Zynq-7000 board running a project's hw/program.tcl: written by
+# hand, its lines as AMD's UG1400 and users' posts show them (blit has no
+# licence to run the real one in its tests).
+Resetting the processor system
+attempting to launch hw_server
+
+****** Xilinx hw_server v2025.2
+  **** Build date : Nov 14 2025 at 00:43:14
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+
+INFO: hw_server application started
+INFO: Use Ctrl-C to exit hw_server application
+
+Programming the FPGA with hw/design.bit
+\r  0%    0MB   0.0MB/s  ??:?? ETA\c
+\r 47%    1MB   3.0MB/s  ??:?? ETA\c
+\r100%    3MB   3.1MB/s  00:01    
+Setting the processor system up
+Ready

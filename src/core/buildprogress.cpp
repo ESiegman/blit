@@ -11,7 +11,7 @@
 // v5's), openFPGALoader's loads into SRAM and flash, picotool's load (and
 // blit's own copy of a .uf2 to a boot ROM's volume), dfu-util's download,
 // pyOCD's load, STM32CubeProgrammer's, Vivado's hardware manager's into
-// SRAM and flash, iceprog, ecpprog and Lattice's pgrcmd.
+// SRAM and flash, iceprog, ecpprog, Lattice's pgrcmd and AMD's xsdb.
 // Where each shape is from (a tool's source at a tag, or its output) is
 // said beside it; tests/drive/progress.py replays the outputs.
 #include <algorithm>
@@ -27,12 +27,12 @@ namespace blit {
 
 namespace {
 
-enum Engine : u8 { kAnyEngine, kOpenOcd, kEsptool, kProbeRs, kJLink, kOpenFpgaLoader, kPicotool, kVivado, kUf2, kDfuUtil, kPyOcd, kCubeProg, kIceprog, kEcpprog, kPgrcmd, kEngines };
+enum Engine : u8 { kAnyEngine, kOpenOcd, kEsptool, kProbeRs, kJLink, kOpenFpgaLoader, kPicotool, kVivado, kUf2, kDfuUtil, kPyOcd, kCubeProg, kIceprog, kEcpprog, kPgrcmd, kXsdb, kEngines };
 // Their names, and the program a problem with no file of its own is placed at.
 constexpr std::string_view kEngineName[kEngines] = {"",         "OpenOCD",  "esptool", "probe-rs",            "J-Link",  "openFPGALoader", "picotool", "Vivado",
-                                                    "UF2 copy", "dfu-util", "pyOCD",   "STM32CubeProgrammer", "iceprog", "ecpprog",        "pgrcmd"};
+                                                    "UF2 copy", "dfu-util", "pyOCD",   "STM32CubeProgrammer", "iceprog", "ecpprog",        "pgrcmd",   "xsdb"};
 constexpr std::string_view kProgram[kEngines] = {"",    "openocd",  "esptool", "probe-rs",             "JLinkExe", "openFPGALoader", "picotool", "vivado",
-                                                 "uf2", "dfu-util", "pyocd",   "STM32_Programmer_CLI", "iceprog",  "ecpprog",        "pgrcmd"};
+                                                 "uf2", "dfu-util", "pyocd",   "STM32_Programmer_CLI", "iceprog",  "ecpprog",        "pgrcmd",   "xsdb"};
 
 enum Kind : u8 {
     kHello,       // the engine names itself: its run begins
@@ -271,6 +271,13 @@ constexpr Shape kShapes[] = {
     // pgrcmd: its return code in words, as blit prints it after it
     // (flash.cpp's kPgrcmdCodes).
     {kPgrcmd, kFailedHere, "pgrcmd: ", "", "", true},
+    // AMD's xsdb running the script of a project made from a hardware handoff
+    // (src/editor/softproj/program.tcl): the script's own words.
+    {kXsdb, kStage, "Resetting the processor system", "$", "Reset", true},
+    {kXsdb, kStage, "Programming the FPGA with ", "", "Load", true},
+    {kXsdb, kStage, "Setting the processor system up", "$", "Set up", true},
+    {kXsdb, kDone, "Ready", "$", "", true},
+    {kXsdb, kFailedHere, "ERROR: ", "", "", true},
     // Vivado 2026.2's hardware manager in batch mode, as it printed it on
     // the lab box loading the owner's Basys 3 (2026-11-23): no percent, a
     // line as each step begins, the DONE pin's state after the load; a
@@ -345,7 +352,7 @@ struct Named {
 constexpr Named kNamed[] = {
     {kOpenOcd, "openocd"}, {kOpenOcd, "openocd-esp32"}, {kEsptool, "esptool"}, {kEsptool, "esptool.py"}, {kProbeRs, "probe-rs"}, {kProbeRs, "cargo-flash"},
     {kJLink, "JLinkExe"}, {kJLink, "JLink.exe"}, {kOpenFpgaLoader, "openFPGALoader"}, {kPicotool, "picotool"}, {kVivado, "vivado"},
-    {kDfuUtil, "dfu-util"}, {kPyOcd, "pyocd"}, {kCubeProg, "STM32_Programmer_CLI"}, {kIceprog, "iceprog"}, {kEcpprog, "ecpprog"}, {kPgrcmd, "pgrcmd"},
+    {kDfuUtil, "dfu-util"}, {kPyOcd, "pyocd"}, {kCubeProg, "STM32_Programmer_CLI"}, {kIceprog, "iceprog"}, {kEcpprog, "ecpprog"}, {kPgrcmd, "pgrcmd"}, {kXsdb, "xsdb"},
 };
 
 // The first characters of a command make echoes that could be one of them:

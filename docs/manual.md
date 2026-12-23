@@ -43,6 +43,7 @@ Each section of the old single page is on the page below.
 | The Timing tab | [fpga.md](fpga.md#the-timing-tab) |
 | The Pins tab | [fpga.md](fpga.md#the-pins-tab) |
 | The ILA tab | [fpga.md](fpga.md#the-ila-tab) |
+| Software from a hardware handoff | [fpga.md](fpga.md#software-from-a-hardware-handoff) |
 | Schematics and state machines | [hdl.md](hdl.md#schematics-and-state-machines) |
 | Waves | [hdl.md](hdl.md#waves) |
 | blit's own state | [development.md](development.md#blits-own-state) |

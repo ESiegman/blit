@@ -25,6 +25,7 @@ target_sources(blit PRIVATE
   build.cpp
   builds.cpp
   buildkeep.cpp
+  buildlist.cpp
   buildsdk.cpp
   busbridge.cpp
   c4.cpp
@@ -218,6 +219,12 @@ target_sources(blit PRIVATE
   matlabsession.cpp
   mcuboot.cpp
   memchart.cpp
+  handoff.cpp
+  handofflitex.cpp
+  handoffxsa.cpp
+  psinit.cpp
+  softcore.cpp
+  softproj.cpp
   memmap.cpp
   memmapdraw.cpp
   memmapld.cpp
