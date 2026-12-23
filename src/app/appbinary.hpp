@@ -50,6 +50,9 @@ public:
 
     // The commands: "Inspect a binary…", each leading to its tab.
     void inspect();
+    void checksums();       // every CRC, sum and hash of a file, and those stored in it
+    void contents();        // the filesystems, archives and images inside it
+    void parts();           // what it is made of (SBOM)
     void compare_ask();     // the front inspector's file, else the board's, with one chosen
     void compare_builds();  // an older build and a newer one, both chosen
     void sizes(const std::string& before = {});  // where the board's bytes are; against a map kept from an earlier build
@@ -81,6 +84,7 @@ private:
     void read(const std::shared_ptr<Tab>& t, Then then);
     void shown(Tab& t, std::shared_ptr<const BinFile> file, const Then& then);
     void job(std::function<std::function<void()>(std::stop_token)> work);
+    void to_tab(const std::string& tab, const std::string& prompt);
     std::string board_elf();  // the run configuration's ("": it has none)
     void sizes_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
 

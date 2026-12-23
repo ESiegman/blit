@@ -509,6 +509,9 @@ std::vector<Leaf> leader_tree() {
     cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect a binary\xE2\x80\xA6", "Inspect a binary\xE2\x80\xA6");
+    cmd("CK", "checksums\xE2\x80\xA6", "Work out checksums\xE2\x80\xA6");
+    cmd("CN", "look inside\xE2\x80\xA6", "Look inside the file\xE2\x80\xA6");
+    cmd("CE", "parts list (SBOM)\xE2\x80\xA6", "List the parts (SBOM)\xE2\x80\xA6");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
     cmd("Ck", "CMake cache", "Show CMake's cache");
     cmd("Cv", "CMake variable", "Show the CMake variable's value");

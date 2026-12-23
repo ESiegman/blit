@@ -1,9 +1,11 @@
 // The binary inspector's tabs (src/editor/bininspect.hpp) with a window
 // that is none: each page's text, its keys, what they ask for and where
 // they lead, on the files of tests/binaries.
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
+#include "archive.hpp"
 #include "binfile.hpp"
 #include "bininspect.hpp"
 #include "fsio.hpp"
@@ -29,6 +31,7 @@ std::shared_ptr<const BinFile> file(const std::string& name) {
     BinInput in;
     in.path = dir + "/" + name;
     in.bytes = std::make_shared<const std::string>(std::move(b));
+    in.any = true;
     auto f = bin_read(std::move(in), &why);
     check(("open " + name).c_str(), f != nullptr, why);
     return f ? f : std::make_shared<const BinFile>();
@@ -56,6 +59,12 @@ struct Window : BinHost {
     bool layout(const std::string& spec, StructLayout* out, std::string* why) override { return struct_parse(spec, out, why); }
     void table(const std::string& title, std::string tsv) override { tabled = title + "\n" + tsv; }
     std::string scratch() override { return "/tmp"; }
+    std::string part_name, part_tab, taken, saved_as, saved;
+    std::shared_ptr<const std::string> part_bytes;
+    void open_bytes(const std::string& name, std::shared_ptr<const std::string> bytes, const std::string& tab) override { part_name = name, part_bytes = std::move(bytes), part_tab = tab; }
+    void extract(const std::string& name, std::shared_ptr<const Archive> files, const std::string& under) override { taken = name + ": " + under + " of " + std::to_string(files->entries.size()); }
+    void save(const std::string&, const std::string& name, std::string contents) override { saved_as = name, saved = std::move(contents); }
+    std::string version() override { return "9.8.7"; }
 };
 
 struct Seen {
@@ -78,7 +87,7 @@ constexpr int kEnter = BinKey::kEnter, kBack = BinKey::kBack, kTab = BinKey::kTa
 
 void overview() {
     Seen s("prog-x64.elf");
-    s.want("overview", {" 1 Overview ", " 7 Compare ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
+    s.want("overview", {" 1 Overview ", " 7 Compare ", " 8 Contents ", " 0 Parts ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
     check("a strip of its sections", s.v.page().strip.blocks.size() > 10 && s.v.page().refs[s.v.page().strip.at] == BinPage::kNoRef);
     check("a page's lines and refs go together", s.v.page().refs.size() == static_cast<size_t>(std::count(s.text().begin(), s.text().end(), '\n')));
     s.press(kEnter, "libhelp.so");
@@ -99,7 +108,9 @@ void overview() {
     check("the next tab", s.v.front() == "Sections");
     s.press(kTab, {}, true);
     s.press(kTab, {}, true);
-    check("and round to the last", s.v.front() == "Compare");
+    check("and round to the last", s.v.front() == "Parts");
+    s.press('0');
+    check("the tenth by 0", s.v.front() == "Parts");
     check("a click on a tab's word", s.v.click(0, 14, 1) && s.v.front() == "Sections");
     Seen a("libprog.a");
     a.want("an archive", {"Files in it  2", "prog.o", "x86-64 object"});
@@ -256,7 +267,7 @@ void compare() {
     t.press('t', {}, true);
     check("as a table", t.w.tabled.find("Kind\tName\tBefore\tAfter\tChange") != std::string::npos && t.w.tabled.find("symbol\tkTable\t-\t600\t+600") != std::string::npos, t.w.tabled);
     t.press(kEnter, "kTable");
-    check("a symbol gone to", t.v.front() == "Symbols" && t.v.page().line == static_cast<i64>(t.line_of("kTable")));
+    check("a symbol gone to", t.v.front() == "Symbols" && t.v.page().line == static_cast<i64>(t.line_of("kTable")), std::string(t.v.front()) + std::to_string(t.v.page().line) + t.text());
     t.press('7');
     t.w.picked = dir + "/prog.c";
     t.press('c');
@@ -308,6 +319,155 @@ void again() {
     b.want("compared with the same file", {"prog-x64.elf \xE2\x87\x84 libhelp.so"});
 }
 
+// A flash image opened down to a file in a filesystem in it, each on the
+// way as it says, and what is asked of the window for one.
+void contents() {
+    Seen s("router.bin", file("../nest/router.bin"));
+    s.v.show("Contents");
+    s.want("what is found in it", {"found inside", "U-Boot image", "SquashFS", "Name", "What it is"});
+    check("a strip of it", s.v.page().strip.blocks.size() > 2 && std::ranges::any_of(s.v.page().strip.blocks, [](const auto& b) { return b.ref == BinPage::kNoRef && b.label.empty(); }));
+    s.press(kEnter, "SquashFS");
+    s.want("its files in their folders", {"\xE2\x96\xB8 bin", "\xE2\x96\xB8 etc", "\xE2\x96\xB8 a folder"});
+    s.press(kEnter, "\xE2\x96\xB8 bin");
+    s.want("a folder", {"\xE2\x96\xBE bin", "busybox", "sh ", "\xE2\x86\x92 busybox"});
+    s.press(kEnter, "\xE2\x86\x92 busybox");
+    check("a link gone to", s.v.page().line == static_cast<i64>(s.line_of("busybox")), s.text());
+    s.press(kEnter, "\xE2\x96\xB8 etc");
+    s.press(kEnter, "motd");
+    check("a file of no format is opened as one", s.w.part_name == "motd" && s.w.part_tab.empty() && *s.w.part_bytes == "hello from the inside\n", s.w.part_name);
+    s.press('e', "\xE2\x96\xBE etc");
+    check("a folder taken out", s.w.taken.starts_with("etc: etc of "), s.w.taken);
+    s.press('e', "SquashFS");
+    check("all of it taken out", s.w.taken.find(":  of ") != std::string::npos, s.w.taken);
+    s.press('w', "motd");
+    check("a file written", s.w.saved_as == "motd" && s.w.saved.size() == 22, s.w.saved_as);
+    s.press('w', "SquashFS");
+    check("the filesystem written, by its ending", s.w.saved_as.ends_with(".squashfs") && s.w.saved.starts_with("hsqs"), s.w.saved_as);
+    s.press('c', "busybox  ");
+    check("a file's checksums, in an inspector of its own", s.w.part_name == "busybox" && s.w.part_tab == "Checksums", s.w.part_name);
+    s.press('t', {}, true);
+    check("as a table", s.w.tabled.find("/bin/busybox\tfile\t") != std::string::npos && s.w.tabled.find("\tSquashFS\t") != std::string::npos, s.w.tabled);
+    s.w.typed = "MOTD";
+    s.press('/');
+    s.want("filtered", {"etc/motd"});
+    check("the others left out", s.text().find("os-release") == std::string::npos, s.text());
+    s.w.typed = "";
+    s.press('/');
+    // Read again: what was open is open.
+    Seen again("router.bin", file("../nest/router.bin"));
+    again.v.carry(s.v);
+    again.v.show("Contents");
+    again.want("open as it was", {"\xE2\x96\xBE etc", "motd", "\xE2\x96\xB8 a folder"});
+    s.press('x', "SquashFS");
+    check("its bytes", s.v.front() == "Hex", std::string(s.v.front()));
+    s.want("where it is", {"|hsqs"});
+    s.v.show("Contents");
+    s.press('c', "SquashFS");
+    check("its checksums", s.v.front() == "Checksums", std::string(s.v.front()));
+
+    // A packed filesystem: the model says what it is, and it opens on its
+    // files, through what packed it.
+    Window w;
+    BinView x(w, {}, "root.cpio.gz", file("../nest/root.cpio.gz"));
+    check("on its contents first", x.front() == "Contents" && x.file->holds && x.file->format == "gzip", x.file->format);
+    x.show("Contents");
+    check("straight on to the files", x.page().text.find("\xE2\x96\xBE root.cpio") != std::string::npos && x.page().text.find("\xE2\x96\xB8 etc") != std::string::npos, x.page().text);
+    // One written as text has its addresses; one with nothing in it says so.
+    Seen none("prog.c");
+    none.v.show("Contents");
+    none.want("nothing", {"No filesystem, archive"});
+    check("a map has no such tab", !Seen("prog-rv32.map").v.tab("Contents"));
+}
+
+void checksums() {
+    Seen s("esp-app.bin", file("../nest/esp-app.bin"));
+    s.v.show("Checksums");
+    s.want("stored and worked out", {"The whole file", "Stored in the file  2, all right", "ESP image: all of it  SHA-256", "ESP image: its segments  XOR of bytes", "started from 0xEF", "CRC-32/MPEG-2", "SHA-512"});
+    s.press(kEnter, "all of it  SHA-256");
+    check("where one is", s.v.front() == "Hex");
+    // A value that is one of them, its bytes the other way round.
+    const std::string crc = s.text();
+    s.v.show("Checksums");
+    const std::string row = s.text().substr(s.text().find("  CRC-32  "));
+    const std::string value = row.substr(row.find("0x") + 2, 8);
+    s.w.typed = value.substr(6, 2) + value.substr(4, 2) + value.substr(2, 2) + value.substr(0, 2);
+    s.press('v');
+    s.want("the one it is", {"is its CRC-32"});
+    s.w.typed = "00112233";
+    s.press('v');
+    s.want("none of them", {"is none of these"});
+    s.w.typed = "not hex";
+    s.press('v');
+    check("not a value", s.w.said.find("not a value") != std::string::npos, s.w.said);
+    s.w.typed = "@0x0+16";
+    s.press('a');
+    s.want("a range", {"in the file, 0x00000000\xE2\x80\x93" "0x0000000f", "16 B"});
+    for (const char* bad : {"nothing", "0x10..0x1", "@0xFFFFFFF+4", "0x1+0"}) {
+        s.w.said.clear(), s.w.typed = bad;
+        s.press('a');
+        check((std::string("refused: ") + bad).c_str(), !s.w.said.empty());
+    }
+    s.press('t', {}, true);
+    check("as a table", s.w.tabled.find("ESP image: all of it\tSHA-256\t") != std::string::npos && s.w.tabled.find("in the file, ") != std::string::npos, s.w.tabled);
+
+    // A program: a section, a symbol, addresses, and the image as flashed.
+    Seen e("prog-rv32.elf");
+    e.v.show("Sections");
+    e.press('c', ".text ");
+    check("a section's", e.v.front() == "Checksums");
+    e.want("of the section", {".text  0x20000000"});
+    e.w.typed = "kTable";
+    e.press('a');
+    e.want("of a symbol", {"kTable  0x"});
+    e.w.typed = "0x20000000+8";
+    e.press('a');
+    e.want("of addresses", {"0x20000000\xE2\x80\x93" "0x20000007"});
+    e.press('w');
+    check("ranges too far apart for one image", e.w.said.find("too far apart") != std::string::npos, e.w.said);
+    Seen h("prog-x64.elf");
+    h.v.show("Checksums");
+    h.press('w');
+    h.want("as flashed", {"The image as flashed, 0x00000000", "of gaps filled with 0xFF", "w the file"});
+    Seen again("prog-x64.elf");
+    again.v.carry(h.v);
+    again.v.show("Checksums");
+    again.want("the same range when it is read again", {"The image as flashed"});
+    h.press('w');
+    h.want("and back", {"The whole file"});
+
+    // A wrong one is said to be.
+    std::string b = *file("../nest/esp-app.bin")->bytes;
+    b.back() ^= 1;
+    BinInput in;
+    std::string why;
+    in.name = "bad.bin", in.bytes = std::make_shared<const std::string>(b);
+    Seen bad("bad.bin", bin_read(std::move(in), &why));
+    bad.v.show("Checksums");
+    bad.want("a wrong one", {"2, 1 wrong", "\xE2\x9C\x97 ESP image: all of it", "the bytes give"});
+}
+
+void parts() {
+    Seen s("router.bin", file("../nest/router.bin"));
+    s.v.show("Parts");
+    s.want("its parts", {"with a version", "U-Boot", "2023.07.02", "musl", "1.2.4-r2", "BusyBox", "Test Linux", "MIT", "Found in"});
+    s.press(kEnter, "musl ");
+    s.want("where one was found", {"lib/apk/db/installed: the package database", "package URL  pkg:apk/testlinux/musl@1.2.4-r2?arch=armv7"});
+    s.w.choice = 0;
+    s.press('e');
+    check("as CycloneDX", s.w.saved_as == "router.bin.cdx.json" && s.w.saved.find("\"specVersion\": \"1.5\"") != std::string::npos && s.w.saved.find("9.8.7") != std::string::npos, s.w.saved_as);
+    s.w.choice = 1;
+    s.press('e');
+    check("as SPDX", s.w.saved_as == "router.bin.spdx.json" && s.w.saved.find("SPDX-2.3") != std::string::npos, s.w.saved_as);
+    s.press('t', {}, true);
+    check("as a table", s.w.tabled.find("musl\t1.2.4-r2\tpackage\tMIT\tpkg:apk/") != std::string::npos, s.w.tabled);
+    s.w.typed = "busy";
+    s.press('/');
+    check("filtered", s.text().find("musl") == std::string::npos && s.text().find("busybox") != std::string::npos, s.text());
+    Seen e("prog-x64.elf");
+    e.v.show("Parts");
+    e.want("a program's libraries and its compiler", {"libc.so.6", "libhelp.so", "shared", "LLD", "22.1.8", "build tool"});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -321,6 +481,9 @@ int main(int argc, char** argv) {
     compare();
     code();
     again();
+    contents();
+    checksums();
+    parts();
     if (!failed) std::printf("bininspect: ok\n");
     return failed ? 1 : 0;
 }

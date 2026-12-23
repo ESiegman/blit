@@ -1,12 +1,12 @@
 # Binaries
 
-Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes and instructions, and two of them compared.
+Programs, libraries, object files, archives, firmware images and linker maps opened as what they are: their sections, bytes, symbols, sizes and instructions, two of them compared, the files packed inside them, their checksums, and a list of the parts they are made of.
 
 **Out of the box**: nothing to install to read a file, whatever it was
 built for. The Instructions tab uses the objdump of the file's processor
 (LLVM's reads most of them) and names it when it is missing.
 
-On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [What it reads](#what-it-reads)
+On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [Contents](#contents) · [Checksums](#checksums) · [Parts](#parts) · [What it reads](#what-it-reads)
 
 ## Opening one
 
@@ -17,7 +17,7 @@ same. A file read back from a board opens in it too.
 
 ![the binary inspector: a firmware's sections as a strip coloured by how random their bytes are](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/fwimage.png)
 
-A click on a tab's name goes to it, as do **1** to **9** and **Tab**
+A click on a tab's name goes to it, as do **1** to **9**, **0** (the tenth) and **Tab**
 (Shift+Tab back). A tab that has nothing to say of the file is not there: a
 stripped program has no Symbols. The line under the names gives the keys
 of the tab in front, and `/` filters by name wherever there is a list.
@@ -37,6 +37,12 @@ The commands there were before for each of these views lead to its tab:
 | **Compare two builds' sizes…** (`\CI`) | Compare |
 | **Compare the firmware image with another build…** | Compare |
 | **Read the flash back and compare** | Compare, with what the board holds |
+| **Look inside the file…** (`\CN`) | Contents |
+| **Work out checksums…** (`\CK`) | Checksums |
+| **List the parts (SBOM)…** (`\CE`) | Parts |
+
+The last three take any file, not only a binary: the one in front, or, with
+none open, one chosen.
 
 ## Overview
 
@@ -76,6 +82,7 @@ size, by how random they are, or by address.
 | Enter | the section's bytes |
 | **d** | its instructions |
 | **y** | its symbols |
+| **c** | its [checksums](#checksums) |
 | **T** | the list as a table |
 
 ## Hex
@@ -176,6 +183,92 @@ the ones that differ in colour; on a section or a symbol it goes to it.
 **x** shows a difference's bytes, **d** its instructions, **o** opens the
 other file, and **T** gives the list as a table.
 
+## Contents
+
+The filesystems, archives, packed files, boot images and programs found
+among the file's bytes, wherever they start, with a strip of where each is.
+Enter opens one in place, down to its files, and those that are one
+themselves in their turn: a card's image, its partition, the filesystem in
+it, a `.tar.gz` in that. A file that holds no others is opened in a tab, read
+only: in the inspector if it is a binary, else as any file. Nothing is
+mounted or run, and no program is needed.
+
+| Kind | What is read |
+|---|---|
+| Filesystems | SquashFS (gzip, xz, LZMA, zstd, LZ4 and LZO), ext2 to ext4, FAT12 to FAT32, LittleFS, SPIFFS (as ESP-IDF makes it) |
+| Archives | zip, tar, cpio, `ar` |
+| Packed | gzip, zlib, xz, LZMA, zstd, LZ4, bzip2 |
+| Boot images | U-Boot's (a uImage, a FIT `.itb`), MCUboot's, an ESP32's; a device tree (`.dtb`) is shown as its source |
+| Partition tables | GPT, MBR, ESP-IDF's; each piece has the table's name for it |
+| Programs | ELF |
+
+| Key | What it does |
+|---|---|
+| Enter | opens and shuts; on a file, opens it; on a link, goes to what it leads to |
+| **e** | takes its files out to a folder that is asked for (one file, a folder or all of it) |
+| **w** | writes it as a file: a filesystem as it is packed, one file |
+| **c** | its [checksums](#checksums) |
+| **x** | its bytes |
+| **i** | in an inspector of its own |
+| **/** | filters by name what is open |
+| **T** | the list as a table |
+
+Links are listed, and not written when files are taken out, so nothing lands
+outside the folder. Encrypted images, UBI, JFFS2 and YAFFS are not opened. A
+file that is itself a filesystem or a disk's image opens on this tab.
+
+## Checksums
+
+Every CRC, sum and hash of the file, and whether the ones stored in it are
+right. **a** takes a range instead: a section or a symbol by its name,
+addresses (`0x08000000..0x08003fff`, `0x08000000+16384`), or places in the
+file (`@0x100+64`). **w** takes the image as a flasher writes it, its gaps
+filled with `0xFF`.
+
+- **Stored in the file**: the checks its format says it has, each worked out
+  again: an ESP32 image's checksum byte and SHA-256, its partition table's
+  MD5, MCUboot's hash, a uImage's two CRCs, each hash in a FIT, a GPT's
+  headers and tables, gzip's and zip's CRCs, those inside xz, zstd, LZ4 and
+  bzip2, an RP2040's second-stage loader and an LPC's vector table. Images
+  found further in are checked too. One that is wrong has a cross, and
+  what the bytes give. Signatures are not checked: that needs the key.
+- **Found by looking**: values no format says are there. Every 32-bit word is
+  compared with each 32-bit CRC of all before it, one near the start with
+  that of all after it (U-Boot's settings), the end with every kind, and the
+  rest of the file with those of the range.
+- **Of these bytes**: CRC-8, CRC-16, CRC-24, CRC-32 and CRC-64 in their usual
+  forms, with where each is used, an STM32's CRC unit among them; Adler-32
+  and Fletcher; plain sums and XOR; MD5, SHA-1 and SHA-2.
+
+**v** takes a value pasted from elsewhere (hex, or a line of `sha256sum`'s)
+and says which of them it is, whichever end comes first. **Enter** on a
+stored one shows its bytes, and **T** gives everything as a table.
+
+## Parts
+
+What the build is made of: libraries, systems, packages and compilers, with
+their versions, known as an SBOM. It is read from the file alone, and
+nothing is asked of the network. What says so:
+
+- the texts libraries leave in every program they are in (OpenSSL, zlib,
+  Mbed TLS, lwIP, curl, Linux, U-Boot, Zephyr, BusyBox and others)
+- their functions' names, in a program that still has its symbols, and the
+  libraries in the linker's map beside it. These give no version, and the
+  list says **not said**.
+- an ESP32 application's own description, Go's build information, cargo
+  auditable's list, the crates a Rust program's messages name, a package's
+  note
+- the shared libraries it asks for when it starts
+- the package databases of every filesystem inside it, down to the last
+  nested image: dpkg's, apk's, opkg's, Python's, npm's, a Java archive's, and
+  the system's name. An RPM database is not read, and is said.
+
+**Enter** on a part lists where it was found and the names vulnerability
+databases know it by. **e** writes the list as **CycloneDX 1.5** or **SPDX
+2.3**, both JSON, with the file's SHA-256, each part's licence, package URL
+and CPE where they are known, and nothing of the machine it was made on. The
+list has what can be recognised: a library that leaves no trace is not in it.
+
 ## What it reads
 
 | Format | Files |
@@ -184,7 +277,9 @@ other file, and **T** gives the list as a table.
 | Mach-O, 32 and 64 bits, and universal files | programs, dylibs, bundles, objects |
 | `ar` archives (GNU, BSD and thin ones) | `.a` files, of ELF or Mach-O objects |
 | Firmware images | Intel HEX, S-records, UF2, ESP32 application images, other `.bin` files (shown at 0: they say nothing of where they go) |
+| Filesystems, disks' images, boot images, archives and packed files | those of [Contents](#contents) |
 | Linker maps | GNU ld's and LLD's |
+| Any other file | its bytes, when it is chosen by a command |
 
 A file on [another machine](remote.md) is not read there:
 copy it to this one first.

@@ -35,7 +35,8 @@ def tab(b):
     """The inspector's tab in front, by the keys it says."""
     keys = b.one("bindump").split("|")[1].strip()
     for name, start in (("Overview", "Enter opens a library"), ("Sections", "Enter its bytes"), ("Hex", "n p the next"), ("Symbols", "Enter its source"),
-                        ("Size", "Enter opens and shuts"), ("Instructions", "Enter the line's source"), ("Compare", "c ")):
+                        ("Contents", "Enter opens and shuts \u00b7 e takes"), ("Size", "Enter opens and shuts"), ("Instructions", "Enter the line's source"), ("Compare", "c "),
+                        ("Checksums", "a a range"), ("Parts", "Enter where it was found")):
         if keys.startswith(start):
             return name
     return keys
@@ -52,7 +53,7 @@ def test_a_program(t):
     b = t.blit(p + "/prog.c", size="1600x900", cwd=p)
     try:
         b("open:" + p + "/prog-x64.elf;settle")
-        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare")
+        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare 8 Contents 9 Checksums 0 Parts")
         lines = page(b)
         t.check("what it is", lines[0], "prog-x64.elf \u00b7 ELF \u00b7 executable, at any address \u00b7 x86-64 \u00b7 7.4 KB in memory \u00b7 5.9 KB file \u00b7 entry 0x00001612")
         t.check("the library it needs, found beside it as its run path says", [l for l in lines if "libhelp" in l], ["  libhelp.so  " + p + "/libhelp.so"])
@@ -62,14 +63,14 @@ def test_a_program(t):
         b("bindump:click:.text;frame")
         t.check("a section pressed: its line", (tab(b), b.one("bindump:strip").count(" chosen")), ("Hex", 1) if tab(b) == "Hex" else ("Sections", 1))
         went = []
-        for k in "1234567":
+        for k in "1234567890":
             b("key:" + k + ";settle;frame")
             went.append(tab(b))
-        t.check("1 to 7: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare"])
+        t.check("1 to 0: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare", "Contents", "Checksums", "Parts"])
         b("key:Tab;frame")
         t.check("Tab: round to the first", tab(b), "Overview")
         b("key:shift+Tab;frame")
-        t.check("Shift+Tab: back", tab(b), "Compare")
+        t.check("Shift+Tab: back", tab(b), "Parts")
         b("key:4;settle;frame")
         lines = page(b)
         t.check("a symbol needed, and the library that gives it", [re.sub(r"\s+", " ", l).strip() for l in lines if l.startswith("  help ")], ["help needed global libhelp.so"])

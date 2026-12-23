@@ -109,7 +109,8 @@ DOMAINS = {
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
-        bincompare appbinary appbinsize""",
+        bincompare bincontents binchecks binparts checksum storedcheck partslist partspackages partsexport
+        appbinary appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto

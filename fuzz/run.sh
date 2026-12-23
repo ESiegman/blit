@@ -34,6 +34,7 @@ seed elf "$top"/tests/elf/*.elf "$top"/tests/faults/*.elf
 seed exr "$top"/tests/images/*.exr
 seed json "$top"/tests/*.json "$top"/tests/*/*.json "$top"/tests/*/*.ipynb "$top"/tests/*/*.sarif
 seed archive "$top"/tests/*/*.zip
+seed nest "$top"/tests/nest/*.* "$top"/tests/nest/packed/*
 seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed math
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx

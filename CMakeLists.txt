@@ -325,14 +325,26 @@ if(BLIT_DEV)
   add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
+  # Packed streams unpacked, and the filesystems, archives and images inside other files found and opened, made by the tools that make them (tests/nest_test.cpp).
+  add_executable(blit_nest_test tests/nest_test.cpp)
+  target_link_libraries(blit_nest_test PRIVATE blit_archive blit_sign blit_core)
+  add_test(NAME nest COMMAND blit_nest_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/rawdisasm.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/binarchive.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
-  target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view)
+  target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   add_executable(blit_bininspect_test tests/bininspect_test.cpp ${BLIT_BINARY_SOURCES})
-  target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view)
+  target_link_libraries(blit_bininspect_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME bininspect COMMAND blit_bininspect_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # Checksums, CRCs and hashes against their published values, and those stored in files (tests/checksum_test.cpp).
+  add_executable(blit_checksum_test tests/checksum_test.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp)
+  target_link_libraries(blit_checksum_test PRIVATE blit_core blit_archive blit_sign)
+  add_test(NAME checksum COMMAND blit_checksum_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
+  # What a build is made of, down to a nested image's packages, and its SPDX and CycloneDX (tests/partslist_test.cpp).
+  add_executable(blit_partslist_test tests/partslist_test.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_partslist_test PRIVATE blit_core blit_view blit_archive blit_sign)
+  add_test(NAME partslist COMMAND blit_partslist_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -1366,6 +1378,8 @@ if(BLIT_DEV)
     blit_drive_test(fwimages)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).
+    blit_drive_test(unpacking)
     blit_drive_test(power)
     # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
     blit_drive_test(cubemx)

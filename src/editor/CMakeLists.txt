@@ -15,19 +15,27 @@ target_sources(blit PRIVATE
   cmdbenchrun.cpp
   bitfields.cpp
   binarchive.cpp
+  binchecks.cpp
   bincode.cpp
   bincompare.cpp
+  bincontents.cpp
   binelf.cpp
   binfile.cpp
   binhex.cpp
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binparts.cpp
   binsizes.cpp
   binsymbols.cpp
   bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
+  checksum.cpp
+  partsexport.cpp
+  partslist.cpp
+  partspackages.cpp
+  storedcheck.cpp
   bitsliceverilog.cpp
   bitslicevhdl.cpp
   ble.cpp
