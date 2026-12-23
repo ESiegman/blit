@@ -78,6 +78,7 @@ target_sources(blit PRIVATE
   diagramsave.cpp
   hwlink.cpp
   hwtests.cpp
+  stressrun.cpp
   luaapi_hardware.cpp
   moduleuse.cpp
   moduleusetext.cpp

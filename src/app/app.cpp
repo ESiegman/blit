@@ -3475,6 +3475,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (testing().stress_key(k)) return;  // a test stressed: its failures' seeds (appteststress.cpp)
         if (stream_health().key(k)) return;  // what the board's streams lost (appstreamhealth.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)

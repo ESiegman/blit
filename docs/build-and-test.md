@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -892,8 +892,8 @@ above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
-it until it fails, **e** reviews the [expected files](#expected-files) the
-failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
+**e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it), a Rust test (its program built first), a pytest test (under debugpy: see
 [Debugging](debug-and-profile.md#debugging)) or a Vitest or Jest test (under js-debug), **c** runs them all with coverage, **v** shows a
 failed test's values in a tab of their own (for a matlab.unittest
@@ -1032,6 +1032,66 @@ run that fails; then it says which run that was ("test_x failed on run
 37 of 100"), or that all passed. A test that fails after passing the runs
 before it is marked *flaky* in the tab, as is one that passed after
 failing with nothing saved in between.
+
+### Stress a test
+
+**Shift+U** in the Tests tab, or "Stress the test…" (`\` r U), runs the
+test at the cursor (or the one chosen in the tab) many times at once. That
+finds a race, a deadlock or a test that depends on its order sooner than
+running it alone does. blit asks how first, in one line to edit:
+
+```
+1000 runs, 1 a core, 60 s each, stop at first failure
+```
+
+| Part | What it sets |
+|---|---|
+| `1000 runs` | how many times the test is run |
+| `1 a core`, or `8 at once` | how many run beside each other; more than one a core makes them wait for each other |
+| `4 busy` | processes that only load the machine while the tests run |
+| `60 s each`, or `2 min each` | a run still going after so long is stopped, and has failed (a deadlock) |
+| `stop at first failure`, or `count every failure` | when to stop |
+
+Parts left out stay as they were (but for the busy processes: none, unless the line has them). `blit.opt.test.stress_runs` (1000),
+`stress_jobs` (0: one a core) and `stress_seconds` (60) are what it offers
+the first time.
+
+Each run has a seed, the next number after the run before it. GoogleTest,
+Catch2, doctest, Vitest and Jest are given it as their own argument,
+proptest and Python's hash order in the environment, and pytest through a
+small plugin of blit's that seeds `random`, NumPy, Hypothesis and
+pytest-randomly. A test that draws its own numbers can read
+`BLIT_TEST_SEED`.
+
+Each run also has a temporary folder to itself (`TMPDIR`, `TMP`, `TEMP`,
+`TEST_TMPDIR`, and pytest's `tmp_path`), taken away as soon as the run
+ends. A CTest test is run by ctest on a copy of its entry, so its
+properties (`WILL_FAIL`, `PASS_REGULAR_EXPRESSION`, `ENVIRONMENT`…) judge
+it as always. Its fixtures are set up once before all the runs and
+cleared up after them. One that CTest runs alone (`RUN_SERIAL`,
+`RESOURCE_LOCK`) is offered one at a time.
+
+The runs are counted in a tab as they end: how many failed, that as a
+rate, and the range the true rate is in with 95% certainty. Under it are
+the failures, those that say the same thing together, each with its seed
+and its run. On a failure's line:
+
+| Key | |
+|---|---|
+| Enter | run that seed once more, its output in the terminal; the line then says whether it failed again |
+| x | run that seed as many times as before: how often it alone fails |
+| d | debug the test with that seed |
+| v | show what that run said |
+
+**s** stops the runs, **a** runs it all again, and **e** asks how first. A seed
+fixes what the test draws, not what the threads do, so a race may need
+several runs of its seed: that is what **x** is for.
+
+Stopping, by **s**, by the first failure or by closing blit, ends every
+process the runs started, those in a session of their own included. On
+another machine the runs, their folders and their processes are there. A
+test on a board, one an HDL runner builds in its own folder, and one only
+a task can run are not stressed: blit says why.
 
 #### On-target tests and other reports
 

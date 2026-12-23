@@ -380,6 +380,9 @@ struct Config {
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
     int test_jobs = 0;                // CTest's tests run at once (ctest -j): 0, as many as the machine has cores; 1, one at a time (tests that share state)
+    int test_stress_runs = 1000;      // "Stress the test": how many runs the question offers
+    int test_stress_jobs = 0;         // and how many of them at once: 0, as many as the machine has cores
+    int test_stress_seconds = 60;     // and how long one may take before it is stopped and counted as failed (a deadlock)
     bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
     std::string test_golden_update;   // what makes the tests write their expected files again, for "Review the changed expected files": words before their command (UPDATE_GOLDEN=1) or an option (--update-golden); "": found
     std::vector<std::string> test_golden_files;  // more files that are tests' expected ones (goldenfiles.hpp), as globs from the project's folder

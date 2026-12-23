@@ -796,7 +796,9 @@ struct App::Lent final : AppCore {
         *line = app.line_of_row(static_cast<u64>(r / ch));
         return true;
     }
-    void debug_pytest(const std::string& root, const std::string& id) override { app.dbg().debug_pytest(root, id); }
+    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args, const std::vector<std::string>& env) override {
+        app.dbg().debug_pytest(root, id, args, env);
+    }
     void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) override {
         app.dbg().debug_take_once(program, args, cwd, env);
         app.debug().start();

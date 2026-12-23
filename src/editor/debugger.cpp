@@ -2354,8 +2354,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
 // `root`): debugpy runs pytest on it there, with the project's Python,
 // stopping at the first failure; once debugpy is there for that Python.
 // python.pytest_args go after blit's own words, as in the Tests tab's runs.
-void Debugger::debug_pytest(const std::string& root, const std::string& id) {
-    if (!host_.py_debug_ready(root, [this, root, id] { debug_pytest(root, id); })) return;
+void Debugger::debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more, const std::vector<std::string>& env) {
+    if (!host_.py_debug_ready(root, [this, root, id, more, env] { debug_pytest(root, id, more, env); })) return;
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     if (!debug_open({}, root, true)) return;
@@ -2364,9 +2364,14 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
     const std::string python_exe = host_.python_exe(root);
     const bool exe = !python_exe.empty();
     std::string args = json::quoted(id) + ",\"-x\",\"-q\"";
+    for (const std::string& a : more) args += "," + json::quoted(a);
     for (const std::string& a : host_.pytest_args()) args += "," + json::quoted(a);
+    std::string vars;
+    for (const std::string& e : env)
+        if (const size_t eq = e.find('='); eq != std::string::npos) vars += (vars.empty() ? "" : ",") + json::quoted(e.substr(0, eq)) + ":" + json::quoted(e.substr(eq + 1));
     debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + args + "],\"cwd\":" + json::quoted(u.there(root)) +
                               (exe ? ",\"python\":" + json::quoted(python_exe) : std::string()) +
+                              (vars.empty() ? std::string() : ",\"env\":{" + vars + "}") +
                               ",\"type\":\"python\",\"request\":\"launch\",\"console\":\"internalConsole\",\"justMyCode\":true}");
 }
 
