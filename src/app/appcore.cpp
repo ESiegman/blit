@@ -124,6 +124,7 @@
 #include "appfpgamsg.hpp"
 #include "appencoding.hpp"
 #include "appfuzz.hpp"
+#include "apptestbench.hpp"
 #include "appruns.hpp"
 #include "appvalidusage.hpp"
 #include "appcapture.hpp"
@@ -948,6 +949,7 @@ struct App::Lent final : AppCore {
     u64 new_id() override { return app.next_doc_id_++; }
     void pio_check(const std::string& path) override { app.pio().source_check(path); }
     void pins_saved(const std::string& path) override { app.pins().saved(path); }
+    void sim_run() override { app.sv().run_once({}, {}); }
     std::shared_ptr<const FileList> sim_project_list(const std::string& root, std::string* list) override { return app.sv().project_list(root, list); }
     bool lsp_has_command(const std::string& name) override {
         for (const auto& [n, server] : app.lsp_->commands())
@@ -2200,6 +2202,7 @@ struct App::Features {
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
+    TestbenchFeature testbenches{core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
     EncodingFeature encodings{core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
@@ -2394,6 +2397,7 @@ PacksFeature& App::packs() { return features().packs; }
 CaptureFeature& App::frame_capture() { return features().frame_capture; }
 ValidUsageFeature& App::valid_usage() { return features().valid_usage; }
 FuzzFeature& App::fuzz() { return features().fuzz; }
+TestbenchFeature& App::testbenches() { return features().testbenches; }
 RunsFeature& App::runs() { return features().recent_runs; }
 EncodingFeature& App::encodings() { return features().encodings; }
 FpgaMsgFeature& App::fpga_msgs() { return features().fpga_msgs; }

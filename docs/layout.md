@@ -586,6 +586,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
+- `tbgen.cpp, tbgen.hpp`: Testbenches written from a module's ports, in the two frameworks that have a shape of their own (tbgen.cpp)
+- `tbreplay.cpp, tbreplay.hpp`: A stretch of a waveform as a testbench (tbreplay.cpp)
 - `tclread.cpp, tclread.hpp`: Tcl as FPGA projects write it, in constraint files (XDC, SDC, PDC) and build scripts
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
 - `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
@@ -912,6 +914,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)
 - `apptest.cpp, apptest.hpp`: Testing: the side panel's Tests tab (apptest.cpp)
+- `apptestbench.cpp, apptestbench.hpp`: "Write a cocotb testbench for a module…", "Write a UVM testbench for a module…" and "Write a testbench that replays the waves…" (apptestbench.cpp)
 - `apptestchecks.cpp, apptestchecks.hpp`: The checks of a compiler's test suite (lit with FileCheck, DejaGnu) that failed, for the Tests tab (apptest.cpp)
 - `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)

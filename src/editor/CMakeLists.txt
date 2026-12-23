@@ -331,6 +331,8 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  tbgen.cpp
+  tbreplay.cpp
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp
