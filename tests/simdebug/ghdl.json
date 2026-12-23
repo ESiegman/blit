@@ -1,0 +1,566 @@
+{
+"talk": [
+[
+"",
+"init> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:31:3: \n  q <= r;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:19:5: \n    wait for 12 ns;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 0ms\ndelta: 0\nnext time: 0ms\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:23:7: \n      if rst = '1' then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:24:9: \n        r <= (others => '0');\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:19:5: \n    wait for 12 ns;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 12ns\ndelta: 0\nnext time: 12ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:20:5: \n    rst <= '0';\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:21:5: \n    en <= '1';\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:22:5: \n    for i in 0 to 3 loop\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 12ns\ndelta: 0\nnext time: 12ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 15ns\ndelta: 0\nnext time: 15ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:24:7: \n      report \"q=\" & integer'image(to_integer(q));\ndebug> "
+],
+[
+"s",
+"@ROOT@/counter_tb.vhd:24:7:@15ns:(report note): q=0\nstopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 15ns\ndelta: 0\nnext time: 15ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:23:7: \n      if rst = '1' then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:26:9: \n        seen := seen + 1;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 0\ndebug> "
+],
+[
+"print seen",
+"seen\n0\ndebug> "
+],
+[
+"info time",
+"now: 15ns\ndelta: 0\nnext time: 15ns\ndebug> "
+],
+[
+"print r = 2",
+"r = 2\nfalse\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:27:9: \n        r <= plus_one(r);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 1\ndebug> "
+],
+[
+"print seen",
+"seen\n1\ndebug> "
+],
+[
+"info time",
+"now: 15ns\ndelta: 0\nnext time: 15ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:15:5: \n    t := a + 1;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:16:5: \n    return t;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:31:3: \n  q <= r;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 20ns\ndelta: 0\nnext time: 20ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 25ns\ndelta: 0\nnext time: 25ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:24:7: \n      report \"q=\" & integer'image(to_integer(q));\ndebug> "
+],
+[
+"s",
+"@ROOT@/counter_tb.vhd:24:7:@25ns:(report note): q=1\nstopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 25ns\ndelta: 0\nnext time: 25ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:23:7: \n      if rst = '1' then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:26:9: \n        seen := seen + 1;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 1\ndebug> "
+],
+[
+"print seen",
+"seen\n1\ndebug> "
+],
+[
+"info time",
+"now: 25ns\ndelta: 0\nnext time: 25ns\ndebug> "
+],
+[
+"print r = 2",
+"r = 2\nfalse\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:27:9: \n        r <= plus_one(r);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 2\ndebug> "
+],
+[
+"print seen",
+"seen\n2\ndebug> "
+],
+[
+"info time",
+"now: 25ns\ndelta: 0\nnext time: 25ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:15:5: \n    t := a + 1;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:16:5: \n    return t;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:31:3: \n  q <= r;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 30ns\ndelta: 0\nnext time: 30ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 35ns\ndelta: 0\nnext time: 35ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:24:7: \n      report \"q=\" & integer'image(to_integer(q));\ndebug> "
+],
+[
+"s",
+"@ROOT@/counter_tb.vhd:24:7:@35ns:(report note): q=2\nstopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 35ns\ndelta: 0\nnext time: 35ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:23:7: \n      if rst = '1' then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:26:9: \n        seen := seen + 1;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 2\ndebug> "
+],
+[
+"print seen",
+"seen\n2\ndebug> "
+],
+[
+"info time",
+"now: 35ns\ndelta: 0\nnext time: 35ns\ndebug> "
+],
+[
+"print r = 2",
+"r = 2\ntrue\ndebug> "
+],
+[
+"info sig",
+"1: /counter_tb/clk [sig] = '1'\n2: /counter_tb/rst [sig] = '0'\n3: /counter_tb/en [sig] = '1'\n4: /counter_tb/q [sig] = \"00000010\"\n5: /counter_tb/done [sig] = false\n6: /counter_tb/dut/clk [in] = '1'\n7: /counter_tb/dut/rst [in] = '0'\n8: /counter_tb/dut/en [in] = '1'\n9: /counter_tb/dut/q [out] = \"00000010\"\n10: /counter_tb/dut/r [sig] = \"00000010\"\ndebug> "
+],
+[
+"print w",
+"w\n8\ndebug> "
+],
+[
+"ps",
+"1: /counter_tb  (@ROOT@/counter_tb.vhd:15:3)\n2: /counter_tb/dut/count  (@ROOT@/counter.vhd:19:3)\n3: /counter_tb/dut  (@ROOT@/counter.vhd:31:3)\n4: /counter_tb/stim  (@ROOT@/counter_tb.vhd:17:3)\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:27:9: \n        r <= plus_one(r);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 3\ndebug> "
+],
+[
+"print seen",
+"seen\n3\ndebug> "
+],
+[
+"info time",
+"now: 35ns\ndelta: 0\nnext time: 35ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:15:5: \n    t := a + 1;\ndebug> "
+],
+[
+"info locals",
+"variable \"t\": vector (7 downto 0) = \"UUUUUUUU\"\ndebug> "
+],
+[
+"print t",
+"t\n\"UUUUUUUU\"\ndebug> "
+],
+[
+"info time",
+"now: 35ns\ndelta: 0\nnext time: 35ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:16:5: \n    return t;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:31:3: \n  q <= r;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 40ns\ndelta: 0\nnext time: 40ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:23:7: \n      wait until rising_edge(clk);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 45ns\ndelta: 0\nnext time: 45ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:24:7: \n      report \"q=\" & integer'image(to_integer(q));\ndebug> "
+],
+[
+"s",
+"@ROOT@/counter_tb.vhd:24:7:@45ns:(report note): q=3\nstopped at: @ROOT@/counter_tb.vhd:26:5: \n    done <= true;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:27:5: \n    wait;\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/stim\ndebug> "
+],
+[
+"info time",
+"now: 45ns\ndelta: 0\nnext time: 45ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:23:7: \n      if rst = '1' then\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"info locals",
+"variable \"seen\": discrete = 3\ndebug> "
+],
+[
+"print seen",
+"seen\n3\ndebug> "
+],
+[
+"info time",
+"now: 45ns\ndelta: 0\nnext time: 45ns\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:26:9: \n        seen := seen + 1;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:27:9: \n        r <= plus_one(r);\ndebug> "
+],
+[
+"pwh",
+"/counter_tb/dut/count\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:15:5: \n    t := a + 1;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:16:5: \n    return t;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:31:3: \n  q <= r;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter.vhd:22:5: \n    if rising_edge(clk) then\ndebug> "
+],
+[
+"s",
+"stopped at: @ROOT@/counter_tb.vhd:15:3: \n  clk <= not clk after 5 ns when not done;\ndebug> "
+],
+[
+"s",
+"\n"
+]
+],
+"code": 0,
+"vcd": "$date\n  Wed Dec 23 17:20:38 2026\n$end\n$version\n  GHDL v0\n$end\n$timescale\n  1 fs\n$end\n$scope module standard $end\n$upscope $end\n$scope module textio $end\n$upscope $end\n$scope module std_logic_1164 $end\n$upscope $end\n$scope module numeric_std $end\n$upscope $end\n$scope module counter_tb $end\n$var reg 1 ! clk $end\n$var reg 1 \" rst $end\n$var reg 1 # en $end\n$var reg 8 $ q[7:0] $end\n$var reg 1 % done $end\n$scope module dut $end\n$var reg 1 & clk $end\n$var reg 1 ' rst $end\n$var reg 1 ( en $end\n$var reg 8 ) q[7:0] $end\n$var reg 8 * r[7:0] $end\n$upscope $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n1\"\n0#\nb00000000 $\n0%\n0&\n1'\n0(\nb00000000 )\nb00000000 *\n#5000000\n1!\n1&\n#10000000\n0!\n0&\n#12000000\n0\"\n1#\n0'\n1(\n#15000000\n1!\nb00000001 $\n1&\nb00000001 )\nb00000001 *\n#20000000\n0!\n0&\n#25000000\n1!\nb00000010 $\n1&\nb00000010 )\nb00000010 *\n#30000000\n0!\n0&\n#35000000\n1!\nb00000011 $\n1&\nb00000011 )\nb00000011 *\n#40000000\n0!\n0&\n#45000000\n1!\nb00000100 $\n1%\n1&\nb00000100 )\nb00000100 *\n#50000000\n0!\n0&\n"
+}
