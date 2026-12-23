@@ -694,7 +694,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         // blit.async and the rest that is in Lua: with no line numbers, so that an error is said to be where the script called it.
         script::open_buffers(L);
-        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua}) {
+        for (const char* const lua : {kAsyncLua, kStoreLua, kPipeLua, kHardwareLua, kWavesLua}) {
             std::string code;
             const auto put = [](lua_State*, const void* p, size_t n, void* to) {
                 if (n) static_cast<std::string*>(to)->append(static_cast<const char*>(p), n);
@@ -2214,7 +2214,7 @@ std::string lua_meta_text() {
         {"hardware.serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort"},
         {"hardware.instrument", "fun(address: string): blit.Instrument"},
         {"hardware.meter", "fun(meter: string|{ meter: \"ppk2\"|\"scpi\", mode?: \"ampere\"|\"source\", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter"},
-        {"hardware.can", "fun(bus: string, opts?: { dbc?: string }): blit.CanBus"},
+        {"hardware.can", "fun(bus: string, opts?: { dbc?: string, network?: string }): blit.CanBus"},
         {"hardware.usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)"},
         {"hardware.test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))"},
         {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
@@ -2251,6 +2251,8 @@ std::string lua_meta_text() {
         {"db.row", "fun(sql: string, ...: any): table<string, any>?"},
         {"db.columns", "fun(sql: string, ...: any): table<string, blit.Buffer>"},
         {"db.transaction", "fun(fn: fun(...): any, ...: any): any"},
+        {"waves.translator", "fun(name: string, fn: (fun(value: any, signal: { name: string, width: integer }): string|number|nil)|false, opts?: { x?: boolean })"},
+        {"waves.translators", "fun(): string[]"},
         {"pipe.add", "fun(pipe: string, step: blit.PipeStep, opts?: { name?: string, order?: number }): integer"},
         {"pipe.remove", "fun(id: integer): boolean"},
         {"pipe.run", "fun(pipe: string, value: any, ctx?: table): any"},

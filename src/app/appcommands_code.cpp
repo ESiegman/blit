@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appbinary.hpp"
 #include "appexits.hpp"
 #include "appsigsync.hpp"
 #include "appcommands.hpp"
@@ -100,8 +101,9 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show the CMake targets and their sources", {}, [this] { cxx_tools().cmake_targets_show(); });
     cmds.own("Add this file to a CMake target\xE2\x80\xA6", {}, [this] { cxx_tools().cmake_add_to_target(); });
     cmds.own("Install the Conan dependencies", {}, [this] { cxx_tools().conan_install(); });
-    cmds.own("Inspect an ELF file", {}, [this] { cxx_tools().elf_inspect(); });
-    cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { cxx_tools().elf_compare(); });
+    cmds.own("Inspect a binary\xE2\x80\xA6", {}, [this] { binary().inspect(); });
+    cmds.renamed("Inspect an ELF file", "Inspect a binary\xE2\x80\xA6");
+    cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { binary().compare_builds(); });
     cmds.own("Find the library that defines the undefined symbol", {}, [this] { cxx_tools().link_symbol_find(); });
     cmds.own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { assembly().compilers_compare(); });
     cmds.own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { assembly().compilers_add(); });

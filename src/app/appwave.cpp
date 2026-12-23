@@ -20,6 +20,8 @@
 #include "appsimdebug.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
+#include "appwavescript.hpp"
+#include "waveline.hpp"
 #include "watch.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
@@ -115,6 +117,10 @@ struct App::Waves final : WaveTabs::Host {
         });
         if (app.pane_ && app.pane_->doc && app.pane_->doc->table) TableTabs::plot_when_read(*app.pane_->doc->table, 0, {1});
     }
+    void line_ask(std::shared_ptr<WaveLineJob> job) override { app.wave_scripts().ask(std::move(job)); }
+    u64 line_stamp(const WaveLine& l, const WaveLinePlace& at) override { return app.wave_scripts().stamp(l, at); }
+    std::vector<WaveLineChoice> line_choices(const WaveLine& like, const WaveLinePlace& at) override { return app.wave_scripts().choices(like, at); }
+    bool line_make(const std::string& name, const WaveLinePlace& at, std::string* what, std::string* why) override { return app.wave_scripts().make(name, at, what, why); }
     void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) override {
         app.find_choose(kFindInput, title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
             Doc* d = app.find_doc(doc);
@@ -238,13 +244,23 @@ void App::wave_first_decoder(WaveView& v, const std::string& line) {
     if (waves_) waves_->tabs.first_decoder(v, line);
 }
 
+// (A run with none leaves a dump that has no such row as it is; one that has, its row emptied.)
+void App::wave_timing_log(const std::string& dump, const std::string& text) {
+    bool any = false;
+    for (WaveView* v : wave_views(false))
+        if (WaveTabs::path(*v) == dump && wave_scripts().keep_log(WaveTabs::place(*v), text, WaveTabs::has_line(*v, "timing run"), &any)) waves_->tabs.timing_log(*v, "timing run", any);
+}
+
 void App::wave_recheck() {
     if (waves_) waves_->tabs.recheck(wave_views(false));
 }
 
 void App::wave_sync() {
     sim_runs().sync();  // (a simulation's dump found: opened, or read again)
-    if (waves_) waves_->tabs.sync(wave_views(false));
+    if (waves_) {
+        wave_scripts().tick();  // (scripts asked since the last look begun, Lua's carried on)
+        waves_->tabs.sync(wave_views(false));
+    }
     cosim().waves_read();  // (a co-simulation's dump: its cursor where the firmware stopped)
     sim_debug().waves_read();  // (and a debugged simulation's)
 }

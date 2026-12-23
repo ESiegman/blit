@@ -12,6 +12,8 @@ add_executable(blit
   apparchive.cpp
   apparraycmp.cpp
   appasm.cpp
+  appbinary.cpp
+  appbinsize.cpp
   appbitfields.cpp
   appble.cpp
   appblitcrash.cpp
@@ -19,9 +21,11 @@ add_executable(blit
   appblocks.cpp
   appbuild.cpp
   appbusregs.cpp
+  appcheckpoint.cpp
   appcosim.cpp
   appcallorder.cpp
   appcan.cpp
+  appcanreplay.cpp
   appcapture.cpp
   appbram.cpp
   appflashlayout.cpp
@@ -102,6 +106,7 @@ add_executable(blit
   appfpgause.cpp
   appfsimage.cpp
   appfuzz.cpp
+  apptestbench.cpp
   appfwimage.cpp
   appfwlibs.cpp
   appfx.cpp
@@ -221,7 +226,6 @@ add_executable(blit
   appshare.cpp
   appsim.cpp
   appsimdebug.cpp
-  appsize.cpp
   appslurm.cpp
   appslx.cpp
   appsnippet.cpp
@@ -237,6 +241,7 @@ add_executable(blit
   appstudio.cpp
   appchrome.cpp
   appsv.cpp
+  appsvcov.cpp
   appsvmatrix.cpp
   appsyntaxdiff.cpp
   appsysview.cpp
@@ -251,7 +256,9 @@ add_executable(blit
   appvimfeature.cpp
   apptest.cpp
   apptestchecks.cpp
+  apptestgolden.cpp
   apptesthw.cpp
+  appteststress.cpp
   apptex.cpp
   apptiming.cpp
   apptodos.cpp
@@ -269,6 +276,7 @@ add_executable(blit
   appvim.cpp
   appvulns.cpp
   appwave.cpp
+  appwavescript.cpp
   appwindows.cpp
   appwokwi.cpp
   appworkbench.cpp
@@ -306,6 +314,7 @@ set(BLIT_EMBEDDED init.example.lua src/app/hipstub/hip/hip_runtime.h src/editor/
     src/editor/softproj/drivers/riscv_cycles.h src/editor/softproj/main.c src/editor/softproj/openocd.cfg src/editor/softproj/program.tcl
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c
+    src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp
     shaders/gen/grid.vert.spv shaders/gen/grid.frag.spv shaders/gen/grid_fx.frag.spv shaders/gen/grid_dim.frag.spv
     shaders/gen/popup.frag.spv shaders/gen/popup_fx.frag.spv shaders/gen/image.frag.spv)
 set(BLIT_EMBED_LISTS)

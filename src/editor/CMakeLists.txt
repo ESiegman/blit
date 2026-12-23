@@ -14,6 +14,18 @@ target_sources(blit PRIVATE
   cmdbench.cpp
   cmdbenchrun.cpp
   bitfields.cpp
+  binarchive.cpp
+  bincode.cpp
+  bincompare.cpp
+  binelf.cpp
+  binfile.cpp
+  binhex.cpp
+  binimage.cpp
+  bininspect.cpp
+  binmacho.cpp
+  binsizes.cpp
+  binsymbols.cpp
+  bintabs.cpp
   bitlogic.cpp
   bitslice.cpp
   bitsliceverilog.cpp
@@ -31,6 +43,9 @@ target_sources(blit PRIVATE
   c4.cpp
   callorder.cpp
   can.cpp
+  canbits.cpp
+  cankcd.cpp
+  canreplay.cpp
   cargo.cpp
   cargotests.cpp
   cdc.cpp
@@ -43,6 +58,7 @@ target_sources(blit PRIVATE
   cdcwaive.cpp
   chart.cpp
   checkfail.cpp
+  checkpointdesign.cpp
   citations.cpp
   classdiagram.cpp
   cmakeproj.cpp
@@ -57,6 +73,8 @@ target_sources(blit PRIVATE
   conread.cpp
   constraints.cpp
   cosim.cpp
+  covdb.cpp
+  covlines.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -78,6 +96,7 @@ target_sources(blit PRIVATE
   diagramsave.cpp
   hwlink.cpp
   hwtests.cpp
+  stressrun.cpp
   luaapi_hardware.cpp
   moduleuse.cpp
   moduleusetext.cpp
@@ -183,6 +202,7 @@ target_sources(blit PRIVATE
   itracemtb.cpp
   itraceriscv.cpp
   itraceunit.cpp
+  j1939.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp
@@ -237,6 +257,7 @@ target_sources(blit PRIVATE
   luaapi_plugin.cpp
   luaapi_share.cpp
   luaapi_store.cpp
+  luaapi_waves.cpp
   luapack.cpp
   markdown.cpp
   matfile.cpp
@@ -327,6 +348,8 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  tbgen.cpp
+  tbreplay.cpp
   rtlmodel.cpp
   rtlverilog.cpp
   rtlvhdl.cpp
@@ -352,6 +375,7 @@ target_sources(blit PRIVATE
   simprobe.cpp
   simprobevhdl.cpp
   simprof.cpp
+  simcheckpoint.cpp
   simrun.cpp
   simstop.cpp
   slowbuild.cpp
@@ -372,6 +396,7 @@ target_sources(blit PRIVATE
   svchecks.cpp
   svconfig.cpp
   svcov.cpp
+  svcovreport.cpp
   svd.cpp
   svlog.cpp
   svmatrix.cpp
@@ -393,6 +418,7 @@ target_sources(blit PRIVATE
   tokens.cpp
   jsproject.cpp
   jstests.cpp
+  goldenfiles.cpp
   langdebug.cpp
   testpick.cpp
   tests.cpp
@@ -423,6 +449,7 @@ target_sources(blit PRIVATE
   usbdesc.cpp
   valgrind.cpp
   variants.cpp
+  vcdsplice.cpp
   vecregs.cpp
   vhdlindex.cpp
   vivadomsgs.cpp
@@ -436,7 +463,11 @@ target_sources(blit PRIVATE
   wavedecode.cpp
   wavedrom.cpp
   timingcheck.cpp
+  timinglog.cpp
   waveflow.cpp
+  waveline.cpp
+  wavemodel.cpp
+  wavescript.cpp
   wavetabs.cpp
   wavetile.cpp
   waveview.cpp

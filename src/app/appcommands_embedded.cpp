@@ -41,7 +41,7 @@
 #include "apprtt.hpp"
 #include "appscpi.hpp"
 #include "appserial.hpp"
-#include "appsize.hpp"
+#include "appbinary.hpp"
 #include "appspice.hpp"
 #include "appstack.hpp"
 #include "appsysview.hpp"
@@ -165,6 +165,13 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
     cmds.own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     cmds.own("Show the CAN bus as a sequence diagram", {}, [this] { can_bus().sequence(); });
+    cmds.own("Show the bits of the CAN messages (on or off)", {}, [this] { can_bus().bits(); });
+    cmds.own("Forget which CAN bits have changed", {}, [this] { can_bus().forget(); });
+    cmds.own("Read the CAN bus as J1939 (on or off)", {}, [this] { can_bus().j1939(); });
+    cmds.own("Replay a CAN log\xE2\x80\xA6", {}, [this] { can_bus().replay(); });
+    cmds.own("Pause the CAN replay, or go on", {}, [this] { can_bus().replay_pause(); });
+    cmds.own("Send the CAN replay's next frame", {}, [this] { can_bus().replay_step(); });
+    cmds.own("Stop the CAN replay", {}, [this] { can_bus().replay_stop(); });
     cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });
@@ -179,11 +186,11 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Update the software from its hardware handoff", {}, [this] { handoffs().update(); });
     cmds.own("Show the hardware handoff", {}, [this] { handoffs().show(); });
     cmds.own("Program the FPGA, load the program and debug it", {}, [this] { handoffs().debug(); });
-    cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
-    cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
+    cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { binary().sizes(); }); });  // (the folder's tasks read first: its board's ELF)
+    cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { binary().compare_ask(); });
     cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmds.own("Read the flash back and compare", {}, [this] { fwimage().readback(); }).needs |= kNeedMcu | kNeedReady;
-    cmds.own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_view().compare_pick(); });
+    cmds.own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { binary().sizes_pick(); });
 }
 
 }  // namespace blit

@@ -1,0 +1,306 @@
+// Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the
+// binary inspector's model (binfile.hpp): their load commands (Apple's
+// mach-o/loader.h, nlist.h and stab.h), and a universal file's program for
+// each processor (fat.h). Which library each needed symbol is from is in
+// the file (two-level names); which object each of its own is from is in
+// the debug map the linker leaves (N_OSO).
+#include <algorithm>
+#include <unordered_map>
+
+#include "binfile.hpp"
+#include "sizemap.hpp"
+#include "strutil.hpp"
+
+namespace blit {
+
+namespace {
+
+// The processors, each with what an ELF calls it, for the disassemblers.
+struct Cpu {
+    u32 type;
+    const char* name;
+    u16 elf;
+    bool wide;
+    u32 flags;
+};
+constexpr u32 k64 = 0x01000000, k6432 = 0x02000000;
+constexpr Cpu kCpus[] = {
+    {7, "x86", 3, false, 0}, {7 | k64, "x86-64", 62, true, 0}, {12, "ARM", 40, false, 0x05000000}, {12 | k64, "AArch64", 183, true, 0},
+    {12 | k6432, "AArch64 (32-bit addresses)", 183, false, 0}, {18, "PowerPC", 20, false, 0}, {18 | k64, "PowerPC 64", 21, true, 0},
+    {24, "RISC-V", 243, false, 1},
+};
+const Cpu* cpu_of(u32 type) {
+    for (const Cpu& c : kCpus)
+        if (c.type == type) return &c;
+    return nullptr;
+}
+// The ones told apart further by their subtype.
+std::string cpu_name(u32 type, u32 sub) {
+    sub &= 0xffffff;
+    const Cpu* const c = cpu_of(type);
+    std::string n = c ? c->name : "processor " + std::to_string(type);
+    if (type == (12 | k64) && sub == 2) n += " (arm64e)";
+    if (type == (7 | k64) && sub == 8) n += " (Haswell)";
+    if (type == 12)
+        for (const auto& [s, v] : {std::pair{6u, "v6"}, {9u, "v7"}, {11u, "v7s"}, {12u, "v7k"}, {14u, "v6-M"}, {15u, "v7-M"}, {16u, "v7E-M"}})
+            if (s == sub) n += v;
+    return n;
+}
+
+std::string_view file_kind(u32 t) {
+    static constexpr const char* kKinds[] = {"", "object", "executable", "fixed library", "core dump", "preloaded program", "shared library", "dynamic linker", "bundle", "library stub", "debug symbols", "kernel extension", "file set"};
+    return t < std::size(kKinds) ? kKinds[t] : "";
+}
+
+std::string section_type(u32 flags) {
+    static constexpr const char* kTypes[] = {"regular", "zerofill", "cstrings", "4-byte literals", "8-byte literals", "literal pointers", "lazy pointers to others' symbols", "pointers to others' symbols", "symbol stubs", "initializer pointers",
+                                             "terminator pointers", "coalesced", "large zerofill", "interposing", "16-byte literals", "DTrace", "lazy library pointers", "thread-local", "thread-local zerofill", "thread-local variables"};
+    const u32 t = flags & 0xff;
+    return t < std::size(kTypes) ? kTypes[t] : "type " + std::to_string(t);
+}
+
+std::string version(u64 v) {
+    std::string s = std::to_string(v >> 16) + "." + std::to_string(v >> 8 & 255);
+    if (v & 255) s += "." + std::to_string(v & 255);
+    return s;
+}
+
+std::string protection(u64 p) { return std::string(p & 1 ? "R" : "") + (p & 2 ? "W" : "") + (p & 4 ? "X" : ""); }
+
+bool magic_of(std::string_view head, bool* wide, bool* little) {
+    if (head.size() < 28) return false;
+    for (const bool l : {true, false}) {
+        const u64 m = BinBytes{head, l}.at(0, 4);
+        if (m != 0xfeedface && m != 0xfeedfacf) continue;
+        *wide = m & 1, *little = l;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool macho_is(std::string_view, std::string_view head) {
+    bool wide, little;
+    return magic_of(head, &wide, &little);
+}
+
+bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
+    bool wide = false, little = true;
+    if (!magic_of(*in.bytes, &wide, &little)) return *why = "not a Mach-O file", false;
+    BinBytes b{*in.bytes, little};
+    f->format = "Mach-O", f->prefix = '_';
+    const u32 cputype = static_cast<u32>(b.at(4, 4)), sub = static_cast<u32>(b.at(8, 4)), type = static_cast<u32>(b.at(12, 4)), commands = static_cast<u32>(b.at(16, 4));
+    const u32 flags = static_cast<u32>(b.at(24, 4));
+    f->machine = cpu_name(cputype, sub);
+    f->kind = file_kind(type);
+    if (type == 2 && flags & 0x200000) f->kind += ", at any address";  // (MH_PIE)
+    f->facts.push_back(std::string(wide ? "64-bit" : "32-bit") + ", " + f->machine + ", " + (little ? "little-endian" : "big-endian"));
+    if (const Cpu* c = cpu_of(cputype)) {
+        f->code.name = c->name, f->code.machine = c->elf, f->code.wide = c->wide, f->code.little = little, f->code.flags = c->flags;
+        f->code.thumb = cputype == 12 && (sub & 0xff) >= 9;  // (Armv7 on: Thumb, but where a symbol says otherwise)
+    }
+    f->objdumps = {"llvm-objdump", "objdump"};  // (LLVM's alone read Mach-O; a Mac's objdump is one)
+
+    struct {
+        u64 symbols = 0, count = 0, strings = 0, strings_size = 0;
+    } table;
+    std::vector<std::string> libraries;  // (by their ordinal, from 1)
+    u64 main_at = ~0ull, text = 0;
+    u64 at = wide ? 32 : 28;
+    for (u32 i = 0; i < commands; ++i) {
+        const u32 cmd = static_cast<u32>(b.at(at, 4));
+        const u64 size = b.at(at + 4, 4);
+        if (!b.ok || size < 8 || size > b.b.size() - at) return *why = "cut short in its load commands", false;
+        const auto named = [&](u64 off) { return std::string(b.text(at + b.at(at + off, 4), size)); };
+        switch (cmd & 0x7fffffff) {
+            case 0x1: case 0x19: {  // LC_SEGMENT, LC_SEGMENT_64
+                const bool w = cmd == 0x19;
+                BinSegment g;
+                g.name = b.text(at + 8, 16);
+                const u32 word = w ? 8 : 4;
+                u64 p = at + 24;
+                g.addr = g.stored = b.at(p, word), g.size = b.at(p + word, word);
+                g.file_size = b.at(p + 3 * word, word);
+                g.bytes = b.cut(b.at(p + 2 * word, word), g.file_size);
+                p += 4 * word;
+                g.flags = protection(b.at(p + 4, 4));
+                const u64 sections = b.at(p + 8, 4), each = w ? 80 : 68;
+                p += 16;
+                if (g.name == "__TEXT") text = g.addr;
+                if (sections > size / each) return *why = "its segment " + g.name + " has more sections than room for them", false;
+                for (u64 s = 0; s < sections; ++s, p += each) {
+                    BinSection o;
+                    const std::string segment(b.text(p + 16, 16));
+                    o.tool = b.text(p, 16), o.name = segment + "," + o.tool;
+                    u64 q = p + 32;
+                    o.addr = b.at(q, word), o.size = b.at(q + word, word), q += 2 * word;
+                    o.offset = b.at(q, 4);
+                    const u32 sf = static_cast<u32>(b.at(q + 16, 4)), t = sf & 0xff;
+                    o.type = section_type(sf);
+                    const bool zero = t == 1 || t == 12 || t == 18, debug = sf & 0x02000000 || segment == "__DWARF";
+                    o.loaded = !debug;
+                    // (An object's one segment is RWX: what its sections are for says how each is loaded.)
+                    const bool code = sf & 0x80000400;
+                    const std::string prot = type == 1 ? code ? "RX" : segment.starts_with("__DATA") ? "RW" : "R" : g.flags;
+                    if (o.loaded) o.flags = prot;
+                    o.use = debug ? BinSection::kDebug : zero ? BinSection::kZeroed : code ? BinSection::kCode : prot.find('W') != std::string::npos ? BinSection::kData : BinSection::kReadOnly;
+                    if (!zero) o.bytes = b.cut(o.offset, o.size);
+                    f->sections.push_back(std::move(o));
+                }
+                if (!g.name.empty()) f->segments.push_back(std::move(g));
+                break;
+            }
+            case 0x2: table = {b.at(at + 8, 4), b.at(at + 12, 4), b.at(at + 16, 4), b.at(at + 20, 4)}; break;  // LC_SYMTAB
+            case 0xc: case 0x18: case 0x1f: case 0x20: case 0x23: {  // LC_LOAD_DYLIB, weak, re-exported, lazy, upward
+                const u32 c = cmd & 0x7fffffff;
+                f->needs.push_back({named(8), {}, c == 0x18 ? "weak" : c == 0x1f ? "re-exported" : c == 0x20 ? "loaded when first used" : c == 0x23 ? "upward" : ""});
+                libraries.push_back(f->needs.back().name);
+                break;
+            }
+            case 0xd: f->notes.emplace_back("known as", named(8) + ", version " + version(b.at(at + 16, 4))); break;  // LC_ID_DYLIB
+            case 0xe: f->notes.emplace_back("started by", named(8)); break;                                            // LC_LOAD_DYLINKER
+            case 0x1c: f->search.push_back(named(8)); break;                                                            // LC_RPATH
+            case 0x1b: {  // LC_UUID
+                std::string id;
+                for (u32 k = 0; k < 16; ++k) {
+                    if (k == 4 || k == 6 || k == 8 || k == 10) id += '-';
+                    static constexpr char kHex[] = "0123456789abcdef";
+                    const u64 v = b.at(at + 8 + k, 1);
+                    id += kHex[v >> 4], id += kHex[v & 15];
+                }
+                f->facts.push_back("uuid " + id);
+                break;
+            }
+            case 0x28: main_at = b.at(at + 8, 8); break;  // LC_MAIN: an offset from __TEXT
+            case 0x32: {                                  // LC_BUILD_VERSION
+                static constexpr const char* kOn[] = {"", "macOS", "iOS", "tvOS", "watchOS", "bridgeOS", "Mac Catalyst", "iOS simulator", "tvOS simulator", "watchOS simulator", "DriverKit", "visionOS", "visionOS simulator"};
+                const u64 on = b.at(at + 8, 4);
+                f->notes.emplace_back("built for", std::string(on < std::size(kOn) ? kOn[on] : "platform " + std::to_string(on)) + " " + version(b.at(at + 12, 4)) + (b.at(at + 16, 4) ? ", with the " + version(b.at(at + 16, 4)) + " SDK" : ""));
+                break;
+            }
+            case 0x24: case 0x25: case 0x2f: case 0x30:  // LC_VERSION_MIN_...
+                f->notes.emplace_back("built for", std::string(cmd == 0x24 ? "macOS " : cmd == 0x25 ? "iOS " : cmd == 0x2f ? "tvOS " : "watchOS ") + version(b.at(at + 8, 4)));
+                break;
+            case 0x1d: f->notes.emplace_back("signed", size_words(b.at(at + 12, 4)) + " of signature"); break;  // LC_CODE_SIGNATURE
+            case 0x21: case 0x2c:  // LC_ENCRYPTION_INFO
+                if (b.at(at + 16, 4)) f->notes.emplace_back("encrypted", size_words(b.at(at + 12, 4)) + " of it");
+                break;
+            default: break;
+        }
+        at += size;
+        if (!b.ok) return *why = "cut short in its load commands", false;
+    }
+    if (main_at != ~0ull) f->entry = text + main_at, f->has_entry = true;
+
+    // The symbols. Among them, the linker's notes (stabs) of the objects it
+    // took each function and variable from.
+    const u64 each = wide ? 16 : 12;
+    const std::string_view symbols = b.cut(table.symbols, std::min(table.count * each, b.b.size() - std::min<u64>(table.symbols, b.b.size())) / each * each);
+    BinBytes s{symbols, little};
+    const BinBytes names{b.cut(table.strings, table.strings_size)};
+    std::unordered_map<u64, std::pair<u32, u32>> from_at;  // (an address to its object and its source)
+    std::unordered_map<std::string_view, std::pair<u32, u32>> from_name;
+    std::unordered_map<u64, u64> size_at;
+    u32 object = 0, source = 0;
+    std::string folder;
+    u64 function = ~0ull;
+    for (u64 p = 0; p + each <= symbols.size(); p += each) {
+        const std::string_view name = names.text(s.at(p, 4));
+        const u8 t = static_cast<u8>(s.at(p + 4, 1)), sect = static_cast<u8>(s.at(p + 5, 1));
+        const u32 desc = static_cast<u32>(s.at(p + 6, 2));
+        const u64 value = s.at(p + 8, wide ? 8 : 4);
+        if (t & 0xe0) {
+            if (t == 0x64) {  // N_SO: a source's folder, its name, then an empty one at its end
+                if (name.empty()) object = source = 0, folder.clear();
+                else if (name.ends_with('/')) folder = name;
+                else source = f->place(name.starts_with('/') ? std::string(name) : folder + std::string(name));
+            } else if (t == 0x66) {  // N_OSO
+                object = f->place(std::string(path_base(name)));
+            } else if (t == 0x24 && sect) {  // N_FUN: a function, then its size
+                if (!name.empty()) from_at[function = value] = {object, source};
+                else if (function != ~0ull) size_at[function] = value;
+            } else if (t == 0x26) {
+                from_at[value] = {object, source};
+            } else if (t == 0x20) {
+                from_name[name] = {object, source};
+            }
+            continue;
+        }
+        BinSymbol y;
+        y.name = name;
+        const u8 kind = t & 0x0e;
+        const bool external = t & 1;
+        if (name.empty()) continue;
+        if (kind == 0 && !value) {  // (undefined: its library's number is with it)
+            y.needed = true;
+            y.bind = desc & 0x40 ? BinSymbol::kWeak : BinSymbol::kGlobal;
+            const u32 lib = desc >> 8 & 0xff;
+            if (flags & 0x80) y.from = f->place(lib && lib <= libraries.size() ? libraries[lib - 1] : lib == 0xfe ? "whatever has it when it runs" : lib == 0xff ? "the program that loads it" : "");
+        } else if (kind == 0) {
+            y.size = value, y.kind = BinSymbol::kObject;  // (a common one: the linker gives it room)
+            y.exported = external;
+        } else if (kind == 0xe && sect && sect <= f->sections.size()) {
+            y.section = sect - 1u;
+            y.addr = value;
+            const BinSection& o = f->sections[y.section];
+            if (value < o.addr || value - o.addr > o.size) y.section = ~0u;  // (the header's own, _mh_execute_header, is said to be in the first)
+            y.kind = y.section == ~0u ? BinSymbol::kLabel : o.use == BinSection::kCode ? BinSymbol::kFunction : o.loaded ? BinSymbol::kObject : BinSymbol::kLabel;
+            y.bind = !external ? BinSymbol::kLocal : desc & 0x80 ? BinSymbol::kWeak : BinSymbol::kGlobal;
+            y.exported = external && !(t & 0x10);  // (N_PEXT: kept in)
+        } else {
+            continue;
+        }
+        f->symbols.push_back(y);
+    }
+    // A symbol's size: what the linker said, else up to the next in its section.
+    std::vector<BinSymbol*> order;
+    for (BinSymbol& y : f->symbols) {
+        if (y.section == ~0u) continue;
+        order.push_back(&y);
+        const auto a = from_at.find(y.addr);
+        if (a != from_at.end()) y.from = a->second.first, y.source = a->second.second;
+        else if (const auto n = from_name.find(y.name); n != from_name.end()) y.from = n->second.first, y.source = n->second.second;
+    }
+    std::ranges::stable_sort(order, [](const BinSymbol* a, const BinSymbol* c) { return a->section != c->section ? a->section < c->section : a->addr < c->addr; });
+    for (size_t i = order.size(), next = i; i-- > 0;) {
+        BinSymbol& y = *order[i];
+        if (i + 1 < order.size() && (order[i + 1]->section != y.section || order[i + 1]->addr != y.addr)) next = i + 1;
+        const BinSection& o = f->sections[y.section];
+        const u64 end = next < order.size() && order[next]->section == y.section ? order[next]->addr : o.addr + o.size;
+        const auto said = size_at.find(y.addr);
+        y.size = said != size_at.end() ? said->second : end > y.addr ? end - y.addr : 0;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- one for each processor
+
+bool universal_is(std::string_view, std::string_view head) {
+    BinBytes b{head, false};
+    const u64 magic = b.at(0, 4), n = b.at(4, 4);
+    return b.ok && (magic == 0xcafebabe || magic == 0xcafebabf) && n > 0 && n < 32;  // (a Java class starts so too: its version there is 45 or more)
+}
+
+bool universal_read(const BinInput& in, BinFile* f, std::string* why) {
+    BinBytes b{*in.bytes, false};
+    f->format = "universal Mach-O";
+    f->kind = "a program for each processor";
+    const bool wide = b.at(0, 4) == 0xcafebabf;
+    const u64 n = b.at(4, 4), each = wide ? 32 : 20;
+    for (u64 i = 0; i < n; ++i) {
+        const u64 at = 8 + i * each;
+        BinPart p;
+        p.name = cpu_name(static_cast<u32>(b.at(at, 4)), static_cast<u32>(b.at(at + 4, 4)));
+        p.offset = b.at(at + 8, wide ? 8 : 4), p.size = b.at(at + (wide ? 16 : 12), wide ? 8 : 4);
+        const std::string_view part = b.cut(p.offset, p.size);
+        const BinFormat* const format = bin_format(p.name, part.substr(0, 4096));
+        p.what = format ? format->name : "";
+        p.opens = format;
+        f->parts.push_back(std::move(p));
+    }
+    if (!b.ok) return *why = "cut short in its list of processors", false;
+    return true;
+}
+
+}  // namespace blit

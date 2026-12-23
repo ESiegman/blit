@@ -66,6 +66,11 @@ struct WaveTileRow {
     // (A plot's pyramid, for a column's lowest and highest: none for a float's bits.)
     std::shared_ptr<const WaveRange> range;
     double lo = 0, hi = 0;
+    // (A plot's model: a lane of reals drawn behind it, a broad band the
+    // line is seen to follow or leave, in a colour of its own; ~0u: none.)
+    u32 over = ~0u;
+    u8 over_colour = 0;
+    std::shared_ptr<const WaveRange> over_range;
 };
 
 struct WaveTileJob {

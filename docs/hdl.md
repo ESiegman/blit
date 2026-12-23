@@ -10,10 +10,10 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Simulations with checkpoints](#simulations-with-checkpoints) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
-- [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
+- [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
 - [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
@@ -335,7 +335,7 @@ testbench: an open triangle in the gutter beside its `module` line runs
 it when clicked, as **Run this testbench** (`\ h v b`) does for the one
 the cursor is in. It is simulated in the Build tab's output terminal, in
 the working folder, with the design's sources: the file list's (and its
-include folders) where there is one, else the Verilog sources beside it
+include folders and macros) where there is one, else the Verilog sources beside it
 and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
 says by what: `"auto"` (the default: the project's own simulator, the one
 its `.blit/sim.json` configuration or its Makefile names, else Icarus
@@ -348,7 +348,9 @@ the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
 (`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
 A testbench that writes no dump of its own gets one, `build/TB.vcd` of the
-whole design, by a small module of blit's compiled beside it.
+whole design, by a small module of blit's compiled beside it. A UVM
+testbench the chosen [configuration](#simulation-configurations) is of
+runs as that configuration says.
 
 #### Rerun on save
 
@@ -360,7 +362,67 @@ keep this run to compare** keeps it), so as the new dump is read in the
 same tab, with its view, cursor and markers, each signal that changed is
 marked `differs`, its old value beside the new one at the cursor, and
 `]c` and `[c` go to the differences. Each run is a whole run from the
-start: there are no checkpoints to start from near the cursor.
+start, unless the last one was run [with checkpoints](#simulations-with-checkpoints):
+then the design goes on from the last checkpoint before the waves' cursor.
+
+### Simulations with checkpoints
+
+A long simulation can be run again from the middle after a change to the
+design. **Run the simulation with checkpoints…** (`\ h u K r`) asks when to
+save them (`every 10us`, or at times: `1us 2.5us`; a number alone is in ns)
+and runs the active [simulation configuration](#simulation-configurations),
+or with none the testbench in front, from the start. Change the RTL, put
+the waves' cursor where the trouble is, and **Restart the simulation from
+the checkpoint before the cursor** (`\ h u K b`) builds the design as it is
+now and starts it from the last checkpoint before that time.
+
+| Command | Keys | What it does |
+|---|---|---|
+| Run the simulation with checkpoints… | `\ h u K r` | runs from the start and saves the design's registers and memories at the times asked for |
+| Restart the simulation from the checkpoint before the cursor | `\ h u K b` | runs the changed design from there; with no cursor in its waves, asks from which |
+| Restart the simulation from a checkpoint… | `\ h u K p` | the same from one you pick |
+| Check the restarted simulation against a full run | `\ h u K f` | runs the same sources from the start, and says whether the waves are the same from the checkpoint on, or where they first differ |
+| Show the simulation's checkpoints | `\ h u K s` | a page: what changed, which registers are new and what each goes on from, which are gone, and the checkpoints |
+
+The waves shown are the kept run's up to the checkpoint and the new run's
+after it, in the same tab, compared with those shown before: what the change
+changed is marked `differs`, and `]c` goes to the first difference. A
+register the checkpoint knows nothing of starts with what its reset or its
+declaration gives it, and is named. With **Rerun the simulation on each
+save** on, each save restarts the simulation this way.
+
+**Verilator and Icarus Verilog** can do it, each with a part of blit's
+built in: a main program for Verilator, a VPI module for Icarus (it needs a
+C compiler). Other simulators are told so, and VHDL is not read for this.
+The project has to be on this machine.
+
+**Only the design is restarted.** The testbench runs from the start each
+time, as its place in its code cannot be saved; until the checkpoint the
+design sleeps, and the testbench is given what the design gave it in the
+kept run. So a restart saves the time the design's logic takes, not the
+testbench's. The design is what the testbench makes instances of, as long
+as it is worked out from its inputs and its registers alone. A module with a
+delay, a wait, a random number, a file it reads, a call of C, an `inout` or an
+interface port runs with the testbench, and the page says why.
+
+**A full run instead**, with the reason said, when the change leaves the
+saved state no good:
+
+- the testbench changed, or a package, macro or included file it uses, the
+  configuration, or the design's ports;
+- a register has another width, reset value or initial value, or a state's
+  name another number;
+- the logic of a latch changed, an `initial` block of the design, or a file
+  `$readmemh` reads;
+- or, found as it runs, the testbench did something else before the
+  checkpoint than it did in the kept run, or changed the design from outside.
+
+A change whose effect shows before the checkpoint is not one blit can see
+without a full run: the check above finds it, and an earlier checkpoint is
+the answer. An assertion on earlier cycles (`$past`, `|=>`) sees none from before
+the checkpoint; the page names it. At most 100 checkpoints are kept: with
+`every`, a longer run saves them half as often from there on. All of it is in
+`.blit/checkpoints/NAME`, which git ignores.
 
 ### Fuzzing a design (Verilator)
 
@@ -393,6 +455,77 @@ ranges as written, the instance by name, a clock input (`clk`, `clock`,
 ends in `_n`) held for two clock edges then let go, its other inputs 0,
 its waves to `build/MODULE_tb.vcd`, and a place for its checks before
 `$finish`. It is added to the file list where there is one, and opened.
+
+#### cocotb testbenches
+
+**Write a cocotb testbench for a module…** (`\ h u B`) does it in Python,
+for a Verilog module or a VHDL entity, the one the cursor is in offered
+first. It writes a folder `cocotb_MODULE` in the project with two files:
+a `Makefile` naming the module's sources (those of the file list it needs,
+with the list's include folders and macros; else those beside it and in
+`rtl/`, `src/` and `hdl/`), and `test_MODULE.py`, for cocotb 2. Its clocks
+run, its reset is held for four cycles (a reset is told from its processes,
+else by its name), and two tests follow: one that says which outputs are
+still unknown after the reset, and one that gives every input random
+values for 200 cycles, an enumeration's only values it has. What the
+outputs should be is yours to write where it says so. The [Tests
+tab](#cocotb) lists and runs them, and `make` there does too. The simulator
+is the one `blit.opt.hdl.simulator` or the project's configuration names,
+else the first installed that cocotb drives (Icarus, Verilator, Questa,
+Xcelium, VCS; for VHDL GHDL, nvc, Questa); `make SIM=…` takes another.
+
+#### UVM testbenches
+
+**Write a UVM testbench for a module…** (`\ h u U`)
+writes `tb/MODULE_uvm/` for a Verilog module: the interface with its ports
+(`MODULE_if.sv`), a package with the item, a random sequence, the driver,
+monitor, scoreboard, agent, environment and `MODULE_test`
+(`MODULE_uvm_pkg.sv`), and the module that drives the clock and reset and
+starts the test (`MODULE_uvm_tb.sv`). It runs as written: 200 random
+items, each cycle seen by the scoreboard, whose checks go in its `write`.
+`MODULE_uvm.f` is its file list, and a [simulation
+configuration](#simulation-configurations) of that name is added and
+chosen, so that **Run the simulation…** (`\ h u r`) runs it; the file list
+the project had is kept as the configuration `design`, to go back to with
+**Choose the simulation configuration…** (`\ h u c`). The simulator is the
+chosen configuration's, else the first installed of Questa, Xcelium, VCS,
+xsim and Verilator, with the options each needs for UVM. Verilator comes
+without the library: `UVM_HOME` must name the folder of a UVM it can
+compile (`src/uvm_pkg.sv` in it). Icarus runs no UVM.
+
+Neither is written over: where a module's is there already, it is opened.
+A module with a SystemVerilog interface for a port is refused, as its
+bits cannot be driven from outside.
+
+#### Waves replayed as a testbench
+
+**Write a testbench that replays the waves…** (`\ h u Y`) turns the dump in
+the wave tab into a test of one module. It asks which instance (that of
+the row chosen is first, of those whose module is in the design and whose
+inputs are in the dump) and writes `MODULE_replay_tb` in SystemVerilog, or
+in VHDL for an entity: the module with the parameters that instance had,
+given the inputs the dump has at the times it has them, its outputs
+compared with the dump's. With a stretch chosen (`v` in the wave tab) the
+outputs are compared only there. The inputs are still given from the
+dump's start, since what the design holds by then comes from them; past
+two million steps, from the last reset before the stretch.
+
+**Run this testbench** runs it, in Icarus, Verilator, xsim, GHDL or nvc.
+It ends with `PASS`, or with each mismatch at its time in the dump (`at
+1250000 ps: count is 7, and was 8`; the first 20 of them) and a failure.
+The steps are read from a file beside it, `MODULE_replay_tb.sv.vec`
+(`+vectors=PATH`, or the generic `VECTORS` in VHDL, for one elsewhere).
+Bits the dump has as X or Z are not compared. An X from the design counts
+once the bit has been known, and an output that never was known fails. Two
+testbenches can change an input at a clock's edge, one just before it and
+one just after, and leave the same dump; so the design is run both ways
+side by side, and the way that first differs from the dump is dropped.
+
+It is refused, and why is said, where the dump cannot tell what went in:
+an input that is not in it, an `inout`, a stretch after a `$dumpoff`, an
+ILA's capture. A second replay of a module takes the next name
+(`MODULE_replay2_tb`), and each is added to the file list where there is
+one.
 
 #### Clocks and IP
 
@@ -745,6 +878,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Zoom to it | `z` (with no stretch chosen: from the cursor to the last marker set) |
 | The row's next radix | `r` |
 | The row as a plot, or as its values | `a` (a real, or a bus of 64 bits or fewer) |
+| The next / previous setup or hold violation | `]` `v` / `[` `v` ([a timing simulation's](#timing-violations)) |
 | Colour the row (or the rows chosen) | `c`, then the colour |
 | Open a bus into its bits, shut it; shut or open a group | Enter |
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
@@ -1019,6 +1153,136 @@ capture's sample at its samplerate, rounded to the picosecond; a Saleae
 export's times in seconds), an analog channel (sigrok's, or a Saleae
 column with values other than 0 and 1) a real, which `a` draws as a
 plot. The decoders above read them as they read a simulation's.
+
+### Scripts, models and timing violations
+
+Three kinds of rows are made from a file of yours: what a script says of
+a signal's values, a golden model's output against the design's, and the
+violations a timing simulation's log lists. Each is a line of text kept
+with the view, as a protocol decoder's is. Each is made again when the
+dump is opened or read again, and when its file changes. Picking the
+same one a second time, or **Waves: run the tab's scripts and models
+again** (`\ W!`), asks it again. `d` `d` on its row removes it. While a
+script runs, the bottom row says so; if it fails, its row says why.
+
+#### Translators in Python and Lua
+
+**Waves: translate with a script…** (`\ WI`) adds a row under the signal
+with each of its values as a script says it: an instruction's name, a
+packet's fields, a state. In Python it is a file with one function:
+
+```python
+# .blit/translators/packet.py
+KINDS = {0: "idle", 1: "read", 2: "write"}
+
+def translate(value, signal):
+    kind = value >> (signal.width - 2)
+    return "%s %d" % (KINDS.get(kind, "?"), value & 0xFF)
+```
+
+The list has the files of the project's `.blit/translators` and of
+`translators` beside your init.lua, the translators of your Lua scripts,
+**A new translator in Python…**, which writes a file to start from, and
+**Another script…** for a file anywhere. The line can be changed before
+it runs: `translate packet sig=tb.dut.hdr`, or
+`translate tools/packets.py:header sig=tb.valid,tb.data`, where a
+function is named after the `:` and is given a list of two values.
+
+- `value` is an int, a float for a real, or a str for a string. `signal`
+  has a `name` and a `width`; leave the parameter out if you don't need
+  it.
+- What it returns is shown: text, an enum's name, or `None` for nothing.
+  If every value is a number, the row can be a plot (`a`).
+- It is called once for each different value, not once for each change,
+  in one run of the [project's Python](python.md).
+- A value with an x or a z in it shows `x`. With `takes_x = True` in the
+  file, the function is given those too, as text (`"10xz"`).
+- An exception shows in that value's place (`!KeyError`), and the first
+  one is said with its line.
+- `print` goes nowhere, so it breaks nothing.
+
+In Lua, a translator is a function given a name. It runs a few
+milliseconds at a time, so a slow one holds nothing up:
+
+```lua
+blit.waves.translator("packet", function(value, signal)
+  return ({ [0] = "idle", "read", "write" })[value >> (signal.width - 2)]
+end)
+```
+
+[More on it](plugins.md#a-wave-tabs-translators).
+
+#### A model beside the design
+
+**Waves: compare with a model…** (`\ WM`) runs a golden model on the
+inputs the design had, and draws what it gives behind the design's own
+plot, as a broad band the signal should stay on. Under it are the
+model's row and a plot of the error between the two. Put the cursor's
+row on the output first; blit guesses the inputs, the clock and a valid
+signal from the names, and offers a line to change:
+
+```
+model models/fir.py in=tb.x out=tb.y clk=tb.clk format=Q1.15
+```
+
+| | |
+|---|---|
+| `in=` | the model's inputs, one argument each (`tb.i,tb.q`); leave it out for a function of nothing |
+| `out=` | the signal it is compared with |
+| `clk=` | the clock: signals are sampled just before each rising edge, as a register takes them |
+| `in_valid=`, `out_valid=` | samples count only where this is 1 |
+| `format=` | how the bits are read: `Q1.15`, `UQ0.8`, `signed`, `unsigned`, `float`; `in_format=` where the inputs' differs |
+| `delay=` | how many samples the design is behind the model; left out, the delay that fits best |
+| `tol=` | how large an error may be, in units of the last bit; the first one beyond it is said |
+
+The model is one of:
+
+- **Python**: a function `model` (or one named as the file is, or
+  `FILE.py:function`). It is given a numpy array for each input, or a
+  list where numpy is not installed, and returns as many samples as it
+  likes.
+- **MATLAB**: a `.m` file that is a function of column vectors. It runs in
+  the MATLAB installed, or in Octave if there is none.
+- **A file of numbers** (`.txt`, `.csv`, `.dat`) written by any other
+  tool, or bits in hex (`.hex`, `.mem`).
+
+What comes of it is said in one line: `tb.y against fir.py: 63 samples, 2
+samples behind it; largest error 2.67e-05 (0.875 LSB) at 86 ns, rms
+1.731e-05, signal to error 82.8 dB`.
+
+#### Timing violations
+
+A gate-level simulation with an SDF file reports each setup or hold
+violation as a line of its log. When a run blit started ends, those lines
+are read and marked on the dump it wrote. For a log from elsewhere, use
+**Waves: mark timing violations from a log…** (`\ WX`).
+
+Each violation is a red band over the data signal's row, from the one
+edge to the other, and a word on a row of its own at the top. `]` `v` and
+`[` `v` go from one to the next, choose the signal's row and say it:
+`setup tb.dut.q_reg0.D: 3 ns before CK, needs 5 ns`. Where the dump has
+the register but not the cell's pins, the band is on the register's bit
+(`q_reg[3]` on bit 3 of `q`).
+
+The logs read are those of Questa and ModelSim, VCS, Xcelium, Vivado's
+simulator and CVC, and VITAL's reports from any VHDL simulator. Besides
+setup and hold, recovery, removal, width, period, skew and no-change
+checks are read.
+
+#### What they need
+
+- A project that is not [trusted](plugins.md#trusting-a-folder) runs none
+  of its scripts as a dump opens: the row says so. Ask for one by hand
+  and blit asks about the folder first. Logs and files of numbers are
+  read all the same.
+- On another machine the scripts and models run there, with its Python
+  and MATLAB. A file that changes there is not noticed: ask for the rows
+  again. The lists offer no files there: type the path.
+- A script or a model may take ten minutes. A translator may be asked
+  about a million different values.
+- The reader is tested on CVC's own log and on messages people published
+  from VCS, Questa and ModelSim. Xcelium's and Vivado's formats have not
+  been checked against a real log.
 
 ### Waves from simulation runs
 
@@ -1516,20 +1780,57 @@ been run.)
 
 #### Functional coverage
 
-"Load functional coverage…" (`\huv`) reads a
-report picked from the project's (a file with "cov" in its name):
-Verilator's `coverage.dat` (its user coverage: covergroups' bins and
-cover properties, from a build with `--coverage-user`), a text report
-(Questa's `coverage report -details`, Xcelium's and others' alike, with
-"Covergroup", "Coverpoint", "Cross" and "bin NAME HITS" lines), or an XML
-one (covergroup, coverpoint, cross and bin elements with names and
-hits). UCDB files themselves are not read: their text reports are. The
-tab lists each covergroup's coverpoints and crosses with their share of
-bins hit and their bins; ignored and illegal bins are not counted. In
+"Load functional coverage…" (`\huv`) lists the coverage in the project:
+simulators' databases, and reports (a file with "cov" in its name). A
+folder that holds several of a kind comes first, to be merged. A
+database is read by its own tool, which blit runs; where the tool is not
+installed, the tab says which one it takes and shows the rest:
+
+| Database | Read by | Bins | Lines | Who reached a bin |
+|---|---|---|---|---|
+| Questa's `.ucdb` | `vcover` | yes | yes | in a merge made with `vcover merge -testassociated` |
+| VCS's `.vdb` folder | `urg` | yes | yes | in a merge |
+| Xcelium's run folder (its `.ucd`) | `imc` | yes | yes | load the runs instead of their merge |
+| nvc's `.ncdb` | `nvc` | cover directives | yes | load the runs instead of their merge |
+| Verilator's `coverage.dat` | blit | yes, and cover properties | yes | load the runs instead of their merge |
+| UCIS XML (the standard's interchange format) | blit | yes | yes | where the file says |
+
+The tool is taken from the active configuration's `bin`, then the `PATH`,
+then the vendor's own variable (`QUESTA_HOME`, `VCS_HOME`, ...). The
+text reports of the same tools are read without them: `vcover report
+-details`, `urg`'s `grpinfo.txt` and IMC's `report -detail`, as are other
+XML reports with covergroup, coverpoint, cross and bin elements. The
+Verilator and nvc readers are tested on what the tools wrote; the others
+on the layout of published reports, without the tools themselves.
+
+The tab lists each covergroup's coverpoints and crosses with their share
+of bins hit and their bins; ignored and illegal bins are not counted. In
 the sources, each coverpoint and cross has its coverage after its line
 ("50% 1/2 · sub 0", the bins never hit after the dot). `x` on a cross
 shows it as a matrix, each cell its hits coloured by how often it was
-hit (0 in the errors' colour, a dot for a bin that is not there).
+hit (0 in the errors' colour, a dot for a bin that is not there). The
+lines that ran and did not are marked in the gutter, as the
+tests' [coverage](build-and-test.md#coverage) is.
+
+With several runs, the hits are added up and each bin says which runs
+reached it, those that hit it most first. The runs are listed at the top
+with the bins each reached and those it alone did. `t` on a bin lists
+all the runs that reached it; choosing one there (or Enter on a run's
+line) shows that run alone, and `t` or Enter again all of them. A
+database whose name has "merge" in it is left out of a folder's merge:
+its runs would count twice.
+
+`v` in a [regression](#regressions)'s tab merges the coverage its jobs
+saved in their folders, named by test and seed. Verilator's jobs save
+theirs when the configuration counts triggers. For the others, compile
+with coverage in `options` and put this in `run_options`, where `{job}`
+is the job's folder:
+
+| Simulator | `run_options` |
+|---|---|
+| Questa | `"-coverage"` (blit then saves each job's `cov.ucdb`) |
+| VCS | `"-cm", "line+group", "-cm_dir", "{job}/cov.vdb"` |
+| Xcelium | `"-covworkdir", "{job}/cov"` |
 
 #### UVM
 

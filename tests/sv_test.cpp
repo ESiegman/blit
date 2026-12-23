@@ -100,6 +100,10 @@ static void configs() {
     v.tool = "xsim";
     check("xsim compile: elaborated with -debug typical", sim_compile_command(v, fl, "/b/f.f", "/b"),
           "cd /b && xvlog -sv -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -debug typical -s blit_snapshot");
+    v.options = {"-L", "uvm"};
+    check("xsim compile: a library given to both", sim_compile_command(v, fl, "/b/f.f", "/b"),
+          "cd /b && xvlog -sv -L uvm -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -L uvm -debug typical -s blit_snapshot");
+    v.options.clear();
     check("xsim run: a Tcl script logs every signal into a VCD", sim_run_command(v, "/b/f.f", "/b", run),
           "cd /b && printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' waves.vcd > blit_waves.tcl && xsim blit_snapshot -tclbatch blit_waves.tcl -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
     v.waves = false;
@@ -129,6 +133,10 @@ static void configs() {
     check("questa counts: no preprocessor", sim_preprocess_command(v, "/b/f.f", "/b/pp.sv"), "");
     check("questa counts: its report as it ends", sim_run_command(v, "/b/f.f", "/b", job),
           "vsim -c -lib /b/work tb -do 'run -all; catch {coverage report -assert -directive -details -output {/r/s.7/assertions.txt}}; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -assertcover -onfinish stop");
+    v.run_options = {"-coverage"}, job.count = false;
+    check("questa's coverage kept in the job's folder", sim_run_command(v, "/b/f.f", "/b", job),
+          "vsim -c -lib /b/work tb -do 'run -all; catch {coverage save {/r/s.7/cov.ucdb}}; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -coverage -onfinish stop");
+    v.run_options = {}, job.count = true;
     v.tool = "vcs";
     check("vcs counts", sim_run_command(v, "/b/f.f", "/b", job), "/b/simv +ntb_random_seed=7 +X=1 +UVM_TESTNAME=smoke -assert summary+filter");
     v.tool = "xcelium";
@@ -507,7 +515,24 @@ static void vhdl() {
     check("vhdl testbenches", benches, "0tb");
 }
 
+// Instances with no begin of their own after a generate's if, for or case
+// label, arrays of them, and what looks like one and is not.
+static void instances() {
+    const HdlIndex ix = hdl_index({{"/p/top.sv",
+                                    "module leaf(input a);\nendmodule\n"
+                                    "module top #(parameter K = 1) (input clk, a, b, output y);\n"
+                                    "  if (K > 0) leaf one(.a(a));\n  else leaf two(.a(b));\n  for (genvar i = 0; i < 2; i = i + 1) leaf #() three(.a(a));\n"
+                                    "  case (K)\n    0: leaf four(.a(a));\n    default: leaf five(.a(b));\n  endcase\n"
+                                    "  leaf six [3:0] (.a(a));\n  function f(input x);\n    f = x;\n  endfunction\n  leaf nine(.a(b));\n  leaf_t seven [3:0], eight;\n  assign y = a ? b : a;\n"
+                                    "  held: assert property (@(posedge clk) a |-> b);\n  always @(posedge clk) if (a) note(b);\nendmodule\n"}});
+    std::string insts;
+    for (const HdlInstance& in : ix.modules.at("top").instances) insts += in.module + " " + in.name + "(" + (in.conns.empty() ? "" : in.conns[0].expr) + ") ";
+    check("instances alone, and arrays", insts, "leaf one(a) leaf two(b) leaf three(a) leaf four(a) leaf five(b) leaf six(a) leaf nine(b) ");
+    check("an array of signals", std::to_string(ix.modules.at("top").signals.count("seven") + ix.modules.at("top").signals.count("eight")) + std::to_string(ix.modules.at("top").signals.count("six")), "20");
+}
+
 int main() {
+    instances();
     ifdef_arms();
     configs();
     regress();

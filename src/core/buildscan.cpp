@@ -174,7 +174,14 @@ void BuildScan::feed(std::string_view bytes) {
 // node id, the file and line it failed at, its seconds and its message,
 // tab separated. A failure is a problem at its line too.
 void BuildScan::osc(std::string_view text) {
-    constexpr std::string_view kMine = "1337;blit-test;";
+    constexpr std::string_view kMine = "1337;blit-test;", kStress = "1337;blit-stress;";
+    if (text.starts_with(kStress)) {
+        TestResult r;
+        r.framework = kStressResult;
+        r.name = std::string(text.substr(kStress.size(), 200));
+        results_.push_back(std::move(r));
+        return;
+    }
     if (!text.starts_with(kMine)) return;
     text.remove_prefix(kMine.size());
     std::string_view part[6];

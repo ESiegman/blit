@@ -120,10 +120,13 @@ def test_the_problems_merged(t):
 
 
 def test_elf_files(t):
+    # (The binary inspector's own tests: binaries.py.)
     elf = os.path.join(t.here, "elf", "motor-m0.elf")
-    t.check("an ELF file's sections, segments and symbols", run(t, t.dir, "open:%s/x.txt;command:Inspect an ELF file;key:ctrl+U;text:%s;key:Return;tablewait;clangwait:Arm" % (t.dir, elf)), "clang:  | ARM, 32-bit, executable")
+    got = run(t, t.dir, "open:%s/x.txt;command:Inspect a binary\u2026;key:ctrl+U;text:%s;key:Return;settle;bindump" % (t.dir, elf))
+    t.check("an ELF file inspected", got.split("|")[3].split(" \u00b7 ")[:4], ["motor-m0.elf", "ELF", "executable", "ARM"])
     be = os.path.join(t.here, "elf", "motor-m0-be-dwarf4-zlib.elf")
-    t.check("two builds' sizes compared", run(t, t.dir, "command:Compare two builds' sizes…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;tablewait;clangwait:bytes" % (elf, be)), "clang:  | motor-m0-be-dwarf4-zlib.elf vs motor-m0.elf: -36 bytes allocated")
+    got = run(t, t.dir, "command:Compare two builds' sizes\u2026;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;settle;bindump" % (elf, be))
+    t.check("two builds' sizes compared", got.split("|")[3], "motor-m0-be-dwarf4-zlib.elf \u21c4 motor-m0.elf  \u221236 B in memory")
 
 
 def test_cmake_cache_and_targets(t):

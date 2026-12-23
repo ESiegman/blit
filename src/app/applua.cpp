@@ -1052,6 +1052,7 @@ void App::script_shutdown() {
     s.queue.clear();
     s.timers.clear();
     s.lives.clear();
+    s.wave_translators.clear();
     s.pipe_steps.clear();
     s.pipe_offers.clear();
     s.tasks.clear();

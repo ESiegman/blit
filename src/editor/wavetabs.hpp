@@ -30,6 +30,20 @@ struct TextPlace;
 struct WaveView;
 struct Wave;
 struct WaveEnum;
+struct WaveLine;
+struct WaveLineJob;
+
+// Where a line is: the folder its paths are from (the project's, or the
+// dump's), and the dump.
+struct WaveLinePlace {
+    std::string root, dump;
+};
+
+// What the app has to offer for a line: scripts, models, logs.
+struct WaveLineChoice {
+    std::string title;
+    std::string what;  // (as the line names it; "": a new one is made)
+};
 
 class WaveTabs {
 public:
@@ -81,6 +95,14 @@ public:
         // Rows worked out from a dump (a row's spectrum: its first column
         // frequencies), shown in a table tab of their own, plotted.
         virtual void open_rows(const std::string& name, std::string tsv) { (void)name, (void)tsv; }
+        // The lines a script, a model or a log answers (waveline.hpp): one asked, to be answered on any thread; a
+        // number that changes when what the line names does (0: not there);
+        // what there is to choose for a line of `like`'s kind; a new script
+        // made, by its name (false, and why).
+        virtual void line_ask(std::shared_ptr<WaveLineJob> job) { (void)job; }
+        virtual u64 line_stamp(const WaveLine& l, const WaveLinePlace& at) { return (void)l, (void)at, 0; }
+        virtual std::vector<WaveLineChoice> line_choices(const WaveLine& like, const WaveLinePlace& at) { return (void)like, (void)at, std::vector<WaveLineChoice>{}; }
+        virtual bool line_make(const std::string& name, const WaveLinePlace& at, std::string* what, std::string* why) { return (void)name, (void)at, (void)what, (void)why, false; }
     };
 
     WaveTabs(Host& host, Renderer& gpu);
@@ -102,6 +124,7 @@ public:
     // view kept beside `root` (the project, or the dump's folder) brought back.
     std::shared_ptr<WaveView> open(const std::string& full, u64 doc, const std::string& root);
     static const std::string& path(const WaveView& v);
+    static WaveLinePlace place(const WaveView& v);
     void changed(WaveView& v);      // to be read again once on show (a run that wrote it has ended)
     void names_again(WaveView& v);  // the design's names for values asked again (its index came after the dump): now, or once the load lets go of it
     static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
@@ -189,7 +212,14 @@ public:
     // A decoder's line (wavedecode.hpp) given to a dump no view is kept for
     // and none was given to yet, as one typed is.
     void first_decoder(WaveView& v, const std::string& line);
+    // A timing simulation's log marked on a dump ("timing run"): once, and
+    // read again as it changes. Whether the dump has the line already.
+    void timing_log(WaveView& v, const std::string& line, bool say);
+    static bool has_line(const WaveView& v, const std::string& line);
     static std::pair<u64, u64> stretch(const WaveView& v);
+    // Lanes something else reads (a replay), had as those on show are, where
+    // they are not here yet (Wave::absent).
+    static void want(WaveView& v, std::vector<u32> lanes);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.

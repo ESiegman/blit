@@ -66,6 +66,8 @@ struct BuildProblem {
     u64 out_line = 0;              // the output's line it was said on (from 1; 0: not known)
 };
 
+inline constexpr std::string_view kStressResult = "blit-stress";  // (a TestResult's framework)
+
 class BuildScan {
 public:
     // dir: the folder the build runs in, a path here or "ssh://host/path"
@@ -342,6 +344,8 @@ public:
     // A test's result as the run's output gave it: GoogleTest's
     // "Suite.Name", Catch2's and doctest's test case, Unity's function,
     // CTest's test; by the numbers of TestCase::Result (tests.hpp).
+    // Or how far "Stress the test" is (stressrun.hpp's run.sh), as framework
+    // kStressResult, its counts the name.
     struct TestResult {
         std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest", "Rust")
         u8 result = 0;                // 1 passed, 2 failed, 3 skipped

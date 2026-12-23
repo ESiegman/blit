@@ -557,6 +557,16 @@ struct ScriptUi {
         std::string owner;
     };
     std::vector<DebugView> debug_views;
+    // Its translators of a wave tab's signals (blit.waves.translator): fn(value, signal) -> what is shown.
+    struct WaveTranslator {
+        std::string name;
+        int fn = kNoRef;
+        bool takes_x = false;  // (asked about values with an x or a z in them too)
+        std::string owner;
+        u64 id = 0;  // (each one's own, one given again too)
+    };
+    std::vector<WaveTranslator> wave_translators;
+    u64 next_wave_translator = 1;
     struct ProjectHook {
         std::string name, description;
         std::vector<ProjectField> fields;
