@@ -1,0 +1,6 @@
+Doing SDF annotation ...... Done
+"../lib/u300lscsp33gdr_sdf21.v", 5579: Timing violation in counter5b_tb.u_counter5b.out_reg_4_
+    $hold( posedge CK:120000, posedge RB:120000, limit: 1000 );
+"../lib/u300lscsp33gdr_sdf21.v", 5577: Timing violation in counter5b_tb.u_counter5b.out_reg_0_
+    $setuphold( posedge CK:140000, negedge D:139950, limits: (100,50) );
+           V C S   S i m u l a t i o n   R e p o r t

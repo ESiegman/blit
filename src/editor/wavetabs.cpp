@@ -68,6 +68,7 @@
 #include "wavecapture.hpp"
 #include "wavecompare.hpp"
 #include "wavedecode.hpp"
+#include "waveline.hpp"
 #include "wavetile.hpp"
 #include "waveview.hpp"
 
@@ -121,6 +122,7 @@ u64 row_key(u64 h, const WaveTileRow& r) {
     h = mix(h, static_cast<u64>(r.fmt.radix) | static_cast<u64>(static_cast<u32>(r.fmt.bit)) << 8 | static_cast<u64>(r.fmt.frac) << 40 | static_cast<u64>(r.fmt.sign) << 48);
     if (r.fmt.names) h = mix_text(h, r.fmt.names->text());
     if (r.fmt.analog) h = mix(mix(mix(h, static_cast<u64>(r.fmt.analog) << 8 | r.part), std::bit_cast<u64>(r.lo)), std::bit_cast<u64>(r.hi));
+    if (r.over != ~0u) h = mix(mix(h, r.over), r.over_colour);
     return mix(h, r.colour);
 }
 
@@ -142,6 +144,7 @@ enum WaveAct : u8 {
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
     kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum, kWaveVirtual, kWaveWhy, kWaveNarrow, kWaveWiden,
+    kWaveTranslate, kWaveModel, kWaveTiming, kWaveTimingNext, kWaveTimingPrev, kWaveLinesAgain,
 };
 
 namespace {
@@ -205,6 +208,12 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: spectrum of the row", 0, false}, kWaveSpectrum},
     {{"Waves: add a signal from an expression\xE2\x80\xA6", SDLK_E, false}, kWaveVirtual},
     {{"Waves: why the signal has its value at the cursor", SDLK_W, false}, kWaveWhy},
+    {{"Waves: translate with a script\xE2\x80\xA6", 0, false}, kWaveTranslate},
+    {{"Waves: compare with a model\xE2\x80\xA6", 0, false}, kWaveModel},
+    {{"Waves: mark timing violations from a log\xE2\x80\xA6", 0, false}, kWaveTiming},
+    {{"Waves: next timing violation", 0, false}, kWaveTimingNext},      // ]v
+    {{"Waves: previous timing violation", 0, false}, kWaveTimingPrev},  // [v
+    {{"Waves: run the tab's scripts and models again", 0, false}, kWaveLinesAgain},
     {{"Waves: narrow the names column", SDLK_LESS, false}, kWaveNarrow},   // < (Shift+, too)
     {{"Waves: widen the names column", SDLK_GREATER, false}, kWaveWiden},  // > (Shift+. too)
 };
@@ -234,7 +243,7 @@ std::span<const WaveTabs::Command> WaveTabs::commands() {
 // A dump's tab.
 struct WaveView {
     u64 doc = 0;
-    std::string path, view_path;
+    std::string path, view_path, root;
     Renderer* gpu = nullptr;
     std::shared_ptr<Wave> wave = std::make_shared<Wave>();
     std::unique_ptr<WaveLoad> load;
@@ -297,7 +306,15 @@ struct WaveView {
         u64 upto = ~0ull;          // (how far that reading was read when it was decoded)
         size_t here = 0;           // (and how many of its lanes were here: another machine's come as they are wanted)
         const RegSpace* regs = nullptr;  // (the registers it named)
-        bool names_registers() const { return !text.starts_with(kVirtual) && text.find(" regs=") != std::string::npos; }
+        bool names_registers() const { return !text.starts_with(kVirtual) && !line && text.find(" regs=") != std::string::npos; }
+        // (A line a script, a model or a log answers, waveline.hpp: made by
+        // lines_run, not by decode.)
+        std::shared_ptr<WaveLineRun> line;
+        u64 stamp = 0;                     // what it names, as last asked
+        std::shared_ptr<WaveLineJob> job;  // the question under way (stopped as this is let go of)
+        std::string failed;                // (why it had no answer)
+        bool ready = false;                // its rows to be made (again)
+        bool fresh = false;                // just typed: its row chosen, and what it came to said
         std::vector<u32> vars;
         bool rows = false;         // (its rows in the list)
         std::string error;
@@ -578,6 +595,8 @@ struct WaveTabs::Impl {
     void difference(WaveView& v, bool back);
     void format(WaveView& v, bool names, const std::string& text);
     void colour(WaveView& v, u8 colour);
+    void choose_line(WaveView& v, const WaveLine& like, i64 var, const WaveFormat& f);
+    void type_line(WaveView& v, const WaveLine& like, const std::string& what, i64 var, const WaveFormat& f);
 };
 
 WaveTabs::WaveTabs(Host& host, Renderer& gpu) : impl_(std::make_unique<Impl>(host, gpu)) {}
@@ -857,6 +876,7 @@ std::shared_ptr<WaveView> WaveTabs::open(const std::string& full, u64 doc, const
     v->path = full;
     v->gpu = &impl_->gpu;
     v->view_path = wave_view_path(root, full);
+    v->root = root;
     impl_->post({doc, v->view_path, {}, false});
     // (Which file it is, to know when it changes: here, from the file; there, asked there.)
     if (is_remote(full)) impl_->post({doc, full, {}, false, true});
@@ -867,6 +887,7 @@ std::shared_ptr<WaveView> WaveTabs::open(const std::string& full, u64 doc, const
 }
 
 const std::string& WaveTabs::path(const WaveView& v) { return v.path; }
+WaveLinePlace WaveTabs::place(const WaveView& v) { return {v.root, v.path}; }
 
 // The assertions' failures in the dump's time, in order (those whose time
 // it can say).
@@ -979,6 +1000,7 @@ void start(WaveView& v, WaveTabs::Host& host) {
         for (std::string& d : saved.decoders) {
             WaveView::Decoder dec;
             dec.text = std::move(d);
+            if (wave_line_is(dec.text)) dec.line = std::make_shared<WaveLineRun>(dec.text);
             v.decoders.push_back(std::move(dec));
         }
         v.written = v.view_text;
@@ -1079,6 +1101,53 @@ WaveSaved saved_of(const WaveView& v) {
 
 void rows_again(WaveView& v);
 
+// What a decoder made put in the dump (its lock held): each lane a variable
+// in the scope `scope_name` at the top, made the first time and given its
+// new lane after that. How many changes they count.
+u64 put_lanes(Wave& w, std::vector<u32>* vars, const char* scope_name, std::vector<WaveDecoded>& got) {
+    u32 scope = 0;
+    for (const u32 sc : w.scopes[0].scopes)
+        if (w.scopes[sc].name == scope_name) scope = sc;
+    if (!scope) {
+        scope = static_cast<u32>(w.scopes.size());
+        w.scopes.push_back({scope_name, ScopeKind::kModule, 0, {}, {}});
+        w.scopes[0].scopes.push_back(scope);
+    }
+    u64 count = 0;
+    for (size_t k = 0; k < got.size(); ++k) {
+        count += got[k].count;
+        got[k].lane.shrink();
+        const LaneKind kind = got[k].lane.kind();
+        const bool bits = kind == LaneKind::kBits;
+        if (k >= vars->size()) {
+            // (A name of its own: a second decoder of the same signal is "uart:tx#2".)
+            std::string name = got[k].name;
+            for (int n = 2;; ++n) {
+                bool taken = false;
+                for (const u32 o : w.scopes[scope].vars) taken |= w.vars[o].name == name;
+                if (!taken) break;
+                name = got[k].name + "#" + std::to_string(n);
+            }
+            WaveVar var;
+            var.name = name;
+            var.code = std::string(scope_name) + ":" + name;
+            var.scope = scope;
+            var.lane = static_cast<u32>(w.lanes.size());
+            w.lanes.emplace_back(kind, got[k].lane.width());
+            vars->push_back(static_cast<u32>(w.vars.size()));
+            w.scopes[scope].vars.push_back(static_cast<u32>(w.vars.size()));
+            w.vars.push_back(std::move(var));
+        }
+        WaveVar& var = w.vars[(*vars)[k]];
+        var.kind = bits ? VarKind::kLogic : kind == LaneKind::kReal ? VarKind::kReal : VarKind::kString;
+        var.width = bits ? got[k].lane.width() : kind == LaneKind::kReal ? 64 : 0;
+        var.ranged = bits && var.width > 1;
+        var.msb = bits ? static_cast<i32>(var.width) - 1 : 0;
+        w.lanes[var.lane] = std::move(got[k].lane);
+    }
+    return count;
+}
+
 // The decoders run, where the dump is read to its end (or as far as it is
 // written, followed) and they have not been on it as it is now: their
 // rows' lanes made (or made again) under the dump's lock, their rows added
@@ -1090,7 +1159,7 @@ void decode(WaveView& v, WaveTabs::Host& host) {
     std::shared_ptr<const RegSpace> regs;
     const bool named = std::ranges::any_of(v.decoders, &WaveView::Decoder::names_registers), ready = !named || host.registers(&regs);
     const auto is_due = [&](const WaveView::Decoder& d) {
-        return (ready || !d.names_registers()) && (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || (d.names_registers() && d.regs != regs.get()));
+        return !d.line && (ready || !d.names_registers()) && (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || (d.names_registers() && d.regs != regs.get()));
     };
     if (std::ranges::none_of(v.decoders, is_due)) return;
     std::unique_lock lock(v.wave->mu, std::try_to_lock);
@@ -1120,48 +1189,7 @@ void decode(WaveView& v, WaveTabs::Host& host) {
             continue;
         }
         d.error.clear();
-        // The scope they go in: "decoded" (or "virtual"), at the top.
-        const char* scope_name = virt ? "virtual" : "decoded";
-        u32 scope = 0;
-        for (const u32 sc : w.scopes[0].scopes)
-            if (w.scopes[sc].name == scope_name) scope = sc;
-        if (!scope) {
-            scope = static_cast<u32>(w.scopes.size());
-            w.scopes.push_back({scope_name, ScopeKind::kModule, 0, {}, {}});
-            w.scopes[0].scopes.push_back(scope);
-        }
-        u64 count = 0;
-        for (size_t k = 0; k < got.size(); ++k) {
-            count += got[k].count;
-            got[k].lane.shrink();
-            const bool bits = got[k].lane.kind() == LaneKind::kBits;
-            if (k < d.vars.size()) {
-                if (bits) w.vars[d.vars[k]].width = got[k].lane.width(), w.vars[d.vars[k]].ranged = got[k].lane.width() > 1, w.vars[d.vars[k]].msb = static_cast<i32>(got[k].lane.width()) - 1;
-                w.lanes[w.vars[d.vars[k]].lane] = std::move(got[k].lane);
-                continue;
-            }
-            // (A name of its own: a second decoder of the same signal is "uart:tx#2".)
-            std::string name = got[k].name;
-            for (int n = 2;; ++n) {
-                bool taken = false;
-                for (const u32 o : w.scopes[scope].vars) taken |= w.vars[o].name == name;
-                if (!taken) break;
-                name = got[k].name + "#" + std::to_string(n);
-            }
-            WaveVar var;
-            var.name = name;
-            var.code = std::string(scope_name) + ":" + name;
-            var.scope = scope;
-            var.lane = static_cast<u32>(w.lanes.size());
-            var.kind = bits ? VarKind::kLogic : VarKind::kString;
-            var.width = bits ? got[k].lane.width() : 0;
-            var.ranged = bits && var.width > 1;
-            var.msb = bits ? static_cast<i32>(var.width) - 1 : 0;
-            w.lanes.push_back(std::move(got[k].lane));
-            d.vars.push_back(static_cast<u32>(w.vars.size()));
-            w.scopes[scope].vars.push_back(static_cast<u32>(w.vars.size()));
-            w.vars.push_back(std::move(var));
-        }
+        const u64 count = put_lanes(w, &d.vars, virt ? "virtual" : "decoded", got);
         v.decoded = d.text + ": " + std::to_string(count) + (virt ? (count == 1 ? " change" : " changes") : count == 1 ? " transaction" : " transactions");
         if (!d.rows) {
             for (const u32 var : d.vars) {
@@ -1180,6 +1208,184 @@ void decode(WaveView& v, WaveTabs::Host& host) {
     if (added) rows_again(v);
     ++v.gen;
     host.redraw();
+}
+
+// A decoder none of whose rows are left goes with its last (`lines`: only
+// those a script, a model or a log answers, which undoing takes away).
+void rowless_gone(WaveView& v, bool lines) {
+    std::erase_if(v.decoders, [&](const WaveView::Decoder& d) {
+        if ((lines && !d.line) || d.on != v.wave.get() || !d.rows || d.vars.empty()) return false;
+        for (const WaveItem& it : v.items) {
+            if (!it.group && std::ranges::find(d.vars, it.sig.var) != d.vars.end()) return false;
+            for (const WaveSignal& m : it.members)
+                if (std::ranges::find(d.vars, m.var) != d.vars.end()) return false;
+        }
+        return true;
+    });
+}
+
+// The row of a variable (its plot's first), or -1.
+i64 row_of(const WaveView& v, u32 var) {
+    for (u32 r = 0; r < v.rows.size(); ++r)
+        if (const WaveSignal* s = wave_row_signal(v.items, v.rows[r]); s && s->var == var && v.rows[r].kind == WaveRow::kSignal) return r;
+    return -1;
+}
+
+// A line's rows put in the list: under the signal it is of (in its group),
+// or first of all. One just typed can be undone, its row chosen; a model
+// just typed has its signal drawn as it reads it, a plot the model is drawn
+// behind.
+void line_items(WaveView& v, WaveView::Decoder& d, const std::vector<WaveLineRow>& made, i64 beside) {
+    const auto find = [&](u32 var, WaveItem** item, size_t* member) {
+        for (WaveItem& it : v.items) {
+            if (!it.group && it.sig.var == var) return *item = &it, *member = ~size_t{0}, true;
+            for (size_t m = 0; m < it.members.size(); ++m)
+                if (it.members[m].var == var) return *item = &it, *member = m, true;
+        }
+        return false;
+    };
+    const WaveSignal* was = v.sel < v.rows.size() ? wave_row_signal(v.items, v.rows[v.sel]) : nullptr;
+    const i64 chosen = was ? static_cast<i64>(was->var) : -1;
+    if (d.fresh) v.remember();
+    WaveItem* item = nullptr;
+    size_t member = 0;
+    const WaveModelTaken* model = d.line->taken();
+    if (d.fresh && model) {
+        if (!find(model->out_var, &item, &member)) {
+            WaveItem it;
+            it.sig.var = model->out_var;
+            v.items.insert(v.items.begin(), std::move(it));
+            find(model->out_var, &item, &member);
+        }
+        WaveSignal& s = member == ~size_t{0} ? item->sig : item->members[member];
+        s.fmt.radix = model->format.radix, s.fmt.frac = model->format.frac, s.fmt.sign = model->format.sign;
+        if (!s.fmt.analog) s.fmt.analog = kWavePlotRows;
+    }
+    std::vector<WaveSignal> put;
+    for (size_t k = 0; k < d.vars.size() && k < made.size(); ++k) {
+        WaveSignal s;
+        s.var = d.vars[k];
+        s.colour = made[k].colour;
+        s.fmt.analog = made[k].plot;
+        put.push_back(s);
+    }
+    if (beside >= 0 && find(static_cast<u32>(beside), &item, &member) && member != ~size_t{0}) {
+        item->members.insert(item->members.begin() + static_cast<std::ptrdiff_t>(member) + 1, put.begin(), put.end());
+    } else {
+        auto at = beside < 0 ? v.items.begin() : v.items.end();
+        if (beside >= 0 && item && !item->group && item->sig.var == static_cast<u32>(beside)) at = v.items.begin() + (item - v.items.data()) + 1;
+        for (const WaveSignal& s : put) {
+            WaveItem it;
+            it.sig = s;
+            at = v.items.insert(at, std::move(it)) + 1;
+        }
+    }
+    rows_again(v);
+    if (const i64 r = d.fresh && !d.vars.empty() ? row_of(v, d.vars[0]) : chosen >= 0 ? row_of(v, static_cast<u32>(chosen)) : -1; r >= 0) v.sel = static_cast<u32>(r);
+    v.show_sel(v.lane_rows);
+}
+
+// The lines that a script, a model or a log answers: each asked as the dump
+// is read to its end (as far as it is written, followed), and again as the
+// dump or what the line names changes; its rows made once the answer is
+// here. What failed is said once, and in its row.
+void lines_run(WaveView& v, WaveTabs::Host& host) {
+    if (!v.started || !(v.now.done || v.now.settled)) return;
+    const size_t here = static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1}));  // (another machine's lanes still to come)
+    // (They may be of a decoder's row, or a virtual signal: those first. And one of another's, after it.)
+    if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return !d.line && d.on != v.wave.get(); })) return;
+    bool waits = false;
+    for (size_t k = 0; k < v.decoders.size(); ++k) {
+        WaveView::Decoder& d = v.decoders[k];
+        if (!d.line) continue;
+        if (waits && (d.text.find("=translated.") != std::string::npos || d.text.find("=model.") != std::string::npos || d.text.find("=timing.") != std::string::npos)) return;
+        const u64 stamp = host.line_stamp(d.line->line(), {v.root, v.path});
+        std::string why;
+        if (d.on != v.wave.get() || d.upto != v.now.reached || d.here != here || d.stamp != stamp) {
+            std::shared_lock lock(v.wave->mu, std::try_to_lock);
+            if (!lock.owns_lock()) return;
+            if (d.stamp != stamp) d.line->forget();
+            if (d.on != v.wave.get()) d.vars.clear(), d.rows = false;
+            d.on = v.wave.get(), d.upto = v.now.reached, d.here = here, d.stamp = stamp;
+            d.job = nullptr;
+            if (const std::shared_ptr<WaveLineJob> job = d.line->ask(*v.wave, &why)) {
+                struct Stops {
+                    std::shared_ptr<WaveLineJob> job;
+                    ~Stops() { job->stop.request_stop(); }
+                };
+                d.job = std::shared_ptr<WaveLineJob>(std::shared_ptr<Stops>(new Stops{job}), job.get());
+                job->place = {v.root, v.path};
+                job->by_hand = d.fresh;
+                host.line_ask(job);
+                ++v.gen;
+            } else {
+                d.ready = true;
+                d.failed = why;
+            }
+        }
+        if (d.job && d.job->done) {
+            d.line->take(std::move(d.job->answer), &why);
+            d.job = nullptr;
+            d.ready = true;
+            d.failed = why;
+        }
+        waits |= d.job != nullptr;
+        if (!d.ready) continue;
+        std::unique_lock lock(v.wave->mu, std::try_to_lock);
+        if (!lock.owns_lock()) return;
+        d.ready = false;
+        std::vector<WaveLineRow> made = d.line->rows(*v.wave, &d.failed);
+        std::vector<WaveDecoded> lanes;
+        for (WaveLineRow& r : made) lanes.push_back(std::move(r.made));
+        put_lanes(*v.wave, &d.vars, d.line->scope(), lanes);
+        // (Their plots' scales and pyramids were of the lanes before.)
+        std::erase_if(v.plots, [&](const auto& p) { return std::ranges::any_of(d.vars, [&](u32 var) { return p.first >> 24 == v.wave->vars[var].lane; }); });
+        v.pyramids.clear();
+        const i64 beside = d.line->beside(*v.wave);
+        lock.unlock();
+        for (auto& [key, t] : v.tiles) t.upto = 0;  // (painted again)
+        if (!d.rows) line_items(v, d, made, beside);
+        else rows_again(v);  // (a row of numbers may be text now, and the other way round)
+        d.rows = true;
+        v.decoded = d.line->said();
+        const std::string& warning = d.line->warning();
+        if (!d.failed.empty()) {
+            if (d.failed != d.error) host.notify(d.failed.starts_with(leaf_of(d.line->line().file()) + ":") || d.failed.starts_with(leaf_of(d.line->line().file()) + " ") ? d.failed : d.line->line().what + ": " + d.failed, 1);
+        } else if (!warning.empty()) {
+            if (warning != d.error) host.notify("Some values were not translated: " + warning, 1);
+        } else if (d.fresh) {
+            host.notify(d.line->said());
+        }
+        d.error = !d.failed.empty() ? d.failed : warning;
+        d.fresh = false;
+        ++v.gen;
+        host.redraw();
+    }
+}
+
+// A line added to the view, or (it has it) asked again; `say`: what comes of it is said.
+void line_again(WaveView& v, const std::string& text, bool say) {
+    const auto had = std::ranges::find(v.decoders, text, &WaveView::Decoder::text);
+    WaveView::Decoder& d = had == v.decoders.end() ? v.decoders.emplace_back() : *had;
+    if (!d.line) d.text = text, d.line = std::make_shared<WaveLineRun>(text);
+    d.line->forget();
+    d.upto = ~0ull - 1;
+    d.fresh = say;
+    if (const i64 r = say && !d.vars.empty() ? row_of(v, d.vars[0]) : -1; r >= 0) v.sel = static_cast<u32>(r);
+    ++v.gen;
+}
+
+// The line whose model is drawn behind a signal's plot: the last one of
+// that signal whose format reads the same numbers (null: none).
+const WaveView::Decoder* model_behind(const WaveView& v, u32 lane, const WaveFormat& f) {
+    for (size_t k = v.decoders.size(); k-- > 0;) {
+        const WaveView::Decoder& d = v.decoders[k];
+        if (!d.line || d.on != v.wave.get() || !d.rows || d.vars.empty() || !d.line->got()) continue;
+        const WaveModelTaken* t = d.line->taken();
+        if (!t || t->out_var >= v.wave->vars.size() || v.wave->vars[t->out_var].lane != lane) continue;
+        if (v.wave->lanes[lane].kind() == LaneKind::kReal || wave_same_numbers(t->format, f)) return &d;
+    }
+    return nullptr;
 }
 
 // The rows again, after the list changed.
@@ -1228,6 +1434,7 @@ void plot_scale(const WaveView& v, u32 lane, const WaveFormat& f, double* lo, do
     const auto it = v.plots.find(plot_key(lane, f));
     if (it == v.plots.end() || !it->second.any) return void((*lo = 0, *hi = 1));
     *lo = it->second.lo, *hi = it->second.hi;
+    if (const WaveView::Decoder* d = model_behind(v, lane, f)) *lo = std::min(*lo, d->line->got()->lo), *hi = std::max(*hi, d->line->got()->hi);
     if (*hi <= *lo) {
         const double room = *lo == 0 ? 1 : std::abs(*lo) * 0.1;
         *lo -= room, *hi += room;
@@ -1483,6 +1690,7 @@ void put_in_place(WaveView& v) {
 void WaveTabs::recheck(std::span<WaveView* const> all) {
     for (WaveView* const vp : all) {
         WaveView& v = *vp;
+        if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}); })) wake();
         if (is_remote(v.path)) {  // (asked there, on the views' thread: sync hears)
             impl_->post({v.doc, v.path, {}, false, true});
             continue;
@@ -1586,6 +1794,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
         start(v, m.host);
         names_now(v, m.host);
         decode(v, m.host);
+        lines_run(v, m.host);
         to_trigger(v);
     }
     if (m.painter)
@@ -1777,6 +1986,13 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                     if (full || c + 3 + width_of(t) + edge > cols) return void(full = true);
                     c = put(v.box, font, bottom, c + 3, t, in);
                 };
+                // (What a script, a model or a log is being asked; and what came of the one whose row is chosen.)
+                const WaveSignal* on = v.sel < v.rows.size() ? wave_row_signal(v.items, v.rows[v.sel]) : nullptr;
+                for (const WaveView::Decoder& d : v.decoders) {
+                    if (d.line && d.job) part((d.line->line().kind == WaveLine::kTiming ? "Reading " : "Running ") + leaf_of(d.line->line().what) + "\xE2\x80\xA6", ink::kAccent);
+                    else if (on && d.line && !d.line->said().empty() && std::ranges::find(d.vars, on->var) != d.vars.end())
+                        c = put(v.box, font, bottom, c + 3, fit_text(d.line->said(), room), d.failed.empty() ? ink::kText : ink::kError);
+                }
                 part((wv.samples ? "samples " : "") + wv.time_text(v.now.start) + " to " + wv.time_text(v.now.end), ink::kMuted);
                 if (wv.samples && v.now.done && !wv.windows.empty()) part(std::to_string(wv.windows.size() + 1) + " windows", ink::kMuted);
                 // (Aliases, a module's port and the wire it is tied to, are one
@@ -1890,6 +2106,9 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                             plot_scale(v, wv.vars[s->var].lane, s->fmt, &lo, &hi);
                             const std::string label = (row.bit == 1 ? "\xE2\x86\x91 " : "\xE2\x86\x93 ") + plot_label(row.bit == 1 ? hi : lo);
                             put(v.box, font, at, vc, fit_text(font.can_draw(0x2191) ? label : label.substr(4), v.value_cols), ink::kMuted);
+                            // (The model drawn behind it, in its colour.)
+                            if (const WaveView::Decoder* d = row.bit == 1 ? model_behind(v, wv.vars[s->var].lane, s->fmt) : nullptr)
+                                put(v.box, font, at, edge + indent, fit_text("and " + wv.vars[d->vars[0]].name, v.name_cols - indent), Ink{kColourInk + 5, 0});
                         }
                         const bool chosen = v.vrow >= 0 && static_cast<i64>(v.top + r) >= std::min<i64>(v.vrow, v.sel) && static_cast<i64>(v.top + r) <= std::max<i64>(v.vrow, v.sel);
                         if (v.top + r == v.sel || chosen) v.box.select_row(at);
@@ -1974,6 +2193,17 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const bool progressed_done = v.now.done;
     std::shared_lock pyramid_lock(v.wave->mu, std::defer_lock);  // (the plots' pyramids carried on: if the load has the lock, next time)
     std::vector<u32> lanes_on_show;  // (another machine's dump: the lanes on show, had first)
+    // (A plot's pyramid, carried on to the lane's changes now: not for a float's bits.)
+    auto pyramid = [&](u32 lane, const WaveFormat& f) -> std::shared_ptr<const WaveRange> {
+        if (f.radix == WaveRadix::kFloat) return nullptr;
+        const bool sign = f.radix == WaveRadix::kSigned || (f.radix == WaveRadix::kFixed && f.sign);
+        const u8 frac = f.radix == WaveRadix::kFixed ? f.frac : 0;
+        std::shared_ptr<const WaveRange>& py = v.pyramids[mix(mix(lane, sign ? 1 : 2), frac)];
+        if (!py) py = std::make_shared<const WaveRange>(sign, frac);
+        if (pyramid_lock.owns_lock() || pyramid_lock.try_lock())
+            if (py->size() < wv.lanes[lane].size()) py = py->extended(py, wv.lanes[lane]);
+        return py;
+    };
     for (u32 b = b0; b <= b1 && b * kWaveTileRows < v.rows.size(); ++b) {
         const u32 r0 = b * kWaveTileRows, r1 = std::min<u32>(r0 + kWaveTileRows, static_cast<u32>(v.rows.size()));
         std::vector<WaveTileRow> trows(r1 - r0);
@@ -1987,15 +2217,11 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 if (tr.fmt.analog) {
                     tr.part = v.rows[r].kind == WaveRow::kPlot ? static_cast<u8>(v.rows[r].bit) : 0;
                     plot_scale(v, tr.lane, tr.fmt, &tr.lo, &tr.hi);
-                    // (Its pyramid, carried on to the lane's changes now: not for a float's bits.)
-                    if (tr.fmt.radix != WaveRadix::kFloat) {
-                        const bool sign = tr.fmt.radix == WaveRadix::kSigned || (tr.fmt.radix == WaveRadix::kFixed && tr.fmt.sign);
-                        const u8 frac = tr.fmt.radix == WaveRadix::kFixed ? tr.fmt.frac : 0;
-                        std::shared_ptr<const WaveRange>& py = v.pyramids[mix(mix(tr.lane, sign ? 1 : 2), frac)];
-                        if (!py) py = std::make_shared<const WaveRange>(sign, frac);
-                        if (pyramid_lock.owns_lock() || pyramid_lock.try_lock())
-                            if (py->size() < wv.lanes[tr.lane].size()) py = py->extended(py, wv.lanes[tr.lane]);
-                        tr.range = py;
+                    tr.range = pyramid(tr.lane, tr.fmt);
+                    if (const WaveView::Decoder* d = model_behind(v, tr.lane, tr.fmt)) {
+                        tr.over = wv.vars[d->vars[0]].lane;
+                        tr.over_colour = 5;
+                        tr.over_range = pyramid(tr.over, {});
                     }
                 }
             }
@@ -2054,6 +2280,33 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     if (v.load && !v.absent.empty()) {
         lanes_on_show.insert(lanes_on_show.end(), v.asked.begin(), v.asked.end());
         v.load->want(std::move(lanes_on_show));
+    }
+    // Timing violations: a band over each signal they are of, from the first
+    // of the two changes to the second (some pixels wide at least, those
+    // that touch drawn as one).
+    for (const WaveView::Decoder& d : v.decoders) {
+        if (!d.line || d.on != v.wave.get() || d.line->bands().empty()) continue;
+        const u32 bad = dot_of(gpu, dots, theme.palette[kInkDiagnostic]);
+        const double least = std::max(3.0, std::round(3.0 * static_cast<double>(lk.scale)));
+        for (u32 r = 0; r < v.lane_rows && v.top + r < v.rows.size(); ++r) {
+            const WaveRow& row = v.rows[v.top + r];
+            const WaveSignal* s = wave_row_signal(v.items, row);
+            const auto of = s && s->var < wv.vars.size() ? d.line->bands().find(wv.vars[s->var].lane) : d.line->bands().end();
+            if (of == d.line->bands().end()) continue;
+            const double top = v.ty0 + static_cast<double>(r) * ch;
+            double from = 0, to = -1;
+            const auto flush = [&] {
+                if (to >= from && to > v.tx0 && from < v.tx1) picture(bad, from, top, to, top + ch, clip, 0.4f);
+            };
+            for (const WaveLineRun::Band& b : of->second) {
+                if (row.kind == WaveRow::kBit && b.bit >= 0 && static_cast<u32>(b.bit) != row.bit) continue;
+                const double x0 = std::round(v.x_of(static_cast<double>(b.from))), x1 = std::max(x0 + least, std::round(v.x_of(static_cast<double>(b.to))));
+                if (x0 >= v.tx1) break;
+                if (to >= from && x0 <= to + 1) to = std::max(to, x1);
+                else flush(), from = x0, to = x1;
+            }
+            flush();
+        }
     }
     // The ruler's ticks, the markers, a stretch chosen and the cursor: one-pixel pictures stretched.
     const int lw = std::max(1, static_cast<int>(std::lround(lk.scale)));
@@ -2508,6 +2761,51 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             });
             return;
         }
+        case kWaveTranslate: case kWaveModel: case kWaveTiming: {
+            WaveLine like;
+            like.kind = act == kWaveTranslate ? WaveLine::kTranslate : act == kWaveModel ? WaveLine::kModel : WaveLine::kTiming;
+            // (The signal the row chosen is of; of one of these lines' own rows, none.)
+            const i64 var = sig && std::ranges::none_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.on == v.wave.get() && std::ranges::find(d.vars, sig->var) != d.vars.end(); })
+                                ? static_cast<i64>(sig->var)
+                                : -1;
+            const WaveFormat f = sig ? sig->fmt : WaveFormat{};
+            choose_line(v, like, var, f);
+            return;
+        }
+        case kWaveTimingNext: case kWaveTimingPrev: {
+            const TimingMark* best = nullptr;
+            const bool back = act == kWaveTimingPrev;
+            bool any = false;
+            for (const WaveView::Decoder& d : v.decoders) {
+                if (!d.line || d.on != v.wave.get()) continue;
+                for (const TimingMark& m : d.line->marks()) {
+                    any = true;
+                    if (back ? m.from < v.cursor && (!best || m.from > best->from) : m.from > v.cursor && (!best || m.from < best->from)) best = &m;
+                }
+            }
+            if (!best) {
+                host.notify(!any ? "No timing violations marked (\"Waves: mark timing violations from a log\xE2\x80\xA6\")" : back ? "No timing violation before the cursor" : "No timing violation after the cursor");
+                break;
+            }
+            v.cursor = best->from;
+            v.show_time(best->from);
+            for (const TimingMark::On& on : best->on)
+                if (const i64 r = row_of(v, on.var); r >= 0) {
+                    v.sel = static_cast<u32>(r);
+                    break;
+                }
+            v.touched = true;
+            host.notify(best->text);
+            break;
+        }
+        case kWaveLinesAgain: {
+            size_t n = 0;
+            for (WaveView::Decoder& d : v.decoders)
+                if (d.line) d.line->forget(), d.upto = ~0ull - 1, d.fresh = true, ++n;
+            if (!n) host.notify("No row of this tab is made by a script, a model or a log");
+            wake();
+            break;
+        }
         case kWaveSpectrum: {
             if (!sig || row->kind == WaveRow::kBit) break;
             const Lane& lane = w.lanes[w.vars[sig->var].lane];
@@ -2711,16 +3009,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             } else {
                 v.items.erase(v.items.begin() + row->item);
             }
-            // (A decoder none of whose rows are left goes with its last.)
-            std::erase_if(v.decoders, [&](const WaveView::Decoder& d) {
-                if (d.on != v.wave.get() || !d.rows || d.vars.empty()) return false;
-                for (const WaveItem& it : v.items) {
-                    if (!it.group && std::ranges::find(d.vars, it.sig.var) != d.vars.end()) return false;
-                    for (const WaveSignal& m : it.members)
-                        if (std::ranges::find(d.vars, m.var) != d.vars.end()) return false;
-                }
-                return true;
-            });
+            rowless_gone(v, false);
             edited();
             break;
         }
@@ -2728,6 +3017,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             if (v.undo.empty()) break;
             v.items = std::move(v.undo.back());
             v.undo.pop_back();
+            rowless_gone(v, true);
             edited();
             break;
         case kWaveSource: case kWaveDrivers:
@@ -2798,6 +3088,71 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
 
 void WaveTabs::run(WaveView& v, int command) {
     if (command >= 0 && static_cast<size_t>(command) < std::size(kWaveKeys)) impl_->act(v, kWaveKeys[command].act);
+}
+
+// "Waves: translate with a script…", "compare with a model…", "mark timing
+// violations from a log…": which one, then the line it is said in, to be
+// changed before it is run.
+void WaveTabs::Impl::choose_line(WaveView& v, const WaveLine& like, i64 var, const WaveFormat& f) {
+    const std::vector<WaveLineChoice> all = host.line_choices(like, {v.root, v.path});
+    std::vector<std::string> titles;
+    for (const WaveLineChoice& c : all) titles.push_back(c.title);
+    titles.emplace_back(like.kind == WaveLine::kTranslate ? "Another script\xE2\x80\xA6" : like.kind == WaveLine::kModel ? "Another model\xE2\x80\xA6" : "Another log\xE2\x80\xA6");
+    const char* title = like.kind == WaveLine::kTranslate ? "Translate with" : like.kind == WaveLine::kModel ? "Compare with (Python, MATLAB, or a file of numbers)" : "Mark the timing violations of";
+    host.ask_choice(v.doc, title, std::move(titles), {}, [this, like, var, f, all](WaveView& d, int i) {
+        if (i < 0) return;
+        const bool listed = static_cast<size_t>(i) < all.size();  // (else its name is typed)
+        if (!listed || !all[static_cast<size_t>(i)].what.empty()) return type_line(d, like, listed ? all[static_cast<size_t>(i)].what : std::string(), var, f);
+        host.ask_text(d.doc, "Name of the new translator (Python)", {}, [this, like, var, f](WaveView& e, const std::string& name) {
+            std::string what, why;
+            if (!host.line_make(name, {e.root, e.path}, &what, &why)) return host.notify("Not made: " + why, 1);
+            type_line(e, like, what, var, f);
+        });
+    });
+}
+
+void WaveTabs::Impl::type_line(WaveView& v, const WaveLine& like, const std::string& what, i64 var, const WaveFormat& f) {
+    WaveLine l = like;
+    l.what = what;
+    std::string at;  // (the scope names are written short from: the row chosen's)
+    {
+        std::shared_lock lock(v.wave->mu);
+        const Wave& w = *v.wave;
+        if (var >= static_cast<i64>(w.vars.size())) var = -1;
+        if (var >= 0) {
+            at = w.path(static_cast<u32>(var));
+            at.resize(at.rfind('.') == std::string::npos ? 0 : at.rfind('.'));
+        }
+        if (l.kind == WaveLine::kModel) l = wave_model_guess(w, what, var, f);
+        else if (l.kind == WaveLine::kTranslate) l.set("sig", var >= 0 ? w.path(static_cast<u32>(var)) : std::string());
+    }
+    const auto add = [this, at](WaveView& d, const std::string& text) {
+        WaveLine typed;
+        std::string why;
+        bool ok = wave_line_parse(text, &typed, &why);
+        if (ok) {
+            std::shared_lock lock(d.wave->mu);
+            ok = wave_line_whole(*d.wave, &typed, at, &why);
+        }
+        if (!ok) {
+            d.decoded = why;
+            return host.notify("Not added: " + why, 1);
+        }
+        line_again(d, wave_line_text(typed), true);
+        d.touched = true;
+        ++d.gen;
+        wake();
+        host.redraw();
+    };
+    // (A log has no signals to name: it is read at once.)
+    if (l.kind == WaveLine::kTiming && !what.empty()) return add(v, wave_line_text(l));
+    std::string text = wave_line_text(l);
+    if (what.empty()) text = text.replace(text.find("\"\""), 2, "");
+    host.ask_text(v.doc,
+                  l.kind == WaveLine::kModel       ? "Compare (model FILE, then key=value: in= out= clk= format=, delay= tol= in_valid= out_valid=)"
+                  : l.kind == WaveLine::kTranslate ? "Translate (translate SCRIPT, or SCRIPT:function, then sig= and the signals)"
+                                                   : "Mark timing violations (timing, then the log's path)",
+                  text, add);
 }
 
 // A signal added after the row chosen (into its group, if it is in one); if it is listed already, that row chosen.
@@ -3018,6 +3373,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         else if (first == 'y' && c == 'v' && !shift) m.act(v, kWaveCopyValue);
         else if ((first == ']' || first == '[') && c == 'c' && !shift) m.act(v, first == ']' ? kWaveDiffNext : kWaveDiffPrev);
         else if ((first == ']' || first == '[') && c == 'a' && !shift) m.act(v, first == ']' ? kWaveFailNext : kWaveFailPrev);
+        else if ((first == ']' || first == '[') && c == 'v' && !shift) m.act(v, first == ']' ? kWaveTimingNext : kWaveTimingPrev);
         return took();
     }
     switch (k.key) {
@@ -3185,7 +3541,7 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
         // (A decoder not yet run on the dump as it is read now.)
         if (v.started && (v.now.done || v.now.settled))
             for (const WaveView::Decoder& d : v.decoders)
-                if (d.on != v.wave.get() || d.upto != v.now.reached) return true;
+                if (d.on != v.wave.get() || d.upto != v.now.reached || d.job || d.ready || (d.line && d.stamp != impl_->host.line_stamp(d.line->line(), {v.root, v.path}))) return true;
     }
     for (const WaveView* const v : on_show)
         if (v->changed || (v->started && v->missing) || comparing(*v)) return true;
@@ -3322,6 +3678,14 @@ void WaveTabs::first_decoder(WaveView& v, const std::string& line) {
     v.decoders.push_back(std::move(d));
     v.touched = true;
     ++v.gen;
+    wake();
+    impl_->host.redraw();
+}
+
+bool WaveTabs::has_line(const WaveView& v, const std::string& line) { return std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.text == line; }); }
+
+void WaveTabs::timing_log(WaveView& v, const std::string& line, bool say) {
+    line_again(v, line, say);
     wake();
     impl_->host.redraw();
 }
@@ -3530,6 +3894,12 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         out += ", assertions failed " + f;
     }
     if (!w.windows.empty()) out += ", windows from " + list(w.windows);
+    for (const WaveView::Decoder& d : v.decoders) {
+        if (!d.line || d.on != v.wave.get()) continue;
+        if (d.job || d.ready) out += ", asking " + d.text;
+        if (!d.line->marks().empty()) out += ", violations";
+        for (const TimingMark& m : d.line->marks()) out += (&m == d.line->marks().data() ? " " : "; ") + m.text + " (" + exact_text(w, m.from) + " to " + exact_text(w, m.to) + ")";
+    }
     std::string value;
     for (u32 r = 0; r < v.rows.size(); ++r) {
         const WaveRow& row = v.rows[r];
@@ -3556,6 +3926,7 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
             double lo, hi;
             plot_scale(v, w.vars[s->var].lane, f, &lo, &hi);
             out += ", a plot " + std::to_string(f.analog) + " rows tall from " + plot_label(lo) + " to " + plot_label(hi);
+            if (const WaveView::Decoder* d = model_behind(v, w.vars[s->var].lane, f)) out += ", " + d->line->line().what + " behind it";
         }
         if (colour) out += " in " + std::string(wave_colour_name(colour));
         if (v.kept && v.kept != v.wave) {  // (and the kept run's value, where it differs)

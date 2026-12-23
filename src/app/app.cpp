@@ -42,6 +42,7 @@
 #include "apptable.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
+#include "apptestgolden.hpp"
 #include "appprojbox.hpp"
 #include "appspell.hpp"
 #include "appmachine.hpp"
@@ -3428,6 +3429,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (passes().key(k)) return;       // the steps of a compiler's passes: ]p, [p, ]c, [c, m, Enter (apppasses.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
+        if (testing().golden().key(k)) return;  // the tests' changed expected files: y, n, Y, N, u, ] and [, Enter, r (apptestgolden.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
@@ -3473,6 +3475,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (cubemx().key(k)) return;       // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (testing().stress_key(k)) return;  // a test stressed: its failures' seeds (appteststress.cpp)
         if (stream_health().key(k)) return;  // what the board's streams lost (appstreamhealth.cpp)
         if (embedded().key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
@@ -3802,6 +3805,7 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
         return;
     }
     if (pane_->doc->refactor && b.x * density_ >= pane_->text_x && refactors().click(off)) return;  // (a checkbox of a preview's)
+    if (b.x * density_ >= pane_->text_x && testing().golden().click(off)) return;  // (a button of the changed expected files')
     if (!(mods & SDL_KMOD_SHIFT)) pane_->doc->ed.clear_carets();
     if (b.x * density_ < pane_->text_x) {  // on a line's number: the whole line
         pane_->doc->ed.select_line(off);

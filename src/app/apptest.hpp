@@ -35,7 +35,13 @@ namespace blit {
 class BoardAccess;
 class SessionAccess;
 class TestChecks;
+struct TestCase;
+class TestGolden;
+struct GoldenTrial;
 class TestHardware;
+class TestStress;
+struct StressHooks;
+struct TestSeed;
 
 class TestsFeature {
 public:
@@ -46,7 +52,8 @@ public:
     void create();
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
-    void run(const std::vector<size_t>& which, bool coverage = false);
+    // (trial: run to have the expected files written again, to be looked over: apptestgolden.hpp)
+    void run(const std::vector<size_t>& which, bool coverage = false, const std::shared_ptr<const GoldenTrial>& trial = {});
     void run_touched();  // the tests the change touches (testpick.hpp)
     void run_failed();
     void run_here();
@@ -64,6 +71,10 @@ public:
     void live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void on_save_toggle();
+    // "Review the changed expected files": the received files beside them, and
+    // the failed tests (`which`; none: all of them) run to write them again.
+    void golden_review(const std::vector<size_t>& which = {});
+    TestGolden& golden() { return *golden_; }
     void hardware_show();  // (what the hardware tests measured: apptesthw.hpp)
     void hardware_changed();  // (the boards may have)
     std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
@@ -71,6 +82,7 @@ public:
     u64 gen() const;
     u64 shown_gen() const { return gen_; }  // (what the Tests tab shows: counts up whenever it may have changed)
     u32 gutter(const Doc& d, u64 line);
+    u32 gutter_debug(const Doc& d, u64 line);  // (the cell after it: a test's debug button)
     bool gutter_click(const SDL_MouseButtonEvent& b);
     void panel_draw(struct TextBox& box, bool focused);
     void panel_click(int row, int col, const SDL_MouseButtonEvent& b);
@@ -85,8 +97,12 @@ public:
     size_t take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
-    void until_fails(size_t times = 0);  // (0: as test.repeat says)
+    void until_fails(size_t times = 0, bool in_tab = false);  // (0: as test.repeat says; in_tab: the test chosen there)
     void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
+    void stress(bool in_tab = false);               // "Stress the test": many runs of it at once (appteststress.hpp)
+    bool stress_key(const SDL_KeyboardEvent& k);    // (its tab's)
+    void stressed(u64 doc, std::vector<BuildScan::TestResult>* results);  // (a terminal's results: how far such a run is, taken out of them)
+    std::string stress_dump();                      // (the tests: its tab's text, once it has ended)
     std::string failure_dump();  // (the tests: the failure tab's lines)
     void after_build(u64 doc, int status);
 
@@ -94,10 +110,12 @@ private:
     struct TestUi;
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
-    void debug(size_t i);
+    void debug(size_t i, const TestSeed* seed = nullptr);  // (seed: what gives it one)
+    void debug_these(const std::vector<size_t>& which);  // (a definition's: all its cases in one session, where its runner can)
+    void press(u64 line, const std::vector<size_t>& which, bool debugged);  // (a button beside a test: one not in the list built and looked for first)
     void debug_cocotb(size_t i);
-    void debug_adapted(size_t i);  // (a TestAdapter's: built, then debugged)
-    void debug_suite(size_t i);
+    void debug_adapted(size_t i, const TestSeed* seed);  // (a TestAdapter's: built, then debugged)
+    void debug_suite(size_t i, const TestSeed* seed);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
     void take_run(std::vector<std::string> texts);
     void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
@@ -106,9 +124,13 @@ private:
     void take_hypothesis(const std::string& jsonl);
     void waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     std::vector<size_t> at_cursor();
+    i64 unlisted_at_cursor();
+    void debug_program(const TestCase& t, const TestSeed* seed = nullptr);  // (one of a C or C++ program's, CTest's or its own)
+    StressHooks stress_hooks();
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
+    std::vector<size_t> meant(bool in_tab);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
     void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
@@ -128,6 +150,8 @@ private:
     ViewAccess& views_;
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::unique_ptr<TestHardware> hardware_;
+    std::unique_ptr<TestGolden> golden_;
+    std::unique_ptr<TestStress> stress_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
 };
