@@ -623,25 +623,15 @@ void HdlFeature::schematic_done() {
     status_.redraw();
 }
 
+// How the schematic's points are its picture's pixels, as schematic_paint paints it.
+static SchPlace sch_place(const Schematic& s, const TabLooks& lk) {
+    const float density = std::max(1.0f, lk.density);
+    return schematic_place(s, lk.font->px() / density, density, kSchSide);
+}
+
 // The node of the name asked for (v.choose_name: a signal's or an
 // instance's, else the cell that drives its net) chosen, and the view
 // zoomed to where it can be read, centred on it.
-namespace {
-
-// How the schematic's points are its picture's pixels, as schematic_paint
-// paints it: schematic_draw's margin of twice the text's size around what
-// is drawn, at the display's density, no side more than 4096 pixels.
-struct SchPlace {
-    float margin, scale, density;
-};
-SchPlace sch_place(const Schematic& s, const TabLooks& lk) {
-    const float density = std::max(1.0f, lk.density), margin = 2 * lk.font->px() / density;
-    const float w = s.w + 2 * margin, h = s.h + 2 * margin;
-    return {margin, std::min({density, kSchSide / std::max(1.0f, w), kSchSide / std::max(1.0f, h)}), density};
-}
-
-}  // namespace
-
 void HdlFeature::schematic_choose(Doc& d, SchView& v) {
     const std::string want = std::exchange(v.choose_name, {});
     int found = -1;

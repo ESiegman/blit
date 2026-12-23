@@ -64,6 +64,7 @@
 #include "appforward.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
+#include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
 #include "appioc.hpp"
@@ -3239,6 +3240,10 @@ void App::handle_event(const SDL_Event& e) {
                 floorplan().done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kNetlist)) {  // a vendor's netlist read, or drawn
+                netlist().done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
                 tcl().sync();
                 break;
@@ -3408,6 +3413,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
+        if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
@@ -3939,6 +3945,7 @@ bool App::loop_once(int block_ms) {
     embedded().tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     device_updates().sync(); // (a device let go of, its tab closed)
     flash_wear().sync(); // (and a flash's wear)
+    netlist().sync();   // (a vendor's schematic, for a new theme or font)
     floorplan().sync(); // (the floorplan, for a new theme, or a build that wrote its design anew)
     bram().tick();      // (a memory file's rows, as its text changes: appbram.cpp)
     rtos().tick();      // (the Kernel tab, read live while the board runs: apprtos.cpp)
@@ -4071,6 +4078,7 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(feature_busy("sizes"), "sizes");
     add(feature_busy("floorplan"), "floorplan");
+    add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");
     add(feature_busy("block RAM"), "block RAM");
     add(feature_busy("fpga use"), "utilization");

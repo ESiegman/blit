@@ -92,6 +92,7 @@ add_executable(blit
   appfocus.cpp
   appforward.cpp
   appfloorplan.cpp
+  appnetlist.cpp
   appfpgagen.cpp
   appfpgamsg.cpp
   appfpgakeep.cpp
