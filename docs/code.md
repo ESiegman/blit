@@ -567,6 +567,7 @@ blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
 blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
 blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
 blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
+blit.opt.sql.check = false           -- a .sql file's statements not checked by its database (on)
 blit.opt.lsp.signature_marks = false -- no marks where a C or C++ declaration and definition differ (on)
 blit.opt.lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }  -- made before a save (none)
 ```
@@ -844,6 +845,7 @@ blit recognises by itself:
 | BibTeX | `bibtex` | `.bib` |
 | Typst | `typst` | `.typ` |
 | TableGen | `tablegen` | `.td` |
+| SQL | `sql` (part of blit) | `.sql` ([run on SQLite and PostgreSQL](files.md#sql-files)) |
 | GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:

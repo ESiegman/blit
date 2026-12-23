@@ -106,6 +106,7 @@
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appsql.hpp"
 #include "appscratch.hpp"
 #include "appvariant.hpp"
 #include "appfwimage.hpp"
@@ -1254,6 +1255,7 @@ struct App::Lent final : AppCore {
         }
         if (into) app.focus_pane(into);
     }
+    void query_buffer(const std::string& db) override { app.sql().buffer_open(db); }
     bool report_cell_source(u64 doc, const std::string& cell) override { return app.fpga_reports().cell_source(doc, cell); }
     std::function<std::string()> python_for_reader(const std::string& dir) override {
         // (Waited for on the reader's thread: a first open before the
@@ -1890,6 +1892,7 @@ struct App::Lent final : AppCore {
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
@@ -2192,6 +2195,7 @@ struct App::Features {
     DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
     TableFeature tables{core, core, core, core, core, core, core, core, core, core};
+    SqlFeature sql{tables, core, core, core, core, core, core, core};
     InstanceFeature instances{core, core, core, core, core, core};
     RemoteFeature remote{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};  // (its files and connections go earlier, where App's remote_ did: RemoteGone)
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
@@ -2296,6 +2300,7 @@ IrFeature& App::ir() { return features().ir; }
 IrGraphFeature& App::ir_graphs() { return features().ir_graphs; }
 MemmapFeature& App::memory_maps() { return features().memory_maps; }
 PassesFeature& App::passes() { return features().passes; }
+SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }

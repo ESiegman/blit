@@ -51,6 +51,7 @@
 #include "appirgraph.hpp"
 #include "apppasses.hpp"
 #include "appsigsync.hpp"
+#include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
 #include "appgpu.hpp"
@@ -1439,6 +1440,8 @@ void App::run_script(const char* script) {
             auto at = [&](u64 o) { const u64 l = ed.buf.line_of(o); return std::to_string(l + 1) + ":" + std::to_string(o - ed.buf.line_start(l) + 1); };
             for (const SyntaxWords& w : pane_->doc->syntax.structure().words) out += (out.empty() ? "" : " ") + at(w.open) + "-" + at(w.close);
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
+        } else if (verb == "sqldump") {  // the .sql file in front: its database, that one's tables, each mistake found (20 s at most)
+            std::fprintf(stderr, "%s\n", sql().dump().c_str());
         } else if (verb == "syncdump") {  // the signatures of the file in front that do not match their other side
             std::fprintf(stderr, "%s\n", signatures().dump().c_str());
         } else if (verb == "exitsdump") {  // the exits of the function at the cursor, as they are lit
@@ -2416,6 +2419,7 @@ void App::run_script(const char* script) {
         } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
             std::fprintf(stderr, "%s\n", profiling().trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
+            settle_until([&] { return !sql().busy(); }, 20'000);  // (a query buffer's statement first)
             tables().wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());

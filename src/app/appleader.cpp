@@ -183,6 +183,11 @@ std::vector<Leaf> leader_tree() {
     cmd("fi", "install a program\xE2\x80\xA6", "Install a missing program\xE2\x80\xA6");
     cmd("fN", "PDF: go to page\xE2\x80\xA6", "Go to page\xE2\x80\xA6");
     cmd("fq", "query database", "Query this database in a buffer");
+    group("fQ", "SQL");
+    cmd("fQd", "query a database\xE2\x80\xA6", "Query a database\xE2\x80\xA6");
+    cmd("fQs", "run statement", "Run the SQL statement");
+    cmd("fQf", "run file", "Run the SQL file");
+    cmd("fQx", "stop", "Stop the SQL that runs");
     cmd("fj", "JSON as a tree", "Show as a tree");
     cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");

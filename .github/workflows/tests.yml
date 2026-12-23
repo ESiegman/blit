@@ -536,7 +536,7 @@ jobs:
         env:
           # (Half the Arch box's 32 CPUs: it is someone's machine.)
           BLIT_CI_JOBS: ${{ runner.environment == 'self-hosted' && '16' || '' }}
-          BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr|no cargo|no rustc|no rust-analyzer|no Node with Vitest'
+          BLIT_CI_EXPECT: 'no perf|no qemu-system-riscv32|pyarrow not installed|no pytest and Hypothesis|no Python with jupyter_client|no GHDL|openFPGALoader not installed|uv not installed|rr not installed|no rr|no cargo|no rustc|no rust-analyzer|no Node with Vitest|no PostgreSQL'
 
       - name: Summary
         if: ${{ !cancelled() }}

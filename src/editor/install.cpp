@@ -67,6 +67,7 @@ const std::vector<Recipe>& recipes() {
         {"pkg-config", {{"pacman", "pkgconf"}, {"apt", "pkg-config"}, {"dnf", "pkgconf-pkg-config"}, {"zypper", "pkgconf-pkg-config"}, {"apk", "pkgconf"}, {"brew", "pkgconf"}, {"port", "pkgconf"}}},
         {"uv", {{"pacman", "uv"}, {"dnf", "uv"}, {"apk", "uv"}, {"brew", "uv"}, {"port", "uv"}}},
         {"python3", {{"pacman", "python"}, {"apt", "python3 python3-venv"}, {"dnf", "python3"}, {"zypper", "python3"}, {"apk", "python3"}, {"brew", "python"}}},
+        {"psql", {{"pacman", "postgresql-libs"}, {"apt", "postgresql-client"}, {"dnf", "postgresql"}, {"zypper", "postgresql"}, {"apk", "postgresql-client"}, {"brew", "libpq"}, {"port", "postgresql18"}}},
         {"gdb", {{"pacman", "gdb"}, {"apt", "gdb"}, {"dnf", "gdb"}, {"zypper", "gdb"}, {"apk", "gdb"}, {"port", "gdb"}}},
         {"lldb", {{"pacman", "lldb"}, {"apt", "lldb"}, {"dnf", "lldb"}, {"zypper", "lldb"}, {"apk", "lldb"}, {"brew", "llvm"}}},
         {"lldb-dap", {{"pacman", "lldb"}, {"apt", "lldb"}, {"dnf", "lldb"}, {"zypper", "lldb"}, {"apk", "lldb"}, {"brew", "llvm"}}},

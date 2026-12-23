@@ -189,7 +189,8 @@ void SpellFeature::marks(FrameDesc& fd) {
                     for (const auto& [o, n] : spell_words(std::string_view(text).substr(a0, a1 - a0))) a.words.emplace_back(s + a0 + o, text.substr(a0 + o, n));
                 };
                 bool ticked = false;  // (Markdown: inside `code`, which is not prose whatever its colour)
-                for (size_t i = 0; i <= text.size(); ++i) {
+                const bool address = kind == kProseCode && text.starts_with("-- blit: ");  // (a .sql file's database: sqltext.hpp)
+                for (size_t i = 0; i <= text.size() && !address; ++i) {
                     if (!hl.empty())
                         while (m < hl.size() && hl.at(m) <= s + i) st = hl.style[m++];
                     if (kind == kProseMarkdown && i < text.size() && text[i] == '`') ticked = !ticked;

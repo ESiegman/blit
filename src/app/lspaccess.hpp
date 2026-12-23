@@ -165,6 +165,8 @@ public:
     virtual bool note_peek(u64 at) = 0;
     virtual bool note_uses(u64 at) = 0;
     virtual bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
+    // The same of SQL (appsql.hpp), as it is typed or asked for: the tables, columns and words that go there.
+    virtual bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) = 0;
     // The math at a byte of the file in front, when that is Markdown, drawn
     // at most so many columns and rows large (`out` null: only whether there
     // is any there); and that picture on the GPU (0: gone).
