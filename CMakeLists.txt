@@ -643,6 +643,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_termkeys_test PRIVATE SDL3::SDL3)
   target_include_directories(blit_termkeys_test PRIVATE src/editor)
   add_test(NAME termkeys COMMAND blit_termkeys_test)
+  # Device updates over SMP, against a simulated device (tests/smp_test.cpp).
+  add_executable(blit_smp_test tests/smp_test.cpp src/editor/smp.cpp src/editor/smpsession.cpp src/editor/cbor.cpp src/editor/mcuboot.cpp src/editor/embcheck.cpp)
+  target_link_libraries(blit_smp_test PRIVATE blit_core blit_sign)
+  add_test(NAME smp COMMAND blit_smp_test)
+  # A flash's wear, from images LittleFS and ESP-IDF wrote (tests/flashwear_test.cpp).
+  add_executable(blit_flashwear_test tests/flashwear_test.cpp src/editor/flashwear.cpp src/editor/flashwearlfs.cpp src/editor/flashwearesp.cpp src/editor/fsimage.cpp)
+  target_link_libraries(blit_flashwear_test PRIVATE blit_core)
+  add_test(NAME flashwear COMMAND blit_flashwear_test ${CMAKE_SOURCE_DIR}/tests/flashwear)
   # Filesystem images (tests/fsimage_test.cpp).
   add_executable(blit_fsimage_test tests/fsimage_test.cpp src/editor/fsimage.cpp)
   target_link_libraries(blit_fsimage_test PRIVATE blit_core)
@@ -1260,6 +1268,8 @@ if(BLIT_DEV)
     blit_drive_test(devices)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.
     blit_drive_test(hwtests)
+    # Device updates over SMP: a simulated MCUboot device on a serial port and over Bluetooth, an image rolled back when not confirmed; flash wear from a board and an image.
+    blit_drive_test(deviceupdate)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.

@@ -1,6 +1,7 @@
 // What blit's BLE helper says (ble.hpp).
 #include "ble.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "json.hpp"
@@ -48,6 +49,8 @@ std::string ble_take(BleLink* link, std::string_view line) {
             for (const json::Value c : s["chars"]) {
                 BleChar ch;
                 ch.service = s["uuid"].str(), ch.uuid = c["uuid"].str(), ch.desc = c["description"].str(), ch.handle = c["handle"].integer();
+                // (What a write takes: as BlueZ or macOS says, else as the connection's MTU leaves.)
+                ch.room = static_cast<size_t>(std::clamp<i64>(std::max<i64>(c["room"].integer(), v["mtu"].integer() - 3), 20, 512));
                 for (const json::Value p : c["properties"]) ch.props.emplace_back(p.str());
                 u.chars.push_back(std::move(ch));
             }

@@ -2433,6 +2433,16 @@ bool App::hardware_armed(const std::string& what) {
     return false;
 }
 
+std::shared_ptr<const HwGate> App::hardware_gate_here() {
+    if (script_ && (script_->depth > 0 || script_->replaying)) return hw_gate_;
+    static const std::shared_ptr<const HwGate> kOpen = [] {
+        auto g = std::make_shared<HwGate>();
+        g->arm(~u64{0});
+        return g;
+    }();
+    return kOpen;
+}
+
 // "Arm hardware for scripts" and "Disarm hardware for scripts". Never by a
 // script: only the user arms it (their command, or the button on the message).
 void App::hardware_arm(bool on) {

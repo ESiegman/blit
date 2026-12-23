@@ -62,6 +62,7 @@ enum class Wake : std::int32_t {
     kSizes = 132,       // a firmware's sizes have been read, or their treemap painted (appsize.cpp)
     kImage = 133,       // a firmware image has been read, two compared, or the flash read back (appfwimage.cpp)
     kBle = 148,         // the BLE helper said something, or ended (appble.cpp)
+    kDeviceUpdate = 186, // a device's images: its link brought something, or time has passed (appdeviceupdate.cpp)
     kScpi = 147,        // an instrument has answered, logged a reading, or its link ended (appscpi.cpp)
     kCan = 146,         // a CAN bus watched has written more, or the watch ended (appcan.cpp)
     kPower = 134,       // the PPK2's helper has written more, said something, or ended (appppk2.cpp)

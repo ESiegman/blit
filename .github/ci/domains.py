@@ -100,7 +100,7 @@ DOMAINS = {
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
-    "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
+    "devices": """portrows probes flash boards boarddebug rtt svd corereg packs livewatch regsource resetcause memsnap chipexpr chipdesc chiprules chipviews
         bram memtext rawdisasm
         svreg regspace busbridge
         embcheck scpi loopback devicedesk devicelist holders streamloss boardcmd usbpower ppk2 hwlink""",
@@ -120,7 +120,7 @@ DOMAINS = {
     # The terminals and the tabs of their kind: a serial port's, a board's
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
-    "embedded": """provlog can ble usbdesc espparts ulp mcuboot secboot trustzone irqshare
+    "embedded": """provlog can ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear usbdesc espparts ulp mcuboot secboot trustzone irqshare
         energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi

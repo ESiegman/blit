@@ -75,6 +75,28 @@ int main() {
         check("a board that says nothing", words(none, board_memory_read(none, 0, 1, 32)), "none: the board says no probe and no flash tool");
     }
 
+    {
+        const auto save = [](const Board& on, u64 at, u64 size) {
+            const BoardMemory m = board_flash_save(on, at, size, "/c/f l.bin");
+            return m.command.empty() ? "none: " + m.why : board_shown(m.command.substr(m.command.find("return 1; }; ") + 13));
+        };
+        Board e;
+        e.chip = "ESP32-S3", e.port = "/dev/ttyACM0", e.set = true;
+        check("an ESP32's flash saved", save(e, 0x110000, 0x4000), "esptool --chip esp32s3 -p /dev/ttyACM0 read_flash 0x110000 0x4000 '/c/f l.bin'");
+        Board r;
+        r.set = true, r.chip = "RP2040", r.flash = "picotool";
+        check("an RP2040's", save(r, 0x10100000, 0x100000), "picotool save -f -r 0x10100000 0x10200000 '/c/f l.bin' -t bin");
+        Board c;
+        c.set = true, c.chip = "STM32F411CEUx", c.flash = "stm32cubeprogrammer";
+        check("STM32CubeProgrammer's", save(c, 0x08060000, 0x20000), "STM32_Programmer_CLI -c port=SWD mode=HOTPLUG -u 0x8060000 0x20000 '/c/f l.bin'");
+        Board o;
+        o.set = true, o.chip = "STM32F411CEUx", o.probe_kind = "stlink", o.flash = "probe-rs";
+        check("one whose tool reads none back: OpenOCD's", save(o, 0x08060000, 1024).find("-c 'dump_image {/c/f l.bin} 0x8060000 1024'") != std::string::npos ? "OpenOCD's" : save(o, 0x08060000, 1024), "OpenOCD's");
+        Board none;
+        none.set = true;
+        check("none", save(none, 0, 1), "none: the board says no probe and no flash tool");
+    }
+
     check("probe-rs's: values alone", values("00000001 ffffffff\n", 0x20000000, 2, 32), "1 4294967295");
     check("OpenOCD's, among its words", values("Open On-Chip Debugger 0.12.0\nInfo : clock speed 2000 kHz\n0x20000000: 00000001 00000002 \n0x20000008: 0000000a \n", 0x20000000, 3, 32), "1 2 10");
     check("halfwords", values("0x20000000: 0001 00ff \n", 0x20000000, 2, 16), "1 255");
