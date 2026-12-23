@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -60,6 +60,43 @@ handed it (slang-server and verible find a list there themselves).
 A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
+
+### What the build reads
+
+**Show what the build reads** (`\ h v <`) draws the design's sources in a
+diagram tab: the file list or build script, each source with its number in
+the order read, and the files they include, folder by folder where there
+are many. Arrows go from a list to what it reads, from a source to what it
+includes, and, dotted, from a file to one that uses its macros or
+packages. Enter on a file opens it, `t` opens the tables beside the
+diagram: every file with where it is read, what it includes and what it
+declares; every macro with each place that defines it, its value there and
+the files that use it; the include folders.
+
+What it is read from is the file list or script in front; else the
+project's file list; else the first build script under the working folder
+that reads sources; else the sources blit finds. Lists are read as
+[above](#verilog-file-lists). Scripts are Vivado's Tcl (`read_verilog`,
+`add_files`, `synth_design`'s options), Quartus's `.qsf`, Radiant's and
+Diamond's Tcl, yosys's `.ys` and Design Compiler's `analyze`: nothing is
+run, blit works out their variables, `foreach`, `glob`, `file join` and
+`source` itself. A line it can't work out is listed as such, and a file
+in an `if` it can't decide is marked "perhaps".
+
+The files are read as one compilation, macros carried from each source to
+the next. In red in the diagram, and in the Problems tab:
+
+- a file, or an included file, that is not there
+- a macro nothing defines, or one used before the file that defines it
+- a file read twice, and a header with no `` `ifndef `` around it that
+  declares a module or package twice
+- a macro whose value a later file changes
+- a package or an entity used before the file that declares it (Vivado
+  orders those itself), and a module declared in two files
+
+Where nothing says the order, none is shown and none is checked.
+
+It is drawn again as one of the files is saved, while its tab is open.
 
 ### Checks of HDL sources
 
