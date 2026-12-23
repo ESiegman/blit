@@ -15,6 +15,8 @@
 // uses are read beside it (board_regs_want), where there is a second way
 // in; the core's own registers, and regions a select register has to
 // choose, only at a stop.
+#include <SDL3/SDL_timer.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -72,6 +74,7 @@ struct ChipFeature::ChipUi {
     std::array<bool, kViews> done{};  // (what it lacked is read: filled since the last stop, or the last live read)
     std::array<std::set<ChipWord>, kViews> uses;  // the words it was worked out from
     std::array<std::string, kViews> text;         // as filled last
+    std::array<u64, kViews> live_at{};            // when that was last wholly read as the board runs (SDL_GetTicks; 0: it was not)
     std::array<std::vector<std::pair<i64, i64>>, kViews> rows;
 
     // The chip: its SVD by name, and the project's own descriptions.
@@ -131,6 +134,7 @@ void ChipFeature::stopped(bool stopped) {
     ChipUi& ui = *ui_;
     ++ui.stop, ui.waiting = 0;
     ui.asked = {}, ui.reads = {};
+    ui.live_at.fill(0);
     ui.anew();
     ui.tried = false;
     if (stopped) return;
@@ -300,7 +304,7 @@ bool ChipFeature::make(View v, const ChipReads& reads, ChipAsk* ask, const std::
         if (rings.empty()) quiet.push_back(p.rule->name + (p.rule->is.contains("head") ? ": no ring is set up" : ": the chip does not say where its ring starts, name it with a"));
     }
     if (!ask->complete()) return false;
-    if (!shown) line("DMA rings"), line(from(), 4), line(""), line(plans.empty() ? "blit knows no DMA with descriptor rings by this chip's registers" : "None of its DMA's rings is known to be set up");
+    if (!shown) line("DMA rings"), chip_from_said(out, from()), line(""), line(plans.empty() ? "blit knows no DMA with descriptor rings by this chip's registers" : "None of its DMA's rings is known to be set up");
     if (!quiet.empty()) line("");
     for (const std::string& q : quiet) line(q, 4);
     if (!ui.rules_why.empty()) line(".blit/chip.json: " + ui.rules_why, 5);
@@ -325,7 +329,7 @@ void ChipFeature::tick() {
         std::unordered_set<u64> fresh;
         const bool words_live = beside && !live.bytes.empty();
         if (words_live) {
-            now = ui.reads;
+            now = ui.reads;  // (what is not read live yet: only to find which words to ask for)
             for (const auto& [at, bytes] : live.bytes)
                 for (size_t i = 0; i + 4 <= bytes.size(); i += 4) now.words[{at + i}] = word_in(bytes, i), fresh.insert(at + i);
         }
@@ -340,14 +344,23 @@ void ChipFeature::tick() {
                 t.put(kTitles[v]), t.end(), t.put(kNoBoard, 4), t.end();
             } else {
                 // (Only what is wholly read as it runs says that it is.)
+                bool lives = false, use = words_live;
                 const auto from = [&]() -> std::string {
                     if (!live.running) return "read at this stop";
-                    if (words_live && !ask.used.empty() && std::ranges::all_of(ask.used, [&](const ChipWord& w) { return w.pick < 0 && fresh.contains(w.address); }))
-                        return "read live through " + live.how + (ask.core_used ? "; the core's own registers as at the last stop" : "");
-                    return "as it was at the last stop";
+                    lives = use && !ask.used.empty() && std::ranges::all_of(ask.used, [&](const ChipWord& w) { return w.pick < 0 && fresh.contains(w.address); });
+                    if (lives) return "read live through " + live.how + (ask.core_used ? "; the core's own registers as at the last stop" : "");
+                    return "as it was at the last stop" + (v != kProtection && live.how.empty() && !live.why_not.empty() ? "\n" + live.why_not : std::string());
                 };
-                made = make(v, words_live ? now : ui.reads, &ask, from, &t);
+                made = make(v, use ? now : ui.reads, &ask, from, &t);
                 ui.uses[v] = ask.used;
+                if (lives) {
+                    ui.live_at[v] = SDL_GetTicks();
+                } else if (beside && ui.live_at[v] && SDL_GetTicks() - ui.live_at[v] < 1000) {
+                    continue;  // (its words changed with what they said: the new ones come with the next reads)
+                } else {
+                    ui.live_at[v] = 0;
+                    if (std::exchange(use, false) && made) t = {}, ask = {}, made = make(v, ui.reads, &ask, from, &t);
+                }
             }
             if (!made && !live.running) {
                 read(ask);

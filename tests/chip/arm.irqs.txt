@@ -1,7 +1,8 @@
 Interrupts: Arm NVIC
 recorded
 
-4 levels that interrupt one another, 2 orders within each (AIRCR.PRIGROUP is 5)
+4 levels that interrupt one another, 2 orders within each
+(AIRCR.PRIGROUP is 5)
 
                             level
 number interrupt  priority  -2  -1  0   1   2   3    main code
@@ -21,8 +22,9 @@ number interrupt  priority  -2  -1  0   1   2   3    main code
     -1 SysTick    7         ·   ·   ·   ·   ·   ■    ▶
      5 UART2_TX   7         ·   ·   ·   ·   ·   ■    ▶
 
-■ its own level: taken one after another, as listed, none interrupting another
+■ its own level: taken one after another, as listed
 ▶ interrupts a handler of that level
 · waits for the handlers of that level
 
-Enter names those one interrupts, or is interrupted by; a shows those not enabled
+Enter: which interrupts this one interrupts, and which interrupt it
+a: those that are not enabled too

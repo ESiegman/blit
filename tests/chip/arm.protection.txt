@@ -1,24 +1,25 @@
 Memory protection: Arm MPU (v6-M, v7-M)
 recorded
 
-It is on: 7 of its 8 regions are in use; where regions overlap, the highest number decides
+It is on: 7 of its 8 regions are in use
+where regions overlap, the highest number decides
 it is off in HardFault and NMI (HFNMIENA is 0)
 
-                                     region
-address                 size         0  1  2  4  5  6  7    privileged  user  decided by
-0x00000000 - 0x003fffff 4 MB         ██                     r-x         r-x   region 0  write-through
-0x00400000 - 0x1fffffff 508 MB                              rwx         ---   default map: code and SRAM
-0x20000000 - 0x20000fff 4 KB            ░░ ██               rw-         ---   region 2  write-back
-0x20001000 - 0x200010ff 256 bytes       ░░ ░░       ██      r--         ---   region 6  strongly ordered
-0x20001100 - 0x20003fff 11.75 KB        ░░ ██               rw-         ---   region 2  write-back
-0x20004000 - 0x203effff 3.92 MB         ██                  rw-         rw-   region 1  write-back  (Ethernet_DMA)
-0x203f0000 - 0x203f001f 32 bytes        ░░             ██   ---         ---   region 7  strongly ordered
-0x203f0020 - 0x203fffff 63.97 KB        ██                  rw-         rw-   region 1  write-back
-0x20400000 - 0x3fffffff 508 MB                              rwx         ---   default map: code and SRAM
-0x40000000 - 0x40003fff 16 KB                 ██            rw-         ---   region 4  device, shareable  (TIMER0, TIMER1)
-0x40004000 - 0x40004fff 4 KB                  ░░ ██         rw-         rw-   region 5  device, shareable  (UART0)
-0x40005000 - 0x5fffffff 511.98 MB             ██            rw-         ---   region 4  device, shareable  (UART2)
-0x60000000 - 0x9fffffff 1 GB                                rwx         ---   default map: external RAM
-0xa0000000 - 0xdfffffff 1 GB                                rw-         ---   default map: external devices
-0xe0000000 - 0xe00fffff 1 MB                                rw-         ---   the core's own registers  (SysTick to MPU, 4 in all)
-0xe0100000 - 0xffffffff 511 MB                              rw-         ---   default map: the vendor's
+                                                     region
+address                 size       privileged  user  0  1  2  4  5  6  7   decided by
+0x00000000 - 0x003fffff 4 MB       r-x         r-x   ██                    region 0  write-through
+0x00400000 - 0x1fffffff 508 MB     rwx         ---                         default map: code and SRAM
+0x20000000 - 0x20000fff 4 KB       rw-         ---      ░░ ██              region 2  write-back
+0x20001000 - 0x200010ff 256 bytes  r--         ---      ░░ ░░       ██     region 6  strongly ordered
+0x20001100 - 0x20003fff 11.75 KB   rw-         ---      ░░ ██              region 2  write-back
+0x20004000 - 0x203effff 3.92 MB    rw-         rw-      ██                 region 1  write-back  (Ethernet_DMA)
+0x203f0000 - 0x203f001f 32 bytes   ---         ---      ░░             ██  region 7  strongly ordered
+0x203f0020 - 0x203fffff 63.97 KB   rw-         rw-      ██                 region 1  write-back
+0x20400000 - 0x3fffffff 508 MB     rwx         ---                         default map: code and SRAM
+0x40000000 - 0x40003fff 16 KB      rw-         ---            ██           region 4  device, shareable  (TIMER0, TIMER1)
+0x40004000 - 0x40004fff 4 KB       rw-         rw-            ░░ ██        region 5  device, shareable  (UART0)
+0x40005000 - 0x5fffffff 511.98 MB  rw-         ---            ██           region 4  device, shareable  (UART2)
+0x60000000 - 0x9fffffff 1 GB       rwx         ---                         default map: external RAM
+0xa0000000 - 0xdfffffff 1 GB       rw-         ---                         default map: external devices
+0xe0000000 - 0xe00fffff 1 MB       rw-         ---                         the core's own registers  (SysTick to MPU, 4 in all)
+0xe0100000 - 0xffffffff 511 MB     rw-         ---                         default map: the vendor's

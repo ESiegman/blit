@@ -69,6 +69,7 @@ def units(t, arch):
                         PROTECTION + ";embwait:protection=decided by;embdump:protection",
                         RINGS + ";embwait:rings=whose;embdump:rings",
                         "key:F5;debugwait:answers;embwait:rings=read live;embwait:rings=%s;embwait:rings=%s;embdump:rings" % TURNS[arch],
+                        ";".join(["embdump:rings;wait:50"] * TIMES),  # (as its words change, it never falls back to the last stop's)
                         IRQS + ";embwait:irqs=read live;embdump:irqs;" + PROTECTION + ";embdump:protection",
                         END + ";embdump:irqs;embdump:protection;embdump:rings").split(" ;; ")
     end = "||a names a ring by its first descriptor"
@@ -77,12 +78,15 @@ def units(t, arch):
     t.check(arch + ": protection", got[2].rstrip("|"), recorded(t, arch + ".protection.txt"))
     t.check(arch + ": rings", got[3].rstrip("|"), recorded(t, arch + ".rings.txt") + REST[arch] + end)
     t.check(arch + ": rings live", got[4].split("|")[1], "read live through QEMU's QMP")
+    t.check(arch + ": rings live, each time", {r.split("|")[1] for r in got[5:5 + TIMES]}, {"read live through QEMU's QMP"})
+    del got[5:5 + TIMES]
     t.check(arch + ": interrupts live", got[5].split("|")[1], "read live through QEMU's QMP; the core's own registers as at the last stop")
     t.check(arch + ": interrupts live, the same", got[5].split("|")[3:], ("emb: " + shut(recorded(t, arch + ".irqs.txt"))).split("|")[3:])
     t.check(arch + ": protection, as it was", got[6].split("|")[:2], [recorded(t, arch + ".protection.txt").split("|")[0], "as it was at the last stop"])
     t.check(arch + ": the session over", got[7:], ["emb: Interrupts|" + NO_BOARD, "emb: Memory protection|" + NO_BOARD, "emb: DMA rings|" + NO_BOARD])
 
 
+TIMES = 20
 # What the live ring says at two of its turns, and the engines with no ring, listed below it.
 TURNS = {"arm": ("\u2192    3 the", "\u2192    5 the"), "rv": ("2 the DMA's", "1 the DMA's")}
 REST = {"arm": "||Ethernet transmit, DesignWare MAC (STM32F1 to F7, CH32, ESP32): no ring is set up", "rv": ""}
@@ -94,3 +98,10 @@ def test_arm(t):
 
 def test_riscv(t):
     units(t, "rv")
+
+
+def test_opened_late(t):
+    """A tab opened when the session has begun without the live connection says how to have it."""
+    f = setup(t, "arm")
+    got = registers.run(t, f, "key:F5;debugwait:stopped;" + RINGS + ";embwait:rings=first descriptor;key:F5;debugwait:answers;embwait:rings=last stop;embdump:rings", END).split("|")
+    t.check("why it is not live", got[1:4], ["as it was at the last stop", "the connection that reads the board while it runs opens with the next session", ""])

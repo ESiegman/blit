@@ -57,6 +57,11 @@ void ChipText::to(size_t cell) {
     if (const size_t at = cells(); at < cell) put(std::string(cell - at, ' '), kPlain);
 }
 
+void chip_from_said(ChipText* out, std::string_view from, std::pair<i64, i64> row) {
+    for (size_t nl; (nl = from.find('\n')) != std::string_view::npos; from.remove_prefix(nl + 1)) out->put(from.substr(0, nl), kQuiet), out->end(row);
+    out->put(from, kQuiet), out->end(row);
+}
+
 std::string chip_size_words(u64 bytes) {
     static constexpr const char* kUnits[] = {" bytes", " KB", " MB", " GB", " TB", " PB"};
     size_t u = 0;
@@ -75,7 +80,7 @@ std::string chip_size_words(u64 bytes) {
 void chip_irqs_text(ChipText* out, const ChipIrqs& irqs, const std::string& from, const std::set<std::pair<i64, i64>>& open, bool all) {
     const ChipRule& rule = *irqs.rule;
     line(out, "Interrupts: " + rule.name);
-    line(out, from, kQuiet);
+    chip_from_said(out, from);
     const std::string may = rule.nests.empty() ? "\xE2\x96\xB6" : "\xE2\x96\xB7";  // (▶, or ▷ where it takes something more)
     for (size_t t = 0; t < irqs.targets.size(); ++t) {
         const ChipIrqs::Target& target = irqs.targets[t];
@@ -127,7 +132,7 @@ void chip_irqs_text(ChipText* out, const ChipIrqs& irqs, const std::string& from
             std::vector<std::string> why = i.held;
             if (!i.enabled) why.assign(1, "not enabled");
             else if (i.never) why.assign(1, "enabled, but this priority is never taken");
-            if (!why.empty()) out->to(main_at + 11), out->put((state.empty() ? "" : "  ") + joined(why, ", "), kQuiet);
+            if (!why.empty()) out->to(i.enabled && !i.never ? main_at + 11 : matrix_at), out->put((state.empty() ? "" : "  ") + joined(why, ", "), kQuiet);
             out->end(key);
             if (!open.contains(key)) continue;
             // Which those are, by name.
@@ -155,14 +160,16 @@ void chip_irqs_text(ChipText* out, const ChipIrqs& irqs, const std::string& from
             if (!after.empty()) told("of its level, taken before ", after);
         }
         out->end();
-        out->put("\xE2\x96\xA0", kPlain), out->put(" its own level: taken one after another, as listed, none interrupting another", kQuiet), out->end();
-        out->put(may, kAccent), out->put(rule.nests.empty() ? " interrupts a handler of that level" : " interrupts a handler of that level, if " + rule.nests, kQuiet), out->end();
+        out->put("\xE2\x96\xA0", kPlain), out->put(" its own level: taken one after another, as listed", kQuiet), out->end();
+        out->put(may, kAccent), out->put(std::string(" interrupts a handler of that level") + (rule.nests.empty() ? "" : ", if"), kQuiet), out->end();
+        if (!rule.nests.empty()) line(out, "  " + rule.nests, kQuiet);
         out->put("\xC2\xB7", kQuiet), out->put(" waits for the handlers of that level", kQuiet), out->end();
         if (held) line(out, "held: enabled, but not taken now", kQuiet);
     }
     unread_said(out, irqs.unread);
     out->end();
-    line(out, std::string("Enter names those one interrupts, or is interrupted by; a ") + (all ? "leaves out" : "shows") + " those not enabled", kQuiet);
+    line(out, "Enter: which interrupts this one interrupts, and which interrupt it", kQuiet);
+    line(out, std::string("a: ") + (all ? "only those that are enabled" : "those that are not enabled too"), kQuiet);
 }
 
 // ---------------------------------------------------------------- protection
@@ -170,32 +177,33 @@ void chip_irqs_text(ChipText* out, const ChipIrqs& irqs, const std::string& from
 void chip_protection_text(ChipText* out, const ChipProtection& p, const ChipFacts& facts, const std::string& from) {
     const ChipRule& rule = *p.rule;
     line(out, "Memory protection: " + rule.name);
-    line(out, from, kQuiet);
+    chip_from_said(out, from);
     out->end();
     if (p.pieces.empty()) return unread_said(out, p.unread);
     if (!p.count) line(out, "This core has no protection regions: the map is what holds without them");
     else if (!p.on) line(out, "It is off: " + (p.regions.empty() ? "no region is set" : counted(p.regions.size(), "region is", "regions are") + " set, but none counts"));
     else {
         const char* const wins = rule.wins == ChipRule::kLast ? "where regions overlap, the highest number decides" : rule.wins == ChipRule::kFirst ? "where regions overlap, the lowest number decides" : "where regions overlap, nothing is let through";
-        line(out, "It is on: " + std::to_string(p.regions.size()) + " of its " + std::to_string(p.count) + " regions are in use; " + wins);
+        line(out, "It is on: " + std::to_string(p.regions.size()) + " of its " + std::to_string(p.count) + " regions are in use");
+        line(out, wins, kQuiet);
     }
     for (const std::string& n : p.notes) line(out, n, kQuiet);
     out->end();
 
     int digits = 8;
     if (p.pieces.back().end > u64{1} << 32) digits = 14;
-    // The map, from the lowest address: a lane for each region, filled where
-    // it decides and hatched where another does.
+    // The map, from the lowest address: who may do what, then a lane for
+    // each region, filled where it decides and hatched where another does.
     const size_t lanes = p.regions.size();
-    const size_t size_at = static_cast<size_t>(digits) * 2 + 8, lane_at = size_at + 13, mode_at = lane_at + lanes * 3 + (lanes ? 2 : 0);
+    const size_t size_at = static_cast<size_t>(digits) * 2 + 8;
     std::vector<size_t> mode_col;
-    size_t at = mode_at;
+    size_t at = size_at + 11;
     for (const auto& [mode, e] : rule.access) mode_col.push_back(at), at += std::max<size_t>(cells_of(mode), 3) + 2;
-    const size_t what_at = at;
+    const size_t lane_at = at, what_at = lane_at + lanes * 3 + (lanes ? 1 : 0);
     if (lanes) out->to(lane_at), out->put("region", kQuiet), out->end();
     out->put("address", kQuiet), out->to(size_at), out->put("size", kQuiet);
-    for (size_t l = 0; l < lanes; ++l) out->to(lane_at + 3 * l), out->put(std::to_string(p.regions[l].n), kQuiet);
     for (size_t m = 0; m < mode_col.size(); ++m) out->to(mode_col[m]), out->put(rule.access[m].first, kQuiet);
+    for (size_t l = 0; l < lanes; ++l) out->to(lane_at + 3 * l), out->put(std::to_string(p.regions[l].n), kQuiet);
     out->to(what_at), out->put("decided by", kQuiet), out->end();
     const auto access = [&](u8 a, size_t mode) {
         // (What the less privileged may do stands out.)
@@ -204,12 +212,12 @@ void chip_protection_text(ChipText* out, const ChipProtection& p, const ChipFact
     };
     for (const ChipProtection::Piece& k : p.pieces) {
         out->put(hex_of(k.start, digits)), out->put(" - ", kQuiet), out->put(hex_of(k.end - 1, digits)), out->to(size_at), out->put(chip_size_words(k.end - k.start));
+        for (size_t m = 0; m < mode_col.size(); ++m) out->to(mode_col[m]), access(k.access[m], m);
         for (size_t l = 0; l < lanes; ++l) {
             if (!std::ranges::any_of(p.regions[l].covers, [&](const auto& c) { return k.start >= c.first && k.start < c.second; })) continue;
             const bool decides = k.region == static_cast<int>(l);
             out->to(lane_at + 3 * l), out->put(decides ? "\xE2\x96\x88\xE2\x96\x88" : "\xE2\x96\x91\xE2\x96\x91", decides ? kAccent : kQuiet);  // ██ or ░░
         }
-        for (size_t m = 0; m < mode_col.size(); ++m) out->to(mode_col[m]), access(k.access[m], m);
         out->to(what_at);
         if (k.clash) out->put("regions that overlap: a fault", kFault);
         else if (k.region >= 0) {
@@ -244,7 +252,7 @@ void chip_ring_text(ChipText* out, const ChipRing& r, i64 ring, const std::strin
     out->put((name.empty() ? "" : name + ": ") + r.name), out->end(own);
     const std::string hw = rule.hardware + "'s", sw = rule.software + "'s";
     const size_t n = r.entries.size(), read = static_cast<size_t>(std::ranges::count_if(r.entries, [](const ChipRing::Entry& e) { return e.read; }));
-    out->put(from, kQuiet), out->end(own);
+    chip_from_said(out, from, own);
     out->end(own);
     out->put(counted(n, "descriptor", "descriptors") + " of " + std::to_string(r.size) + " bytes from " + hex_of(r.head) + ": "), out->put(std::to_string(r.hardware) + " " + hw, kAccent), out->put(", " + std::to_string(read - r.hardware) + " " + sw), out->end(own);
     if (read == n && !r.hardware) out->put(rule.transmit ? "Nothing waits to be sent" : "None is " + hw + ": it has nowhere to put what comes in", rule.transmit ? kQuiet : kFault), out->end(own);

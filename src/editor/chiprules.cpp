@@ -35,7 +35,8 @@ constexpr const char* kBuiltIn = R"json({
   "urgent": "low",
   "held": [ { "if": "has($basepri) && $basepri && set >= $basepri", "say": "BASEPRI holds it back" } ],
   "notes": [
-    { "say": "{1 << 8 - cut} levels that interrupt one another, {1 << cut - unused} orders within each (AIRCR.PRIGROUP is {split - 1})" },
+    { "say": "{1 << 8 - cut} levels that interrupt one another, {1 << cut - unused} orders within each" },
+    { "say": "(AIRCR.PRIGROUP is {split - 1})" },
     { "if": "has($primask) && $primask[0]", "say": "PRIMASK is set: only NMI and HardFault are taken now" },
     { "if": "has($faultmask) && $faultmask[0]", "say": "FAULTMASK is set: only NMI is taken now" } ],
   "fixed": [
@@ -57,13 +58,14 @@ constexpr const char* kBuiltIn = R"json({
   "set": "@(plic + 4 * n)",
   "priority": "set", "level": "set", "never": "set == 0",
   "urgent": "high",
-  "nests": "its handler sets mstatus.MIE again, with the threshold at its own priority",
+  "nests": "its handler sets mstatus.MIE again with the threshold at its priority",
   "held": [ { "if": "set <= threshold", "say": "the threshold ({threshold}) holds it back" } ],
   "notes": [
     { "say": "the threshold is {threshold}: those above it are let through" },
     { "if": "has($mie) && !$mie[11]", "say": "mie.MEIE is 0: machine mode takes none of the PLIC's now" },
     { "if": "has($mstatus) && !$mstatus[3]", "say": "mstatus.MIE is 0: machine mode takes no interrupt now" },
-    { "say": "the timer's and the software interrupt do not go through the PLIC: one of its own is taken before them" } ] }
+    { "say": "the timer's and the software interrupt do not go through the PLIC:" },
+    { "say": "one of its own is taken before them" } ] }
 ],
 "protection": [
 { "name": "Arm MPU (v6-M, v7-M)",

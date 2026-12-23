@@ -34,6 +34,7 @@ void chip_protection_text(ChipText* out, const ChipProtection& p, const ChipFact
 // `ring`: its number in the tab; `name`: what it was asked for by, "" for one the chip's registers told.
 void chip_ring_text(ChipText* out, const ChipRing& r, i64 ring, const std::string& name, const std::string& from);
 
+void chip_from_said(ChipText* out, std::string_view from, std::pair<i64, i64> row = {-1, 0});  // (which may take more than a line)
 std::string chip_size_words(u64 bytes);  // "256 KB", "11.75 KB"
 
 }  // namespace blit

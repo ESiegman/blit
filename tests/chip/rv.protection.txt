@@ -1,20 +1,21 @@
 Memory protection: RISC-V PMP
 recorded
 
-It is on: 6 of its 16 regions are in use; where regions overlap, the lowest number decides
+It is on: 6 of its 16 regions are in use
+where regions overlap, the lowest number decides
 
-                                     region
-address                 size         0  1  2  3  4  5    machine  user  decided by
-0x00000000 - 0x10012fff 256.07 MB    ██                  rwx      ---   region 0  (PLIC, GPIO0)
-0x10013000 - 0x10013fff 4 KB         ██          ░░      rwx      ---   region 0  (UART0)
-0x10014000 - 0x203fffff 259.92 MB    ██                  rwx      ---   region 0  (PWM0 to SPI1, 4 in all)
-0x20400000 - 0x207fffff 4 MB            ██               rwx      r-x   region 1
-0x20800000 - 0x7fffffff 1.49 GB                          rwx      ---   no region
-0x80000000 - 0x800000ff 256 bytes          ██ ░░         rwx      rw-   region 2
-0x80000100 - 0x80003eff 15.5 KB            ██            rwx      rw-   region 2  (DMA)
-0x80003f00 - 0x80003f03 4 bytes            ██       ░░   rwx      rw-   region 2
-0x80003f04 - 0x80003fff 252 bytes          ██            rwx      rw-   region 2
-0x80004000 - 0xffffffff 2 GB                             rwx      ---   no region
+                                                  region
+address                 size       machine  user  0  1  2  3  4  5   decided by
+0x00000000 - 0x10012fff 256.07 MB  rwx      ---   ██                 region 0  (PLIC, GPIO0)
+0x10013000 - 0x10013fff 4 KB       rwx      ---   ██          ░░     region 0  (UART0)
+0x10014000 - 0x203fffff 259.92 MB  rwx      ---   ██                 region 0  (PWM0 to SPI1, 4 in all)
+0x20400000 - 0x207fffff 4 MB       rwx      r-x      ██              region 1
+0x20800000 - 0x7fffffff 1.49 GB    rwx      ---                      no region
+0x80000000 - 0x800000ff 256 bytes  rwx      rw-         ██ ░░        region 2
+0x80000100 - 0x80003eff 15.5 KB    rwx      rw-         ██           region 2  (DMA)
+0x80003f00 - 0x80003f03 4 bytes    rwx      rw-         ██       ░░  region 2
+0x80003f04 - 0x80003fff 252 bytes  rwx      rw-         ██           region 2
+0x80004000 - 0xffffffff 2 GB       rwx      ---                      no region
 
 Set, but deciding nothing:
   region 3  0x80000000 - 0x800000ff  256 bytes  machine r--  user r--  locked until reset, for machine mode too

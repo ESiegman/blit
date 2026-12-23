@@ -827,7 +827,8 @@ tab that is open as a session starts opens that connection.
 enabled, the most urgent first, and which interrupts which:
 
 ```
-4 levels that interrupt one another, 2 orders within each (AIRCR.PRIGROUP is 5)
+4 levels that interrupt one another, 2 orders within each
+(AIRCR.PRIGROUP is 5)
 
                             level
 number interrupt  priority  -1  0   1   2   3    main code
@@ -856,10 +857,10 @@ register clears a flag.
 lowest address, a line for each stretch in which the same holds:
 
 ```
-                                 region
-address                 size     0  1  2    privileged  user  decided by
-0x20000000 - 0x20000fff 4 KB        ░░ ██   rw-         ---   region 2  write-back
-0x20001000 - 0x203fffff 4 MB        ██      rw-         rw-   region 1  write-back
+                                                     region
+address                 size       privileged  user  0  1  2   decided by
+0x20000000 - 0x20000fff 4 KB       rw-         ---      ░░ ██  region 2  write-back
+0x20001000 - 0x203fffff 4 MB       rw-         rw-      ██     region 1  write-back
 ```
 
 `██` is the region that decides, `░░` one that covers the stretch but is
