@@ -146,6 +146,7 @@
 #include "appci.hpp"
 #include "appila.hpp"
 #include "appbusregs.hpp"
+#include "appcosim.hpp"
 #include "appjson.hpp"
 #include "appgpu.hpp"
 #include "appgitlab.hpp"
@@ -560,6 +561,7 @@ struct App::Lent final : AppCore {
     bool tcl_vivado_running() override { return app.tcl().vivado_running(); }
     bool tcl_vivado_there() override { return app.tcl().vivado_there(); }
     u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl().send(cmd, quiet); }
+    void design_registers(std::function<void(std::shared_ptr<const RegSpace>)> then) override { app.bus_regs().when_read(std::move(then)); }
     void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) override { app.ila().hw_tcl(tcl, std::move(then)); }
     bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
@@ -781,6 +783,9 @@ struct App::Lent final : AppCore {
         app.dbg().debug_take_once(program, args, cwd, env);
         app.debug().start();
     }
+    void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) override {
+        app.dbg().debug_call_at_stops(program, expression, std::move(then));
+    }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
@@ -904,6 +909,7 @@ struct App::Lent final : AppCore {
         return nullptr;
     }
     void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
+    void wave_first_decoder(WaveView& v, const std::string& line) override { app.wave_first_decoder(v, line); }
     void wave_read_if_changed(WaveView& v) override { app.wave_read_if_changed(v); }
     void wave_names_again() override { app.wave_names_again(); }
     void tab_to_front(u64 id) override {
@@ -2134,6 +2140,7 @@ struct App::Features {
     JsonTreeFeature json_trees{core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core};
+    CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
     FolderCompareFeature folder_cmp{core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
@@ -2316,6 +2323,7 @@ GpuDumpFeature& App::gpu_dumps() { return features().gpu_dumps; }
 JsonTreeFeature& App::json_trees() { return features().json_trees; }
 IlaFeature& App::ila() { return features().ila; }
 BusRegsFeature& App::bus_regs() { return features().bus_regs; }
+CosimFeature& App::cosim() { return features().cosim; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }

@@ -52,6 +52,7 @@ target_sources(blit PRIVATE
   compute.cpp
   configsync.cpp
   containers.cpp
+  cosim.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp

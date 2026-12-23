@@ -497,11 +497,18 @@ struct Beat {
     BusAccess a;
 };
 
-// The peripheral regs= names (null: all of them), and whether it names any.
-bool bus_registers(const WaveDecode& d, const RegSpace* regs, const SvdPeripheral** port, bool* on, std::string* why) {
+// The peripheral regs= names (null: all of them), or the address the bus
+// starts at, and whether it names any.
+bool bus_registers(const WaveDecode& d, const RegSpace* regs, const SvdPeripheral** port, u64* base, bool* on, std::string* why) {
     const std::string want = d.get("regs");
     *on = !want.empty() && regs && !regs->empty();
     if (!*on || lower(want) == "all") return true;
+    if (want[0] >= '0' && want[0] <= '9') {
+        char* end = nullptr;
+        *base = std::strtoull(want.c_str(), &end, 0);
+        if (*end) *why = "regs=" + want + ": not an address";
+        return !*end;
+    }
     *port = regs->peripheral(want);
     if (!*port) *why = "regs=" + want + ": no such peripheral in the project's register maps (regs=all: the bus has the system's addresses)";
     return *port != nullptr;
@@ -513,15 +520,17 @@ bool bus_rows(const WaveDecode& d, const std::string& name, const std::vector<u6
               std::vector<WaveDecoded>* out, std::string* why) {
     const SvdPeripheral* port = nullptr;
     bool named = false;
-    if (!bus_registers(d, regs, &port, &named, why)) return false;
+    u64 base = 0;
+    if (!bus_registers(d, regs, &port, &base, &named, why)) return false;
     std::ranges::stable_sort(beats, {}, &Beat::t);
     Out row[2];
     row[0].d.name = name + (name.find(':') == std::string::npos ? ":write" : ".write");
     row[1].d.name = name + (name.find(':') == std::string::npos ? ":read" : ".read");
     std::map<const SvdRegister*, u64> seen;
     u64 due[2] = {~0ull, ~0ull};  // (when the box on show ends)
-    for (const Beat& b : beats) {
+    for (Beat& b : beats) {
         Out& o = row[b.a.write ? 0 : 1];
+        b.a.address += base;
         u64& ends = due[b.a.write ? 0 : 1];
         std::string text = b.plain;
         if (named && b.placed)

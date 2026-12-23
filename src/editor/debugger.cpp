@@ -583,6 +583,7 @@ struct DebugSession {
     bool mixed = false;
     i64 mixed_pid = 0;
     bool mixed_first_stop = false;
+    u32 stop_calls = 0;  // (functions gdb is calling for blit: it says it goes on and stops again for each)
     u64 stops = 0;
     i64 py_tid = 0;
     int py_minor = 0;
@@ -838,6 +839,11 @@ struct Debugger::State : DebugSession {
         BuildTask::Debug conf;
     };
     std::optional<Chosen> chosen_before;
+    // A function of a program's called at each of its stops (debug_call_at_stops).
+    struct StopCall {
+        std::string program, expression;
+        std::function<void(const std::string&)> then;
+    } stop_call;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
     DeviceId waiting_device;       // (the probe that one is to have)
@@ -6343,6 +6349,37 @@ constexpr size_t kStackFirst = 64, kStackMore = 200;
 
 // The call stack of the thread chosen; the first frame with source to show
 // (the program's own, not a library's) is shown, and its variables asked for.
+void Debugger::debug_call_at_stops(std::string program, std::string expression, std::function<void(const std::string&)> then) {
+    s_->stop_call = {std::move(program), std::move(expression), std::move(then)};
+}
+
+// The function of the program's that is called at each stop, called now, in
+// the frame that stopped; then the threads and the stack asked for (gdb
+// forgets its frames as it calls a function). False: this program has none.
+bool Debugger::debug_stop_call() {
+    State& u = *s_;
+    if (!u.stop_call.then || u.program != u.stop_call.program || !u.compiled()) return false;
+    ++u.asking;
+    u.dap->request("stackTrace", "{\"threadId\":" + std::to_string(u.thread) + ",\"startFrame\":0,\"levels\":1}", [this, stops = u.stops](const Dap::Message& r) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (v.state != State::kStopped || v.stops != stops) return;
+        std::string frame;
+        for (const json::Value f : r.body()["stackFrames"]) frame = ",\"frameId\":" + std::to_string(f["id"].integer());
+        if (v.gdb) ++v.stop_calls;
+        ++v.asking;
+        v.dap->request("evaluate", "{\"expression\":" + json::quoted(v.stop_call.expression) + frame + ",\"context\":\"watch\"}", [this](const Dap::Message& m) {
+            State& w = *s_;
+            if (w.asking) --w.asking;
+            if (!m.success) w.stop_calls = 0;  // (nothing was called)
+            if (w.stop_call.then) w.stop_call.then(m.success ? std::string(m.body()["result"].str()) : std::string());
+        });
+        debug_threads();
+        debug_stack();
+    });
+    return true;
+}
+
 void Debugger::debug_stack() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
@@ -6730,6 +6767,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             // first such question with those it had at the start, whenever it is asked.)
             u.dap->request("threads");
         } else if (m.name == "stopped") {
+            if (std::exchange(u.stop_calls, u.stop_calls ? u.stop_calls - 1 : 0) && b["reason"].str() == "function call") continue;  // (blit's call has returned)
             u.pause_ns = 0;
             if ((u.board || u.rr) && debug_board_stopped(b)) continue;  // (a board's, a replay's: on to main)
             if (u.sweep != State::kSweepNone && debug_sweep_stopped(b)) continue;  // (a recording gone through: on to its next part)
@@ -6775,9 +6813,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (a_breakpoint) debug_cond_failed();  // (a condition it could not evaluate, said before the stop)
             u.said_since.clear();  // (what is said from here on: of this stop, or the next)
             // Every thread there is (each one's stack can be chosen), and the stack of the one that stopped.
+            if (debug_stop_call()) continue;  // (which asks for them after)
             debug_threads();
             debug_stack();
         } else if (m.name == "continued") {
+            if (u.stop_calls) continue;  // (for that call alone)
             u.state = State::kRunning;
             u.mixed_first_stop = false;  // (attached and going on: what stops it now is the program's)
             u.said_since.clear();

@@ -102,6 +102,7 @@
 #include "appgitlab.hpp"
 #include "appjson.hpp"
 #include "appbusregs.hpp"
+#include "appcosim.hpp"
 #include "appila.hpp"
 #include "appcompare.hpp"
 #include "appactions.hpp"
@@ -2520,6 +2521,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", ila().dump().c_str());
         } else if (verb == "busregsdump") {  // the registers over the bus: the tab's lines
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
+        } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
+            std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "cosimwait") {  // what was asked of it done: a setup, a build started, the waves' cursor put (60 s at most)
+            settle_until([&] { return !cosim().busy(); }, 60'000);
         } else if (verb == "busregswait") {  // the register maps read, and what was asked of the bridge answered (30 s at most)
             settle_until([&] { return !bus_regs().busy(); }, 30'000);
         } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
