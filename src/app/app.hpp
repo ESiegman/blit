@@ -84,7 +84,10 @@ class CmakeFeature;
 class ProjFeature;
 class SpellFeature;
 class LibraryFeature;
+class CiteFeature;
+class ExportFeature;
 class NoteLinksFeature;
+class PictureLinkFeature;
 class NotesFeature;
 class HexDiffFeature;
 class ForwardFeature;
@@ -1244,10 +1247,14 @@ private:
     std::vector<ClipEntry> clip_hist_;
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
+    std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
     void clip_set(const std::string& text);
     std::string clip_get();
     void clip_put(const std::string& text);
+    std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
+    std::string clip_file();     // the first file here copied in a file manager ("" none)
+    bool picture_dropped(const std::string& file, float x, float y);  // a picture's file onto a Markdown file's text: put into it (apppicturelink.hpp)
     void clip_note(const std::string& text, bool linewise);
     void clip_history_show();
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
@@ -1955,6 +1962,9 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    CiteFeature& cites();
+    PictureLinkFeature& picture_links();
+    ExportFeature& exports();
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     FpgaResultsFeature& fpga_runs();

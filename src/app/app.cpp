@@ -118,7 +118,9 @@
 #include "fsio.hpp"
 
 #include "doclib.hpp"
+#include "appcite.hpp"
 #include "appnotes.hpp"
+#include "apppicturelink.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
@@ -1507,6 +1509,7 @@ bool App::save() {
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
@@ -2983,6 +2986,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
             open_event(-1);
             if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
+            if (e.drop.data && picture_dropped(e.drop.data, e.drop.x, e.drop.y)) break;       // (a picture onto a Markdown file's text: linked there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -3546,6 +3550,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 }
                 return;
             case SDLK_V: {
+                if (picture_links().paste()) return;  // (a picture, into Markdown: its file made beside it, and linked)
                 std::string t = clip_get();
                 if (!t.empty()) {
                     if (pane_->doc->ed.multi()) {

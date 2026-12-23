@@ -329,6 +329,9 @@
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
+-- blit.opt.markdown.citation_style = "numbers"  -- how [@key] is written: "numbers" ([1], IEEE) or "author-year" ((Knuth, 1984), APA); a document's own: citations: author-year in its front matter
+-- blit.opt.markdown.paper = "letter"      -- an exported PDF's pages: "letter" or "a4"
+-- blit.opt.markdown.pdf_font = ""         -- the family its text is in ("Noto Serif"); "", the system's
 
 ---------------------------------------------------------------- the look
 -- blit.opt.look.rounding = 6          -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
