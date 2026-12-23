@@ -23,6 +23,7 @@
 
 namespace blit {
 
+class RegSpace;
 class Renderer;
 struct FrameDesc;
 struct TextPlace;
@@ -56,6 +57,13 @@ public:
         }
         virtual void drivers_of(const std::string& path) = 0;  // gD: what drives and reads it there
         virtual void why_of(const std::string& path) { (void)path; }  // w: why it has its value at the cursor
+        // The project's registers, a decoded bus's transfers said by them
+        // (false: still being read, and the tabs drawn again once they are;
+        // another one once their files have changed); and gd and gD on such
+        // a transfer: its register ("timer0.ctrl") in the hardware, or the
+        // firmware that uses it.
+        virtual bool registers(std::shared_ptr<const RegSpace>* space) { return *space = nullptr, true; }
+        virtual void register_place(const std::string& name, bool firmware) { (void)name, (void)firmware; }
         // A question about tab `doc` (its view given to the answer, if the
         // tab is still there): one of `items` chosen (with `swatches`, the
         // colours drawn beside them, if any), or text typed.
@@ -151,6 +159,9 @@ public:
     static u64 change_key(const WaveView& v);
     void read_if_changed(WaveView& v);  // a dump changed on disk read again, its tab on show or not (the source's values are of it)
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
+    // The register that the transfer at the cursor touches, in a decoded bus's
+    // row chosen ("": none is there); false: the row chosen is not one.
+    static bool register_at_cursor(const WaveView& v, std::string* name);
     static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);
     // A variable's bits at time t, and since when it has had them (false
     // while the reading has the dump, or before its first value); the

@@ -1,0 +1,350 @@
+$date
+	Wed Dec 23 04:02:42 2026
+$end
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ps
+$end
+$scope module tb_wb $end
+$var wire 1 ! irq $end
+$var wire 32 " dat_r [31:0] $end
+$var wire 1 # ack $end
+$var reg 2 $ adr [1:0] $end
+$var reg 1 % clk $end
+$var reg 1 & cyc $end
+$var reg 32 ' dat_w [31:0] $end
+$var reg 1 ( rst $end
+$var reg 4 ) sel [3:0] $end
+$var reg 1 * stb $end
+$var reg 1 + we $end
+$scope module dut $end
+$var wire 1 % clk_i $end
+$var wire 1 , request $end
+$var wire 1 ( rst_i $end
+$var wire 2 - wb_adr_i [1:0] $end
+$var wire 1 & wb_cyc_i $end
+$var wire 32 . wb_dat_i [31:0] $end
+$var wire 4 / wb_sel_i [3:0] $end
+$var wire 1 * wb_stb_i $end
+$var wire 1 + wb_we_i $end
+$var wire 32 0 rdata [31:0] $end
+$var wire 1 ! irq_o $end
+$var reg 1 # wb_ack_o $end
+$var reg 32 1 wb_dat_o [31:0] $end
+$scope module u_timer $end
+$var wire 4 2 addr [3:0] $end
+$var wire 4 3 be [3:0] $end
+$var wire 1 % clk $end
+$var wire 1 ! irq $end
+$var wire 1 4 rst_n $end
+$var wire 32 5 wdata [31:0] $end
+$var wire 1 6 we $end
+$var wire 32 7 mask [31:0] $end
+$var wire 1 8 en $end
+$var reg 32 9 ctrl_q [31:0] $end
+$var reg 32 : load_q [31:0] $end
+$var reg 32 ; rdata [31:0] $end
+$var reg 1 < status_expired_q $end
+$var reg 32 = value_q [31:0] $end
+$upscope $end
+$upscope $end
+$scope task cycle $end
+$var reg 2 > a [1:0] $end
+$var reg 32 ? d [31:0] $end
+$var reg 1 @ w $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+$end
+#0
+$dumpvars
+x@
+bx ?
+bx >
+bx =
+x<
+bx ;
+bx :
+bx 9
+x8
+b0 7
+06
+b0 5
+04
+b0 3
+b0 2
+bx 1
+bx 0
+b0 /
+b0 .
+b0 -
+0,
+0+
+0*
+b0 )
+1(
+b0 '
+0&
+0%
+b0 $
+x#
+bx "
+x!
+$end
+#5000
+0!
+b0 0
+b0 ;
+08
+0<
+b0 =
+b0 :
+b0 9
+0#
+1%
+#10000
+0%
+#15000
+b0 "
+b0 1
+1%
+#20000
+b100 ?
+b1 >
+1@
+14
+0(
+0%
+#25000
+1%
+#30000
+16
+b11111111111111111111111111111111 7
+1,
+b100 2
+b100 '
+b100 .
+b100 5
+b1 $
+b1 -
+b1111 )
+b1111 /
+b1111 3
+1+
+1*
+1&
+0%
+#35000
+06
+b100 0
+b100 ;
+0,
+b100 =
+b100 :
+1#
+1%
+#40000
+0%
+#45000
+16
+1,
+b100 "
+b100 1
+0#
+1%
+#50000
+0,
+06
+b11 ?
+b0 >
+0+
+0*
+0&
+0%
+#55000
+1%
+#60000
+16
+b0 0
+b0 ;
+1,
+b0 2
+b11 '
+b11 .
+b11 5
+b0 $
+b0 -
+1+
+1*
+1&
+0%
+#65000
+06
+b11 0
+b11 ;
+18
+0,
+b11 9
+b0 "
+b0 1
+1#
+1%
+#70000
+0%
+#75000
+16
+1,
+b11 =
+b11 "
+b11 1
+0#
+1%
+#80000
+0,
+06
+0+
+0*
+0&
+0%
+#85000
+b10 =
+1%
+#90000
+0%
+#95000
+b1 =
+1%
+#100000
+0%
+#105000
+1!
+1<
+b0 =
+1%
+#110000
+0%
+#115000
+1%
+#120000
+b0 ?
+b11 >
+0@
+0%
+#125000
+1%
+#130000
+b1 0
+b1 ;
+1,
+b1100 2
+b0 '
+b0 .
+b0 5
+b11 $
+b11 -
+1*
+1&
+0%
+#135000
+0,
+b1 "
+b1 1
+1#
+1%
+#140000
+0%
+#145000
+1,
+0#
+1%
+#150000
+0,
+b1 ?
+1@
+0*
+0&
+0%
+#155000
+1%
+#160000
+16
+1,
+b1 '
+b1 .
+b1 5
+1+
+1*
+1&
+0%
+#165000
+06
+b0 0
+b0 ;
+0!
+0,
+0<
+1#
+1%
+#170000
+0%
+#175000
+16
+1,
+b0 "
+b0 1
+0#
+1%
+#180000
+0,
+06
+b0 ?
+b0 >
+0@
+0+
+0*
+0&
+0%
+#185000
+1%
+#190000
+b11 0
+b11 ;
+1,
+b0 2
+b0 '
+b0 .
+b0 5
+b0 $
+b0 -
+1*
+1&
+0%
+#195000
+0,
+b11 "
+b11 1
+1#
+1%
+#200000
+0%
+#205000
+1,
+0#
+1%
+#210000
+0,
+0*
+0&
+0%
+#215000
+1%
+#220000
+0%
+#225000
+1%
+#230000
+0%

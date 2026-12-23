@@ -3,15 +3,21 @@
 // and framing errors), SPI in each mode, with and without a chip select,
 // I2C (start, address and direction, ACK and NACK, repeated start, stop),
 // AXI4-Stream beats (two the same, one after the other, told apart) and
-// AXI4-Lite writes and reads; the spectrum of a sine; and logic analysers'
+// AXI4-Lite writes and reads, AXI4 bursts; Wishbone, classic and pipelined;
+// both buses' transfers said by the registers they touch (tests/busregs, waves
+// Icarus Verilog made of a timer behind each); the spectrum of a sine; and logic analysers'
 // captures made VCDs (src/editor/wavecapture.hpp): a Saleae export and a sigrok
 // session.
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "archive.hpp"
+#include "regspace.hpp"
 #include "wave.hpp"
 #include "wavecapture.hpp"
 #include "wavedecode.hpp"
@@ -71,14 +77,14 @@ static bool read(const std::string& vcd, Wave* w) {
 }
 
 // A decoder's rows, each as "name: t=text t=text ...", the idle stretches as "-".
-static std::string decoded(const std::string& vcd, const std::string& line) {
+static std::string decoded(const std::string& vcd, const std::string& line, const RegSpace* regs = nullptr) {
     Wave w;
     if (!read(vcd, &w)) return "";
     WaveDecode d;
     std::string why;
     if (!wave_decode_parse(line, &d, &why)) return "parse: " + why;
     std::vector<WaveDecoded> out;
-    if (!wave_decode_run(w, d, &out, &why)) return "no: " + why;
+    if (!wave_decode_run(w, d, &out, &why, regs)) return "no: " + why;
     std::string s;
     for (const WaveDecoded& o : out) {
         if (!s.empty()) s += " | ";
@@ -134,7 +140,7 @@ static void test_uart() {
     check("uart: a bus named whole", decoded(p.text(), "uart baud=1M"), "no: uart needs tx= (a signal's path)");
     check("uart: no such signal", decoded(p.text(), "uart rx=tb.rx baud=1M"), "no: rx=tb.rx: no such signal in the dump");
     check("uart: too fast for the dump", decoded(p.text(), "uart rx=tx baud=1000M"), "no: a bit at 1000000000 baud is shorter than two of the dump's time units");
-    check("not a protocol", decoded(p.text(), "can rx=tx"), "parse: no decoder for can (uart, spi, i2c, axis, axi)");
+    check("not a protocol", decoded(p.text(), "can rx=tx"), "parse: no decoder for can (uart, spi, i2c, axis, axi, wb)");
 }
 
 // SPI: mode 0, 8 bits MSB first, data set on the falling edge, sampled on the rising.
@@ -302,6 +308,83 @@ static void test_axi_lite() {
           "axi:s_axi.write: 15=W 0x010 0xdeadbeef 25=- | axi:s_axi.read: 45=R 0x020 0x12345678 SLVERR 55=-");
 }
 
+// A clock of 10 ns with what is set at each of its falling edges.
+struct Clocked {
+    Vcd v;
+    u64 t = 0;
+    std::vector<std::pair<std::string, int>> vars;
+    explicit Clocked(std::vector<std::pair<std::string, int>> all) : vars(std::move(all)) {
+        v.var("clk");
+        for (const auto& [n, w] : vars) v.var(n, w);
+        v.at(0, "clk", 0);
+        for (const auto& [n, w] : vars) v.at(0, n, 0, w);
+    }
+    void step(std::initializer_list<std::pair<const char*, u64>> set) {
+        for (const auto& [n, x] : set)
+            for (const auto& [name, w] : vars)
+                if (name == n) v.at(t, name, x, w);
+        v.at(t + 5, "clk", 1);
+        v.at(t + 10, "clk", 0);
+        t += 10;
+    }
+};
+
+static std::string slurp(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
+static void test_registers(const std::string& dir) {
+    RegConfig c;
+    c.maps = {{"timer.rdl", "timer0", 0x40000000}, {"timer.rdl", "timer1", 0x40001000}};
+    const RegSpace regs({{"/p/timer.rdl", slurp(dir + "/timer.rdl")}}, c);
+    const std::string axil = slurp(dir + "/waves/axil.vcd"), wb = slurp(dir + "/waves/wb.vcd");
+    check("axi: a simulation of two timers, by their registers", decoded(axil, "axi clk=tb_axil.clk prefix=tb_axil.dut.s_axi_ regs=all", &regs), 
+          "axi:s_axi.write: 35000=W timer0.load = 0x00000006 45000=- 65000=W timer0.ctrl = 0x00000013  mode=1  irq_en=1  en=1 75000=- 125000=W timer1.ctrl = 0x------02  irq_en=1 135000=- 185000=W timer0.status = 0x00000001  expired=1 195000=- | "
+          "axi:s_axi.read: 105000=R timer0.value = 0x00000004 115000=- 165000=R timer0.status = 0x00000001  expired=1 175000=- 225000=R 0x40002000 0x00000000 DECERR 235000=-");
+    check("axi: no such peripheral", decoded(axil, "axi clk=tb_axil.clk prefix=tb_axil.dut.s_axi_ regs=uart", &regs), 
+          "no: regs=uart: no such peripheral in the project's register maps (regs=all: the bus has the system's addresses)");
+    check("wishbone: a simulation, by address", decoded(wb, "wb clk=tb_wb.clk prefix=tb_wb.dut.wb_ addr=word"), 
+          "wb:wb.write: 45000=W 0x4 0x00000004 55000=- 75000=W 0x0 0x00000003 85000=- 175000=W 0xc 0x00000001 185000=- | wb:wb.read: 145000=R 0xc 0x00000001 155000=- 205000=R 0x0 0x00000003 215000=-");
+    check("wishbone: the same by the timer's registers", decoded(wb, "wb clk=tb_wb.clk prefix=tb_wb.dut.wb_ regs=timer0", &regs), 
+          "wb:wb.write: 45000=W timer0.load = 0x00000004 55000=- 75000=W timer0.ctrl = 0x00000003  irq_en=1  en=1 85000=- 175000=W timer0.status = 0x00000001  expired=1 185000=- | "
+          "wb:wb.read: 145000=R timer0.status = 0x00000001  expired=1 155000=- 205000=R timer0.ctrl = 0x00000003  irq_en=1  en=1 215000=-");
+    for (const auto& [text, proto, line] : {std::tuple{&axil, "axi", "axi prefix=tb_axil. clk=tb_axil.clk regs=all"}, {&wb, "wb", "wb prefix=tb_wb. clk=tb_wb.clk regs=all"}}) {
+        Wave w;
+        read(*text, &w);
+        check("guessed with the registers", wave_decode_guess(w, proto, -1, &regs), line);
+    }
+
+    // AXI4: a burst of narrow beats from an address that is not a word's, its data before its address; reads answered out of order.
+    Clocked x({{"awvalid", 1}, {"awready", 1}, {"awaddr", 32}, {"awlen", 8}, {"awsize", 3}, {"awburst", 2}, {"wvalid", 1}, {"wready", 1}, {"wdata", 32}, {"wstrb", 4}, {"wlast", 1},
+               {"arvalid", 1}, {"arready", 1}, {"araddr", 32}, {"arid", 2}, {"arlen", 8}, {"rvalid", 1}, {"rready", 1}, {"rdata", 32}, {"rid", 2}, {"rlast", 1}});
+    x.step({{"wvalid", 1}, {"wready", 1}, {"wdata", 0x33}, {"wstrb", 1}});
+    x.step({{"wdata", 0x100}, {"wstrb", 2}, {"awvalid", 1}, {"awready", 1}, {"awaddr", 0x40000000}, {"awlen", 2}, {"awburst", 1}});
+    x.step({{"awvalid", 0}, {"wdata", 0x20000}, {"wstrb", 4}, {"wlast", 1}});
+    x.step({{"wvalid", 0}, {"arvalid", 1}, {"arready", 1}, {"araddr", 0x40000000}, {"arid", 1}, {"arlen", 1}});
+    x.step({{"araddr", 0x4000100c}, {"arid", 2}, {"arlen", 0}});
+    x.step({{"arvalid", 0}, {"rvalid", 1}, {"rready", 1}, {"rid", 2}, {"rdata", 1}, {"rlast", 1}});
+    x.step({{"rid", 1}, {"rdata", 0x13}, {"rlast", 0}});
+    x.step({{"rdata", 9}, {"rlast", 1}});
+    x.step({{"rvalid", 0}});
+    check("axi: bursts, strobes, IDs", decoded(x.v.text(), "axi clk=tb.clk prefix=tb. regs=all", &regs), 
+          "axi:tb.write: 5=W timer0.ctrl = 0x------33  mode=3  irq_en=1  en=1 15=W timer0.ctrl = 0x----01-- 25=W timer0.ctrl = 0x--02---- 35=- | "
+          "axi:tb.read: 55=R timer1.status = 0x00000001  expired=1 65=R timer0.ctrl = 0x00000013  mode=1  irq_en=1  en=1 75=R timer0.load = 0x00000009 85=-");
+
+    // Wishbone B4 pipelined, as LiteX names it: two requests before the first answer, one held up by a stall, one refused.
+    Clocked p({{"cyc", 1}, {"stb", 1}, {"we", 1}, {"adr", 30}, {"dat_w", 32}, {"dat_r", 32}, {"sel", 4}, {"ack", 1}, {"err", 1}, {"stall", 1}});
+    p.step({{"cyc", 1}, {"stb", 1}, {"we", 1}, {"adr", 0x40000000 >> 2}, {"dat_w", 1}, {"sel", 15}});
+    p.step({{"we", 0}, {"adr", 0x40000004 >> 2}, {"stall", 1}});
+    p.step({{"stall", 0}, {"ack", 1}});
+    p.step({{"adr", 0x50000000 >> 2}, {"dat_r", 0x64}});
+    p.step({{"stb", 0}, {"ack", 0}, {"err", 1}});
+    p.step({{"cyc", 0}, {"err", 0}});
+    check("wishbone: pipelined", decoded(p.v.text(), "wb clk=tb.clk prefix=tb. regs=all", &regs), 
+          "wb:tb.write: 25=W timer0.ctrl = 0x00000001  en=1 35=- | wb:tb.read: 35=R timer0.load = 0x00000064 45=R 0x50000000 0x00000064 ERR 55=-");
+    check("wishbone: no bus there", decoded(p.v.text(), "wb clk=tb.clk prefix=tb.nothing_"), 
+          "no: wb needs stb= (or prefix= such that tb.nothing_stb is a signal)");
+}
+
 static void test_guess() {
     Vcd v;
     v.var("clk");
@@ -456,12 +539,13 @@ static void test_sigrok() {
     check("sigrok: probes, a sample a microsecond", s, "capture.D0: 0=1 2=0 5=1; capture.CLK: 0=0 1=1 4=0 5=1; ");
 }
 
-int main() {
+int main(int argc, char** argv) {
     test_uart();
     test_spi();
     test_i2c();
     test_axis();
     test_axi_lite();
+    test_registers(argc > 1 ? argv[1] : "tests/busregs");
     test_guess();
     test_spectrum();
     test_tone();

@@ -24,6 +24,7 @@ target_sources(blit PRIVATE
   builds.cpp
   buildkeep.cpp
   buildsdk.cpp
+  busbridge.cpp
   c4.cpp
   callorder.cpp
   can.cpp
@@ -162,6 +163,8 @@ target_sources(blit PRIVATE
   numbuf.cpp
   refslot.cpp
   regsource.cpp
+  regrtl.cpp
+  regspace.cpp
   resetcause.cpp
   splittree.cpp
   layouthistory.cpp

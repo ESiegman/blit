@@ -393,17 +393,27 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
             if (run_w < every && (open || run_w - sa - sb - margin < size * 0.6)) continue;
             wave_value(lane, u.v, row.fmt, &text);
             if (text.empty()) continue;
-            const double tw = font->width(text, size);
+            double tw = font->width(text, size);
+            // (A decoder's text too long for its box: its first words, as "W timer0.ctrl…".)
+            const double most = (run_w < every ? run_w - sa - sb : every - 2.0 * slant) - margin;
+            for (size_t cut = text.size(); tw > most && lane.kind() == LaneKind::kText;) {
+                cut = text.rfind(' ', cut - 1);
+                if (cut == std::string::npos || cut < 3) break;
+                std::string_view words(text.data(), cut);
+                if (words.ends_with(" =")) words.remove_suffix(2), cut -= 2;
+                std::string some = std::string(words) + "\xE2\x80\xA6";
+                if (tw = font->width(some, size); tw <= most) text = std::move(some);
+            }
+            if (tw > most) continue;
             auto put = [&](double cx) {
                 if (cx + tw / 2 <= 0 || cx - tw / 2 >= kWaveTile) return;  // (another tile's)
                 font->outline(text, static_cast<float>(cx - tw / 2), base, size, false, &labels);
                 ++st->labels;
             };
             if (run_w < every) {
-                if (tw <= run_w - sa - sb - margin) put((xs + sa + xe - sb) / 2);
+                put((xs + sa + xe - sb) / 2);
                 continue;
             }
-            if (tw > every - 2.0 * slant - margin) continue;
             const double whole = std::floor(run_w / every);  // (the stretches of it read whole)
             const double first = std::max(0.0, std::floor((-tw - xs) / every));
             const double last = std::min(whole - 1, std::floor((kWaveTile + tw - xs) / every));
