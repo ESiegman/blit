@@ -588,7 +588,8 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
             // (It stays in the window as the tree scrolls, under the tabs and the totals while they are seen.)
             const i64 r = v.grid.row_of(BinView::kHead + 2);
             const int top = r >= 0 ? y0 + static_cast<int>(r) * ch : v.y, h = v.y + v.h - top - ch / 2;
-            const bool beside = static_cast<u32>(w / cw) >= kBeside;
+            const u32 columns = static_cast<u32>(w / cw);
+            const bool beside = columns >= kBeside && columns * 52 / 100 >= page.tree_from;
             if ((beside || page.tree_whole) && h > 6 * ch) {
                 const int mw = page.tree_whole ? w : w * 48 / 100, mx = x0 + w - mw;
                 ui.rect(mx - cw, top, mw + 2 * cw, v.y + v.h - top, theme.bg);
