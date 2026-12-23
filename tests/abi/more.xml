@@ -1,0 +1,630 @@
+<?xml version="1.0" encoding="utf-8"?>
+<reports>
+<report kind="binary" version="1.2">
+
+<test_info>
+  <library>library</library>
+  <version1>
+    <number>1</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version1>
+  <version2>
+    <number>2</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version2>
+</test_info>
+
+<test_results>
+  <headers>
+    <name>more.h</name>
+  </headers>
+  <sources>
+    <name>more.c</name>
+  </sources>
+  <libs>
+    <name>lib.so</name>
+  </libs>
+  <symbols>19</symbols>
+  <types>18</types>
+  <verdict>incompatible</verdict>
+  <affected>26.3</affected>
+</test_results>
+
+<problem_summary>
+  <added_symbols>1</added_symbols>
+  <removed_symbols>1</removed_symbols>
+  <problems_with_types>
+    <high>1</high>
+    <medium>4</medium>
+    <low>11</low>
+    <safe>1</safe>
+  </problems_with_types>
+  <problems_with_symbols>
+    <high>0</high>
+    <medium>3</medium>
+    <low>6</low>
+    <safe>0</safe>
+  </problems_with_symbols>
+  <problems_with_constants>
+    <low>0</low>
+  </problems_with_constants>
+</problem_summary>
+
+
+<added_symbols>
+  <header name="more.c">
+    <library name="lib.so">
+      <name>newvar</name>
+    </library>
+  </header>
+</added_symbols>
+
+<removed_symbols>
+  <header name="more.h">
+    <library name="lib.so">
+      <name>gonevar</name>
+    </library>
+  </header>
+</removed_symbols>
+
+<problems_with_types severity="High">
+  <header name="more.h">
+    <type name="struct Gone">
+      <problem id="Removed_Field_And_Layout_And_Size">
+        <change target="a">Field @target has been removed from the middle position of this structural type.</change>
+        <effect>1) Previous accesses of applications to the removed field will be incorrect.2) Layout of structure fields has been changed and therefore fields at higher positions of the structure definition may be incorrectly accessed by applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="gone" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Gone.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="High">
+</problems_with_symbols>
+
+<problems_with_types severity="Medium">
+  <header name="more.h">
+    <type name="struct Inner">
+      <problem id="Field_Type_And_Size_And_Type_Size">
+        <change target="q" old_value="int" old_size="32" new_value="long" new_size="64">Type of field @target has been changed from @old_value (@old_size) to @new_value (@new_size).</change>
+        <effect>1) This field may be incorrectly initialized or accessed by applications.2) Size of the inclusive type has been changed.</effect>
+      </problem>
+      <affected>
+        <symbol name="outer" param="p" field="p.in">
+          <comment>Field @field in 1st parameter @param (pointer) is of type struct Inner.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Ty">
+      <problem id="Field_Type_Format">
+        <change target="b" old_value="float" new_value="int">Type of field @target has been changed from @old_value to @new_value of different format.</change>
+        <effect>This field may be incorrectly initialized or accessed by applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="ty" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Ty.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Outer">
+      <problem id="Field_Size_And_Layout_And_Type_Size">
+        <change target="in" old_size="32" new_size="64">Size of field @target has been changed from @old_size to @new_size.</change>
+        <effect>1) Size of the inclusive type has been changed.2) Previous accesses of applications and library functions to this field and fields at higher positions of the structure definition may be broken.</effect>
+      </problem>
+      <affected>
+        <symbol name="outer" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Outer.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="union U">
+      <problem id="Added_Union_Field_And_Size">
+        <change target="d">Field @target has been added to this type.</change>
+        <effect>Size of the union has been changed.NOTE: this field should be accessed only from the new library functions, otherwise it may result in crash or incorrect behavior of applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="un" param="p">
+          <comment>1st parameter @param (pointer) has base type union U.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Medium">
+  <header name="more.c">
+    <library name="lib.so">
+      <symbol name="add">
+        <problem id="Added_Parameter">
+          <change target="b" param_type="int">Parameter @target of type @param_type has been added to the calling stack.</change>
+          <effect>This parameter will not be initialized by old clients.</effect>
+        </problem>
+      </symbol>
+      <symbol name="drop">
+        <problem id="Removed_Parameter">
+          <change target="b" param_pos="2nd">@param_pos parameter @target has been removed from the calling stack.</change>
+          <effect>This parameter will be ignored by the function.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+  <header name="more.h">
+    <library name="lib.so">
+      <symbol name="arr">
+        <problem id="Global_Data_Size">
+          <change old_size="128" new_size="256">Size of this global data has been changed from @old_size to @new_size.</change>
+          <effect>Applications will obtain a different value and execution may change.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_types severity="Low">
+  <header name="more.c">
+    <type name="struct Opaque">
+      <problem id="Added_Field_And_Size">
+        <change target="more">Field @target has been added to this type.</change>
+        <effect>1) This field will not be initialized by old clients.2) Size of the inclusive type has been changed.
+        NOTE: this field should be accessed only from the new library functions, otherwise it may result in crash or incorrect behavior of applications.</effect>
+      </problem>
+      <problem id="DataType_Size">
+        <change old_size="32" new_size="64">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="opq" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Opaque.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+  <header name="more.h">
+    <type name="struct Gone">
+      <problem id="DataType_Size">
+        <change old_size="64" new_size="32">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="gone" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Gone.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="union U">
+      <problem id="DataType_Size">
+        <change old_size="32" new_size="64">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="un" param="p">
+          <comment>1st parameter @param (pointer) has base type union U.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Tail">
+      <problem id="Added_Field_And_Size">
+        <change target="more">Field @target has been added to this type.</change>
+        <effect>1) This field will not be initialized by old clients.2) Size of the inclusive type has been changed.
+        NOTE: this field should be accessed only from the new library functions, otherwise it may result in crash or incorrect behavior of applications.</effect>
+      </problem>
+      <problem id="DataType_Size">
+        <change old_size="32" new_size="64">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="tail" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Tail.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Inner">
+      <problem id="DataType_Size">
+        <change old_size="32" new_size="64">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="outer" param="p" field="p.in">
+          <comment>Field @field in 1st parameter @param (pointer) is of type struct Inner.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="cb">
+      <problem id="Typedef_BaseType">
+        <change old_value="int(*)(int)" new_value="int(*)(int, int)">Base type has been changed from @old_value to @new_value.</change>
+        <effect>Replacement of the base data type may indicate a change in its semantic meaning.</effect>
+      </problem>
+      <affected>
+        <symbol name="cbf" param="c">
+          <comment>1st parameter @param is of type cb.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="handle_t2">
+      <problem id="Typedef_BaseType">
+        <change old_value="int" new_value="unsigned int">Base type has been changed from @old_value to @new_value.</change>
+        <effect>Replacement of the base data type may indicate a change in its semantic meaning.</effect>
+      </problem>
+      <affected>
+        <symbol name="same" param="h">
+          <comment>1st parameter @param is of type handle_t2.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Outer">
+      <problem id="DataType_Size">
+        <change old_size="64" new_size="128">Size of this type has been changed from @old_size to @new_size.</change>
+        <effect>The fields or parameters of such data type may be incorrectly initialized or accessed by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="outer" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Outer.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Pad">
+      <problem id="Added_Field">
+        <change target="extra">Field @target has been added to this type.</change>
+        <effect>This field will not be initialized by old clients.NOTE: this field should be accessed only from the new library functions, otherwise it may result in crash or incorrect behavior of applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="pad" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Pad.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Low">
+  <header name="more.c">
+    <library name="lib.so">
+      <symbol name="cst">
+        <problem id="Parameter_Type">
+          <change target="p" param_pos="1st" old_value="char*" new_value="char const*">Type of @param_pos parameter @target has been changed from @old_value to @new_value.</change>
+          <effect>Replacement of parameter data type may indicate a change in its semantic meaning.</effect>
+        </problem>
+      </symbol>
+      <symbol name="ret">
+        <problem id="Return_Type_From_Void">
+          <change new_value="int" new_size="32">Type of return value has been changed from void to @new_value (@new_size).</change>
+          <effect>Replacement of return type may indicate a change in its semantic meaning.</effect>
+        </problem>
+      </symbol>
+      <symbol name="sgn">
+        <problem id="Parameter_Type">
+          <change target="a" param_pos="1st" old_value="int" new_value="unsigned int">Type of @param_pos parameter @target has been changed from @old_value to @new_value.</change>
+          <effect>Replacement of parameter data type may indicate a change in its semantic meaning.</effect>
+        </problem>
+        <problem id="Return_Type">
+          <change old_value="unsigned int" new_value="int">Type of return value has been changed from @old_value to @new_value.</change>
+          <effect>Replacement of return type may indicate a change in its semantic meaning.</effect>
+        </problem>
+      </symbol>
+      <symbol name="va">
+        <problem id="Parameter_Became_VaList">
+          <change target="d" param_pos="2nd" old_value="int">Type of @param_pos parameter @target has been changed from @old_value to ... (va_list).</change>
+          <effect>The semantic meaning of the parameter may change.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+  <header name="more.h">
+    <library name="lib.so">
+      <symbol name="arr">
+        <problem id="Global_Data_Type">
+          <change old_value="int[4]" new_value="int[8]">Type of this global data has been changed from @old_value to @new_value.</change>
+          <effect>Replacement of data type may indicate a change in semantic meaning.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+<problems_with_types severity="Safe">
+  <header name="more.h">
+    <type name="enum E">
+      <problem id="Added_Enum_Member">
+        <change target="C" new_value="2">The member @target with value @new_value has been added.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="en" param="retval">
+          <comment>Return value is of type enum E.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Safe">
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+</report>
+<report kind="source" version="1.2">
+
+<test_info>
+  <library>library</library>
+  <version1>
+    <number>1</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version1>
+  <version2>
+    <number>2</number>
+    <arch>x86_64</arch>
+    <gcc>13.3.0</gcc>
+  </version2>
+</test_info>
+
+<test_results>
+  <headers>
+    <name>more.h</name>
+  </headers>
+  <sources>
+    <name>more.c</name>
+  </sources>
+  <libs>
+    <name>lib.so</name>
+  </libs>
+  <symbols>19</symbols>
+  <types>18</types>
+  <verdict>incompatible</verdict>
+  <affected>15.8</affected>
+</test_results>
+
+<problem_summary>
+  <added_symbols>1</added_symbols>
+  <removed_symbols>1</removed_symbols>
+  <problems_with_types>
+    <high>1</high>
+    <medium>0</medium>
+    <low>7</low>
+    <safe>2</safe>
+  </problems_with_types>
+  <problems_with_symbols>
+    <high>0</high>
+    <medium>2</medium>
+    <low>3</low>
+    <safe>2</safe>
+  </problems_with_symbols>
+  <problems_with_constants>
+    <low>0</low>
+  </problems_with_constants>
+</problem_summary>
+
+
+<added_symbols>
+  <header name="more.c">
+    <library name="lib.so">
+      <name>newvar</name>
+    </library>
+  </header>
+</added_symbols>
+
+<removed_symbols>
+  <header name="more.h">
+    <library name="lib.so">
+      <name>gonevar</name>
+    </library>
+  </header>
+</removed_symbols>
+
+<problems_with_types severity="High">
+  <header name="more.h">
+    <type name="struct Gone">
+      <problem id="Removed_Field">
+        <change target="a">Field @target has been removed from this type.</change>
+        <effect type_name="struct Gone" target="a">Recompilation of a client program may be broken with the error message: '@type_name' has no member named '@target'.</effect>
+      </problem>
+      <affected>
+        <symbol name="gone" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Gone.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="High">
+</problems_with_symbols>
+
+<problems_with_types severity="Medium">
+</problems_with_types>
+
+<problems_with_symbols severity="Medium">
+  <header name="more.c">
+    <library name="lib.so">
+      <symbol name="add">
+        <problem id="Added_Parameter">
+          <change target="b" param_type="int">Parameter @target of type @param_type has been added to the calling stack.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+      <symbol name="drop">
+        <problem id="Removed_Parameter">
+          <change target="b" param_pos="2nd">@param_pos parameter @target has been removed from the calling stack.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_types severity="Low">
+  <header name="more.c">
+    <type name="struct Opaque">
+      <problem id="Added_Field">
+        <change target="more">Field @target has been added to this type.</change>
+        <effect>This field will not be initialized or used by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="opq" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Opaque.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+  <header name="more.h">
+    <type name="struct Pad">
+      <problem id="Added_Field">
+        <change target="extra">Field @target has been added to this type.</change>
+        <effect>This field will not be initialized or used by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="pad" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Pad.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Inner">
+      <problem id="Field_Type">
+        <change target="q" old_value="int" new_value="long">Type of field @target has been changed from @old_value to @new_value.</change>
+        <effect>Recompilation of a client program may be broken.</effect>
+      </problem>
+      <affected>
+        <symbol name="outer" param="p" field="p.in">
+          <comment>Field @field in 1st parameter @param (pointer) is of type struct Inner.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Ty">
+      <problem id="Field_Type">
+        <change target="b" old_value="float" new_value="int">Type of field @target has been changed from @old_value to @new_value.</change>
+        <effect>Recompilation of a client program may be broken.</effect>
+      </problem>
+      <affected>
+        <symbol name="ty" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Ty.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="handle_t2">
+      <problem id="Typedef_BaseType">
+        <change old_value="int" new_value="unsigned int">Base type has been changed from @old_value to @new_value.</change>
+        <effect>Recompilation of a client program may be broken.</effect>
+      </problem>
+      <affected>
+        <symbol name="same" param="h">
+          <comment>1st parameter @param is of type handle_t2.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="struct Tail">
+      <problem id="Added_Field">
+        <change target="more">Field @target has been added to this type.</change>
+        <effect>This field will not be initialized or used by old client applications.</effect>
+      </problem>
+      <affected>
+        <symbol name="tail" param="p">
+          <comment>1st parameter @param (pointer) has base type struct Tail.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="cb">
+      <problem id="Typedef_BaseType">
+        <change old_value="int(*)(int)" new_value="int(*)(int, int)">Base type has been changed from @old_value to @new_value.</change>
+        <effect>Recompilation of a client program may be broken.</effect>
+      </problem>
+      <affected>
+        <symbol name="cbf" param="c">
+          <comment>1st parameter @param is of type cb.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Low">
+  <header name="more.c">
+    <library name="lib.so">
+      <symbol name="sgn">
+        <problem id="Parameter_Type">
+          <change target="a" param_pos="1st" old_value="int" new_value="unsigned int">Type of @param_pos parameter @target has been changed from @old_value to @new_value.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+        <problem id="Return_Type">
+          <change old_value="unsigned int" new_value="int">Type of return value has been changed from @old_value to @new_value.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+  <header name="more.h">
+    <library name="lib.so">
+      <symbol name="arr">
+        <problem id="Global_Data_Type">
+          <change old_value="int[4]" new_value="int[8]">Type of this global data has been changed from @old_value to @new_value.</change>
+          <effect>Recompilation of a client program may be broken.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+<problems_with_types severity="Safe">
+  <header name="more.h">
+    <type name="enum E">
+      <problem id="Added_Enum_Member">
+        <change target="C" new_value="2">The member @target with value @new_value has been added.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="en" param="retval">
+          <comment>Return value is of type enum E.</comment>
+        </symbol>
+      </affected>
+    </type>
+    <type name="union U">
+      <problem id="Added_Union_Field">
+        <change target="d">Field @target has been added to this type.</change>
+        <effect>No effect.</effect>
+      </problem>
+      <affected>
+        <symbol name="un" param="p">
+          <comment>1st parameter @param (pointer) has base type union U.</comment>
+        </symbol>
+      </affected>
+    </type>
+  </header>
+</problems_with_types>
+
+<problems_with_symbols severity="Safe">
+  <header name="more.c">
+    <library name="lib.so">
+      <symbol name="ret">
+        <problem id="Return_Type_From_Void">
+          <change new_value="int">Type of return value has been changed from void to @new_value.</change>
+          <effect>No effect.</effect>
+        </problem>
+      </symbol>
+      <symbol name="va">
+        <problem id="Parameter_Became_VaList">
+          <change target="d" param_pos="2nd" old_value="int">Type of @param_pos parameter @target has been changed from @old_value to ... (va_list).</change>
+          <effect>No effect.</effect>
+        </problem>
+      </symbol>
+    </library>
+  </header>
+</problems_with_symbols>
+
+<problems_with_constants severity="Low">
+</problems_with_constants>
+
+</report>
+</reports>

@@ -109,7 +109,7 @@ DOMAINS = {
     # read into one model (an adapter for each format: binelf, binmacho,
     # binarchive, binimage) and looked into, a tab for each question.
     "binary": """binfile binelf binmacho binarchive binimage bininspect bintabs binhex binsymbols binsizes bincode
-        bincompare appbinary appbinsize""",
+        bincompare binabi binabigail binabicc binabicommit binabitab appbinary appbinabi appbinsize""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
@@ -196,7 +196,7 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "devices", "embedded": "data build devices",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices", "embedded": "data build devices",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",

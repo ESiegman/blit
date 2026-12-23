@@ -806,6 +806,20 @@ void AddrSource::read_all() const {
     for (Unit& u : impl_->units) impl_->tables(u);
 }
 
+std::vector<std::string> AddrSource::files() const {
+    std::vector<std::string> out;
+    {
+        std::lock_guard lock(impl_->mu);
+        for (Unit& u : impl_->units) {
+            const std::vector<std::string>& of = impl_->tables(u).files;
+            out.insert(out.end(), of.begin(), of.end());
+        }
+    }
+    std::ranges::sort(out);
+    out.erase(std::ranges::unique(out).begin(), out.end());
+    return out;
+}
+
 std::vector<SourceFrame> AddrSource::lookup(u64 addr) const {
     const Impl& m = *impl_;
     if (elf_->machine() == 40) addr &= ~1ull;  // (Thumb's bit)
