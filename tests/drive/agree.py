@@ -84,7 +84,7 @@ def test_report(t):
     t.check("the report", "pwm.period, address: " in " ".join(said.split()), True)
     # Kept up while its tab is open.
     lines = run(t, p, "command:Check the registers against the RTL and the firmware;busregswait;settle;open:%s/fw/pwm.h;settle;"
-                "vim:9G0f0C0x44<Esc>;save;settle;busregswait;settle;frame;key:cmd+shift+[;settle;frame;frame;docdump:12" % p, p + "/fw/main.c")
+                "vim:9G0f0C0x44<Esc>;save;settle;busregswait;settle;frame;key:cmd+shift+[;settle;frame;frame;docdump:24" % p, p + "/fw/main.c")
     t.check("another error, saved: in the report", any("PWM\\_DUTY\\_OFFSET is 0x44" in l for l in lines), True)
 
 

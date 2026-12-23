@@ -130,8 +130,8 @@ struct Reader {
     }
 
     // A list's items, each an expression ((a, b), {a, b}, '{x: a}): what they read.
-    // `names`: what each is given to there.
-    std::vector<RtlExpr> items(size_t open, std::vector<std::string>* names = nullptr) const {
+    // `to`: what each is given to there.
+    std::vector<RtlExpr> items(size_t open, std::vector<std::string>* to = nullptr) const {
         std::vector<RtlExpr> out;
         const size_t close = std::min(hdl_skip_group(t, open), stop);
         size_t from = open + 1;
@@ -152,10 +152,10 @@ struct Reader {
                     }
                 }
                 if (first < k) out.push_back(expr(first, k));
-                if (first < k && names) {
+                if (first < k && to) {
                     std::string name;
                     for (size_t q = from; q + 1 < first; ++q) name += t[q].text;
-                    names->push_back(name == "default" ? "others" : name);
+                    to->push_back(name == "default" ? "others" : name);
                 }
             }
             from = k + 1;
