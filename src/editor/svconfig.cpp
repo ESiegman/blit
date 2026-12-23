@@ -359,9 +359,13 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         const std::string acc = vcd.empty() || mentions(c.run_options, "+acc") || mentions(c.run_options, "-voptargs") ? "" : " -voptargs=+acc";
         // (Counted: its assertion report written once the run has ended, which
         // $finish must not end vsim before.)
-        const std::string report = counts ? "catch {coverage report -assert -directive -details -output {" + run.job + "/assertions.txt}}; " : "";
+        // (And its coverage kept in the job's folder, where it is run with it.)
+        const bool covers = !run.job.empty() && std::ranges::contains(c.run_options, std::string("-coverage"));
+        const std::string report = std::string(counts ? "catch {coverage report -assert -directive -details -output {" + run.job + "/assertions.txt}}; " : "") +
+                                   (covers ? "catch {coverage save {" + run.job + "/cov.ucdb}}; " : "");
         const std::string script = vcd.empty() ? "run -all; " + report + "quit -f" : "vcd file {" + vcd + "}; vcd add -r /*; run -all; vcd flush; " + report + "quit -f";
-        if (counts) ropts += std::string(" -assertcover") + (mentions(c.run_options, "-onfinish") ? "" : " -onfinish stop");
+        if (counts) ropts += " -assertcover";
+        if ((counts || covers) && !mentions(c.run_options, "-onfinish")) ropts += " -onfinish stop";
         return "vsim -c -lib " + sim_word(dir + "/work") + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sim_word(script) + seed + words(plus) + ropts;
     }
     if (t == "xcelium") {

@@ -2280,7 +2280,7 @@ struct App::Features {
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
     TclFeature tcl{core, core, core, core, core, core, core};
-    SvFeature sv{core, core, core, core, core, core, core, core, core, core};
+    SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};

@@ -73,6 +73,8 @@ target_sources(blit PRIVATE
   conread.cpp
   constraints.cpp
   cosim.cpp
+  covdb.cpp
+  covlines.cpp
   coredumps.cpp
   corereg.cpp
   coz.cpp
@@ -388,6 +390,7 @@ target_sources(blit PRIVATE
   svchecks.cpp
   svconfig.cpp
   svcov.cpp
+  svcovreport.cpp
   svd.cpp
   svlog.cpp
   svmatrix.cpp

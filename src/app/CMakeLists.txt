@@ -240,6 +240,7 @@ add_executable(blit
   appstudio.cpp
   appchrome.cpp
   appsv.cpp
+  appsvcov.cpp
   appsvmatrix.cpp
   appsyntaxdiff.cpp
   appsysview.cpp

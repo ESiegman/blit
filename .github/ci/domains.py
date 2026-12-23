@@ -114,11 +114,11 @@ DOMAINS = {
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
-        fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svlog svmatrix svregress svtrigger
+        fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
-        appschematic appsim appsv appsvmatrix appsvtab apptcl apptiming appblocks
+        appschematic appsim appsv appsvcov appsvmatrix appsvtab apptcl apptiming appblocks
         tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit
     # hands over, ports forwarded, containers, secrets kept by the system.

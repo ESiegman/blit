@@ -133,6 +133,10 @@ static void configs() {
     check("questa counts: no preprocessor", sim_preprocess_command(v, "/b/f.f", "/b/pp.sv"), "");
     check("questa counts: its report as it ends", sim_run_command(v, "/b/f.f", "/b", job),
           "vsim -c -lib /b/work tb -do 'run -all; catch {coverage report -assert -directive -details -output {/r/s.7/assertions.txt}}; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -assertcover -onfinish stop");
+    v.run_options = {"-coverage"}, job.count = false;
+    check("questa's coverage kept in the job's folder", sim_run_command(v, "/b/f.f", "/b", job),
+          "vsim -c -lib /b/work tb -do 'run -all; catch {coverage save {/r/s.7/cov.ucdb}}; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -coverage -onfinish stop");
+    v.run_options = {}, job.count = true;
     v.tool = "vcs";
     check("vcs counts", sim_run_command(v, "/b/f.f", "/b", job), "/b/simv +ntb_random_seed=7 +X=1 +UVM_TESTNAME=smoke -assert summary+filter");
     v.tool = "xcelium";

@@ -1730,20 +1730,57 @@ been run.)
 
 #### Functional coverage
 
-"Load functional coverage…" (`\huv`) reads a
-report picked from the project's (a file with "cov" in its name):
-Verilator's `coverage.dat` (its user coverage: covergroups' bins and
-cover properties, from a build with `--coverage-user`), a text report
-(Questa's `coverage report -details`, Xcelium's and others' alike, with
-"Covergroup", "Coverpoint", "Cross" and "bin NAME HITS" lines), or an XML
-one (covergroup, coverpoint, cross and bin elements with names and
-hits). UCDB files themselves are not read: their text reports are. The
-tab lists each covergroup's coverpoints and crosses with their share of
-bins hit and their bins; ignored and illegal bins are not counted. In
+"Load functional coverage…" (`\huv`) lists the coverage in the project:
+simulators' databases, and reports (a file with "cov" in its name). A
+folder that holds several of a kind comes first, to be merged. A
+database is read by its own tool, which blit runs; where the tool is not
+installed, the tab says which one it takes and shows the rest:
+
+| Database | Read by | Bins | Lines | Who reached a bin |
+|---|---|---|---|---|
+| Questa's `.ucdb` | `vcover` | yes | yes | in a merge made with `vcover merge -testassociated` |
+| VCS's `.vdb` folder | `urg` | yes | yes | in a merge |
+| Xcelium's run folder (its `.ucd`) | `imc` | yes | yes | load the runs instead of their merge |
+| nvc's `.ncdb` | `nvc` | cover directives | yes | load the runs instead of their merge |
+| Verilator's `coverage.dat` | blit | yes, and cover properties | yes | load the runs instead of their merge |
+| UCIS XML (the standard's interchange format) | blit | yes | yes | where the file says |
+
+The tool is taken from the active configuration's `bin`, then the `PATH`,
+then the vendor's own variable (`QUESTA_HOME`, `VCS_HOME`, ...). The
+text reports of the same tools are read without them: `vcover report
+-details`, `urg`'s `grpinfo.txt` and IMC's `report -detail`, as are other
+XML reports with covergroup, coverpoint, cross and bin elements. The
+Verilator and nvc readers are tested on what the tools wrote; the others
+on the layout of published reports, without the tools themselves.
+
+The tab lists each covergroup's coverpoints and crosses with their share
+of bins hit and their bins; ignored and illegal bins are not counted. In
 the sources, each coverpoint and cross has its coverage after its line
 ("50% 1/2 · sub 0", the bins never hit after the dot). `x` on a cross
 shows it as a matrix, each cell its hits coloured by how often it was
-hit (0 in the errors' colour, a dot for a bin that is not there).
+hit (0 in the errors' colour, a dot for a bin that is not there). The
+lines that ran and did not are marked in the gutter, as the
+tests' [coverage](build-and-test.md#coverage) is.
+
+With several runs, the hits are added up and each bin says which runs
+reached it, those that hit it most first. The runs are listed at the top
+with the bins each reached and those it alone did. `t` on a bin lists
+all the runs that reached it; choosing one there (or Enter on a run's
+line) shows that run alone, and `t` or Enter again all of them. A
+database whose name has "merge" in it is left out of a folder's merge:
+its runs would count twice.
+
+`v` in a [regression](#regressions)'s tab merges the coverage its jobs
+saved in their folders, named by test and seed. Verilator's jobs save
+theirs when the configuration counts triggers. For the others, compile
+with coverage in `options` and put this in `run_options`, where `{job}`
+is the job's folder:
+
+| Simulator | `run_options` |
+|---|---|
+| Questa | `"-coverage"` (blit then saves each job's `cov.ucdb`) |
+| VCS | `"-cm", "line+group", "-cm_dir", "{job}/cov.vdb"` |
+| Xcelium | `"-covworkdir", "{job}/cov"` |
 
 #### UVM
 
