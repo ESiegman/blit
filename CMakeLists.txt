@@ -1035,6 +1035,10 @@ if(BLIT_DEV)
   add_executable(blit_sv_test tests/sv_test.cpp src/editor/svconfig.cpp src/editor/svregress.cpp src/editor/svlog.cpp src/editor/svcov.cpp src/editor/svuvm.cpp src/editor/svreg.cpp src/editor/svxtrace.cpp src/editor/filelist.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_sv_test PRIVATE blit_lsp)
   add_test(NAME svparse COMMAND blit_sv_test)
+  # Assertions across seeds: each tool's results, the covers that count triggers, the grid.
+  add_executable(blit_svchecks_test tests/svchecks_test.cpp src/editor/svchecks.cpp src/editor/svmatrix.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
+  target_link_libraries(blit_svchecks_test PRIVATE blit_lsp)
+  add_test(NAME svchecks COMMAND blit_svchecks_test)
   # Firmware against the simulated RTL: what blit writes for a run (tests/cosim_test.cpp), and the runs
   # themselves with the simulators and compilers there are (tests/cosim_runs.py).
   add_executable(blit_cosim_test tests/cosim_test.cpp src/editor/cosim.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
