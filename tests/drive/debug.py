@@ -1842,12 +1842,13 @@ def test_vector_registers(t):
     for a in adapters():
         got = t.once(a + "debug:program=%s;break:7;key:F5;debugwait:stopped;command:Show the vector registers;embwait:vectors=lane;embdump:vectors;"
                      "key:t;frame;text:x32;key:Return;embwait:vectors=x32 ;embdump:vectors;"
-                     "key:t;frame;text:f32;key:Return;key:F5;embwait:vectors=1.5;embdump:vectors;key:shift+F5;debugwait:idle;embdump:vectors" % t.path("here/lanes"),
+                     "key:t;frame;text:f32;key:Return;key:F5;embwait:vectors= 1.5 ;embdump:vectors;key:shift+F5;debugwait:idle;embdump:vectors" % t.path("here/lanes"),
                      t.path("here/lanes.c"), size="1600x900")
         tabs = [re.sub(r" +", " ", l) for l in got if l.startswith("emb: Vector registers")]
         t.check(a + "each asked for shown", len(tabs), 4)
         if len(tabs) != 4:
             continue
+        # (The wait is for the whole lane: what else the registers hold may begin with 1.5 too.)
         # (x86-64's first and Arm's: xmm0, or the wider register it is the low part of; v0, or z0.)
         a0 = re.compile(r"\|(?:[xyz]mm|v|z)0 1 2 3 4[ |]")
         b0 = re.compile(r"\|(?:[xyz]mm|v|z)1 0\.5 0\.25 2 8[ |]")
