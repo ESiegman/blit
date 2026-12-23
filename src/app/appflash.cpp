@@ -829,7 +829,7 @@ bool FlashFeature::settle() {
     return tasks_.settle_until(
         [&] {
             build_.build_settle_waiting();  // (a flash waiting for the folder's run configurations: read now)
-            return (!flashui_ || (!flashui_->busy && !flashui_->asking)) && !build_.build_first_busy();
+            return (!flashui_ || (!flashui_->busy && !flashui_->asking)) && !board_.probe_busy() && !build_.build_first_busy();
         },
         60'000);
 }

@@ -1082,7 +1082,8 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     // .py file is not run as a program, which it need not be, exit 126.)
     const std::string python = t.python.empty() ? std::string("python3") : sh_word(t.python);
     const std::string file = sh_word(split_remote(t.program, &h, &program_there) ? program_there : t.program);
-    const std::string program = t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
+    const std::string program = !t.launcher.empty() ? t.launcher
+                                : t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
                                 : t.program.ends_with(".py")  ? python + " " + file
                                                               : file;
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);

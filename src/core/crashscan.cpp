@@ -346,9 +346,13 @@ bool CrashScan::zephyr(std::string_view text, std::vector<std::string>* add) {
     }
     if (t.starts_with(">>> ZEPHYR FATAL ERROR ")) {
         const size_t c = t.find(": "), on = t.rfind(" on CPU");
-        if (dump_ != kZephyr) begin(kZephyr, c != std::string_view::npos && on != std::string_view::npos && c + 2 < on ? std::string(t.substr(c + 2, on - c - 2)) : std::string());
+        const std::string why = c != std::string_view::npos && on != std::string_view::npos && c + 2 < on ? std::string(t.substr(c + 2, on - c - 2)) : std::string();
+        if (dump_ != kZephyr) begin(kZephyr, why);
+        else if (reason_.empty()) reason_ = why;
         return true;
     }
+    // (Its first line lost: "--- 2 messages dropped ---", a log's buffer too small for the crash.)
+    if (dump_ != kZephyr && (t.starts_with("mtval: ") || t.starts_with("mepc: "))) begin(kZephyr, {});
     if (dump_ != kZephyr) return false;
     u64 v;
     if (t.starts_with("Halting system") || t.starts_with("*** Booting")) {

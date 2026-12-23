@@ -10,9 +10,10 @@ their ELFs are real, made by Zephyr v4.4 on QEMU's Cortex-M3 and RISC-V
 """
 
 import os
-import re
 import shutil
+import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boards  # noqa: E402
@@ -75,78 +76,168 @@ def setup(t):
 
 def west(t, app, *args):
     """west run here, as the user did before blit opened the folder."""
-    import subprocess
-
     subprocess.run([t.path("ws/.venv/bin/west"), *args], cwd=app, env=dict(os.environ, **t.env), check=True, stdout=subprocess.DEVNULL)
 
 
-def run(t, app, script, env=None, size="1600x900"):
-    """The lines the script printed, the application's folder APP; what the stand-in was asked, after."""
+def session(t, app, env=None):
+    """blit in the application's folder, its tasks looked for."""
     if os.path.exists(t.path("log")):
         os.remove(t.path("log"))
-    try:
-        out = t.once("workdir:%s;frame;%s" % (app, script), app + "/src/main.c", size=size, env=env, cwd=app)
-    finally:
-        faults.end_left(t)
-    out = [l.replace(app, "APP").replace(t.dir, "~") for l in out]
-    log = open(t.path("log")).read().replace(app, "APP").replace(t.dir, "~").splitlines() if os.path.exists(t.path("log")) else []
-    return out, [l for l in log if l != "west boards -a"]
+    b = t.blit(app + "/src/main.c", size="1600x900", env=env, cwd=app)
+    faults.said(b, "workdir:%s;frame;buildsettle" % app)
+    return b
+
+
+def until(b, script, want, seconds=30):
+    """The last line `script` prints, once `want` is in it (a worker's answer waited for), else as it is after so long."""
+    end = time.monotonic() + seconds
+    while True:
+        got = b.last("frame;" + script)
+        if want in got or time.monotonic() > end:
+            return got
+        time.sleep(0.05)
+
+
+def asked(t, app, want="", seconds=30):
+    """What the stand-in west was asked, once `want` is in it."""
+    end = time.monotonic() + seconds
+    while True:
+        log = ""
+        if os.path.exists(t.path("log")):
+            with open(t.path("log")) as f:
+                log = f.read().replace(app, "APP")
+        if want in log or time.monotonic() > end:
+            return log.splitlines()
+        time.sleep(0.05)
+
+
+def end(t, b):
+    b.close()
+    faults.end_left(t)
+
+
+def tasks(b):
+    return b.last("builddump").replace("Zephyr: ", "")
 
 
 def test_the_tasks(t):
+    # A folder with no build yet; then with one for each of an Arm board, a
+    # RISC-V one with a simulator, one of QEMU's and native_sim.
     app = setup(t)
-    out, _ = run(t, app, "buildsettle;builddump")
-    print("A", out)
-    west(t, app, "build", "-b", "nrf52840dk/nrf52840", "-d", "build/nrf")
-    west(t, app, "build", "-b", "hifive1", "-d", "build/hifive1")
-    west(t, app, "build", "-b", "native_sim", "-d", "build/native_sim")
-    west(t, app, "build", "-b", "mps2/an385", "-d", "build/mps2")
-    out, _ = run(t, app, "buildsettle;builddump")
-    print("B", out)
+    b = session(t, app)
+    try:
+        t.check("nothing built yet: a board to choose", tasks(b), ">Build for a board")
+    finally:
+        end(t, b)
+    for board in ("nrf52840dk/nrf52840", "hifive1", "native_sim", "mps2/an385"):
+        west(t, app, "build", "-b", board, "-d", "build/" + board.split("/")[0])
+    b = session(t, app)
+    try:
+        got = tasks(b)
+        rest = " Menuconfig (%s) Clean (%s) Build from scratch (%s)"
+        for board, own in (("hifive1", "Build (%s) Flash (%s) Monitor (%s) Simulate (%s)"), ("mps2/an385", "Build (%s) Run in QEMU (%s)"), ("native_sim", "Build (%s) Run (%s)"), ("nrf52840dk/nrf52840", "Build (%s) Flash (%s) Monitor (%s)")):
+            want = (own + rest).replace("%s", board)
+            t.check(board + "'s tasks", want if want in got else got, want)
+        t.check("and another board's", got.endswith("Build for another board"), True)
+    finally:
+        end(t, b)
+
+
+def test_west_not_there(t):
+    app = setup(t)
+    shutil.rmtree(t.path("ws/.venv"))
+    if shutil.which("west"):
+        t.skip("this machine has a west of its own")
+    b = session(t, app)
+    try:
+        b("buildrun")
+        t.check("said, with where it was looked for", "west is not installed on " in until(b, "toastdump", "west is not"), True)
+    finally:
+        end(t, b)
 
 
 def test_built_for_a_board_chosen(t):
+    # Every board west lists, but not what else it says; the one chosen
+    # built in a folder of its name.
     app = setup(t)
-    out, log = run(t, app, "buildsettle;buildrun:Build for a board;buildwait;finddump;text:nrf528;finddump;key:Return;buildwait;buildsettle;builddump")
-    print("C", out, log)
+    b = session(t, app)
+    try:
+        b("buildrun")
+        got = until(b, "finddump", "pick")
+        t.check("the boards west lists", [n in got for n in ("hifive1", "reel_board@2/nrf52840", "ERROR")], [True, True, False])
+        b("text:nrf52840dk;key:Return")
+        t.check("built", asked(t, app, "west build")[-1:], ["west build -b nrf52840dk/nrf52840 -d build/nrf52840dk_nrf52840"])
+        b("buildwait;buildsettle")
+        t.check("its tasks there after", "Flash Monitor" in until(b, "builddump", "Flash"), True)
+    finally:
+        end(t, b)
 
 
 def test_native_sim(t):
+    # A program of this machine's: built, then run; and debugged by F5.
     app = setup(t)
     west(t, app, "build", "-b", "native_sim", "-d", "build")
-    out, log = run(t, app, "buildsettle;buildrun;buildwait;builddump:text")
-    print("D", out, log)
-    if not (shutil.which("lldb-dap") or shutil.which("gdb")):
-        t.skip("no lldb-dap nor gdb here")
-    out, log = run(t, app, "buildsettle;open:%s/src/host.c;break:11;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" % app)
-    print("E", out, log)
+    b = session(t, app)
+    try:
+        b("buildrun;buildwait")
+        t.check("run", "motor on native_sim: 42" in b.last("builddump:text"), True)
+        t.check("built first", asked(t, app), ["west build -d build"])
+        if not (shutil.which("lldb-dap") or shutil.which("gdb")):
+            t.skip("no lldb-dap nor gdb here")
+        b("open:%s/src/host.c;break:11;key:F5;debugwait:stopped" % app)
+        # (What called main, the C library's, is named by one debugger and not by another.)
+        t.check("debugged", " ".join(b.last("debugdump").split("; vars")[0].split(" ")[:4]), "stopped (breakpoint); stack: main@11")
+        b("key:shift+F5;debugwait:idle")
+    finally:
+        end(t, b)
 
 
 def test_flashed_with_the_probe_that_fits(t):
+    # An ST-LINK and a J-Link plugged in: the J-Link, the one the board's
+    # runners drive, is used, and said. Then two J-Links: asked which.
     app = setup(t)
-    probes_home = t.path("usb")
-    probes.dev(t, probes_home, "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
-    probes.dev(t, probes_home, "1-3", "1366", "1015", "00", "SEGGER", "J-Link", "000801234567")
+    usb = t.path("usb")
+    probes.dev(t, usb, "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
+    probes.dev(t, usb, "1-3", "1366", "1015", "00", "SEGGER", "J-Link", "000801234567")
     west(t, app, "build", "-b", "nrf52840dk/nrf52840", "-d", "build")
-    out, log = run(t, app, "buildsettle;command:Flash the board;buildwait;toastdump;command:Flash the board;buildwait;toastdump", env={"BLIT_USB_ROOT": probes_home})
-    print("F", out, log)
-    probes.dev(t, probes_home, "1-4", "1366", "1015", "00", "SEGGER", "J-Link", "000801234568")
-    out, log = run(t, app, "buildsettle;command:Flash the board;probewait;finddump;text:568;key:Return;buildwait", env={"BLIT_USB_ROOT": probes_home})
-    print("G", out, log)
+    b = session(t, app, env={"BLIT_USB_ROOT": usb})
+    try:
+        b("command:Flash the board")
+        t.check("said", until(b, "toastdump", "Using"), "Using the J-Link 000801234567 for nRF52840_xxAA")
+        t.check("built, then flashed through it", asked(t, app, "west flash"), ["west build -d build", "west flash -d build --skip-rebuild -r nrfutil --dev-id 000801234567"])
+    finally:
+        end(t, b)
+    probes.dev(t, usb, "1-4", "1366", "1015", "00", "SEGGER", "J-Link", "000801234568")
+    b = session(t, app, env={"BLIT_USB_ROOT": usb})
+    try:
+        b("command:Flash the board")
+        got = until(b, "finddump", "pick")
+        t.check("two that fit: asked", [n in got for n in ("000801234567", "000801234568", "004D")], [True, True, False])
+        b("text:568;key:Return")
+        t.check("flashed through the one chosen", asked(t, app, "west flash")[-1:], ["west flash -d build --skip-rebuild -r nrfutil --dev-id 000801234568"])
+    finally:
+        end(t, b)
 
 
 def test_debugged_through_west(t):
+    # F5: built, flashed, and west's gdb server (QEMU here) on a port of the
+    # session's own; a QEMU board's through the build's own target.
     tl = boards.tools(t)
     app = setup(t)
-    import subprocess
-
     subprocess.run([tl["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", os.path.join(t.here, "boards/cm.ld"), "-o", t.path("elfs/cortexm.elf"), os.path.join(t.here, "boards/cm.c")], check=True)
-    west(t, app, "build", "-b", "nrf52840dk/nrf52840", "-d", "build")
-    out, log = run(t, app, "buildsettle;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
-    print("H", out, log)
-    west(t, app, "build", "-b", "mps2/an385", "-d", "build")
-    out, log = run(t, app, "buildsettle;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
-    print("I", out, log)
+    for board, want in (
+        ("nrf52840dk/nrf52840", ["west build -d build", "west flash -d build --skip-rebuild -r nrfutil", "west debugserver -d build --skip-rebuild -r jlink --gdb-port N"]),
+        ("mps2/an385", ["west build -d build -t debugserver_qemu"]),
+    ):
+        west(t, app, "build", "-b", board, "-d", "build")
+        b = session(t, app)
+        try:
+            b("key:F5;debugwait:stopped")
+            t.check(board + ": at main", b.last("debugdump").split("; vars")[0], "stopped (breakpoint); stack: main@17")
+            t.check(board + ": by west", [l.rsplit(" ", 1)[0] + " N" if "--gdb-port" in l else l for l in asked(t, app)], want)
+            b("key:shift+F5;debugwait:idle")
+        finally:
+            end(t, b)
 
 
 def needs_gdb(t):
@@ -156,31 +247,90 @@ def needs_gdb(t):
     return bool(faults.dap_gdb("riscv:rv32", "riscv64-elf-gdb", "riscv64-unknown-elf-gdb", "riscv-none-elf-gdb", "gdb-multiarch", "gdb"))
 
 
-CORE = "debugwait:stopped;debugwait:answers;debugfault;debugfault:report;debugdump"
+REAL = {
+    # The report's first line; the source line its stack is at; the threads.
+    "cortexm": "BUS FAULT: Precise data bus error in motor_step (main.c:16), in the thread control_id.",
+    "riscv": "Store/AMO access fault in motor_step (main.c:16), in the thread control_id.",
+}
+
+
+def at_its_fault(t, b, arch):
+    """The session a dump opened: stopped at the fault, its report, its threads, its variables, let go of."""
+    b("debugwait:stopped;debugwait:answers")
+    report = until(b, "debugfault:report", REAL[arch])
+    t.check(arch + ": the report", report.split(" | ")[0], REAL[arch])
+    for name in ("control_id  running", "telemetry_id  sleeping", "idle  ready"):
+        t.check(arch + ": the thread " + name, name in report, True)
+    t.check(arch + ": stopped there", b.last("debugdump"), "stopped (crash); threads: 4, #1 shown; stack: motor_step@16 motor_run@28; vars: duty=30 m=%s <left> where=0xfffffff1" % ("0x20000000" if arch == "cortexm" else "0x80009000"))
+    b("key:shift+F5;debugwait:idle")
 
 
 def test_a_core_dump_from_a_file(t):
+    # A saved log, with builds for two processors there: the ELF it is of is found.
     riscv = needs_gdb(t)
     app = setup(t)
     west(t, app, "build", "-b", "hifive1", "-d", "build/hifive1")
     west(t, app, "build", "-b", "nrf52840dk/nrf52840", "-d", "build/nrf")
-    for arch in ("cortexm", "riscv"):
-        if arch == "riscv" and not riscv:
-            continue
-        out, _ = run(t, app, "buildsettle;debugcore::%s/zephyr/%s.log;%s;key:shift+F5;debugwait:idle" % (t.here, arch, CORE))
-        print("J", arch, "\n".join(out))
-    out, _ = run(t, app, "buildsettle;debugcore::%s/src/main.c;findwait;frame;toastdump" % app)
-    print("K", out)
+    b = session(t, app)
+    try:
+        for arch in ("cortexm", "riscv"):
+            if arch == "riscv" and not riscv:
+                continue
+            b("debugcore::%s/zephyr/%s.log" % (t.here, arch))
+            at_its_fault(t, b, arch)
+        b("debugcore::%s/prj.conf" % app)
+        t.check("no dump: said, with those that are read", until(b, "toastdump", "no core dump").split(" | ")[0], "prj.conf: no core dump blit knows (an ELF core, or one of: Zephyr, Zephyr's log)")
+    finally:
+        end(t, b)
+    # None of the project's: said why, and the ELF asked for.
+    shutil.rmtree(app + "/build/nrf")
+    b = session(t, app)
+    try:
+        b("debugcore::%s/zephyr/cortexm.log" % t.here)
+        t.check("another processor's ELF: said", "the dump is of a program for Cortex-M, and the ELF is one for RISC-V" in until(b, "toastdump", "No ELF"), True)
+    finally:
+        end(t, b)
 
 
 def test_a_core_dump_printed_in_a_run(t):
+    # A board's console: the fault's addresses decoded under their lines, a
+    # problem at the line that crashed, and the dump offered to the debugger.
     needs_gdb(t)
     app = setup(t)
     west(t, app, "build", "-b", "mps2/an385", "-d", "build")
-    out, log = run(t, app, "buildsettle;builddump;buildrun;buildwait;builddump:text;frame;scandump;toastdump;toastclick;%s;key:shift+F5;debugwait:idle" % CORE)
-    print("L", "\n".join(out), log)
+    b = session(t, app)
+    try:
+        b("buildrun")
+        t.check("offered", until(b, "toastdump", "core dump"), "The board crashed and wrote a core dump, kept [Debug the core]")
+        t.check("run by west", asked(t, app), ["west build -d build -t run"])
+        t.check("decoded in place", "pc 0x000003b8: motor_step at %s/src/main.c:16" % app in b.last("builddump:text"), True)
+        t.check("a problem", b.do("scandump")[:2], ["problems: 1", "E src/main.c:16:9 [BUS FAULT] Crash at main.c:16 in motor_step (BUS FAULT)"])
+        b("toastclick")
+        at_its_fault(t, b, "cortexm")
+    finally:
+        end(t, b)
 
 
 def test_boards_of_other_projects(t):
+    # A board that a file of another tool's names: Flash there with no
+    # run.json, and of the two probes plugged in the one that goes with it.
     app = setup(t)
-    print("M", app and "")
+    usb = t.path("usb")
+    probes.dev(t, usb, "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
+    probes.dev(t, usb, "1-3", "1366", "1015", "00", "SEGGER", "J-Link", "000801234567")
+    for name, file, text, want in (
+        ("cubemx", "motor.ioc", "#MicroXplorer Configuration settings\nMcu.UserName=STM32F407VGTx\n", "Using the ST-LINK V3E 004D00283133510F37363734 for STM32F407VGTx"),
+        ("ses", "motor.emProject", '<configuration arm_target_device_name="nRF52840_xxAA" />\n', "Using the J-Link 000801234567 for nRF52840_xxAA"),
+    ):
+        t.write("%s/%s" % (name, file), text)
+        t.write("%s/build/motor.elf" % name, "")
+        shutil.copy(t.path("elfs/cortexm.elf"), t.path(name, "build/motor.elf"))
+        p = t.path(name)
+        b = t.blit(p + "/" + file, size="1600x900", env={"BLIT_USB_ROOT": usb}, cwd=p)
+        try:
+            b("workdir:%s;frame;buildsettle" % p)
+            t.check(file + ": flashed by its board", "Board: " in b.last("builddump") and "Flash" in b.last("builddump"), True)
+            b("command:Flash the board")
+            t.check(file + ": by the probe that goes with it", until(b, "toastdump", "Using"), want)
+        finally:
+            end(t, b)

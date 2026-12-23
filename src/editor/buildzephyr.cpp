@@ -260,6 +260,7 @@ bool find_zephyr(const std::string& root, const std::vector<FsEntry>& files, std
                 BuildTask& run = a.add("Run in QEMU" + tail, "west build " + dir + " -t run", first);
                 run.config = true;
                 run.program = elf;
+                run.launcher = run.cmd;
                 run.firmware = firmware;
                 run.board = board;
                 run.lasting = true;

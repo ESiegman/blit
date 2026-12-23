@@ -83,6 +83,7 @@ public:
     // The probe plugged in that goes with a board that names none
     // (ProbesFeature::match; null: none was chosen, or there is none).
     virtual void probe_match(const Board& board, std::function<void(const Board*)> go) = 0;
+    virtual bool probe_busy() = 0;  // the probes being listed, for it or for the picker
 
     // For the Devices tab (appdevices.cpp): a port's serial monitor, opened at
     // the settings' speed (or its tab shown); a probe written into the run

@@ -2643,9 +2643,19 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
     host_.job([this, program, file, elfs = host_.dump_elfs()](std::stop_token stop) -> std::function<void()> {
         constexpr u64 kMost = 1ull << 30;
         std::string bytes, why;
-        auto said = [this, file](const std::string& w) -> std::function<void()> { return [this, file, w] { host_.notify(base_name(file) + ": " + w, 2); }; };
+        auto said = [this, file](const std::string& w) -> std::function<void()> {
+            return [this, file, w] {
+                host_.unnotify_starting("Reading " + base_name(file));
+                host_.notify(base_name(file) + ": " + w, 2);
+            };
+        };
         if (!fs_read_whole(file, &bytes, &why, kMost, stop)) return said(why);
         if (!dump_format_of(bytes)) {
+            if (!program.empty())  // (of the program named: a core of a kind the debugger may know)
+                return [this, program, file] {
+                    host_.unnotify_starting("Reading " + base_name(file));
+                    debug_core_open(program, file);
+                };
             std::string kinds;
             for (const DumpFormat& f : dump_formats()) kinds += (kinds.empty() ? "" : ", ") + std::string(f.name);
             return said("no core dump blit knows (an ELF core, or one of: " + kinds + ")");
@@ -2681,6 +2691,7 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
         for (const std::string& e : elfs())
             if (std::shared_ptr<const DumpImage> d = open(e, &here)) return [this, e, here, file, local, d] { debug_dump_open(e, here, file, local, d); };
         return [this, file, mismatch] {
+            host_.unnotify_starting("Reading " + base_name(file));
             if (!mismatch.empty()) host_.notify("No ELF of the project's made this dump: " + mismatch, 1);
             const std::string root = host_.folder();
             host_.ask(Host::kFile, "The ELF the dump is of", (root.empty() ? host_.default_workdir() : root) + "/", [this, file](const std::string& p) { debug_dump(full_path(p), file); });
@@ -2688,6 +2699,7 @@ void Debugger::debug_dump(const std::string& program, const std::string& file) {
     });
 }
 void Debugger::debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump) {
+    host_.unnotify_starting("Reading " + base_name(file));
     State& u = *s_;
     Board board;  // (for its gdb: the project's own, for a program of the project's here)
     BuildTask task;
@@ -5193,8 +5205,8 @@ void Debugger::debug_fault_take() {
     if (!u.background) debug_fault_fill(true);
     // (The editor at the line that faulted, not in the handler's spin loop
     // where the core stopped: gdb's unwind through a trap may not reach it.)
-    if (u.fault && u.fault->pc && !u.background)
-        if (const auto it = u.fault_where.find(u.dump ? u.fault->pc : u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
+    if (u.fault && u.fault->pc && !u.background && !u.dump)  // (a dump's innermost frame is where it faulted)
+        if (const auto it = u.fault_where.find(u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
             host_.open_at(u.remote.empty() ? it->second.path : u.here(it->second.path), it->second.line ? it->second.line - 1 : 0, false, true);
     ++gen_;
     host_.redraw();
@@ -6935,7 +6947,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             }
             const i64 stepped = std::exchange(u.stepped, 0);
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
-            u.reason = std::string(b["reason"].str());
+            u.reason = u.dump ? std::string("crash") : std::string(b["reason"].str());
             u.wave_switch = u.rocm && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
             if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's

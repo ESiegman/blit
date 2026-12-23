@@ -49,6 +49,8 @@ int main() {
     check("idf.py monitor", hardware_tool({"idf.py", "monitor"}), "idf.py monitor");
     check("west build", hardware_tool({"west", "build", "-b", "nrf52dk"}), "");
     check("west flash", hardware_tool({"west", "flash"}), "west flash");
+    check("west build's flash target", hardware_tool({"west", "build", "-d", "build/nrf", "-t", "flash"}), "west build -t flash");
+    check("its simulator's", hardware_tool({"west", "build", "-t", "run"}), "");
     check("pio run", hardware_tool({"pio", "run"}), "");
     check("pio run -t upload", hardware_tool({"pio", "run", "-t", "upload"}), "pio -t upload");
     check("platformio --target=uploadfs", hardware_tool({"platformio", "run", "--target=uploadfs"}), "pio -t uploadfs");

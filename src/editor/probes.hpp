@@ -119,7 +119,7 @@ std::vector<ProbeRow> probes_for(const Board& b, const std::vector<ProbeRow>& ro
 void board_on(Board* b, const ProbeRow& row);
 
 // Whether a board is a microcontroller's, as far as it says: flashed with no
-// FPGA's tool, and naming a chip, a probe that is no FTDI cable, or a tool.
+// FPGA's tool, board or cable, and naming a chip, a probe that is no FTDI cable, or a tool.
 bool board_mcu(const Board& b);
 
 // What a board's probe is called (the table's name for its ids, else its

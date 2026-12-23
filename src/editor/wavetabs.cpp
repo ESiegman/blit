@@ -260,6 +260,7 @@ struct WaveView {
     // Another machine's dump: its lanes not here yet (Wave::absent, as last
     // seen), shown as coming, and those on show asked for first.
     std::vector<u8> absent;
+    std::vector<u32> asked;  // lanes wanted besides those on show (WaveTabs::want)
     // The file changing: which it is (here: its time stamp and its inode;
     // there: its time stamp, asked there), and that it has changed and is
     // to be looked at once the tab is on show.
@@ -2276,7 +2277,10 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
             }
         }
     }
-    if (v.load && !v.absent.empty()) v.load->want(std::move(lanes_on_show));
+    if (v.load && !v.absent.empty()) {
+        lanes_on_show.insert(lanes_on_show.end(), v.asked.begin(), v.asked.end());
+        v.load->want(std::move(lanes_on_show));
+    }
     // Timing violations: a band over each signal they are of, from the first
     // of the two changes to the second (some pixels wide at least, those
     // that touch drawn as one).
@@ -3689,6 +3693,11 @@ void WaveTabs::timing_log(WaveView& v, const std::string& line, bool say) {
 std::pair<u64, u64> WaveTabs::stretch(const WaveView& v) {
     if (v.vrow < 0 && v.ranging && v.range_from != v.cursor) return {std::min(v.range_from, v.cursor), std::max(v.range_from, v.cursor)};
     return {v.wave->start, v.wave->end};
+}
+
+void WaveTabs::want(WaveView& v, std::vector<u32> lanes) {
+    v.asked = std::move(lanes);
+    if (v.load) v.load->want(v.asked);
 }
 
 std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {

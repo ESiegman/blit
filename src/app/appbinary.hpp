@@ -1,0 +1,100 @@
+#pragma once
+// The binary inspector in the window (appbinary.cpp): a tab of its own for
+// each program, library, object file, archive, firmware image or linker
+// map (bininspect.hpp has what it shows), and the commands that lead to one
+// of its tabs: a board's sizes and those of its earlier builds
+// (appbinsize.cpp), two files compared, a file's bytes. A feature of its
+// own, through the parts of AppCore it takes.
+#include <SDL3/SDL_events.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "bufferaccess.hpp"
+#include "buildaccess.hpp"
+#include "frameaccess.hpp"
+#include "panelhost.hpp"
+#include "status.hpp"
+#include "taskrunner.hpp"
+#include "viewaccess.hpp"
+#include "workspace.hpp"
+
+namespace blit {
+
+class BinView;
+class Font;
+class UiPaint;
+struct BinFile;
+struct FrameDesc;
+struct SizeTree;
+struct Theme;
+
+class BinaryFeature {
+public:
+    BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame);
+    ~BinaryFeature();
+
+    // Whether a file chosen in the tree opens here (by its name and first
+    // bytes), and whether blit reads it here when asked (a linker map).
+    bool opens(const std::string& path) const;
+    bool reads(const std::string& path) const;
+    // A file in its inspector: its tab, if it has one, read again; then
+    // `then` with it.
+    using Then = std::function<void(BinView&)>;
+    bool open(const std::string& path, Then then = {});
+    // Bytes that are no file of this machine (an archive's member, a flash
+    // read back).
+    void open_read(const std::string& name, std::shared_ptr<const BinFile> file, Then then = {});
+
+    // The commands: "Inspect a binary…", each leading to its tab.
+    void inspect();
+    void compare_ask();     // the front inspector's file, else the board's, with one chosen
+    void compare_builds();  // an older build and a newer one, both chosen
+    void sizes(const std::string& before = {});  // where the board's bytes are; against a map kept from an earlier build
+    void sizes_pick();                           // one of those maps chosen
+    bool hex();                                  // the file in front as bytes, if it is one of these
+    bool hex_go();                               // the Hex tab's own "Go to an offset…"
+    bool hex_lay();                              // and its struct
+    bool hex_unlay();
+    bool hex_in_front();
+
+    bool busy() const { return busy_ > 0; }
+    bool key(const SDL_KeyboardEvent& k);
+    bool mouse_down(const SDL_MouseButtonEvent& b);  // (what is painted: a strip's block, a treemap's box)
+    bool mouse_motion(const SDL_MouseMotionEvent& m);
+    bool click(u64 offset, int clicks);              // (the front tab's text, at a byte)
+    void marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font, float scale);  // (each frame) what is painted over the text's blank lines
+
+    // The Inspector's: where the board's sizes, as last read, put a symbol,
+    // what pulled its object in and how full its region is.
+    bool symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region);
+    std::string dump(const std::string& arg);  // (the tests)
+
+private:
+    struct Tab;
+    Tab* front();
+    BinView* front_view(std::string* path = nullptr);  // (null: none, or not read yet)
+    Tab* tab_of(const std::string& path);
+    std::shared_ptr<Tab> make(const std::string& path, const std::string& name);
+    void read(const std::shared_ptr<Tab>& t, Then then);
+    void shown(Tab& t, std::shared_ptr<const BinFile> file, const Then& then);
+    void job(std::function<std::function<void()>(std::stop_token)> work);
+    std::string board_elf();  // the run configuration's ("": it has none)
+    void sizes_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
+
+    BufferAccess& docs_;
+    PanelHost& panels_;
+    TaskRunner& tasks_;
+    Status& status_;
+    Workspace& workspace_;
+    BuildAccess& build_;
+    ViewAccess& views_;
+    FrameAccess& frame_;
+    std::map<u64, std::shared_ptr<Tab>> tabs_;  // (by their documents' numbers)
+    std::shared_ptr<const SizeTree> sizes_;  // (the board's, as last read)
+    int busy_ = 0;
+};
+
+}  // namespace blit

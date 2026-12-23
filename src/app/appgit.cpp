@@ -2159,8 +2159,8 @@ void GitFeature::compare_pick() {
     Ui& g = *ui_;
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     Doc& d = *docs_.front_doc();
-    if (d.ed.path.empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
-    const std::string rel = in_repo(g.m().status.root, full_path(d.ed.path));
+    if (d.file().empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
+    const std::string rel = in_repo(g.m().status.root, full_path(d.file()));
     if (rel.empty()) return status_.notify("Not in the repository");
     std::vector<std::string> revs, rows;
     for (const GitBranch& b : g.m().branches) {
@@ -2343,12 +2343,12 @@ void GitFeature::history(bool lines) {
     Ui& g = *ui_;
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     Doc& d = *docs_.front_doc();
-    if (d.ed.path.empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
-    const std::string rel = in_repo(g.m().status.root, full_path(d.ed.path));
+    if (d.file().empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
+    const std::string rel = in_repo(g.m().status.root, full_path(d.file()));
     if (rel.empty()) return status_.notify("Not in the repository");
     std::vector<std::string> args{"log", "--pretty=medium", "--no-ext-diff"};
     std::string title = std::string(name_of(rel));
-    if (lines) {
+    if (lines && d.page_of.empty()) {
         const u64 a = std::min(d.ed.cursor(), d.ed.anchor()), b = std::max(d.ed.cursor(), d.ed.anchor());
         const u64 first = d.ed.buf.line_of(a);
         u64 last = d.ed.buf.line_of(b);
@@ -2388,8 +2388,8 @@ void GitFeature::permalink() {
     std::string rel = d.blame_at.empty() ? std::string() : d.blame_rel;
     std::string sha = d.blame_at.empty() ? st.head_full : d.blame_at;
     if (rel.empty()) {
-        if (d.ed.path.empty() || d.gitview || d.term || d.loading) return status_.notify("Not a file in the repository");
-        rel = in_repo(st.root, full_path(d.ed.path));
+        if (d.file().empty() || d.gitview || d.term || d.loading) return status_.notify("Not a file in the repository");
+        rel = in_repo(st.root, full_path(d.file()));
     }
     if (rel.empty()) return status_.notify("Not in the repository");
     if (sha.empty()) return status_.notify("Nothing committed yet");

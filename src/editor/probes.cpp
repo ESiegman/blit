@@ -561,6 +561,7 @@ void board_on(Board* b, const ProbeRow& row) {
 
 
 bool board_mcu(const Board& b) {
+    if (!b.flash_board.empty() || !b.flash_cable.empty()) return false;  // (openFPGALoader's words, whatever the tool)
     return b.flash != "openfpgaloader" && b.flash != "vivado" && b.flash != "pgrcmd" && b.flash != "xsdb" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());
 }
 

@@ -754,6 +754,7 @@ void Builds::build_sync() {
         }
     }
     if (pick) {
+        host_.unnotify_starting("Listing what ");
         u.choosing = false;
         if (pick->root != u.root) {  // (the folder left since)
         } else if (!pick->why.empty()) {
@@ -1345,7 +1346,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     // (A configuration with a board runs on the board: run, it is flashed
     // (not again when its image has not changed) and its console opened. A
     // program for another machine is never run here.)
-    if (t.config && t.board.set && (t.before.empty() || t.system != "Run") && t.board.debug != "qemu" && t.board.debug != "renode" && board_preset(t.board) != "west-qemu") {
+    if (t.config && t.board.set && (t.before.empty() || t.system != "Run") && t.board.debug != "qemu" && t.board.debug != "renode" && t.launcher.empty()) {
         ++c_.gen;
         host_.redraw();
         run_config_take();
@@ -1353,7 +1354,7 @@ void Builds::build_run(int index, const std::string& chosen) {
         if (!t.board.port.empty()) host_.firmware_monitor(t);
         return;
     }
-    if (t.config && board_preset(t.board) != "west-qemu")  // (that one's command runs it in its QEMU)
+    if (t.config && t.launcher.empty())
         if (const std::string m = foreign_elf(t.program); !m.empty()) {
             build_note(key, "a program for " + m);
             return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
@@ -2917,7 +2918,7 @@ std::string Builds::build_wait_left() const {
 
 bool Builds::build_idle() const {
     const State& u = *s_;
-    return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended);
+    return !u.running && !u.listing && !u.reading && !u.choosing && !(u.first && u.first->ended);
 }
 
 bool Builds::build_live() const {
@@ -2926,7 +2927,7 @@ bool Builds::build_live() const {
 
 bool Builds::build_busy() const {
     const State& u = *s_;
-    return u.looking || u.listing || u.reading || !u.when_ready.empty();
+    return u.looking || u.listing || u.reading || u.choosing || !u.when_ready.empty();
 }
 
 }  // namespace blit
