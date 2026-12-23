@@ -293,6 +293,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hls.cpp, hls.hpp`: Vitis HLS (C/C++ to RTL)
 - `holders.cpp, holders.hpp`: Who holds a device or a port (the Machine tab's "who holds it")
 - `htmldoc.cpp, htmldoc.hpp`: The HTML reader: a documentation page's HTML (cppreference's, Sphinx's, Doxygen's, a man page's on man7.org, a notebook's text/html) parsed with lexbor (thir...
+- `httpask.cpp, httpask.hpp`: An HTTP request as curl is asked to make it, and curl's output as the answer
 - `hungstacks.cpp, hungstacks.hpp`: A paused program's threads, grouped as Visual Studio's Parallel Stacks does (the threads that share the outer part of their stacks in one box, which splits w...
 - `ila.cpp, ila.hpp`: An ILA (Vivado's Integrated Logic Analyzer) as the ILA tab shows it
 - `imagetabs.cpp, imagetabs.hpp`: The image tabs: each a picture in a tab of its own (imagetabs.cpp), its picture the store's (picturestore.hpp).
@@ -337,6 +338,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
+- `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
 - `luaapi_build.cpp`: blit.build, blit.tests and blit.project
 - `luaapi_debug.cpp`: blit.debug: views of a debug session a plugin adds.
 - `luaapi_embedded.cpp`: blit.serial and blit.vivado
@@ -383,6 +385,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
+- `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
 - `pdftabs.cpp, pdftabs.hpp`: The PDF tabs: each a PDF document in a tab of its own (pdftabs.cpp says how it is read, drawn, found in and chosen from).
 - `perfhud.cpp, perfhud.hpp`: What the performance HUD shows (appperfhud.cpp draws it), and the last commands, which a crash report of blit's own carries (crash.cpp).
 - `pgo.cpp, pgo.hpp`: Profile-guided optimization and BOLT for a CMake project's program
@@ -470,6 +473,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
 - `tclsession.cpp, tclsession.hpp`: A Tcl engine session (native-fpga.md 8.1)
+- `tcpclient.cpp, tcpclient.hpp`: A TCP connection to any host, for the scripts (blit.tcp, luaapi_async.cpp)
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported

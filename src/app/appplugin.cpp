@@ -159,6 +159,10 @@ std::string PluginsFeature::plugin_of_path(const std::string& path) const {
 void PluginsFeature::plugin_teardown(const std::string& owner) {
     if (!script_ui()) return;
     ScriptUi& s = *script_ui();
+    // Its tasks first: what they wait for is among what goes below, and
+    // their <close> variables are closed while the rest is still there.
+    scripts_.script_tasks_cancel(owner);
+    if (!script_ui() || !script_ui()->L) return;
     auto gone = [&](int& ref) { s.unref(ref); };
     // Keys, commands, snippets, handlers, timers.
     for (int fn : s.maps.clear_owned(owner)) s.unref(fn);
@@ -206,6 +210,12 @@ void PluginsFeature::plugin_teardown(const std::string& owner) {
         gone(it->second.out), gone(it->second.err), gone(it->second.exit);
         it = s.job_calls.erase(it);
     }
+    // Files watched, connections.
+    std::erase_if(s.lives, [&](ScriptUi::Live& l) {
+        if (l.owner != owner) return false;
+        gone(l.fn);
+        return true;
+    });
     // Boxes, a picker of its own, the status text, marks.
     std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.owner == owner; });
     if (s.pick_fn != LUA_NOREF && s.pick_owner == owner) {

@@ -411,6 +411,10 @@ front):
 | `blit.share.start(opts)`, `blit.share.join(join)`, `blit.share.stop()`, `blit.share.follow(name)`, `blit.share.state()` | a shared session (see [Sharing a session](remote.md#sharing-a-session)): start takes `port`, `lan`, `unix` or `ssh` (a host) and gives the join string (`""` while the ssh host is still to listen; nil when it could not); state gives `role` (`host`, `guest` or `none`), `join`, `host`, `peers` and `files` (names) |
 | `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](fpga.md#fpga-build-results) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
+| `blit.async(fn, ...)`, `blit.async.current()`, `blit.async.sleep(ms)`, `blit.async.system(argv, opts)`, `blit.async.file(path, opts)`, `blit.async.event(names, opts)`, `blit.async.build(name, opts)`, `blit.async.all(list, opts)`, `blit.async.wait(start, opts)` | a function that waits for things in straight-line code; see [Waiting without callbacks](#waiting-without-callbacks) |
+| `blit.http.get(url, opts, fn)`, `blit.http.post(url, opts, fn)`, `blit.http.request(method, url, opts, fn)` | a web request; see [Web pages](#web-pages) |
+| `blit.tcp.connect(host, port, opts, fn)` | a TCP connection; see [TCP connections](#tcp-connections) |
+| `blit.fs.watch(path, opts, fn)` | a file or a folder watched for changes; see [Watching files and folders](#watching-files-and-folders) |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`, `show` (true: what it printed is kept for `:messages`, and a failure is a toast saying so); on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned. One that fails is kept for `:messages` (which plugin ran it, its code, its error output) whether `show` is set or not |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
 | `blit.memory()` | what the scripts' Lua holds: `{used =, peak =, limit =}` in bytes (`limit` is `blit.opt.script.memory_mb`); see [Limits and hardware](#limits-and-hardware) |
@@ -498,10 +502,136 @@ NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from
 anywhere (a plugin being written, kept in its own repository). Plugins are
 trusted as init.lua is: they can do anything Lua and blit can.
 
+### Waiting without callbacks
+
+`blit.async(fn, ...)` runs `fn` as a task: a function that can wait. While
+it waits, blit and the other tasks carry on, and what it waited for comes
+back as a plain value on the same line:
+
+```lua
+blit.async(function()
+  local page = blit.http.get("https://example.com/firmware.json")
+  if not page or not page.ok then return blit.notify("no firmware list", "warn") end
+  blit.fs.write("firmware.json", page.body)
+  blit.async.file("sdk/ready")               -- until that file is there
+  local built = blit.async.build("Build")    -- a task of the Build tab, until it ends
+  blit.notify(built and built.ok and "built" or "the build failed")
+end)
+```
+
+| In a task | Waits for |
+|---|---|
+| `blit.async.sleep(ms)` | the time to pass |
+| `blit.async.system(argv, opts)` | a program: what `blit.system` gives (`code`, `stdout`, `stderr`), with its options; called off, the program is stopped |
+| `blit.async.file(path, opts)` | a file to be there and to have stopped changing for `settle` ms (100): gives its path. With `change = true`, a change to it from now on. It may be in a folder that is not there yet, or on another machine (`ssh://`) |
+| `blit.async.event(names, opts)` | one of blit's events (a name or a list, `pattern` as in `blit.on`): gives what a handler is given |
+| `blit.async.build(name, opts)` | a task of the Build tab, started: gives what `BuildDone` has in `data` (`status`, `errors`, …) with `ok` (it ended well), or nil and why when it did not start; called off, the build is stopped |
+| `blit.async.all(list, opts)` | several at once, functions (each run as a task) and tasks: a list of what each gave, in the list's order. One that fails ends the functions' others |
+| `blit.async.wait(start, opts)` | anything that takes a function to call: `start(done)` sets it going, `done(...)` ends the wait and its values are given back. A function that `start` returns calls it off |
+| `blit.http.get(…)`, `blit.tcp.connect(…)`, `conn:read()`, `watch:next()` | the network and changes of files, below |
+
+Each takes `timeout` (milliseconds) in its options, and gives nil and
+`"timed out"` when that has passed first. (`blit.async.system`'s is the
+program's too: it is stopped.) Outside a task they are errors that say so.
+A task cannot wait inside a function that Lua's own library calls (a
+sort's comparison, a `gsub`'s function).
+
+`blit.async` gives back the task:
+
+- `task:wait(opts)`, in another task, waits for it to end and gives what it
+  gave. Its error, if it failed, is raised there; nil and `"cancelled"` if
+  it was cancelled.
+- `task:cancel()` ends it where it waits, and what it waited for is called
+  off: a program or a build is stopped, a request dropped. Its `<close>`
+  variables are closed.
+- `task:state()` is `"running"`, `"done"`, `"failed"` or `"cancelled"`, and
+  `blit.async.current()` is the task running now.
+
+An error in a task that no other waits for is shown as any script's error
+is, with its line. Each stretch between two waits has the time any call has
+(`blit.opt.script.timeout_ms`); the waits do not count. A task belongs to the
+plugin that started it and is cancelled when the plugin is unloaded or
+reloaded.
+
+### Web pages
+
+`blit.http.get(url, opts)`, `blit.http.post(url, opts)` and
+`blit.http.request(method, url, opts)` ask a web server, through `curl`.
+In a task they wait for the answer; with a function as the last argument
+they call it instead, anywhere, and give a number that `blit.kill` stops.
+
+```lua
+local r, why = blit.http.post("https://example.com/api/runs", {
+  json = { board = "nucleo", passed = 41 },
+  headers = { Authorization = "Bearer " .. blit.secret.get("api") },
+})
+if r then print(r.status, r:json().id) else print(why) end
+```
+
+The answer has `status`, `ok` (a status of 200 to 299), `headers` (names in
+lower case), `body`, `url` (where it came from in the end) and `r:json()`
+(the body read as JSON; nil and why when it is not). When there is no
+answer it is nil and why: no such host, nobody listening, too slow, too
+large, or `curl` not installed. A 404 is an answer.
+
+Options: `headers`; `body`, or `json` (a value sent as JSON); `timeout` in
+milliseconds (30000); `follow` (false: a redirect is given as it is);
+`max_bytes`, the largest body taken (32 MB unless said, 48 MB at most). Only `http://`
+and `https://` addresses are asked. What is sent is never on a command
+line, where other users could read it.
+
+### TCP connections
+
+`blit.tcp.connect(host, port, opts)` gives a connection, or nil and why
+(`timeout`: 10000 ms unless said). It waits in a task; with a function last,
+that is called with the connection instead.
+
+```lua
+blit.async(function()
+  local c <close> = assert(blit.tcp.connect("127.0.0.1", 7777))
+  c:write("status\n")
+  print(c:read("line"))
+end)
+```
+
+- `c:read()` gives what has come (at least a byte), `c:read(n)` that many
+  bytes, `c:read("line")` a line without its end, `c:read("all")` everything
+  until the other end closes. nil and why when it has closed; with
+  `{ timeout = ms }` as the last argument, nil and `"timed out"`.
+- `c:write(bytes)` sends, and in a task waits until it has all gone.
+- `c:close()` closes it, and so does a `<close>` variable's end.
+
+Ports of debug probes and instruments are for hardware armed for scripts
+(see [Limits and hardware](#limits-and-hardware)). Requests and connections are in the network log
+(see [The network](remote.md#the-network)).
+
+### Watching files and folders
+
+`blit.fs.watch(path, opts, fn)` calls `fn` with what has changed in a folder
+(or in one file), here or on another machine (`ssh://`): a list of
+`{ path =, type = "created" | "changed" | "deleted" }`, with `dir = true` for
+a folder. `recursive = true` watches the folders below it too, and `settle`
+is how long (ms) it must have been quiet before it tells. Without `fn`, a
+task asks for the changes when it wants them:
+
+```lua
+blit.async(function()
+  local w <close> = blit.fs.watch("logs", { recursive = true })
+  while true do
+    for _, c in ipairs(w:next()) do print(c.type, c.path) end
+  end
+end)
+```
+
+`w:next({ timeout = ms })` gives the changes since the last time, waiting
+for some if there are none; `w:stop()` ends it. A plugin's watches and
+connections end with it, and scripts may have 256 of them at once.
+
 ### Reloading a plugin
 
 Everything a plugin makes is its own: mappings, commands, snippets,
-handlers of events, timers, programs it started, boxes, its picker, marks
+handlers of events, timers, programs it started, its tasks (with the
+builds, requests and files they wait for), connections, watches, boxes, its picker, marks
 of its namespaces, settings it set, build systems, test runners and kinds
 of project, its panels, buttons, status items and menu keys, its items of
 the right-click menus, completion and hover sources, the tree's words it
@@ -739,7 +869,9 @@ runs with `blit.system`, `os.execute` or `io.popen` that are flashers or
 probes (openocd, esptool, probe-rs, JLinkExe, picotool, dfu-util and the
 like) or a build's hardware step (`idf.py flash`, `pio run -t upload`,
 `west flash`, `make flash`). Writing a device file (`/dev/ttyUSB0`) with
-`blit.fs.write`, `io.open` or `io.output` needs it too. Refused, blit says
+`blit.fs.write`, `io.open` or `io.output` needs it too, and so does a
+`blit.tcp` connection to a port where debug servers and instruments listen
+(OpenOCD's 3333, 4444 and 6666, J-Link's 2331, SCPI's 5025 and the like). Refused, blit says
 "A script tried to flash the board: hardware is not armed for scripts",
 with a button that arms it. **Arm hardware for scripts** (`\ h h a`) arms it for `blit.opt.script.hardware_arm_minutes` (10), with
 "hardware armed" and the minutes left on the status bar, and **Disarm
