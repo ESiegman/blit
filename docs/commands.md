@@ -399,7 +399,8 @@ removed and grown or shrunk (or of one size, with other bytes), the
 symbols of `.symtab` (else `.dynsym`) added, removed and changed in size,
 and the totals (sections, bytes loaded into memory, symbols, the file).
 As diff, it exits 0 when the files are the same, 1 when they differ and 2
-when one cannot be read.
+when one cannot be read. In the window, the
+[binary inspector](binaries.md#compare) compares them.
 
 ## The Mac menu bar
 

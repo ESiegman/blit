@@ -194,12 +194,12 @@ the symbol, each with the `target_link_libraries` line that would link it
 (the target the failing file belongs to, and the target that makes the
 library or object); Enter copies the line.
 
-"Inspect an ELF file" (`\Ci`) shows the file in front, or one chosen, as a
-table: its sections (address, size, type, flags), segments, the libraries
-it needs and its functions and objects, largest first. "Compare two
-builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
-lists each allocated section and each symbol whose size changed, the
-largest change first; the notice says the change in all.
+"Inspect a binary…" (`\Ci`) opens the program, library or object file in
+front, or one chosen, in the [binary inspector](binaries.md): its sections,
+bytes, symbols with the library or object each is from, sizes and
+instructions. "Compare two builds' sizes…" (`\CI`) asks for two files (the
+older first) and lists each section and symbol whose size changed there,
+the largest change first, with the change in all.
 
 "Compare compilers' assembly…" (`\Cx`) asks for two compilers from
 those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the

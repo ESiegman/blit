@@ -361,8 +361,12 @@ def test_reading_the_flash_back(t):
     P = setup(t)
     try:
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
-        got = run(t, "key:F5;debugwait:stopped;command:Read the flash back and compare;debugwait:answers;settle;fwdump;key:shift+F5;debugwait:idle")
-        t.check("through the session: the same", re.sub(r"\(\d+ B", "(# B", [g for g in got.split(" ;; ") if "\u21c4" in g][0].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        got = run(t, "key:F5;debugwait:stopped;command:Read the flash back and compare;debugwait:answers;settle;bindump;key:shift+F5;debugwait:idle")
+        same = ["cm.elf \u21c4 the flash: the same", "Bytes in memory  the same (# in 1 range)"]
+        def said(page):  # (the Compare tab's words, under the inspector's tabs and keys)
+            lines = page.split("|")
+            return [lines[3], re.sub(r"\(\d+(\.\d+)? K?B", "(#", lines[6])] + lines[7:]
+        t.check("through the session: the same", said([g for g in got.split(" ;; ") if "\u21c4" in g][0]), same)
         objcopy = shutil.which("arm-none-eabi-objcopy")
         if not objcopy:
             return
@@ -370,16 +374,16 @@ def test_reading_the_flash_back(t):
         t.write("bin/openocd", FAKE_OPENOCD, 0o755)
         board(t, '{ %s, "debug": "openocd" }' % STLINK)
         env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "FAKE_FLASH": P + "/flash.bin"}
-        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
-        t.check("through OpenOCD: the same", re.sub(r"\(\d+ B", "(# B", got.split(" ;; ")[-1].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
+        t.check("through OpenOCD: the same", said(got.split(" ;; ")[-1]), same)
         line = [l for l in open(t.path("log")).read().split("\n") if l.startswith("openocd ")][-1]
         t.check("OpenOCD's line", re.sub(r"\S*/readback/\d+-0\.bin", "FILE", re.sub(r"0x[0-9a-f]{8} \d+", "0x00000000 N", line)),
                 "openocd -c gdb_port disabled -c tcl_port disabled -c telnet_port disabled -f interface/stlink.cfg -c adapter serial 004D00283133510F37363734 -f target/stm32f4x.cfg -c init -c dump_image FILE 0x00000000 N -c shutdown")
         flash = bytearray(open(P + "/flash.bin", "rb").read())
         flash[0x10] ^= 0xFF
         open(P + "/flash.bin", "wb").write(flash)
-        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
-        t.check("a byte changed: found", got.split(" ;; ")[-1].split("|")[::2], ["cm.elf \u21c4 the flash: 1 difference", "  0x00000010  1 B  differ"])
+        got = run(t, "command:Read the flash back and compare;settle;bindump", env=env)
+        t.check("a byte changed: found", said(got.split(" ;; ")[-1]), ["cm.elf \u21c4 the flash", "Bytes in memory  1 difference", "  \u25b8 0x00000010  1 B  differ"])
     finally:
         end_qemus(t)
 

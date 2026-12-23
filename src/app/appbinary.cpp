@@ -1,0 +1,621 @@
+// The binary inspector's window side (appbinary.hpp): a document for each
+// file inspected, its page put in it (bininspect.hpp makes it), the strip
+// of sections and the treemap painted over the lines left for them, its
+// keys and the mouse, and what the inspector asks of the window.
+#include "appbinary.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "bininspect.hpp"
+#include "build.hpp"
+#include "table.hpp"
+#include "doc.hpp"
+#include "elf.hpp"
+#include "frame.hpp"
+#include "fsio.hpp"
+#include "fwimage.hpp"
+#include "hexrows.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
+#include "textbox.hpp"
+#include "uipaint.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr u64 kMostFile = Elf::kMaxFile;
+constexpr u32 kNone = ~0u;
+constexpr u32 kBeside = 72;  // (columns a page has before its treemap is beside it)
+
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
+
+// What the readers may see of this machine.
+BinSource disk_of() {
+    return [](const std::string& path, std::string* bytes) {
+        std::string why;
+        return fs_kind(path) == 1 && fs_read_whole(path, bytes, &why, kMostFile, {});
+    };
+}
+
+std::shared_ptr<const BinFile> read_file(const std::string& path, std::string* why, std::stop_token stop) {
+    BinInput in;
+    in.path = path, in.name = base_of(path), in.disk = disk_of();
+    std::string bytes;
+    if (!fs_read_whole(path, &bytes, why, kMostFile, stop)) return nullptr;
+    in.bytes = std::make_shared<const std::string>(std::move(bytes));
+    return bin_read(std::move(in), why);
+}
+
+// How random a kilobyte is, as a colour: from dark, all the same, to
+// bright, as random as packed or encrypted bytes (viridis, which is told
+// apart in grey too; turned round on a light background).
+void heat_colour(u8 heat, bool dark, float rgba[4]) {
+    static constexpr float kStops[][3] = {{0.267f, 0.005f, 0.329f}, {0.230f, 0.322f, 0.546f}, {0.128f, 0.567f, 0.551f}, {0.369f, 0.789f, 0.383f}, {0.993f, 0.906f, 0.144f}};
+    const float at = (dark ? static_cast<float>(heat) : 255.0f - static_cast<float>(heat)) / 255 * 4;
+    const size_t i = std::min<size_t>(static_cast<size_t>(at), 3);
+    for (size_t c = 0; c < 3; ++c) rgba[c] = std::lerp(kStops[i][c], kStops[i + 1][c], at - static_cast<float>(i));
+    rgba[3] = 1;
+}
+
+}  // namespace
+
+struct BinaryFeature::Tab : BinHost {
+    explicit Tab(BinaryFeature& feature) : f(feature) {}
+    ~Tab() override { stop.request_stop(); }
+
+    BinaryFeature& f;
+    u64 doc = 0;
+    std::string path, name;
+    std::unique_ptr<BinView> view;
+    std::stop_source stop;        // (the view's jobs: another file read, they are let go)
+    std::weak_ptr<Tab> self;
+    std::shared_ptr<const BinFile> held;  // (a part's or a flash's: read again from nothing)
+    // What was painted last, to be pressed (pixels).
+    struct Hit {
+        int x, y, w, h;
+        u32 ref;
+        bool box;  // (a treemap's, not the strip's)
+    };
+    std::vector<Hit> hits;
+    u32 over = kNone;  // (the treemap's node under the mouse)
+
+    // ---- What the inspector asks (BinHost).
+
+    void filled() override {
+        if (!view || !f.panels_.tab_open(doc)) return;
+        const BinPage& p = view->page();
+        f.panels_.view_fill(doc, p.text, p.off, p.style, p.line, p.col);
+        over = kNone;
+        f.status_.redraw();
+    }
+    void say(const std::string& text, int level) override { f.status_.notify(text, level); }
+    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+        f.status_.ask(prompt, typed, [w = self, v = view.get(), answer = std::move(answer)](const std::string& s) {
+            if (const auto t = w.lock(); t && t->view.get() == v) answer(s);
+        });
+    }
+    void ask_file(const std::string& prompt, std::function<void(const std::string&)> picked) override {
+        f.status_.ask_file(prompt, path.empty() ? std::string() : parent_of(path) + "/", [w = self, v = view.get(), picked = std::move(picked)](const std::string& s) {
+            const auto t = w.lock();
+            if (t && t->view.get() == v && !s.empty()) picked(s[0] == '/' ? s : t->f.workspace_.build_root() + "/" + s);
+        });
+    }
+    void choose(const std::string& prompt, std::vector<std::string> rows, std::function<void(int)> chosen) override {
+        f.status_.choose(prompt, std::move(rows), [w = self, v = view.get(), chosen = std::move(chosen)](int i) {
+            if (const auto t = w.lock(); t && t->view.get() == v) chosen(i);
+        });
+    }
+    void work(std::function<std::function<void()>(std::stop_token)> job) override {
+        f.job([w = self, mine = stop, job = std::move(job)](std::stop_token closing) mutable -> std::function<void()> {
+            const std::stop_callback both(closing, [&] { mine.request_stop(); });
+            std::function<void()> back = job(mine.get_token());
+            return [w, mine, back = std::move(back)] {
+                if (const auto t = w.lock(); t && !mine.stop_requested() && back) back();
+            };
+        });
+    }
+    // A path as the build had it, moved since or mapped: the file of that
+    // name beside this one, else in the folder.
+    bool source(const std::string& want, u32 line, const std::string& symbol) override {
+        std::string p = want;
+        const std::string root = f.workspace_.build_root(), base = base_of(want);
+        if (fs_kind(p) != 1 && !path.empty() && !is_remote(path)) {
+            if (const std::string beside = parent_of(path) + "/" + base; fs_kind(beside) == 1) p = beside;
+            else if (!root.empty() && !is_remote(root))
+                if (const std::vector<std::string> found = files_under(root, {"/" + base}, 5, 1); !found.empty()) p = found.front();
+        }
+        if (fs_kind(p) != 1 && !is_remote(p)) return false;
+        if (!line && !symbol.empty() && !is_remote(p)) {  // (the symbol table says the file alone: where it is written, a definition's line first)
+            std::string text;
+            const std::string bare = symbol.substr(symbol.rfind(':') == std::string::npos ? 0 : symbol.rfind(':') + 1);
+            if (fs_read(p, &text, 4u << 20)) {
+                u32 at = 0;
+                for (const std::string_view l : str_split(text, '\n')) {
+                    ++at;
+                    const size_t i = l.find(bare);
+                    if (i == std::string_view::npos || (i && is_word(l[i - 1])) || (i + bare.size() < l.size() && is_word(l[i + bare.size()]))) continue;
+                    if (!line) line = at;
+                    if (const std::string_view end = str_trim_right(l); !l.starts_with(' ') && !l.starts_with('\t') && !end.ends_with(';')) {
+                        line = at;
+                        break;
+                    }
+                }
+            }
+        }
+        return f.docs_.open_place(p, line, 0);
+    }
+    void open(const std::string& p) override { f.open(p); }
+    void open_part(size_t part) override {
+        std::string why;
+        const std::shared_ptr<const BinFile> file = bin_part(*view->file, part, &why);
+        if (!file) return f.status_.notify(view->file->parts[part].name + ": " + why, 1);
+        f.open_read(name + "(" + view->file->parts[part].name + ")", file);
+    }
+    void edit_bytes(u64 offset) override { f.views_.hex_edit(path, offset); }
+    bool layout(const std::string& spec, StructLayout* out, std::string* why) override { return f.views_.struct_layout(spec, path.empty() ? std::string() : parent_of(path), out, why); }
+    void table(const std::string& title, std::string tsv) override {
+        f.views_.open_table(title, [tsv = std::move(tsv)](std::stop_token closing, std::function<void()>, std::string* why) { return std::unique_ptr<TableSource>(CsvSource::from_bytes(tsv, "binary.tsv", closing, [](u64, u64) {}, why)); }, {});
+    }
+    std::string scratch() override {
+        const std::string dir = cache_dir() + "/inspect";
+        std::string why;
+        (void)fs_mkdirs(dir, &why);  // (what is written in it says if this failed)
+        return dir;
+    }
+
+private:
+    static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+};
+
+BinaryFeature::BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), views_(views), frame_(frame) {}
+BinaryFeature::~BinaryFeature() = default;
+
+// ---------------------------------------------------------------- opening
+
+bool BinaryFeature::opens(const std::string& path) const {
+    std::string head;
+    if (is_remote(path) || !fs_read(path, &head, 4096)) return false;
+    const BinFormat* const format = bin_format(base_of(path), head);
+    return format && format->opens;
+}
+
+bool BinaryFeature::reads(const std::string& path) const {
+    std::string head;
+    return !path.empty() && !is_remote(path) && fs_read(path, &head, 4096) && bin_format(base_of(path), head);
+}
+
+BinaryFeature::Tab* BinaryFeature::front() {
+    const auto it = docs_.front_doc() ? tabs_.find(docs_.front_doc()->id) : tabs_.end();
+    return it == tabs_.end() ? nullptr : it->second.get();
+}
+
+BinView* BinaryFeature::front_view(std::string* path) {
+    Tab* const t = front();
+    if (t && path) *path = t->path;
+    return t ? t->view.get() : nullptr;
+}
+
+BinaryFeature::Tab* BinaryFeature::tab_of(const std::string& path) {
+    std::erase_if(tabs_, [&](const auto& t) { return !panels_.tab_open(t.first); });
+    for (const auto& [_, t] : tabs_)
+        if (!path.empty() && t->path == path) return t.get();
+    return nullptr;
+}
+
+std::shared_ptr<BinaryFeature::Tab> BinaryFeature::make(const std::string& path, const std::string& name) {
+    // (In place of a new file nobody has typed in.)
+    const Doc* const was = docs_.front_doc();
+    const u64 blank = was && was->has_own_text() && was->ed.path.empty() && was->title.empty() && !was->read_only && !was->ed.modified() && !was->ed.buf.size() ? was->id : 0;
+    Doc* d = docs_.new_doc();
+    d->title = name;
+    d->read_only = d->no_numbers = d->no_minimap = true;
+    d->ed.path.clear();
+    d->code_styles = {"type", "string", "markup.heading"};  // (BinStyle's from kBinFieldA on)
+    auto t = std::make_shared<Tab>(*this);
+    t->self = t, t->doc = d->id, t->path = path, t->name = name;
+    tabs_[d->id] = t;
+    docs_.show_doc(t->doc);
+    if (blank) docs_.close_tab(blank);
+    return t;
+}
+
+bool BinaryFeature::open(const std::string& path, Then then) {
+    std::shared_ptr<Tab> t;
+    if (Tab* const have = tab_of(path)) {
+        t = tabs_[have->doc];
+        docs_.show_doc(t->doc);
+    } else {
+        t = make(path, base_of(path));
+        panels_.view_fill(t->doc, "Reading " + t->name + "\xE2\x80\xA6", {0}, {kBinMuted}, 0, 0);
+    }
+    read(t, std::move(then));
+    return true;
+}
+
+void BinaryFeature::open_read(const std::string& name, std::shared_ptr<const BinFile> file, Then then) {
+    tab_of({});  // (those closed forgotten)
+    for (const auto& [id, t] : tabs_)
+        if (t->path.empty() && t->name == name) {
+            docs_.show_doc(id);
+            t->held = file;
+            return shown(*t, std::move(file), then);
+        }
+    const std::shared_ptr<Tab> t = make({}, name);
+    t->held = file;
+    shown(*t, std::move(file), then);
+}
+
+void BinaryFeature::read(const std::shared_ptr<Tab>& t, Then then) {
+    if (t->path.empty()) return shown(*t, t->held, then);
+    job([this, w = std::weak_ptr<Tab>(t), path = t->path, then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+        std::string why;
+        std::shared_ptr<const BinFile> file = read_file(path, &why, stop);
+        return [this, w, path, file, why, then] {
+            const std::shared_ptr<Tab> tab = w.lock();
+            if (!tab || !panels_.tab_open(tab->doc)) return;
+            if (file) return shown(*tab, file, then);
+            if (tab->view) return status_.notify(base_of(path) + ": " + why, 1);  // (what was read before stays)
+            panels_.view_fill(tab->doc, base_of(path) + ": " + why, {0}, {kBinMuted}, 0, 0);
+            status_.redraw();
+        };
+    });
+}
+
+// A file read put in its tab: on the inspector's tab it was on, and its line.
+void BinaryFeature::shown(Tab& t, std::shared_ptr<const BinFile> file, const Then& then) {
+    const i64 line = t.view ? panels_.tab_cursor_line(t.doc) : BinView::kHead;
+    t.stop.request_stop();
+    t.stop = std::stop_source();
+    const std::unique_ptr<BinView> was = std::exchange(t.view, std::make_unique<BinView>(t, t.path, t.name, std::move(file)));
+    if (was) t.view->carry(*was);
+    const std::shared_ptr<Tab> keep = tabs_[t.doc];
+    if (then) then(*t.view);
+    if (t.view->page().refs.empty()) {  // (it showed no tab)
+        t.view->show(std::string(t.view->front()));
+        if (line > BinView::kHead) t.view->refresh(line);
+    }
+    frame_.theme_pick();
+}
+
+void BinaryFeature::job(std::function<std::function<void()>(std::stop_token)> work) {
+    ++busy_;
+    tasks_.job([this, work = std::move(work)](std::stop_token stop) mutable -> std::function<void()> {
+        std::function<void()> back = work(stop);
+        return [this, back = std::move(back)] {
+            --busy_;
+            if (back) back();
+        };
+    });
+}
+
+// ---------------------------------------------------------------- the commands
+
+void BinaryFeature::inspect() {
+    if (Tab* const t = front()) return t->view ? t->view->show("Overview") : void();
+    const std::string here = docs_.front_path();
+    if (reads(here)) return void(open(here));
+    status_.ask_file("Inspect the program, library, object file, archive, firmware image or linker map", here.empty() ? workspace_.build_root() + "/" : parent_of(here) + "/", [this](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string path = typed[0] == '/' || is_remote(typed) ? typed : workspace_.build_root() + "/" + typed;
+        if (is_remote(path)) return status_.notify("A binary on another machine is not read here: copy it to this one first", 1);
+        open(path);
+    });
+}
+
+std::string BinaryFeature::board_elf() {
+    const BuildTask* c = build_.board_config();
+    if (!c) return {};
+    std::string p = !c->board.elf.empty() ? c->board.elf : c->program;
+    if (!p.empty() && p[0] != '/' && !is_remote(p)) p = workspace_.build_root() + "/" + p;
+    return p;
+}
+
+void BinaryFeature::compare_ask() {
+    const auto ask = [](BinView& v) { v.show("Compare"), v.key({'c', false, 0, 0}); };
+    if (Tab* const t = front(); t && t->view) return ask(*t->view);
+    std::string path = docs_.front_path();
+    if (!reads(path)) path = board_elf();
+    if (path.empty()) return status_.notify("Open an image first, or give a run configuration a board", 1);
+    if (is_remote(path) || fs_kind(path) != 1) return status_.notify(base_of(path) + " is not here to compare: Build makes it", 1);
+    open(path, ask);
+}
+
+void BinaryFeature::compare_builds() {
+    const auto full = [this](const std::string& p) { return p[0] == '/' ? p : workspace_.build_root() + "/" + p; };
+    const std::string here = docs_.front_path();
+    status_.ask_file("Compare the sizes of (the older build)", here.empty() ? workspace_.build_root() + "/" : here, [this, full](const std::string& a) {
+        if (a.empty()) return;
+        const std::string older = full(a);
+        status_.ask_file("with (the newer build)", parent_of(older) + "/", [this, full, older](const std::string& b) {
+            if (b.empty()) return;
+            open(full(b), [older](BinView& v) {
+                if (BinTab* const t = v.tab("Compare")) static_cast<BinCompareTab*>(t)->put_file(older);
+                v.show("Compare");
+            });
+        });
+    });
+}
+
+// "Open the file as hex" on one of these: its Hex tab, the whole file.
+bool BinaryFeature::hex() {
+    const auto whole = [](BinView& v) { v.show("Hex", {BinGoal::kWhole, 0, 0, 0}); };
+    if (Tab* const t = front(); t && t->view) return whole(*t->view), true;
+    const std::string path = docs_.front_path();
+    if (!docs_.front_doc() || docs_.front_doc()->hex || !opens(path)) return false;
+    return open(path, whole);
+}
+
+bool BinaryFeature::hex_in_front() {
+    const Tab* const t = front();
+    return t && t->view && t->view->front() == "Hex";
+}
+
+bool BinaryFeature::hex_go() { return hex_in_front() && front()->view->key({'a', false, 0, 0}); }
+
+bool BinaryFeature::hex_lay() {
+    if (!hex_in_front()) return false;
+    const Doc& d = *docs_.front_doc();
+    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
+    return front()->view->key({'o', false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
+}
+
+bool BinaryFeature::hex_unlay() { return hex_in_front() && front()->view->key({'u', false, 0, 0}); }
+
+// ---------------------------------------------------------------- keys and the mouse
+
+bool BinaryFeature::key(const SDL_KeyboardEvent& k) {
+    Tab* const t = front();
+    if (!t || !t->view || k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) || !panels_.view_keys()) return false;
+    BinKey b;
+    b.shift = k.mod & SDL_KMOD_SHIFT;
+    if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) b.key = BinKey::kEnter;
+    else if (k.key == SDLK_BACKSPACE) b.key = BinKey::kBack;
+    else if (k.key == SDLK_TAB) b.key = BinKey::kTab;
+    else if (k.key > ' ' && k.key < 127) b.key = static_cast<int>(k.key);
+    else return false;
+    const Doc& d = *docs_.front_doc();
+    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
+    b.line = static_cast<u32>(line), b.col = static_cast<u32>(at - d.ed.buf.line_start(line));
+    const std::shared_ptr<Tab> keep = tabs_[t->doc];
+    if (b.key == 'r' && !b.shift) {
+        panels_.key_taken();
+        return read(keep, {}), true;
+    }
+    if (!keep->view->key(b)) return false;
+    panels_.key_taken();
+    return true;
+}
+
+bool BinaryFeature::click(u64 offset, int clicks) {
+    Tab* const t = front();
+    if (!t || !t->view) return false;
+    const std::shared_ptr<Tab> keep = tabs_[t->doc];
+    const Buffer& buf = docs_.front_doc()->ed.buf;
+    const u64 line = buf.line_of(offset), start = buf.line_start(line);
+    return keep->view->click(static_cast<u32>(line), width_of(buf.text(start, offset - start)), clicks);
+}
+
+bool BinaryFeature::mouse_down(const SDL_MouseButtonEvent& b) {
+    if (b.button != SDL_BUTTON_LEFT) return false;
+    const float density = frame_.density();
+    const int x = static_cast<int>(b.x * density), y = static_cast<int>(b.y * density);
+    for (const auto& [id, t] : tabs_) {
+        if (!panels_.on_show(id) || !t->view) continue;
+        const Tab::Hit* on = nullptr;
+        for (const Tab::Hit& h : t->hits)
+            if (x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) on = &h;  // (the deepest: the last)
+        if (!on) continue;
+        const std::shared_ptr<Tab> keep = t;
+        const Tab::Hit hit = *on;
+        docs_.show_doc(id);
+        if (hit.ref == kNone) return true;
+        hit.box ? keep->view->node(hit.ref) : keep->view->block(hit.ref);
+        return true;
+    }
+    return false;
+}
+
+bool BinaryFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
+    const float density = frame_.density();
+    const int x = static_cast<int>(m.x * density), y = static_cast<int>(m.y * density);
+    for (const auto& [id, t] : tabs_) {
+        u32 over = kNone;
+        for (const Tab::Hit& h : t->hits)
+            if (h.box && x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) over = h.ref;
+        if (over != t->over) t->over = over, status_.redraw();
+    }
+    return false;  // (the text under it still sees the mouse: its pointer)
+}
+
+// ---------------------------------------------------------------- painting
+
+namespace {
+
+struct Painter {
+    UiPaint& ui;
+    const Theme& theme;
+    float scale;
+    float pt;     // (the words' size)
+    int row;      // (and their height)
+    int px;       // (a point, at least one pixel)
+    bool dark;
+
+    void ring(int x, int y, int w, int h, int by, const float* rgba) const {
+        ui.rect(x - by, y - by, w + 2 * by, by, rgba), ui.rect(x - by, y + h, w + 2 * by, by, rgba);
+        ui.rect(x - by, y, by, h, rgba), ui.rect(x + w, y, by, h, rgba);
+    }
+};
+
+// The sections in a row, each as wide as its size, a kilobyte or more a
+// band, coloured by how random it is; their names over them where they fit.
+void paint_strip(const Painter& p, const BinPage::Strip& strip, int x, int y, int w, int ch, const std::function<void(int, int, int, int, u32)>& hit) {
+    const float* const muted = p.theme.palette[kInkMuted];
+    const std::vector<int> edges = bin_edges(strip.blocks, w, 4 * p.px);
+    const int top = y + ch, h = ch + ch / 2;
+    for (size_t i = 0; i < strip.blocks.size(); ++i) {
+        const BinPage::Block& b = strip.blocks[i];
+        const int bx = x + edges[i], bw = std::max(p.px, edges[i + 1] - edges[i] - p.px);
+        if (!b.heat || b.heat->empty()) {
+            p.ui.rect(bx, top, bw, h, muted, 0, 0.18f);  // (nothing of it in the file)
+        } else {
+            const std::vector<u8>& heat = *b.heat;
+            const int bands = std::min<int>(static_cast<int>(heat.size()), std::max(1, bw / p.px));
+            for (int k = 0; k < bands;) {
+                const auto level = [&](int n) { return heat[heat.size() * static_cast<size_t>(n) / static_cast<size_t>(bands)]; };
+                int to = k + 1;
+                while (to < bands && level(to) == level(k)) ++to;  // (alike: one box)
+                float rgba[4];
+                heat_colour(level(k), p.dark, rgba);
+                const int x0 = bx + bw * k / bands, x1 = bx + bw * to / bands;
+                p.ui.rect(x0, top, x1 - x0, h, rgba);
+                k = to;
+            }
+        }
+        if (b.ref == strip.chosen) p.ring(bx, top, bw, h, p.px * 2, p.theme.fg);
+        const int name = p.ui.text_w(b.label, p.pt, b.ref == strip.chosen);
+        if (name + 4 * p.px <= bw) p.ui.text(bx, y, ch, b.label, p.pt, b.ref == strip.chosen ? p.theme.fg : muted, b.ref == strip.chosen);
+        hit(bx, y, bw, top + h - y, b.ref);
+    }
+    // What the colours say, under it at the right.
+    const int ly = top + h + 2 * p.px, bar = 60 * p.px, lw = p.ui.text_w("all the same", p.pt), rw = p.ui.text_w("random: packed or encrypted", p.pt);
+    int lx = x + w - lw - rw - bar - 16 * p.px;
+    if (lx < x) return;
+    p.ui.text(lx, ly, p.row, "all the same", p.pt, muted), lx += lw + 8 * p.px;
+    for (int k = 0; k < 20; ++k) {
+        float rgba[4];
+        heat_colour(static_cast<u8>(k * 255 / 19), p.dark, rgba);
+        p.ui.rect(lx + bar * k / 20, ly + p.row / 3, bar * (k + 1) / 20 - bar * k / 20, p.row / 3, rgba);
+    }
+    p.ui.text(lx + bar + 8 * p.px, ly, p.row, "random: packed or encrypted", p.pt, muted);
+}
+
+// An archive member by its own name: "libc_a-printf.o", not "libc_nano.a(libc_a-printf.o)".
+std::string_view member_name(std::string_view name) {
+    const size_t open = name.find(".a(");
+    return open != std::string_view::npos && name.ends_with(')') ? name.substr(open + 3, name.size() - open - 4) : name;
+}
+
+// A node's children as boxes, and theirs in them.
+void paint_tree(const Painter& p, const SizeTree& t, u32 node, u32 over, int x, int y, int w, int h, const std::function<void(int, int, int, int, u32)>& hit) {
+    const float* const tints[] = {p.theme.palette[kInkAccent], p.theme.palette[kInkAdded], p.theme.palette[kInkChanged], p.theme.palette[kInkDiagnostic + 1]};
+    const SizeNode& z = t.nodes[node];
+    const int head = p.row;
+    p.ui.text(x, y, head, node ? t.path(node) + "  " + size_words(z.size) : std::string("Where the bytes are"), p.pt, p.theme.palette[kInkMuted], false, w);
+    const int foot = p.row, mh = h - head - foot;
+    if (mh < 3 * p.row) return;
+    std::vector<std::pair<u32, int>> first;  // (a first-level box's tint, for its children)
+    std::vector<int> ring;
+    for (const SizeBox& b : size_treemap(t, node, static_cast<float>(w), static_cast<float>(mh), 2)) {
+        const SizeNode& n = t.nodes[b.node];
+        if (b.level == 2 && t.nodes[n.parent].kids.size() == 1) continue;  // (one box in one: nothing to say)
+        int tint = 0;
+        if (b.level == 1) tint = static_cast<int>(first.size()) % 4, first.push_back({b.node, tint});
+        else
+            for (const auto& [of, k] : first)
+                if (of == n.parent) tint = k;
+        const int bx = x + static_cast<int>(std::lround(b.x)), by = y + head + static_cast<int>(std::lround(b.y));
+        const int bw = std::max(1, x + static_cast<int>(std::lround(b.x + b.w)) - bx - p.px), bh = std::max(1, y + head + static_cast<int>(std::lround(b.y + b.h)) - by - p.px);
+        const bool quiet = n.kind == SizeNode::kFill || n.kind == SizeNode::kDiscarded || n.kind == SizeNode::kLoadCopy;
+        p.ui.rect(bx, by, bw, bh, quiet ? p.theme.palette[kInkMuted] : tints[tint], 2.0f * p.scale, b.level == 1 ? 0.28f : 0.34f);
+        hit(bx, by, bw, bh, b.node);
+        if (b.node == over) ring = {bx, by, bw, bh};
+        if (bw < 40 * p.px || bh < p.row) continue;
+        const std::string name(member_name(n.name));
+        const bool nested = b.level == 1 && n.kids.size() > 1 && bh > 3 * p.row;
+        p.ui.text(bx + 4 * p.px, nested || bh < 2 * p.row ? by : by + (bh - p.row) / 2, p.row, b.level == 1 ? name + "  " + size_words(n.size) : name, p.pt, p.theme.fg, b.level == 1, bw - 8 * p.px);
+    }
+    if (!ring.empty()) p.ring(ring[0], ring[1], ring[2], ring[3], 2 * p.px, p.theme.fg);
+    if (over < t.nodes.size()) {
+        const SizeNode& n = t.nodes[over];
+        char share[24] = "";
+        if (z.size) std::snprintf(share, sizeof share, "  %.1f%%", 100.0 * static_cast<double>(n.size) / static_cast<double>(z.size));
+        p.ui.text(x, y + h - foot, foot, n.name + "  " + size_words(n.size) + share + (n.why.empty() ? "" : "  pulled in by " + n.why), p.pt, p.theme.fg, false, w);
+    }
+}
+
+}  // namespace
+
+void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font, float scale) {
+    if (tabs_.empty()) return;
+    for (const auto& [_, t] : tabs_) t->hits.clear();
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        const TextView& v = fd.views[vi];
+        const auto it = tabs_.find(v.grid.doc);
+        if (it == tabs_.end() || !it->second->view) continue;
+        Tab& tab = *it->second;
+        const BinPage& page = tab.view->page();
+        const Font& f = v.font ? *v.font : font;
+        const int cw = f.cell_w(), ch = f.cell_h();
+        const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw, y0 = v.y - static_cast<int>(v.origin[1]);
+        const int w = v.x + v.w - x0 - cw;
+        if (w < 12 * cw) continue;
+        const float lum = 0.2126f * theme.bg[0] + 0.7152f * theme.bg[1] + 0.0722f * theme.bg[2];
+        const float pt = std::clamp(f.px() / std::max(scale, 0.5f) * 0.82f, 9.0f, 14.0f);
+        const Painter p{ui, theme, scale, pt, static_cast<int>(std::lround(pt * scale * 1.5f)), std::max(1, static_cast<int>(std::lround(scale))), lum < 0.5f};
+        ui.after(fd.popup_count);
+        ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
+        if (!page.strip.blocks.empty())
+            if (const i64 r = v.grid.row_of(page.strip.at); r >= 0)
+                paint_strip(p, page.strip, x0, y0 + static_cast<int>(r) * ch, w, ch, [&](int x, int y, int bw, int bh, u32 ref) { tab.hits.push_back({x, y, bw, bh, ref, false}); });
+        if (page.tree && page.node < page.tree->nodes.size() && !page.tree->nodes[page.node].kids.empty()) {
+            // (It stays in the window as the tree scrolls, under the tabs and the totals while they are seen.)
+            const i64 r = v.grid.row_of(BinView::kHead + 2);
+            const int top = r >= 0 ? y0 + static_cast<int>(r) * ch : v.y, h = v.y + v.h - top - ch / 2;
+            const bool beside = static_cast<u32>(w / cw) >= kBeside;
+            if ((beside || page.tree_whole) && h > 6 * ch) {
+                const int mw = page.tree_whole ? w : w * 48 / 100, mx = x0 + w - mw;
+                ui.rect(mx - cw, top, mw + 2 * cw, v.y + v.h - top, theme.bg);
+                tab.hits.push_back({mx - cw, top, mw + 2 * cw, v.y + v.h - top, kNone, true});
+                paint_tree(p, *page.tree, page.node, tab.over, mx, top, mw, h, [&](int x, int y, int bw, int bh, u32 ref) { tab.hits.push_back({x, y, bw, bh, ref, true}); });
+            }
+        }
+        ui.unclip();
+    }
+}
+
+// (The tests: the front inspector's page; "strip", "boxes": what is painted,
+// by name; "click:NAME": a press on a block or a box so named.)
+std::string BinaryFeature::dump(const std::string& arg) {
+    Tab* const t = front();
+    if (!t || !t->view) return "no inspector";
+    const BinPage& p = t->view->page();
+    std::string out;
+    if (arg == "strip") {
+        const std::vector<int> edges = bin_edges(p.strip.blocks, 1000, 4);
+        for (size_t i = 0; i < p.strip.blocks.size(); ++i) {
+            const BinPage::Block& b = p.strip.blocks[i];
+            u32 most = 0;
+            if (b.heat)
+                for (const u8 h : *b.heat) most = std::max<u32>(most, h);
+            out += (out.empty() ? "" : " | ") + b.label + " " + std::to_string(edges[i + 1] - edges[i]) + (b.heat ? " heat " + std::to_string(most) : " zeroed") + (b.ref == p.strip.chosen ? " chosen" : "");
+        }
+        return out.empty() ? "no strip" : out;
+    }
+    if (arg == "boxes") {
+        if (!p.tree) return "no treemap";
+        out = p.node ? p.tree->path(p.node) : std::string("all");
+        for (const SizeBox& b : size_treemap(*p.tree, p.node, 1200, 750, 1))
+            out += " | " + p.tree->nodes[b.node].name + " " + std::to_string(std::lround(b.w)) + "x" + std::to_string(std::lround(b.h));
+        return out;
+    }
+    if (arg.starts_with("click:")) {
+        const std::string want = arg.substr(6);
+        const std::shared_ptr<Tab> keep = tabs_[t->doc];
+        for (const BinPage::Block& b : p.strip.blocks)
+            if (b.label == want) return keep->view->block(b.ref), "clicked " + want;
+        if (p.tree)
+            for (const SizeBox& b : size_treemap(*p.tree, p.node, 1200, 750, 2))
+                if (p.tree->nodes[b.node].name == want) return keep->view->node(b.node), "clicked " + want;
+        return "no " + want;
+    }
+    out = panels_.tab_text(t->doc);
+    for (char& c : out)
+        if (c == '\n') c = '|';
+    return out;
+}
+
+}  // namespace blit

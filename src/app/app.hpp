@@ -96,7 +96,6 @@ class FpgaResultsFeature;
 class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
-class SizeFeature;
 class FpgaUseFeature;
 class ContainersFeature;
 class SlurmFeature;
@@ -104,6 +103,7 @@ class GitLabFeature;
 class GpuDumpFeature;
 class JsonTreeFeature;
 class IlaFeature;
+class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
 class DesignGraphFeature;
@@ -674,8 +674,8 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
-    // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
+    // The binary inspector (appbinary.cpp): programs, libraries, object files, archives, firmware images; where their bytes are; two compared.
+    // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     // The optimisation remarks last read ("Read the optimisation remarks…"),
@@ -1285,9 +1285,10 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     // The hex editor (apphex.cpp).
-    void hex_open(const std::string& path);
+    void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
+    void hex_to(u64 byte);  // the cursor put on it
     void hex_struct(const std::string& spec);
     bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
@@ -1992,7 +1993,7 @@ private:
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
     NetlistFeature& netlist();
-    SizeFeature& size_view();
+    BinaryFeature& binary();
     FpgaUseFeature& fpga_use();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
