@@ -380,5 +380,8 @@ bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* o
 // or one of its others, and its layout. A last line "lit ID" lights that box (diagram_lit adds it).
 bool memmap_source(std::string_view src);
 bool memmap_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
+// An HLS schedule (hlsscheddraw.cpp has its text): a source whose first line is "hlsschedule", and its layout; "lit ID" as a memory map's.
+bool hls_schedule_source(std::string_view src);
+bool hls_schedule_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 
 }  // namespace blit

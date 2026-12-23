@@ -253,6 +253,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `d2parse.cpp`: D2's text read into its maps (d2.hpp).
 - `dap.cpp, dap.hpp`: A debugger, through the Debug Adapter Protocol
 - `datafile.cpp, datafile.hpp`: Data files shown in the table view (tabletabs.hpp) that are not text
+- `datagen.cpp, datagen.hpp`: Test data and lookup tables made from one line, a recipe
 - `debugformat.cpp, debugformat.hpp`: A language's own debugger formatters
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
@@ -324,6 +325,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hexdiff.cpp, hexdiff.hpp`: Two files' bytes compared (milestone 24's hex diff)
 - `hipify.cpp, hipify.hpp`: HIPIFY's statistics: what `hipify-clang --print-stats` prints after it ports CUDA to HIP ("[HIPIFY] info: file 'x.cu' statistics:", its counts, then its refe...
 - `hls.cpp, hls.hpp`: Vitis HLS (C/C++ to RTL)
+- `hlsschedbambu.cpp`: Bambu's schedules (hlsschedule.hpp has the model), from what the open tool writes of a function when it is asked for its graphs (--print-dot), in HLS_output/...
+- `hlsscheddraw.cpp`: An HLS schedule drawn (hlsschedule.hpp has the schedule, diagram.hpp the drawing)
+- `hlsschedguess.cpp`: The C or C++ lines of a schedule whose tool names none (hlsschedule.hpp)
+- `hlsschedule.cpp, hlsschedule.hpp`: High-level synthesis schedules (C or C++ to RTL)
+- `hlsschedvitis.cpp`: Vitis HLS's schedules (hlsschedule.hpp has the model)
 - `holders.cpp, holders.hpp`: Who holds a device or a port (the Machine tab's "who holds it")
 - `htmldoc.cpp, htmldoc.hpp`: The HTML reader: a documentation page's HTML (cppreference's, Sphinx's, Doxygen's, a man page's on man7.org, a notebook's text/html) parsed with lexbor (thir...
 - `httpask.cpp, httpask.hpp`: An HTTP request as curl is asked to make it, and curl's output as the answer
@@ -441,6 +447,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
 - `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
+- `numformat.cpp, numformat.hpp`: The formats a number is kept in, in a chip or a program
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
@@ -682,6 +689,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
+- `appdatagen.cpp, appdatagen.hpp`: Test data and lookup tables generated from a recipe (datagen.hpp)
 - `appdebug.cpp, appdebug.hpp`: Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has the debugger's own state and logic)
 - `appdebugdata.cpp, appdebugdata.hpp`: The debugger's data views (appdebugdata.cpp)
 - `appdebugview.cpp`: A debugged program's value in a view of its own
@@ -746,7 +754,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphex.cpp`: The hex editor: "Open the file as hex" shows a file's bytes in a tab of their own, sixteen to a row (offset, the bytes in hex, the same as text), and the byt...
 - `apphexdiff.cpp, apphexdiff.hpp`: Two files compared byte by byte (or as notebooks, PDFs, lines) in a tab of their own (apphexdiff.cpp)
 - `apphistory.cpp, apphistory.hpp`: Local history (apphistory.cpp, over history.hpp)
-- `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp)
+- `apphls.cpp, apphls.hpp`: "Run the HLS C simulation", "Run HLS synthesis" and "Run the HLS C/RTL co-simulation" (apphls.cpp), and "Show the HLS schedule", of whichever HLS tool ran last
 - `apphwscripts.cpp, apphwscripts.hpp`: Hardware for scripts (blit.hardware in Lua, luaapi_hardware.cpp)
 - `appila.cpp, appila.hpp`: "Show the ILA" and "Show the VIO probes" (appila.cpp)
 - `appimage.cpp, appimage.hpp`: Pictures (appimage.cpp)

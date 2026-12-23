@@ -90,7 +90,7 @@ DOMAINS = {
     "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
-        aligntext numbercol mdtable matrixedit tableedit numbuf""",
+        aligntext numbercol numformat datagen mdtable matrixedit tableedit numbuf""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
@@ -107,7 +107,7 @@ DOMAINS = {
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist tclread srcplan srcgraph conread constraints pins report fpgapareto
-        fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
+        fpgaresults fpgahistory fpgatrenddraw moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svconfig svcov svlog svregress
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck waveflow wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause appfuzz apphls appila apptrig appdesigngraph appbusregs appregagree appcosim applintwaive appreport
@@ -177,7 +177,7 @@ DOMAINS = {
     # what blit says of itself, the editorconfig, text transformed.
     "editor": """logread appstudio appvimfeature appvim.hpp appfindfile appfind.hpp findbox
         appleader dired appdired appdiag applog appscratch apparchive appeditorconfig
-        toolchains appdoctor appcolumns texttransform apptransform""",
+        toolchains appdoctor appcolumns appdatagen texttransform apptransform""",
 }
 
 # What each domain rests on, and so may include, in two tiers. The logic

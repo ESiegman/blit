@@ -126,6 +126,7 @@ class FwLibsFeature;
 class BitFieldsFeature;
 class NumberFeature;
 class ColumnsFeature;
+class DatagenFeature;
 struct TextChange;
 class TransformFeature;
 class PacksFeature;
@@ -2018,6 +2019,7 @@ private:
     BitFieldsFeature& bit_fields();
     NumberFeature& number_tools();
     ColumnsFeature& column_tools();
+    DatagenFeature& datagen();
     TransformFeature& transforms();
     PacksFeature& packs();
     CaptureFeature& frame_capture();
@@ -2663,7 +2665,8 @@ public:
         kNeedReady = 1u << 6,   // (with those: the target's tools here, to act on it: flash, program)
         kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
         kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project
-        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedMatlab | kNeedHls,
+        kNeedHlsRun = 1u << 22,  // a run of any HLS tool with its schedule, or a kNeedHls project
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedMatlab | kNeedHls | kNeedHlsRun,
         kNeedWaves = 1u << 8,    // waves in front
         kNeedTerm = 1u << 9,     // a terminal in front
         kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front

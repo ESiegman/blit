@@ -18,6 +18,7 @@
 #include "appdocs.hpp"
 #include "applibrary.hpp"
 #include "appnotelinks.hpp"
+#include "appdatagen.hpp"
 #include "appnumber.hpp"
 #include "builds.hpp"
 #include "fsio.hpp"
@@ -57,7 +58,7 @@ void App::vim_create() {
 #endif
     // (Commands with a capital: the scripts', and blit's own for plugins, which make a Lua state when there is none.)
     vim_->has_user_command = [this](std::string_view name) {
-        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugRestore", "PlugLoad", "PlugReload", "PlugUnload", "Calc", "Undotree", "Hex", "Scratch", "Clipboard"};
+        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugRestore", "PlugLoad", "PlugReload", "PlugUnload", "Calc", "Generate", "Undotree", "Hex", "Scratch", "Clipboard"};
         if (std::ranges::find(kPlug, name) != std::end(kPlug)) return true;
         return script_has_command(name);
     };
@@ -406,8 +407,9 @@ bool App::vim_list(const VimRequest& q) {
             if (name == x) return true;
         return false;
     };
-    // blit's own, for Vim's command line: :Calc EXPR, :Undotree, :Hex, :Scratch, :Clipboard.
+    // blit's own, for Vim's command line: :Calc EXPR, :Generate RECIPE, :Undotree, :Hex, :Scratch, :Clipboard.
     if (is({"Calc"})) return number_tools().calc_open(q.arg), true;
+    if (is({"Generate"})) return datagen().open(q.arg), true;
     if (is({"Undotree"})) return undo_tree_show(), true;
     if (is({"Hex"})) return hex_open(q.arg), true;
     if (is({"Scratch"})) return tab_new(), true;

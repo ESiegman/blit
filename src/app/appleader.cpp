@@ -251,6 +251,8 @@ std::vector<Leaf> leader_tree() {
     cmd("E#+", "add to each\xE2\x80\xA6", "Add to the numbers selected\xE2\x80\xA6");
     cmd("E#*", "multiply each\xE2\x80\xA6", "Multiply the numbers selected\xE2\x80\xA6");
     cmd("E#s", "sum", "Sum the numbers selected");
+    cmd("E#g", "generate table / data\xE2\x80\xA6", "Generate a table or test data\xE2\x80\xA6");
+    cmd("E#r", "generate again", "Generate the file's data again");
 
     group("E|", "table / matrix");
     cmd("E|h", "column left", "Move the table's column left");
@@ -929,6 +931,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
     cmd("hvz", "HLS co-simulation", "Run the HLS C/RTL co-simulation");
     cmd("hvx", "HLS report", "Show the HLS report");
+    cmd("hvJ", "HLS schedule", "Show the HLS schedule");
     cmd("hvq", "clangd for HLS headers", "Point clangd at Vitis HLS's headers");
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");

@@ -5,7 +5,7 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 On this page:
 
 - [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
-- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
+- [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Generated tables and test data](#generated-tables-and-test-data) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -1126,6 +1126,84 @@ goes with the row. Sizes in the declaration follow: `int m[2][3]`,
 different lengths have no columns to edit, and one plane of a deeper array
 in Python or Rust keeps its size (its rows and columns only move); blit
 says so.
+
+### Generated tables and test data
+
+**Generate a table or test data…** (`\E#g`, or `:Generate RECIPE`) makes a
+lookup table, a bit sequence, random numbers or UUIDs from one line, its
+recipe, with no script to write. It lists recipes to start from; choose one
+to change it, or type your own. A mistake is said under the line, with what
+was typed still in it.
+
+| Recipe | Makes |
+|---|---|
+| `table sin(2*pi*i/n) n=256 format=Q1.15 name=sine` | a sine, one turn of it |
+| `table exp(-x*x/2) x=-4..=4 n=65 format=UQ1.15` | a formula over a range of `x` |
+| `prbs7 n=16 format=u8 seed=0x7f` | pseudo-random bits, in words of 8 |
+| `random n=64 format=i16 from=-1000 to=1000 seed=7` | random numbers, both ends among them |
+| `uuid n=4 seed=7` | UUIDs (version 4) |
+
+In a C or C++ file it goes in as an array at the cursor: on its line if
+that is blank, else above it.
+
+```c
+// blit: generate table sin(2*pi*i/n) n=8 format=Q1.15 name=sine as=c
+static const int16_t sine[8] = {
+         0,  23170,  32767,  23170,      0, -23170, -32768, -23170
+};
+// blit: end
+```
+
+The comments keep the recipe with the data. With the cursor in it,
+**Generate a table or test data…** asks with that recipe to change, and
+puts the new data in place of the old. **Generate the file's data again**
+(`\E#r`) makes everything in the file again from its recipes, and says how
+much changed. The same recipe and seed give the same data. A recipe comment
+typed by hand, with no data under it yet, is filled in too. Each is one
+undo step.
+
+What a recipe may say, each as `KEY=VALUE` with no blanks in it:
+
+| | |
+|---|---|
+| `n` | how many values, up to 262144 (`n=1<<10` works) |
+| `format` | `u1` to `u64`, `i1` to `i64`; fixed point as `Q1.15` (signed) or `UQ0.16`, the two numbers adding up to its bits; `f16`, `bf16`, `f32`, `f64`. `i32` for a table unless said, `u32` for random numbers |
+| `as` | `c`, `mem` (Verilog's `$readmemh`) or `plain` (a number a line) |
+| `name` | the C array's name |
+| `base` | `dec`, `hex` or `bin`; `as=mem base=bin` is for `$readmemb` |
+| `at` | `as=mem`: the address the words start at (`@100`) |
+| `note` | `no` leaves the comments out, `yes` puts them in plain numbers too, as `#` lines |
+| `x` | a table: the range of `x`, `0..1` with its end left out or `0..=1` with it (`0..1` unless said) |
+| `round` | a table: `nearest` (a half away from zero), `floor` or `zero` |
+| `overflow` | a table, where a value does not fit: `saturate` holds it at the limit, `wrap` keeps its low bits, `error` stops |
+| `seed` | the others: where they start. One left out is chosen and written into the recipe |
+| `from`, `to` | random numbers: the least and the most |
+| `order`, `invert` | a bit sequence: `msb` or `lsb`, the first bit's place in its word; `yes` turns every bit over |
+
+**The formula** is worked out for each `i` from 0 to `n - 1`, as the
+[calculator](files.md#numbers-and-the-calculator) does, with its functions,
+except that `/` always divides exactly (`i/n` is a fraction). `1<<(i%8)`
+walks a one, `i^(i>>1)` is a Gray code. Integers stay integers up to 64
+bits; `u64` takes them as their bits. blit says the least and the most
+value, and how many did not fit.
+
+**Bit sequences** are `prbs7`, `prbs9`, `11`, `13`, `15`, `20`, `23`, `29`
+and `31`, with the standards' polynomials, or one of your own up to `x^64`:
+`prbs x^16+x^14+x^13+x^11+1`. The seed is the shift register's start (all
+ones unless said). Some standards send PRBS15, 23, 29 and 31 inverted:
+`invert=yes`.
+
+**In a Verilog or VHDL file** the data is made as a memory file, in a new
+tab to save beside the source. In a `.mem` file it goes in at the cursor.
+Anywhere else it is plain numbers, without the comments. `as=` chooses
+another form; one that does not belong in the file in front opens in a new
+tab. In C, `f16` and `bf16` are written as their bits (`uint16_t`), and the
+array's types are those of `<stdint.h>`.
+
+The random numbers are blit's own and the same on every machine. They are
+for tests: anyone with the seed can make them (and the UUIDs) again, so
+they are no keys. A formula's functions are the machine's, which can differ
+in a double's last digit.
 
 ### Snippets
 

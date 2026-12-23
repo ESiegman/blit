@@ -64,6 +64,7 @@ target_sources(blit PRIVATE
   cython.cpp
   dap.cpp
   datafile.cpp
+  datagen.cpp
   debugformat.cpp
   debugger.cpp
   debugtext.cpp
@@ -142,6 +143,11 @@ target_sources(blit PRIVATE
   hexdiff.cpp
   hipify.cpp
   hls.cpp
+  hlsschedbambu.cpp
+  hlsscheddraw.cpp
+  hlsschedguess.cpp
+  hlsschedule.cpp
+  hlsschedvitis.cpp
   holders.cpp
   htmldoc.cpp
   httpask.cpp
@@ -196,6 +202,7 @@ target_sources(blit PRIVATE
   memtext.cpp
   numbercol.cpp
   numbuf.cpp
+  numformat.cpp
   refslot.cpp
   regsource.cpp
   regagree.cpp

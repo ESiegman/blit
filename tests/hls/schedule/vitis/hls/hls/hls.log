@@ -1,0 +1,10 @@
+INFO: [HLS 200-1510] Running: csynth_design 
+INFO: [HLS 200-42] -- Implementing module 'fir_Pipeline_MAC' 
+INFO: [SCHED 204-61] Pipelining loop 'MAC'.
+WARNING: [HLS 200-880] The II Violation in module 'fir_Pipeline_MAC' (loop 'MAC'): Unable to enforce a carried dependence constraint (II = 1, distance = 1, offset = 1) between 'store' operation ('store_ln8', src/fir.cpp:8) of variable 'add', src/fir.cpp:8 on local variable 'acc' and 'load' operation ('acc_load', src/fir.cpp:8) on local variable 'acc'.
+WARNING: [HLS 200-880] The II Violation in module 'fir_Pipeline_MAC' (loop 'MAC'): Unable to enforce a carried dependence constraint (II = 2, distance = 1, offset = 1) between 'store' operation ('store_ln8', src/fir.cpp:8) of variable 'add', src/fir.cpp:8 on local variable 'acc' and 'load' operation ('acc_load', src/fir.cpp:8) on local variable 'acc'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 4, Depth = 9, loop 'MAC'
+INFO: [HLS 200-42] -- Implementing module 'fir' 
+INFO: [SCHED 204-61] Pipelining loop 'SMOOTH'.
+WARNING: [HLS 200-885] The II Violation in module 'fir' (loop 'SMOOTH'): Unable to schedule 'load' operation ('h_load_1', src/fir.cpp:13) on array 'h' due to limited memory ports (II = 1). Please consider using a memory core with more ports or partitioning the array 'h'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 3, Depth = 3, loop 'SMOOTH'

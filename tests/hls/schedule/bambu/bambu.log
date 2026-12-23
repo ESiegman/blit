@@ -1,0 +1,14 @@
+  Memory allocation information:
+    Time to perform memory allocation: 0.00 seconds
+
+  Scheduling Information of function dot:
+      Res=MEMORY_CTRL_1-1 #Op=2 #Res=1 newResMII=2
+      resMII=2
+      recMII=1
+      minII=2
+      maxII=4
+      II=2 solution found for loop (BB3)
+    Number of control steps: 6
+    Minimum slack: 1.4
+    Estimated max frequency (MHz): 116.279
+    Time to perform scheduling: 0.01 seconds
