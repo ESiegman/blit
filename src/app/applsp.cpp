@@ -3411,7 +3411,7 @@ void LspFeature::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown" && !hdl_source_name(docs_.front_doc()->ed.path)) || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
+    if (!hover_answers() || a.comp_open || frame_.dragging() || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= docs_.front_doc()->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = docs_.front_doc()->ed.buf.line_start(line), end = docs_.front_doc()->ed.line_end(line);
@@ -3431,9 +3431,16 @@ void LspFeature::hover_quiet() {
     if (a.hover_open && !a.hover_at_cursor) lsp_close(kPopHover);
 }
 
+// Whether the mouse resting on the text in front may have something said of
+// it: by a server, a plugin or the debugger, or by blit itself (Markdown's
+// math, an HDL source's slices).
+bool LspFeature::hover_answers() {
+    return lsp_->ready() || code_.script_sources(true) || debug_.debug_stopped() || docs_.front_language() == "markdown" || hdl_source_name(docs_.front_doc()->ed.path);
+}
+
 void LspFeature::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_->ready() && !code_.script_sources(true) && !debug_.debug_stopped() && docs_.front_language() != "markdown") return;  // (Markdown's math needs none of them)
+    if (!hover_answers()) return;
     a.mouse_x = x;
     a.mouse_y = y;
     const int cw = frame_.text_cw(), ch = frame_.text_ch();

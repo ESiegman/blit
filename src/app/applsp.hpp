@@ -199,6 +199,7 @@ public:
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
     bool hover_to_docs();  // a second K on the hover: it in the Docs tab (appdocs.hpp)
+    bool hover_answers();
     void bits_said(u64 off, const std::vector<struct BitsLine>& said);
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
