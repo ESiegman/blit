@@ -96,7 +96,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build cargo buildkeep buildsdk cmakeproj ninjalog ninjaprogress vscode projenv simrun",
+    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk cmakeproj ninjalog ninjaprogress vscode projenv simrun",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -121,7 +121,7 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs shellint streamtab serialtab linktab appterm.hpp appterms",
     "embedded": """provlog can ble usbdesc espparts ulp pins mcuboot secboot trustzone irqshare
-        energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
+        energy memmap memmapdraw memmapld handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
@@ -187,7 +187,7 @@ DOMAINS = {
 # names. Each tier is in order from the bottom, each domain after those it
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
-    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data",
+    "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "embedded": "data devices",
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",

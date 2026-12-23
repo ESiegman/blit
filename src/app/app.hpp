@@ -142,6 +142,7 @@ class ExitsFeature;
 class IrFeature;
 class IrGraphFeature;
 class MemmapFeature;
+class HandoffFeature;
 class PassesFeature;
 class SigSyncFeature;
 class SqlFeature;
@@ -2028,6 +2029,7 @@ private:
     IrFeature& ir();
     IrGraphFeature& ir_graphs();
     MemmapFeature& memory_maps();
+    HandoffFeature& handoffs();
     PassesFeature& passes();
     SigSyncFeature& signatures();
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)

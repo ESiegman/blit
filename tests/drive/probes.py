@@ -308,7 +308,7 @@ def test_the_board_read(t):
     t.check(
         "a flash tool it does not know: said",
         said("builddump"),
-        'blit: .blit/run.json: esp\'s board.flash is one of "esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd"',
+        'blit: .blit/run.json: esp\'s board.flash is one of "esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd", "xsdb"',
     )
     t.write("board/.blit/run.json", '{"configurations": [{"name": "esp", "program": "build/app.elf", "board": "ttyACM0"}]}\n')
     t.check("a board that is not an object: said", said("builddump"), "blit: .blit/run.json: esp's board is an object")

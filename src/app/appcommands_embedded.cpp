@@ -24,6 +24,7 @@
 #include "appirqshare.hpp"
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
+#include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
 #include "apppio.hpp"
@@ -163,6 +164,11 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Add a region to the memory map\xE2\x80\xA6", {}, [this] { memory_maps().add(true); });
     cmds.own("Add a section to the memory map\xE2\x80\xA6", {}, [this] { memory_maps().add(false); });
     cmds.own("Change the memory map's line\xE2\x80\xA6", {}, [this] { memory_maps().change(); });
+    // Software for the processor in an FPGA design (apphandoff.cpp).
+    cmds.own("Make software for a hardware handoff\xE2\x80\xA6", {}, [this] { handoffs().make(); });
+    cmds.own("Update the software from its hardware handoff", {}, [this] { handoffs().update(); });
+    cmds.own("Show the hardware handoff", {}, [this] { handoffs().show(); });
+    cmds.own("Program the FPGA, load the program and debug it", {}, [this] { handoffs().debug(); });
     cmds.own("Show where the bytes are", {}, [this] { builds().build_when_ready([this] { size_view().open(); }); }).needs |= kNeedMcu;  // (the folder's tasks read first: its board's ELF)
     cmds.own("Compare the firmware image with another build\xE2\x80\xA6", {}, [this] { fwimage().compare_ask(); });
     cmds.renamed("Compare with another image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
