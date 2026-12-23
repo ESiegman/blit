@@ -83,7 +83,7 @@ constexpr int kEnter = BinKey::kEnter, kBack = BinKey::kBack, kTab = BinKey::kTa
 
 void overview() {
     Seen s("prog-x64.elf");
-    s.want("overview", {" 1 Overview ", " 7 Compare ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
+    s.want("overview", {" 1 Overview ", " 7 Compare ", " 8 Debug info ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
     check("a strip of its sections", s.v.page().strip.blocks.size() > 10 && s.v.page().refs[s.v.page().strip.at] == BinPage::kNoRef);
     check("a page's lines and refs go together", s.v.page().refs.size() == static_cast<size_t>(std::count(s.text().begin(), s.text().end(), '\n')));
     s.press(kEnter, "libhelp.so");
@@ -104,7 +104,7 @@ void overview() {
     check("the next tab", s.v.front() == "Sections");
     s.press(kTab, {}, true);
     s.press(kTab, {}, true);
-    check("and round to the last", s.v.front() == "Compare");
+    check("and round to the last", s.v.front() == "Debug info");
     check("a click on a tab's word", s.v.click(0, 14, 1) && s.v.front() == "Sections");
     Seen a("libprog.a");
     a.want("an archive", {"Files in it  2", "prog.o", "x86-64 object"});
@@ -315,6 +315,146 @@ void again() {
 
 }  // namespace
 
+// The Size tab's other ways to add the bytes up, and another build beside them.
+void size_by() {
+    Seen s("../debuginfo/gcc5.elf");
+    s.v.show("Size");
+    s.press('b');
+    s.want("by section", {"13.8 KB in the file \xC2\xB7 928 B in memory", "by section\n", "(section headers)", ".debug_info", ".bss", "b by source file"});
+    check("the biggest first", s.line_of(".debug_info") < s.line_of(".text"), s.text());
+    s.press(kEnter, ".debug_abbrev");
+    s.want("a section opened: whose it is", {"    shapes.cpp"});
+    s.press('b');
+    s.want("by source", {"by source file\n", "\xE2\x96\xB8 scale.cpp", "(debug information several files use)"});
+    s.press('b');
+    s.press(kEnter, "scale(int, shop::Point const&)");
+    check("a symbol's source", s.w.gone == "scale.cpp:6 scale" || s.w.gone.find("scale.cpp") != std::string::npos, s.w.gone + s.w.said);
+    s.press('b');
+    s.want("by template", {"by template\n", "\xE2\x96\xB8 shop::Ring<\xE2\x80\xA6>", "(from no template)", "b by memory region"});
+    s.press(kEnter, "shop::Ring<");
+    s.want("a template opened", {"shop::Ring<\xE2\x80\xA6>::push"});
+    s.press('t', {}, true);
+    check("as a table", s.w.tabled.find("by template\nName\tIn\tKind\tFile\tMemory\n") != std::string::npos && s.w.tabled.find("shop::Ring<\xE2\x80\xA6>\t\ttemplate\t58\t58\n") != std::string::npos, s.w.tabled);
+    // Against another build, in each.
+    s.w.picked = dir + "/../debuginfo/gcc4.elf";
+    s.press('c');
+    s.want("compared", {"by template, compared with gcc4.elf", "13.8 KB (+", "928 B (\xC2\xB1" "0) in memory", "Change", "c by itself"});
+    s.press('b');
+    s.want("the regions compared", {"gcc5.elf (ELF), compared with gcc4.elf"});
+    s.press('b');
+    s.want("the sections compared", {".debug_loclists (new)", ".debug_loc (gone)"});
+    check("the biggest change first", s.line_of(".debug_info") < s.line_of(".debug_abbrev") && s.line_of(".debug_loc (gone)") < s.line_of("(section headers)"), s.text());
+    s.press('t', {}, true);
+    check("compared as a table", s.w.tabled.find("Name\tIn\tKind\tFile\tMemory\tBefore\tChange\n") != std::string::npos, s.w.tabled);
+    s.press('s');
+    check("by name", s.line_of(".bss") < s.line_of(".comment") && s.line_of(".comment") < s.line_of(".text"), s.text());
+    Seen again("../debuginfo/gcc5.elf");
+    again.v.carry(s.v);
+    again.v.show("Size");
+    again.want("read again: as it was", {"by section, compared with gcc4.elf"});
+    s.press('c');
+    check("by itself again", s.text().find("compared") == std::string::npos, s.text());
+    s.w.picked = dir + "/help.c";
+    s.press('c');
+    s.want("one that is no program", {"help.c: "});
+    // A program with nothing that says whose it is; an archive; a map alone.
+    Seen m("prog-arm64.macho");
+    m.v.show("Size");
+    m.press('b');
+    m.want("a Mach-O by section", {"__TEXT,__text", "(signature)", "49.3 KB in the file"});
+    Seen a("libprog.a");
+    a.v.show("Size");
+    a.press('b'), a.press('b');
+    a.want("an archive by member", {"\xE2\x96\xB8 prog.o", "\xE2\x96\xB8 help.o"});
+    Seen map("prog-rv32.map");
+    map.v.show("Size");
+    map.press('b');
+    map.want("a map alone has its own way only", {"from prog-rv32.map (LLD map)"});
+    check("and does not say otherwise", map.text().find("b by") == std::string::npos);
+    Seen d("../debuginfo/split5-shapes.dwo");
+    d.v.show("Size");
+    d.want("nothing of it in memory: by section", {"by section\n", ".debug_info.dwo"});
+}
+
+void debug_info() {
+    Seen s("../debuginfo/gcc5.elf");
+    s.v.show("Debug info");
+    s.want("the files", {"7.0 KB of debug information for 2 files \xC2\xB7 DWARF 5 \xC2\xB7 50.6% of the file", "2 files, the most first", "322 B  shapes.cpp", "54 B  scale.cpp", "used by several files, kept once", "o its types"});
+    s.press(kEnter, "  scale.cpp");
+    s.want("one opened", {"written in            C++14 or later, DWARF 5", "compiled by           GNU C++20", ".debug_line           146 B of 606 B"});
+    s.press('g', "  scale.cpp");
+    check("its source", s.w.gone.starts_with("scale.cpp:1"), s.w.gone);
+    s.press('v');
+    s.want("the types", {"7 types, biggest first", "32 B  struct   shop::Box", "shapes.hpp:18", "enum     shop::Color"});
+    s.press(kEnter, "shop::Box ");
+    s.want("one's members", {"+0x0c           1 B  shop::Color", "nothing uses these", "bit 1\xE2\x80\x93" "3  u32          mode"});
+    s.press(kEnter, "shop::Color  color");
+    s.want("a member's type opened", {"kGreen"});
+    s.press('g', "shop::Color  color");
+    check("where the struct is", s.w.gone == "shapes.hpp:18 shop::Box", s.w.gone);
+    s.w.typed = "u32";
+    s.press('/');
+    s.want("a typedef, by the filter", {"typedef  u32", "\"u32\""});
+    s.w.typed = "";
+    s.press('/');
+    s.press('v');
+    s.want("the variables", {"0x00402020       256 B  table", "int[64]", "scale.cpp:4", "static"});
+    s.press(kEnter, " table ");
+    check("a variable's source", s.w.gone == "scale.cpp:4 table", s.w.gone);
+    s.press('x', " table ");
+    check("its bytes", s.v.front() == "Hex" && s.text().find("table") != std::string::npos, s.text());
+    s.v.show("Debug info");
+    s.press('x', " shop::small ");
+    check("one that is zeroed: said", s.v.front() == "Debug info" && s.w.said.find("zeroed") != std::string::npos, s.w.said);
+    s.press('v');
+    s.want("the functions", {"9 functions, biggest first", "207 B  run"});
+    s.press(kEnter, "  run  ");
+    s.want("what one has", {"parameter  count", "the value rdi as the function began", "variable   next", "[frame \xE2\x88\x92 52]", "inlined    shop::Box::area() const"});
+    s.press(kEnter, "variable   next");
+    check("a local's line", s.w.gone.starts_with("shapes.cpp:35"), s.w.gone);
+    s.press('t', {}, true);
+    check("the functions as a table", s.w.tabled.find("run\t0x004001f0\t207\tshapes.cpp:28") != std::string::npos, s.w.tabled);
+    s.press('v');
+    s.want("the lines", {"shapes.cpp:28:31", "no place to stop", "the end of a run of code"});
+    s.press(kEnter, "shapes.cpp:28:31");
+    check("a line's source", s.w.gone.starts_with("shapes.cpp:28"), s.w.gone);
+    s.press(kBack);
+    s.want("back to the files", {"2 files, the most first"});
+    s.press('l', "  scale.cpp");
+    s.want("the other's lines", {"scale.cpp: ", "scale.cpp:7:"});
+    s.press(kBack);
+    s.press('o', "  scale.cpp");
+    s.want("only one file's", {"of scale.cpp alone (Backspace: all)"});
+    s.press('v'), s.press('v');
+    check("its functions alone", s.text().find("scale(int") != std::string::npos && s.text().find("  run  ") == std::string::npos, s.text());
+    s.press(kBack);
+    s.want("all again", {"  run  "});
+    Seen again("../debuginfo/gcc5.elf");
+    again.v.carry(s.v);
+    again.v.show("Debug info");
+    again.want("read again: where it was", {"9 functions, biggest first"});
+    // From a file apart; from .dwo files; without them; none at all.
+    Seen a("../debuginfo/apart.elf");
+    a.v.show("Debug info");
+    a.want("a stripped program's", {"read from ", "apart.elf.debug", "322 B  shapes.cpp"});
+    a.press('v'), a.press('v');
+    a.press('x', " table ");
+    check("its bytes in the program itself", a.v.front() == "Hex" && a.text().find("\n00402020  01 00 00 00") != std::string::npos, a.text());
+    Seen o("../debuginfo/riscv.o");
+    o.v.show("Debug info");
+    o.press('v'), o.press('v');
+    o.want("an object's, by section", {".bss + 0x8"});
+    Seen n("cxx-x64.o");
+    check("one with none has no such tab", !n.v.tab("Debug info"));
+    Seen z("../debuginfo/split5.elf");
+    z.v.show("Debug info");
+    z.press('v');
+    z.want("split into .dwo files", {"struct   shop::Box"});
+    Seen g("lost.elf", file("../debuginfo/split5.elf"));
+    g.v.show("Debug info");
+    g.want("those not found: said", {"The types, variables and functions of 2 files are in .dwo files that are not here (split5-shapes.dwo, \xE2\x80\xA6)"});
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return std::printf("usage: %s DIR\n", argv[0]), 2;
     dir = std::string(argv[1]) + "/binaries";
@@ -323,8 +463,10 @@ int main(int argc, char** argv) {
     hex();
     symbols();
     size();
+    size_by();
     compare();
     code();
+    debug_info();
     again();
     if (!failed) std::printf("bininspect: ok\n");
     return failed ? 1 : 0;
