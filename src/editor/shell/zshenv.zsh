@@ -35,9 +35,21 @@ fi
         _blit_prompt() {
             [[ "$PS1" == *$'\e]133;B'* ]] || PS1="$PS1"$'%{\e]133;B\a%}'
         }
+        # (What was typed is told with it, %-escaped: read off the screen it
+        # would have a right prompt after it. Left out when very long.)
         _blit_preexec() {
+            'builtin' 'emulate' -L zsh
             _blit_ran=1
-            'builtin' 'printf' '\e]133;C\a'
+            'builtin' 'local' line="${1-}"
+            if (( ${#line} == 0 || ${#line} > 1000 )); then
+                'builtin' 'printf' '\e]133;C\a'
+                'builtin' 'return'
+            fi
+            line="${line//\%/%25}"
+            line="${line//;/%3B}"
+            line="${line//$'\n'/%0A}"
+            line="${line//$'\t'/%09}"
+            'builtin' 'printf' '\e]133;C;cmdline_url=%s\a' "${line//[[:cntrl:]]/ }"
         }
         # (Hooks added later, a theme's among them, go after: put back in
         # place before each prompt, ours first and last.)

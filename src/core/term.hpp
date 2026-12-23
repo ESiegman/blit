@@ -70,6 +70,7 @@ struct TermCell {
 // and where it ended (D), with its exit code. Lines are counted as a
 // picture's are, from the first the terminal ever had; ~0: not marked.
 struct TermCommand {
+    u64 id = 0;  // its own number, which stays as lines and commands go
     u64 prompt = 0;
     u64 input = ~0ull;
     u32 input_col = 0;
@@ -77,6 +78,10 @@ struct TermCommand {
     u64 end = ~0ull;
     int exit = -1;  // (D's code; -1 when it gave none)
     bool ended = false;
+    u64 began_ns = 0, ended_ns = 0;  // when C and D came, in now_ns()'s time (0: they did not)
+    std::string line;  // what was typed, where the shell says it (C's cmdline_url=, as fish 4 and blit's integration do; else "": term_command_line reads it off the screen)
+    // How long it ran, as its marks came (0: not known, or still running).
+    u64 took_ns() const { return began_ns && ended_ns > began_ns ? ended_ns - began_ns : 0; }
     u64 last() const {  // its last line marked
         u64 l = prompt;
         for (const u64 x : {input, output, end})
@@ -190,6 +195,9 @@ public:
     // that changes whenever one comes, goes or is marked again.
     const std::deque<TermCommand>& commands() const { return commands_; }
     u64 commands_generation() const { return commands_gen_; }
+    // How often its lines have been wrapped again (a new width): a line kept
+    // by its number is another line after.
+    u64 rewraps() const { return rewraps_; }
     // Whether its shell has marked anything yet: a shell with blit's
     // integration (or its own) has.
     bool marked() const { return marked_; }
@@ -244,6 +252,7 @@ private:
     void forget_pictures(bool alt, u64 from_line, u64 to_line);  // those on the screen given (and on lines [from, to) on the main one)
     void forget_commands(u64 from_line);  // those on the main screen from that line on, and those all of whose lines are gone off the top
     void mark(u8 kind, std::string_view rest);  // OSC 133's
+    TermCommand& command_begin(u64 line);       // (A's, or B's where there was none)
     void hyperlink(std::string_view params, std::string_view uri);  // OSC 8's
     void history_pop();
     void move_to(i64 r, i64 c);
@@ -312,6 +321,8 @@ private:
     // What a shell says of its commands; links; the clipboard and notifications, until taken.
     std::deque<TermCommand> commands_;
     u64 commands_gen_ = 0;
+    u64 command_ids_ = 0;
+    u64 rewraps_ = 0;
     bool marked_ = false;
     std::vector<std::string> links_;       // [n - 1]: link n's address
     std::map<std::string, u16> link_ids_;  // (an address with its id= parameter, to its number)

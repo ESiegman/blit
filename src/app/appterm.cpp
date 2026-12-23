@@ -1031,6 +1031,12 @@ BLIT_COMMANDS(Terminals, 1000) {
     cmds.in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { terms().prompt(-1); });
     cmds.in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { terms().prompt(1); });
     cmds.in_term("Select the command's output", kMac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { terms().select_output(); });
+    cmds.own("Fold the command's output (or show it again)", {}, [this] { terms().fold(); });
+    cmds.own("Fold the terminal's long outputs", {}, [this] { terms().fold_long(); });
+    cmds.own("Show the terminal's folded outputs", {}, [this] { terms().unfold_all(); });
+    cmds.own("Filter the command's output\xE2\x80\xA6", {}, [this] { terms().filter(); });
+    cmds.own("Pin the command's output", {}, [this] { terms().pin(); });
+    cmds.own("Compare the command's output with the pinned one", {}, [this] { terms().compare_pinned(); });
     cmds.own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
     cmds.own("Broadcast typing to this terminal (on or off)", {}, [this] { terms().broadcast(0); });
     cmds.renamed("Broadcast typing to this terminal (or stop)", "Broadcast typing to this terminal (on or off)");

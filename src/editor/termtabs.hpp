@@ -59,6 +59,18 @@ struct TermLit {
     bool chosen = false;
 };
 
+// A command of a terminal's shell (its marks, OSC 133), as it is now: what
+// was typed, what it printed (as lines, those the width wrapped whole), how
+// it went; cut: the start of its output has gone from the history.
+struct TermBlock {
+    u64 id = 0;
+    std::string line, text;
+    std::string filter;  // (the filter on its output, "" for none)
+    bool running = false, cut = false;
+    int exit = -1;
+    u64 took_ns = 0;
+};
+
 class TermTabs {
 public:
     struct Host {
@@ -96,6 +108,11 @@ public:
         virtual int predict() { return 1; }
         // How many lines a terminal keeps above its screen (terminal.scrollback).
         virtual size_t scrollback() { return 10000; }
+        // How long each command took said beside its prompt
+        // (terminal.command_times); an output of more lines than this folded
+        // as its command ends (terminal.fold_over; 0: none is).
+        virtual bool command_times() { return true; }
+        virtual u64 fold_over() { return 0; }
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -270,6 +287,23 @@ public:
     // nothing to go to.
     static bool prompt_step(TermView& v, int by, std::string* why);
     static bool select_output(TermView& v, std::string* why);
+    // Those commands as blocks (termblocks.hpp). The one asked about: in
+    // copy mode the one the cursor is in, else the one gone to last, else
+    // the last that printed. Its output folded (or shown again); every
+    // output of more lines than `over` (0: than the screen has) folded, and
+    // how many; all shown again (false: none was folded). What is folded is
+    // out of the view alone: selecting, copying, searching and the lines as
+    // text have it all, and going to a line in it opens it.
+    static bool fold(TermView& v, std::string* why);
+    static u64 fold_long(TermView& v, u64 over);
+    static bool unfold_all(TermView& v);
+    // That command as it is now; the last run of a line (but not command
+    // `not_id`) that printed and has ended.
+    static bool block(TermView& v, TermBlock* out, std::string* why);
+    static bool block_like(TermView& v, const std::string& line, u64 not_id, TermBlock* out);
+    // A command's output filtered to its lines with `typed` in them
+    // (TermFilter::make; "": shown whole again).
+    static bool filter(TermView& v, u64 id, const std::string& typed, std::string* why);
 
     // (The tests.)
     std::string dump(TermView& v);
@@ -281,6 +315,8 @@ public:
     static std::string predict_dump(TermView& v);  // what is shown before its echo, and the last echo's time
     // Its commands as marked: each "prompt ROW", then "> ROW" (its output), "= CODE" (its end), rows from the screen's top (less than 0: in the history); and the links on the screen's text.
     static std::string marks_dump(TermView& v);
+    // What is said at the right of each prompt in the view: folds, filters, times (their digits left out).
+    std::string blocks_dump(TermView& v);
     static bool shows(TermView& v, const std::string& text);      // the screen has this text
     static bool last_row_is(TermView& v, const std::string& text);  // the last row with anything on it is this, trimmed
     // Where this text first shows, its first letter's middle in the window
@@ -303,6 +339,9 @@ private:
     void vi_yank(TermView& v, u64 lines = 1);
     bool go_place(TermView& v, u64 line, u32 col);
     void flush_python(TermView& v);
+    void folds_ended(TermView& v);
+    void lit_rows(TermView& v, u32 rows, u32 cols, std::vector<TermLit>* out);
+    static bool tag_click(TermView& v, int px, int py, int cw, int ch);
 };
 
 }  // namespace blit

@@ -314,6 +314,10 @@ struct Config {
     // What a terminal's program may do to the clipboard (OSC 52, as tmux
     // and Vim over ssh set it): "allow" (and say so), "ask" first, "off".
     std::string term_osc52 = "allow";
+    // How long each command took said beside its prompt; an output of more lines
+    // than this folded as its command ends, if it did well (0: none is).
+    bool term_command_times = true;
+    int term_fold_over = 0;
     int term_scrollback = 10000;  // lines a terminal keeps above its screen (terminal.scrollback)
     // commands.fpga, .hdl, .mcu, .esp32, .stm32, .gpu, .matlab: each kind's
     // commands offered when the project has that kind ("auto"), always

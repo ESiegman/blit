@@ -428,6 +428,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_shellint_test PRIVATE blit_base)
   add_test(NAME shellint COMMAND blit_shellint_test)
 
+  # A terminal's commands as blocks: outputs folded and filtered, their text, how long each took (tests/termblocks_test.cpp).
+  add_executable(blit_termblocks_test tests/termblocks_test.cpp src/editor/termblocks.cpp)
+  target_link_libraries(blit_termblocks_test PRIVATE blit_core)
+  add_test(NAME termblocks COMMAND blit_termblocks_test)
+
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)

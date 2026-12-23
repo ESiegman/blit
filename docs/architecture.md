@@ -214,7 +214,7 @@ Quick lookup for the most common targets:
 | Whether blit's own configuration is committed and pushed | src/editor/configsync.* (in words), src/app/appconfigsync.cpp (looks, off the main thread) |
 | Presentation mode: the keys on show, messages held | src/app/appfocus.cpp (`keys_note`, `keys_private`, `message_hold`, `event_asked`), src/editor/keyshow.* (the line of keys) |
 | Pull requests, CI, issues | src/editor/forgeread.* (parsing), src/app/apppr.cpp, appci.cpp, appissues.cpp, appgitlab.cpp |
-| Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/app/appterm.cpp, appterms.cpp |
+| Terminals | src/core/term.* (xterm parser), src/agentcore/pty.*, src/editor/termtabs.* (the tabs, drawn and typed into), src/editor/termblocks.* (commands folded, filtered, timed), src/editor/shell/ (what marks the commands), src/app/appterm.cpp, appterms.cpp |
 | Debugger | src/editor/dap.*, debugger.*, debugtext.* (parsing), src/app/appdebug.cpp, appdebugview.cpp |
 | Build, run, tasks | src/editor/build.*, cmakeproj.*, vscode.*, engine.*; src/app/appbuild.cpp, appcmake.cpp |
 | What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
