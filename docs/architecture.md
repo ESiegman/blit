@@ -147,7 +147,7 @@ it.
 Every editor file is in one domain (`DOMAINS` in `.github/ci/domains.py`,
 by file name without its `app` prefix): ui, iface, data, traces, build,
 devices, embedded, gpu, perf, python, debug, notebook, matlab, git, tests,
-fpga, remote, terminal, forge, docs, notes, views, setup, runs, scripts, lsp,
+fpga, remote, terminal, forge, docs, notes, pages, views, setup, runs, scripts, lsp,
 editor.
 
 - **Logic** (src/editor) may include its own domain and those listed for
@@ -225,6 +225,9 @@ Quick lookup for the most common targets:
 | A diagram language (PlantUML, D2, C4) | src/editor/diagramlang.cpp (the table: fences, files, reader); a reader says its diagrams as Mermaid through diagramsay.hpp; tests/diagrams/ has a file to each kind |
 | A feature's diagrams in a tab of their own (diagram tabs: no Markdown page between) | src/editor/diagrampage.hpp (the page a feature makes), diagramtab.* (laid out, a node lit); src/app/appdiagramview.cpp (`PanelHost::open_diagram`) |
 | A state diagram run and checked, a timing diagram's constraints | src/editor/statemachine.*, timingcheck.* (pure); src/app/appdiagramrun.cpp (the runs, their keys, the texts followed) |
+| Citations (`[@key]`, .bib files) | src/editor/bibtex.* (the files read, an entry as a reference in each style), citations.* (found in a text, and the text written again as plain Markdown with links and a list, its lines mapped back: the preview and the PDF both draw that); src/app/appcite.cpp (the files found and kept, completion, hover, following) |
+| Export to PDF | src/editor/docpdf.* (Markdown's blocks, mdparse.hpp, as boxes dealt onto pages), pdfwrite.* (the PDF's objects: text, shapes, formulas, pictures, links, the outline), pngwrite.*; src/app/appexport.cpp |
+| Pictures pasted or dropped into Markdown | src/editor/picturelink.* (names, links); src/app/apppicturelink.cpp; the clipboard's in appclip.cpp |
 | Notes (a folder of Markdown notes) | src/editor/notemd.* (one note read: links, tags, tasks, math, callouts, cells), notesdb.* (the SQLite index, its queries), notesindex.* (kept current off the main thread), notefiles.* (the notes blit makes and writes in), notelinks.* (which note a link names, names completed, mentions, a move's edits, the tabs' rows), notetemplate.* (templates, the daily notes' days), notetasks.* (tasks by due day, one ticked); src/app/appnotes.cpp (the commands), appnotelinks.cpp (links followed, listed and rewritten, the Links and Tags tabs), appnotetasks.cpp (the Tasks tab). The Notes window (`blit --notes`) is a blit of its own: `App::notes_begin` in appstart.cpp, `Workspace::notes_window` |
 | Pictures, PDFs | src/gpu/picture.h, picture_mac.m, picture_linux.cpp; src/app/appimage.cpp, apppdf.cpp |
 | Compilers' IRs (LLVM IR, MLIR, GIMPLE, GCC's RTL) in a tab | src/editor/ir.hpp (its first comment says how), ir.cpp, an adapter each in irllvm.cpp, irmlir.cpp, irgimple.cpp and irrtl.cpp (which compilers make them: ircompilers.*); made and shown by src/app/appasm.cpp (`AsmFeature::ir_open`), definitions and uses by src/app/appir.cpp |

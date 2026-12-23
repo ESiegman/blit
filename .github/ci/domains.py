@@ -89,7 +89,7 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """sql xmltree chart diagram diagramtab statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
+        markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext numbercol mdtable matrixedit tableedit""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "traceindex tracereaders traceperfetto tracecsv tracerocpd traceview sysview systrace",
@@ -146,10 +146,14 @@ DOMAINS = {
         appgit appgitmore apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch appcallorder appconfigsync""",
     "forge": "forgeread ghactions appghactions appci appgitlab apppr appissues",
-    "docs": """sphinxinv doclib tex appmarkdown appdocs appdevdocs appdocsets applibrary apptex
+    "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf""",
     # The notes folder: a note's Markdown read, the index over every note.
     "notes": "notefiles notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
+    # A document (Markdown, a note) written: its citations, pictures put into
+    # it, its pages as a PDF.
+    "pages": """bibtex citations picturelink docpdf pdfwrite pngwrite appexport
+        apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs apparraycmp appjson appsql appimage apptable
@@ -184,14 +188,14 @@ LOGIC_USES = {
     "compilers": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "build devices gpu python",
     "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "", "docs": "", "notes": "",
-    "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
+    "pages": "data notes", "views": "data gpu", "setup": "matlab fpga", "runs": "build devices fpga terminal",
     "lsp": "", "scripts": "build tests setup lsp", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "",
     "embedded": "python", "fpga": "embedded", "debug": "python embedded", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
-    "docs": "python notebook git", "notes": "", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
+    "docs": "python notebook git", "notes": "", "pages": "docs notes", "views": "python", "remote": "views", "setup": "python", "runs": "tests",
     "compilers": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",
     "scripts": "debug tests docs remote editor",
 }

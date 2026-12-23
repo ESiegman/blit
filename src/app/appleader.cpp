@@ -582,7 +582,7 @@ std::vector<Leaf> leader_tree() {
     cmd("yI", "import graph", "Show the Python import graph");
     cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
 
-    group("N", "notes");
+    group("N", "notes, documents");
     cmd("NN", "open the notes", "Open the notes");
     cmd("Nn", "new note\xE2\x80\xA6", "New note\xE2\x80\xA6");
     cmd("Nf", "find in notes\xE2\x80\xA6", "Find in notes\xE2\x80\xA6");
@@ -597,6 +597,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Np", "peek at the linked note", "Peek at the linked note");
     cmd("Nb", "links to this note", "Show the links to this note");
     cmd("Nt", "the notes' tags", "Show the notes' tags");
+    cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
+    cmd("Nv", "paste a picture", "Paste the picture and link it");
+    cmd("Ne", "export to PDF", "Export to PDF");
     cmd("Nr", "rename or move this note\xE2\x80\xA6", "Rename or move this note\xE2\x80\xA6");
 
     group("n", "notebook / cells");

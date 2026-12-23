@@ -1,11 +1,14 @@
 #include "markdown.hpp"
 
+#include "mdparse.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <span>
+#include <utility>
 
 #include "diagramlang.hpp"
 #include "strutil.hpp"
@@ -150,15 +153,7 @@ std::string lower(std::string_view s) {
 
 // ---------------------------------------------------------------- inline
 
-struct Span {
-    std::string text;
-    u8 style = 0, ink = kMdText, tone = kMdNoTone;
-    std::string link;
-    bool brk = false;  // a line break, not text
-    std::string image;          // a picture's file (the text is what stands for it, if it cannot be drawn)
-    u32 image_w = 0, image_h = 0;  // the size it asks for (<img width=...>; 0: none)
-    std::shared_ptr<const MdPic> pic;  // a formula drawn (the text is what it says, for where there is no room for it)
-};
+using Span = MdSpan;
 
 // The value of an HTML tag's attribute (`name="v"`, `name='v'`, `name=v`), or "".
 std::string attribute(std::string_view tag, std::string_view name) {
@@ -189,32 +184,7 @@ u32 attribute_px(std::string_view tag, std::string_view name) {
     return k < v.size() && v[k] == '%' ? 0 : n;
 }
 
-struct Refs {
-    std::map<std::string, std::string> to;  // a link's label (lower case) -> where it goes
-    size_t longest = 0;                     // the longest label (text longer is none of them)
-    void set(std::string label, std::string dest) {
-        longest = std::max(longest, label.size());
-        to[std::move(label)] = std::move(dest);
-    }
-    // Footnotes: each one defined, by its label (lower case), with its
-    // number (0 until something refers to it: they are numbered in the order
-    // they are first referred to, as the text is drawn), and the labels in
-    // that order.
-    mutable std::map<std::string, int> notes;
-    mutable std::vector<std::string> noted;
-    size_t longest_note = 0;
-    int number(const std::string& label) const {  // (0: no such footnote)
-        const auto it = notes.find(label);
-        if (it == notes.end()) return 0;
-        if (!it->second) {
-            noted.push_back(label);
-            it->second = static_cast<int>(noted.size());
-        }
-        return it->second;
-    }
-    u8 glyphs = kMdAllGlyphs;  // the raised and lowered characters the font has
-    const MdMathFn* math = nullptr;  // draws formulas (null, or none: they are text)
-};
+using Refs = MdRefs;
 
 // A number raised (¹²): a footnote's mark.
 std::string raised(int n) {
@@ -753,6 +723,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         sp.text = md_math_text(tex, refs.glyphs);
         sp.style |= kMdItalic;
         if (sp.text.empty()) return;
+        sp.tex = std::string(tex);
         MdPic pic;
         if (refs.math && *refs.math && (*refs.math)(tex, false, 0, sp.ink, &pic) && pic.cols && pic.rows) {
             pic.said = sp.text;
@@ -905,6 +876,11 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         else if (name == "mark") look.tone = kMdMarkTone;
                         if (name == "a") {
                             const std::string href = attribute(inner, "href");
+                            if (std::string id = attribute(inner, "id"); !id.empty() || !(id = attribute(inner, "name")).empty()) {  // (a place links go to)
+                                Span place = as;
+                                place.id = std::move(id);
+                                out.push_back(std::move(place));
+                            }
                             if (href.empty()) parse_inline(body, as, refs, out);
                             else link_span(body, href);
                         } else if (name == "kbd") {  // (a key: on the code's tone, a space each side that does not break)
@@ -920,7 +896,8 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                             std::string text;
                             for (const Span& sp : said) text += sp.text;
                             Span sp = as;
-                            if (!scripted(text, name == "sup", refs.glyphs, &sp.text)) sp.text = script_mark(name == "sup" ? '^' : '_', text);
+                            if (refs.scripts_apart) sp.text = text, sp.raise = name == "sup" ? 1 : -1;
+                            else if (!scripted(text, name == "sup", refs.glyphs, &sp.text)) sp.text = script_mark(name == "sup" ? '^' : '_', text);
                             out.push_back(std::move(sp));
                         } else {
                             parse_inline(body, look, refs, out);
@@ -980,6 +957,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         flush();
                         Span note = as;
                         note.text = refs.glyphs & kMdSuperDigits ? raised(n) : "[" + std::to_string(n) + "]";
+                        if (refs.scripts_apart) note.text = std::to_string(n), note.raise = 1;
                         note.ink = kMdLink;
                         note.style = 0;
                         note.link = "#fn-" + std::to_string(n);
@@ -1060,19 +1038,7 @@ struct Line {
     u32 no = 0;
 };
 
-struct Block {
-    enum Kind { kPara, kHeading, kCode, kQuote, kList, kItem, kTable, kRule, kHtml, kNote, kMath, kTerm } kind = kPara;  // (kNote: a footnote's text, its label in `info`; kMath: display math's TeX; kTerm: a term, its definitions its kids)
-    u32 line = 0;
-    int level = 0;
-    std::vector<std::string> text;
-    std::vector<u32> nos;
-    std::string info;
-    std::vector<Block> kids;
-    bool ordered = false, loose = false;
-    int start = 1, task = -1;
-    std::vector<std::vector<std::string>> table;  // the header first
-    std::vector<int> align;                       // -1 left, 0 centre, 1 right
-};
+using Block = MdBlock;
 
 bool is_rule(std::string_view s) {
     s = trim(s);
@@ -1797,6 +1763,12 @@ struct Layout {
     size_t floor = 0;   // the levels the blocks being drawn are inside (a </details> closes none of them)
     static constexpr long kMostDetails = 8;  // <details> indented inside each other, at most
     int details_over = 0;                    // and those open inside the deepest of those
+    std::string place = {};                     // what links call the next row (<a id="...">)
+
+    void places(const std::vector<Span>& spans) {
+        for (const Span& sp : spans)
+            if (!sp.id.empty() && place.empty()) place = sp.id;
+    }
 
     u32 indent() const {
         u32 n = 0;
@@ -1855,6 +1827,7 @@ struct Layout {
         };
         for (u32 k = above; k > 0; --k) rows.push_back(blank(-static_cast<int>(k)));
         with(r, 0);
+        r.id = std::exchange(place, {});
         const size_t at = rows.size();
         std::vector<MdRow> under;
         for (u32 k = 1; k <= below; ++k) under.push_back(blank(static_cast<int>(k)));
@@ -1930,7 +1903,7 @@ struct Layout {
             const size_t first = rows.size();
             blocks(def.kids, false, kMdText);
             if (rows.size() == first) row({}, def.line);  // (one that says nothing)
-            rows[first].id = "fn-" + std::to_string(n);
+            rows[first].id = "fn-" + std::to_string(n);  // (a place of its own there gives way)
             MdRun back("\xE2\x86\xA9", kMdLink, 0, kMdNoTone, "#fnref-" + std::to_string(n));
             MdRow& last = rows.back();
             if (!last.fill && std::ranges::all_of(last.pics, [](const MdPic& p) { return p.in_text && p.part == p.text_row; }) && !last.runs.empty() && cols_of_runs(last.runs) + 2 <= width) {
@@ -1995,6 +1968,7 @@ struct Layout {
         as.ink = ink;
         as.style = style;
         parse_inline(joined(text), as, refs, spans);
+        places(spans);
         if (picture && *picture && pictures_only(spans)) {
             pictures(spans, line, false);
             return;
@@ -2375,6 +2349,7 @@ struct Layout {
             as.style = heading ? (heading <= 4 ? kMdBold : heading == 5 ? kMdBold | kMdItalic : kMdItalic) : summary ? kMdBold : 0;
             std::vector<Span> spans;
             parse_inline(l, as, refs, spans);
+            places(spans);
             if (pictures_only(spans)) {
                 for (Span& sp : spans)
                     if (!sp.image.empty()) pics.push_back(std::move(sp));
@@ -2449,16 +2424,12 @@ struct Layout {
             case Block::kQuote: {
                 // An alert is a callout: a heavier bar and a title in its kind's
                 // colour, and what it says under that, in the text's own.
-                static const struct {
-                    const char* title;
-                    u8 ink;
-                } kAlerts[] = {{"Note", kMdAnsiBlue}, {"Tip", kMdAnsiGreen}, {"Important", kMdAnsiMagenta}, {"Warning", kMdAnsiYellow}, {"Caution", kMdError}};
-                const bool alert = b.level >= 1 && b.level <= 5;
-                const u8 bar_ink = alert ? kAlerts[b.level - 1].ink : static_cast<u8>(kMdAccent);
-                const char* bar = alert ? "\xE2\x96\x8C " : "\xE2\x96\x8E ";
+                const MdAlert alert = md_alert(b.level);
+                const u8 bar_ink = alert.title ? alert.ink : static_cast<u8>(kMdAccent);
+                const char* bar = alert.title ? "\xE2\x96\x8C " : "\xE2\x96\x8E ";
                 levels.push_back({{{bar, bar_ink}}, {{bar, bar_ink}}, false});
-                if (alert) row({{kAlerts[b.level - 1].title, bar_ink, kMdBold}}, b.line);
-                blocks(b.kids, false, alert ? kMdText : kMdQuote);
+                if (alert.title) row({{alert.title, bar_ink, kMdBold}}, b.line);
+                blocks(b.kids, false, alert.title ? kMdText : kMdQuote);
                 levels.pop_back();
                 break;
             }
@@ -2521,9 +2492,7 @@ void gather_notes(const std::vector<Block>& bs, std::vector<const Block*>& out) 
 
 }  // namespace
 
-std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture, const MdCodeFn& colour, const MdDiagramFn& diagram, u8 glyphs,
-                             const MdMathFn& math) {
-    width = std::max<u32>(width, 12);
+std::vector<MdBlock> md_blocks(std::string_view text, MdRefs& refs) {
     std::vector<Line> lines;
     u32 no = 0;
     for (size_t at = 0; at <= text.size();) {
@@ -2547,9 +2516,6 @@ std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn
             const bool yaml = t.empty() || t.starts_with('#') || t.starts_with("- ") || t.find(':') != std::string_view::npos || indent_of(lines[k].text) > 0;
             if (!yaml) break;
         }
-    Refs refs;
-    refs.glyphs = glyphs;
-    refs.math = &math;
     // (links can be defined after they are used: their definitions are gathered first)
     for (const Line& l : lines) {
         const std::string_view s = trim(l.text);
@@ -2560,7 +2526,26 @@ std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn
             if (!dest.empty()) refs.set(lower(s.substr(1, close - 1)), std::string(dest));
         }
     }
-    const std::vector<Block> blocks = parse_blocks(lines, refs);
+    return parse_blocks(lines, refs);
+}
+
+std::string md_joined(const std::vector<std::string>& text) { return joined(text); }
+void md_inline(std::string_view text, const MdSpan& as, const MdRefs& refs, std::vector<MdSpan>& out) { parse_inline(text, as, refs, out); }
+void md_notes(const std::vector<MdBlock>& blocks, std::vector<const MdBlock*>& out) { gather_notes(blocks, out); }
+std::string md_attribute(std::string_view tag, std::string_view name) { return attribute(tag, name); }
+
+MdAlert md_alert(int level) {
+    static constexpr MdAlert kAlerts[] = {{"Note", kMdAnsiBlue}, {"Tip", kMdAnsiGreen}, {"Important", kMdAnsiMagenta}, {"Warning", kMdAnsiYellow}, {"Caution", kMdError}};
+    return level >= 1 && level <= 5 ? kAlerts[level - 1] : MdAlert{};
+}
+
+std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture, const MdCodeFn& colour, const MdDiagramFn& diagram, u8 glyphs,
+                             const MdMathFn& math) {
+    width = std::max<u32>(width, 12);
+    Refs refs;
+    refs.glyphs = glyphs;
+    refs.math = &math;
+    const std::vector<Block> blocks = md_blocks(text, refs);
     std::vector<MdRow> rows;
     Layout layout{rows, width, refs, {}, &picture, &colour, &diagram};
     layout.blocks(blocks, false, kMdText);

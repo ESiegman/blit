@@ -148,7 +148,10 @@
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
+#include "appcite.hpp"
+#include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
 #include "appspell.hpp"
@@ -1279,6 +1282,8 @@ struct App::Lent final : AppCore {
     void clip_set(const std::string& text) override { app.clip_set(text); }
     std::string clip_get() override { return app.clip_get(); }
     void clip_put(const std::string& text) override { app.clip_put(text); }
+    std::string clip_picture() override { return app.clip_picture(); }
+    std::string clip_file() override { return app.clip_file(); }
     bool text_ready() override { return app.font_ != nullptr; }
     u64 front_top_line() override { return app.line_of_row(static_cast<u64>(std::max(0.0, app.pane_->target_y) / std::max(1, app.text_ch()))); }
     bool tab_at_line(u64 id, u64 top) override {
@@ -1882,10 +1887,11 @@ struct App::Lent final : AppCore {
     void cdb_check(const std::string& path) override { app.cdb_check(path); }
     bool bindings_definition(const LspLocation* server) override { return app.bindings_definition(server); }
     bool compiler_definition(u64 at) override { return app.compiler_defs().definition(at); }
-    bool note_follow(u64 at) override { return app.note_links().follow(at); }
+    bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
-    bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out); }
+    bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
+    std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
     void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
@@ -2074,6 +2080,8 @@ struct App::Features {
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
     NotesFeature notes{core, core, core, core, core};
+    CiteFeature citing{core, core, core, core, core, core};
+    PictureLinkFeature picture_linking{core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
@@ -2203,7 +2211,8 @@ struct App::Features {
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
-    MarkdownFeature md_preview{core, core, core, core, core, core, core, core, core, core, core};
+    MarkdownFeature md_preview{citing, core, core, core, core, core, core, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2241,6 +2250,9 @@ ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NotesFeature& App::notes() { return features().notes; }
+CiteFeature& App::cites() { return features().citing; }
+PictureLinkFeature& App::picture_links() { return features().picture_linking; }
+ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }

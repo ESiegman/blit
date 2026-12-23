@@ -1,0 +1,129 @@
+// Pictures pasted and dropped into Markdown (apppicturelink.hpp).
+#include "apppicturelink.hpp"
+
+#include <functional>
+#include <utility>
+
+#include <SDL3/SDL.h>
+
+#include "../gpu/picture.h"
+#include "doc.hpp"
+#include "fsio.hpp"
+#include "imagetabs.hpp"
+#include "picturelink.hpp"
+#include "pngwrite.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr u64 kMostPicture = 256u << 20;
+
+bool picture_file(std::string_view path) { return ImageTabs::is_picture_path(path) || ImageTabs::is_svg_path(path); }
+
+// A BMP as a PNG (SDL reads them on every system).
+bool bmp_as_png(std::string* bytes) {
+    SDL_Surface* const read = SDL_LoadBMP_IO(SDL_IOFromConstMem(bytes->data(), bytes->size()), true);
+    SDL_Surface* const s = read ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32) : nullptr;
+    if (s) {
+        const size_t row = static_cast<size_t>(s->w) * 4;
+        std::string px;
+        for (int y = 0; y < s->h; ++y) px.append(static_cast<const char*>(s->pixels) + static_cast<size_t>(y) * static_cast<size_t>(s->pitch), row);
+        *bytes = png_write(reinterpret_cast<const u8*>(px.data()), s->w, s->h);
+    }
+    SDL_DestroySurface(s);
+    SDL_DestroySurface(read);
+    return s != nullptr;
+}
+
+// The bytes as the file they are to be: a TIFF (a Mac's screenshots and
+// copied pictures) or a BMP as a PNG, which every Markdown reader shows; a
+// TIFF where the system reads none (Linux) as it is.
+bool as_file(std::string* bytes, std::string* ending, std::string* why) {
+    *ending = picture_kind(*bytes);
+    if (*ending == "bmp") return bmp_as_png(bytes) ? (*ending = "png", true) : (*why = "it cannot be read", false);
+    if (*ending != "tiff") return !ending->empty() || (*why = "it is no kind of picture blit knows", false);
+    BlitPicture p{};
+    if (!blit_picture_read(bytes->data(), bytes->size(), 1 << 15, &p, nullptr, 0)) return true;
+    *bytes = png_write(p.rgba, p.w, p.h);
+    blit_picture_free(&p);
+    *ending = "png";
+    return true;
+}
+
+}  // namespace
+
+bool PictureLinkFeature::markdown(const Doc& d) const { return !d.drawn_over() && !d.loading && docs_.doc_language(d) == "markdown"; }
+
+bool PictureLinkFeature::takes(const Doc& d, const std::string& file) const { return markdown(d) && !d.read_only && !is_remote(file) && picture_file(file); }
+
+bool PictureLinkFeature::paste() {
+    const Doc* const d = docs_.front_doc();
+    if (!d || !markdown(*d) || d->read_only) return false;
+    const u64 from = d->ed.has_selection() ? d->ed.sel_min() : d->ed.cursor(), to = d->ed.has_selection() ? d->ed.sel_max() : from;
+    // (A file copied in a file manager has its path as text too: the picture is what was meant.)
+    if (const std::string file = input_.clip_file(); !file.empty() && picture_file(file)) {
+        put({}, file, from, to);
+        return true;
+    }
+    if (!input_.clip_get().empty()) return false;
+    std::string bytes = input_.clip_picture();
+    if (bytes.empty()) return false;
+    put(std::move(bytes), {}, from, to);
+    return true;
+}
+
+void PictureLinkFeature::paste_here() {
+    const Doc* const d = docs_.front_doc();
+    if (!d || !markdown(*d)) return status_.notify("Pictures are pasted into Markdown and notes", 1);
+    if (d->read_only) return status_.notify("The file in front is read-only", 1);
+    if (!paste()) status_.notify("There is no picture on the clipboard", 1);
+}
+
+void PictureLinkFeature::drop(const std::string& file, u64 at) { put({}, file, at, at); }
+
+void PictureLinkFeature::put(std::string bytes, const std::string& file, u64 at, u64 to) {
+    const Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty()) return status_.notify("Save the document first: a picture goes in a file beside it", 1);
+    const std::string path = full_path(d.ed.path), folder = parent_of(path);
+    ++under_way_;
+    auto work = [this, bytes = std::move(bytes), file, at, to, path, folder, doc = d.id, rev = d.ed.revision()](std::stop_token stop) mutable -> std::function<void()> {
+        std::string name, why, ending;
+        const auto taken = [&](const std::string& n) { return fs_kind(folder + "/" + n) != 0; };
+        if (!file.empty()) {
+            name = path_under(file, folder);  // (in the document's folder already: linked where it is)
+            if (name.empty()) {
+                name = picture_copy_name(file, taken);
+                if (!fs_copy(file, folder + "/" + name, &why, stop)) name.clear();
+            }
+        } else if (bytes.size() > kMostPicture) {
+            why = "it is too large";
+        } else if (as_file(&bytes, &ending, &why)) {
+            name = picture_new_name(path, ending, taken);
+            if (!fs_write(folder + "/" + name, bytes, &why)) name.clear();
+        }
+        return [this, doc, rev, at, to, name, why] { link(doc, rev, at, to, name, why); };
+    };
+    if (!is_remote(path)) return tasks_.job(std::move(work));
+    if (!tasks_.remote_errand(std::move(work))) --under_way_;
+}
+
+// The picture's file is there: its link put in the text (where it was asked
+// for, or, with the text changed meanwhile, where the cursor is).
+void PictureLinkFeature::link(u64 doc, u64 rev, u64 at, u64 to, const std::string& name, const std::string& why) {
+    --under_way_;
+    if (name.empty()) return status_.notify("The picture was not saved: " + why, 2);
+    const Doc* const d = docs_.find_doc(doc);
+    if (!d) return status_.notify("Saved the picture as " + name + "; the document it was for is closed", 1);
+    docs_.show_doc(doc);
+    if (d->ed.revision() != rev) at = to = d->ed.cursor();
+    const std::string said = picture_link(name);
+    if (!docs_.front_changes({{at, to, said}}, {at + said.size()})) return;
+    docs_.cursor_shown();
+    status_.notify("Linked the picture " + name);
+    status_.redraw();
+}
+
+}  // namespace blit

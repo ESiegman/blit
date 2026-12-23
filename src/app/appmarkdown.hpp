@@ -6,8 +6,10 @@
 // presenting a Markdown file slide by slide. Its pictures are the pictures'
 // (appimage.hpp). A feature of its own, through the parts of AppCore it takes.
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <SDL3/SDL_events.h>
 
@@ -19,18 +21,23 @@
 #include "panelhost.hpp"
 #include "perfaccess.hpp"
 #include "status.hpp"
+#include "syntax.hpp"
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
 
 namespace blit {
 
+class CiteFeature;
 struct FrameDesc;
 struct MathHover;  // (lspaccess.hpp)
 
+// A code block's colours for the preview's inks, by the grammar its word
+// names (an MdCodeFn's work; a worker's call).
+bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks);
 class MarkdownFeature {
 public:
-    MarkdownFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
+    MarkdownFeature(CiteFeature& cites, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks,
                     PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, ViewAccess& views);
     ~MarkdownFeature();
     MarkdownFeature(const MarkdownFeature&) = delete;
@@ -73,6 +80,7 @@ public:
     // script: the keyboard to its view, in command mode there; Cmd+Shift+V
     // in a notebook: its view shown beside it, else closed; its views
     // closed; the columns its outputs have.
+    u64 source_of(const Doc& view) const;  // (the file a preview shows: its tab; 0 for a notebook's view)
     static bool notebook(const Doc& d);
     Doc* nb_of(Doc& d);
     bool nb_command_mode();
@@ -101,6 +109,7 @@ private:
     // its cells there, and its split's bottom.
     Doc* hit(int px, int py, Pane** split, u32* row, u32* col, int* bottom);
 
+    CiteFeature& cites_;
     BufferAccess& docs_;
 
     PanelHost& panels_;

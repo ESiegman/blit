@@ -17,7 +17,10 @@
 #include "appimage.hpp"
 #include "appjson.hpp"
 #include "applibrary.hpp"
+#include "appcite.hpp"
+#include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
 #include "apppanel.hpp"
@@ -58,6 +61,9 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs().url(url); });
     });
+    cmds.own("Insert a citation\xE2\x80\xA6", {}, [this] { cites().insert(); }).needs |= kNeedText;
+    cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
+    cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
 }

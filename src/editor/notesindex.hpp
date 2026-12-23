@@ -71,4 +71,8 @@ private:
     JobLane lane_{"notes"}, asks_{"notes asked"}, looks_{"notes looked up"};
 };
 
+// A file of the notes folder by its name alone, wherever it is in it (""
+// none; a worker's call).
+std::string notes_file_named(const std::string& folder, std::string_view name);
+
 }  // namespace blit

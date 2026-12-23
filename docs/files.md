@@ -466,6 +466,79 @@ in the diagram:
 The tab follows the text as it is edited, and keeps its place in the run
 as long as the steps it took are still there.
 
+### Citations
+
+A Markdown file or a note cites the entries of a BibTeX file (`.bib`, and
+BibLaTeX's names for the fields) as Pandoc has it: `[@knuth84]`,
+`[see @knuth84, p. 3; @aho06]`, `@knuth84` in the sentence,
+`[-@knuth84]` without the names, `@{a key: with marks}`. The preview, and
+an exported PDF, write each as a link to its entry in a list of
+references, which goes under the document's own last heading for it
+(References, Bibliography, Works cited, Literature) when nothing is under
+that yet, else at the end. Only what is cited is listed. A key in none
+of the files is bold with a question mark; a lone `@name` that is no
+entry's is a name, and code, math, links and addresses are left alone.
+
+- **Which files**: those the front matter names (`bibliography: refs.bib`,
+  or a list; from the document's folder), else every `.bib` beside it,
+  else those of the nearest folder above it, up to the open folder's top
+  or the notes'. They are read off the main thread, and again when they
+  change.
+- **How they are written**: `blit.opt.markdown.citation_style`,
+  `"numbers"` ([1], in the order cited, the list as IEEE has it) or
+  `"author-year"` ((Knuth, 1984), the list by names, as APA has it); a
+  document's own is `citations: author-year` in its front matter.
+- **Typing one**: an `@` lists the entries by key, names and title; what
+  is typed filters them. **Insert a citation…** (`\Ni`) chooses from a
+  list by names; with the cursor in a citation's brackets it is added to
+  that one.
+- **The hover** (and `K`, or Cmd+I) on a key says its title, authors, where
+  it came out, its address and its line in the file; F12, `gd` or
+  Cmd+click goes there.
+
+### Pictures put into a document
+
+Paste a picture (a screenshot, one copied in a browser) into a Markdown
+file or a note, or drop a picture's file on its text: it is saved beside
+the document and linked where the cursor or the pointer is. A pasted one
+is called after the document (`Lab 3-1.png`, then `-2`), a dropped or
+copied file keeps its name (numbered if another has it), and one that is
+in the document's folder already is linked where it is. A TIFF or a BMP
+is saved as a PNG (a TIFF on Linux as it is, which nothing there reads);
+the rest as they are. Text on the clipboard is pasted
+as text. **Paste the picture and link it** (`\Nv`) is the same from the
+menu, and says so if there is no picture. For a document on another
+machine the picture is saved there.
+
+### Export to PDF
+
+**Export to PDF** (`\Ne`) sets the Markdown file or note in front (or the
+one whose preview is) on pages and writes them beside it as `NAME.pdf`,
+which opens in a split. blit draws the pages itself: no LaTeX, no
+Pandoc, no browser. What is in the tab is exported, saved or not. A PDF of
+that name that blit did not write is asked about first.
+
+- **Text** is black on white in the system's sans-serif, or the family
+  `blit.opt.markdown.pdf_font` names, found and copied as
+  text; code is in the editor's font, in colour.
+- **Diagrams** (every kind the preview draws) are shapes and **math** is
+  TeX's, sharp at any size. **Pictures** are at the size the preview gives
+  them, made smaller to fit; a JPEG goes in as it is. Those on the web
+  only with `blit.opt.markdown.web_pictures`.
+- **Links** work: to the web, to headings, footnotes there and back, and
+  citations to their references. The headings are the PDF's outline.
+- **Pages** are US Letter, or A4 with `blit.opt.markdown.paper = "a4"`,
+  numbered at the foot. A heading stays with what follows it, no line of
+  a paragraph is left alone, and a long table has its head on each page.
+- `title:`, `author:` and `date:` in the front matter are the title over
+  the first page, and the PDF's own.
+- In a note, `[[Rings|the rings]]` is its text, `[[#Heading]]` a link, and
+  `![[plot.png|480]]` the picture, wherever it is in the notes folder.
+
+What could not be done (a picture that is not there, a diagram with a
+mistake, a link to nowhere, a key no file has) is said when it is written, and the
+rest is exported. Links to other files are left as they are written.
+
 ## Pictures
 
 An image file (PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC, AVIF, ICO, PSD and

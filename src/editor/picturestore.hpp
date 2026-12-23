@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,10 @@
 namespace blit {
 
 class Renderer;
+
+// A picture on the web, from blit's cache when it was fetched in the last
+// day (a worker's call; only with markdown.web_pictures).
+bool picture_web_read(const std::string& url, std::string* bytes, std::string* why, std::stop_token st);
 
 // A picture read from its file (or made in memory) and put on the GPU.
 struct PictureInfo {

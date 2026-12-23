@@ -431,6 +431,10 @@ struct Config {
     // [markdown]
     bool markdown_web_pictures = false;  // the preview fetches pictures on the web (else their alt text shows, as a link)
 
+    std::string markdown_citation_style = "numbers";  // citations and their references (bibtex.hpp): "numbers" ([1]) or "author-year"
+    std::string markdown_paper = "letter";            // an exported PDF's pages: "letter" or "a4"
+    std::string markdown_pdf_font;                    // the family its text is in ("": the system's)
+
     // [look]
     float look_rounding = 6;          // corner radius, in points, that everything rounded is sized from; 0: square corners
     bool look_shadows = true;         // popups cast a shadow, and so do the tab bar and line numbers over text that has slid under them

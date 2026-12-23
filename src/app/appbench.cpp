@@ -81,7 +81,10 @@
 #include "apptcl.hpp"
 #include "apppins.hpp"
 #include "applibrary.hpp"
+#include "appcite.hpp"
+#include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
@@ -2286,6 +2289,25 @@ void App::run_script(const char* script) {
             } else {
                 std::fprintf(stderr, "mdclick: no such link on show\n");
             }
+        } else if (verb == "clippicture") {  // clippicture:PATH, a file's bytes on the clipboard as a picture, and no text
+            clip_put("");
+            clip_own_picture_.clear();
+            fs_read(arg, &clip_own_picture_, 64u << 20);
+        } else if (verb == "clipfile") {  // clipfile:PATH, that file copied, as a file manager copies one
+            clip_put(arg);
+            clip_own_file_ = arg;
+        } else if (verb == "dropfile") {  // dropfile:PATH|LINE|COL, that file dropped on the text in front, there (from 1)
+            const size_t bar = arg.find('|'), bar2 = bar == std::string::npos ? bar : arg.find('|', bar + 1);
+            const std::string file = arg.substr(0, bar);
+            const int line = bar == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar + 1)) - 1;
+            const int col = bar2 == std::string::npos ? 0 : std::max(1, std::atoi(arg.c_str() + bar2 + 1)) - 1;
+            e.type = SDL_EVENT_DROP_FILE;
+            e.drop.data = file.c_str();
+            e.drop.x = static_cast<float>((pane_->text_x + (col + 0.2) * text_cw()) / density_);
+            e.drop.y = static_cast<float>((pane_->text_y + (line + 0.5) * text_ch() - pane_->scroll_y) / density_);
+            handle(e);
+        } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
+            if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's graph asked for drawn (they are painted on a thread; 20 s at most)

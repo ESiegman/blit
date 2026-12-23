@@ -355,6 +355,7 @@ const Plain kPlain[] = {
     {"search.vendor_read_only", &Config::vendor_read_only},
     {"search.preview", &Config::search_preview},
     {"markdown.web_pictures", &Config::markdown_web_pictures},
+    {"markdown.pdf_font", &Config::markdown_pdf_font},
     {"look.colour_blind", &Config::look_colour_blind},
     {"look.jump_pulse", &Config::look_jump_pulse},
     {"look.presentation_keys", &Config::presentation_keys},
@@ -910,6 +911,18 @@ struct Parser {
             c.reduce_motion = s;
             return;
         }
+        if (key == "markdown.citation_style") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "numbers" && s != "author-year")) return warn("markdown.citation_style should be \"numbers\" or \"author-year\"");
+            c.markdown_citation_style = s;
+            return;
+        }
+        if (key == "markdown.paper") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "letter" && s != "a4")) return warn("markdown.paper should be \"letter\" or \"a4\"");
+            c.markdown_paper = s;
+            return;
+        }
         if (key == "panel.watch_poll") {
             std::string s;
             if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
@@ -1370,6 +1383,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
     BLIT_GET("panel.watch", flag(c.watch)),
     BLIT_GET("panel.watch_poll", str(c.watch_poll)),
+    BLIT_GET("markdown.citation_style", str(c.markdown_citation_style)),
+    BLIT_GET("markdown.paper", str(c.markdown_paper)),
     BLIT_GET("project.state_in_repo", flag(c.state_in_repo)),
     BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
@@ -1496,6 +1511,10 @@ std::span<const char* const> config_choices(std::string_view key) {
     static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
     static constexpr const char* kMotion[] = {"system", "on", "off"};
     static constexpr const char* kPoll[] = {"network", "always", "never"};
+    static constexpr const char* kStyles[] = {"numbers", "author-year"};
+    static constexpr const char* kPaper[] = {"letter", "a4"};
+    if (key == "markdown.citation_style") return kStyles;
+    if (key == "markdown.paper") return kPaper;
     if (key == "terminal.predict" || key.starts_with("commands.")) return kOnOff;
     if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
     if (key == "look.reduce_motion") return kMotion;
