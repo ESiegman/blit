@@ -869,6 +869,10 @@ void Adapter::request(const json::Value& req) {
         respond(req, true, cmd == "continue" ? "{\"allThreadsContinued\":true}" : "{}");
         resume(go);
     } else if (cmd == "pause") {
+        if (making_ != Making::kNo) {  // (built, not begun yet: held at its first statement)
+            first_ = SimGo::kIn, pausing_ = true;
+            return respond(req, true);
+        }
         if (!begun_ || held_) return respond(req, false, {}, "the simulation is not running");
         if (!sim_->pause()) return respond(req, false, {}, std::string(sim_tool_name(ask_.config.tool)) + " cannot be paused from outside: set a breakpoint instead");
         pausing_ = true;

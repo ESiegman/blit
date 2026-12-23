@@ -157,7 +157,10 @@ def endless(r):
     """A testbench that never ends: paused as it runs, given a breakpoint as it runs, and its simulator ended with the session."""
     d = r.dap
     d.body("configurationDone")
-    time.sleep(1)
+    d.body("pause", threadId=1)
+    r.eq("paused as it was still built: at its first statement", (d.stop(), d.at), ("counter_tb.sv:%d" % r.line("counter_tb.sv", "#12 rst_n"), "0 ns"))
+    d.body("continue", threadId=1)
+    time.sleep(0.5)
     d.body("pause", threadId=1)
     where = d.stop()
     r.eq("paused somewhere", (where or "").startswith("counter"), True)
