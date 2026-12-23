@@ -930,7 +930,8 @@ Signals are sampled as a flop clocked at the edge sees them (their
 values just before it), so data changed at the same time as the clock
 is read as it was. A decoder whose line cannot be read, or names a
 signal the dump has not got, says why and adds no row. Two transactions
-the same, one after the other, are two boxes. The decoders are kept
+the same, one after the other, are two boxes, and one too narrow for
+all it says has its first words ("W timer0.ctrl…"). The decoders are kept
 with the view (their lines, in its `decoders`), and decode again when
 the dump is opened again, read again (a rerun), or grows as it is
 followed; `d` `d` on a decoder's row removes it, and the decoder with

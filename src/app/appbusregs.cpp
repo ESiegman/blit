@@ -691,12 +691,14 @@ void BusRegsFeature::fill(i64 line) {
     const BusBridge& b = u.space->config().bridge;
     const BridgeKind* k = bridge_kind(b.kind);
     add("Registers over the bus", 3);
-    std::string by = k ? std::string(k->title) : b.kind.empty() ? "no bridge chosen (b)" : "no bridge of the kind " + b.kind;
+    std::string by = k ? std::string(k->title.substr(0, k->title.find(':'))) : b.kind.empty() ? "no bridge chosen (b)" : "no bridge of the kind " + b.kind;
     if (k && k->way == BridgeWay::kTcp) by += " at " + b.host + ":" + std::to_string(b.port ? b.port : k->port);
     if (k && !b.core.empty()) by += ", " + b.core;
     add(" \xC2\xB7 " + by, 4);
     nl();
-    add("Enter opens or reads, w writes, r reads the peripheral, R all of them, b the bridge, s its server, o the hardware, u the firmware", 4);
+    add("Enter opens or reads, w writes, r reads the peripheral, R all open", 4);
+    nl();
+    add("b the bridge, s its server, o to the hardware, u to the firmware", 4);
     nl();
     add(u.said.empty() ? std::string(" ") : u.said, u.said_error ? 2 : 0);
     nl();

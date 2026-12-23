@@ -58,6 +58,12 @@ def test_waves(t):
     lines = decoded(run(t, axi + "key:n;wavedump;key:n;key:n;wavedump", dump("axil"), size="1600x900"))
     t.check("AXI: a write by its register", lines[:1], ["decoded.axi:tb_axil.write = W timer0.load = 0x00000006"])
     t.check("its fields", lines[2:3], ["decoded.axi:tb_axil.write = W timer0.ctrl = 0x00000013  mode=1  irq_en=1  en=1"])
+    # Zoomed until a box holds the register, and not the value too: something written in it.
+    shut = "key:Return;key:j;" * 6
+    at = "key:k;key:j;key:n;%swavewait;settle;frame;wavewait;wavedump:at:6,35000,40,0,%d"
+    pixels = lambda zoom: set(J([l for l in run(t, decode % (p, "AXI4 /", "") + shut + at % (zoom, 180 if zoom else 20), dump("axil"), size="2600x640") if l.startswith("at ")]).split(" | ")[1:])
+    t.check("a box too narrow for all of it: its first words", len(pixels("key:+;key:+;")) > 5, True)
+    t.check("one too narrow for those: none", len(pixels("")), 1)
     place = "busregswait;settle;frame;statusdump;toastdump"
     lines = run(t, axi + "key:n;key:n;key:n;key:g;key:d;" + place, dump("axil"), cwd=p)
     t.check("gd on it: the register in the RTL", "rtl/timer.sv | Ln 12, Col 18 " in J(lines), True)
@@ -194,12 +200,12 @@ def test_litex_server(t):
     t.check("a register", row(lines, "ctrl"), "ctrl 0x40000000 RW 0x00000013")
     t.check("its fields", [row(lines, "en"), row(lines, "irq_en"), row(lines, "mode")], ["en [0] RW 1", "irq_en [1] RW 1", "mode [5:4] RW 1"])
     t.check("a read-only one", row(lines, "value"), "value 0x40000008 RO 0x0000002a")
-    t.check("the bridge, and what it did", [re.sub(r"\d+$", "N", tab(lines)[0]), tab(lines)[2]], ["Registers over the bus · LiteX: litex_server, over JTAG or another cable at localhost:N", "Read 4 registers"])
+    t.check("the bridge, and what it did", [re.sub(r"\d+$", "N", tab(lines)[0]), tab(lines)[3]], ["Registers over the bus · LiteX at localhost:N", "Read 4 registers"])
     # A field written: its register read, changed, written, read again.
     timers.log.clear()
     lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:Return;busregswait;frame;vim:/irq_en<CR>;key:Return;text:0;key:Return;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p)
     t.check("a field written, the others as they were", timers.log, ["r 40000000", "r 40000000", "w 40000000=11", "r 40000000"])
-    t.check("said", [tab(lines)[2], row(lines, "irq_en")], ["Wrote timer0.ctrl.irq_en", "irq_en [1] RW 0"])
+    t.check("said", [tab(lines)[3], row(lines, "irq_en")], ["Wrote timer0.ctrl.irq_en", "irq_en [1] RW 0"])
     lines = run(t, OPEN % p + "vim:/load<CR>;key:w;text:0x1_0000_0000;key:Return;busregswait;toastdump", p + "/fw/main.c", cwd=p)
     t.check("a value too large: said, not written", "0x1_0000_0000 does not fit in 32 bits" in J(lines), True)
     lines = run(t, OPEN % p + "vim:/value<CR>;key:w;busregswait;frame;toastdump", p + "/fw/main.c", cwd=p)
@@ -216,7 +222,7 @@ def test_litex_server(t):
     free.close()
     p = project(t, {"kind": "litex", "port": port, "server": "echo served > served.txt"})
     lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:Return;busregswait;frame;busregsdump;key:s;settle;termwait;settle", p + "/fw/main.c", cwd=p)
-    t.check("no server: said", re.sub(r"\(.*?\)", "(..)", tab(lines)[2]), "No server at localhost:%d (..): s starts it" % port)
+    t.check("no server: said", re.sub(r"\(.*?\)", "(..)", tab(lines)[3]), "No server at localhost:%d (..): s starts it" % port)
     t.check("s starts it", os.path.exists(p + "/served.txt"), True)
 
 
@@ -282,9 +288,9 @@ def test_vivado(t):
     with open(log) as f:
         t.check("connected once; a field that a 1 clears", f.read().split("\n")[:-1],
                 ["connect", "read 40000000", "read 40000004", "read 40000008", "read 4000000c", "read 4000000c", "write 4000000c 00000001", "read 4000000c"])
-    t.check("what it holds", [tab(lines)[2], row(lines, "ctrl"), row(lines, "expired")], ["Wrote timer0.status.expired", "ctrl 0x40000000 RW 0x00000013", "expired [0] W1C 0"])
+    t.check("what it holds", [tab(lines)[3], row(lines, "ctrl"), row(lines, "expired")], ["Wrote timer0.status.expired", "ctrl 0x40000000 RW 0x00000013", "expired [0] W1C 0"])
     lines = run(t, OPEN % p + "vim:G;vim:/timer1<CR>;key:r;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p, env=env)
-    t.check("one the bus refuses: said on its line, the others read", [tab(lines)[2]] + [l.split("RO")[-1].strip() for l in tab(lines) if "0x40001008" in l], ["1 of 4 not read", "the bus answered DECERR"])
+    t.check("one the bus refuses: said on its line, the others read", [tab(lines)[3]] + [l.split("RO")[-1].strip() for l in tab(lines) if "0x40001008" in l], ["1 of 4 not read", "the bus answered DECERR"])
 
 
 def test_commands(t):
@@ -303,7 +309,7 @@ def test_commands(t):
     # A script writes only once hardware is armed for it, and one that fails says so.
     t.write("soc/bus.sh", "#!/bin/sh\necho no cable; exit 1\n", 0o755)
     lines = run(t, OPEN % p + "vim:/load<CR>;key:Return;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p)
-    t.check("a command that fails: said", tab(lines)[2], "./bus.sh peek 0x40000004 failed: no cable")
+    t.check("a command that fails: said", tab(lines)[3], "./bus.sh peek 0x40000004 failed: no cable")
 
 
 def test_maps_file(t):
