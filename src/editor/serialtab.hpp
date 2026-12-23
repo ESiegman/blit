@@ -35,8 +35,9 @@ namespace blit {
 
 class SerialTab final : public StreamTab {
 public:
-    // A tab drawing onto `term`, whose mutex is `mu` (the TermView's).
-    SerialTab(SerialPortId id, SerialConfig cfg, SerialReturn ret, std::mutex& mu, Term& term);
+    // A tab drawing onto `term`, whose mutex is `mu` (the TermView's). (lent:
+    // its port is in use, a flash's: let go of from the start, until reclaim.)
+    SerialTab(SerialPortId id, SerialConfig cfg, SerialReturn ret, std::mutex& mu, Term& term, bool lent = false);
 
     // ---- the main thread (each takes the mutex)
 

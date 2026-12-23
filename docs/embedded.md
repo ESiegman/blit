@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
 
 ## ESP-IDF and PlatformIO
 
@@ -334,6 +334,62 @@ fails with "in use by another program" just after a flash, and firmware
 that reads its UART sees the AT bytes. blit runs none of the commands:
 they need `sudo`, and a group joined counts from the next login.
 
+## Devices
+
+**Show the devices** (`\ h .`) lists the hardware on the desk in one tab:
+debug probes, FPGA cables, boot ROMs, power meters, bench instruments,
+logic analyzers, CAN adapters and serial ports, under a heading for each
+machine. A row is the device's kind, its name and serial number, its
+ports, the run configurations it is the board of (or, for an FPGA cable,
+the boards openFPGALoader finds on it), and who is using it: a debug
+session, a serial monitor, a flash, a recording of blit's, or a program
+outside blit with its process id (`minicom (pid 4121)`). A run
+configuration's board whose probe is not there says `not plugged in`.
+
+The machines are this one, the project's, those of the other folders open
+and of the serial tabs, and those `blit.opt.devices.machines` names
+(`{ "labpc" }`, as ssh names them). Another machine's devices are read by
+blit's agent there. While the tab is on show the list follows what is
+plugged in and out.
+
+- **Enter** lists what the device can do: a serial monitor on one of its
+  ports, flash a board it is the probe of, make it the run
+  configuration's probe, record with a PPK2, connect to an instrument, let
+  go of it, its USB descriptors.
+- **x** asks blit's own user of the device to let go of it: a debug session
+  ends, a serial tab stays and says `(released)`. (Its command, or Enter on
+  the port, opens it again.) A program outside blit is only named.
+- **r** looks again, and asks openFPGALoader again which FPGA is on each
+  cable. **a** adds a machine until blit is closed.
+
+openFPGALoader is asked only when the tab opens, on **r** and when a cable
+is plugged in, and never while something else has a cable or a
+microcontroller's board is on one. Without it a cable is listed without its
+boards.
+
+### One owner at a time
+
+A probe, a cable or a port has one user at a time, and blit passes it on:
+nothing has to be closed by hand. A flash, a [board
+action](#board-actions), a read-back or a filesystem image's flash
+borrows the board. The debug session ends, the serial monitors on it let go
+of their ports, RTT's server and [Vivado's hardware
+session](fpga.md#the-ila-tab) close; the tool runs; then each has the device
+again. A debug session on a board just flashed starts at the new program's
+`main`, its breakpoints kept; after an erase or a failed flash it does not
+start again, and says so. An attached session attaches again.
+
+A debugger and a serial monitor share a probe, as they use different sides
+of it, and so do monitors on two ports of one cable. A debug session that
+starts while RTT's server has the probe takes it over, and the server
+starts again when the session ends. A serial monitor opened while a flash
+has the port waits, and opens after it.
+
+What would lose data is not interrupted: while a PPK2 records or a CAN bus
+is watched, the work that needs that device says who has it and does not
+start. Stop what you do not want back (Shift+F5, closing the tab) while it
+is lent, and it is not started again.
+
 ## Flashing the board
 
 "Flash the board" (Command search; **Cmd+Ctrl+B**, Alt+Shift+B where
@@ -596,11 +652,9 @@ that is not running is (below). Restart builds, flashes (if
 changed), resets and runs to `main` again, the breakpoints kept (the last
 session's gdb server is gone before the next starts: the debug panel says
 `Waiting for the last session to let go of the probe…` meanwhile, and the
-window stays live). While a board session holds the probe, Flash the
-board and Board actions ask first: "Stop debugging, flash, then debug
-again" (or "Stop debugging, then erase it", and so on), then run once the
-gdb server has let go of the probe, rather than fail with the tool's
-"probe busy". Shift+F5 lets the
+window stays live). Flash the board and Board actions during a session end
+it, run once the gdb server has let go of the probe, and start it again
+([Devices](#one-owner-at-a-time)). Shift+F5 lets the
 board go, and it runs on; the gdb server ends with the session: none is
 left behind.
 
@@ -2110,7 +2164,8 @@ comes back at, then opens it again; that line becomes `[gone from
 14:02:03.120 to 14:02:05.880, 2.8 s (hung up)]`. "Flash the board" lets
 go of the board's port (by its probe's serial number, or its port) before
 the flash tool starts, so the tool can open it, and opens it again when
-the tool has ended (`[released for flashing from ... to ..., 6.3 s]`).
+the tool has ended (`[released for flashing from ... to ..., 6.3 s]`), as
+everything that needs the port does ([Devices](#one-owner-at-a-time)).
 
 ### On another machine
 
@@ -2380,7 +2435,8 @@ gdb server with `-M attach`, or probe-rs's DAP server (its RTT and
 semihosting come as events; its defmt channels are decoded by probe-rs
 itself, and its down-channels take nothing). With the board's debug
 session under way, it shows that session's tabs. "Stop the board's RTT
-server" ends it. A tool that is not installed is said, naming it and the
+server" ends it. A debug session or a flash that needs the probe has the
+server stop, and it starts again afterwards. A tool that is not installed is said, naming it and the
 machine (`openocd is not installed on this Mac`).
 
 ### Settings

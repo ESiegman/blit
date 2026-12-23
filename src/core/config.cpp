@@ -835,6 +835,10 @@ struct Parser {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
             return;
         }
+        if (key == "devices.machines") {
+            if (!as_string_array(v, &c.devices_machines)) warn("devices.machines should be a list like [\"labpc\"]");
+            return;
+        }
         if (key == "docs.hosts") {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
             return;
@@ -1419,6 +1423,7 @@ const Getter kGetters[] = {
     BLIT_GET("test.jobs", num(c.test_jobs)),
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
+    BLIT_GET("devices.machines", list(c.devices_machines)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),

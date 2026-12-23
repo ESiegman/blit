@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "appscpi.hpp"
+#include "devicelist.hpp"
 #include "fsio.hpp"
 #include "scpi.hpp"
 #include "wake.hpp"
@@ -44,6 +45,12 @@ struct ScpiFeature::ScpiUi {
     bool sending = false;  // (a command taken off the queue, its answer not yet said: what settle waits for too)
     std::vector<std::pair<std::string, u8>> said;
     std::vector<std::pair<double, double>> values;  // (seconds since the log began, value)
+    // Its device, for the desk (devicedesk.hpp): the link's thread over; the
+    // link closed for another tool, to be opened again after it; told once it is.
+    DeviceId device;
+    bool over = false;  // (mu)
+    bool lent = false;
+    std::vector<std::function<void(std::string)>> gone;
     std::thread th;
     ~ScpiUi() {
         {
@@ -65,6 +72,61 @@ std::string vcd_name(const std::string& q) {
 }
 
 }  // namespace
+
+ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, DeviceAccess& devices)
+    : docs_(docs), panels_(panels), status_(status), devices_(devices) {
+    devices_.devices().holder({
+        .name = "scpi",
+        .claims =
+            [this] {
+                std::vector<DeviceClaim> out;
+                for (const auto& [id, u] : tabs_) {
+                    std::lock_guard l(u->mu);
+                    if (u->over) continue;
+                    DeviceClaim& c = out.emplace_back();
+                    c.device = u->device;
+                    c.part = u->addr.kind == ScpiAddress::kSerial ? DevicePart::kPort : DevicePart::kWhole;
+                    c.key = id;
+                    c.what = u->logging.empty() ? "the instrument's tab" : "logging " + u->logging;
+                }
+                return out;
+            },
+        .let_go =
+            [this](const DeviceClaim& c, std::function<void(std::string)> gone) {
+                const auto it = tabs_.find(c.key);
+                if (it == tabs_.end()) return gone({});
+                ScpiUi& u = *it->second;
+                if (!u.logging.empty()) stop_log(u);
+                u.gone.push_back(std::move(gone));
+                {
+                    std::lock_guard l(u.mu);
+                    u.stop = u.lent = true;
+                }
+                u.cv.notify_all();
+            },
+        .take_back =
+            [this](const DeviceClaim& c, const DeviceLeft&) {
+                const auto it = tabs_.find(c.key);
+                if (it == tabs_.end() || !it->second->lent) return;
+                it->second->lines.emplace_back("Connecting again", 4);
+                start(it->second);
+                fill(*it->second);
+            },
+    });
+}
+
+void ScpiFeature::start(const std::shared_ptr<ScpiUi>& u) {
+    if (u->th.joinable()) u->th.join();
+    u->stop = u->over = u->lent = u->ended = false;
+    u->th = std::thread([w = std::weak_ptr<ScpiUi>(u), a = u->addr] {
+        run(w, a);
+        if (const std::shared_ptr<ScpiUi> x = w.lock()) {
+            std::lock_guard l(x->mu);
+            x->over = x->posted = true;
+        }
+        post_wake(Wake::kScpi);
+    });
+}
 
 void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
     auto say = [&w](std::string text, u8 style) {
@@ -162,22 +224,28 @@ ScpiFeature::ScpiUi* ScpiFeature::front() {
 }
 
 void ScpiFeature::connect() {
-    status_.ask("Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", last_, [this](const std::string& typed) {
-        if (typed.empty()) return;
-        std::string why;
-        const ScpiAddress a = scpi_address(typed, &why);
-        if (a.kind == ScpiAddress::kNone) return status_.notify("Not an instrument's address: " + why, 1);
-        last_ = typed;
-        auto u = std::make_shared<ScpiUi>();
-        u->name = typed, u->addr = a;
-        u->lines.emplace_back("Connecting\xE2\x80\xA6", 4);
-        u->queue.emplace_back("*IDN?");
-        u->lines.emplace_back("> *IDN?", 3);
-        panels_.view_open(&u->tab, ("Instrument: " + typed).c_str());
-        tabs_[u->tab] = u;
-        u->th = std::thread(&ScpiFeature::run, std::weak_ptr<ScpiUi>(u), a);
-        fill(*u);
-    });
+    status_.ask("Instrument (192.168.1.50, host:port, /dev/usbtmc0, /dev/ttyUSB0@9600, USB0::...::INSTR)", last_, [this](const std::string& typed) { connect_to(typed); });
+}
+
+void ScpiFeature::connect_to(const std::string& typed) {
+    if (typed.empty()) return;
+    std::string why;
+    const ScpiAddress a = scpi_address(typed, &why);
+    if (a.kind == ScpiAddress::kNone) return status_.notify("Not an instrument's address: " + why, 1);
+    last_ = typed;
+    auto u = std::make_shared<ScpiUi>();
+    u->name = typed, u->addr = a, u->device = scpi_device(a);
+    DeviceClaim want;
+    want.device = u->device;
+    if (a.kind == ScpiAddress::kSerial) want.part = DevicePart::kPort;
+    if (const std::string who = devices_.devices().in_the_way(want, "scpi"); !who.empty()) return status_.notify(typed + " is in use: " + who, 1);
+    u->lines.emplace_back("Connecting\xE2\x80\xA6", 4);
+    u->queue.emplace_back("*IDN?");
+    u->lines.emplace_back("> *IDN?", 3);
+    panels_.view_open(&u->tab, ("Instrument: " + typed).c_str());
+    tabs_[u->tab] = u;
+    start(u);
+    fill(*u);
 }
 
 void ScpiFeature::fill(ScpiUi& u) {
@@ -205,9 +273,10 @@ void ScpiFeature::done() {
         ScpiUi& u = *it->second;
         std::vector<std::pair<std::string, u8>> said;
         std::vector<std::pair<double, double>> values;
-        bool ended, connected;
+        bool ended, connected, over;
         {
             std::lock_guard l(u.mu);
+            over = u.over;
             said.swap(u.said), values.swap(u.values);
             u.posted = false;
             ended = u.ended, connected = u.connected;
@@ -215,6 +284,11 @@ void ScpiFeature::done() {
         if (!u.lines.empty() && u.lines.front().first == "Connecting\xE2\x80\xA6" && (connected || ended)) {
             u.lines.front().first = connected ? "Connected" : "Not connected";
             ended = true;  // (the tab filled again)
+        }
+        if (over && !u.gone.empty()) {
+            u.lines.emplace_back("Let go of", 4);
+            ended = true;
+            for (const auto& gone : std::exchange(u.gone, {})) gone({});
         }
         if (!panels_.tab_open(u.tab)) {  // (its tab closed: the link too)
             it = tabs_.erase(it);
@@ -248,7 +322,7 @@ void ScpiFeature::send(ScpiUi& u, std::vector<std::string> cmds) {
     if (!status_.hardware_armed("send to the instrument " + u.name)) return;
     {
         std::lock_guard l(u.mu);
-        if (u.ended) return status_.notify("The instrument's link has ended: connect to it again", 1);
+        if (u.ended || u.over) return status_.notify(u.lent ? "The instrument is in use: its tab connects again after that" : "The instrument's link has ended: connect to it again", 1);
         for (std::string& c : cmds) {
             u.lines.emplace_back("> " + c, 3);
             u.queue.push_back(std::move(c));

@@ -36,7 +36,7 @@ import sys
 IFACE = """bufferaccess panelhost taskrunner status workspace buildaccess gitaccess forgeaccess
 debugaccess boardaccess hdlaccess lspaccess pythonaccess notebookaccess matlabaccess scriptaccess
 docsaccess testaccess perfaccess termaccess frameaccess layoutaccess inputaccess sessionaccess
-viewaccess refactoraccess""".split()
+viewaccess refactoraccess deviceaccess""".split()
 
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's
@@ -101,7 +101,7 @@ DOMAINS = {
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
     "devices": """probes flash boards boarddebug rtt svd corereg packs livewatch
-        embcheck scpi loopback""",
+        embcheck scpi loopback devicedesk devicelist holders""",
     "fpga": """hdllint vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdlyosys vhdlindex
         netlist schematic blockdesign formal fsm rtlfuzz timingpaths filelist report fpgapareto
         fpgaresults hls ila tclsession cdc vivadomsgs simprof svconfig svcov svlog svreg svregress
@@ -121,7 +121,7 @@ DOMAINS = {
         energy memmap memmapdraw memmapld lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appemb appesp
         appfirmware appflash appfsimage appfwimage appfwlibs appioc appirqshare appkconfig appkicad
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe apprtos apprtt appscpi
-        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appwokwi appcapture
+        appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appwokwi appcapture
         appprov""",
     "debug": """valgrind langdebug debugtext coredumps debugformat debugger dap crash hungstacks heaptrace bitfields
         appdebug appdebugview appcrash appblitcrash appheaptrace appstack appqemu applibfuzz libfuzz
@@ -132,7 +132,7 @@ DOMAINS = {
     # after each of a compiler's passes.
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses""",
-    "gpu": """gpukit gpusample gpuwaves hipify holders isa asm asmtab compute memchart triton slurm appgpu
+    "gpu": """gpukit gpusample gpuwaves hipify isa asm asmtab compute memchart triton slurm appgpu
         appgpukit appisa appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames coz pgo profread topdown tfevents rapl omniprobe benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appbenchres appslowbuild""",

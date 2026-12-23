@@ -63,6 +63,15 @@ bool EspFeature::board(std::string* chip, std::string* port) {
     return !sdk.empty() || chip->starts_with("esp32");
 }
 
+// The board for a while, all of it (devicedesk.hpp): esptool or picotool
+// resets it, and takes the port a serial monitor may have.
+DeviceClaim EspFeature::claim(const std::string& port, std::string what) const {
+    Board b;
+    if (const BuildTask* c = build_.board_config()) b = c->board;
+    if (!port.empty()) b.port = port;
+    return board_claim(b, workspace_.work_root(), std::move(what));
+}
+
 // An ESP-IDF project's partitions that hold a filesystem (then fn), the
 // one picked when there are several.
 void EspFeature::fs_partition_then(std::function<void(const EspPart&, FsKind)> fn) {
@@ -147,7 +156,7 @@ void EspFeature::fs_flash() {
     std::string chip, port;
     board(&chip, &port);
     if (!fs_last_.esp && fs_last_.offset < 0x10000000) return status_.notify("The image's address " + hexs(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
-    tasks_.run_command(workspace_.work_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, fs_last_.out), "Flash the filesystem image (" + fs_last_.name + ")", [this, esp = fs_last_.esp](int status) {
+    device_run(devices_, tasks_, status_, claim(port, "flashing its filesystem image"), workspace_.work_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, fs_last_.out), "Flash the filesystem image (" + fs_last_.name + ")", DeviceAfter::kAsWas, [this, esp = fs_last_.esp](int status) {
         if (status == 127) return status_.notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
         if (status != 0) return status_.notify("The filesystem image was not written: the output is in its tab", 1);
         status_.notify("The filesystem image is on the board");
@@ -182,7 +191,7 @@ void EspFeature::fs_read_board() {
         const std::string cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" +
                                 (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
                                 hexs(p.offset) + " " + hexs(p.size) + " " + sh_word(out);
-        tasks_.run_command(workspace_.work_root(), cmd, "Read the " + p.name + " partition", [this, out, kind, size = p.size, name = p.name](int status) {
+        device_run(devices_, tasks_, status_, claim(port, "reading its " + p.name + " partition"), workspace_.work_root(), cmd, "Read the " + p.name + " partition", DeviceAfter::kAsWas, [this, out, kind, size = p.size, name = p.name](int status) {
             if (status != 0) return status_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
             std::string head;
             fs_read(out, &head, 64 * 1024);

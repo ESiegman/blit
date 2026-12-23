@@ -500,6 +500,10 @@ bool board_set_text(std::string& text, std::string_view config, std::string_view
     return true;
 }
 
+bool board_mcu(const Board& b) {
+    return b.flash != "openfpgaloader" && b.flash != "vivado" && b.flash != "pgrcmd" && (!b.chip.empty() || (!b.probe_kind.empty() && b.probe_kind != "ftdi") || !b.flash.empty());
+}
+
 std::string board_probe_text(const Board& b) {
     if (b.probe.empty() && b.probe_kind.empty()) return {};
     std::string name = b.probe_kind;

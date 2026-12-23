@@ -777,6 +777,7 @@ std::vector<Leaf> leader_tree() {
     cmd("h+", "add library\xE2\x80\xA6", "Add a library to the project\xE2\x80\xA6");
     cmd("hF", "flash anyway", "Flash anyway");
     cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
+    cmd("h.", "devices", "Show the devices");
     cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");
     cmd("ha", "attach to board", "Attach to the running board");
     cmd("hs", "serial monitor", "Open the board's serial monitor");

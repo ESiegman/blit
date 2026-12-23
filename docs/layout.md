@@ -238,6 +238,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugger.cpp, debugger.hpp`: Debugging (debugger.cpp; dap.hpp talks to the debugger)
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
+- `devicedesk.cpp, devicedesk.hpp`: The desk: who is using each piece of hardware, one owner at a time.
+- `devicelist.cpp, devicelist.hpp`: The hardware on the desk as one list (the Devices tab, appdevices.cpp)
 - `diagram.cpp, diagram.hpp`: Mermaid diagrams drawn as pictures, for the Markdown preview.
 - `diagramlang.cpp, diagramlang.hpp`: Diagrams written in other languages than Mermaid's (PlantUML, D2, C4's macros), said again as Mermaid sources, which blit lays out and draws itself (diagram....
 - `diagrampage.hpp`: A feature's diagrams, as a diagram tab shows them (appdiagramview.cpp)
@@ -573,6 +575,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appdesktop.cpp, appdesktop.hpp`: Living on a desktop (appdesktopfeature.cpp)
 - `appdesktopfeature.cpp`: Living on a desktop (appdesktop.hpp)
 - `appdevdocs.cpp, appdevdocs.hpp`: "Download a DevDocs set…" (appdevdocs.cpp)
+- `appdevices.cpp, appdevices.hpp`: The Devices tab ("Show the devices", appdevices.cpp)
 - `appdiag.cpp, appdiag.hpp`: What blit says about itself (appdiag.cpp)
 - `appdiagramrun.cpp, appdiagramrun.hpp`: "Run the state machine" and "Check the timing diagram" (appdiagramrun.cpp)
 - `appdiagramview.cpp, appdiagramview.hpp`: The diagram tabs (appdiagramview.cpp)
@@ -770,6 +773,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `bufferaccess.hpp`: BufferAccess: the documents open in tabs (doc.hpp) and the file in front.
 - `buildaccess.hpp`: BuildAccess: the build as a feature sees it.
 - `debugaccess.hpp`: DebugAccess: the debugger as a feature sees it
+- `deviceaccess.hpp`: DeviceAccess: the hardware shared between the features that use it
 - `docsaccess.hpp`: DocsAccess: documentation
 - `forgeaccess.hpp`: ForgeAccess: the forge the repository's origin is on
 - `frameaccess.hpp`: FrameAccess: the frame as a feature draws in it

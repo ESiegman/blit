@@ -358,6 +358,14 @@ Enter typing each. Each change is sent to Vivado as it is made
 ILA's `CONTROL.` properties), then read back: what the tab shows is what
 the ILA has.
 
+Vivado's hardware session has the cable to itself. Programming the FPGA
+with another tool while the tab is open closes the session's target (and
+the hw_server blit's session started), and connects again once the tool is
+done. (While it waits for a trigger, Vivado lets go once the trigger has
+come, or the wait's time is up.) A cable something else of blit's has
+is said, and **R** connects once it is free
+([Devices](embedded.md#one-owner-at-a-time)).
+
 **r** arms the ILA and waits for the trigger (`run_hw_ila`, then
 `wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
 (`-trigger_now`). The capture is written in Vivado's CSV form in the

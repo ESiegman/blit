@@ -33,7 +33,9 @@ public:
 
     // Whether Vivado's Tcl session runs here; a command sent to it, its
     // events given to `quiet` (none: shown in the Tcl console); its number.
+    // (there: whether it runs, here or on another machine.)
     virtual bool tcl_vivado_running() = 0;
+    virtual bool tcl_vivado_there() = 0;
     virtual u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) = 0;
 
     // The HDL project's index (its modules, ports and signals) as it is now;

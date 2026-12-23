@@ -1326,13 +1326,24 @@ void Builds::build_run(int index, const std::string& chosen) {
         const std::string build = it->system == "CMake" ? cmake_asked(it->cwd.empty() ? u.root : std::string(), with_cmake(it->cmd, u.cmake_type, u.cmake_target)) : it->cmd;
         cmd = "cd " + sh_word(first) + " && " + with_setup(*it, build) + " && cd " + sh_word(then) + " && " + t.cmd;
     }
+    // (A finder's task that writes or reads the board through a tool of its
+    // own, PlatformIO's upload: a serial tab on its port, a debug session on
+    // its probe let go of it first, and have it back once it has ended, as
+    // for blit's own flash.)
+    if (t.board.set && !t.config && t.action.empty()) return host_.board_borrow(t, [this, t, key, cmd] { build_run_now(t, key, cmd, true); });
+    build_run_now(t, key, cmd, false);
+}
+
+// A task run, its command as it is to be; on_board: with its board borrowed.
+void Builds::build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board) {
+    State& u = *s_;
     if (t.lasting) {  // a long task run again: its last run's tab goes (one still going is ended, asked first once it has run a while)
         u64 was = 0;
         for (const State::Run& r : u.runs)
             if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
                 if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run again"))
-                    return;
+                    return void(on_board ? host_.board_run(0) : void());
                 was = r.doc;
             }
         const State::Run* last = u.run_of(was);
@@ -1343,15 +1354,8 @@ void Builds::build_run(int index, const std::string& chosen) {
         }
         if (!u.run_of(was)) u.take_order = order;
     }
-    // (A finder's task that writes or reads the board through a tool of its
-    // own, PlatformIO's upload: serial tabs on its port let go of it while
-    // it runs, and have it back once it has ended, as blit's flash does.
-    // Let go of once the run has started, in the same turn, long before
-    // its tool has started: the run it replaces, ended as it starts, gives
-    // back what was let go of for that one first.)
-    const bool on_board = t.board.set && !t.config && t.action.empty();
     const u64 doc = build_command(t.cwd.empty() || !t.before.empty() ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
-    if (on_board && doc) host_.hold_board(t, doc);
+    if (on_board) host_.board_run(doc);
     u.last_key = key;  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
     run_config_take();
@@ -1478,8 +1482,10 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     State& u = *s_;
     ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
-    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed), r->kind);
-    host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)
+    const State::Run* run = u.run_of(doc);
+    const bool well = run && status == 0 && !run->stopped && !(doc == u.doc && u.progress.failed);
+    if (run && run->running) host_.flash_ended(doc, well, run->kind);
+    host_.board_run_ended(doc, well);  // (a finder's upload: its board, given back)
     // How it went: for init.lua's BuildDone, and, behind another window, in
     // a notification of the system's.
     if (State::Run* r = u.run_of(doc); r && r->running) {
@@ -1573,7 +1579,7 @@ void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
         host_.flash_ended(doc, false, r->kind);
-        host_.firmware_ended(doc);
+        host_.board_run_ended(doc, false);
         r->running = false;
         r->stopped = true;
         if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, static_cast<double>(now_ns() - r->started_ns) * 1e-9);

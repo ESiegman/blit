@@ -15,6 +15,7 @@
 // started by gdb through a pipe), renode (its GDB server) and wokwi
 // (wokwi-cli's GDB server, the simulation paused until gdb attaches).
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build.hpp"
@@ -41,6 +42,8 @@ struct BoardDebug {
 // jlink; Espressif's USB-Serial/JTAG: esp; Black Magic: blackmagic); ""
 // when nothing says.
 std::string board_preset(const Board& b);
+// Whether a preset's target is a simulator: no probe is used.
+bool board_simulated(std::string_view preset);
 
 // The QEMU machine a board's firmware runs on (qemu-system-arm -M): its
 // debug.machine, else the one QEMU has for its chip (an STM32F405's

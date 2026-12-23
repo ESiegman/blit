@@ -69,6 +69,8 @@ struct StructLayout;  // hexrows.hpp
 class UlpFeature;
 class SpiceFeature;
 class WokwiFeature;
+class DevicesFeature;
+class DeviceDesk;
 class ProfileFeature;
 class AsmFeature;
 class MutationFeature;
@@ -1745,7 +1747,7 @@ private:
     // device on a port, in the terminals' split (its crash dumps decoded as
     // `crash` says); a tab's, if it is one; every one, hidden ones too; and
     // bytes to a terminal's program, as typed.
-    u64 term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
+    u64 term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent);
     u64 term_put_monitor(std::shared_ptr<TermView> v, const std::string& title, bool focus);  // (in the terminals' split)
     // A board's stream's tab (appterm.cpp, linktab.hpp): an RTT channel, its
     // semihosting output; a tab's, if it is one; every one; and any monitor
@@ -2010,6 +2012,8 @@ private:
     PioFeature& pio();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
+    DevicesFeature& device_list();  // the Devices tab (appdevices.cpp)
+    DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
     BleFeature& ble();
     KconfigFeature& kconfig();

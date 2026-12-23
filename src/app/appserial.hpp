@@ -9,6 +9,7 @@
 #include "boardaccess.hpp"
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
+#include "deviceaccess.hpp"
 #include "frameaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
@@ -19,7 +20,6 @@
 
 namespace blit {
 
-struct Board;
 struct FrameDesc;
 struct SerialConfig;
 struct SerialPortId;
@@ -30,9 +30,7 @@ enum class SerialReturn : u8;
 class SerialFeature {
 public:
     SerialFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), board_(board), terms_(terms),
-          frame_(frame), layout_(layout) {}
+                  BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices);
     bool busy() const;  // the ports being listed
     void pick();        // "Open a serial port…"
     void sync();        // (the ports listed)
@@ -42,6 +40,7 @@ public:
     // of `board` (a run configuration's), else of the run configuration whose
     // port it is, else the newest ELF.
     void open(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const BuildTask* board);
+    void monitor(const SerialPortId& id);  // one opened as the settings say, or its tab shown where it is open already
     // The serial tab (or the serial or RTT tab: stream_here) in front, else
     // the one on show, else the only one open (say: none is said).
     std::shared_ptr<SerialTab> here(Doc** doc = nullptr, bool say = true);
@@ -61,10 +60,6 @@ public:
     void reset(bool esp);
     void send_break();
     void sequence();  // the serial tab's bytes both ways as a sequence diagram
-    // The serial tabs on a board's port let go of it while it is flashed,
-    // and given back.
-    void release(const Board& b);
-    void reclaim();
     void settle();      // (the tests: the listing waited for)
     std::string dump();  // (the tests: the tab in front, and the picker's last rows)
     // The docked picker, along the bottom: the Serial button with no board's port.
@@ -82,7 +77,9 @@ private:
     void dock_open();
     bool dock_in(int px, int py);
     void dock_act(int kind, int arg, int clicks);
-    void show(u64 doc);  // (an open one's tab shown)
+    void show(u64 doc);  // (an open one's tab shown, its port taken again if it was let go of)
+    static DeviceClaim claim_of(const SerialPortId& id, const std::string& device);  // its port, at the desk
+    std::shared_ptr<SerialTab> tab_of(u64 doc);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;
@@ -93,6 +90,7 @@ private:
     TermAccess& terms_;
     FrameAccess& frame_;
     LayoutAccess& layout_;
+    DeviceAccess& devices_;
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
 };
 

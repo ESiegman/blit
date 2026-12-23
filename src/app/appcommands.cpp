@@ -992,7 +992,7 @@ void App::menu_create() {
           "Step out"}},
         {"Terminal", "t", {}},
         {"Hardware", "h",
-         {"Flash the board", "Attach to the running board", "Read the flash back and compare", "Choose the probe\xE2\x80\xA6", "-", "Open the board's serial monitor",
+         {"Flash the board", "Attach to the running board", "Read the flash back and compare", "Choose the probe\xE2\x80\xA6", "Show the devices", "-", "Open the board's serial monitor",
           "Open the board's RTT", "Show the peripherals", "Show the fault report", "Show the RTOS's tasks and queues", "Show the stack depth", "-",
           "Program the FPGA (SRAM)", "Program the FPGA's flash", "Show the timing paths", "Show the pins", "Open the last run's waves", "Run the simulation\xE2\x80\xA6",
           "Run a regression\xE2\x80\xA6", "Open a simulation log\xE2\x80\xA6"}},
