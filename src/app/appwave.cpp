@@ -229,8 +229,8 @@ void App::wave_show(const std::string& full, bool front, bool again) {
     if (still) focus_pane(keys);
 }
 
-void App::wave_read_if_changed(WaveView& v) {
-    if (waves_) waves_->tabs.read_if_changed(v);
+void App::wave_read_if_changed(WaveView& v, bool known) {
+    if (waves_) waves_->tabs.read_if_changed(v, known);
 }
 
 void App::wave_first_decoder(WaveView& v, const std::string& line) {

@@ -1680,8 +1680,8 @@ void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     }
 }
 
-void WaveTabs::read_if_changed(WaveView& v) {
-    if (v.changed) impl_->again(v, false);
+void WaveTabs::read_if_changed(WaveView& v, bool known) {
+    if (v.changed || known) impl_->again(v, false);
 }
 
 void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<WaveTileJob>& want, std::vector<WaveTileJob>& later) {
