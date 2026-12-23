@@ -4,6 +4,7 @@
 // parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -44,6 +45,8 @@ public:
     void regress_fill();
     void log_pick();
     void asserts_here();
+    void matrix_show();    // the assertions of a regression's jobs across its seeds (appsvmatrix.cpp)
+    void matrix_folder();  // ... of a folder of results
     void cov_pick();
     void cov_marks(FrameDesc& fd, Font& font);  // (each frame) a coverpoint's coverage after its line
     // Whether its tab has been made; a counterexample's dump's failed
@@ -74,6 +77,20 @@ private:
     void regress_start(const std::string& file);
     void regress_launch(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
     void regress_next();
+    std::shared_ptr<class Engine> compile_ways(const struct SimConfig& c, const struct FileList& fl, const std::string& root, const std::string& flat,
+                                               std::function<void(std::vector<std::string>)> then);
+    void job_again(const struct RegressJob& j, i64 cell = -1);
+    void matrix_open(const struct RegressRun& run, const std::string& from, bool live);
+    void matrix_folder_read(const std::string& dir);
+    void matrix_sync();
+    void matrix_read();
+    void matrix_again(size_t job, const std::string& log, const std::string& dir, int status);
+    void matrix_fill();
+    void matrix_marks(FrameDesc& fd, Font& font);
+    bool matrix_key(Doc& d, const SDL_KeyboardEvent& k);
+    std::string matrix_said(const Doc& d);  // what the grid's cell at the cursor is
+    void go_source(const struct SvAct& act, const std::string& near);
+    void go_time(const struct SvAct& act);
     void regress_compare_with(const std::string& kept);
     void log_open(const std::string& path, const std::string& title = {}, u32 at = 0);  // (at: the log's line, from 1, the cursor goes to)
     void log_fill(Doc& d, u32 at = 0);

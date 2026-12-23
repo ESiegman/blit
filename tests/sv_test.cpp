@@ -117,6 +117,31 @@ static void configs() {
     check("nvc compile", sim_compile_command(v, fl, "/b/f.f", "/b"), "nvc --std=2008 --work=work:/b/work -a $(grep -iE '\\.(vhd|vhdl)$' /b/f.f) -e tb");
     check("nvc run", sim_run_command(v, "/b/f.f", "/b", run), "nvc --std=2008 --work=work:/b/work -r tb --format=fst --wave=/b/waves.fst");
     check("nvc's waves file", sim_waves_file(v, "/b"), "/b/waves.fst");
+    // A regression's job: its folder, and how often each assertion was triggered counted there.
+    SimRun job = run;
+    job.job = "/r/s.7", job.count = true;
+    const SimConfig before = v;
+    v.tool = "verilator", v.waves = false;
+    check("verilator counts", sim_run_command(v, "/b/f.f", "/b", job), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke +verilator+error+limit+1000 +verilator+coverage+file+/r/s.7/coverage.dat");
+    check("what counts is compiled in", join(sim_count_options("verilator")) + "|" + join(sim_count_options("vcs"), " ") + "|" + join(sim_count_options("icarus")), "--coverage-user|-assert enable_diag|");
+    check("its preprocessor first", sim_preprocess_command(v, "/b/f.f", "/b/pp.sv"), "verilator -E -Wno-fatal -f /b/f.f > /b/pp.sv");
+    FileList mixed = fl;
+    mixed.files = {"/p/a.sv", "/p/b.v", "/p/dpi.cpp"};
+    const std::string counted = sim_counted_list(mixed, "/b/counted.sv");
+    check("the sources left out", counted.find("/p/a.sv") == std::string::npos && counted.find("/p/b.v") == std::string::npos && counted.find("/p/dpi.cpp\n/b/counted.sv") != std::string::npos ? "ok" : counted, "ok");
+    v.tool = "questa";
+    check("questa counts: no preprocessor", sim_preprocess_command(v, "/b/f.f", "/b/pp.sv"), "");
+    check("questa counts: its report as it ends", sim_run_command(v, "/b/f.f", "/b", job),
+          "vsim -c -lib /b/work tb -do 'run -all; catch {coverage report -assert -directive -details -output {/r/s.7/assertions.txt}}; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -assertcover -onfinish stop");
+    v.tool = "vcs";
+    check("vcs counts", sim_run_command(v, "/b/f.f", "/b", job), "/b/simv +ntb_random_seed=7 +X=1 +UVM_TESTNAME=smoke -assert summary+filter");
+    v.tool = "xcelium";
+    check("xcelium counts", sim_run_command(v, "/b/f.f", "/b", job), "xrun -R -xmlibdirpath /b -svseed 7 +X=1 +UVM_TESTNAME=smoke -input @run -input '@assertion -summary' -input @exit");
+    v.tool = "ghdl", v.options = {"-P/libs", "-frelaxed", "-Wno-hide"}, v.run_options = {"-gSEED={seed}", "-gOUT={job}/"};
+    check("ghdl counts: its libraries, a generic with the seed", sim_run_command(v, "/b/f.f", "/b", job), "ghdl -r --std=08 --workdir=/b -P/libs -frelaxed tb --psl-report=/r/s.7/psl.json -gSEED=7 -gOUT=/r/s.7/");
+    v = before;
+    v.command = "make sim TEST={test} SEED={seed} OUT={job}";
+    check("a command of its own, given the folder", sim_run_command(v, "", "/b", job), "make sim TEST=smoke SEED=7 OUT=/r/s.7");
     v.command = "make sim TEST={test} SEED={seed} ARGS='{plusargs}'";
     check("a command of its own", sim_run_command(v, "", "/b", run), "make sim TEST=smoke SEED=7 ARGS='+X=1 +UVM_TESTNAME=smoke'");
     v.command.clear();
@@ -154,6 +179,14 @@ static void regress() {
     check("passed", regress_judge("UVM_ERROR :    0\nUVM_FATAL :    0\n", 0).passed, true);
     check("a status", regress_judge("ok\n", 3).error, "exited with status 3");
     check("verilator's", regress_judge("%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok\n", 0).passed, false);
+    // VHDL's: GHDL ends with 0 all the same; alerts a test expected, as its report says at the end, are no failure.
+    v = regress_judge("tb.vhd:3:1:@5ns:(report note): on\ntb.vhd:21:5:@20ns:(assertion error): ack not up\n", 0);
+    check("ghdl's", v.error + " " + std::to_string(v.line), "tb.vhd:21:5:@20ns:(assertion error): ack not up 2");
+    const std::string alert = "%%   20.0 ns    Alert   ERROR     in TB: Rx,   Big 20\n";
+    check("osvvm's", regress_judge(alert + "%%   60.0 ns    DONE    FAILED    tbo  Total Error(s) = 1\n", 0).error, "ERROR in TB: Rx, Big 20");
+    check("osvvm's, expected", regress_judge(alert + "%%   60.0 ns    DONE    PASSED    tbo  Passed: 12\n", 0).passed, true);
+    v = regress_judge("UVVM: ***  ERROR #1  ***\nUVVM:            10 ns   RX\nUVVM:                    check_value(bool, true) => Failed. 'x'\n", 0);
+    check("uvvm's", v.passed ? "passed" : v.error, "ERROR: check_value(bool, true) => Failed. 'x'");
     check("a cause with times and paths", regress_cause("** Error: /home/x/tb.sv(12): @ 50 ns: value 8'hff at 120ns"), "** Error: <path>(<n>): @ <t>: value <h> at <t>");
 
     std::vector<RegressJob> js2(4);
@@ -197,6 +230,10 @@ static void logs() {
     check("xcelium's", std::string(log_sev_name(l.sev)) + " " + l.file + ":" + std::to_string(l.line), "error ./tb.sv:30");
     l = log_line("\"tb.sv\", 12: tb.a_ok: started at 30ns failed at 50ns");
     check("vcs's place", l.file + ":" + std::to_string(l.line), "tb.sv:12");
+    auto sev = [](const char* s) { return std::string(log_sev_name(log_line(s).sev)); };
+    check("vhdl's", sev("/p/tb.vhd:21:5:@20ns:(assertion error): ack not up") + " " + sev("tb.vhd:21:5:@20ns:(report note): seed 1") + " " + sev("%%   20.0 ns    Alert   ERROR     in TB: Rx,   Big 20") + " " +
+                        sev("%%   20.0 ns    Log   ALWAYS     in TB: Rx,   Alert ERROR") + " " + sev("UVVM: ***  TB_WARNING #1  ***") + " " + sev("UVVM: ***  ERROR #12  ***"),
+          "error " + sev("") + " error " + sev("") + " warning error");
     check("masked", log_masked("UVM_INFO @ 100: x [A] seed=12345 at 50 ns\nCPU time: 1.2 seconds\n"), "UVM_INFO @ <time>: x [A] seed=<seed> at <time>\nCPU time: <time> seconds\n");
 
     const std::string out = "[50] %Error: tb.sv:12: Assertion failed in TOP.tb.a_valid: valid dropped\n"
