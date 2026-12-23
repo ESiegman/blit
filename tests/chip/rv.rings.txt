@@ -1,0 +1,13 @@
+GDMA transmit (ESP32-S3, C3, C6, H2), channel 0
+recorded
+
+3 descriptors of 12 bytes from 0x80000000: 1 the DMA's, 2 the firmware's
+It is a list, not a ring: descriptor 2 is its end
+
+    0  □ □ ■
+         ↑ the DMA is here
+
+     # whose         at          buffer      bytes
+     0 the firmware  0x80000000  0x8000003c  20
+→    1 the firmware  0x8000000c  0x8000005c  21
+     2 the DMA       0x80000018  0x8000007c  22       last

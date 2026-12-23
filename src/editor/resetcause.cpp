@@ -197,6 +197,7 @@ bool reset_rules_read(const std::string& text, std::vector<ResetRule>* out, std:
     json::Doc doc;
     if (!doc.parse(text)) return *why = "not JSON: " + doc.error_where(), false;
     const json::Value all = doc.root()["resets"];
+    if (!all.exists()) return true;  // (a file of other units' descriptions: chipdesc.hpp)
     if (!all.is_array()) return *why = "it has no \"resets\" list", false;
     std::vector<ResetRule> got;
     for (const json::Value v : all) {

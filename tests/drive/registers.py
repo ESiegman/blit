@@ -133,17 +133,17 @@ def test_reset_rules_of_the_projects(t):
     # No SVD: the core's registers alone are known, and the reset cause by
     # the project's own rule, which says where its register and flags are.
     f = setup(t, "arm", svd=False)
-    unknown = "emb: This chip's reset cause is not known to blit|%s||Which register keeps it and what its bits mean can be told in .blit/resets.json,|the project's own: docs/embedded.md, \"Why it last reset\", has the form."
+    unknown = "emb: This chip's reset cause is not known to blit|%s||Which register keeps it and what its bits mean can be told in .blit/chip.json,|the project's own: docs/embedded.md, \"Why it last reset\", has the form."
     core = "Only the core's own are known: board.svd in the run configuration names the chip's SVD"
     got = run(t, f, "key:F5;debugwait:stopped;" + SHOW + ";frame;embdump:regs;" + WHY + ";embdump:reset", END).split(" ;; ")
     t.check("no SVD: said", got[0].split(". ")[-1], core)
     t.check("no SVD: nothing in the source", got[1], "emb: no registers shown")
     t.check("no SVD: the reset cause not known", got[2:], [unknown % core])
-    t.write("fw/.blit/resets.json", '{ "resets": [ { "name": "Our board", "registers": ["SYS.WHY@0x20100074"], "flags": [ { "field": "DOG", "bits": "29", "cause": "the dog bit", "implies": ["PIN"] }, { "field": "PIN", "bits": "26", "cause": "the button was pressed" } ] } ] }')
+    t.write("fw/.blit/chip.json", '{ "resets": [ { "name": "Our board", "registers": ["SYS.WHY@0x20100074"], "flags": [ { "field": "DOG", "bits": "29", "cause": "the dog bit", "implies": ["PIN"] }, { "field": "PIN", "bits": "26", "cause": "the button was pressed" } ] } ] }')
     t.check("the project's rule", run(t, f, "key:F5;debugwait:stopped;break:20;key:F5;debugwait:stopped;" + WHY + ";embwait:reset=DOG = 1;embdump:reset", END),
             "emb: The dog bit (DOG)|Our board, read at this stop||SYS.WHY  0x20100074  = 0x24000000||\u25cf DOG = 1  the dog bit|\u25cf PIN = 1  the button was pressed (set along with DOG)" + HINT)
-    t.write("fw/.blit/resets.json", '{ "resets": [ { "name": "Our board" } ] }')
-    t.check("a rule that is none: said", run(t, f, "key:F5;debugwait:stopped;" + WHY + ";embdump:reset", END), unknown % (core + "|.blit/resets.json: \"Our board\" names no \"registers\""))
+    t.write("fw/.blit/chip.json", '{ "resets": [ { "name": "Our board" } ] }')
+    t.check("a rule that is none: said", run(t, f, "key:F5;debugwait:stopped;" + WHY + ";embdump:reset", END), unknown % (core + "|.blit/chip.json: \"Our board\" names no \"registers\""))
 
 
 def test_memory_compared(t):
