@@ -1094,6 +1094,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_tb_test PRIVATE blit_core)
   add_test(NAME tbwrite COMMAND blit_tb_test)
   add_test(NAME tbruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/tb_runs.py $<TARGET_FILE:blit_tb_test>)
+  # RTL debugged line by line: a source as its compiler sees it (tests/svpre_test.cpp), where it can be
+  # stopped (tests/simprobe_test.cpp), what each simulator is built with and answers (tests/simstop_test.cpp),
+  # and tests/simdebug's design debugged through blit --sim-dap in each there is (tests/simdebug_runs.py).
+  add_executable(blit_svpre_test tests/svpre_test.cpp src/editor/svpre.cpp)
+  target_link_libraries(blit_svpre_test PRIVATE blit_lsp blit_core)
+  add_test(NAME svpre COMMAND blit_svpre_test)
+  add_executable(blit_simprobe_test tests/simprobe_test.cpp src/editor/simprobe.cpp src/editor/simprobevhdl.cpp src/editor/svpre.cpp src/editor/hdltokens.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_simprobe_test PRIVATE blit_lsp blit_core)
+  add_test(NAME simprobe COMMAND blit_simprobe_test)
+  add_executable(blit_simstop_test tests/simstop_test.cpp src/editor/simstop.cpp src/editor/simbuild.cpp src/editor/simprobe.cpp src/editor/simprobevhdl.cpp src/editor/svpre.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/hdltokens.cpp src/editor/hdlexpr.cpp)
+  target_link_libraries(blit_simstop_test PRIVATE blit_lsp blit_core)
+  target_include_directories(blit_simstop_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_simstop_test blit_embed_lists)
+  add_test(NAME simstop COMMAND blit_simstop_test)
+  add_test(NAME simdebugruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/simdebug_runs.py $<TARGET_FILE:blit>)
   # Assertions across seeds: each tool's results, the covers that count triggers, the grid.
   add_executable(blit_svchecks_test tests/svchecks_test.cpp src/editor/svchecks.cpp src/editor/svmatrix.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_svchecks_test PRIVATE blit_lsp)
@@ -1313,6 +1328,8 @@ if(BLIT_DEV)
   blit_drive_test(agree)
   blit_drive_test(triggers)
   blit_drive_test(designgraph)
+  # RTL debugged line by line in blit: the Debug tab, the steps, the waves' cursor.
+  blit_drive_test(simdebug)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
   # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
@@ -1549,6 +1566,7 @@ if(BLIT_DEV)
     target_include_directories(blit_shared PRIVATE $<TARGET_PROPERTY:blit,INCLUDE_DIRECTORIES>)
     target_compile_options(blit_shared PRIVATE $<TARGET_PROPERTY:blit,COMPILE_OPTIONS>)
     target_link_libraries(blit_shared PRIVATE ${blit_libs})
+    add_dependencies(blit_shared blit_embed_lists)  # (some of them embed files)
     list(REMOVE_ITEM blit_full ${blit_shared_sources})
     set_property(TARGET blit PROPERTY SOURCES ${blit_full} $<TARGET_OBJECTS:blit_shared>)
     add_library(blit_shared_lib STATIC $<TARGET_OBJECTS:blit_shared>)

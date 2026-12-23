@@ -110,6 +110,7 @@ class WaveScriptFeature;
 class DesignGraphFeature;
 class CheckpointFeature;
 class CosimFeature;
+class SimDebugFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -2016,6 +2017,7 @@ private:
     DesignGraphFeature& design_graphs();
     CheckpointFeature& checkpoints();
     CosimFeature& cosim();
+    SimDebugFeature& sim_debug();
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
     BoardActionsFeature& board_tools();
