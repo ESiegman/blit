@@ -1590,3 +1590,6 @@ if(BLIT_DEV)
     target_include_directories(blit_shared_lib INTERFACE ${CMAKE_SOURCE_DIR}/src/app ${CMAKE_SOURCE_DIR}/src/editor)
   endif()
 endif()
+
+# What each source embeds, told to the compiler cache.
+include(cmake/embedsums.cmake)

@@ -125,5 +125,13 @@ if(NOT WIN32)
   add_dependencies(blit_core blit_alloc)
   set(blit_alloc_file "${CMAKE_BINARY_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}blit_alloc${CMAKE_SHARED_LIBRARY_SUFFIX}")
   set_property(SOURCE profile.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_ALLOC_HERE="${blit_alloc_file}")
-  set_source_files_properties(profile.cpp PROPERTIES OBJECT_DEPENDS "${blit_alloc_file}")
+  # (Its sum too, for ccache, as the agents' above.)
+  set(blit_alloc_sum "${CMAKE_BINARY_DIR}/alloc_sums/alloc_sums.h")
+  add_custom_command(OUTPUT "${blit_alloc_sum}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${blit_alloc_sum}" "-DFILES=${blit_alloc_file}" -P "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    DEPENDS blit_alloc "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    VERBATIM)
+  target_sources(blit_core PRIVATE "${blit_alloc_sum}")
+  set_property(SOURCE profile.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/alloc_sums")
+  set_source_files_properties(profile.cpp PROPERTIES OBJECT_DEPENDS "${blit_alloc_file};${blit_alloc_sum}")
 endif()
