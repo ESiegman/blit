@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [Packets and bus timing](#packets-and-bus-timing) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -2041,6 +2041,167 @@ A page says:
   regions. Where the SAU is set up in code instead (the Pico SDK's
   RP2350), this part is left out.
 
+## Packets and bus timing
+
+### Packets built from their fields
+
+**Build and send packets** (`\ h * b`) opens the **Packets** tab: each
+packet the project's `.blit/packets.json` describes, with its fields,
+their values and the bytes they make, the length and the CRC worked out.
+With no such file yet, blit offers to write one to begin with. Enter on a
+field changes its value there (for the packets you send one at a time; the
+file, and the sequences in it, keep theirs), `s` sends the packet, `r`
+runs a sequence, `x` stops it, `d` lets go of the devices, `e` opens the
+file. **Send a packet…** (`\ h * s`) picks one from anywhere. What was sent
+and what came back is listed below, the newest first.
+
+```json
+{
+  "links": {
+    "mcu": {"serial": "board", "baud": 115200},
+    "car": {"can": "can0"},
+    "flash": {"spi": "/dev/spidev0.0", "hz": 1000000, "mode": 0}
+  },
+  "packets": {
+    "read": {
+      "link": "mcu",
+      "start": "AA 55",
+      "fields": [
+        {"name": "len", "type": "u8", "length": true},
+        {"name": "cmd", "type": "u8", "is": 1},
+        {"name": "sensor", "type": "u8", "value": "TEMP", "values": {"TEMP": 0, "VOLTS": 1}}
+      ],
+      "crc": "crc16-modbus"
+    },
+    "ask for the VIN": {
+      "link": "car",
+      "id": "0x7E0",
+      "fields": [
+        {"name": "len", "type": "u8", "is": 3},
+        {"name": "service", "type": "u8", "is": "0x22"},
+        {"name": "did", "type": "u16be", "value": "0xF190"}
+      ]
+    }
+  }
+}
+```
+
+A packet's layout is written as a serial decoder's is ([Binary
+frames](#binary-frames): start bytes, typed fields, a length, a CRC), but
+that it may have no start bytes. A field's `value` is what it is unless
+something else is said, `"is"` one that is always that (which is also how a
+reply is known for the packet it is), and `values` gives names to some of
+its numbers. A number may be an expression with those names (`READ | 0x80`,
+`2 * 60`); a field with a `scale` is given as it reads (`21.5`). A value
+that doesn't fit its field is refused, never cut short. On CAN a packet has
+an `id` (`"extended": true` for one of 29 bits that would fit 11) and up to
+8 bytes, or CAN FD's sizes up to 64.
+
+| Link | Reached by |
+|---|---|
+| `"serial": "/dev/ttyACM0"`, or `"board"` for the run configuration's; `baud`, `framing` (`"8E1"`) | blit itself |
+| `"can": "can0"` | can-utils' `candump` and `cansend` |
+| `"can": "slcan:/dev/ttyACM1"`, `bitrate` | python-can, any adapter it drives |
+| `"spi": "/dev/spidev0.0"`, `hz`, `mode` | Linux's spidev, by the Python package `spidev` |
+| `"spi": "ftdi://ftdi:232h/1"`, `hz`, `mode`, `cs` | an FTDI cable, by the Python package `pyftdi` |
+| `"spi": {"command": ["my-spi", "--bus", "2"]}` | a program of your own, run for each transfer: given the bytes in hex, it prints those it read in hex. Only in a folder you trust |
+
+A link is opened by the first packet sent on it and kept until the tab is
+closed. It is listed in the [Devices](#devices) tab, and a serial monitor,
+a flash or a debugger that needs the same port gets it. Opening a serial
+port resets some boards (an Arduino Uno, many an ESP32): what is sent while
+such a board boots is lost, so begin its sequences with a `wait`. The
+devices are this machine's, also in a remote project.
+
+### Sequences
+
+**Run a packet sequence…** (`\ h * r`) sends packets one after another and
+checks each reply; the first step that fails ends it, and says why (`both
+sensors failed at step 1: reading: status is BUSY, not OK`). **Stop the
+packet sequence** is `\ h * x`.
+
+```json
+"sequences": {
+  "both sensors": [
+    {"send": "read", "expect": "reading", "where": {"status": "OK", "value": "-40..85"},
+     "timeout": 500, "retries": 2, "keep": {"temp": "value"}},
+    {"wait": 100},
+    {"send": "read", "with": {"sensor": "VOLTS"}, "expect": "reading", "where": {"value": ">= 3.0"}}
+  ],
+  "soak": {"times": 1000, "steps": [{"send": "read", "expect": "reading"}]}
+}
+```
+
+- `send` a packet, `with` other values for some of its fields.
+- `expect` the packet that is to come within `timeout` ms (1000). What else
+  comes meanwhile is passed over: noise, another packet, one with a wrong
+  CRC (the last is named if nothing better comes). Bytes from before the
+  request don't count as its reply.
+- `where` says what its fields have to be: a value or its name, `!= 0`,
+  `>= 3.0`, `20..30`, or a list of which any will do.
+- `keep` a field for later steps, as `$seq` in `with` and `where`
+  (`"seq": "$seq + 1"`): `"keep": "seq"`, a list, or `{"name": "field"}`.
+- `retries`: the whole step again, up to so many times, when no reply came
+  or it wasn't what `where` says.
+- `wait` so many ms, after the step's reply or by itself.
+- `times`: the whole sequence again; what was kept stays.
+
+Over SPI a reply has to be of a fixed size, and is clocked out after what is
+sent, with the link's `fill` byte (0). `"overlap": true` takes it from the
+same clocks instead, for a device that answers while it is asked.
+
+Scripts can start neither command unless hardware is
+[armed](hardware-tests.md#only-while-armed).
+
+### A bus's timing
+
+**Work out a bus's timing…** (`\ h * t`) asks for the peripheral, its clock
+and the rate (`16MHz 115200`, `80M 500k 2M` for CAN FD), and lists the
+dividers that come nearest, each with the rate it really gives and the
+error. Enter on a row shows what goes in the registers, `r` asks for another
+clock or rate, `o` for another peripheral. The peripherals of the run
+configuration's chip come first, and where the project has an STM32CubeMX
+file the clock is the one it says.
+
+| Bus | Peripherals |
+|---|---|
+| UART | STM32, ATmega, RP2040 and RP2350 (Arm PL011), ESP32 |
+| SPI | STM32, ATmega, RP2040 and RP2350 (Arm PL022), ESP32 |
+| I2C | STM32 with `TIMINGR` or with `CCR`, ATmega, RP2040 and RP2350 (Synopsys DW_apb_i2c), ESP32 |
+| CAN | STM32 bxCAN, Bosch M_CAN with CAN FD (STM32 G0, G4, H5, H7, L5 and U5, ATSAM), ESP32 TWAI, MCP2515, NXP FlexCAN |
+
+A row marked `!` breaks a rule of the bus, which is said below it: a UART
+more than 2 % off, I2C's SCL low or high for less than its specification
+asks, a CAN bit of under 8 quanta. For CAN each row also has its sample point
+and how far off each node's clock may be. SPI and I2C are never faster than
+asked.
+
+More can be said after the rate: `sample=80` (CAN's sample point in percent;
+otherwise 87.5, 80 above 500 kbit/s and 75 above 800), `rise=250 fall=30`
+(I2C's edges in ns, which are part of each period), `mode=fast` (only a mode
+with that in its name). Dividers a project already has are checked by saying
+them: `n=8.6875` (a UART's or SPI's; with `pre=` where there are two),
+`pre=12 low=20 high=16` (I2C), `pre=5 seg1=9 seg2=6` (CAN, in quanta; `seg1`
+is everything from the first quantum to the sample point).
+
+A peripheral that is not listed is described in `.blit/bus-timing.json`:
+
+```json
+{"units": [{
+  "name": "my SoC's UART", "bus": "uart", "chips": ["mysoc"],
+  "clock": "sys_clk", "hz": 50000000,
+  "modes": [{"times": 1, "n": {"from": 1, "to": 65536}, "set": {"DIV": "n - 1"}}]
+}]}
+```
+
+A UART's or SPI's rate is clock / (`times` × `pre` × `n`), CAN's is clock /
+(`times` × `pre` × (1 + `seg1` + `seg2`)), each divider a range (`from`,
+`to`, `step`) or its `values`. I2C has either one count `n`, for a low time
+of `low_times` × `pre` × `n` + `low_plus` clocks and a high time likewise,
+or, with `"split": true`, a `low` and a `high` of its own, each times `pre`.
+`set` has the registers' expressions. CAN FD's faster dividers go in `data`,
+beside `modes`.
+
 ## A CAN bus
 
 **Watch the CAN bus…** (`\ h q w`) asks for the interface and records
@@ -2959,9 +3120,12 @@ little-endian unless it ends in `be` (`le` may be written), or `bytes`
 (as hex), `text` or `skip` with a `size` in bytes or `"rest"` (what is
 left before the CRC); `scale` multiplies a number as shown. A field with
 `"length": true` counts the bytes after it up to the CRC (`"adjust"`
-added, for a count that includes itself or the CRC). `crc` is `crc8`
-(poly 0x07), `crc16-ccitt` (0x1021, from 0xFFFF), `crc16-xmodem`
-(0x1021, from 0), `crc16-modbus` or `crc32` (IEEE), over the bytes after
+added, for a count that includes itself or the CRC). `crc` is one of `crc8`
+(poly 0x07), `crc8-j1850`, `crc8-maxim`, `crc8-sensirion`, `crc16-ccitt`
+(0x1021, from 0xFFFF), `crc16-xmodem` (0x1021, from 0), `crc16-x25`,
+`crc16-modbus`, `crc32` (IEEE), `crc32c`, `sum8`, `lrc` and `xor8`, or one of
+your own (`{"width": 16, "poly": "0x1021", "init": "0x1D0F", "xorout": 0,
+"reflect": false}`), over the bytes after
 the start (`"start": true` in the crc object: from the start bytes), in
 the frame little-endian unless `"endian": "big"`. Bytes before a start
 are skipped; a frame with a wrong CRC is shown, and the search goes on

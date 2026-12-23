@@ -31,7 +31,10 @@ std::string hex_text(u64 v) {
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-// The bytes of a hex string ("AA 55", "aa55"); false when it is not one.
+}  // namespace
+
+// ---------------------------------------------------------------- serial frames
+
 bool hex_bytes(std::string_view s, std::string* out) {
     out->clear();
     int half = -1;
@@ -57,60 +60,90 @@ u64 bytes_value(std::string_view b, bool big) {
     return v;
 }
 
+const std::vector<CrcKind>& crc_kinds() {
+    static const std::vector<CrcKind> kinds = {
+        {"crc8", 8, 0x07, 0, 0, false},
+        {"crc8-j1850", 8, 0x1D, 0xFF, 0xFF, false},
+        {"crc8-maxim", 8, 0x31, 0, 0, true},        // (1-Wire)
+        {"crc8-sensirion", 8, 0x31, 0xFF, 0, false},
+        {"crc16-ccitt", 16, 0x1021, 0xFFFF, 0, false},
+        {"crc16-xmodem", 16, 0x1021, 0, 0, false},
+        {"crc16-x25", 16, 0x1021, 0xFFFF, 0xFFFF, true},
+        {"crc16-modbus", 16, 0x8005, 0xFFFF, 0, true},
+        {"crc32", 32, 0x04C11DB7, 0xFFFFFFFF, 0xFFFFFFFF, true},   // (Ethernet's)
+        {"crc32c", 32, 0x1EDC6F41, 0xFFFFFFFF, 0xFFFFFFFF, true},  // (Castagnoli)
+        {"sum8", 8, 0, 0, 0, false, CrcKind::kSum},
+        {"lrc", 8, 0, 0xFF, 0xFF, false, CrcKind::kSum},  // (what makes the sum of it all 0: Modbus ASCII)
+        {"xor8", 8, 0, 0, 0, false, CrcKind::kXor},
+    };
+    return kinds;
+}
+
+u32 crc_of(const CrcKind& k, std::string_view bytes) {
+    if (!k.bits) return 0;
+    const u32 mask = k.bits >= 32 ? ~u32{0} : (u32{1} << k.bits) - 1;
+    u32 c = k.init & mask;
+    if (k.how != CrcKind::kCrc) {
+        for (const char ch : bytes) c = k.how == CrcKind::kSum ? c + static_cast<u8>(ch) : c ^ static_cast<u8>(ch);
+    } else if (k.reflect) {
+        u32 poly = 0;
+        for (u32 i = 0; i < k.bits; ++i) poly |= (k.poly >> i & 1) << (k.bits - 1 - i);
+        for (const char ch : bytes) {
+            c ^= static_cast<u8>(ch);
+            for (int i = 0; i < 8; ++i) c = c & 1 ? (c >> 1) ^ poly : c >> 1;
+        }
+    } else {
+        const u32 top = u32{1} << (k.bits - 1);
+        for (const char ch : bytes) {
+            c ^= static_cast<u32>(static_cast<u8>(ch)) << (k.bits - 8);
+            for (int i = 0; i < 8; ++i) c = c & top ? (c << 1) ^ k.poly : c << 1;
+        }
+    }
+    return (c ^ k.xorout) & mask;
+}
+
+u32 frame_crc(std::string_view name, std::string_view bytes) {
+    for (const CrcKind& k : crc_kinds())
+        if (k.name == name) return crc_of(k, bytes);
+    return 0;
+}
+
+namespace {
+
+// A decoder's "crc": a name, or an object with a "type", or with a "poly" of
+// its own; numbers written as numbers or as "0x31".
+bool crc_read(const json::Value& v, CrcKind* out, std::string* why) {
+    const std::string type = lower(v.is_object() ? v["type"].str() : v.str());
+    const auto num = [&](const char* key, u32 otherwise) {
+        const json::Value n = v[key];
+        return n.is_string() ? static_cast<u32>(std::strtoull(std::string(n.str()).c_str(), nullptr, 0)) : static_cast<u32>(n.integer(otherwise));
+    };
+    *out = {};
+    if (v.is_object() && v["poly"].exists()) {
+        out->name = type.empty() ? "crc" : type;
+        out->bits = num("width", 0);
+        if (out->bits != 8 && out->bits != 16 && out->bits != 24 && out->bits != 32) return *why = "a CRC's width is 8, 16, 24 or 32", false;
+        out->poly = num("poly", 0), out->init = num("init", 0), out->xorout = num("xorout", 0);
+        out->reflect = v["reflect"].boolean(false);
+        return true;
+    }
+    if (type.empty()) return true;
+    std::string names;
+    for (const CrcKind& k : crc_kinds()) {
+        if (k.name == type) return *out = k, true;
+        names += (names.empty() ? "" : ", ") + k.name;
+    }
+    return *why = "no CRC called " + type + " (" + names + ")", false;
+}
+
 }  // namespace
 
-// ---------------------------------------------------------------- serial frames
-
-u32 frame_crc_size(std::string_view k) {
-    if (k == "crc8") return 1;
-    if (k == "crc16-ccitt" || k == "crc16-xmodem" || k == "crc16-modbus") return 2;
-    if (k == "crc32") return 4;
-    return 0;
-}
-
-u32 frame_crc(std::string_view k, std::string_view b) {
-    if (k == "crc8") {
-        u8 c = 0;
-        for (const char ch : b) {
-            c ^= static_cast<u8>(ch);
-            for (int i = 0; i < 8; ++i) c = static_cast<u8>(c & 0x80 ? (c << 1) ^ 0x07 : c << 1);
-        }
-        return c;
-    }
-    if (k == "crc16-ccitt" || k == "crc16-xmodem") {
-        u16 c = k == "crc16-ccitt" ? 0xFFFF : 0;
-        for (const char ch : b) {
-            c ^= static_cast<u16>(static_cast<u8>(ch) << 8);
-            for (int i = 0; i < 8; ++i) c = static_cast<u16>(c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1);
-        }
-        return c;
-    }
-    if (k == "crc16-modbus") {
-        u16 c = 0xFFFF;
-        for (const char ch : b) {
-            c ^= static_cast<u8>(ch);
-            for (int i = 0; i < 8; ++i) c = static_cast<u16>(c & 1 ? (c >> 1) ^ 0xA001 : c >> 1);
-        }
-        return c;
-    }
-    if (k == "crc32") {
-        u32 c = 0xFFFFFFFF;
-        for (const char ch : b) {
-            c ^= static_cast<u8>(ch);
-            for (int i = 0; i < 8; ++i) c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
-        }
-        return ~c;
-    }
-    return 0;
-}
-
-bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* out, std::string* why) {
+bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* out, std::string* why, bool apart) {
     FrameSpec s;
     s.name = name;
     if (!v.is_object()) return *why = name + ": a decoder is an object", false;
     if (!hex_bytes(v["start"].str(), &s.start)) return *why = name + ": start is hex bytes (\"AA 55\")", false;
-    s.crc = lower(v["crc"].is_object() ? v["crc"]["type"].str() : v["crc"].str());
-    if (!s.crc.empty() && !frame_crc_size(s.crc)) return *why = name + ": no CRC called " + s.crc + " (crc8, crc16-ccitt, crc16-xmodem, crc16-modbus, crc32)", false;
+    if (std::string no; !crc_read(v["crc"], &s.crc, &no)) return *why = name + ": " + no, false;
     if (v["crc"].is_object()) {
         s.crc_big = v["crc"]["endian"].str() == "big" || v["crc"]["endian"].str() == "be";
         s.crc_with_start = v["crc"]["start"].boolean(false);
@@ -149,13 +182,13 @@ bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* o
         s.fields.push_back(std::move(ff));
     }
     if (s.fields.empty()) return *why = name + ": no fields", false;
-    if (s.start.empty() && !any_length) return *why = name + ": no start bytes and no length field: frames cannot be told apart", false;
+    if (!apart && s.start.empty() && !any_length) return *why = name + ": no start bytes and no length field: frames cannot be told apart", false;
     *out = std::move(s);
     return true;
 }
 
 i64 FrameDecoder::frame_length() const {
-    const u32 crc = frame_crc_size(spec_.crc);
+    const u32 crc = spec_.crc.size();
     u64 at = spec_.start.size(), fixed = 0;
     i64 total = -2;  // (-2: not known from a length field yet)
     for (const FrameField& f : spec_.fields) {
@@ -183,12 +216,10 @@ std::string frame_value(const FrameField& f, std::string_view b) {
     case 'u':
     case 'i': {
         u64 raw = bytes_value(b, f.big);
-        double v;
-        if (f.kind == 'i' && b.size() < 8 && b.size() && (raw >> (8 * b.size() - 1)) & 1) v = static_cast<double>(static_cast<i64>(raw | (~u64{0} << (8 * b.size()))));
-        else if (f.kind == 'i') v = static_cast<double>(static_cast<i64>(raw));
-        else v = static_cast<double>(raw);
+        if (f.kind == 'i' && b.size() < 8 && b.size() && (raw >> (8 * b.size() - 1)) & 1) raw |= ~u64{0} << (8 * b.size());
+        const double v = f.kind == 'i' ? static_cast<double>(static_cast<i64>(raw)) : static_cast<double>(raw);
         if (f.scale == 1) {
-            if (f.kind == 'i') std::snprintf(out, sizeof out, "%lld", static_cast<long long>(v));
+            if (f.kind == 'i') std::snprintf(out, sizeof out, "%lld", static_cast<long long>(raw));
             else std::snprintf(out, sizeof out, "%llu", static_cast<unsigned long long>(raw));
         } else {
             std::snprintf(out, sizeof out, "%g", v * f.scale);
@@ -257,10 +288,10 @@ void FrameDecoder::feed(std::string_view bytes, u64 ns, std::vector<FrameRow>* o
         FrameRow r;
         r.ns = ns;
         r.raw = std::string(f);
-        const u32 crc = frame_crc_size(spec_.crc);
+        const u32 crc = spec_.crc.size();
         if (crc) {
             const size_t from = spec_.crc_with_start ? 0 : spec_.start.size();
-            const u32 want = frame_crc(spec_.crc, f.substr(from, f.size() - crc - from));
+            const u32 want = crc_of(spec_.crc, f.substr(from, f.size() - crc - from));
             r.crc_ok = static_cast<u32>(bytes_value(f.substr(f.size() - crc), spec_.crc_big)) == want;
         }
         size_t at = spec_.start.size();

@@ -13,6 +13,8 @@
 #include "appactions.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
+#include "apppackets.hpp"
+#include "appbustiming.hpp"
 #include "appdevices.hpp"
 #include "appdeviceupdate.hpp"
 #include "appemb.hpp"
@@ -178,6 +180,11 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Pause the CAN replay, or go on", {}, [this] { can_bus().replay_pause(); });
     cmds.own("Send the CAN replay's next frame", {}, [this] { can_bus().replay_step(); });
     cmds.own("Stop the CAN replay", {}, [this] { can_bus().replay_stop(); });
+    cmds.own("Build and send packets", {}, [this] { packets().show(); });
+    cmds.own("Send a packet\xE2\x80\xA6", {}, [this] { packets().send_pick(); });
+    cmds.own("Run a packet sequence\xE2\x80\xA6", {}, [this] { packets().sequence_pick(); });
+    cmds.own("Stop the packet sequence", {}, [this] { packets().stop(); });
+    cmds.own("Work out a bus's timing\xE2\x80\xA6", {}, [this] { bus_timing().pick(); });
     cmds.own("Show the flash layout", {}, [this] { flash_layout().show(); });
     // The memory-map designer (appmemmap.cpp).
     cmds.own("New memory map\xE2\x80\xA6", {}, [this] { memory_maps().make(); });

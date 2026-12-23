@@ -304,6 +304,8 @@ def test_nothing_while_not_armed(t, h):
         ("Show the supply rails", "reach the supply rails"),
         ("Turn every supply rail off", "turn the supply rails off"),
         ("Replay a CAN log…", "replay a CAN log onto a bus"),
+        ("Send a packet…", "send a packet"),
+        ("Run a packet sequence…", "run a packet sequence"),
     ):
         got = " ".join(b('lua:blit.run("%s");settle;messagewait:hardware is not armed for scripts' % name))
         t.check(name + ": refused", "A script tried to %s: hardware is not armed for scripts" % what in got, True)

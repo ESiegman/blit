@@ -93,6 +93,8 @@
 #include "appmarkdown.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
+#include "apppackets.hpp"
+#include "appbustiming.hpp"
 #include "appscpi.hpp"
 #include "apposcilloscope.hpp"
 #include "apprails.hpp"
@@ -2243,6 +2245,8 @@ struct App::Features {
     RailsFeature rails{core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core};
+    PacketsFeature packets{core, core, core, core, core, core, core};
+    BusTimingFeature bus_timing{core, core, core, core};
     BleFeature ble{core, core, core, core, core};
     DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
@@ -2444,6 +2448,8 @@ DevicesFeature& App::device_list() { return features().device_list; }
 DeviceDesk& App::device_desk() { return features().core.desk; }
 FlashWearFeature& App::flash_wear() { return features().flash_wear; }
 DeviceUpdateFeature& App::device_updates() { return features().device_updates; }
+PacketsFeature& App::packets() { return features().packets; }
+BusTimingFeature& App::bus_timing() { return features().bus_timing; }
 CanFeature& App::can_bus() { return features().can_bus; }
 BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }
@@ -2578,6 +2584,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "diagrams") return features_->diagram_tabs.busy();
     if (which == "markdown") return features_->md_preview.busy();
     if (which == "saving as root") return features_->desktop.sudo_busy();
+    if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
     if (which == "devices") return features_->device_list.busy();

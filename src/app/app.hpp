@@ -172,6 +172,8 @@ class OscilloscopeFeature;
 class RailsFeature;
 class CanFeature;
 class DeviceUpdateFeature;
+class PacketsFeature;
+class BusTimingFeature;
 class FlashWearFeature;
 class BleFeature;
 class KconfigFeature;
@@ -2077,6 +2079,8 @@ private:
     DeviceDesk& device_desk();      // who has each device (devicedesk.hpp)
     CanFeature& can_bus();
     DeviceUpdateFeature& device_updates();
+    PacketsFeature& packets();
+    BusTimingFeature& bus_timing();
     FlashWearFeature& flash_wear();
     BleFeature& ble();
     KconfigFeature& kconfig();

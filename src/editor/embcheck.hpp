@@ -43,24 +43,36 @@ struct FrameField {
     double scale = 1;    // (a number: shown times this)
 };
 
+// A checksum: a CRC by its polynomial, first value, bit order and last XOR
+// (the usual way to write one down), or a sum of the bytes.
+struct CrcKind {
+    std::string name;
+    u32 bits = 0;  // 8, 16, 24 or 32 (0: none)
+    u32 poly = 0, init = 0, xorout = 0;
+    bool reflect = false;
+    enum How : u8 { kCrc, kSum, kXor } how = kCrc;  // (kSum: xorout then added, so 0xFF and init 1 is the two's complement)
+    u32 size() const { return bits / 8; }
+};
+// Those with a name ("crc16-modbus"), a row each.
+const std::vector<CrcKind>& crc_kinds();
+u32 crc_of(const CrcKind& kind, std::string_view bytes);
+
 struct FrameSpec {
     std::string name;
     std::string start;           // the bytes a frame starts with
     std::vector<FrameField> fields;
-    std::string crc;             // "", "crc8", "crc16-ccitt", "crc16-xmodem", "crc16-modbus", "crc32"
+    CrcKind crc;                 // (of 0 bits: none)
     bool crc_big = false;        // its byte order in the frame
     bool crc_with_start = false; // it covers the start bytes too (else from just after them)
     u32 most = 1024;             // a frame longer than this is none (resynchronised)
 };
 
 // A decoder of .blit/serial.json's "decoders" object, by its name; false
-// (why) when it is not one.
-bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* out, std::string* why);
-// A CRC of that kind ("crc8": poly 0x07, init 0; "crc16-ccitt": 0x1021,
-// init 0xFFFF; "crc16-xmodem": 0x1021, init 0; "crc16-modbus": 0x8005
-// reflected, init 0xFFFF; "crc32": IEEE 802.3, reflected); and its size in bytes (0: no such kind).
+// (why) when it is not one. (apart: its link keeps frames apart, as CAN and
+// SPI do, so it needs neither start bytes nor a length to be found by.)
+bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* out, std::string* why, bool apart = false);
+// A CRC of the kind with that name (0: there is none).
 u32 frame_crc(std::string_view kind, std::string_view bytes);
-u32 frame_crc_size(std::string_view kind);
 
 struct FrameRow {
     u64 ns = 0;
@@ -92,6 +104,9 @@ private:
 std::string frame_row_words(const std::string& name, const FrameRow& r);
 // A field's bytes as words (its kind, order and scale).
 std::string frame_value(const FrameField& f, std::string_view bytes);
+u64 bytes_value(std::string_view bytes, bool big);  // (up to 8 of them, as a number)
+// Hex digits, with spaces, commas or colons between them or not ("AA 55").
+bool hex_bytes(std::string_view text, std::string* out);
 
 // A macro's text as bytes: escapes \xNN, \r, \n, \t, \0, \\; or, starting
 // "hex:", pairs of hex digits (spaces between them or not).
