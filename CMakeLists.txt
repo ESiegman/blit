@@ -1141,6 +1141,8 @@ if(BLIT_DEV)
   blit_drive_test(surface)
   blit_drive_test(hdl)
   blit_drive_test(busregs)
+  # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
+  blit_drive_test(cosim)
     blit_drive_test(debug PARTS 2)
     blit_drive_test(cosimdebug)
     # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.
