@@ -336,6 +336,14 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `irqshare.cpp, irqshare.hpp`: Which interrupts and tasks share which globals (the research notes' A7, after SDRacer, Wang et al., 2023)
 - `irrtl.cpp`: GCC's RTL (ir.hpp's adapter)
 - `isa.cpp, isa.hpp`: A GPU kernel's instructions (AMDGPU's ISA) beside its HIP source
+- `itrace.cpp, itrace.hpp`: Instruction traces: what a chip's trace unit recorded while it ran (a buffer of a few KB), decoded back into the instructions that ran, the lines of source t...
+- `itraceetm.cpp`: Arm's Embedded Trace Macrocell, version 4 (the Cortex-M7's, M23's, M33's and later ones'), its instruction stream read (itrace.hpp).
+- `itraceinsn.cpp`: The instruction sets an instruction trace is followed through (itrace.hpp)
+- `itracelist.cpp`: An instruction trace as text (itrace.hpp's it_list)
+- `itracemtb.cpp`: Arm's Micro Trace Buffer (CoreSight MTB-M0+, MTB-M23, MTB-M33), read (itrace.hpp).
+- `itraceriscv.cpp`: RISC-V's standard trace encoder (Efficient Trace for RISC-V, "E-Trace"), its instruction packets read (itrace.hpp).
+- `itraceunit.cpp, itraceunit.hpp`: The trace units of chips (itrace.hpp)
+- `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
@@ -698,6 +706,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appirqshare.cpp, appirqshare.hpp`: "Show which interrupts and tasks share which globals" (appirqshare.cpp)
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp, appissues.hpp`: The repository's GitHub issues, listed, opened, commented on, closed and opened again through gh (appissues.cpp)
+- `appitrace.cpp, appitrace.hpp`: What a board's chip ran, recorded by its own trace unit (appitrace.cpp)
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)

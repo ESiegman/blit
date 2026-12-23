@@ -701,6 +701,10 @@ if(BLIT_DEV)
   add_executable(blit_bitslice_test tests/bitslice_test.cpp src/editor/bitslice.cpp src/editor/bitsliceverilog.cpp src/editor/bitslicevhdl.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/cdcsource.cpp src/editor/cdcwaive.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_bitslice_test PRIVATE blit_core)
   add_test(NAME bitslice COMMAND blit_bitslice_test)
+  # Instruction traces: each format's decoder, and what is shown of them (tests/itrace_test.cpp).
+  add_executable(blit_itrace_test tests/itrace_test.cpp src/editor/itrace.cpp src/editor/itraceetm.cpp src/editor/itraceinsn.cpp src/editor/itracelist.cpp src/editor/itracemtb.cpp src/editor/itraceriscv.cpp src/editor/itraceunit.cpp src/editor/traceindex.cpp)
+  target_link_libraries(blit_itrace_test PRIVATE blit_core)
+  add_test(NAME itracedecode COMMAND blit_itrace_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/itrace/recorded.txt)
   # The cores systemd keeps, from coredumpctl's JSON (tests/coredumps_test.cpp).
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)
@@ -1189,6 +1193,8 @@ if(BLIT_DEV)
     blit_drive_test(faults)
     # Registers in the source, the reset cause and memory snapshots, on an Arm and a RISC-V chip on QEMU.
     blit_drive_test(registers)
+    # Instruction traces: an Arm and a RISC-V board on QEMU with a stand-in trace unit, recorded, shown, broken.
+    blit_drive_test(itrace)
     # The Kernel tab read while the board runs: FreeRTOS on an Arm and Zephyr on a RISC-V chip on QEMU.
     blit_drive_test(rtoslive)
     # Its interrupts, memory protection and DMA rings, on the same two.
