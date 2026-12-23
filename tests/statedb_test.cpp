@@ -4,7 +4,8 @@
 // caps (rows, bytes, the whole file) dropping the oldest rows first;
 // transactions and their nesting; a second connection reading while the
 // first writes; a file that is not a database, and one damaged while in
-// use, moved aside and started again.
+// use, moved aside and started again; SQL that is not blit's own (a
+// plugin's): what it may and may not do, its values, and the cap it is under.
 #include <dirent.h>
 #include <unistd.h>
 
@@ -266,6 +267,117 @@ static void test_opened_at_once() {
     check("opened by six at once: made once, all have it", wrong, "");
 }
 
+// SQL that is a guest's (StateGuest): what it may do, its values, the cap.
+static std::unique_ptr<StateDb> guest_db(const char* name) {
+    StateSchema s;
+    s.name = "The test's";
+    s.migrations.push_back({1, "CREATE TABLE mine(v INTEGER)", {}});
+    std::string why;
+    std::unique_ptr<StateDb> db = StateDb::open(dir + "/" + name, s, &why);
+    check("a guest's database opened", why, "");
+    return db;
+}
+
+static std::string asked(StateDb& db, StateGuest g) {
+    std::string why, out;
+    g.keep = "mine";
+    g.columns = [&](const std::vector<std::string>& c) {
+        for (const std::string& n : c) out += n + ",";
+        out += ";";
+    };
+    if (!g.row) g.row = [&](const StateRow& r) {
+        for (const StateValue& v : r) out += (v.kind == StateValue::kNull ? "null" : v.kind == StateValue::kInt ? std::to_string(v.i) : v.s) + ",";
+        out += ";";
+        return true;
+    };
+    switch (db.ask(g, &why)) {
+        case StateGuest::kDone: return out + "done " + std::to_string(g.changes);
+        case StateGuest::kFull: return "full";
+        case StateGuest::kStopped: return "stopped";
+        default: return why;
+    }
+}
+static std::string asked(StateDb& db, const std::string& sql) {
+    StateGuest g;
+    g.sql = sql;
+    return asked(db, g);
+}
+
+static void test_guest() {
+    const std::unique_ptr<StateDb> db = guest_db("guest.db");
+    if (!db) return;
+    check("several statements at once", asked(*db, "CREATE TABLE t(a, b); INSERT INTO t VALUES (1, 'x'), (2, NULL); -- the end\n"), "done 2");
+    check("its rows, by their columns", asked(*db, "SELECT a, b AS other FROM t"), "a,other,;1,x,;2,null,;done 0");
+    StateGuest g;
+    g.sql = "SELECT b FROM t WHERE a = ?";
+    g.args = {StateValue(1)};
+    check("a value for a ?", asked(*db, g), "b,;x,;done 0");
+    g.args.clear();
+    check("too few values", asked(*db, g), "it has 1 value to fill in, and 0 given");
+    g.sql = "SELECT :one, :two";
+    g.named = {{"one", StateValue(7)}};
+    check("values by name; one not given is null", asked(*db, g), ":one,:two,;7,null,;done 0");
+    check("words that are no SQL", asked(*db, "SELEC 1"), "near \"SELEC\": syntax error");
+    for (const std::string& sql : {"ATTACH '" + dir + "/other.db' AS o", "VACUUM INTO '" + dir + "/other.db'", std::string("BEGIN"), std::string("COMMIT"), std::string("SAVEPOINT s"), std::string("PRAGMA max_page_count = 1000000"),
+                                  std::string("PRAGMA journal_mode = DELETE"), std::string("CREATE TEMP TABLE x(a)"), std::string("DELETE FROM mine"), std::string("INSERT INTO mine VALUES (1)"), std::string("DROP TABLE mine"),
+                                  std::string("ALTER TABLE mine RENAME TO yours"), std::string("CREATE TRIGGER r AFTER INSERT ON mine BEGIN SELECT 1; END")})
+        check(("refused: " + sql.substr(0, 24)).c_str(), asked(*db, sql).starts_with("auth") || asked(*db, sql).starts_with("not auth"));
+    check("no other file made", std::filesystem::exists(dir + "/other.db") ? "made" : "none", "none");
+    check("what it may only read, read", asked(*db, "SELECT count(*) AS n FROM mine"), "n,;0,;done 0");
+    check("a PRAGMA that only says what is there", asked(*db, "PRAGMA table_info(mine)").ends_with("done 0"));
+    check("and blit's own use of it is as it was", db->exec("INSERT INTO mine VALUES (1)"));
+
+    StateGuest slow;
+    slow.sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) FROM n";
+    slow.until = now_ns() + 50'000'000;
+    check("one that never ends, stopped", asked(*db, slow), "stopped");
+    StateGuest first;
+    first.sql = "SELECT a FROM t";
+    int seen = 0;
+    first.row = [&](const StateRow&) { return ++seen, false; };
+    asked(*db, first);
+    check("no more rows than are wanted", seen, 1);
+}
+
+static void test_guest_cap() {
+    const std::unique_ptr<StateDb> db = guest_db("cap.db");
+    if (!db) return;
+    db->cap(256 << 10);
+    check("made", asked(*db, "CREATE TABLE t(b)"), "done 0");
+    StateGuest g;
+    g.sql = "INSERT INTO t VALUES (zeroblob(?))";
+    g.args = {StateValue(100'000)};
+    check("within the cap", asked(*db, g), "done 1");
+    g.args = {StateValue(300'000)};
+    check("past it: refused", asked(*db, g), "full");
+    check("and nothing changed", num(*db, "SELECT count(*) FROM t"), 1);
+    check("the file's pages within it", db->used_bytes() <= (256u << 10));
+
+    // In a transaction, all of it goes; and what follows is not written on its own.
+    std::string why;
+    check("begun", db->begin(&why));
+    g.args = {StateValue(1000)};
+    check("a small one", asked(*db, g), "done 1");
+    g.args = {StateValue(300'000)};
+    check("one past the cap", asked(*db, g), "full");
+    const bool kept = asked(*db, "INSERT INTO t VALUES (1)") == "done 1" && db->end(true, &why);
+    if (!kept && db->depth() > 0) (void)db->end(false);
+    check("after it: all of the transaction or none", num(*db, "SELECT count(*) FROM t"), kept ? 3 : 1);
+    db->cap(1 << 20);
+    check("a larger cap: room again", asked(*db, g), "done 1");
+}
+
+static void test_halves() {
+    const std::unique_ptr<StateDb> db = guest_db("halves.db");
+    if (!db) return;
+    std::string why;
+    check("none open", db->end(true, &why) ? "ended" : why, "no transaction is open");
+    check("begun", db->begin(&why) && db->exec("INSERT INTO mine VALUES (1)") && db->begin(&why) && db->exec("INSERT INTO mine VALUES (2)"));
+    check("two deep", db->depth(), 2);
+    check("the inner undone, the outer kept", db->end(false, &why) && db->end(true, &why));
+    check("what is left", num(*db, "SELECT sum(v) FROM mine"), 1);
+}
+
 int main() {
     std::string tmpl_name = scratch_name("blit-statedb-XXXXXX");
     char* const tmpl = tmpl_name.data();
@@ -276,6 +388,9 @@ int main() {
     test_caps();
     test_damaged();
     test_opened_at_once();
+    test_guest();
+    test_guest_cap();
+    test_halves();
     if (!failed) {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

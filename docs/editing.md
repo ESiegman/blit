@@ -763,6 +763,9 @@ under `\E>` in the command menu:
 - Two selections: **Mark the selection to compare** (`\E>v`) keeps the
   first; select the second (in the same file or another) and **Compare the
   selection with the one marked** (`\E>d`) shows the two in a tab beside.
+- The pipes your scripts offer, after these: chains of functions and
+  programs whose answer goes in place of the selection, in a tab or in a
+  plot (see [Pipes](plugins.md#pipes)).
 
 ## The window
 

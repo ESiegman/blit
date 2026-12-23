@@ -217,7 +217,8 @@
 ---------------------------------------------------------------- HDL and FPGAs
 -- blit.opt.hdl.filelist = ""         -- the design's file list, by name or path in the working folder; "": files.f, rtl.f, ... found there
 -- blit.opt.hdl.lint = "auto"         -- the lint run on a saved Verilog file: "auto" (Verilator, else verible), "verilator", "verible", "none"
--- blit.opt.hdl.checks = true         -- blit's own checks of always blocks: latches, and = or <= in the wrong kind of block
+-- blit.opt.hdl.signal_notes = true   -- each signal's width and clock domain after the line that declares it
+-- blit.opt.hdl.checks = true         -- blit's own checks of HDL sources: latches, = or <= in the wrong kind of block, sensitivity lists, unsafe resets, clocks that can glitch, clock domain crossings
 -- blit.opt.hdl.drivers = "design"    -- gD's drivers and loads: "design" (through the elaborated design, by yosys) or "text" (the module's lines that name it)
 -- blit.opt.hdl.simulator = "auto"    -- what runs a testbench from its gutter mark: "auto" (the project's own, else Icarus, Verilator, xsim; for VHDL GHDL, nvc, xsim), "icarus", "verilator", "xsim", "ghdl", "nvc"
 -- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
@@ -430,6 +431,7 @@
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
 -- blit.opt.script.input_timeout_ms = 200  -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
 -- blit.opt.script.memory_mb = 256     -- the most memory the scripts' Lua may hold: a script that needs more is stopped
+-- blit.opt.script.storage_mb = 64     -- the most each plugin may keep on disk (blit.store and blit.db)
 -- blit.opt.script.hardware_arm_minutes = 10  -- how long "Arm hardware for scripts" lets scripts flash, reset or write to boards
 -- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 -- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after

@@ -13,9 +13,9 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "applua.hpp"
 #include "fsio.hpp"
 #include "hexrows.hpp"
-#include "scripthooks.hpp"
 #include "selpipe.hpp"
 #include "tabletabs.hpp"
 #include "vim.hpp"
@@ -70,7 +70,14 @@ void App::pipe_pick() {
     };
     if (!pipe_mark_.empty()) items.push_back("Compare it with the selection marked (" + pipe_mark_from_ + ")");
     const std::string from = pane_->doc->title.empty() ? std::string(base_name(pane_->doc->ed.path)) : pane_->doc->title;
-    find_choose_item(chosen ? "Pipe the selection to" : "Pipe the file (nothing is selected) to", std::move(items), [this, text, whole, from](int i) {
+    // (The pipes scripts offer there: blit.pipe.offer.)
+    const size_t own = items.size();
+    if (script_)
+        for (const ScriptUi::PipeOffer& p : script_->pipe_offers) items.push_back(p.title);
+    if (!chosen) lo = 0, hi = pane_->doc->ed.buf.size();
+    else if (!cfg_.modal) lo = pane_->doc->ed.sel_min(), hi = pane_->doc->ed.sel_max();
+    find_choose_item(chosen ? "Pipe the selection to" : "Pipe the file (nothing is selected) to", std::move(items), [this, text, whole, from, own, lo, hi](int i) {
+        if (i >= 0 && static_cast<size_t>(i) >= own) return pipe_offered(static_cast<size_t>(i) - own, text, lo, hi);
         switch (i) {
         case 0: {
             std::string t = text;
@@ -98,6 +105,33 @@ void App::pipe_pick() {
         default: return;
         }
     });
+}
+
+void App::pipe_offered(size_t which, const std::string& text, u64 lo, u64 hi) {
+    if (!script_ || !script_->L || which >= script_->pipe_offers.size() || !script_lib("pipe", "_offered")) return;
+    const ScriptUi::PipeOffer offer = script_->pipe_offers[which];
+    const Doc& d = *pane_->doc;
+    lua_State* L = script_->L;
+    for (const std::string& s : {offer.pipe, offer.to, offer.title, text}) lua_pushlstring(L, s.data(), s.size());
+    script_pipe_about(d);
+    for (const u64 n : {d.ed.revision(), lo, hi}) lua_pushinteger(L, static_cast<lua_Integer>(n));
+    script_call(8, 0, "blit.pipe");
+}
+
+void App::pipe_result(const std::string& to, const std::string& title, const std::string& text, u64 doc, u64 revision, u64 lo, u64 hi) {
+    if (to == "plot") return pipe_plot(text);
+    if (to == "tab") {
+        Doc* tab = pipe_view(title);
+        view_tab_fill(*tab, text, {0}, {0}, 0, 0);
+        pick_theme();
+        dirty_ = true;
+        return;
+    }
+    Doc* d = find_doc(doc);
+    if (!d) return;
+    if (d->ed.revision() != revision) return notify(title + ": the text has changed since, so it was left as it is", 1);
+    if (d->read_only) return notify(title + ": this tab is for reading, so nothing was put in it", 1);
+    script_put(*d, lo, hi, text);
 }
 
 // Its numbers as columns, in a CSV in blit's cache opened in the table

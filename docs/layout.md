@@ -198,6 +198,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `benchres.cpp, benchres.hpp`: Benchmark results, read from what the tools write
 - `bibtex.cpp, bibtex.hpp`: BibTeX's .bib files, read (bibtex.cpp)
 - `bitfields.cpp, bitfields.hpp`: A number written in the code, split into the named fields of what it is written to (after livelits: Omar et al., PLDI 2021)
+- `bitslice.cpp, bitslice.hpp`: Which bits a slice, a part-select or a concatenation in an HDL source stands for, without counting
+- `bitsliceverilog.cpp`: Verilog and SystemVerilog for bitslice.hpp
+- `bitslicevhdl.cpp`: VHDL for bitslice.hpp
 - `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
@@ -212,6 +215,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cargo.cpp, cargo.hpp`: A Rust project as Cargo has it
 - `cargotests.cpp, cargotests.hpp`: Rust's tests for the Tests tab, as cargo test runs them and as cargo-nextest does (a project with a .config/nextest.toml)
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
+- `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
+- `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `citations.cpp, citations.hpp`: Citations in Markdown, as Pandoc writes them
@@ -290,6 +295,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hdllint.cpp, hdllint.hpp`: What an HDL's lint said, read as the Problems tab lists it (apphdlcheck.cpp runs the lint)
 - `hdlnet.cpp, hdlnet.hpp`: A signal's drivers and loads through the elaborated design
 - `hdlpkg.cpp, hdlpkg.hpp`: HDL package managers' files
+- `hdltokens.cpp, hdltokens.hpp`: The words and marks of a Verilog or VHDL source, each with its place
 - `hdlyosys.cpp, hdlyosys.hpp`: How yosys reads a design's sources, for the schematic, the state machines and the drivers and loads through the design
 - `headermove.cpp, headermove.hpp`: Files moved or renamed
 - `heaptrace.cpp, heaptrace.hpp`: ESP-IDF's heap tracing, read (appheaptrace.cpp)
@@ -344,6 +350,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
 - `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
+- `luaapi_buffer.cpp`: blit.buffer and blit.plot
 - `luaapi_build.cpp`: blit.build, blit.tests and blit.project
 - `luaapi_debug.cpp`: blit.debug: views of a debug session a plugin adds.
 - `luaapi_embedded.cpp`: blit.serial and blit.vivado
@@ -352,8 +359,12 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace, blit.perspective and blit.profile
 - `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
 - `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
+- `luaapi_pipe.cpp`: blit.pipe: text or data through a chain of steps, each a function or a program.
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
 - `luaapi_share.cpp`: blit.share: sharing the editor with others, as a script starts, joins and follows it.
+- `luaapi_store.cpp`: blit.store and blit.db
+- `luabuffer.hpp`: blit.buffer's value as Lua holds it
+- `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
@@ -388,6 +399,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
+- `numbuf.cpp, numbuf.hpp`: Numbers of one type kept as their bytes, one after another, for a script and for blit at once (blit.buffer)
 - `omniprobe.cpp, omniprobe.hpp`: Omniprobe's memory analysis (AMD Research's omniprobe, -a MemoryAnalysis -t json)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
@@ -432,12 +444,18 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
+- `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtlfuzz.cpp, rtlfuzz.hpp`: Coverage-guided fuzzing of RTL (RFUZZ, Laeufer et al., ICCAD 2018), with Verilator
+- `rtlmodel.cpp, rtlmodel.hpp`: A design's logic as its source writes it, the same for every language
+- `rtlverilog.cpp`: Verilog and SystemVerilog read into rtlmodel.hpp's processes and assignments
+- `rtlvhdl.cpp`: VHDL read into rtlmodel.hpp's processes and assignments
+- `rtlwidth.cpp, rtlwidth.hpp`: How many bits a signal has and where each is, from its declaration as rtlmodel.hpp keeps it (RtlWidth) and the values of the parameters it is written with
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
+- `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
 - `secboot.cpp, secboot.hpp`: ESP32 secure boot and flash encryption, checked (appsecboot.cpp)
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
 - `secretscan.cpp, secretscan.hpp`: Keys and tokens about to be committed
@@ -638,8 +656,10 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
 - `appgpukit.cpp`: The GPU's smaller tools (gpukit.hpp works them out)
-- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, appschematic.cpp)
-- `apphdlcheck.cpp`: A Verilog or SystemVerilog source checked as it is opened and saved, and its instances made and wired
+- `apphdl.cpp, apphdl.hpp`: The HDL design (apphdl.cpp, apphdlwave.cpp, apphdlnet.cpp, appblocks.cpp, apphdlcheck.cpp, apphdlcdc.cpp, apphdlbits.cpp, appschematic.cpp)
+- `apphdlbits.cpp`: What a slice, a part-select or a concatenation in an HDL source stands for, in the hover (bitslice.hpp)
+- `apphdlcdc.cpp`: The design's clock domains, read from its sources as they are now (cdcsource.hpp, on a worker; no synthesis and no vendor's tool)
+- `apphdlcheck.cpp`: A Verilog or VHDL source checked as it is opened and saved, and its instances made and wired
 - `apphdlnet.cpp`: gD, and "Show the drivers and loads of the signal at the cursor", through the elaborated design
 - `apphdlpkg.cpp, apphdlpkg.hpp`: "Show the HDL cores (FuseSoC, Bender)", "Make a simulation configuration from a core…" and "Fetch the HDL dependencies (bender, fusesoc)" (apphdlpkg.cpp)
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)

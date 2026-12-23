@@ -86,13 +86,14 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         App::ScriptUi& s = ui(L);
         lua_State* co = co_at(L, 1);
         if (!co) return fail("blit.async: a coroutine is wanted");
-        std::string who;
+        std::string who, project;
         lua_Debug at;
         lua_pushvalue(L, 2);
-        if (lua_isfunction(L, -1) && lua_getinfo(L, ">S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
-        else who = owner(L);
+        if (lua_isfunction(L, -1) && lua_getinfo(L, ">S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source), project = project_from(at.source);
+        else who = owner(L), project = project_of(L);
         lua_pushlstring(L, who.data(), who.size());
         s.tasks[co] = std::move(who);
+        if (!project.empty()) s.task_projects[co] = std::move(project);
         return 1;
     }
 
@@ -100,6 +101,7 @@ struct ScriptApi::Area<AsyncLua> : ScriptApi {
         App::ScriptUi& s = ui(L);
         lua_State* co = co_at(L, 1);
         s.tasks.erase(co);
+        s.task_projects.erase(co);
         if (s.task == co) s.task = nullptr;
         if (s.acting == co) s.acting = nullptr;
         return 0;

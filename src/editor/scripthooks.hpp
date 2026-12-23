@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -33,6 +34,8 @@
 struct lua_State;
 
 namespace blit {
+
+class ScriptStore;  // (scriptstore.hpp)
 
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR.
 std::string plugins_dir(const std::string& data_dir);
@@ -367,10 +370,37 @@ struct ScriptUi {
     };
     std::vector<Live> lives;
     u64 next_live = 1;
+    // What each script keeps between runs (blit.store, blit.db): its
+    // database, by the file it is in below the scripts' folder
+    // ("plugins/demo.db"), opened when first asked for.
+    std::map<std::string, std::shared_ptr<ScriptStore>> stores;
+    // Pipes (blit.pipe, luaapi_pipe.cpp): the steps added to each by name,
+    // those of the lowest order first; and the pipes offered in "Pipe the
+    // selection to…", each with what is done with what comes out ("replace",
+    // "tab", "plot").
+    struct PipeStep {
+        u64 id = 0;
+        std::string pipe, name, owner;
+        double order = 0;
+        int step = kNoRef;  // a function, or a program's argv
+        u32 fails = 0;
+    };
+    std::vector<PipeStep> pipe_steps;
+    u64 next_pipe_step = 1;
+    u64 pipe_at = 0;  // the step running now, or that ran last (one that failed: whose it was)
+    struct PipeOffer {
+        std::string pipe, title, to, owner;
+    };
+    std::vector<PipeOffer> pipe_offers;
     // Tasks (blit.async, luaapi_async.cpp): each one's coroutine and the
     // plugin it is of; the one running now; and the one whose wait is being
     // set up (what that starts is the task's, whichever file's code asked).
     std::unordered_map<lua_State*, std::string> tasks;
+    // (And the project whose .blit/init.lua it is of, for those that are.)
+    std::unordered_map<lua_State*, std::string> task_projects;
+    // The file the function blit called last is from ("@/a/init.lua"): whose
+    // it is, when its own frame has gone (return blit.store.get(...)).
+    std::string called;
     lua_State* task = nullptr;
     lua_State* acting = nullptr;
     u64 calls = 0;  // calls into Lua so far, the outermost ones

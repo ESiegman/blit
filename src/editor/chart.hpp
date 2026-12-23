@@ -11,20 +11,49 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
 #include "diagram.hpp"
+#include "numbuf.hpp"
 
 namespace blit {
 
 constexpr u8 kChartNextInk = 0xff;  // (a series' colour: the next of the palette's for series)
 
+// A series' numbers along one axis: its own, a buffer's as they are kept
+// (NumSpan: not copied), or evenly spaced ones worked out as they are read.
+class ChartValues {
+public:
+    ChartValues() = default;
+    ChartValues(std::vector<double> v) : own_(std::move(v)) {}
+    ChartValues(NumSpan s) : kind_(kSpan), span_(std::move(s)) {}
+    static ChartValues even(double start, double step, size_t n) {
+        ChartValues v;
+        v.kind_ = kEven, v.start_ = start, v.step_ = step, v.n_ = n;
+        return v;
+    }
+    size_t size() const { return kind_ == kOwn ? own_.size() : kind_ == kSpan ? span_.size() : n_; }
+    bool empty() const { return size() == 0; }
+    double operator[](size_t i) const { return kind_ == kOwn ? own_[i] : kind_ == kSpan ? span_.number(i) : start_ + step_ * static_cast<double>(i); }
+    bool shared() const { return kind_ == kSpan; }
+    void push_back(double v) { own_.push_back(v); }  // (its own numbers only)
+    void reserve(size_t n) { own_.reserve(n); }
+
+private:
+    enum Kind : u8 { kOwn, kSpan, kEven } kind_ = kOwn;
+    std::vector<double> own_;
+    NumSpan span_;
+    double start_ = 0, step_ = 1;
+    size_t n_ = 0;
+};
+
 struct ChartSeries {
     enum Kind : u8 { kLine, kStep, kArea, kMarkers, kBars };
     std::string name;
     Kind kind = kLine;
-    std::vector<double> x, y;  // (points that are not numbers, or not above 0 on a log axis, are left out)
+    ChartValues x, y;  // (points that are not numbers, or not above 0 on a log axis, are left out)
     u8 ink = kChartNextInk;
 };
 

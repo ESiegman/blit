@@ -1315,6 +1315,78 @@ def test_checks_and_instances(t):
     t.check("an instance written on the blank line (its indent the line above's), its ports by name, lined up", "\n    );\n    chk u_chk_2 (\n        .clk(clk),\n        .a  (a),\n        .b  (b),\n        .y  (y),\n        .z  (z),\n        .w  (w)\n    );\nendmodule" in text, True)
 
 
+LEAF_SV = """module leaf(input logic c, r_n, d, output logic q);
+    always_ff @(posedge c or negedge r_n)
+        if (!r_n) q <= 1'b0;
+        else q <= d;
+endmodule
+"""
+
+LOGIC_SV = """module top(input logic clk, rst_n, en, a, b, output logic x, y, z);
+    logic gated;
+    logic [3:0] n;
+    assign gated = clk & en;
+    always @(a) x = a & b;
+    always_ff @(posedge clk or negedge rst_n)
+        if (!rst_n) n <= '0;
+        else begin n <= n + 1; y <= b; end
+    leaf u_leaf(.c(gated), .r_n(n != 4'd9), .d(a), .q(z));
+endmodule
+"""
+
+LOGIC_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+entity vtop is
+    port (clk, rst, en, a, b : in std_logic; x, y : out std_logic);
+end entity;
+architecture rtl of vtop is
+    signal gated : std_logic;
+begin
+    gated <= clk and en;
+    process (a) begin x <= a and b; end process;
+    process (gated, rst) begin
+        if rst = '1' then y <= a;
+        elsif rising_edge(gated) then y <= b; end if;
+    end process;
+end architecture;
+"""
+
+
+def test_logic_checks(t):
+    # A design's logic checked as its source is opened, in both languages
+    # (rtlcheck_test.cpp has every check, good and bad): a list that leaves
+    # a signal out, a register its reset leaves out, a clock and a reset
+    # made by logic that only another file's module uses as such; corrected
+    # and saved, the problem gone; off with the setting. A VHDL file's lint
+    # (a stand-in ghdl) too.
+    t.write("l/leaf.sv", LEAF_SV)
+    t.write("l/top.sv", LOGIC_SV)
+    t.write("l/vtop.vhd", LOGIC_VHDL)
+    t.write("l/files.f", "leaf.sv\ntop.sv\nvtop.vhd\n")
+    t.write("bin/ghdl", "#!/bin/sh\necho 'vtop.vhd:7:12:warning: a stand-in' >&2\n", 0o755)
+    t.write("bin/verilator", "#!/bin/sh\necho '%Warning-UNUSEDSIGNAL: top.sv:1:1: a stand-in'\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("l")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);scandump" % p, p + "/top.sv", cwd=p, env=env)
+    for what in ("W top.sv:4:12 [blit] Clock gated comes from logic of clk and en",
+                 "W top.sv:5:5 [blit] Sensitivity list leaves out b",
+                 "W top.sv:7:9 [blit] Asynchronous reset rst_n leaves out y",
+                 "W top.sv:9:28 [blit] Asynchronous reset u_leaf.r_n is decoded from n"):
+        t.check("Verilog: " + what, what in got, True)
+    got = run(t, "workdir:%s;problemswait:Lint (ghdl);scandump" % p, p + "/vtop.vhd", cwd=p, env=env)
+    for what in ("W vtop.vhd:9:5 [blit] Clock gated comes from logic of clk and en",
+                 "W vtop.vhd:10:5 [blit] Sensitivity list leaves out b",
+                 "W vtop.vhd:12:27 [blit] Asynchronous reset rst loads y from a",
+                 "W vtop.vhd:7:12 a stand-in"):
+        t.check("VHDL: " + what, what in got, True)
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);vim:5G;vim::s/@(a)/@*/<CR>;vim::w<CR>;frame;scandump" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("the list corrected and saved: no longer said, the others still", ("Sensitivity list" in got, "Clock gated" in got), (False, True))
+    t.init(INIT + "blit.opt.hdl.checks = false\n")
+    got = run(t, "workdir:%s;problemswait:Lint (ghdl);scandump" % p, p + "/vtop.vhd", cwd=p, env=env)
+    t.check("turned off", ("[blit]" in got, "a stand-in" in got), (False, True))
+
+
 def test_hierarchy_parameters(t):
     # Each row of the hierarchy has its instance's parameters: those the
     # instance sets as it writes them (.N(5), by name or by position), the
@@ -1738,6 +1810,196 @@ def test_clock_domain_crossings(t):
     t.check("the reset: released asynchronously", md.split("## Resets")[-1].strip(),
             "- \u2717 **rst\\_n**, used asynchronously in clk\\_a: an input of the design; released asynchronously in clk\\_a (no reset synchronizer there): flip-flops can leave reset on different cycles.")
     t.check("said", [l for l in got.split(" ;; ") if "crossing" in l], ["blit: 2 clock domains, 5 crossings, 1 with no synchronizer recognized"])
+
+
+def test_clock_domains_from_the_sources(t):
+    # The same design with no yosys: its problems as it is opened (the raw
+    # count alone), each signal's width and domain after its declaration,
+    # the problem waived with a reason and gone, the waiver's own problems,
+    # and the report from the sources alone.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    t.write("c/top.sv", CDC)
+    t.write("c/files.f", "top.sv\n")
+    p = t.path("c")
+    env = {"PATH": "/usr/bin:/bin"}
+    if shutil.which("yosys", path=env["PATH"]):
+        t.write("bin/yosys", "#!/bin/sh\nexit 127\n", 0o755)
+        env["PATH"] = t.path("bin") + ":" + env["PATH"]
+    got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("one problem: the raw count, where clk_b's register reads it", re.findall(r"file top\.sv \| >?W (\d+:\d+) (.*?) with no", got), [("34:30", "top.cnt_raw_a (clk_a) is read by top.cnt_b (clk_b)")])
+    notes = got.split(" ;; ")[-1].split(" | ")
+    for what in ("1: clk: 1 bit, clock clk_b; d: 1 bit, clk_a; q: 1 bit, clk_b", "2: 1 bit, clk_b", "11: 1 bit, clk_a", "12: 8 bits, clk_a", "21: 1 bit, clk_b"):
+        t.check("a signal's width and domain, line " + what, what in notes, True)
+
+    waive = "workdir:%s;problemswait:Clock domains;vim:34G;command:Waive the clock-domain problem\u2026;frame;text:%s;key:Return;messagewait:aived;settle;frame;problemsdump"
+    got = run(t, waive % (p, " "), p + "/top.sv", cwd=p, env=env)
+    t.check("no reason, no waiver", ("cnt_raw_a" in got.split(" ;; ")[-1] or "cnt_raw_a" in got, os.path.exists(p + "/.blit/cdc-waivers.txt")), (True, False))
+    got = run(t, waive % (p, "read once it has stopped"), p + "/top.sv", cwd=p, env=env)
+    kept = open(p + "/.blit/cdc-waivers.txt").read().split("\n")
+    t.check("the waiver, with its reason", kept[-2], "crossing top.cnt_raw_a -> top.cnt_b: read once it has stopped")
+    t.check("its problem gone", ("cnt_raw_a" in got.split("button: ")[-1], "Clock domains" in got), (False, False))
+
+    got = run(t, "workdir:%s;settle;frame;command:Show the clock domains and their crossings;messagewait:crossing;frame;mdwait" % p, p + "/top.sv", cwd=p, env=env)
+    found = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
+    md = re.sub(r" \[[^]]*\]\([^)]*\)", "", open(found[0]).read()) if found else ""
+    t.check("the report, with no yosys: the sources' own", "From the design's sources alone" in md, True)
+    t.check("its crossings, the waived one's reason", md.split("## Crossings")[-1].split("## Resets")[0].strip().split("\n"), [
+        "- \u2713 top.cnt\\_raw\\_a (clk\\_a) \u2192 top.cnt\\_b (clk\\_b): no synchronizer. Waived: read once it has stopped.",
+        "- \u2713 top.flag\\_a (clk\\_a) \u2192 sync2.meta (clk\\_b): 2 flip-flops in a row.",
+        "- \u2713 top.req\\_a (clk\\_a) \u2192 top.req\\_s1 (clk\\_b): 2 flip-flops in a row.",
+        "- \u2713 top.data\\_a (clk\\_a) \u2192 top.dout (clk\\_b): taken in under an enable synchronized from clk\\_a.",
+        "- \u2713 top.cnt\\_gray\\_a (clk\\_a) \u2192 top.g1 (clk\\_b): 2 flip-flops in a row, Gray-coded."])
+    t.check("what is waived, listed", "## Waived" in md and "Waived: read once it has stopped." in md.split("## Waived")[-1], True)
+
+    # The waivers' own problems: one with no reason, one that waives nothing.
+    t.write("c/.blit/cdc-waivers.txt", "crossing top.cnt_raw_a -> top.cnt_b\ncrossing top.flag_a -> top.*: gone\ncrossing other.a -> other.b: another design's\n")
+    got = run(t, "workdir:%s;problemswait:Clock-domain waivers;problemsdump" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("no reason: said, and nothing waived", (".blit/cdc-waivers.txt | W 1:1 This waiver has no reason" in got, "W 34:30 top.cnt_raw_a" in got), (True, True))
+    t.check("one that waives nothing: said; another design's: not", ("W 2:1 This waives nothing" in got, "W 3:1" in got), (True, False))
+
+    # Typed in: what the lines say follows, unsaved. Off: nothing.
+    got = run(t, "workdir:%s;problemswait:Clock domains;vim:12Gf7r3;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("a width typed: said anew", "12: 4 bits, clk_a" in got, True)
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.hdl.signal_notes = false\nblit.opt.hdl.checks = false\n')
+    got = run(t, "workdir:%s;settle;frame;problemsdump;signalnotes" % p, p + "/top.sv", cwd=p, env=env)
+    t.check("both off: neither", ("top.cnt_raw_a" in got, got.split(" ;; ")[-1].strip()), (False, "none"))
+
+
+CDC_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+
+entity top is
+  generic (W : integer := 8);
+  port (clk_a, clk_b, rst_n : in std_logic;
+        din  : in std_logic_vector(W - 1 downto 0);
+        dout : out std_logic_vector(W - 1 downto 0));
+end entity;
+
+architecture rtl of top is
+  signal data : std_logic_vector(W - 1 downto 0);
+  signal go   : std_logic;
+begin
+  process (clk_a, rst_n) begin
+    if rst_n = '0' then
+      go <= '0';
+    elsif rising_edge(clk_a) then
+      go <= not go;
+    end if;
+  end process;
+  process (clk_a) begin
+    if rising_edge(clk_a) then data <= din; end if;
+  end process;
+  process (clk_b, rst_n) begin
+    if rst_n = '0' then
+      dout <= (others => '0');
+    elsif rising_edge(clk_b) then
+      if go = '1' then dout <= data; end if;
+    end if;
+  end process;
+end architecture;
+"""
+
+
+def test_clock_domains_vhdl(t):
+    # VHDL's the same: a bare enable and the bus under it, one reset let go
+    # into two clocks (waived in one of them), widths from a generic.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\n')
+    t.write("v/top.vhd", CDC_VHDL)
+    t.write("v/.blit/cdc-waivers.txt", "reset top.rst_n in clk_a: clk_a is stopped while it is held\n")
+    p = t.path("v")
+    got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;signalnotes" % p, p + "/top.vhd", cwd=p)
+    for what in ("W 29:24 top.data (clk_a) is read by top.dout (clk_b) with no synchronizer", "top.go (clk_a) is read by top.dout (clk_b) with no synchronizer",
+                 "Asynchronous reset top.rst_n goes to registers on clk_b and on clk_a as it is"):
+        t.check("a problem: " + what, what in got, True)
+    t.check("the reset waived in clk_a", "goes to registers on clk_a and" in got, False)
+    notes = got.split(" ;; ")[-1].split(" | ")
+    for what in ("8: 8 bits, clk_b", "12: 8 bits, clk_a", "13: 1 bit, clk_a"):
+        t.check("a signal's width and domain, line " + what, what in notes, True)
+
+    # Several problems: the cursor's line's is the one waived, not the first in
+    # the list; with the list's own keys, the one picked there.
+    t.write("w/top.vhd", CDC_VHDL)
+    p = t.path("w")
+    waive = "workdir:%s;problemswait:Clock domains;frame;%s;frame;command:Waive the clock-domain problem\u2026;frame;text:known;key:Return;messagewait:aived"
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    run(t, waive % (p, "vim:29G"), p + "/top.vhd", cwd=p)
+    t.check("the cursor's line's problem waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2], "crossing top.data -> top.dout: known")
+    run(t, waive % (p, "vim:29G;command:Show Problems"), p + "/top.vhd", cwd=p)
+    t.check("the one picked in Problems waived", open(p + "/.blit/cdc-waivers.txt").read().split("\n")[-2][:6], "reset ")
+
+
+BITS = """typedef struct packed {
+  logic       valid;
+  logic [1:0] op;
+  logic [7:0] len;
+} req_t;
+
+module top #(parameter W = 32) (
+  input  logic [W-1:0] data,
+  input  logic         on,
+  output req_t         req
+);
+  localparam READ = 2'b10;
+  logic [31:0] ctrl_q;
+  logic [3:0]  a, b;
+  assign req = {on, READ, data[W-1 -: 8]};
+  assign a = ctrl_q[7:4];
+  assign b = data[K+3:K];
+endmodule
+"""
+
+BITS_RDL = """addrmap uart {
+  reg { field { sw=rw; } en[0:0] = 1'b0; field { sw=rw; } mode[5:3] = 3'b0; } ctrl @0x0;
+};
+"""
+
+BITS_VHDL = """library ieee;
+use ieee.std_logic_1164.all;
+entity v is
+  generic (W : integer := 16);
+  port (d : in std_logic_vector(W - 1 downto 0); q : out std_logic_vector(7 downto 0));
+end entity;
+architecture rtl of v is
+begin
+  q <= d(W - 1 downto W - 4) & "1010";
+end architecture;
+"""
+
+
+def test_bits_of_a_slice(t):
+    # The hover on a slice, a concatenation, a register's part, with no
+    # server: its width, place and fields; what is not known said; typed in,
+    # said anew; the mouse's too; VHDL's.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\nblit.opt.editor.modal = true\n')
+    t.write("b/top.sv", BITS)
+    t.write("b/regs/uart.rdl", BITS_RDL)
+    t.write("b/v.vhd", BITS_VHDL)
+    p = t.path("b")
+
+    def hover(keys, name="top.sv"):
+        got = run(t, "workdir:%s;frame;vim:%s;vim:K;hoverwait;frame;hoverdump:text" % (p, keys), p + "/" + name, cwd=p)
+        return got.split(" ;; ")[-1]
+
+    got = hover("15Gf-")
+    t.check("a part-select: its width and place", got.split(" / ")[:2], ["data[W-1 -: 8] \u00b7 8 bits", "Bits 31:24 of data, which has 32 (31:0)."])
+    got = hover("15Gf{")
+    t.check("a concatenation: its width, the fields it is given to", got.split(" / ")[:2],
+            ["{on, READ, data[W-1 -: 8]} \u00b7 11 bits", "Given to req's valid (its one bit), op (all 2 bits), len (all 8 bits)."])
+    t.check("its constant's bits, under their field", ("\u2192 op" in got, "\u250210  " in got), (True, True))
+    got = hover("16Gf7")
+    t.check("a register's fields, from the project's map", got.split(" / ")[1:4],
+            ["Bits 7:4 of ctrl_q, which has 32 (31:0).", "Register ctrl in uart.rdl.", "Its fields: mode (bits 2:1 of its 3)."])
+    got = hover("17GfK")
+    t.check("one that can't be worked out says so", got, "data[K+3:K] \u00b7 width not known / Because the value of K isn't known here.")
+    got = hover("16Gf7r5")
+    t.check("typed in: as it is now", got.split(" / ")[0], "ctrl_q[5:4] \u00b7 2 bits")
+    # The mouse resting there, with no server: the same.
+    got = run(t, "workdir:%s;frame;mouse:@15,20;wait:900;hoverwait;frame;hoverdump:text" % p, p + "/top.sv", cwd=p)
+    t.check("the mouse's", got.split(" ;; ")[-1].split(" / ")[0], "ctrl_q[7:4] \u00b7 4 bits")
+    got = hover("9Gfd", "v.vhd")
+    t.check("VHDL's downto, a generic", got.split(" / ")[:2], ["d(W - 1 downto W - 4) \u00b7 4 bits", "Bits 15 downto 12 of d, which has 16 (15 downto 0)."])
+    got = hover("9Gf&", "v.vhd")
+    t.check("VHDL's concatenation", got.split(" / ")[0], 'd(W - 1 downto W - 4) & "1010" \u00b7 8 bits')
 
 
 FAKE_VPP = r"""#!/bin/sh

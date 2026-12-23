@@ -1145,6 +1145,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp().lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
             std::fprintf(stderr, "%s\n", lsp().hover_dump(arg == "text").c_str());
+        } else if (verb == "hoverwait") {  // until the bits of an HDL slice, asked for by a hover, are said
+            settle_until([&] { return !lsp().hover_waits(); }, 20'000);
         } else if (verb == "lsptext") {
             std::string t = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
             for (size_t at = t.find('\n'); at != std::string::npos; at = t.find('\n', at + 3)) t.replace(at, 1, " / ");
@@ -1805,6 +1807,10 @@ void App::run_script(const char* script) {
             hdl().hdl_go_path(arg);
         } else if (verb == "hdlvalues") {  // the values at the wave cursor after the lines of the file in front, as last drawn
             std::fprintf(stderr, "%s\n", hdl().hdl_wave_marks_dump().c_str());
+        } else if (verb == "signalnotes") {  // each signal's width and clock domain after the lines of the file in front, as last drawn (once the design is read)
+            settle_until([&] { return !hdl().cdc_busy() && hdl().cdc_wait_ms() < 0; }, 20'000);
+            frame();
+            std::fprintf(stderr, "%s\n", hdl().cdc_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
             if (!settle_until([&] { return hdl().schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
         } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn

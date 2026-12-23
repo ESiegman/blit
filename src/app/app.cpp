@@ -419,7 +419,7 @@ bool App::init(std::string* err) {
     plots().start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     plots().matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     {  // blit's own state (blitstate.hpp): kept as sessions are, by a blit with a window of its own
-        const bool keeps = !(opt_.bench || opt_.script || opt_.shot || opt_.drive || opt_.off_w > 0 || opt_.info);
+        const bool keeps = keeps_state();
         blit_state_use(keeps ? blit_state_dir() + "/state.db" : std::string(), keeps && !cache_dir().empty() ? cache_dir() + "/undo" : std::string(),
                        command_uses_old_file(keeps));
         if (keeps || std::getenv("BLIT_STATE_DB")) (void)blit_state();
@@ -2385,6 +2385,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     profiling().prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     assembly().isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl().hdl_wave_marks(fd, *font_);  // the values at a wave tab's cursor, after the design's lines that name them
+    hdl().cdc_marks(fd, *font_);       // each signal's width and clock domain, after the line that declares it
     sv().cov_marks(fd, *font_);    // a coverpoint's functional coverage after its line (appsv.cpp)
     if (first) {
         hdl().schematic_wave_follow();
@@ -3842,7 +3843,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, hdl().cdc_wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -3883,6 +3884,7 @@ bool App::loop_once(int block_ms) {
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
+        if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)
         if (exits().wait_ms() == 0) dirty_ = true;   // (typing paused: the function's exits found again)
         if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)

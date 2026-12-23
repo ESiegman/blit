@@ -1,11 +1,14 @@
-// A Verilog or SystemVerilog source checked as it is opened and saved, and
+// A Verilog or VHDL source checked as it is opened and saved, and
 // its instances made and wired:
 //   - blit's own checks of its always blocks (hdlindex.hpp's hdl_checks: a
-//     latch, = in a clocked block, <= in a combinational one), under
-//     "Checks" and the file's name in the Problems tab;
+//     latch, = in a clocked block, <= in a combinational one) and of its
+//     logic, VHDL's too (rtlcheck.hpp: sensitivity lists, unsafe resets,
+//     clocks that can glitch), under "Checks" and the file's name in the
+//     Problems tab;
 //   - the design's instances against their modules' ports as they are
 //     now (a port the module has that the instance leaves out, one the
 //     module has not got), under "Instances' ports";
+//   - the design's clock and reset crossings, under "Clock domains" (apphdlcdc.cpp);
 //   - a lint, run on a worker, under "Lint": Verilator's (--lint-only, the
 //     project's file list given it), else verible-verilog-lint's (the file
 //     alone, with the project's rules file: a heading of each file's own),
@@ -36,6 +39,7 @@
 #include "hdlindex.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "rtlcheck.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -69,7 +73,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     const bool remote = is_remote(full);
     const bool vhdl = full.ends_with(".vhd") || full.ends_with(".vhdl");
     // (Another machine's file: once its design has been read there, said while it is.)
-    if (remote && !vhdl && hdl_wait_far([this, full] { hdl_source_check(full); })) return;
+    if (remote && hdl_wait_far([this, full] { hdl_source_check(full); })) return;
     if (!hdlcheck_) hdlcheck_ = std::make_shared<HdlCheckUi>();
     HdlCheckUi& u = *hdlcheck_;
     // (Its text: as it is in its tab, else from the disk, or as another machine's design was read there.)
@@ -78,15 +82,18 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     for (Doc* d : docs_.open_docs())
         if ((d->ed.path == full || full_path(d->ed.path) == full) && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size()), have = true;
     if (!have) have = remote ? hdl_text(full, &text) : fs_read(full, &text, 16u << 20);
-    const std::shared_ptr<const HdlIndex> ix = vhdl ? nullptr : hdl_index_now();
-    // blit's own checks of the file's always blocks (Verilog's).
-    if (!vhdl && have) {
+    const std::shared_ptr<const HdlIndex> design = hdl_index_now();
+    const std::shared_ptr<const HdlIndex> ix = vhdl ? nullptr : design;
+    // blit's own checks of the file's always blocks (Verilog's) and of its logic.
+    if (have) {
         u64& id = u.checks[full];
         if (!id) id = layout_.new_id();
         build_.forget_problems(id);
         if (workspace_.config().hdl_checks) {
             std::vector<BuildProblem> found;
-            for (const HdlCheck& c : hdl_checks(text, ix.get())) {
+            std::vector<HdlCheck> checks = vhdl ? std::vector<HdlCheck>() : hdl_checks(text, ix.get());
+            for (HdlCheck& c : rtl_checks(full, text, design.get())) checks.push_back(std::move(c));
+            for (const HdlCheck& c : checks) {
                 BuildProblem b;
                 b.path = full, b.line = c.line, b.col = c.col, b.severity = 2, b.message = c.message, b.code = "blit";
                 found.push_back(std::move(b));
@@ -133,6 +140,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         build_.forget_problems(u.ports);
         if (!found.empty()) build_.build_crashes(u.ports, "Instances' ports", std::move(found));
     }
+    cdc_look(true, {});  // its clock domains (apphdlcdc.cpp)
     // The lint, on a worker (another machine's run there).
     std::string tool = workspace_.config().hdl_lint;
     if (tool == "none") return;

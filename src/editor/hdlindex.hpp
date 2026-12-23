@@ -78,6 +78,9 @@ struct HdlModule {
     // A state machine's states that are localparams, not an enum: for each
     // signal a `case (signal)` is on, the localparams its items are named by.
     std::map<std::string, HdlEnum> case_names;
+    // What its processes use as a clock, and as an asynchronous reset (true: when high; rtlcheck.hpp).
+    std::set<std::string> clocks;
+    std::map<std::string, bool> resets;
     bool vhdl = false;  // a VHDL entity (with its architectures): its names all in lower case
 };
 
@@ -156,6 +159,11 @@ struct HdlCheck {
 };
 std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix = nullptr);
 
+// Each connection of an instance whose module is in the index, by its
+// port's name there: those given by position, those .* stands for (each to
+// the signal of its name) and VHDL's in another case too.
+std::vector<std::pair<std::string, HdlConn>> hdl_connections(const HdlIndex& ix, const HdlInstance& in);
+
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);
@@ -166,6 +174,7 @@ std::string hdl_instance_text(const HdlModule& m, const std::string& name, const
 // port map (...)`, a component's) are its own. hdl_index reads a .vhd or
 // .vhdl source this way.
 bool vhdl_source_name(std::string_view path);
+bool hdl_source_name(std::string_view path);  // (VHDL's, or Verilog's or SystemVerilog's)
 void vhdl_index_into(const std::string& path, std::string_view text, HdlIndex* ix, std::set<std::string>* instantiated);
 void vhdl_link(HdlIndex* ix, std::set<std::string>* instantiated);  // (after every source: the modules the instances name)
 // An instance of an entity (`u : entity work.e generic map (...) port map

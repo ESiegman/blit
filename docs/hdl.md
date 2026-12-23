@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of Verilog sources](#checks-of-verilog-sources) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -61,9 +61,9 @@ A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
 
-### Checks of Verilog sources
+### Checks of HDL sources
 
-A `.sv` or `.v` file is checked as it is
+A `.sv`, `.v`, `.vhd` or `.vhdl` file is checked as it is
 opened and each time it is saved, its problems in the Problems tab (and
 at their lines) under three headings:
 
@@ -75,8 +75,10 @@ at their lines) under three headings:
   before them. A blocking assignment (`=`) in a clocked block
   (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
   combinational block are said too; a variable the block declares itself
-  is left alone. `blit.opt.hdl.checks = false` turns them off.
-- **Instances' ports**: each instance of a module the design has, against
+  is left alone. The checks of [the design's
+  logic](#sensitivity-lists-resets-and-clocks), for Verilog and VHDL, are
+  under this heading too. `blit.opt.hdl.checks = false` turns them all off.
+- **Instances' ports** (Verilog): each instance of a module the design has, against
   that module's ports as they are now: a port the instance leaves out
   (one added to the module since, say), and one it connects that the
   module has not got. An instance connected by position is only checked
@@ -85,7 +87,9 @@ at their lines) under three headings:
 - **Lint**: Verilator's `--lint-only -Wall` on the project's file list
   (`-f`, in the list's folder), else on the file, with the modules beside
   it found by `-y`; where Verilator is not installed, verible's
-  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  `verible-verilog-lint` on the file. A VHDL file's is GHDL's syntax check
+  (`ghdl -s`), else nvc's analysis (`nvc -a`), with the VHDL beside it. It
+  runs on a worker; a file saved
   while it runs is linted once it ends. Each line is a problem with
   Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
   waiver files (`.vlt`, Verilator's configuration, in its folder or one
@@ -100,6 +104,136 @@ at their lines) under three headings:
   `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.
+
+### Sensitivity lists, resets and clocks
+
+These checks read a design's processes and assignments the same way in
+Verilog and in VHDL, with no tool to install:
+
+- **A sensitivity list that leaves out a signal** the block reads
+  (`always @(a) q = a & b;`, `process (a)`): a simulation does not see it
+  change, and the hardware does. For a clocked VHDL process, that is its
+  clock and its asynchronous reset. In Verilog, a signal with no
+  `posedge` or `negedge` in a list that has some is said too.
+- **An asynchronous reset that is decoded** by logic that can glitch, such
+  as a counter's comparison or a mask. Several resets put together so that
+  any of them resets (`rst | ~rst_n`) are fine, and so is one that comes
+  straight from a register.
+- **An asynchronous reset taken both ways**: when high in one block and when
+  low in another, or tested for the level its edge does not start it at.
+- **An asynchronous reset that loads a signal** rather than a constant.
+- **An asynchronous reset that leaves out a register** which the same block
+  sets: the register keeps its value while the reset is held, so the reset
+  becomes its clock enable. A block of its own, with no reset, is fine.
+- **A clock that comes from logic** which can glitch: `clk & en`, a choice
+  between two clocks, a counter decoded. A gate that holds its enable while
+  the clock is active is fine (the enable from a latch open in the other
+  half of the clock, or from a register on its other edge), and so are an
+  inverted clock and one bit of a counter.
+
+A clock or a reset is followed through names, and into the instances it is
+given to, so a gated clock is found where only another file's module uses
+it. blit says nothing where it cannot see what drives a signal, such as a
+clock gate cell the design's sources do not have.
+
+### Clock domains
+
+Each time a Verilog, SystemVerilog or VHDL source is opened or saved, blit
+reads the whole design's sources (the file list's, else those beside the
+file and in the folder's `src/`, `rtl/` and `hdl/`) and works out which
+clock each register runs on, through the instances and in either language.
+It needs no other tool. What it finds unsafe is in the Problems tab under
+**Clock domains**:
+
+- **A crossing with no synchronizer**: a register fed, straight or through
+  logic, from one on another clock.
+- **A synchronizer that isn't one**: logic before its first flip-flop, its
+  first flip-flop read by something besides the second, or a bus taken
+  through it a bit at a time.
+- **A memory of two clocks** read where nothing is synchronized to say what
+  has been written.
+- **An asynchronous reset** let go on another clock than its registers', or
+  an input of the design let go as it is into clocks that have nothing to
+  do with each other.
+- **A reset crossing**: a register fed from one on the same clock that an
+  asynchronous reset of its own can change between clock edges. A register
+  with no asynchronous reset at all isn't reported.
+
+These are taken as safe: one bit through two or more flip-flops in a row
+(two registers, or one shifted), a bus that way if it is Gray-coded (by a
+name with `gray` in it, or made as `b ^ (b >> 1)`), a value taken in under
+an enable that came through such flip-flops from the same clock, a FIFO's
+memory whose pointers did, and a reset let go through flip-flops of the
+clock that uses it. The shapes are recognized, not proved.
+
+Clocks made from one clock (divided, gated, inverted), or by one instance
+of a module the design has no source of (a PLL), count as one: a timing
+tool checks what goes between them. What goes into or comes out of such a
+module, and what an input of the design runs on, isn't known, and nothing
+is said of it.
+
+**Waive the clock-domain problem…** (`\ h v U`), on one picked in Problems
+or on its line, asks why it is safe and writes that to
+`.blit/cdc-waivers.txt` in the project's folder, to be committed with the
+sources:
+
+```
+crossing cfg.mode_a -> filter.mode_b: written once, before clk_b runs
+crossing status.* -> leds.*: a person looks at them
+reset top.rst_n in clk_b: the board's supervisor lets it go in step
+```
+
+Names are `MODULE.SIGNAL`, as the problem says them, so a waiver holds
+while the lines around it change, and `*` stands for any run of characters.
+A waived problem is gone from Problems, and stays in the report below with
+its reason. A line with no reason waives nothing, and says so in Problems,
+as does one whose problem the design no longer has.
+
+Each signal's width and clock are shown, muted, after the line that
+declares it, and follow what you type: `8 bits, clk_a`, `1 bit, clock`,
+`1 bit, async reset`, `4 × 8 bits, clk_a` for an array, `clk_a + clk_b`
+for logic of two clocks. Widths written with parameters are worked out;
+where a module's instances differ, each is shown (`8 bits or 16 bits`). A
+clock goes by its name at the top of the design. A line that already has
+something after it (a problem, the values at the waves' cursor) keeps that
+instead. `blit.opt.hdl.signal_notes = false` turns them off, and
+`blit.opt.hdl.checks = false` the problems.
+
+**Show the clock domains and their crossings** (`\ h v K`) opens a report
+of all of them, the safe ones too
+([more](#schematics-and-state-machines)).
+
+### The bits of a slice
+
+The hover (Vim's `K`, Cmd+I, or the mouse resting) on a slice, a
+part-select or a concatenation says which bits it stands for, in Verilog,
+SystemVerilog and VHDL, with no language server or other tool:
+
+- **Its width, and its place in the whole signal**: `data[W-1 -: 8]` is 8
+  bits, bits 31:24 of `data`, which has 32. Parameters, generics and
+  packages' constants are worked out. Where the module's instances give a
+  parameter different values, each is said. A range that goes up
+  (`[0:7]`, `0 to 7`) or doesn't end at 0 is also counted from its lowest
+  bit.
+- **The fields it covers**: a packed struct's, or one element of several
+  packed ranges, whole or in part ("len (bits 3:0 of its 8)"). A signal
+  named for a register in one of the project's
+  [register maps](#register-maps) (`ctrl`, `ctrl_q`, `r_ctrl` for CTRL) and
+  as wide as it has that register's fields.
+- **The same bits in a row**, with their numbers and names, and a line
+  under those the slice takes. A constant in a concatenation, one the slice
+  is compared with or given, or the value of a `localparam` is shown bit by
+  bit under the fields it falls in.
+
+In a concatenation, the cursor on one of its items marks that item's bits.
+One that is all of what a signal is given (`req = {on, READ, len};`) shows
+which of the signal's fields each item lands in, and says when the widths
+differ.
+
+What can't be worked out is said to be so, with the reason: an index that
+a signal chooses has a width but no known place, and a range with a
+parameter whose value isn't known has neither. A slice outside its signal,
+or written the other way round, is said too.
 
 ### Instances
 
@@ -503,7 +637,11 @@ the domains each one resets, and whether its release goes through a
 reset synchronizer there (flip-flops it resets that are fed a constant,
 whose output resets the rest). The shapes are recognized, not proved,
 and run from source before synthesis, so Vivado's `report_cdc` (see
-*Vivado's reports*) is still the word after it.
+*Vivado's reports*) is still the word after it. A crossing the project
+waives (see [Clock domains](#clock-domains)) is ticked, with its reason,
+and the report ends with everything waived. Where yosys isn't installed,
+or can't read the design, the report is made from the sources alone, and
+says so.
 
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state
