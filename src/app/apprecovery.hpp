@@ -28,6 +28,8 @@ namespace blit {
 
 class BufferAccess;
 class FrameAccess;
+class InputAccess;
+class LayoutAccess;
 class PanelHost;
 class SessionAccess;
 class Status;
@@ -37,8 +39,8 @@ struct Doc;
 
 class RecoveryFeature {
 public:
-    RecoveryFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, SessionAccess& session, FrameAccess& frame, ViewAccess& views)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), session_(session), frame_(frame), views_(views) {}
+    RecoveryFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, SessionAccess& session, FrameAccess& frame, ViewAccess& views, LayoutAccess& layout, InputAccess& input)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), session_(session), frame_(frame), views_(views), layout_(layout), input_(input) {}
 
     // The tab of a file with its text in it, opened if it is not (null: it is
     // read only, still on its way from another machine, or no text).
@@ -106,12 +108,15 @@ private:
     SessionAccess& session_;
     FrameAccess& frame_;
     ViewAccess& views_;
+    LayoutAccess& layout_;
+    InputAccess& input_;
     std::vector<Item> items_;
     std::vector<PickFile> files_;  // (each item's changes)
     std::vector<PickRow> rows_;
     std::vector<PickButton> buttons_;
     std::vector<std::vector<Was>> done_;
     u64 page_ = 0;
+    u64 beside_ = 0;  // (a file in two columns)
     u64 next_id_ = 0;
 };
 

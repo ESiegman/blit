@@ -121,6 +121,28 @@ size_t pick_asked(const PickFile& f) {
     return static_cast<size_t>(std::ranges::count(f.changes, PickChange::kAsked, &PickChange::state));
 }
 
+std::string pick_diff(const PickFile& f, const std::string& name_before, const std::string& name_after) {
+    const std::vector<std::string> a = lines_of(f.before);
+    std::string body;
+    size_t old_lines = 0, new_lines = 0;
+    auto line = [&](char lead, const std::string& l) {
+        body += lead;
+        body += l;
+        if (!l.ends_with('\n')) body += "\n\\ No newline at end of file\n";
+        old_lines += lead != '+', new_lines += lead != '-';
+    };
+    size_t at = 0;
+    for (const PickChange& c : f.changes) {
+        for (; at < c.line && at < a.size(); ++at) line(' ', a[at]);
+        for (const std::string& l : c.was) line('-', l);
+        for (const std::string& l : c.now) line('+', l);
+        at += c.was.size();
+    }
+    for (; at < a.size(); ++at) line(' ', a[at]);
+    auto range = [](size_t n) { return std::string(n ? "1," : "0,") + std::to_string(n); };
+    return "--- " + name_before + "\n+++ " + name_after + "\n@@ -" + range(old_lines) + " +" + range(new_lines) + " @@\n" + body;
+}
+
 PickPage pick_page(const std::vector<PickFile>& files, const PickWords& words, const std::function<std::string(const std::string&)>& shown) {
     constexpr size_t kLinesMost = 400;  // (of one change)
     PickPage p;
@@ -167,7 +189,7 @@ PickPage pick_page(const std::vector<PickFile>& files, const PickWords& words, c
         put(shown(f.path), 3);
         if (!f.there) put("  " + words.fresh, 4);
         else if (!f.stays) put("  " + words.gone, 4);
-        if (!f.note.empty()) put("  " + f.note, 4);
+        if (left && !f.note.empty()) put("  " + f.note, 4);
         if (left) {
             if (f.changes.size() > 1) put("  " + (left == f.changes.size() ? count(left, "change") : std::to_string(left) + " of " + count(f.changes.size(), "change") + " left"), 4);
         } else {

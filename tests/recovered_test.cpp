@@ -38,6 +38,8 @@ static void picks() {
     const std::string snap = "exports[`x`] = 1;\nb\n", snap2 = "exports[`x`] = 2;\nB\n";
     check("no snapshots' names in a file of any kind", pick_file("p", &snap, &snap2).changes[0].label, "");
 
+    const std::string bare = "a\nb", ended = "a\nB\n";
+    check("the whole file as a diff", pick_diff(pick_file("p", &bare, &ended), "p on disk", "p kept"), "--- p on disk\n+++ p kept\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n");
     PickFile fresh = pick_file("new.txt", nullptr, &kept);
     check("a file not on disk: one change", std::to_string(fresh.changes.size()), "1");
     (void)pick_text(fresh, &there);

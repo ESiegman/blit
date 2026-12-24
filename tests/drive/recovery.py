@@ -8,7 +8,7 @@ was discarded can be had back.
 import os
 import re
 
-INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.watch_files = false\n"
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 SHAPES = "circle\nsquare\nstrip\nring\ncube\ncone\n"
 
 
@@ -39,7 +39,7 @@ def crash(b):
 def edited(t, W):
     """Both files changed and not saved, and blit killed: the second and the last line of one, the end of the other's first."""
     b = t.blit(W)
-    b("frame;open:{0}/notes.txt;key:End;text: and more;open:{0}/shapes.txt;goto:2;key:End;text:!;goto:6;key:End;text: and a line;key:Return;text:last;frame".format(W))
+    b("frame;open:{0}/notes.txt;key:End;text: and more;open:{0}/shapes.txt;key:Down;key:End;text:!;key:Down;key:Down;key:Down;key:Down;key:End;text: and a line;key:Return;text:last;frame".format(W))
     crash(b)
 
 
@@ -80,12 +80,15 @@ def test_looked_over(t):
     b = t.blit(W, size="1200x800")
     t.check("what differs from the disk, in front", in_order(review(b, "frame;")), BOTH)
     t.check("the files' tabs beside it", all(n in tabs(b) for n in ("notes.txt", "shapes.txt")), True)
+    # The whole of one in two columns: on disk, and as blit kept it.
+    side = [re.split(r"\s*│\s*", l.strip()) for l in b.last("key:c;frame;lsptext").split(" / ")]
+    t.check("c: side by side", ["1 notes", "1 notes and more"] in side, True)
     # One at a time: the second of shapes.txt is found by its line.
     b("open:%s/shapes.txt;command:Review the recovered text;frame" % W)
     page = b.last("recoverdump").split(" | ")
     line = [i for i, l in enumerate(page) if l.endswith("line 2")][0]
-    b("goto:%d;key:n;frame" % (line + 1))
-    t.check("n: that change alone taken out of its tab", b.last("open:%s/shapes.txt;frame;lsptext" % W), "circle / square / strip / ring / cube / cone and a line / last")
+    b("frame;clickat:%d,40;key:n;frame" % (line + 1))
+    t.check("n: that change alone taken out of its tab", b.last("open:%s/shapes.txt;frame;lsptext" % W), "circle / square / strip / ring / cube / cone and a line / last / ")
     t.check("the disk untouched, the whole text kept for a while", (read(W + "/shapes.txt"), len(kept_there(t))), (SHAPES, 1))
     got = said(b("command:Accept every recovered change;frame"))
     t.check("the rest accepted", got,
@@ -115,9 +118,9 @@ def test_discarded_and_back(t):
     # By a button; and one edited in its tab meanwhile is read again first.
     page = b.last("recoverdump").split(" | ")
     row = [i for i, l in enumerate(page) if "notes.txt" in l][0] + 2
-    b("frame;click:@%d,4;frame" % row)
+    b("frame;clickat:%d,5;frame" % row)
     t.check("a click on Accept", "line 1  \u2713 accepted" in b.last("recoverdump"), True)
-    b("open:%s/shapes.txt;goto:4;key:End;text:?;command:Review the recovered text;frame" % W)
+    b("open:%s/shapes.txt;frame;clickat:4,1;key:End;text:?;command:Review the recovered text;frame" % W)
     t.check("a tab edited since: its changes as they are now", [l for l in review(b).split(" | ") if "+" in l], ["       + square!", "       + ring?", "       + cone and a line", "       + last"])
 
 
@@ -126,7 +129,7 @@ def test_a_file_changed_since(t):
     edited(t, W)
     t.write("w/shapes.txt", "oval\n" + SHAPES)
     t.write("w/notes.txt", "notes and more\n")
-    HELD = "[Accept all]  [Discard all]  3 changes to look over in 1 recovered file | [Accept]  [Discard]  shapes.txt  changed on disk since: these are not in its tab yet  3 changes"
+    HELD = "[Accept all]  [Discard all]  3 changes to look over in 1 recovered file | [Accept]  [Discard]  shapes.txt  changed on disk since: not in its tab yet  3 changes"
     b = t.blit(W, size="1200x800")
     t.check("only what differs, the text that is on disk already left out", review(b, "frame;").split(" |   ")[0], HELD)
     t.check("the file's tab has the file as it is", b.last("open:%s/shapes.txt;frame;lsptext" % W), ("oval\n" + SHAPES).replace("\n", " / "))

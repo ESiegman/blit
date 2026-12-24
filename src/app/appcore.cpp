@@ -2341,7 +2341,7 @@ struct App::Features {
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
-    RecoveryFeature recovery{core, core, core, core, core, core, core};
+    RecoveryFeature recovery{core, core, core, core, core, core, core, core, core};
     ScratchFeature scratch{core, core, core};
     BookmarksFeature bookmarks{core, core, core, core, core, core};
     MacrosFeature macros{core, core, core, core};

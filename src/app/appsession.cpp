@@ -997,7 +997,7 @@ void App::snap_restore(const std::string& folder, const std::vector<UnsavedText>
             Pane* where = nullptr;
             size_t index = 0;
             if (find_doc(d->id, &where, &index)) focus_pane(where), tab_show(index);
-            if (!snap_put_back(*d, s, text, same, d->ed.modified() ? "its tab has other changes: these are not in it yet" : "changed on disk since: these are not in its tab yet")) continue;
+            if (!snap_put_back(*d, s, text, same, d->ed.modified() ? "its tab has other changes: not in it yet" : "changed on disk since: not in its tab yet")) continue;
         } else {
             // (The empty tab blit starts with takes the first.)
             const Doc& front = *pane_->doc;
@@ -1059,7 +1059,7 @@ void App::snap_remote_opened(Doc& d) {
         tab_new();
         pane_->doc->ed.insert(w.text);
         notify(std::string(base_name(w.was.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
-    } else if (snap_put_back(d, w.was, w.text, same, d.ed.modified() ? "its tab has other changes: these are not in it yet" : d.given.empty() ? "changed on its machine since: these are not in its tab yet" : "changed since: these are not in its tab yet")) {
+    } else if (snap_put_back(d, w.was, w.text, same, d.ed.modified() ? "its tab has other changes: not in it yet" : d.given.empty() ? "changed on its machine since: not in its tab yet" : "changed since: not in its tab yet")) {
         Editor& ed = d.ed;
         const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
         ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);

@@ -12,6 +12,8 @@
 #include "frameaccess.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
+#include "inputaccess.hpp"
+#include "layoutaccess.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
 #include "remote.hpp"
@@ -368,10 +370,21 @@ void RecoveryFeature::go_to(const PickRow& at) {
     }
 }
 
+// The whole file in two columns: on the left without the text blit kept, on
+// the right with it.
 void RecoveryFeature::compare(size_t i) {
     const PickFile& f = files_[i];
     const std::string name = base_name(f.path);
-    views_.text_compare(name + " (recovered)", f.path, items_[i].doc ? name + " on disk" : name + " now", f.before, f.path, name + ", as blit kept it", items_[i].text);
+    if (f.binary) return status_.notify(name + " is no text to compare line by line");
+    // (parse_diff takes a file from its "diff" line on, as git writes it.)
+    const std::string diff = "diff " + name + "\n" + pick_diff(f, name + (items_[i].doc ? " on disk" : " now"), name + " with the text blit kept");
+    Doc* d = panels_.view_open(&beside_, "Recovered text, side by side");
+    d->title = name + " (recovered)";
+    GitDiffView v;
+    diff_view(diff, parse_diff(diff), std::max<u32>(layout_.split_cols(input_.keys_split()), 20), static_cast<u32>(workspace_.config().tab_width), &v);
+    d->style_bits[1] = kInkAdded << kCellInkShift;
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    panels_.view_fill(beside_, std::move(v.text), std::move(v.off), std::move(v.style), 0, 0);
 }
 
 bool RecoveryFeature::key(const SDL_KeyboardEvent& k) {

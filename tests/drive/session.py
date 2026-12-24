@@ -358,7 +358,7 @@ def test_unsaved_snapshots(t):
     # Changed on disk since: its own text, and the changes to look over.
     t.write("work/notes.txt", "notes changed elsewhere\n")
     got = run(t, "frame;dump;recoverdump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext", W)
-    t.check("changed on disk since: the file as it is, the changes to look over", ("notes.txt  changed on disk since: these are not in its tab yet" in got, "+ notes and more" in got, got.split(" ;; ")[0], got.split(" ;; ")[2:]),
+    t.check("changed on disk since: the file as it is, the changes to look over", ("notes.txt  changed on disk since: not in its tab yet" in got, "+ notes and more" in got, got.split(" ;; ")[0], got.split(" ;; ")[2:]),
             (True, True, ">[notes.txt untitled Recovered text*]", ["notes changed elsewhere / ", "a new one"]))
     # Saved, and closed without saving: their snapshots go.
     killed("frame;command:Discard every recovered change;frame;key:cmd+1;frame;key:{top};key:End;text:!;key:cmd+s;snapwait;command:Close the tab;command:Close the tab;command:Close the tab;snapwait;frame".format(top="cmd+Up" if t.mac else "ctrl+Home"))
@@ -418,8 +418,8 @@ def test_a_window_with_no_folder(t):
     b("frame;key:End;text: and more;command:New scratch tab;text:a scratch;frame;snapwait")
     end_hard(b)
     got = run(t, "frame;dump;lsptext;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext;snapwait", t.path("other/x.txt"))
-    t.check("both back, the file blit was given in front", got,
-            ">[x.txt* notes.txt untitled] ;; other /  ;; other /  ;; notes and more / second line / third /  ;; a scratch")
+    t.check("both back, the file blit was given in front, what to look over behind it", got,
+            ">[x.txt* notes.txt untitled Recovered text] ;; other /  ;; other /  ;; notes and more / second line / third /  ;; a scratch")
     # Quit: the scratch tab is kept its own way, once.
     run(t, "frame;snapwait;quit")
     t.check("quit: the scratch tab with the others kept through quits, and no longer here",
@@ -478,7 +478,7 @@ def test_unsaved_snapshots_there(t):
     got = run(t, "remotewait;frame;settle;frame;dump;lsptext;command:Review the recovered text;frame;recoverdump", R)
     t.check("changed there since: said, the file as it is there", got.split(" ;; ")[:3],
             ["blit: Text blit kept from before it ended differs from what is on disk: 1 change in 1 file", ">[a.txt*]", "one changed there / two / three / "])
-    t.check("the changes to look over", ("a.txt  changed on its machine since: these are not in its tab yet" in got, "+ one more" in got), (True, True))
+    t.check("the changes to look over", ("a.txt  changed on its machine since: not in its tab yet" in got, "+ one more" in got), (True, True))
 
 
 def test_folds_and_terminals(t):

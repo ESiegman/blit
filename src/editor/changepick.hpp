@@ -41,6 +41,8 @@ PickFile pick_file(std::string path, const std::string* before, const std::strin
 // `asked`, as it would be); *there: whether there is one.
 std::string pick_text(const PickFile& f, bool* there, bool asked = false);
 size_t pick_asked(const PickFile& f);
+// The whole file as a diff (one hunk, every line in it), whatever is decided.
+std::string pick_diff(const PickFile& f, const std::string& name_before, const std::string& name_after);
 
 struct PickRow {
     i32 file = -1, change = -1;  // (change -1: the file's heading)
