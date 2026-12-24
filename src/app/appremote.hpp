@@ -95,6 +95,9 @@ public:
     // asked: `work` returns what the main thread then does (false: there
     // are no other machines, and it was not taken).
     bool errand(RemoteErrand work);
+    // A commit's or an image's files (treehost.hpp) as a top folder of the
+    // Files tab beside the project, once they are read (or why they are not).
+    void browse(const std::string& address);
     std::string unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     // (appremotemore.cpp) The room left on a machine's disk (df, quota)
@@ -102,7 +105,11 @@ public:
     // terminal; files carried between this machine and another (dropped on
     // the tree, or "Download…").
     void room_check(const std::string& host);
+    std::string machine_in_front(std::string* there) const;  // of the tab in front, or the folder ("": this one); there: the folder on it
+    void wsl_list(const std::string& host, const std::string& there);
     void salloc();
+    void job_node();  // the node of a running batch job, chosen and opened as a machine of its own
+    void wsl_open();  // a Linux distribution in a Windows machine's WSL, the same
     bool drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
     void upload(const std::string& from, const std::string& dir);
     void download();

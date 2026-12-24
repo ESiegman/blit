@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [A commit's files as a folder](#a-commits-files-as-a-folder) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -177,7 +177,8 @@ from outside that repository gets no marks and no blame. From the top:
   parents (a branch meeting the line it started from, a merge's other
   parent joining), each in a colour of its own; beside it, the branches
   and tags that point at it (the one checked out bold, the server's
-  quieter). A double click shows one, with its diff. While History shows
+  quieter). A double click shows one, with its diff, and `f` opens [its
+  files as a folder](#a-commits-files-as-a-folder). While History shows
   another branch's commits, `c` cherry-picks the one picked onto the branch
   checked out; on the branch checked out, `i` rebases from that commit on,
   interactively (below). "Git: History of all branches" shows every
@@ -366,6 +367,45 @@ commits that changed the file in front, newest first, followed through
 renames, each with its change; "Git: The history of the lines chosen" does
 the same for the lines selected (or the cursor's line), as `git log -L`
 follows them back. Enter on a commit there shows all of it.
+
+## A commit's files as a folder
+
+"Git: Browse the files of a commit…" (`\ g ^`) lists the commits, branches
+and tags (anything else git takes, `HEAD~3` say, can be typed) and opens the
+one chosen as a folder beside the project, with nothing checked out. In the
+Git tab, `f` on a commit, a branch, a tag or a stash does the same, and so
+does its menu's **Browse its files**; on a change of Jujutsu's too. The
+folder stays until it is taken out as any added folder is ("Remove a folder
+added beside the project…"), and is there again the next time the project is opened.
+
+- **In the file tree** its folders open and shut as the project's do, its
+  files open in tabs, read only, and a program in it opens in the
+  [inspector](binaries.md).
+- **Go to file** (Cmd+P) and **Search in files** (Cmd+Shift+F) look through
+  the commit while a file of it is in front, or when they are opened from its
+  folder's menu (**Search in this folder**); from a file of the project, the
+  project. What `.gitignore` names is not left out: it was committed.
+- **Compare two folders…** (`\ f F`) takes it as either side, against the
+  project, another commit or a folder of either
+  ([how](files.md#two-folders)).
+
+It is never written to: making, renaming, moving and deleting files in it,
+and saving one, are refused, and say so. No language server, build or
+terminal runs in it, and the Git tab stays the project's.
+
+It has an address, which "Open a file…", "Open a folder…" and the command
+line take: `git://REVISION/PATH` for the repository blit is in,
+`git://REPOSITORY@REVISION/PATH` for another (a branch's or a tag's name is
+looked up again as it moves):
+
+```bash
+blit git://v1.2/src/main.c
+blit git://~/code/other@main/README.md
+```
+
+The files are read from the repository as they are asked for, a few at a
+time; one of 50,000 files is listed in well under a second. Submodules are
+empty folders, and with Git LFS a file is the pointer that was committed.
 
 ## Merging
 

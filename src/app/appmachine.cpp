@@ -56,6 +56,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -217,7 +218,7 @@ void MachineFeature::choose() {
     std::vector<std::string> hosts;
     auto add = [&](const std::string& path) {
         std::string h, there;
-        if (is_remote(path) && split_remote(path, &h, &there) && !container_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
+        if (is_remote(path) && split_remote(path, &h, &there) && !hop_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
     };
     if (const std::string* root = workspace_.open_folder()) add(*root);
     layout_.each_tab([&](Doc& d, bool) { add(d.ed.path); });
@@ -413,8 +414,8 @@ void MachineFeature::fill(Doc& d) {
         panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), 0, 0);
         return;
     }
-    char load[64];
-    std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
+    char load[64] = "no load figure on Windows";
+    if (s.load[0] >= 0) std::snprintf(load, sizeof load, "load %.2f %.2f %.2f", s.load[0], s.load[1], s.load[2]);
     put(t.title + "  \xC2\xB7 " + std::to_string(s.cores.size()) + (s.cores.size() == 1 ? " core" : " cores") + "  \xC2\xB7 " + load + "  \xC2\xB7 " + std::to_string(s.procs) + " processes" +
             (t.why.empty() ? std::string() : "  \xC2\xB7 " + t.why),
         4);
@@ -620,7 +621,8 @@ void MachineFeature::look_holders(Doc& d) {
         std::stop_source never;
         MachineUi::Came c;
         c.doc = doc, c.hold = true;
-        if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        if (windows_system(remote_system(remote_path(host, "/")))) c.why = "blit does not see who holds a file or a port of a Windows machine";
+        else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
         else c.holders = holders_read(out, q, &c.hold_from);
         ui->post(std::move(c));
     }).detach();

@@ -670,6 +670,12 @@ void Renderer::release() {
     blit_gpu_cancel(gpu_);
 }
 
+u64 Renderer::presented() const { return gpu_ ? blit_gpu_presented(gpu_) : 0; }
+
+std::span<const BlitGpuShown> Renderer::shown() {
+    return {shown_, gpu_ ? static_cast<size_t>(blit_gpu_shown(gpu_, shown_, static_cast<int>(std::size(shown_)))) : 0};
+}
+
 // The colour emoji on show (see Font::Colour), noted (the text shader
 // draws them, from the colour atlas: none costs a draw of its own): each
 // over its cells, in the text views (only rows the fill saw a
@@ -862,6 +868,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);
+            if (!text.shown.empty()) shown_grid(text, text_cells);
             if (v.sel_radius > 0) round_selection(text, text_cells);
             // Flag the cells under the cursor, the scroll thumb and a tint (see the shader).
             auto mark = [&](const float* r) {

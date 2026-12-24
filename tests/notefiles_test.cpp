@@ -65,6 +65,9 @@ int main() {
     check("after text", note_line_after("one", "- two\n"), "\n- two\n");
     check("after a whole line", note_line_after("one\n", "- two\n"), "- two\n");
     check("in an empty file", note_line_after("", "- two\n"), "- two\n");
+    check("a part, after text", note_part_after("one", "> two\n") + note_part_after("one\n", "> two\n"), "\n\n> two\n\n> two\n");
+    check("a part, after an empty line of CRLF", note_part_after("one\r\n\r\n", "> two\n"), "> two\n");
+    check("a part, after an empty line", note_part_after("one\n\n", "> two\n") + note_part_after("", "> two\n"), "> two\n> two\n");
 
     std::string rows;
     for (const NoteChoice& c : note_choices({note("Compilers.md", {"COP 4020"}), note("math/Groups.md"), note("music/groups.md")})) rows += c.row + "=" + c.link + ";";

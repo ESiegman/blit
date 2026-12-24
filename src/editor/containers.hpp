@@ -12,9 +12,10 @@ namespace blit {
 
 // A container, an image or a compose project, as the containers tab lists it.
 struct ContainerRow {
-    enum Kind : u8 { kNone, kContainer, kImage, kCompose } kind = kNone;
+    enum Kind : u8 { kNone, kContainer, kImage, kCompose, kEnv } kind = kNone;
     std::string id, name, image, state, status, ports, created, size, files;
     std::string cpu, mem;
+    std::string scheme;  // (kEnv: which kind of local environment, localenvs.hpp's; id is its name to its own tool)
 };
 
 // `ps -a --format {{json .}}` (docker: a line each) or `ps -a --format

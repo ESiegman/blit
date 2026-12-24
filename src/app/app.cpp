@@ -2,10 +2,12 @@
 
 #include "builds.hpp"
 #include "appstudio.hpp"
+#include "artifactsync.hpp"
 #include "appplugins.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
 #include "blitstate.hpp"
+#include "hops.hpp"
 #include "perfhud.hpp"
 #include "appvim.hpp"
 #include "appsnippet.hpp"
@@ -25,6 +27,7 @@
 #include "appsyscanvas.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -43,9 +46,11 @@
 #include "appdired.hpp"
 #include "apprefactor.hpp"
 #include "appprofile.hpp"
+#include "apparch.hpp"
 #include "appasm.hpp"
 #include "apppcap.hpp"
 #include "apptable.hpp"
+#include "apphighlight.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
 #include "apptestgolden.hpp"
@@ -69,10 +74,12 @@
 #include "applibrary.hpp"
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
+#include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
+#include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -99,11 +106,15 @@
 #include "appprobe.hpp"
 #include "apppacks.hpp"
 #include "appcapture.hpp"
+#include "appcodenotes.hpp"
 #include "appvalidusage.hpp"
 #include "appencoding.hpp"
 #include "appaudio.hpp"
 #include "appbinary.hpp"
+#include "apprecovery.hpp"
 #include "appscratch.hpp"
+#include "appscratchpad.hpp"
+#include "apppipeline.hpp"
 #include "appdoccomment.hpp"
 #include "appcolour.hpp"
 #include "appexits.hpp"
@@ -117,6 +128,7 @@
 #include "appconcept.hpp"
 #include "appsigsync.hpp"
 #include "appspeed.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "appeditorconfig.hpp"
 #include "appdevdocs.hpp"
@@ -140,8 +152,11 @@
 #include "appcan.hpp"
 #include "apppackets.hpp"
 #include "appbustiming.hpp"
+#include "appclocks.hpp"
+#include "apppinouts.hpp"
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
+#include "apphostlogic.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -191,6 +206,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "remotewatch.hpp"
 #include "safewrite.hpp"
 #include "trust.hpp"
@@ -479,9 +495,8 @@ bool App::init(std::string* err) {
     testing().create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF, a dump's waves, a table, an instruction trace, a sound or a binary is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
-                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents.") || std::string_view(opt_.file).ends_with(".itrace") || std::string_view(opt_.file).ends_with(".blitbundle") || PcapFeature::opens(opt_.file) || AudioFeature::opens(opt_.file) || is_array_folder(opt_.file) || binary().opens(opt_.file));
+    // (A file on another machine, or one that is no text of its own (a picture, a table, a binary ...), is opened once the window is up.)
+    const bool later_file = opt_.file && (is_remote(opt_.file) || opens_as(full_path(opt_.file)) != OpensAs::kText);
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -662,6 +677,8 @@ bool App::init(std::string* err) {
             stop_syntax();
             start_syntax(0);
         }
+        vendor_note(*pane_->doc);  // (vendored, generated or binary: not typed in until allowed, and a binary's bytes kept as they are, as open_path has it)
+        binary_note(*pane_->doc);
         text_note(*pane_->doc);  // (a large file, invisible characters, mixed line ends: said)
         undo_restore(*pane_->doc);  // (and its undo history)
     }
@@ -670,18 +687,20 @@ bool App::init(std::string* err) {
     if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
     script_started(!file_ok && !folder);
-    if (later_file) open_path(opt_.file);
+    if (later_file) open_place({opt_.file, opt_.goto_line, 0});
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
+    snap_restore_loose();  // (and what a crash left of them, and of windows with no folder)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
+    instances().on_capture = [this](const std::string& line, const std::string& note) { return notes().captured(line, note); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
     else post_wake(Wake::kInstance);  // (what came while it started)
-    updates().check(false);  // (a newer release, once a day: appupdate.cpp)
+    updates().check(UpdateFeature::Ask::kItself);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
+    if (terms_keep()) kept_terms().started(cfg_.restore);  // (and programs left running)
     return true;
 }
 
@@ -701,7 +720,8 @@ void App::apply_present_mode() {
         if (!(SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN)) mode = Renderer::kImmediate;
 #endif
     }
-    if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(Renderer::kVsync);
+    if (!gpu_->set_present_mode(mode)) gpu_->set_present_mode(mode = Renderer::kVsync);
+    pacer_.queued(mode == Renderer::kVsync);
 }
 
 // The font the settings ask for, at a given display scale. --font and --size
@@ -819,7 +839,32 @@ void App::pick_theme() {
             d.style_bits[s] = bits_of(names[s]);
         }
     }
+    live_inks(inks);
     dirty_ = true;
+}
+
+// The palette's entries for what a note shown live is drawn in
+// (markdown.hpp's inks): one of the theme's that is that colour, a new one
+// after the syntax's while there is room, or the nearest there is.
+void App::live_inks(u32 inks) {
+    float md[kMdInkCount][3];
+    md_ink_colours(cfg_.theme(dark()), theme_.bg, md);
+    live_inks_[kMdText] = 0;
+    for (u32 i = 1; i < kMdInkCount; ++i) {
+        const auto far = [&](u32 ink) {
+            float sum = 0;
+            for (int c = 0; c < 3; ++c) sum += (theme_.palette[ink][c] - md[i][c]) * (theme_.palette[ink][c] - md[i][c]);
+            return sum;
+        };
+        u32 best = 0;
+        for (u32 ink = 0; ink < 32; ++ink)
+            if ((ink < inks || ink >= kInkDiagnostic) && far(ink) < far(best)) best = ink;
+        if (far(best) > 1e-4f && inks < kInkSyntaxEnd) {
+            best = inks++;
+            std::copy(md[i], md[i] + 3, theme_.palette[best]), theme_.palette[best][3] = 1;
+        }
+        live_inks_[i] = best;
+    }
 }
 
 // ---------------------------------------------------------------- syntax
@@ -1226,7 +1271,11 @@ bool App::open_place(const OpenAsk& f) {
             return true;
         }
     }
-    if (!open_path(f.path.c_str())) return false;
+    // (A line of a CubeMX project is one of its text, not of its pins.)
+    const bool as_text = std::exchange(text_open_, text_open_ || (f.line > 0 && opens_as(full_path(f.path)) == OpensAs::kCubeMx));
+    const bool opened = open_path(f.path.c_str());
+    text_open_ = as_text;
+    if (!opened) return false;
     if (f.line > 0) show_place(f.line - 1, f.col > 0 ? f.col - 1 : 0);
     return true;
 }
@@ -1234,7 +1283,8 @@ bool App::open_place(const OpenAsk& f) {
 // A file from another machine, or a script's document, is in its tab: what
 // opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
-    d.loading = d.read_only = false;
+    d.loading = false;
+    d.read_only = tree_address(d.ed.path);  // (a commit's, or an image's)
     text_note(d);  // (a large file, invisible characters, mixed line ends: said)
     Pane* const focused = pane_;
     Doc* const front = p.doc;
@@ -1266,12 +1316,39 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         grammars_pending_ = true;
     }
     if (!session_arrived(p, d)) {  // (one a session opened: its view as it was left, and not opened by hand)
-        if (!fresh) recent_add(d.ed.path, false);
+        if (!fresh && !tree_address(d.ed.path)) recent_add(d.ed.path, false);
         if (jumped && &d == pane_->doc) jump_landed();
     }
     if (script_) script_opened(d.id, fresh);
     if (rwatch_ && !rwatch_->root().empty() && d.given.empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
+}
+
+// What a file opens as, by its name (and for some, what it starts with):
+// the one place that says so, for a file named on the command line too.
+App::OpensAs App::opens_as(const std::string& full) {
+    const bool here = !is_remote(full);
+    LfsPointer lfs;
+    if (here && lfs_pointer_here(full, &lfs)) return OpensAs::kLfsPointer;
+    if (here && is_array_folder(full)) return OpensAs::kTable;  // a Zarr store, a folder: its arrays (arraystore.hpp)
+    if (!text_open_ && TableTabs::is_data_path(full) && !array_name_only(full)) return OpensAs::kTable;  // an .npz, Parquet, a workbook, a file of arrays: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return OpensAs::kTable;  // an array that is not a picture's shape: its table
+    if (ImageTabs::is_data_path(full)) return OpensAs::kInspector;
+    if (ImageTabs::is_picture_path(full)) return OpensAs::kPicture;
+    if (PdfTabs::is_pdf_path(full)) return OpensAs::kPdf;
+    if (WaveTabs::is_wave_path(full)) return OpensAs::kWave;
+    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return OpensAs::kRecording;
+    if (!text_open_ && here && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return OpensAs::kTensorBoard;
+    if (TableTabs::is_db_path(full)) return OpensAs::kTable;   // a SQLite database: its tables (here or there)
+    if (TableTabs::is_mat_path(full)) return OpensAs::kTable;  // a MAT-file: its variables (here or there)
+    if (!text_open_ && PcapFeature::opens(full)) return OpensAs::kCapture;
+    if (!text_open_ && AudioFeature::opens(full)) return OpensAs::kSound;
+    if (!text_open_ && full.ends_with(".blitbundle")) return OpensAs::kBundle;
+    if (!text_open_ && (here || tree_here(full)) && binary().opens(full)) return OpensAs::kBinary;  // (a commit's or an image's too)
+    if (!text_open_ && here && full.ends_with(".itrace")) return OpensAs::kInstructions;
+    if (!text_open_ && here && full.ends_with(".ioc")) return OpensAs::kCubeMx;
+    if (!text_open_ && here && TableTabs::is_table_path(full)) return OpensAs::kTable;  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    return OpensAs::kText;
 }
 
 // Shows a file in the focused split: in the tab there that has it; else,
@@ -1310,29 +1387,29 @@ bool App::open_path(const char* p, bool must_exist) {
     // (The keyboard in the terminals' split, its few rows: a file opens in
     // the split it came from, where it is read and edited.)
     if (Pane* to = open_target(); to != pane_) focus_pane(to);
-    // (A Git LFS pointer, the file not fetched: as text, whatever its name says it is, and said so.)
-    LfsPointer lfs;
-    const bool pointer = !scripted && !is_remote(full) && lfs_pointer_here(full, &lfs);
-    if (!pointer && !scripted) {
-    if (!text_open_ && TableTabs::is_data_path(full) && !array_name_only(full)) return tables().open(full);  // an .npz, Parquet, a workbook, a file of arrays: the table view (datafile.hpp)
-    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return tables().open(full);  // an array that is not a picture's shape: its table
-    if (ImageTabs::is_data_path(full)) return images().open(full, true);  // a picture read as data: the inspector (inspect.hpp)
-    if (ImageTabs::is_picture_path(full)) return images().open(full);   // a picture: in a tab of its own (appimage.cpp)
-    if (PdfTabs::is_pdf_path(full)) return pdfs().open(full);        // a PDF too (apppdf.cpp)
-    if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
-    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return profiling().trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
-    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tables().tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
-    if (TableTabs::is_db_path(full)) return tables().open(full);  // a SQLite database: its tables (here or there)
-    if (TableTabs::is_mat_path(full)) return tables().open(full);  // a MAT-file: its variables (here or there)
-    if (!text_open_ && PcapFeature::opens(full)) return captures().open(full);  // a packet capture: its packets (apppcap.cpp; here or there)
-    if (!text_open_ && AudioFeature::opens(full)) return audio().open(full);  // a sound file: its waveform and spectrogram (appaudio.cpp)
-    if (!text_open_ && !is_remote(full) && binary().opens(full)) return binary().open(full);  // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".itrace")) return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
-    if (!text_open_ && full.ends_with(".blitbundle")) return bundles().open(full);  // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
-    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && cubemx().open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
-    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return tables().open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    switch (scripted ? OpensAs::kText : opens_as(full)) {
+        case OpensAs::kText: break;
+        case OpensAs::kLfsPointer: {  // (the file not fetched: as text, whatever its name says it is, and said so)
+            LfsPointer lfs;
+            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
+            break;
+        }
+        case OpensAs::kTable: return tables().open(full);
+        case OpensAs::kInspector: return images().open(full, true);  // a picture read as data (inspect.hpp)
+        case OpensAs::kPicture: return images().open(full);          // in a tab of its own (appimage.cpp)
+        case OpensAs::kPdf: return pdfs().open(full);                // a PDF too (apppdf.cpp)
+        case OpensAs::kWave: return wave_open(full);                 // and a dump's waves (appwave.cpp)
+        case OpensAs::kRecording: return profiling().trace_open(full), true;                    // a SystemView recording: its timeline (sysview.hpp)
+        case OpensAs::kTensorBoard: return tables().tensorboard_open(parent_of(full)), true;  // its run's scalars, as a table
+        case OpensAs::kBinary: return binary().open(full);        // a program, a library, an object file, a firmware image: the inspector (appbinary.cpp)
+        case OpensAs::kInstructions: return itrace().open(full);  // an instruction trace: the lines that ran (appitrace.cpp)
+        case OpensAs::kCapture: return captures().open(full);     // a packet capture: its packets (apppcap.cpp; here or there)
+        case OpensAs::kSound: return audio().open(full);          // its waveform and spectrogram (appaudio.cpp)
+        case OpensAs::kBundle: return bundles().open(full);       // a debug bundle: its page, and its stop to look around in (appbundle.cpp)
+        case OpensAs::kCubeMx:                                    // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
+            if (cubemx().open(full)) return true;
+            break;
     }
-    if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;
@@ -1344,7 +1421,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (remote) {  // another machine's: its tab now, and the file when it comes (appremote.cpp)
         fresh->ed.path = full;
         fresh->loading = fresh->read_only = true;
-        fresh->must_exist = must_exist;
+        fresh->must_exist = must_exist || tree_address(full);  // (nothing is made in a commit or an image)
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) notebooks().load(*fresh);  // (a notebook: the script of its cells)
@@ -1512,6 +1589,34 @@ void App::open_setting(const std::string& key) {
     dirty_ = true;
 }
 
+// The file of the document in front looked at as it is about to be written:
+// one that changed on disk under its changes here is asked about first
+// (over: it has been), one with none here is read again. Looked at now,
+// whether the watcher heard of it or not: a file in a folder the tree has
+// not read, one outside the project, the panel closed. (Not for a Save as,
+// which asked about the file it writes over; another machine's is looked at
+// there, by its saver.) sudo: "Save over it" goes on as root.
+App::DiskLook App::disk_look(Doc& d, bool over, bool sudo) {
+    if (over) return DiskLook::kGo;
+    const std::string& path = file_of(d);
+    if (!d.disk_moved && (d.hex || !is_remote(path)) && (!d.renamed_from || *d.renamed_from == path)) {
+        if (const i64 now = d.hex ? hex_stamp(path) : file_stamp(path); now && now != d.disk_stamp) {
+            d.disk_stamp = now;
+            d.gone = false;
+            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
+                if (d.hex) hex_reread(d);
+                else reread(*pane_, d, nullptr);
+                notify(base_name(path) + " changed on disk: read again (it had no changes here to save)", 1);
+                return DiskLook::kRead;
+            }
+            disk_changed_under(d);
+        }
+    }
+    if (!d.disk_moved) return DiskLook::kGo;
+    save_ask(d.id, saving_all_, sudo);
+    return DiskLook::kAsked;
+}
+
 bool App::save() {
     if (sharing().save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired().apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
@@ -1528,8 +1633,10 @@ bool App::save() {
         return d && script_docs().save(*d);
     }
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
+        Doc& d = *pane_->doc;
+        if (const DiskLook look = disk_look(d, std::exchange(d.save_over, false)); look != DiskLook::kGo) return look == DiskLook::kRead;
         std::string err;
-        if (!hex_save(*pane_->doc, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
+        if (!hex_save(d, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
         dirty_ = true;
         return true;
     }
@@ -1541,25 +1648,7 @@ bool App::save() {
     const u64 id = pane_->doc->id;
     // (Its file changed on disk under its changes here: asked about first, once.)
     const bool over = std::exchange(pane_->doc->save_over, false);
-    // (And looked at now, whether the watcher heard of it or not: a file in
-    // a folder the tree has not read, one outside the project, the panel
-    // closed. Not for a Save as, which asked about the file it writes over.)
-    if (Doc& d = *pane_->doc; !over && !d.disk_moved && !is_remote(d.ed.path) && (!d.renamed_from || *d.renamed_from == d.ed.path)) {
-        if (const i64 now = file_stamp(d.ed.path); now && now != d.disk_stamp) {
-            d.disk_stamp = now;
-            d.gone = false;
-            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
-                reread(*pane_, d, nullptr);
-                notify(base_name(d.ed.path) + " changed on disk: read again (it had no changes here to save)", 1);
-                return true;
-            }
-            disk_changed_under(d);
-        }
-    }
-    if (pane_->doc->disk_moved && !over) {
-        save_ask(id, saving_all_);
-        return false;
-    }
+    if (const DiskLook look = disk_look(*pane_->doc, over); look != DiskLook::kGo) return look == DiskLook::kRead;
     // (A file made read-only on purpose: asked first, as Vim's E45 is; :w!
     // and "Save anyway" write it, keeping its mode. One this user cannot
     // write even so, in a folder it cannot write in either: saving fails,
@@ -1581,12 +1670,15 @@ bool App::save() {
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     git().patch_saving(*pane_->doc);  // (a patch file's headings, counted again)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
-        history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
-        history().saved(*pane_->doc);
+        // (Its local history, kept here from the text here: the text as read
+        // from there, then this. One written over a text there that was
+        // never read here: once it is written, with that text before it.)
+        history().before_save(*pane_->doc, over);
+        if (!over && !pane_->doc->renamed_from) history().saved(*pane_->doc);
         remote().save(*pane_->doc, over);
         return true;
     }
-    history().before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
+    history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)
     std::string err;
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
@@ -1598,7 +1690,7 @@ bool App::save() {
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
-        if (!desktop().save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+        if (!desktop().save_denied(*pane_->doc, over)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_->attached()) {
         lsp_->did_save();
     } else {
@@ -1614,7 +1706,7 @@ bool App::save() {
     if (saved) config_sync().look();
     const std::string path = pane_->doc->ed.path;
     if (saved) {
-        if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
+        if (path.ends_with(kRunConfigs) || path.ends_with(kSyncRules)) build_changed();  // (the run configurations, what builds send back: the Build tab reads them again)
         project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         bookmarks().saved(path);  // (its bookmarks kept where they are now)
@@ -1624,7 +1716,10 @@ bool App::save() {
         bus_regs().agree_file(path, true);  // (a source, a header, a register map: the registers held against each other again)
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
+        arch().saved(path);           // (a source, the architecture's rules: checked again)
+        board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
+        host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
@@ -1660,14 +1755,13 @@ void App::save_as_box() {
     find_save_for(d.id);
 }
 
-// Cmd+Option+S: every file with changes that has a name (a new one is left
-// alone: each would ask for its own). The tab in front of each split stays
-// in front.
+// Cmd+Option+S: every file with changes that has a name, in every window (a
+// new one is left alone: each would ask for its own). The tab in front of
+// each split stays in front.
 void App::save_all() {
     std::vector<u64> wanted;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->ed.modified() && !d->address().empty() && !d->read_only && std::ranges::find(wanted, d->id) == wanted.end()) wanted.push_back(d->id);
+    for (const Doc* d : open_docs())
+        if (d->ed.modified() && has_file(*d) && !d->read_only) wanted.push_back(d->id);
     save_docs(wanted);
 }
 
@@ -1691,6 +1785,8 @@ std::string App::save_changed(const std::vector<u64>& clean, const std::vector<u
 // staying in front.
 void App::save_docs(const std::vector<u64>& wanted) {
     if (wanted.empty()) return;
+    // (One in another window than the one the key was pressed in.)
+    if (scope_ && std::ranges::any_of(wanted, [&](u64 id) { return !find_doc(id) && std::ranges::any_of(open_docs(), [id](const Doc* d) { return d->id == id; }); })) scope_->end();
     std::vector<u64> fronts;
     for (const std::unique_ptr<Pane>& p : panes_) fronts.push_back(p->doc ? p->doc->id : 0);
     const u64 focused = pane_->doc->id;
@@ -1732,7 +1828,7 @@ bool App::remote_quit_jobs() {
     for (size_t i = 0; i < jobs.size(); ++i) {
         const auto& [host, n] = jobs[i];
         what += i == 0 ? "" : i + 1 == jobs.size() ? " and " : ", ";
-        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + host : std::to_string(n) + " on " + host;
+        what += i == 0 ? std::to_string(n) + (n == 1 ? " job is" : " jobs are") + " running on " + hop_label(host) : std::to_string(n) + " on " + hop_label(host);
     }
     what += total == 1 ? ": keep it running, or end it?" : ": keep them running, or end them?";
     const SDL_MessageBoxButtonData buttons[] = {
@@ -1803,7 +1899,9 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
+    if (scope_) scope_->end();  // (every window's files, not only those of the one the key was pressed in)
     if (!remote_quit_jobs()) return;
+    scratchpad().save();  // (typed in a moment ago: not asked about)
     size_t unsaved = 0, unnamed = 0;
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
@@ -1824,16 +1922,11 @@ void App::request_quit() {
     }
     for (Doc* d : open_docs()) {
             if (!unsaved_doc(*d)) continue;
-            if (!d->given.empty()) {
-                names.push_back(d->title);
-                continue;
-            }
-            if (d->ed.path.empty()) {
+            if (!has_file(*d)) {
                 ++unnamed;
                 continue;
             }
-            const size_t slash = d->ed.path.find_last_of('/');
-            names.push_back(d->ed.path.substr(slash == std::string::npos ? 0 : slash + 1));
+            names.push_back(asked_name(*d));
         }
     focus_pane(first_pane);
     tab_show(first);  // what the question is about
@@ -1879,7 +1972,7 @@ void App::request_quit() {
         quit_after_ask_ = false;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!unsaved_doc(*panes_[k]->docs[i]) || panes_[k]->docs[i]->address().empty()) continue;
+                if (!unsaved_doc(*panes_[k]->docs[i]) || !has_file(*panes_[k]->docs[i])) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 saving_all_ = quit_after_ask_;
@@ -2257,7 +2350,6 @@ void App::clamp_scroll() {
     pane_->scroll_y = std::clamp(pane_->scroll_y, 0.0, my);
     pane_->scroll_x = std::clamp(pane_->scroll_x, 0.0, mx);
     if ((pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y) && !animating_) {
-        last_step_ns_ = now_ns() - 8'000'000;
         animating_ = true;
     }
 }
@@ -2288,6 +2380,7 @@ bool App::step_scroll(double dt) {
 
 void App::refresh_cursor_cache() {
     Pane& p = *pane_;
+    live_sync(p);  // (a note shown live: the cursor's line as it is written)
     const Editor& ed = p.doc->ed;
     // What is selected: Visual mode's selection if that is on in this
     // document, else the editor's own (a drag of the mouse, Shift and arrows).
@@ -2304,13 +2397,7 @@ void App::refresh_cursor_cache() {
     const Buffer& b = ed.buf;
     p.cur_line = b.line_of(ed.cursor());
     p.cur_col = ed.col_between(b.line_start(p.cur_line), ed.cursor());
-    if (const Wrap* w = wrap_on()) {  // (lines wrapped: the row of its part of the line, along it)
-        p.cur_row = w->row_at(p.cur_line, p.cur_col);
-        p.cur_x = p.cur_col - std::min(p.cur_col, w->start_col(p.cur_row));
-    } else {
-        p.cur_row = row_of_line(p.cur_line);
-        p.cur_x = p.cur_col;
-    }
+    shown_at(p, p.cur_line, p.cur_col, &p.cur_row, &p.cur_x);
     p.has_sel = visual || ed.has_selection();
     if (p.has_sel) {
         p.sel_line0 = b.line_of(lo);
@@ -2362,7 +2449,6 @@ void App::scroll_to_cursor(bool jump) {
     if (std::fabs(pane_->target_x - pane_->scroll_x) > 2.0 * view_w)
         pane_->scroll_x = std::max(0.0, pane_->target_x + (pane_->scroll_x < pane_->target_x ? -view_w : view_w));
     if (pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y) {
-        if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
         animating_ = true;
     }
     dirty_ = true;
@@ -2385,6 +2471,7 @@ void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
     const u64 line = doc_y <= 0 ? 0 : std::min<u64>(last, line_of_row(row));
     const double tx = x * density_ - pane_->text_x + static_cast<double>(std::llround(pane_->scroll_x)) - pad_x_;
     u32 col = tx <= 0 ? 0 : static_cast<u32>(tx / cw + 0.5);
+    if (const Wrap* w = wrap_on(); w && w->look() && doc_y > 0 && note_live().point(pane_->id, *w, row, tx / cw, true, line_out, col_out)) return;
     if (const Wrap* w = wrap_on(); w && row < w->rows()) {  // (a wrapped line's row: from where it starts, and not past its end)
         const u32 start = w->start_col(row), end = w->end_col(row);
         col += start;
@@ -2413,9 +2500,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // (Before the splits are laid out: what they show of a tab whose text these
     // fill again, a diagram's tables, would be gone by the time it is drawn.)
     bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
+    code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
+    host_logic().sync();    // (the board let go of, once the calls' tab is closed)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
@@ -2423,6 +2512,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     drawer_layout();  // (and the drawer's, over them all)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
+    note_live().only([this](u64 split) { return std::ranges::any_of(all_panes(), [split](const Pane* p) { return p->id == split; }); });
     dbg().debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
     desktop().ime_cursor(-1, -1, 0);  // (the cursor's place, for an input method: layout_pane's)
@@ -2502,6 +2592,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
+    requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
     sql().marks(fd);         // the mistakes its database finds in a .sql file
     signatures().marks(fd);   // the declarations and definitions that no longer match
     speed().marks(fd);        // what became of the loops, the fields that share a cache line
@@ -2525,6 +2616,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     }
     debug().marks(fd);  // and where the program being debugged has stopped
     regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
+    scratchpad().marks(fd);  // (the answers of a page of calculations, after its lines)
     colours().marks(fd);  // (the colours in the text, underlined in themselves)
     if (keys) {
         plugins().context_layout(w, h, fd);
@@ -2612,6 +2704,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     g.revision = p.doc->ed.revision();
     g.edits = &p.doc->ed.edit_log();
     g.tab_width = p.doc->ed.tab_width;
+    live_layout(fd, v);  // (a note shown finished as it is edited: its rows, and what is painted over them)
     if (p.doc->syntax.active()) {
         g.highlights = &p.doc->syntax.highlights();
         g.style_bits = p.doc->style_bits;
@@ -2734,32 +2827,76 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
 
 // The display's refresh rate decides how often a frame may be drawn.
 void App::update_refresh() {
-    float hz = opt_.fps_cap;
-    if (hz <= 0 && win_) {
-        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
-        hz = mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0f;
-    }
+    u64 fastest = opt_.fps_cap > 0 ? static_cast<u64>(1e9 / static_cast<double>(opt_.fps_cap)) : 0, slowest = 0;
     // (Without a window nothing is shown, and the benchmarks that draw
     // into a texture are there to find out how fast drawing can go.)
-    frame_period_ns_ = hz > 0 ? static_cast<u64>(1e9 / static_cast<double>(hz)) : 0;
+    if (!fastest && win_) {
+#if defined(__APPLE__)
+        if (void* w = SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr)) {
+            unsigned long long f = 0, s = 0;
+            if (blit_mac_display_rates(w, &f, &s)) fastest = f, slowest = s;
+        }
+#endif
+        if (!fastest) {
+            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
+            fastest = static_cast<u64>(1e9 / (mode && mode->refresh_rate > 0 ? static_cast<double>(mode->refresh_rate) : 60.0));
+        }
+    }
+    pacer_.display(fastest, slowest);
 }
 
 // Never more frames than the display can show. Normally the window system
 // sees to that: asking for the next image to draw into waits for the
-// display. Where it does not (some present modes, some systems), the wait
-// happens here instead. A frame the window system did hold back is not held
-// back a second time, which would only make it late.
+// display. Where it does not (some present modes, some systems), or where
+// fewer frames than it shows will do (a fade), the wait happens here.
 void App::pace() {
-    if (frame_period_ns_ && !last_frame_paced_) {
-        const u64 now = now_ns(), earliest = last_frame_ns_ + frame_period_ns_;
-        // (One sleep, to half a millisecond before: the frame is shown at the
-        // display's next refresh anyway. SDL_DelayPrecise sleeps a
-        // millisecond at a time and spins the end: five wakes a frame, and
-        // a busy CPU, at 160 Hz, for nothing that shows.)
-        constexpr u64 kEarly = 500'000;
-        if (now + kEarly < earliest) SDL_DelayNS(earliest - now - kEarly);
+#if defined(__APPLE__)
+    // The refreshes as the window's display link tells of them, which also
+    // keeps a display whose rate varies at the rate asked for.
+    if (win_ && pacer_.moving() != Motion::kNone) {
+        unsigned long long at = 0, period = 0;
+        if (blit_mac_display_refresh(&at, &period)) pacer_.refresh(at, period);
     }
-    last_frame_ns_ = now_ns();
+#endif
+    for (u64 now = now_ns(), due = pacer_.due(now); due > now + 50'000; now = now_ns(), due = pacer_.due(now)) {
+        // One sleep, or for a fade's longer waits one that input ends (a key
+        // typed as something fades shows as soon as it would without it).
+        // (Not SDL_DelayPrecise, which wakes every millisecond and spins the
+        // end: a busy CPU for nothing that shows.)
+        const u64 left = due - now;
+        if (pacer_.moving() != Motion::kFade || left < 2'000'000) {
+            SDL_DelayNS(left);
+            break;
+        }
+        if (SDL_WaitEventTimeout(nullptr, static_cast<Sint32>(left / 1'000'000))) {
+            const u64 at = now_ns(), soon = pacer_.due(at, true);
+            if (soon > at) SDL_DelayNS(soon - at);
+            break;
+        }
+    }
+    pacer_.begin(now_ns());
+}
+
+void App::motion_step() {
+    if (!animating_ && !fx_moving_) return;
+    const double dt = pacer_.advance(now_ns());
+    if (animating_) step_scroll(dt);
+    if (fx_moving_) step_fx(dt);
+}
+
+void App::motion_note() {
+    const Motion was = pacer_.moving(), now = animating_ || (fx_moving_ && !fx_fading_) ? Motion::kMove : fx_moving_ ? Motion::kFade : Motion::kNone;
+    pacer_.motion(now);
+#if defined(__APPLE__)
+    if (win_ && now != was) {
+        const u64 one = pacer_.fastest_ns();
+        const double fastest = one ? 1e9 / static_cast<double>(one) : 60;
+        const double want = now == Motion::kNone ? 0 : now == Motion::kFade ? fastest / FramePacer::fade_refreshes(one) : fastest;
+        blit_mac_display_run(SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr), want);
+    }
+#else
+    (void)was;
+#endif
 }
 
 // Two images of the window under way, or three. With two, a frame drawn
@@ -2891,7 +3028,11 @@ Renderer::Result App::frame(FrameStats* st) {
         // not at once, which would wait as long again.)
         redraw_ns_ = now_ns() + 100'000'000ull;
     }
-    last_frame_paced_ = st->wait_ns > frame_period_ns_ / 4;
+    if (win_) {
+        pacer_.held(st->wait_ns);
+        if (r == Renderer::kDrawn) pacer_.drawn(gpu_->presented());
+        for (const BlitGpuShown& s : gpu_->shown()) pacer_.shown(s.frame, s.at_ns);
+    }
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
     if (lsp_pending_) {  // and so may a language server
         lsp_pending_ = false;
@@ -3035,6 +3176,7 @@ void App::handle_event(const SDL_Event& e) {
             keys_note(e.key);      // (and shown while presenting: appfocus.cpp)
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
             break;
+        case SDL_EVENT_KEY_UP: terms().key_up(latin_key(e.key)); break;  // (for a terminal's program that asked)
         case SDL_EVENT_TEXT_EDITING:
             desktop().ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
@@ -3095,7 +3237,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_down(e.button);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            if (e.button.button == SDL_BUTTON_LEFT) dragging_ = dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
+            if (e.button.button == SDL_BUTTON_LEFT) dirty_ |= std::exchange(dragging_, false), dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             colours().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
@@ -3196,6 +3338,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
                 packs().done();
+                highlights().library_read();
                 docs().man_done();
                 break;
             }
@@ -3230,6 +3373,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDeviceUpdate)) {  // a device's images: its link brought something, or time has passed
                 device_updates().done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kHostLogic)) {  // the logic run here made a hardware call, or its link changed
+                host_logic().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPackets)) {  // a packet's link brought something, or time has passed
@@ -3550,7 +3697,10 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (rails().key(k)) return;  // the supply rails: o, v, a, t, 0, l, x, m, e (apprails.cpp)
         if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
         if (packets().key(k)) return;    // the packets' tab: Enter, s, r, x, d, e (apppackets.cpp)
+        if (pipelines().key(k)) return;  // a pipeline's steps: Enter, r, s, o (apppipeline.cpp)
         if (bus_timing().key(k)) return; // the bus timing's: Enter, r, o (appbustiming.cpp)
+        if (clocks().key(k)) return; // a clock's: Enter, r, o, w, y (appclocks.cpp)
+        if (pinouts().key(k)) return; // a pinout card's: o, y (apppinouts.cpp)
         if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab().key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (triggers().key(k)) return;  // a trigger sequence: its rows, t, w, r (apptrig.cpp)
@@ -3561,11 +3711,13 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fpga_runs().timing_key(k)) return;  // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
+        if (host_logic().key(k)) return;   // the hardware calls' tab: Enter, f, r, k, p, s (apphostlogic.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci().key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (requests().key(k)) return;  // Cmd+Enter in a .http file: its request sent (appnetpad.cpp)
         if (sql().key(k)) return;    // Cmd+Enter in a .sql file: its statement run on its database (appsql.cpp)
         if (json_trees().key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (messages().key(k)) return;     // a message's tree: Enter, za zo zc zR zM, t, x, d, e, r, yp, yy (appmessages.cpp)
@@ -3573,12 +3725,14 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sv().key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (kept_terms().key(k)) return;  // the kept terminals': Enter, Delete, r (appkept.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (concept_failures().key(k)) return;  // why a constraint failed: Enter (appconcept.cpp)
         if (passes().key(k)) return;       // the steps of a compiler's passes: ]p, [p, ]c, [c, m, Enter (apppasses.cpp)
         if (hexdiffs().key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (refactors().key(k)) return;    // a preview of changes: x, a, ] and [, Enter, Cmd+Enter (apprefactor.cpp)
+        if (recovery().key(k)) return;     // recovered text looked over: y, n, Y, N, u, ] and [, Enter, c (apprecovery.cpp)
         if (testing().golden().key(k)) return;  // the tests' changed expected files: y, n, Y, N, u, ] and [, Enter, r (apptestgolden.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
@@ -3653,10 +3807,13 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         return;
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
+    if (!find_open_ && note_live().move_key(k)) return;  // Option+Up and Down in a note's list: the item (appnotelive.cpp)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }
+    // (Ctrl++ is Ctrl+Shift+= on most keyboards: the zoom's, below.)
+    if (!boxed && pane_->doc->term && k.key != SDLK_EQUALS && !command_has_key(k) && terms().spare_key(k)) return;
     command_key_elsewhere(k);  // (one of the commands' keys that is handled below: counted as that command)
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     const bool cmd = k.mod & kCmd;
@@ -3692,6 +3849,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (jump_key(k)) return;   // back or forward through the jumps, in any mode
     if (lsp().lsp_key(k)) return;    // a popup, or a language-server command, took it
     if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
+    if (note_live().key(k)) return;  // Tab and Return in a note's list or table (appnotelive.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
@@ -3747,7 +3905,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_C:
             case SDLK_X:
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
-                    clip_set(carets_text());
+                    std::string text;
+                    if (!carets_text(&text)) return;  // (nothing selected: the clipboard as it was)
+                    clip_set(text);
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
                     });
@@ -3910,12 +4070,10 @@ void App::wheel_pane(const SDL_MouseWheelEvent& w) {
         move(pane_->scroll_y, pane_->target_y, -w.y * unit, max_scroll_y());
         move(pane_->scroll_x, pane_->target_x, w.x * unit, max_scroll_x());
         animating_ = pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y;
-        if (animating_) last_step_ns_ = now;
     } else {
         pane_->target_y -= w.y * cfg_.scroll_lines * text_ch();
         pane_->target_x += w.x * cfg_.scroll_lines * text_cw();
         clamp_scroll();
-        if (!animating_) last_step_ns_ = now - 8'000'000;
         animating_ = true;
     }
     dirty_ = true;
@@ -3946,7 +4104,15 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
         return;
     }
     text_press_ = true;
-    const u64 off = offset_at_point(b.x, b.y);
+    // (A note shown live: a click's second press is where the first was,
+    // though its line is as it is written by then. A task's box is ticked.)
+    const Wrap* const wrap = wrap_on();
+    const bool live = wrap && wrap->look() && b.x * density_ >= pane_->text_x;
+    if (live && b.clicks == 1) {
+        const i64 y = std::llround(pane_->scroll_y) + static_cast<i64>(b.y * density_) - pane_->text_y;
+        if (y >= 0 && note_live().click(pane_->id, *wrap, static_cast<u64>(y / text_ch()), (b.x * density_ - pane_->text_x - pad_x_) / text_cw())) return;
+    }
+    const u64 off = live && b.clicks > 1 ? pane_->doc->ed.cursor() : offset_at_point(b.x, b.y);
     const SDL_Keymod mods = SDL_GetModState();
     if ((mods & SDL_KMOD_ALT) && !(mods & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) && b.clicks == 1 && b.x * density_ >= pane_->text_x) {
         caret_click(b.x, b.y, false);  // a caret more (or one fewer); a drag from here, a column of them
@@ -3955,6 +4121,7 @@ void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (pane_->doc->refactor && b.x * density_ >= pane_->text_x && refactors().click(off)) return;  // (a checkbox of a preview's)
     if (b.button == SDL_BUTTON_LEFT && b.x * density_ >= pane_->text_x && binary().click(off, b.clicks)) return;  // (a tab of the binary inspector's)
+    if (b.x * density_ >= pane_->text_x && recovery().click(off)) return;  // (a button of the recovered text's)
     if (b.x * density_ >= pane_->text_x && testing().golden().click(off)) return;  // (a button of the changed expected files')
     if (!(mods & SDL_KMOD_SHIFT)) pane_->doc->ed.clear_carets();
     if (b.x * density_ < pane_->text_x) {  // on a line's number: the whole line
@@ -4046,7 +4213,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4088,6 +4255,9 @@ bool App::loop_once(int block_ms) {
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab().tick();  // (the MATLAB kept running: ready, or not wanted for a while)
+        scratchpad().tick();  // (typing paused in the scratchpad: saved)
+        requests().tick();  // (a conversation's silence, its tab written again)
+        pipelines().tick();  // (the pipeline followed: typed in, or its page closed)
         if (sql().wait_ms() == 0) dirty_ = true;  // (and the .sql file typed in)
         if (hdl().cdc_wait_ms() == 0) dirty_ = true;  // (and the HDL source typed in: its signals' domains)
         if (signatures().wait_ms() == 0) dirty_ = true;  // (and the declarations that go with this file's definitions)
@@ -4113,6 +4283,7 @@ bool App::loop_once(int block_ms) {
     chip().tick();      // (a chip's units' tabs, as what they show is read: appchip.cpp)
     script_debug().tick();  // (the scripts' events, as they come)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
+    arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     farm().tick();          // (the Board farm tab on show: its farms asked again)
@@ -4128,14 +4299,7 @@ bool App::loop_once(int block_ms) {
     command_replay();
     open_see();
     layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appsession.cpp)
-    if (animating_ || fx_moving_) {
-        const u64 now = now_ns();
-        const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
-        if (animating_) step_scroll(dt);
-        if (fx_moving_) step_fx(dt);
-        last_step_ns_ = now;
-    }
-    if (dirty_ && running_ && win_ && on_screen() && !device_retry_ns_) {
+    if ((dirty_ || animating_ || fx_moving_) && running_ && win_ && on_screen() && !device_retry_ns_) {
         // The wait for the display comes first, and then whatever input
         // came in during it is taken in, so that it is in this frame
         // and not the next one (a key typed while the view glides or
@@ -4156,14 +4320,19 @@ bool App::loop_once(int block_ms) {
         else no_image_ = got;  // (frame() says what is done about it)
         if (!running_) gpu_->release();
     }
+    // (After the wait: what moves is where it should be in this frame, and
+    // a wheel turned meanwhile has it moving in this one already.)
+    motion_step();
     if (dirty_ && running_) {
         const u64 t0 = now_ns();
         frame();
         diag().slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
+        no_image_ = Renderer::kDrawn;  // (nothing to draw after all)
         gpu_->release();
     }
+    motion_note();
     if (instances().waiting()) instances().check_waits();
     return happened;
 }
@@ -4228,6 +4397,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("profile"), "profile");
     add(feature_busy("design there"), "design there");
     add(feature_busy("man page"), "man page");
+    add(feature_busy("documentation"), "documentation");
     add(feature_busy("devdocs"), "devdocs");
     add(feature_busy("dialogs"), "system dialogs");
     add(feature_busy("probes"), "probes");
@@ -4249,6 +4419,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("can"), "can bus");
     add(feature_busy("packets"), "packets");
     add(feature_busy("captures"), "packet captures");
+    add(feature_busy("architecture"), "architecture");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

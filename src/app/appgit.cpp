@@ -43,6 +43,7 @@
 #include "syntax.hpp"
 #include "texdata.hpp"
 #include "textbox.hpp"
+#include "treehost.hpp"
 #include "vcs.hpp"
 #include "wake.hpp"
 
@@ -237,6 +238,7 @@ struct GitFeature::Ui final : GitPanel::Host {
     void merge_open(const std::string& full) override { git.merge_open(full); }
     void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) override { git.status_.choose(title, std::move(items), std::move(chose)); }
     void rebase_open(const std::string& base) override { git.rebase_open(base); }
+    void browse(const std::string& rev) override { git.browse(rev); }
     std::string branch_pr(const std::string& root, const std::string& branch) override { return git.forge_.pr_branch_state(root, branch); }
     void view_toggle() override { git.view_toggle(); }
     void stage_here(bool stage) override { git.stage_here(stage); }
@@ -2283,6 +2285,46 @@ void GitFeature::compare_pick() {
     status_.choose_typed([this, rel](const std::string& typed) {
         const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
         if (a != std::string::npos) compare(typed.substr(a, b + 1 - a), rel);
+    });
+}
+
+// "Git: Browse the files of a commit…": a branch, a tag, a commit of
+// History's or any revision typed, its files a top folder of the Files tab.
+void GitFeature::browse_pick() {
+    Ui& g = *ui_;
+    if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    std::vector<std::string> revs, rows;
+    for (const GitCommit& c : g.m().log) {
+        revs.push_back(c.full.empty() ? c.hash : c.full);
+        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
+    }
+    for (const GitBranch& b : g.m().branches) {
+        revs.push_back(b.name);
+        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote " : "") + vcs().branch_said());
+    }
+    for (const std::string& t : g.m().tags) {
+        revs.push_back(t);
+        rows.push_back(t + "  \xC2\xB7 tag");
+    }
+    status_.choose("Browse the files of", std::move(rows), [this, revs](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < revs.size()) browse(revs[static_cast<size_t>(i)]);
+    });
+    status_.choose_typed([this](const std::string& typed) {
+        if (const std::string rev(str_trim(typed)); !rev.empty()) browse(rev);
+    });
+}
+
+// (By its commit's own hash: a branch that moves on leaves what is being read as it is.)
+void GitFeature::browse(const std::string& rev) {
+    Ui& g = *ui_;
+    if (rev.starts_with('-')) return status_.notify("\"" + rev + "\" is no revision", 1);
+    const bool jj = g.m().status.kind == VcsKind::kJj;
+    std::vector<std::string> args = jj ? std::vector<std::string>{"jj", "log", "--no-graph", "-n", "1", "-T", "commit_id", "-r", rev}
+                                       : std::vector<std::string>{"rev-parse", "--verify", "--quiet", rev + "^{commit}"};
+    repo_.git_ask(std::move(args), "Find " + rev, [this, rev, root = g.m().status.root](bool ok, const std::string& said) {
+        const std::string hash(str_trim(std::string_view(said).substr(0, said.find('\n'))));
+        if (!ok || hash.size() < 40 || hash.find_first_not_of("0123456789abcdef") != std::string::npos) return status_.notify("There is no revision \"" + rev + "\" here", 1);
+        panels_.browse_tree(git_address(root, hash));
     });
 }
 

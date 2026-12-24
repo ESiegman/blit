@@ -124,18 +124,59 @@ own is another thing: see below.)
 
 ### Unsaved snapshots
 
-A few seconds after a change, the session is written
-again (on the same thread, only when something in it has changed), and
-with it the text of each tab with changes not saved, a new file's too:
-one file each in a folder beside the session, written again only when
-its text has changed, and gone once the tab is saved or closed. So when
-blit ends without being asked (killed, a crash, the machine going down),
-opening the folder again brings those changes back: a file's in its tab,
-not saved, as one edit (one undo goes back to the text on disk), and a new
-file's in a new tab. A file changed on disk since keeps the text it has,
-and its changes come in a new tab, which is said. Quitting and choosing
-"Don't Save" keeps none. Files on another machine, and those over 64 MB,
-are not kept.
+A few seconds after a change, the session is written again (on the same
+thread, only when something in it has changed), and with it the text of
+each tab with changes not saved: one file each in a folder beside the
+session, written again only when its text has changed, and gone once the
+tab is saved or closed. That goes for a new file's text, a scratch tab's
+and a file's on another machine too, and for a window with no folder open.
+So when blit ends without being asked (killed, a crash, the machine going
+down), opening the folder again brings those changes back: a file's in its
+tab, not saved, as one edit (one undo goes back to the text on disk), and
+a new file's in a new tab. A file changed on disk since keeps the text it
+has, and its changes wait to be [looked over](#recovered-text-looked-over).
+What a window with no folder had comes back the next time blit starts. Two blits on one
+folder keep theirs apart: one that starts brings back only what a blit
+that has ended left. Quitting and choosing "Don't Save" keeps none. One
+over 64 MB is written once a minute at most, and one over 1 GB is not
+kept. When they cannot be written (a full disk), blit
+says so once, with why, and goes on trying.
+
+### Recovered text looked over
+
+When what a crash left differs from the files on disk, blit opens a
+**Recovered text** tab: one diff of every such file, `+` for the text blit
+kept and `-` for the file without it, with a button to accept or discard
+each change, each file, or all of them. When nothing differs, it does not
+appear. (A new file's text is in its tab, with no disk to differ from. A
+file on another machine is added once it has come from there, and a
+message with a **Review** button says so.)
+
+| Key | What it does |
+|---|---|
+| y, n | accept or discard the change at the cursor (on a file's name: all of its changes) |
+| Y, N | accept or discard every change left |
+| u | undo the last of these |
+| ] and [ | the next change, the one before |
+| Enter | go to that line in the file's tab |
+| c | the whole file, side by side |
+
+Nothing here writes to a file: what you accept is in the file's tab, not
+saved, and what you discard is taken out of it. A file that changed on disk
+since (or whose tab has other changes) has its recovered text only in the
+review, which says so beside its name: accepting a change puts it in the
+file's tab.
+
+Closing the review loses nothing. What is in the tabs stays there, and
+the rest is kept until you have looked it over, through quitting
+("Don't Save" too) and another crash. "Review the recovered text"
+(`\` f ' r) opens it again, and the menu's other keys there do what the
+tab's do.
+
+When you discard any of a file's changes, the whole text as it was
+recovered is kept for 30 days (at most 512 MB of them, the oldest going
+first). "Bring back discarded text…" (`\` f ' b) lists them, and the one
+you choose is looked over again, against the file as it is now.
 
 ### Programs it runs
 
@@ -823,6 +864,60 @@ under `\E>` in the command menu:
   programs whose answer goes in place of the selection, in a tab or in a
   plot (see [Pipes](plugins.md#pipes)).
 
+### Building a pipeline step by step
+
+**Build a pipeline step by step** (`\E>|`) shows the shell pipeline at the
+cursor in a page beside it, with what each of its steps gives:
+
+```
+  1  cat access.log   48,210 lines, 5.1 MB, 6 ms
+     10.0.0.4 - - "GET /" 200
+     … 48,209 more lines
+
+▸ 2  grep " 500"   37 lines, 3.9 KB, 9 ms
+     10.0.0.9 - - "GET /login" 500
+     …
+```
+
+It follows you as you type. When a step changes, only that step and the ones
+after it run again, each on the kept output of the step before. So a slow
+first step runs once while you work on the rest. The step the cursor is in
+shows the most lines.
+
+It works in a shell script, in a shell cell of a Markdown file, and anywhere
+else in a new shell tab. The pipeline may go over several lines, and in a
+script the page changes to whichever pipeline you move to. Steps run in the
+project's folder on the machine the project is on, after any `cd DIR &&`
+before them on the line. A file outside the project uses its own folder. Each
+pipeline runs in a shell of its own (the one the script's first line names,
+else bash), so variables the script sets above it are not set.
+
+**What runs by itself.** Only steps that blit knows only read: `cat`, `grep`,
+`sort`, `jq`, `find`, `git log` and the like, looking into their options and
+into `awk` and `sed` programs. A step that writes a file, or any command blit
+does not know, waits and says why. **Run the pipeline's next step** (`\E>r`,
+or Enter on the page) runs it, and it waits again each time it or a step
+before it changes. Name commands of your own that only read, and they run by
+themselves too:
+
+```lua
+blit.opt.pipeline.reads = { "kubectl", "mytool" }
+```
+
+| On the page | Anywhere | |
+|---|---|---|
+| Enter | `\E>r` | run the step that waits; on the page, a step that has run is run again |
+| `r` | `\E>a` | run it all again from the start, as after its files changed |
+| `s` | `\E>x` | stop the step that is running |
+| `o` | `\E>o` | open the step's whole output in a tab |
+
+A step that runs by itself is stopped after 10 seconds, and the steps after
+it get what it gave until then. Run with Enter, it has no limit. At most
+64 MB of a step's output goes on to the next. The outputs are kept in blit's
+cache folder on the machine they were made on, readable only by you, and
+removed with the page. Those left on another machine when blit quits are
+removed the next time you build a pipeline there, once they are two days old.
+
 ## The window
 
 The window is framed by a toolbar along its top, a strip of tool buttons
@@ -1204,7 +1299,10 @@ minutes while it is being typed in: in blit's data folder
 (`~/.local/share/blit/history`, a folder for each file named by a hash of
 its path, each version a gzip file), written on a thread of its own. A
 text is not kept again while it is the newest; the 200 newest versions of
-a file are kept. A file on another machine (`ssh://host/path`,
+a file are kept. When another program has written the file since blit read
+it, and you save over it, what that program wrote is kept first, as a
+version of its own. A version is the text as the editor shows it, whatever
+encoding the file is in. A file on another machine (`ssh://host/path`,
 `docker://NAME/path`) has one too, kept on this machine by its whole path
 (the same path on two hosts is two histories), from the text blit has:
 at the first save of a session, the text as it was last read from there,
@@ -1782,11 +1880,12 @@ programs write are drawn masked, as in files
 ([Secrets hidden on screen](#secrets-hidden-on-screen)).
 
 - Closing a terminal whose program is still running asks first ("'npm run
-  dev' is still running in this terminal. Close it?"), and so does quitting
-  ("2 programs are still running in terminals."), counting the hidden ones.
-  A shell at its prompt is closed without asking. What a shell on another
-  machine runs cannot be seen from here, so only a build's command counts
-  there.
+  dev' is still running in this terminal. Close it?"). A shell at its prompt
+  is closed without asking. What a shell on another machine runs cannot be
+  seen from here, so only a build's command counts there. Quitting blit ends
+  nothing on this machine ([terminals that keep running](#terminals-that-keep-running));
+  it asks about those that would end with it ("2 programs are still running
+  in terminals."), counting the hidden ones.
 - The shell is your login shell. When the folder is on another machine
   (`ssh://host/...`), the terminal runs there, through blit's agent, on
   the same connection as the files; it connects by itself if it has to.
@@ -1799,6 +1898,17 @@ programs write are drawn masked, as in files
   shortcuts (switching tabs, closing one), except: **Cmd+C** copies what is
   selected, **Cmd+V** pastes, **Cmd+K** clears the history. (On Linux:
   Ctrl+Shift+C and Ctrl+Shift+V.)
+- A program that asks for every key gets it: the
+  [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/),
+  all its levels (keys told apart, held and let go of, what each is with
+  Shift and on a US keyboard, those that type, their text, serials), and
+  xterm's `modifyOtherKeys`. Neovim, fish 4 and Helix ask by themselves, over
+  ssh too, and then tell Ctrl+I from Tab and Shift+Enter from Enter. They
+  also get the editor's own chords (Ctrl+Shift with a key; on a Mac, Cmd)
+  that no command has. Ctrl+Tab stays the editor's. When a program
+  crashes, the old keys are back at the next prompt; over ssh to a shell that
+  marks nothing (see [Prompts, links and
+  notifications](#prompts-links-and-notifications)), type `reset`.
 - **Cmd+F** (or Find in this file from the command search; on Linux Ctrl+F
   is the program's) finds in the lines the terminal keeps, its history and
   its screen, with the box that [finds in a file](code.md#finding-files-and-text),
@@ -1924,7 +2034,7 @@ key, `"off"` never.
   keyboard stays in the file.
 - **Broadcast typing to this terminal** (`\tb`) marks the terminal in
   front: what is typed (and pasted) in one marked terminal goes to every
-  marked one, each with ` BROADCAST ` in its top right corner. The same
+  marked one, a key as each one's program asked for keys, each with ` BROADCAST ` in its top right corner. The same
   again unmarks it. **Broadcast typing to every terminal** (`\tB`) marks
   every shell open, and **Stop broadcasting typing** (`\tx`) unmarks them
   all.
@@ -2022,6 +2132,37 @@ in.
 An output longer than the terminal keeps
 (`blit.opt.terminal.scrollback`) is folded, pinned and compared from the
 oldest line kept, and pinning says so.
+
+### Terminals that keep running
+
+A shell, a build or any other command in a terminal on this machine goes on
+when blit quits, crashes or is updated. Open its folder again and its tab is
+back: the same shell, with its history, its variables and what it was
+running, and everything it wrote while blit was gone. A build that ended
+meanwhile shows how it went, and its problems are in the Problems tab.
+
+- **Show the kept terminals** (`\ t a`) lists every one there is, with its
+  folder, how long it has run, and whether it is open in this window, in
+  another blit, or nowhere. Enter opens one here, or goes to its tab; Delete
+  ends it (asked first if something runs in it); r looks again. When blit
+  starts, it says so if a program is still running that no folder will bring
+  back (one started with no folder open).
+- One left with no window ends by itself after a day at its prompt, or a day
+  after its command ended. `blit.opt.terminal.keep_idle = 8` makes that 8
+  hours, and `0` never. A program still running is never ended for its age.
+- Closing a terminal's tab ends what is in it, as before.
+- What each wrote last, up to 4 MB, is kept in memory and comes back with
+  it. Nothing of it is written to a file.
+- `blit.opt.terminal.keep = false` has terminals end with blit.
+
+Each kept terminal has a small process of its own (`blit --keep-terminal`),
+which has the terminal and holds what is written to it until a blit joins.
+Not kept: the Python console, a debugged program's terminal, a serial
+port's, and the later steps of a task (a build then a flash: the step that
+runs goes on, the next one is blit's to start). Nor are folds and pins; the
+times commands took are. Everything ends when the machine restarts, and
+where the system ends an account's processes as it logs out (systemd's
+`KillUserProcesses=yes`). A shell on another machine is kept by [blit's agent](remote.md) there.
 
 ### Following a file
 

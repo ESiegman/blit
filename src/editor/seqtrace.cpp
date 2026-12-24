@@ -24,18 +24,6 @@ size_t utf8_len(std::string_view s, size_t i) {
     return n;
 }
 
-// A text cut to kTextMost characters, "…" after it.
-std::string cut(const std::string& s) {
-    size_t chars = 0;
-    for (size_t i = 0; i < s.size();) {
-        if (chars == kTextMost) return s.substr(0, i) + "\xE2\x80\xA6";
-        const size_t n = utf8_len(s, i);
-        i += n ? n : 1;
-        ++chars;
-    }
-    return s;
-}
-
 const char* arrow_text(u8 a) {
     switch (a) {
         case kSeqReply: return "-->>";
@@ -45,6 +33,17 @@ const char* arrow_text(u8 a) {
 }
 
 }  // namespace
+
+std::string seq_cut(const std::string& s) {
+    size_t chars = 0;
+    for (size_t i = 0; i < s.size();) {
+        if (chars == kTextMost) return s.substr(0, i) + "\xE2\x80\xA6";
+        const size_t n = utf8_len(s, i);
+        i += n ? n : 1;
+        ++chars;
+    }
+    return s;
+}
 
 std::string seq_printable(std::string_view b) {
     std::string out;
@@ -146,7 +145,7 @@ std::string seq_mermaid(const std::vector<std::string>& participants, const std:
         const SeqMessage& m = *runs[r].m;
         std::string text = m.text;
         if (runs[r].n > 1) text += " \xC3\x97" + std::to_string(runs[r].n);
-        text = cut(seq_printable(text));
+        text = seq_cut(seq_printable(text));
         if (timed) text = "+" + seq_duration(m.ns >= t0 ? m.ns - t0 : 0) + "  " + text;
         const std::string a = who(m.from);
         if (m.arrow == kSeqNote) {
@@ -158,7 +157,7 @@ std::string seq_mermaid(const std::vector<std::string>& participants, const std:
     }
     if (names.empty()) names.push_back("?");
     std::string out = "sequenceDiagram\n";
-    for (size_t i = 0; i < names.size(); ++i) out += "    participant p" + std::to_string(i) + " as " + seq_escape(cut(names[i])) + "\n";
+    for (size_t i = 0; i < names.size(); ++i) out += "    participant p" + std::to_string(i) + " as " + seq_escape(seq_cut(names[i])) + "\n";
     if (left_out)
         out += "    Note over p0" + (names.size() > 1 ? ",p" + std::to_string(names.size() - 1) : std::string()) + ": " + std::to_string(left_out) +
                (left_out == 1 ? " earlier message" : " earlier messages") + " not shown\n";

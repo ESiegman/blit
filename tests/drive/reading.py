@@ -206,7 +206,7 @@ def test_the_outline_filtered(t):
         out, _ = run(t, "right:outline;outlinewait;%s;outlinewait;frame;right:?;settle;frame;minimapdump" % private, "widget.cpp", init, WIDE)
         t.check("the private ones alone (%s)" % by, [l.strip("> ") for l in out[-4:-1]], ["(Widget)", "hook", "helper"])
         t.check("lit on the minimap, the rest faint (%s)" % by, out[-1].split(" lit ")[-1], "8-10 12-14")
-        out, _ = run(t, private + ";settle;frame;minimapdump", "widget.cpp", init, WIDE)
+        out, _ = run(t, private + ";frame;lspwait;settle;frame;minimapdump", "widget.cpp", init, WIDE)
         t.check("with the Outline not on show too (%s)" % by, out[-1].split(" lit ")[-1], "8-10 12-14")
         out, _ = run(t, private + ";command:Show the file's outline;lspwait;frame;finddump;findheading", "widget.cpp", init, WIDE)
         t.check("and in the box (%s): %s" % (by, out[-2]), ["draw" in out[-2], "hook" in out[-2], "helper" in out[-2], "main" in out[-2]], [False, True, True, False])

@@ -155,10 +155,10 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         }
     }
 
-    // A chosen part of a kind with no style lines (a timing diagram's row): outlined.
+    // A chosen part of a kind with no style lines (a timing diagram's row, a sequence diagram's arrow): outlined.
     if (chosen >= 0 && static_cast<size_t>(chosen) < page.nodes.size() && !styled(p->source))
         for (const DiagramGeometry::Box& b : geo.boxes)
-            if (page.nodes[static_cast<size_t>(chosen)].diagram == part && b.kind == "node" && b.name == page.nodes[static_cast<size_t>(chosen)].id) {
+            if (page.nodes[static_cast<size_t>(chosen)].diagram == part && (b.kind == "node" || b.kind == "call") && b.name == page.nodes[static_cast<size_t>(chosen)].id) {
                 RasterPath box;
                 box.rect(b.x + margin, b.y + y, b.w, b.h, size * 0.25f);
                 out->shape(std::move(box), {}, st.palette.of(kMdAccent), size * 0.12f);
@@ -170,7 +170,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
             const DiagramNode& n = page.nodes[k];
             if (n.diagram != part) continue;
             for (const DiagramGeometry::Box& b : geo.boxes)
-                if ((b.kind == "node" || b.kind == "port" || b.kind == "wire") && b.name == n.id) {
+                if ((b.kind == "node" || b.kind == "port" || b.kind == "wire" || b.kind == "call") && b.name == n.id) {
                     placed->push_back({static_cast<int>(k), b.x + margin, b.y + y, b.w, b.h});
                     break;
                 }

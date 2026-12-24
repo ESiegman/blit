@@ -8,6 +8,7 @@
 namespace blit {
 
 struct DevDocs;
+class DocNames;
 
 class DevDocsFeature {
 public:
@@ -17,7 +18,10 @@ public:
     void done();
     bool open(const std::string& slug, const std::string& path, const std::string& title = {});
     bool lookup(const std::vector<std::string>& slugs, const std::string& name);
-    void entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
+    // (Worker's calls, for "Search the documentation".) The sets downloaded
+    // and when each was; and their entries, added.
+    static std::string names_stamp();
+    static void names(DocNames* to);
     bool busy() const;  // (a fetch of DevDocs' under way, or ended and not yet taken)
 
 private:

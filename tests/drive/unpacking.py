@@ -67,6 +67,14 @@ def test_down_to_a_file(t):
                 with open(os.path.join(d, f), "rb") as g:
                     have[os.path.relpath(os.path.join(d, f), p + "/out")] = hashlib.sha256(g.read()).hexdigest()
         t.check("every file taken out, as it was", have, want)
+        # Again, one of them changed since: asked whether it stays.
+        with open(p + "/out/etc/motd", "w") as f:
+            f.write("mine")
+        os.remove(p + "/out/etc/os-release")
+        for keys, stays in (("key:Return", True), ("key:Down;key:Return", False)):
+            asked = b(on(b, "SquashFS") + "key:e;settle;key:ctrl+U;text:" + p + "/out;settle;key:Return;settle;frame;finddump;" + keys + ";settle;frame")
+            with open(p + "/out/etc/motd") as f:
+                t.check("taken out over it: " + ("kept" if stays else "replaced"), ("Replace them" in str(asked), f.read() == "mine", os.path.exists(p + "/out/etc/os-release")), (True, stays, True))
         # The filesystem itself as a file, and not over one that is there.
         b(on(b, "SquashFS") + "key:w;settle;key:ctrl+U;text:" + p + "/root.squashfs;key:Return;settle;frame")
         with open(p + "/root.squashfs", "rb") as f, open(p + "/router.bin", "rb") as g:

@@ -111,6 +111,7 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Inspect a binary\xE2\x80\xA6", {}, [this] { binary().inspect(); });
     cmds.own("Work out checksums\xE2\x80\xA6", {}, [this] { binary().checksums(); });
     cmds.own("Look inside the file\xE2\x80\xA6", {}, [this] { binary().contents(); });
+    cmds.own("Browse the files inside an image\xE2\x80\xA6", {}, [this] { binary().browse(); });
     cmds.own("List the parts (SBOM)\xE2\x80\xA6", {}, [this] { binary().parts(); });
     cmds.renamed("Inspect an ELF file", "Inspect a binary\xE2\x80\xA6");
     cmds.own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { binary().compare_builds(); });
@@ -198,6 +199,10 @@ BLIT_COMMANDS(Architecture, 720) {
     cmds.own("Show the files that change together", {}, [this] { arch().coupling_show(); });
     cmds.own("Show the dependency structure matrix", {}, [this] { arch().dsm_show(); });
     cmds.own("Check the architecture against its sketch", {}, [this] { arch().reflexion_show(); });
+    cmds.own("Show the architecture's rules", {}, [this] { arch().rules_show(); });
+    cmds.own("Save the architecture's baseline", {}, [this] { arch().baseline_save(); });
+    cmds.own("Show what to cut to break the cycles", {}, [this] { arch().cuts_show(); });
+    cmds.own("Show what each module shows to the others", {}, [this] { arch().shown_show(); });
     cmds.own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
     cmds.own("Check the docs' code references", {}, [this] { arch().docs_check(); });
     cmds.own("Go to the decision record named here", {}, [this] { arch().adr_go(); });

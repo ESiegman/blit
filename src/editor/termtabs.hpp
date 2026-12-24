@@ -36,9 +36,11 @@ class StreamTab;
 enum class SerialReturn : u8;
 struct BuildMatchers;
 struct FrameDesc;
+struct KeptInfo;
 struct LinkSpec;
 struct SerialConfig;
 struct SerialPortId;
+struct TermKey;
 struct TermView;
 
 // A terminal's stored lines (its history and its screen) as text, a line
@@ -104,6 +106,7 @@ public:
         virtual bool paste_ask(const TermView& v, const std::string& text) = 0;
         // What is typed into a terminal that broadcasts, to the others that do.
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
+        virtual void broadcast_key(const TermView& from, const TermKey& k) = 0;  // (each told as its own program asked)
         // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
         virtual int predict() { return 1; }
         // How many lines a terminal keeps above its screen (terminal.scrollback).
@@ -148,10 +151,19 @@ public:
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
         const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
         u32 cols = 80, rows = 24;
+        // (On this machine) its program outlives blit (termkeep.hpp), to be
+        // joined again by a window with the folder `root` open, and ends
+        // once idle for idle_s seconds with no blit (0: it does not).
+        bool outlives = false;
+        std::string root;
+        u64 idle_s = 0;
     };
     // Started: here, a pty and its program now; there, on the reader's
     // thread. Null, and why, if it could not start.
     std::shared_ptr<TermView> open(const Start& s, std::string* why);
+    // One kept running since another blit, joined (`s`: its matchers, crash
+    // options and size).
+    std::shared_ptr<TermView> open_kept(const KeptInfo& k, const Start& s);
     // A serial monitor's (serialtab.hpp), and a board's stream's (linktab.hpp),
     // started from `dir` (where Cmd+click on a place it prints looks).
     std::shared_ptr<TermView> open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash, bool lent = false);
@@ -170,7 +182,15 @@ public:
     static bool python(const TermView& v);   // the Python console's
     static bool ended(const TermView& v);
     static u64 memory_bytes(TermView& v);  // its screen and the lines it keeps above it, about (the performance HUD)
-    static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
+    static bool lasting(const TermView& v);  // it runs on when blit goes: run by an agent there, or kept here
+    static bool joined(const TermView& v);   // it was running before this blit, which joined it (open_kept)
+    // One kept here (termkeep.hpp): its number ("": it is not); the folder
+    // it is joined again with, and how long it may be idle, as they are now;
+    // its tab about to go with blit, and its program not (any other way its
+    // tab goes, its program ends).
+    static std::string kept_id(const TermView& v);
+    static void kept_belongs(TermView& v, const std::string& root, u64 idle_s);
+    static void stay(TermView& v);
     static bool follow(const TermView& v);   // a follow-file tab's
     // Whether Esc is nothing to what is in it: its program has ended, a
     // file followed, or its shell waits at an empty prompt (its marks say
@@ -184,6 +204,8 @@ public:
     // The folder its shell is in now: as the shell said (OSC 7), else as the
     // system has its process (/proc's cwd, proc_pidinfo), else where it started.
     static std::string cwd_now(TermView& v);
+    static std::string process_folder(i64 pid);  // the folder a process here is in, and what it runs, in words ("": not known)
+    static std::string process_words(i64 pid);
     static i64 pid(const TermView& v);  // its program's process here, while it runs (0: there, ended)
     static std::string tty(const TermView& v);
 
@@ -262,6 +284,12 @@ public:
     // the rest are the terminal's, and no key is the program's.)
     Key key(TermView& v, const SDL_KeyboardEvent& k, bool command);
     bool text(TermView& v, const char* text);  // (whether what is on show changed)
+    void key_up(TermView& v, const SDL_KeyboardEvent& k);  // a key let go of: told if its press was, to a program that asked
+    // A key as each terminal's program asked for keys: false if it is not told of it.
+    static bool send_key(TermView& v, const TermKey& k);
+    // A chord that is kept for the editor and that no command has
+    // (Ctrl+Shift+I): the program's, if it asked for keys told apart.
+    bool spare_key(TermView& v, const SDL_KeyboardEvent& k);
     void mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod);
     // The mouse moved (left: its left button held): to a program that asked
     // to be told, or what is chosen. Whether one of `on_show` took it (and
@@ -335,6 +363,7 @@ private:
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
+    bool type_key(TermView& v, const TermKey& k);
     bool guess(TermView& v, const char* text);  // predictive echo: what is typed guessed where it will show
     Key vi_key(TermView& v, const SDL_KeyboardEvent& k);
     void vi_text(TermView& v, const char* text);

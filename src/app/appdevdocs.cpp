@@ -17,6 +17,8 @@
 #include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
+#include "docsearch.hpp"
+#include "docsources.hpp"
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "json.hpp"
@@ -25,13 +27,16 @@
 namespace blit {
 
 struct DevDocs {
+    struct Entry {
+        std::string name, path, type;
+    };
     struct Set {
         std::string slug, name;
-        std::vector<std::pair<std::string, std::string>> entries;  // (name, path) from its index.json
+        std::vector<Entry> entries;  // (from its index.json, read when first asked)
         std::shared_ptr<std::map<std::string, std::string>> pages;  // path -> HTML (db.json, read when first opened)
         bool read = false;
     };
-    std::map<std::string, Set> sets;  // (by slug: those downloaded, read from the cache when first asked)
+    std::map<std::string, Set> sets;  // (by slug: those downloaded)
     bool listed = false;
     // (a fetch under way, on its thread: what it said, taken on the main thread)
     struct Fetch {
@@ -67,24 +72,39 @@ std::string set_url(const std::string& setting, const std::string& slug, const c
     return (base.empty() ? std::string("https://documents.devdocs.io") : base) + "/" + slug + "/" + file;
 }
 
+std::string set_name(const std::string& slug) {
+    std::string name;
+    fs_read(devdocs_dir() + "/" + slug + "/name", &name);
+    return name.empty() ? slug : name;
+}
+
+// A set's index (false: it has none that can be read).
+bool read_index(const std::string& slug, std::vector<DevDocs::Entry>* out) {
+    std::string text;
+    json::Doc doc;
+    if (!fs_read(devdocs_dir() + "/" + slug + "/index.json", &text, 64u << 20) || !doc.parse(text)) return false;
+    for (const json::Value x : doc.root()["entries"]) out->push_back({std::string(x["name"].str()), std::string(x["path"].str()), std::string(x["type"].str())});
+    return true;
+}
+
+const std::vector<DevDocs::Entry>& entries_of(DevDocs::Set& s) {
+    if (!s.read) s.read = true, (void)read_index(s.slug, &s.entries);
+    return s.entries;
+}
+
 }  // namespace
 
 DevDocs& DevDocsFeature::sets() {
     if (!sets_) sets_ = std::make_shared<DevDocs>();
     DevDocs& dd = *sets_;
-    if (!dd.listed) {  // (the sets downloaded before: their indexes, read once)
+    if (!dd.listed) {  // (the sets downloaded before: their names)
         dd.listed = true;
         for (const FsEntry& e : fs_list(devdocs_dir())) {
             if (!e.dir || dd.sets.contains(e.name)) continue;
-            std::string text;
-            json::Doc doc;
-            if (!fs_read(devdocs_dir() + "/" + e.name + "/index.json", &text, 64u << 20) || !doc.parse(text)) continue;
+            if (fs_kind(devdocs_dir() + "/" + e.name + "/index.json") != 1) continue;
             DevDocs::Set s;
             s.slug = e.name;
-            std::string name;
-            fs_read(devdocs_dir() + "/" + e.name + "/name", &name);
-            s.name = name.empty() ? e.name : name;
-            for (const json::Value x : doc.root()["entries"]) s.entries.emplace_back(x["name"].str(), x["path"].str());
+            s.name = set_name(e.name);
             dd.sets.emplace(e.name, std::move(s));
         }
     }
@@ -209,9 +229,9 @@ void DevDocsFeature::done() {
         }
         dd.sets.erase(f->slug);
         dd.listed = false;
-        const DevDocs& again = sets();
+        DevDocs& again = sets();
         const auto s = again.sets.find(f->slug);
-        status_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : s->second.entries.size()) + " entries");
+        status_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : entries_of(s->second).size()) + " entries");
     }
 }
 
@@ -242,22 +262,28 @@ bool DevDocsFeature::open(const std::string& slug, const std::string& path, cons
 bool DevDocsFeature::lookup(const std::vector<std::string>& slugs, const std::string& name) {
     DevDocs& dd = sets();
     for (const std::string& want : slugs)
-        for (const auto& [slug, s] : dd.sets) {
+        for (auto& [slug, s] : dd.sets) {
             if (slug != want && !slug.starts_with(want + "~")) continue;  // (cpp, or a version of it: cpp~20)
-            for (const auto& [entry, path] : s.entries)
-                if (entry == name || entry == name + "()" || (name.find("::") == std::string::npos && entry == "std::" + name))
-                    return open(slug, path, entry);
+            for (const DevDocs::Entry& e : entries_of(s))
+                if (e.name == name || e.name == name + "()" || (name.find("::") == std::string::npos && e.name == "std::" + name)) return open(slug, e.path, e.name);
         }
     return false;
 }
 
-// Every set's entries, for "Search the documentation": "entry  · Set" and how to open it.
-void DevDocsFeature::entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) {
-    for (const auto& [slug, s] : sets().sets)
-        for (const auto& [entry, path] : s.entries) {
-            items->push_back(entry + "  \xC2\xB7 " + s.name);
-            where->emplace_back(slug, path);
-        }
+std::string DevDocsFeature::names_stamp() {
+    std::string out;
+    for (const FsEntry& e : fs_list(devdocs_dir()))
+        if (const std::string stamp = doc_file_stamp(devdocs_dir() + "/" + e.name + "/index.json"); !stamp.empty()) out += e.name + " " + stamp + "\n";
+    return out;
+}
+
+void DevDocsFeature::names(DocNames* to) {
+    for (const FsEntry& e : fs_list(devdocs_dir())) {
+        std::vector<DevDocs::Entry> entries;
+        if (!e.dir || !read_index(e.name, &entries)) continue;
+        const u32 set = to->add_set(set_name(e.name) + " \xC2\xB7 DevDocs", "devdocs:" + e.name, doc_set_language(e.name));
+        for (const DevDocs::Entry& x : entries) to->add(set, x.name, x.type, x.path);
+    }
 }
 
 }  // namespace blit

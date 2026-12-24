@@ -1,3 +1,4 @@
+#include "hops.hpp"
 #include "traceview.hpp"
 
 #include <algorithm>
@@ -425,7 +426,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
 
     // The heading.
     std::string head = about.program.empty() ? path.substr(path.find_last_of('/') + 1) : about.program.substr(about.program.find_last_of('/') + 1);
-    if (!about.host.empty()) head += " on " + about.host;
+    if (!about.host.empty()) head += " on " + hop_label(about.host);
     if (!about.gpu.empty()) head += " " + std::string(kDot) + " " + about.gpu;
     u32 c = g.put(0, 1, head, 3);
     std::string counts = about.kind + " " + kDot + " " + trace_time(len, about.unit);

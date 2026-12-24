@@ -16,6 +16,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #include <dispatch/dispatch.h>
+#include <os/lock.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -24,6 +25,7 @@
 #include "gpu.h"
 
 enum { kMaxFrames = 3 };
+enum { kSeen = 16 };  // the frames that reached the screen kept until they are asked for
 // Memory a picture is copied to the GPU from: a few kept, each for the next
 // picture once the GPU has copied from it (a minimap's tile is about a
 // megabyte), and a bigger picture's (a page, a photograph) its own.
@@ -80,6 +82,12 @@ static void say(char* err, size_t size, NSString* what, NSError* why) {
     // GPU removed (an eGPU unplugged) or its use taken away. Set from the
     // completion handlers' thread (__atomic builtins).
     int lost;
+    // The first window's frames that have reached the screen, as its images
+    // say so (on a thread of the system's: under the lock).
+    os_unfair_lock seen_lock;
+    BlitGpuShown seen[kSeen];
+    uint64_t seen_count, seen_taken;
+    uint64_t presented;  // (how many it has been given)
     uint64_t library_ns, pipelines_ns;
     int cached;
     dispatch_group_t caching;  // pipelines being put into the cache, after startup
@@ -149,6 +157,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         if (m->layer) layer_setup(m, m->layer);
         m->first = m->layer;
         m->layers = [NSMutableDictionary new];
+        m->seen_lock = OS_UNFAIR_LOCK_INIT;
         m->frames = frames < 1 ? 2 : frames > kMaxFrames ? kMaxFrames : frames;
         m->free_frames = dispatch_semaphore_create(m->frames);
         snprintf(m->name, sizeof m->name, "metal (%s)", m->device.name.UTF8String);
@@ -685,6 +694,15 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
         [e endEncoding];
         const uint64_t t1 = now_ns();
         id<CAMetalDrawable> shown = m->drawable;
+        if (shown && m->layer == m->first) {
+            const uint64_t frame = ++m->presented;
+            [shown addPresentedHandler:^(id<MTLDrawable> d) {
+                const CFTimeInterval at = d.presentedTime;  // (0: it was never shown)
+                os_unfair_lock_lock(&m->seen_lock);
+                m->seen[m->seen_count++ % kSeen] = (BlitGpuShown){frame, at > 0 ? (uint64_t)(at * 1e9) : 0};
+                os_unfair_lock_unlock(&m->seen_lock);
+            }];
+        }
         if (shown) [cb presentDrawable:shown];
         // The command buffer does not keep what it uses alive (it is cheaper
         // that way): this does, until the GPU is done with it.
@@ -706,6 +724,18 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
     m->begun = NO;
     m->slot = (m->slot + 1) % m->frames;
     return BLIT_FRAME_DRAWN;
+}
+
+uint64_t blit_gpu_presented(const BlitGpu* g) { return M(g)->presented; }
+
+int blit_gpu_shown(BlitGpu* g, BlitGpuShown* out, int max) {
+    BlitMetal* m = M(g);
+    int n = 0;
+    os_unfair_lock_lock(&m->seen_lock);
+    if (m->seen_count > m->seen_taken + kSeen) m->seen_taken = m->seen_count - kSeen;
+    while (n < max && m->seen_taken < m->seen_count) out[n++] = m->seen[m->seen_taken++ % kSeen];
+    os_unfair_lock_unlock(&m->seen_lock);
+    return n;
 }
 
 void blit_gpu_wait_idle(BlitGpu* g) {

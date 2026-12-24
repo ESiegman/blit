@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "appartifacts.hpp"
 #include "appcommands.hpp"
 #include "appcontainer.hpp"
 #include "appcontainers.hpp"
@@ -23,6 +24,7 @@
 #include "appslurm.hpp"
 #include "giteaapi.hpp"
 #include "strutil.hpp"
+#include "appthrowaway.hpp"
 #include "tokens.hpp"
 
 namespace blit {
@@ -39,6 +41,8 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(false); });
     cmds.own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
     cmds.renamed("Submit the file as a Slurm job", "Slurm: Submit the file as a job");
+    cmds.own("Open a throwaway container\xE2\x80\xA6", {}, [this] { throwaways().open(); });
+    cmds.own("Close the throwaway container", {}, [this] { throwaways().close(); });
     cmds.own("Show the containers", {}, [this] { container_tabs().open(); });
     cmds.own("Show the machine", {}, [this] { machine().choose(); });
     cmds.own("Who holds a port or device\xE2\x80\xA6", {}, [this] { machine().hold_pick(); });
@@ -55,7 +59,12 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Show the terminal to the session's guests, or stop", {}, [this] { sharing().term(); });
     cmds.own("Copy the join string", {}, [this] { sharing().copy_join(); });
     cmds.own("Download from another machine\xE2\x80\xA6", {}, [this] { remote().download(); });
+    // What a build there made, brought here (.blit/sync.toml: appartifacts.cpp).
+    cmds.own("Fetch the build's files from the project's machine", {}, [this] { artifacts().fetch(); });
+    cmds.own("Choose which files a remote build sends back", {}, [this] { artifacts().rules(); });
     cmds.own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
+    cmds.own("Open a job's node\xE2\x80\xA6", {}, [this] { remote().job_node(); });
+    cmds.own("Open a WSL distribution\xE2\x80\xA6", {}, [this] { remote().wsl_open(); });
     // Secrets.
     cmds.own("Keep a token in the keychain\xE2\x80\xA6", {}, [this] { tokens_keep_pick(); });
     cmds.own("Forget a token kept in the keychain\xE2\x80\xA6", {}, [this] { tokens_forget_pick(); });

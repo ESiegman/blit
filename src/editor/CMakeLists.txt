@@ -4,8 +4,14 @@
 # src/app makes; both folders are its include directories.
 target_sources(blit PRIVATE
   aligntext.cpp
+  archcycles.cpp
+  archlive.cpp
   archmodel.cpp
+  archnames.cpp
+  archpages.cpp
+  archrules.cpp
   arraycmp.cpp
+  artifactsync.cpp
   asm.cpp
   atspi.cpp
   benchres.cpp
@@ -66,6 +72,8 @@ target_sources(blit PRIVATE
   ble.cpp
   blockdesign.cpp
   boarddebug.cpp
+  boardrun.cpp
+  boardsim.cpp
   boards.cpp
   build.cpp
   builds.cpp
@@ -92,7 +100,12 @@ target_sources(blit PRIVATE
   dtview.cpp
   busbridge.cpp
   bustiming.cpp
+  clockcalc.cpp
+  pinouts.cpp boardpinouts.cpp
   c4.cpp
+  calcpage.cpp
+  calcparts.cpp
+  calcsyntax.cpp
   callorder.cpp
   can.cpp
   canbits.cpp
@@ -159,7 +172,15 @@ target_sources(blit PRIVATE
   diagramlang.cpp
   diagramsave.cpp
   fwpins.cpp
+  fwtree.cpp
   hwlink.cpp
+  hwlayer.cpp
+  hostlogic.cpp
+  boardcalls.cpp
+  calllink.cpp
+  gdbpacket.cpp
+  probemem.cpp
+  probeserver.cpp
   hwtests.cpp
   signalchain.cpp
   stressrun.cpp
@@ -177,11 +198,15 @@ target_sources(blit PRIVATE
   diskuse.cpp
   doclib.cpp
   docpdf.cpp
+  docsearch.cpp
+  docsources.cpp
   docstub.cpp
   dwarfwords.cpp
   editorconfig.cpp
   embcheck.cpp
   energy.cpp
+  powerlife.cpp
+  powertrace.cpp
   engine.cpp
   espparts.cpp
   filelist.cpp
@@ -218,6 +243,7 @@ target_sources(blit PRIVATE
   git.cpp
   gitabsorb.cpp
   gitpanel.cpp
+  gittree.cpp
   rangediff.cpp
   vcs.cpp
   gpukit.cpp
@@ -274,6 +300,9 @@ target_sources(blit PRIVATE
   itraceriscv.cpp
   itraceunit.cpp
   j1939.cpp
+  jobnodes.cpp
+  localenvs.cpp
+  throwaway.cpp
   kernel.cpp
   kerneltable.cpp
   keyshow.cpp
@@ -314,6 +343,7 @@ target_sources(blit PRIVATE
   layouthistory.cpp
   toolchains.cpp
   symbolfilter.cpp
+  units.cpp
   usbpower.cpp
   usekind.cpp
   look.cpp
@@ -385,14 +415,24 @@ target_sources(blit PRIVATE
   mutation.cpp
   nbview.cpp
   netlist.cpp
+  nettalk.cpp
+  nettext.cpp
   ninjalog.cpp
   ninjaprogress.cpp
   notebook.cpp
+  cardschedule.cpp
+  notecards.cpp
   notefiles.cpp
   noteembed.cpp
   notelinks.cpp
+  codenotes.cpp
+  noteresult.cpp
+  noteresultdraw.cpp
+  noteresultread.cpp
   notecells.cpp
   notemd.cpp
+  notelists.cpp
+  notelive.cpp
   notesdb.cpp
   notesindex.cpp
   noterepeat.cpp
@@ -413,9 +453,11 @@ target_sources(blit PRIVATE
   packetlink.cpp
   packetrun.cpp
   pathwatch.cpp
+  pdfpassage.cpp
   pdftabs.cpp
   pdfwrite.cpp
   perfhud.cpp
+  framepace.cpp
   pgo.cpp
   picturelink.cpp
   picturestore.cpp
@@ -454,6 +496,9 @@ target_sources(blit PRIVATE
   regexengines.cpp
   regexpcre2.cpp
   regextest.cpp
+  pipechain.cpp
+  pipepage.cpp
+  pipereads.cpp
   selpipe.cpp
   texttransform.cpp
   colourvalue.cpp
@@ -498,14 +543,20 @@ target_sources(blit PRIVATE
   shellint.cpp
   signatureedit.cpp
   signatures.cpp
+  simboard.cpp
   simbuild.cpp
   simdap.cpp
   simdrive.cpp
+  simlink.cpp
+  simmodels.cpp
   simprobe.cpp
   simprobevhdl.cpp
   simprof.cpp
   simcheckpoint.cpp
+  simqemu.cpp
+  simrenode.cpp
   simrun.cpp
+  simscript.cpp
   simstop.cpp
   slowbuild.cpp
   slurm.cpp
@@ -544,23 +595,28 @@ target_sources(blit PRIVATE
   tclsession.cpp
   tcpclient.cpp
   termblocks.cpp
+  termkey.cpp
   termtabs.cpp
   tokens.cpp
   jj.cpp
   jsproject.cpp
   jstests.cpp
+  changepick.cpp
   goldenfiles.cpp
   langdebug.cpp
   testpick.cpp
+  testtally.cpp
   tests.cpp
   tex.cpp
   texdata.cpp
   tfevents.cpp
   timingpaths.cpp
+  tlsline.cpp
   timebus.cpp
   todos.cpp
   topdown.cpp
   tracecsv.cpp
+  tracecalls.cpp
   traceindex.cpp
   traceperfetto.cpp
   tracereaders.cpp
@@ -588,6 +644,7 @@ target_sources(blit PRIVATE
   vscode.cpp
   vulnscan.cpp
   wake.cpp
+  updatekeep.cpp
   watch.cpp
   wavecapture.cpp
   wavecompare.cpp
@@ -609,6 +666,7 @@ target_sources(blit PRIVATE
   wokwi.cpp
   workset.cpp
   wrap.cpp
+  wsframe.cpp
   xmltree.cpp
 )
 # (The properties below are the editor target's (TARGET_DIRECTORY), and
@@ -628,3 +686,19 @@ set_source_files_properties(raster.cpp diagram.cpp boardsketch.cpp chart.cpp mem
 # with exceptions, caught there.)
 set_source_files_properties(mathdraw.cpp DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto;-fexceptions;-frtti"
   OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/microtex/font/XITSMath-Regular.clm2)
+# (The data these embed: neither GCC's depfile nor ccache knows of #embed's
+# files, so a hash of them in the command has them compiled again.)
+foreach(data clocks:clockcalc.cpp pinouts:pinouts.cpp)
+  string(REPLACE ":" ";" data ${data})
+  list(GET data 0 folder)
+  list(GET data 1 source)
+  file(GLOB files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${folder}/*.json)
+  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${files})
+  set(hashes)
+  foreach(f ${files})
+    file(SHA256 ${f} h)
+    string(APPEND hashes ${h})
+  endforeach()
+  string(SHA256 hashes "${hashes}")
+  set_source_files_properties(${source} DIRECTORY ${CMAKE_SOURCE_DIR} TARGET_DIRECTORY blit PROPERTIES COMPILE_DEFINITIONS BLIT_DATA_HASH=0x${hashes})
+endforeach()

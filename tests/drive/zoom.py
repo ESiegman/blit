@@ -128,6 +128,15 @@ def test_a_window_on_a_display_of_another_scale(t):
     t.check("the window moved to a display of scale 2: its split drawn again at 2", (b("windowscale:2;frame"), sizes())[1], "zoom +0=15pt/18x36 *+2=17pt/21x41")
 
 
+def test_a_window_of_another_scale_closed(t):
+    # Its font goes with it, and the first window draws on (its atlas has no
+    # page of that font left).
+    setup(t)
+    b = t.blit(t.path("work/a.txt"), size="1400x800")
+    b("open:%s;frame;command:Move the tab to a new window;window:1;windowscale:1;frame;key:cmd+alt+=;frame;windowclose;frame;window:0;frame;key:cmd+=;frame;key:cmd+-;frame" % t.path("work/b.txt"))
+    t.check("closed, its tab home, the first window drawn again", b.last("frame;windowdump"), "windows: >0: [a.txt *b.txt]")
+
+
 def test_a_terminal_zoomed(t):
     setup(t)
     t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh")  # (as tests/drive/term.py has it)

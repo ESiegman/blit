@@ -1,5 +1,5 @@
 #pragma once
-// Numbers as they are written in code, and a small calculator (appnumber.cpp):
+// Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp):
 // a literal read in any base (0x1F, 0b1010, 0o17, 017 in C, 8'hFF in
 // Verilog, with ' or _ between digits and C's u and l after), written again
 // in another, shown in every base at once; and an expression worked out
@@ -53,6 +53,13 @@ struct CalcScope {
 // sqrt, min, floor, popcount ... kFunctions, calc.cpp); false with why if it
 // cannot be.
 bool calc_eval(std::string_view expr, CalcValue* out, std::string* why, const CalcScope* scope = nullptr);
+// One operator on two values, and one function on its arguments, as an
+// expression has them, for a reader of expressions of its own (calcpage.hpp):
+// + - * / % & | ^, '<' for <<, '>' for >> and 'p' for ** (`exact`: as
+// CalcScope::exact_divide); false with why if it cannot be.
+bool calc_op(char op, const CalcValue& a, const CalcValue& b, bool exact, CalcValue* out, std::string* why);
+bool calc_call(const std::string& name, const std::vector<CalcValue>& args, CalcValue* out, std::string* why);
+bool calc_function(std::string_view name);  // (whether there is one of that name)
 // The answer as text: an integer in decimal, hexadecimal and binary (each a
 // row: what can be put in), a double as %.17g trimmed.
 std::vector<std::string> calc_rows(const CalcValue& v);

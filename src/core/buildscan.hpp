@@ -150,6 +150,7 @@ private:
 
     std::string prefix_;  // "ssh://host" for a folder there; empty here
     std::string base_;    // the folder the build runs in (a path, after the prefix)
+    bool windows_ = false;  // that folder is a Windows machine's: "C:\\a\\b.cpp" is a path (windowshost.hpp)
     std::function<bool(const std::string&)> exists_;
     std::function<std::string(const std::string&)> by_name_;
     std::vector<std::string> dirs_;  // entered and not yet left

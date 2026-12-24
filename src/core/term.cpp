@@ -18,6 +18,7 @@
 #include <string>
 
 #include "base64.hpp"
+#include "keyreport.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -37,8 +38,6 @@ constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipb
 }  // namespace
 
 void Term::set_picture_reader(PictureReader r) { g_picture_reader = r; }
-
-constexpr u32 kKittyDone = 1;  // (the kitty keyboard protocol's flags done: 1, keys told apart)
 
 namespace {
 
@@ -779,25 +778,28 @@ void Term::csi(u8 final) {
             reply_ += "\x1b[?" + std::to_string(m) + ";" + std::to_string(how) + "$y";
         }
         // The kitty keyboard protocol: its flags asked (?), pushed (>), popped
-        // (<), set (=). Of its flags only 1 (keys told apart) is done (2 and
-        // on need keys' releases): those kept, and answered, are what is done,
-        // as the protocol has it, so a program knows.
+        // (<), set (=). Those kept, and answered, are those done
+        // (keyreport.hpp), as the protocol has it, so a program knows.
         if (final == 'u') {
+            if (private_ != '?') ++keys_asked_;
             std::vector<u32>& stack = kitty_keys_[alt_ ? 1 : 0];
             if (private_ == '?') {
                 reply_ += "\x1b[?" + std::to_string(stack.empty() ? 0 : stack.back()) + "u";
             } else if (private_ == '>') {
-                stack.push_back(static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone);
+                stack.push_back(static_cast<u32>(std::max(0, param(0, 0))) & kKeysFlags);
                 if (stack.size() > 64) stack.erase(stack.begin());
             } else if (private_ == '<') {
                 for (int k = std::max(1, param(0, 1)); k > 0 && !stack.empty(); --k) stack.pop_back();
             } else if (private_ == '=') {
-                const u32 flags = static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone, mode = static_cast<u32>(param(1, 1));
+                const u32 flags = static_cast<u32>(std::max(0, param(0, 0))) & kKeysFlags, mode = static_cast<u32>(param(1, 1));
                 if (stack.empty()) stack.push_back(0);
                 stack.back() = mode == 2 ? stack.back() | flags : mode == 3 ? stack.back() & ~flags : flags;
             }
         }
-        if (final == 'm' && private_ == '>' && param(0, -1) == 4) modify_other_keys_ = static_cast<u32>(std::clamp(param(1, 0), 0, 2));  // (xterm's modifyOtherKeys)
+        if (final == 'm' && private_ == '>' && param(0, -1) == 4) {  // (xterm's modifyOtherKeys)
+            modify_other_keys_ = static_cast<u32>(std::clamp(param(1, 0), 0, 2));
+            ++keys_asked_;
+        }
         if (final == 'S' && private_ == '?' && param(1, 0) == 1) {  // XTSMGRAPHICS: sixel's colours, and the most a picture may be
             char buf[64];
             if (param(0, 0) == 1) std::snprintf(buf, sizeof buf, "\x1b[?1;0;256S");
@@ -1143,12 +1145,22 @@ TermCommand& Term::command_begin(u64 line) {
     return commands_.back();
 }
 
+void Term::forget_keys() {
+    kitty_keys_[0].clear(), kitty_keys_[1].clear();
+    modify_other_keys_ = 0;
+    app_cursor_ = false;
+}
+
 // A mark of a shell's (OSC 133) at the cursor: A starts a command at its
 // prompt (the one before it, if its output was marked and no end was, ends
 // where this prompt is: a prompt drawn again after Ctrl+C); B, C and D mark
 // the command started last, until its end. A full-screen program's screen
 // has none.
 void Term::mark(u8 kind, std::string_view rest) {
+    // (A command's end: the keys as any shell expects them, whatever a
+    // program that crashed had asked for, on the alternate screen too. A
+    // shell that wants its own asks as it draws its prompt, after this.)
+    if (kind == 'D' && !passed_) forget_keys();
     if (alt_) return;
     marked_ = true;
     const u64 here = lines_gone_ + history_.size() + row_;
@@ -1156,7 +1168,7 @@ void Term::mark(u8 kind, std::string_view rest) {
     switch (kind) {
         case 'A':
             if (last && last->prompt == here && last->output == ~0ull) return;  // (the same prompt drawn again)
-            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here, last->ended_ns = now_ns();
+            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here, last->ended_ns = clock_ns_ ? clock_ns_ : now_ns();
             command_begin(here);
             break;
         case 'B':
@@ -1168,7 +1180,7 @@ void Term::mark(u8 kind, std::string_view rest) {
         case 'C':
             if (!last || last->ended) return;
             last->output = here;
-            last->began_ns = now_ns();
+            last->began_ns = clock_ns_ ? clock_ns_ : now_ns();
             for (size_t at = 0; at < rest.size();) {  // (cmdline_url=, among what it says split by ';')
                 const size_t end = std::min(rest.find(';', at), rest.size());
                 if (const std::string_view p = rest.substr(at, end - at); p.starts_with("cmdline_url=")) last->line = percent_decoded(p.substr(12));
@@ -1179,7 +1191,7 @@ void Term::mark(u8 kind, std::string_view rest) {
             if (!last || last->ended) return;
             last->ended = true;
             last->end = here;
-            last->ended_ns = now_ns();
+            last->ended_ns = clock_ns_ ? clock_ns_ : now_ns();
             int code = 0;
             size_t d = 0;
             while (d < rest.size() && d < 9 && std::isdigit(static_cast<unsigned char>(rest[d]))) code = code * 10 + (rest[d++] - '0');
@@ -1332,7 +1344,9 @@ void Term::dcs() {
             inner += dcs_[i];
         }
         if (inner.starts_with("\x1b]") && inner.size() < kOsc52Most + 16) {
+            passed_ = true;
             feed(inner);
+            passed_ = false;
             if (state_ != kGround) state_ = kGround;  // (an OSC that did not end: dropped)
         }
         return;

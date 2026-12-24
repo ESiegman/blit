@@ -6,13 +6,18 @@ box is open, is found at once. The Notes window (`blit --notes`): the one
 window from wherever it is opened, its session, what it leaves out, and the
 notes made (from templates, a day's), linked and captured, and their tasks
 listed and ticked, those that repeat moved on to their next day, those that
-need another left out until it is done. Links between notes: names completed
+need another left out until it is done. The cards in notes asked, graded and
+found again wherever they were moved. A comment moved or copied from code to
+a note, each found from the other once both have changed. Links between notes: names completed
 after [[, a link followed (its note made, if there is none), peeked at and
 its uses listed, the Links and Tags tabs, and a note renamed with every link
 to it. Notes and sections embedded in others and pictures, drawn in the
-preview, and what is pasted and dropped into a note. (The reading, the
+preview, and what is pasted and dropped into a note. A note shown finished as it is
+edited: what is drawn, the cursor's line as it is written, Vim, the mouse, the
+keys of lists and tables. (The reading, the
 searching, the links' edits and the embeds themselves: tests/notemd_test.cpp,
-tests/notesdb_test.cpp, tests/notelinks_test.cpp and tests/noteembed_test.cpp.)
+tests/notesdb_test.cpp, tests/notelinks_test.cpp, tests/noteembed_test.cpp,
+tests/notelive_test.cpp and tests/notelists_test.cpp.)
 """
 
 import datetime
@@ -20,11 +25,13 @@ import os
 import re
 import struct
 import subprocess
+import sys
 import threading
 import zlib
 
 import drive
 
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 NOTES = {
@@ -341,6 +348,69 @@ def test_tasks_wait(t):
     t.check("done: what waited for it is there", rows("key:w;key:h;key:Down;key:Down;key:Space;"), " | ".join([loop.replace(">", ""), "Later 1 45m", ">" + lexer.replace("[ ]", "[x]"), report, "No due date 2 1h 30m", parser, book]))
 
 
+def test_cards(t):
+    # The day's cards asked, drawn, and graded by key: the first grade names
+    # a card in its note, each is a line in cards.log, and reworded, moved to
+    # another note or with its note not saved, a card keeps its history.
+    d = setup(t)
+    note, log = os.path.join(d, "math/Groups.md"), os.path.join(d, "cards.log")
+    text = "# Groups\n\nQ: What is $e x$?\nA: Just `x`:\n```cpp\nint x;\n```\n\nQ: Is $x y = y x$?\nA: Not always.\n"
+    with open(note, "w") as f:
+        f.write(text)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\nblit.opt.notes.new_cards = 1\n' % d)
+    b = window(t, d, size="1200x900")
+    page = lambda script="": " / ".join(l.strip() for l in b(script + "noteswait;frame;mdwait;mddump") if l.strip()).replace("\u00a0", " ")
+    names = lambda: re.findall(r"id:(\w+)", read(note))
+    grades = lambda: [l.split()[2:] for l in read(log).splitlines() if not l.startswith("#")]
+
+    out = page("command:Review the cards in notes;")
+    t.check("asked, its answer not shown", ["Groups" in out, "0 due, 1 new" in out, "What is" in out, "Just" in out], [True, True, True, False])
+    out = page("key:Space;")
+    t.check("the answer, its code, when it comes back", ["Just" in out, "int x;" in out, "10 min" in out, "8 days" in out], [True] * 4)
+    t.check("nothing written yet", (read(note), os.path.exists(log)), (text, False))
+    out = page("key:1;")
+    t.check("forgotten: asked again in the same sitting", ["1 due" in out, "What is" in out, "Just" in out], [True, True, False])
+    first = names()[0] if names() else "none"
+    t.check("named in its note, and nothing else there", read(note), text.replace("$e x$?", "$e x$? id:" + first))
+    t.check("in the log", grades(), [[first, "again"]])
+    out = page("key:Space;key:4;")
+    t.check("done, the other for another day", ["Done for today" in out, "2 reviews" in out, "1 new card waits" in out], [True] * 3)
+    out = page("key:u;")
+    t.check("taken back: asked again", ("What is" in out, grades()), (True, [[first, "again"]]))
+    page("key:Space;key:4;")
+    out = page("key:n;")
+    t.check("n: the other now", "y x" in out or "Is" in out, True)
+    page("key:Space;key:Space;")
+    t.check("Space again: good", (len(names()), [g for _, g in grades()]), (2, ["again", "easy", "good"]))
+
+    # Reworded and moved to another note by another program, and long overdue.
+    with open(log, "w") as f:
+        f.write("2020-01-01 10:00:00 %s easy\n" % first)
+    b.close()
+    with open(note, "w") as f:
+        f.write("# Groups\n")
+    with open(os.path.join(d, "Compilers.md"), "a") as f:
+        f.write("\n- Q: What is the unit? id:%s\n  A: One.\n" % first)
+    b = window(t, d, size="1200x900")
+    out = page("command:Review the cards in notes;")
+    t.check("moved and reworded: due, not new", ["Compilers" in out, "1 due" in out, "new" in out, "What is the unit?" in out, "id:" in out], [True, True, False, True, False])
+    out = page("key:Space;")
+    t.check("its history: long remembered, good is months or years", re.search(r"3 Good, \S+ (month|year)s", out) is not None, True)
+    b("key:e;settle:5000;frame")
+    t.check("e: its note, at the card", re.search(r"Compilers\.md \| Ln (\d+)", b("statusdump")[-1]).group(1) if "Compilers.md" in b("statusdump")[-1] else "none", "8")
+
+    # A note with changes not saved: its card as it is there, named there.
+    inbox = os.path.join(d, "Inbox.md")
+    b("open:%s;settle:5000;frame;key:cmd+A;text:Q: typed?;key:Return;text:A: yes;frame" % inbox)
+    page("command:Review the cards in notes;key:Space;key:3;")
+    out = page()
+    t.check("typed, not saved: asked", "typed?" in out, True)
+    page("key:Space;key:3;")
+    t.check("the file not written under it", read(inbox), NOTES["Inbox.md"])
+    b("open:%s;settle:5000;frame;save;settle" % inbox)
+    t.check("named, and saved with the rest", re.fullmatch(r"Q: typed\? id:\w{6}\nA: yes", read(inbox).strip()) is not None, True)
+
+
 def test_daily(t):
     # A day's note, from its template; the one before and after, days with
     # none passed over; after the last, the next day's made.
@@ -413,6 +483,140 @@ def test_capture(t):
     os.remove(inbox)
     code("command:Capture a note…;text:afresh;key:Return;settle:10000")
     t.check("no Inbox.md: made", read(inbox), "# Inbox\n\n" + here % "afresh")
+
+
+# ---------------------------------------------------------------- comments put into notes
+
+LEXER = "int a;\n\n  // Blanks are skipped here,\n  // not in the #parser.\n  int skip();\n"
+MARK = r"\[\[%s#\^([a-z0-9]{6})\]\]"
+
+
+def linked_by(t, what, code, comment, name):
+    """The id in a comment that is only a link to the note `name`."""
+    m = re.search(comment.replace("MARK", MARK % name), code)
+    t.check(what, bool(m), True)
+    return m.group(1) if m else "none"
+
+
+def test_comment_to_note(t):
+    # Moved to a new note, copied to the same one: what the note has, what
+    # the code is left with, and each found from the other after both have
+    # changed.
+    d = setup(t)
+    src = os.path.realpath(t.write("lab (1)/lexer.cpp", LEXER))
+    b = t.blit(src)
+    out = b("lua:blit.set_cursor(4, 6);command:Move this comment to a note…;noteswait;frame;finddump;text:cs/Lexer;key:Return;noteswait;settle:5000;frame;toastdump;save;settle")
+    t.check("the notes to choose from", any("Compilers" in l and "math/Groups" in l for l in out), True)
+    t.check("said", any("Moved to the note cs/Lexer" in l for l in out), True)
+    code = read(src)
+    one = linked_by(t, "the code: a link in its place", code, r"^int a;\n\n  // MARK\n  int skip\(\);\n$", "cs/Lexer")
+    link = "[lexer.cpp](<%s#L%d&note=%s>)\n\n"
+    note = os.path.join(d, "cs/Lexer.md")
+    first = "# Lexer\n\n" + link % (src, 3, one) + "Blanks are skipped here,\nnot in the \\#parser.\n"
+    t.check("the note: a link back, and what it said", read(note), first)
+    b("command:Undo;save;settle")
+    t.check("one step to undo", read(src), LEXER)
+    b("command:Redo;save;settle")
+    # (Copied: the note chosen before is the first offered.)
+    b("lua:blit.set_cursor(1, 1);text:// Why;key:Return;key:Up;command:Copy this comment to a note…;noteswait;frame;key:Return;noteswait;settle:5000;frame;save;settle")
+    code = read(src)
+    two = linked_by(t, "copied: the link under it", code, r"^// Why\n// MARK\nint a;\n", "Lexer")
+    t.check("after what the note had", read(note), first + "\n" + link % (src, 1, two) + "Why\n")
+    t.check("a sign beside each, its note there", b("noteswait;frame;codenotesdump")[-1], "codenotes 2 Lexer cs/Lexer:8 | 5 cs/Lexer cs/Lexer:3")
+    # From the code, by each of its keys; from the note, wherever the line is by then.
+    for how in ("command:Follow the link to a note", "leader:Ng", "key:F12"):
+        out = b("open:%s;frame;lua:blit.set_cursor(5, 10);%s;noteswait;settle:5000;frame;statusdump" % (src, how))[-1]
+        t.check("%s: the note, at its part" % how, "Lexer.md" in out and "Ln 3," in out, True)
+    b("open:%s;frame;lua:blit.set_cursor(1, 1);text:int z;;key:Return;key:Return" % src)  # (not saved)
+    go = "open:%s;frame;lua:blit.set_cursor(3, 2);command:%s;noteswait;settle:5000;frame;%s"
+    out = b(go % (note, "Follow the link to a note", "statusdump"))[-1]
+    t.check("back: where the line is now, not where it was", "lexer.cpp" in out and "Ln 7," in out, True)
+    out = b(go % (note, "Peek at the linked note", "peekdump"))[-1]
+    t.check("peeked at there too", "lexer.cpp:7" in out, True)
+    b("key:Escape;frame")
+    out = b("open:%s;frame;lua:blit.set_cursor(7, 1);command:Peek at the linked note;noteswait;settle:5000;frame;peekdump" % src)[-1]
+    t.check("and from the code", "Lexer.md:3" in out, True)
+    b("key:Escape;frame")
+    out = b("lua:blit.set_cursor(7, 1);command:Move this comment to a note…;frame;toastdump")
+    t.check("one that is only a link: said", any("in a note already" in l for l in out), True)
+    out = b("lua:blit.set_cursor(8, 8);command:Move this comment to a note…;frame;toastdump")
+    t.check("no comment: said", any("There is no comment on this line" in l for l in out), True)
+
+
+def test_comment_styles(t):
+    # Each language's own comment is left, and the code is as it was.
+    d = setup(t)
+    for name, text, left, said in (
+        ("a.py", "def f():\n    # Why\n    #   so\n    return 1\n", r"^def f\(\):\n    # MARK\n    return 1\n$", "Why\n  so\n"),
+        ("a.lua", "local a\n--[[ Why\n  so ]]\nlocal b\n", r"^local a\n-- MARK\nlocal b\n$", "Why\nso\n"),
+        ("a.sv", "module a;\n  // Why\n  wire b;\nendmodule\n", r"^module a;\n  // MARK\n  wire b;\nendmodule\n$", "Why\n"),
+        ("a.vhd", "entity a is\n  -- Why\nend a;\n", r"^entity a is\n  -- MARK\nend a;\n$", "Why\n"),
+    ):
+        src = t.write(name, text)
+        t.once("lua:blit.set_cursor(2, 8);command:Move this comment to a note…;noteswait;frame;text:%s;key:Return;noteswait;settle:5000;frame;save;settle" % name.replace(".", "-"), src)
+        linked_by(t, name, read(src), left, name.replace(".", "-"))
+        t.check(name + ": what it said", read(d, name.replace(".", "-") + ".md").split("\n\n", 2)[2:], [said])
+
+
+def test_comment_elsewhere(t):
+    # The line in another file by now, its file renamed, the link taken out,
+    # the note renamed; and no notes folder at first.
+    notes = t.path("Fresh")
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % notes)
+    src = os.path.realpath(t.write("lab/src/lexer.py", "a = 1\n# Why\nb = 2\n"))
+    lab = os.path.dirname(os.path.dirname(src))
+    subprocess.run(["git", "init", "-q", lab], env=t.env, check=True)
+    t.once("lua:blit.set_cursor(2, 1);command:Move this comment to a note…;noteswait;frame;text:Lexer;key:Return;noteswait;settle:5000;frame;save;settle", src)
+    note = os.path.join(notes, "Lexer.md")
+    t.check("no notes yet: the folder and the note made", os.path.exists(note), True)
+    mark = read(src).split("\n")[1]
+    with open(src, "w") as f:
+        f.write("z = 0\na = 1\n" + mark + "\nb = 2\n")
+    link = read(note).split("](")[1].split(")")[0]
+    out = t.once("mdpreview;mdwait;frame;mdclick:%s;noteswait;settle:5000;frame;statusdump" % link, note)
+    t.check("from the note's preview, moved down since", (link[-13:-6], "lexer.py" in out[-1] and "Ln 3," in out[-1]), ("2&note=", True))
+    follow = "lua:blit.set_cursor(3, 2);command:Follow the link to a note;noteswait;settle:5000;frame;statusdump;toastdump"
+    with open(src, "w") as f:
+        f.write("a = 1\nb = 2\n")
+    out = t.once(follow, note)
+    t.check("taken out: its file, where it was", any("lexer.py" in l and "Ln 2," in l for l in out) and any("not in lexer.py now" in l for l in out), True)
+    os.makedirs(os.path.join(lab, "new"))
+    with open(os.path.join(lab, "new", "scan.py"), "w") as f:
+        f.write("\n\n" + mark + "\n")
+    out = t.once(follow, note)
+    t.check("moved to another file", any("scan.py" in l and "Ln 3," in l for l in out) and any("it is in scan.py now" in l for l in out), True)
+    os.remove(src)
+    os.rmdir(os.path.dirname(src))
+    out = t.once(follow, note)
+    t.check("its own file, and folder, gone", any("scan.py" in l and "Ln 3," in l for l in out), True)
+    os.rename(note, os.path.join(notes, "Tokens.md"))
+    out = t.once("lua:blit.set_cursor(3, 5);command:Follow the link to a note;noteswait;settle:5000;frame;statusdump;codenotesdump", os.path.join(lab, "new", "scan.py"))
+    t.check("the note renamed: found all the same", any("Tokens.md" in l and "Ln 3," in l for l in out), True)
+    os.remove(os.path.join(notes, "Tokens.md"))
+    out = t.once("lua:blit.set_cursor(3, 5);noteswait;frame;codenotesdump;command:Follow the link to a note;noteswait;settle:5000;frame;toastdump", os.path.join(lab, "new", "scan.py"))
+    t.check("no note: no sign", any("codenotes 3 Lexer no note" in l for l in out), True)
+    t.check("and said", any("No note has this comment" in l for l in out), True)
+
+
+def test_comment_to_open_note(t):
+    # The Notes window has the note open with changes not saved: the comment
+    # is put after them there.
+    d = setup(t)
+    note = os.path.join(d, "Compilers.md")
+    src = os.path.realpath(t.write("a.cpp", "// Why\nint a;\n"))
+    b = window(t, d, note)
+    b("text:mine ;frame")
+    code = t.blit(src)
+    code("command:Move this comment to a note…;noteswait;frame;text:Compilers;frame")
+    asked = threading.Thread(target=lambda: code("key:Return;noteswait;settle:20000;frame;save;settle"))
+    asked.start()
+    while asked.is_alive():
+        b("wait:100")
+    t.check("not written under them", read(note), NOTES["Compilers.md"])
+    b("save;settle")
+    id = linked_by(t, "the link", read(src), r"^// MARK\nint a;\n$", "Compilers")
+    t.check("but put after them", read(note), "mine " + NOTES["Compilers.md"] + "\n[a.cpp](%s#L1&note=%s)\n\nWhy\n" % (src, id))
+    b.close()
 
 
 # ---------------------------------------------------------------- links between notes
@@ -618,6 +822,162 @@ def test_pictures_put(t):
     moved = os.path.join(d, "classes/deep/Rings.md")
     t.check("moved: the one that was beside it by its path", read(moved), "![[math/here.png|40]] ![[Rings-1.png|400]]\n")
     t.check("and both drawn", [n for n, _ in pictured(b("open:%s;frame;" % moved + SHOW))], ["here.png", "Rings-1.png"])
+    b.close()
+
+
+LIVE = """# Rings and *fields*
+
+Some **bold** text, a [link](https://example.org) and [[Rings|another]].
+
+> [!note] Mind this
+> It goes on
+
+- [ ] one $x^2$
+- [x] two
+
+| name | n |
+|---|---|
+| a | 1 |
+| b | 2 |
+
+```c
+int x;
+```
+
+$$
+\\frac{a}{b}
+$$
+
+![](one.png)
+
+end
+"""
+
+
+def lived(out):
+    """A notelivedump as (what each line shows, its rows, the last line of it)."""
+    lines, rows = {}, {}
+    at = 0
+    for l in out:
+        if m := re.match(r"(\d+)\+(\d+): (.*)", l):
+            at = int(m.group(1))
+            lines[at], rows[at] = m.group(3), int(m.group(2))
+        elif l.startswith("  | "):
+            lines[at] += "\n" + l[4:]
+    return lines, rows, out[-1]
+
+
+def live_note(t, text=LIVE):
+    d = linked(t)
+    note = os.path.join(d, "Live.md")
+    with open(note, "w") as f:
+        f.write(text)
+    with open(os.path.join(d, "one.png"), "wb") as f, open(PNG(t), "rb") as g:
+        f.write(g.read())
+    return d, note
+
+
+def test_live(t):
+    # A note as it is edited: each line drawn but the cursor's, blocks in
+    # place of their lines; as it is written where the cursor goes, and with
+    # it turned off.
+    d, note = live_note(t)
+    b = window(t, d, note, size="1400x1200")
+    lines, rows, cursor = lived(b("key:Down;notelivedump"))
+    t.check("a heading", lines[1], "Rings and fields")
+    t.check("its line's own", lines[2], "= ")
+    t.check("words and links", lines[3], "Some bold text, a link and another.")
+    t.check("a callout", ("Mind this" in lines[5], "[!" in lines[5], "It goes on" in lines[6], ">" in lines[6]), (True, False, True, False))
+    t.check("tasks", ("[" in lines[8], "one" in lines[8], "{math}" in lines[8], "two" in lines[9]), (False, True, True, True))
+    t.check("a table over its lines", ("name" in lines[11] and "2" in lines[11], [rows[k] for k in (12, 13, 14)]), (True, [0, 0, 0]))
+    t.check("code as it is written, its fence its language", [lines[k] for k in (16, 17, 18)], ["c", "= int x;", ""])
+    t.check("a formula on lines of its own", ("{math}" in lines[20] or "{" in lines[20], [rows[k] for k in (21, 22)]), (True, [0, 0]))
+    t.check("a picture", "one.png" in lines[24], True)
+    t.check("the lines there are", len(lines), 27)
+    lines, rows, _ = lived(b("key:Up;notelivedump"))
+    t.check("the cursor's line as it is written", lines[1], "= # Rings and *fields*")
+    lines, rows, _ = lived(b(DOCEND + ";" + "key:Up;" * 14 + "notelivedump"))
+    t.check("in a table: all of it", [(lines[k][:2], rows[k]) for k in (11, 12, 13, 14)], [("= ", 1)] * 4)
+    t.check("the rest drawn again", lines[1], "Rings and fields")
+    b("command:Live note editing (on or off)")
+    lines, rows, _ = lived(b("notelivedump"))
+    t.check("turned off: as it is written", lines, {})
+    lines, rows, _ = lived(b("command:Live note editing (on or off);notelivedump"))
+    t.check("and on", lines[3], "Some bold text, a link and another.")
+    b.close()
+    out = t.once("frame;notelivedump", t.write("other/a.md", "# One\n\n**two**\n"))
+    t.check("a file that is no note: as it is written", "off" in out, True)
+    out = t.once("frame;key:Down;command:Live note editing (on or off);notelivedump", t.path("other/a.md"))
+    t.check("asked for there", lived(out)[0][1], "One")
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\nblit.opt.notes.live = false\n' % d)
+    t.check("the setting", "off" in t.once("frame;notelivedump", note), True)
+    # (A file's end gone to before what is above it is drawn, which takes more rows than its text.)
+    t.init(INIT + 'blit.opt.notes.folder = "%s"\n' % d)
+    with open(note, "a") as f:
+        f.write("\n$$\n\\frac{a}{\\frac{b}{\\frac{c}{d}}}\n$$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nThe very end")
+    out = t.once("frame;%s;frame;settle;frame;settle;rowsdump:40" % DOCEND, note, size="1400x700")
+    t.check("the cursor's line stays in view", any("The very end" in l for l in out), True)
+
+
+def test_live_vim(t):
+    # Vim's motions, its selection and undo act on the text as it is written.
+    d, note = live_note(t)
+    t.init(INIT.replace("modal = false", "modal = true") + 'blit.opt.notes.folder = "%s"\n' % d)
+    b = window(t, d, note, size="1400x1200")
+    at = lambda script: re.search(r"Ln (\d+), Col (\d+)", b(script + ";frame;statusdump")[-1]).groups()
+    t.check("j a line at a time, into a table", [at("vim:" + k) for k in ("10j", "j", "j", "4j")], [("11", "1"), ("12", "1"), ("13", "1"), ("17", "1")])
+    t.check("w by the words that are there", [at("vim:" + k) for k in ("3G", "w", "w")], [("3", "1"), ("3", "6"), ("3", "8")])
+    t.check("a search", at("vim:gg/example<CR>"), ("3", "38"))
+    t.check("what is selected: the Markdown", b("vim:3G0wv3e;seldump")[-1], "[**bold**]")
+    b("vim:<Esc>3G0wd2w;vim:jjp;save;settle")
+    text = read(note).split("\n")
+    t.check("cut and put", (text[2][:12], text[4]), ("Some ** text", "> [!no**boldte] Mind this"))
+    b("vim:uu;save;settle")
+    t.check("undone", read(note), LIVE)
+    lines, _, _ = lived(b("vim:Vjj;notelivedump"))
+    t.check("a line selected is shown drawn", lines[1], "Rings and fields")
+    b.close()
+
+
+def test_live_mouse(t):
+    # A click goes to the character under it; two take a word; a box is ticked; a cell gone to.
+    d, note = live_note(t)
+    b = window(t, d, note, size="1400x1200")
+    at = lambda script: re.search(r"Ln (\d+), Col (\d+)", b(script + ";frame;statusdump")[-1]).groups()
+    b("key:Down;notelivedump")
+    t.check("a word drawn without its marks", at("clickat:3,7;release"), ("3", "10"))
+    t.check("which is as it is written now", lived(b("notelivedump"))[0][3][:10], "= Some **b")
+    b("key:Up;notelivedump")
+    t.check("twice: the word", b("clickat:3,20,1;release;frame;clickat:3,20,2;release;seldump")[-1], "[link]")
+    b("key:Up;notelivedump")
+    lines, rows, _ = lived(b("notelivedump"))
+    first = lambda line: sum(rows[k] for k in range(1, line)) + 1
+    b("clickat:%d,%d;release;settle;save;settle" % (first(8), len(lines[8].split("one")[0]) - 1))
+    t.check("a box ticked", read(note).split("\n")[7], "- [x] one $x^2$")
+    lines, rows, _ = lived(b("notelivedump"))
+    k = next(i for i, l in enumerate(lines[11].split("\n")) if "b" in l and "2" in l)
+    t.check("a table's cell", at("clickat:%d,%d;release" % (first(11) + k, lines[11].split("\n")[k].index("2") + 1)), ("14", "7"))
+    b.close()
+
+
+def test_live_keys(t):
+    # Tab, Return and Option with the arrows in a list and a table, and their commands.
+    d, note = live_note(t, "- one\n- two\n  - under\n- three\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    b = window(t, d, note, size="1400x1000")
+    after = lambda script: (b(script + ";save;settle"), read(note))[1]
+    t.check("Tab: under the one before", after("key:Down;key:Tab").split("\n")[:4], ["- one", "  - two", "    - under", "- three"])
+    t.check("Shift+Tab: out", after("key:shift+Tab").split("\n")[:4], ["- one", "- two", "  - under", "- three"])
+    t.check("Option+Down: with what is under it", after("key:alt+Down").split("\n")[:4], ["- one", "- three", "- two", "  - under"])
+    t.check("Option+Up", after("key:alt+Up").split("\n")[:4], ["- one", "- two", "  - under", "- three"])
+    t.check("Return: another", after("key:End;key:Return;text:new").split("\n")[:3], ["- one", "- two", "- new"])
+    t.check("in one with nothing in it: the list ends", after("key:Down;key:Down;key:End;key:Return;key:Return;text:x").split("\n")[3:6], ["  - under", "- three", "x"])
+    t.check("undone", after("key:cmd+Z;" * 12), "- one\n- two\n  - under\n- three\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    d, note = live_note(t, "| a | b |\n|---|---|\n| 1 | 2 |\n")
+    b.close()
+    b = window(t, d, note, size="1400x1000")
+    t.check("Tab from cell to cell, lined up", after("key:End;key:Left;key:Left;key:Tab;text:0").split("\n")[:3], ["| a   | b   |", "| --- | --- |", "| 10   | 2   |"])
+    t.check("past the last: a row", after("key:Tab;key:Tab;text:new").split("\n")[3], "| new    |     |")
+    t.check("by command", after("command:Go to the table cell before;text:!").split("\n")[2], "| 10  | 2!   |")
     b.close()
 
 

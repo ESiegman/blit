@@ -10,6 +10,7 @@
 #include "appcommands.hpp"
 #include "flash.hpp"
 #include "appbram.hpp"
+#include "appclocks.hpp"
 #include "appflash.hpp"
 #include "appfpgagen.hpp"
 #include "appfpgamsg.hpp"
@@ -96,7 +97,8 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Add the instance's missing ports", {}, [this] { hdl().hdl_connect_ports(true); }).needs |= kNeedHdl;
     cmds.own("Go to the port's declaration in the RTL", {}, [this] { pins().xdc_goto_port(true); }).needs |= kNeedHdl;
     cmds.own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_import_xpr(); }).needs |= kNeedFpga;
-    cmds.own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_gen().fpga_clock_wizard(); }).needs |= kNeedFpga;
+    cmds.own("Make a clock (PLL or MMCM)\xE2\x80\xA6", {}, [this] { clocks().pick(true); }).needs |= kNeedFpga;
+    cmds.renamed("Make a clock (MMCM)\xE2\x80\xA6", "Make a clock (PLL or MMCM)\xE2\x80\xA6");
     cmds.own("Regenerate the IP (.xci)", {}, [this] { fpga_gen().fpga_ip_regenerate(); }).needs |= kNeedFpga;
     cmds.own("Mark the signal for debug", {}, [this] { fpga_gen().hdl_mark_debug(); }).needs |= kNeedFpga;
     cmds.own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { fpga_gen().hdl_ila_setup(); }).needs |= kNeedFpga;

@@ -43,6 +43,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
+#include "hops.hpp"
 #include "libraries.hpp"
 #include "look.hpp"
 #include "matlab.hpp"
@@ -50,6 +51,7 @@
 #include "notemd.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "throwaway.hpp"
 #include "tree.hpp"
 #include "trust.hpp"
 #include "uipaint.hpp"
@@ -554,6 +556,7 @@ void App::recent_add(const std::string& path, bool dir) {
     if (file.empty()) return;
     StartUi& s = *start_;
     const std::string full = full_path(path);
+    if (throwaway_path(full)) return;  // (gone when it is closed)
     std::erase_if(s.recent, [&](const Recent& r) { return r.path == full; });
     s.recent.insert(s.recent.begin(), {dir, full});
     if (s.recent.size() > 30) s.recent.resize(30);
@@ -578,6 +581,13 @@ std::vector<std::string> App::recent_files(size_t most) const {
         if (out.size() >= most) break;
         if (!r.dir && still_there(r)) out.push_back(r.path);
     }
+    return out;
+}
+
+std::vector<std::string> App::recent_folders() const {
+    std::vector<std::string> out;
+    for (Recent& r : recent_read(recent_file(opt_, win_ != nullptr, true)))
+        if (r.dir && !is_remote(r.path) && still_there(r)) out.push_back(std::move(r.path));
     return out;
 }
 
@@ -1952,7 +1962,8 @@ void App::project_created() {
         return;
     }
     if (c.git) then = "git init -q" + (then.empty() ? std::string() : "; " + then);
-    folder_trust(c.dir);  // (made here, by the user: its own files theirs, trust.hpp)
+    folder_trust(c.dir);
+    folder_scripts_approve(c.dir, folder_scripts(c.dir));  // (made here, by the user: its own files theirs, trust.hpp)
     s.made = c.dir;
     if (!project_open(c.dir) && !panel_px()) panel_toggle();  // (the window's session is the new project's from here)
     if (!open.empty()) open_path(open.c_str());
@@ -2235,7 +2246,7 @@ void App::project_cells(u32 cols, u32 rows) {
         const bool waiting = s.pypi_loading && s.pypi_wanted;  // (PyPI's list on its way: not a problem)
         put(box, font, msg_row, s.left, fit_text(s.error, s.width), waiting ? ink::kMuted : ink::kError);
     } else if (s.creating) {  // (on its thread: and first, what the machine has, if that has not come)
-        const std::string what = "Creating " + s.name + (remote ? " on " + host : " in " + home_short(s.where)) +
+        const std::string what = "Creating " + s.name + (remote ? " on " + hop_label(host) : " in " + home_short(s.where)) +
                                  (s.create_wanted ? ": looking at what " + std::string(remote ? "it" : "this machine") + " has first" : std::string());
         put(box, font, msg_row, s.left, fit_text(what + "\xE2\x80\xA6", s.width), ink::kMuted);
     } else if (s.libraries_wanted) {

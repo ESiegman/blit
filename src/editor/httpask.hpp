@@ -17,7 +17,7 @@ struct HttpAsk {
     std::string url, method = "GET";
     std::vector<std::pair<std::string, std::string>> headers;
     bool has_body = false;  // (the body itself is in a file: http_curl's; or, that "", here)
-    std::string body;       // (one line of text: JSON)
+    std::string body;       // (text: no zero byte in it)
     std::string out_file;   // the answer's body written there, not given back ("": given back)
     bool follow = true;     // redirects followed (20 at most)
     i64 timeout_ms = 30'000;

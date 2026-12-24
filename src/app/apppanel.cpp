@@ -33,7 +33,10 @@
 #include "apptable.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
+#include "apparch.hpp"
 #include "apparchive.hpp"
+#include "appbinary.hpp"
+#include "archive.hpp"
 #include "appbusregs.hpp"
 #include "apprefactor.hpp"
 #include "appvalidusage.hpp"
@@ -49,6 +52,7 @@
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "tree.hpp"
@@ -73,9 +77,9 @@ constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree with
 
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder",
-                             "Reveal in the file manager"};
-const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", "", "", ""};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuCount };
+                             "Reveal in the file manager", "Browse the files inside"};
+const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", "", "", "", ""};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -577,6 +581,7 @@ std::string App::default_workdir() const {
 void App::panel_set_workdir(const std::string& path) {
     Side& s = *side_;
     if (path.empty()) return;
+    if (tree_address(path)) return browse_tree(path);  // (nothing is worked in there: beside the project)
     workspace_follow(path);  // (its workspace: settings of its own, its perspectives; appworkspaces.cpp)
     if (script_) script_dir(path);  // (DirChanged, at the next tick)
     s.tree.set_root(path);
@@ -714,7 +719,8 @@ std::string App::front_folder() const {
             const std::string full = full_path(d.file());
             if (!front_file_.empty() && full == front_file_ && !front_top_.empty() && side_->tree.top_of(front_top_) == front_top_) return front_top_;
             front_file_ = full;
-            if (std::string top = side_->tree.top_of(full); !top.empty()) front_top_ = std::move(top);
+            // (Not a commit's or an image's: git, the build and the servers stay the project's.)
+            if (std::string top = side_->tree.top_of(full); !top.empty() && !tree_address(top)) front_top_ = std::move(top);
         }
     }
     if (front_top_.empty() || side_->tree.top_of(front_top_) != front_top_) front_top_ = *root;
@@ -726,6 +732,11 @@ void App::panel_extras_set(const std::vector<std::string>& paths) {
     s.tree.set_extras(paths);
     s.touch();
     dirty_ = true;
+}
+
+void App::browse_tree(const std::string& address) {
+    if (!side_->rooted) panel_set_workdir(default_workdir());
+    remote().browse(full_path(address));
 }
 
 // The panel open at a tab (a click on the tool strip): the keyboard stays where it is.
@@ -1076,7 +1087,7 @@ void App::watch_take() {
     // none of them is a build's.)
     const auto quiet = [&](const std::string& dir) {
         if (root.empty() || !dir.starts_with(root + "/")) return false;
-        for (std::string at = dir; at.size() > root.size(); at = parent_of(at)) {
+        for (std::string at = dir; at.size() > root.size() && at.starts_with(root); at = parent_of(at)) {
             if (side_->ignored.contains(at)) return true;
             const std::string_view name = std::string_view(at).substr(at.find_last_of('/') + 1);
             if (name == ".Xil" || name.ends_with(".runs") || name.ends_with(".cache")) return true;
@@ -1119,6 +1130,7 @@ void App::watch_take() {
             }
             const bool looked = !quiet(dir) || open_in(dir, tree);  // (not a build's output: the files' look)
             if (looked) files = true;
+            if (looked && !in_git_dir(dir, root)) arch().heard(dir);  // (the architecture's rules checked again)
             if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
                 (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
                 project_heard_ = true;
@@ -1316,7 +1328,7 @@ std::string App::tree_marks_dump() {
         std::string name = path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
         if (n->dir) name += "/";
         bool dim = false;
-        for (std::string at = path; !dim && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
+        for (std::string at = path; !dim && at.size() > root.size() && at.starts_with(root); at = parent_of(at)) dim = s.ignored.contains(at);
         out += std::string(" ") + (dim ? "~" : "") + name;
         if (const auto it = s.marks.find(path); it != s.marks.end()) {
             const Side::Mark& m = it->second;
@@ -1549,6 +1561,7 @@ void App::panel_activate(const std::string& path) {
 void App::panel_begin_input(u8 kind, bool from_menu) {
     Side& s = *side_;
     FileTree::Node* node = s.tree.find(from_menu ? s.menu_target : s.selected);
+    if (const std::string at = s.tree.path_of(node); node && tree_address(at)) return notify(tree_label(at) + " is only to read", 1);
     if (kind == Side::kRename) {
         if (!node) return;
         s.input_at = s.tree.path_of(node);
@@ -1612,6 +1625,7 @@ void App::panel_trash(const std::string& path) {
     Side& s = *side_;
     FileTree::Node* node = s.tree.find(path);
     if (!node || path == s.tree.root()) return;
+    if (tree_address(path)) return notify(tree_label(path) + " is only to read", 1);
     const bool bin = FileTree::has_trash();
     // Several chosen (the one asked about among them): all of them.
     std::vector<std::string> all = std::ranges::find(s.chosen, path) != s.chosen.end() && s.chosen.size() > 1 ? s.chosen : std::vector<std::string>{path};
@@ -1682,7 +1696,10 @@ void App::panel_menu_do(u32 item) {
             if (node && !node->archive) finding().scope(kScopeFolder, node->dir ? target : parent_of(target));
             break;
         case kMenuReveal: reveal_in_file_manager(target); break;
-        case kMenuParent: panel_set_workdir(parent_of(s.tree.root())); break;
+        case kMenuInside: browse_tree(fw_address(full_path(target))); break;
+        case kMenuParent:
+            if (const std::string up = parent_of(s.tree.root()); !up.empty()) panel_set_workdir(up);  // (at the top there is none)
+            break;
         case kMenuChoose: find_open(kFindFolder); break;  // typed, with the folders listed (appfind.cpp)
         case kMenuRefresh: s.tree.refresh(); break;
         default: break;
@@ -2346,9 +2363,13 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     Side& s = *side_;
     s.menu_target = target;
     std::vector<ContextItem> items;
-    for (u32 i = 0; i < kMenuCount; ++i)
-        items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     const FileTree::Node* node = s.tree.find(target);
+    const bool read = tree_address(target);  // (in a commit or an image: only what looks at it)
+    for (u32 i = 0; i < kMenuCount; ++i) {
+        if (read && (i == kMenuNewFile || i == kMenuNewFolder || i == kMenuRename || i == kMenuTrash || i == kMenuSetRoot || i == kMenuReveal)) continue;
+        if (i == kMenuInside && !(node && !node->dir && (is_archive_name(target) || (is_remote(target) && !tree_here(target)) || binary().opens(target)))) continue;  // (elsewhere it is not read to know)
+        items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
+    }
     if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)
         items.push_back({"Open its arrays", {}, [this, target] { tables().arrays_open(target); }});
     std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
@@ -2658,7 +2679,7 @@ BLIT_PANEL(Files, 100) {
                 const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
                 if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
                     const std::string path = s.tree.path_of(n);
-                    for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
+                    for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size() && at.starts_with(root); at = parent_of(at)) dim = s.ignored.contains(at);
                     deco = plugins().script_tree_deco(path);
                     const auto it = s.marks.find(path);
                     if (it != s.marks.end() || (deco && !deco->text.empty())) {

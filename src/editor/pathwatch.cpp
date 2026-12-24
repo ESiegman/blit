@@ -84,6 +84,7 @@ struct Ear {
     void add(const std::string& dir) { here ? here->add(dir) : there->add(dir); }
     void file(const std::string& path) { here ? here->file(path) : there->file(path); }
     DirChanges take() { return here ? here->take() : there->take(); }
+    bool looks() const { return there && there->looks(); }
 };
 
 }  // namespace
@@ -225,7 +226,12 @@ bool PathWatch::Shared::watch_folder(bool made) {
         std::lock_guard lock(mu);
         underway = true;
     }
+    // (Looked at rather than watched there: every folder once more, for what
+    // changed before each was looked at first.)
+    bool sure = !spec.recursive;
+    const u64 sure_ns = now_ns() + kLookThereMs * 1'000'000ull;
     while (wait(kLookThereMs)) {
+        if (!sure && now_ns() >= sure_ns) sure = true, again |= w.looks();
         std::vector<std::string> dirs;
         const auto gather = [&] {
             DirChanges c = w.take();

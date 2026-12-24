@@ -82,14 +82,14 @@ std::string strict_json(std::string_view s) {
 }
 
 // The rows of signal's list: an object a signal (or a gap, {}); a list a group, its name first.
-void rows_of(const json::Value& e, u32 depth, std::vector<WaveRow>* out) {
+void rows_of(const json::Value& e, u32 depth, std::vector<TimingRow>* out) {
     if (e.is_array()) {
         size_t k = 0;
         u32 in = depth;
         if (e.size() && e.at(0).is_string()) {
             k = 1;
             if (!e.at(0).str().empty()) {
-                WaveRow h;
+                TimingRow h;
                 h.heading = true, h.depth = depth, h.name = std::string(e.at(0).str());
                 out->push_back(std::move(h));
             }
@@ -99,7 +99,7 @@ void rows_of(const json::Value& e, u32 depth, std::vector<WaveRow>* out) {
         return;
     }
     if (!e.is_object()) return;
-    WaveRow r;
+    TimingRow r;
     r.depth = depth;
     r.name = std::string(e["name"].str());
     r.wave = std::string(e["wave"].str());
@@ -142,7 +142,7 @@ struct Level {
     char is = 0;  // '0', '1', 'z', 'x', '=' (a value)
 };
 
-std::vector<Level> levels_of(const WaveRow& r) {
+std::vector<Level> levels_of(const TimingRow& r) {
     std::vector<Level> out;
     auto put = [&](double t, char c) {
         if (!out.empty() && out.back().is == c && c != '=') return;
@@ -170,13 +170,13 @@ std::vector<Level> levels_of(const WaveRow& r) {
     return out;
 }
 
-double end_of(const WaveRow& r) { return static_cast<double>(r.wave.size()) * r.period - r.phase; }
+double end_of(const TimingRow& r) { return static_cast<double>(r.wave.size()) * r.period - r.phase; }
 
 enum Turn : u8 { kRise, kFall, kChange };
 
 // When a signal turns so. (A clock drawn from its first cell on rises, or
 // falls, there; any other wave's start is no edge.)
-std::vector<double> turns(const WaveRow& r, u8 turn) {
+std::vector<double> turns(const TimingRow& r, u8 turn) {
     std::vector<double> out;
     const std::vector<Level> ls = levels_of(r);
     const char first = r.wave.empty() ? ' ' : r.wave[0];
@@ -313,7 +313,7 @@ void check_one(const WaveDiagram& d, TimingCheck* c) {
     // Where time is left out, in the waves it measures.
     std::vector<double> gaps;
     auto gaps_of = [&](int row) {
-        const WaveRow& r = d.rows[static_cast<size_t>(row)];
+        const TimingRow& r = d.rows[static_cast<size_t>(row)];
         for (size_t i = 0; i < r.wave.size(); ++i)
             if (r.wave[i] == '|') gaps.push_back((static_cast<double>(i) + 1) * r.period - r.phase);
     };
@@ -340,7 +340,7 @@ void check_one(const WaveDiagram& d, TimingCheck* c) {
         Moment edge;
         if (!moment_read(d, std::string_view(rule).substr(k + word.size()), &edge, &c->error)) return;
         gaps_of(c->row), gaps_of(edge.row);
-        const WaveRow& r = d.rows[static_cast<size_t>(c->row)];
+        const TimingRow& r = d.rows[static_cast<size_t>(c->row)];
         const std::vector<Level> ls = levels_of(r);
         for (const double t : edge.at) {
             // (what the edge finds: the level just before it)
@@ -382,7 +382,7 @@ void check_one(const WaveDiagram& d, TimingCheck* c) {
     c->row = row_named(d, name);
     if (c->row < 0) return void(c->error = "no signal " + name);
     gaps_of(c->row);
-    const WaveRow& r = d.rows[static_cast<size_t>(c->row)];
+    const TimingRow& r = d.rows[static_cast<size_t>(c->row)];
     const std::vector<Level> ls = levels_of(r);
     for (size_t k = 0; k < ls.size(); ++k)
         if (ls[k].is == (level == "low" ? '0' : '1')) add(ls[k].from, k + 1 < ls.size() ? ls[k + 1].from : end_of(r), k == 0 || k + 1 == ls.size());
@@ -418,7 +418,7 @@ bool wavedrom_read(std::string_view src, WaveDiagram* out, std::string* err) {
         else bad_cell = true;
     }
     for (size_t k = 0; k < out->rows.size(); ++k) {
-        const WaveRow& r = out->rows[k];
+        const TimingRow& r = out->rows[k];
         for (size_t i = 0; i < r.node.size(); ++i)
             if (std::isalpha(static_cast<unsigned char>(r.node[i]))) out->nodes.push_back({r.node[i], static_cast<int>(k), static_cast<double>(i) * r.period - r.phase});
     }

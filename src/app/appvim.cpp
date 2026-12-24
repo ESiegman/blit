@@ -17,10 +17,11 @@
 #include "appremote.hpp"
 #include "appdocs.hpp"
 #include "applibrary.hpp"
+#include "appcodenotes.hpp"
 #include "appnotelinks.hpp"
 #include "appdatagen.hpp"
-#include "appnumber.hpp"
 #include "appscriptdocs.hpp"
+#include "appscratchpad.hpp"
 #include "builds.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -248,7 +249,7 @@ void App::vim_after(u32 result) {
                 break;
             case VimRequest::kOpen: {
                 if (q.n == 1) {  // gf
-                    if (note_links().follow(pane_->doc->ed.cursor())) break;  // (a link in a note)
+                    if (note_links().follow(pane_->doc->ed.cursor()) || code_notes().follow(pane_->doc->ed.cursor(), false)) break;  // (a link in a note, or in code to one)
                     open_named(q.arg);
                     break;
                 }
@@ -339,7 +340,6 @@ void App::vim_after(u32 result) {
             case VimRequest::kScroll: {
                 const double ch = text_ch();
                 pane_->target_y = std::clamp(static_cast<double>(row_of_line(static_cast<u64>(std::max<i64>(q.n, 0)))) * ch, 0.0, std::max(max_scroll_y(), 0.0));
-                if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
                 animating_ = true;
                 scrolled = true;
                 break;
@@ -426,7 +426,7 @@ bool App::vim_list(const VimRequest& q) {
         return false;
     };
     // blit's own, for Vim's command line: :Calc EXPR, :Generate RECIPE, :Undotree, :Hex, :Scratch, :Clipboard.
-    if (is({"Calc"})) return number_tools().calc_open(q.arg), true;
+    if (is({"Calc"})) return scratchpad().open(q.arg), true;
     if (is({"Generate"})) return datagen().open(q.arg), true;
     if (is({"Undotree"})) return undo_tree_show(), true;
     if (is({"Hex"})) return hex_open(q.arg), true;

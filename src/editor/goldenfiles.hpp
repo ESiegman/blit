@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "changepick.hpp"
 #include "common.hpp"
 
 namespace blit {
@@ -63,44 +64,11 @@ std::vector<GoldenTouched> golden_touched(std::string_view changes);
 
 // ------------------------------------------------- the changes, looked over
 
-struct GoldenChange {
-    enum State : u8 { kAsked, kAccepted, kRejected };
-    u32 line = 0;                       // the expected file's line it starts at (from 0)
-    std::vector<std::string> was, now;  // its lines, each with its newline
-    std::string label;                  // the snapshot it is in, where the file has many
-    State state = kAsked;
-};
-struct GoldenFile {
-    std::string path;                 // the expected file
-    std::string received;             // the file the test left ("": the tests were run to write it)
-    bool there = true, stays = true;  // it is there; it would be, once accepted
-    bool binary = false;              // (one change, the whole file)
-    std::string before, after;
-    std::vector<GoldenChange> changes;
-};
-// One file's changes; none: the two are the same.
+using GoldenChange = PickChange;
+using GoldenFile = PickFile;
+// One file's changes, those of one snapshot together as one; none: the two
+// are the same.
 GoldenFile golden_file(std::string path, std::string received, const std::string* before, const std::string* after);
-// The expected file as decided so far (what is still asked, as it was);
-// *there: whether there is one.
-std::string golden_text(const GoldenFile& f, bool* there);
-size_t golden_asked(const GoldenFile& f);
-
-struct GoldenRow {
-    i32 file = -1, change = -1;  // (change -1: the file's heading)
-    u32 line = ~0u;              // the expected file's line (~0: none)
-};
-struct GoldenButton {
-    u32 row = 0, from = 0, to = 0;  // (bytes of that line of the text)
-    i32 file = -1, change = -1;     // (file -1: all of them)
-    bool accept = false;
-};
-struct GoldenPage {
-    std::string text;
-    std::vector<u32> off;   // runs of colour: from off[i] on, style[i]
-    std::vector<u8> style;  // (0 plain, 1 added, 2 taken away, 3 a heading, 4 quieter)
-    std::vector<GoldenRow> rows;
-    std::vector<GoldenButton> buttons;
-};
-GoldenPage golden_page(const std::vector<GoldenFile>& files, const std::string& keys, const std::function<std::string(const std::string&)>& shown);
+PickPage golden_page(const std::vector<GoldenFile>& files, const std::string& keys, const std::function<std::string(const std::string&)>& shown);
 
 }  // namespace blit

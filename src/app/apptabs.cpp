@@ -11,18 +11,22 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appbookmarks.hpp"
+#include "appcodenotes.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
+#include "appnotelive.hpp"
 #include "appemb.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
+#include "appscratchpad.hpp"
 #include "appshare.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
 #include "git.hpp"
+#include "treehost.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"
 #include "highlight.hpp"
@@ -149,11 +153,16 @@ int App::views_of(const Doc* d) const {
     return n;
 }
 
+// (Every window's: those a WindowScope has put aside too.)
 std::vector<Doc*> App::open_docs() const {
     std::vector<Doc*> out;
-    for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& d : p->docs)
+    auto take = [&](const Pane& p) {
+        for (const std::shared_ptr<Doc>& d : p.docs)
             if (std::ranges::find(out, d.get()) == out.end()) out.push_back(d.get());
+    };
+    for (const std::unique_ptr<Pane>& p : panes_) take(*p);
+    if (scope_)
+        for (const auto& [i, p] : scope_->aside) take(*p);
     return out;
 }
 
@@ -339,9 +348,10 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && script_docs().hold_close(*pane_->docs[i])) return false;  // (or a script's document being saved)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    scratchpad().save();  // (typed in a moment ago: not asked about)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->for_git() && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do or a hunk being edited closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
-        const std::string name(!pane_->doc->given.empty() ? std::string_view(pane_->doc->title) : pane_->doc->ed.path.empty() ? std::string_view("this new file") : name_in(pane_->doc->ed.path));
+        const std::string name = has_file(*pane_->doc) ? asked_name(*pane_->doc) : std::string("this new file");
         const std::string what = "Save the changes to " + name + " before closing it?";
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save"},
@@ -363,7 +373,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         SDL_ShowMessageBox(&box, &hit);
         if (hit == 0) return false;
         if (hit == 1) {
-            if (pane_->doc->address().empty()) {
+            if (!has_file(*pane_->doc)) {
                 // It needs a name first. The save dialog answers later, and
                 // the tab closes then (see the handling of user event 1).
                 close_after_save_ = true;
@@ -617,7 +627,7 @@ std::vector<std::string> App::tab_labels(const Pane& p) const {
         bool twice = false;
         for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && name_in(p.docs[k]->ed.path) == name;
         // (A long one cut to its last columns: that is where names differ.)
-        labels[i] = fit_text(twice ? with_folder(path) : name, kMaxLabel, true);
+        labels[i] = fit_text(!twice ? name : tree_address(path) ? tree_shown(path) : with_folder(path), kMaxLabel, true);
         if (p.docs[i]->gone) labels[i] += " (deleted)";
     }
     return labels;
@@ -878,8 +888,8 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp().marks_gen() * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
-                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + testing().shown_gen() * 0x2545F4914F6CDD1Dull + bookmarks().gen() * 0x8CB92BA72F3D8DD7ull + code_notes().gen() * 0xBF58476D1CE4E5B9ull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + speed().gen(doc) * 0x9E6C63D0876A9A47ull + embedded().cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
+                        (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0) + (wrap && wrap->look() ? note_live().gen(pane_->id) * 0x8CF92BA72F3D8DD7ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = testing().coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
     if (same_rows && pane_->cur_line != t.g_current && !blame && !relative && !cov) {
@@ -918,7 +928,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             const i64 line = line_at(first + r);
             if (line < 0 || static_cast<u64>(line) >= lines) continue;
             const u64 at = static_cast<u64>(line);
-            const bool head = !wrap || wrap->start_col(first + r) == 0;  // (a wrapped line's first row: its number)
+            const bool head = !wrap || (wrap->look() ? first + r == static_cast<i64>(wrap->row_of(at)) : wrap->start_col(first + r) == 0);  // (a wrapped line's first row: its number)
             // In that last cell, a bar beside lines added or changed since
             // the last commit (beside each of a wrapped line's rows), and a
             // dash where lines were taken out.
@@ -970,6 +980,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             if (const u32 mark = debug().gutter(doc, at)) sign = mark;  // a breakpoint, or where the program has stopped
             else if (const u32 test = testing().gutter(doc, at)) sign = test;  // a test defined here, as its last run went
             else if (const u32 star = bookmarks().gutter(doc, at, font)) sign = star;  // a bookmark
+            else if (const u32 noted = code_notes().gutter(doc, at, font)) sign = noted;  // a comment that is in a note
             else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
             else if (const u32 slow = speed().gutter(doc, at)) sign = slow;  // a loop not vectorized whole, a field that shares a cache line

@@ -13,16 +13,19 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "apphistory.hpp"
 #include "doc.hpp"
 #include "secretscan.hpp"
 #include "scripthooks.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
 #include "history.hpp"
 #include "remote.hpp"
+#include "throwaway.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -113,7 +116,7 @@ bool HistoryFeature::wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!workspace_.windowed() && !(own && *own)) return false;
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
-    return workspace_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || python_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
+    return workspace_.config().local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || python_.nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path) && !throwaway_path(d.ed.path);
 }
 
 u64 HistoryFeature::written() const { return work_ ? work_->written.load(std::memory_order_acquire) : 0; }
@@ -131,15 +134,22 @@ void HistoryFeature::keep_doc(Doc& d, bool saved, std::string text) {
 // Another machine's: the text it had there when it was last read, which
 // its buffer still holds (none for a file not there yet, or one being
 // saved there under a new name).
-void HistoryFeature::before_save(Doc& d) {
-    if (!wanted(d) || d.hist_disk) return;
-    d.hist_disk = true;  // (not by hist_ns: typing, or a version kept while typing, comes before the first save)
+// What another program wrote since is as much its text as what was read.
+void HistoryFeature::before_save(Doc& d, bool over) {
+    if (!wanted(d) || (d.hist_disk && !over)) return;
+    const bool first = !std::exchange(d.hist_disk, true);  // (not by hist_ns: typing, or a version kept while typing, comes before the first save)
     if (is_remote(d.ed.path)) {
-        if (d.disk_stamp && !d.renamed_from) keep_doc(d, true, std::string(d.ed.buf.loaded()));
+        if (first && d.disk_stamp && !d.renamed_from) keep_doc(d, true, std::string(d.ed.buf.loaded()));  // (what is there now, if saved over: saved_over)
         return;
     }
     std::string was;
-    if (fs_read(d.ed.path, &was, kLargest)) keep_doc(d, true, std::move(was));
+    if (fs_read(d.ed.path, &was, kLargest + 1) && was.size() <= kLargest) keep_doc(d, true, encoding_text(was, static_cast<Encoding>(d.encoding)));  // (as text, as every version is)
+}
+
+void HistoryFeature::saved_over(Doc& d, std::string was, std::string now) {
+    if (!wanted(d)) return;
+    if (!was.empty() && was.size() <= kLargest) keep_doc(d, true, encoding_text(was, static_cast<Encoding>(d.encoding)));
+    if (now.size() <= kLargest) keep_doc(d, true, std::move(now));
 }
 
 void HistoryFeature::saved(Doc& d) {

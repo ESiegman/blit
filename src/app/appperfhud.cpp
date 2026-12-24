@@ -133,7 +133,7 @@ int App::perf_wait_ms() const {
 std::vector<App::PerfLine> App::perf_lines() {
     std::vector<PerfLine> out;
     const perf::Stats st = perf::frame_stats();
-    const double budget = frame_period_ns_ ? static_cast<double>(frame_period_ns_) * 1e-6 : 1000.0 / 60;
+    const double budget = pacer_.period_ns() ? static_cast<double>(pacer_.period_ns()) * 1e-6 : 1000.0 / 60;
     auto row = [&](std::string text, u32 ink = 0, u32 style = 0) { out.push_back({std::move(text), ink, style}); };
     char b[160];
     std::snprintf(b, sizeof b, "Performance %6u fps   budget %s ms (%.0f Hz)", perf::fps(), ms(budget).c_str(), 1000.0 / budget);
@@ -141,6 +141,10 @@ std::vector<App::PerfLine> App::perf_lines() {
     std::snprintf(b, sizeof b, "frame  last %s  avg %s  p99 %s  max %s ms", ms(st.last).c_str(), ms(st.avg).c_str(), ms(st.p99).c_str(), ms(st.max).c_str());
     row(b, st.p99 > budget ? ink::kWarning.ink : 0);
     for (u32 i = 0; i < kPerfGraphRows; ++i) row("", 0);  // (the graph, drawn over these)
+    if (const std::string display = pacer_.describe(); !display.empty()) {  // (none without a window)
+        const u32 missed = pacer_.recent_dropped();
+        row("display  " + display + (pacer_.recent() ? "   dropped " + std::to_string(missed) + " of " + std::to_string(pacer_.recent()) + " moving" : ""), missed ? ink::kWarning.ink : 0);
+    }
     std::snprintf(b, sizeof b, "%-18s%8s%8s%8s", "per frame, ms", "last", "avg", "share");
     row(b, kInkMuted);
     double total = 0;
@@ -194,7 +198,7 @@ void App::perf_layout(int w, int h, FrameDesc& fd) {
     const Chrome c = chrome();
     const int gx = bx + pad, gy = by + pad + 2 * ch, gw = static_cast<int>(cols) * cw, gh = static_cast<int>(kPerfGraphRows) * ch - pt(2);
     const int bar = std::max(1, pt(2)), step = bar + std::max(1, pt(1));
-    const double budget = frame_period_ns_ ? static_cast<double>(frame_period_ns_) * 1e-6 : 1000.0 / 60;
+    const double budget = pacer_.period_ns() ? static_cast<double>(pacer_.period_ns()) * 1e-6 : 1000.0 / 60;
     const u32 n = std::min<u32>(perf::frame_count(), static_cast<u32>(std::max(1, gw / step)));
     double top = budget * 1.25;
     for (u32 i = perf::frame_count() - n; i < perf::frame_count(); ++i) top = std::max(top, perf::frame_ms(i));

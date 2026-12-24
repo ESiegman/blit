@@ -8,6 +8,8 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "protocol.hpp"
 #include "remote.hpp"
@@ -25,6 +27,24 @@ u32 g_next = 1;
 std::string parent(const std::string& p) {
     const size_t slash = p.rfind('/');
     return slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
+}
+
+// What a folder there holds, as one number: its own time does not change
+// when a file in it is written. (False: not a folder, or an agent that
+// cannot say it at once.)
+bool held_stamp(Remote& r, const std::string& dir, i64* stamp) {
+    std::vector<std::pair<std::string, std::vector<Remote::Stamped>>> folders;
+    if (!r.snapshot(dir, false, ~0u, {}, &folders) || folders.empty()) return false;
+    std::ranges::sort(folders[0].second, {}, &Remote::Stamped::name);
+    u64 h = 14695981039346656037ull;
+    const auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull, h ^= h >> 32; };
+    for (const Remote::Stamped& e : folders[0].second) {
+        for (const char c : e.name) mix(static_cast<u8>(c));
+        mix(e.dir ? 256 : 257);
+        if (!e.dir) mix(static_cast<u64>(e.modified_ns)), mix(static_cast<u64>(e.size));  // (a folder in it is looked at itself)
+    }
+    *stamp = static_cast<i64>(h >> 1);  // (never -1: none there)
+    return true;
 }
 
 }  // namespace
@@ -93,6 +113,10 @@ struct RemoteWatch::Impl {
             lock.unlock();
             std::vector<std::pair<size_t, i64>> got;
             for (size_t i = 0; i < look.size() && !st.stop_requested(); ++i) {
+                if (i64 stamp = 0; !look[i].second && held_stamp(*r, look[i].first, &stamp)) {
+                    got.emplace_back(i, stamp);
+                    continue;
+                }
                 RemoteStat s;
                 if (!r->stat(look[i].first, &s)) break;  // (the connection went: looked at once it is back)
                 got.emplace_back(i, s.kind == 0 ? -1 : s.modified_ns ^ static_cast<i64>(s.size) << 1);
@@ -214,6 +238,11 @@ DirChanges RemoteWatch::take() {
     impl_->heard.clear();
     impl_->trees.clear();
     return c;
+}
+
+bool RemoteWatch::looks() const {
+    std::lock_guard lock(impl_->mu);
+    return impl_->mode == Impl::kPoll;
 }
 
 std::string RemoteWatch::how() const {

@@ -16,11 +16,13 @@
 #include <vector>
 
 #include "common.hpp"
+#include "notecards.hpp"
 #include "notemd.hpp"
 
 namespace blit {
 
 class NoteNames;
+struct CodeNotePlace;
 class StateDb;
 struct NoteTagAt;
 
@@ -62,6 +64,11 @@ struct NoteTagUse {
 struct NoteTaskIn {
     std::string path;
     NoteTask task;
+};
+
+struct NoteCardIn {
+    std::string path;
+    NoteCard card;
 };
 
 class NotesDb {
@@ -106,12 +113,18 @@ public:
     std::vector<NoteInfo> notes();                   // by path
     std::vector<NoteTagUse> tags();                  // by name
     std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line (open_only: and those done that have an id, which others may wait for)
+    std::vector<NoteCardIn> cards();                 // by path and line
     std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
+
+    // Every link to a page of a PDF ("ds/RM0090.pdf#page=47..."), with its note and when that changed.
+    void each_pdf_link(const std::function<void(const std::string& path, i64 modified, const NoteLink& link)>& each);
 
     // For notelinks.hpp. Every link of every note, told with the note's path
     // (what it names, not its heading nor its place); each place a tag is written, by tag, then note.
     void each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each);
     std::vector<NoteTagAt> tags_at();
+    // And those to a comment's place in code (codenotes.hpp), by note, each with its line.
+    void code_links(const std::function<void(const std::string& path, u32 line, const CodeNotePlace& to)>& each);
     // The lines of other notes with a link to this one, by note; and those
     // that say its name, or another it goes by, with no link there (`most`
     // at most, *more: there are others). A line once, its first marked.

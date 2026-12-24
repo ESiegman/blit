@@ -16,10 +16,12 @@
 
 namespace blit {
 
-// Lines of an open tab (from 1, to the last of them).
+// Lines of an open tab (from 1, to the last of them); or in a trace's
+// tab, a span of it.
 struct DiagramPlace {
     u64 tab = 0;
     u32 from = 0, to = 0;
+    i64 span = -1;
 };
 
 struct DiagramNode {

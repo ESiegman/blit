@@ -31,6 +31,7 @@ namespace blit {
 class NoteNames;
 class NotesFiles;
 class NotesFeature;
+struct CodeNotePlace;
 struct NoteHeading;
 struct NoteHit;
 struct NoteLink;
@@ -47,6 +48,9 @@ public:
     ~NoteLinksFeature();
     NoteLinksFeature(const NoteLinksFeature&) = delete;
     NoteLinksFeature& operator=(const NoteLinksFeature&) = delete;
+
+    // A link to a comment's place in code, followed or peeked at (appcodenotes.cpp).
+    std::function<void(const CodeNotePlace& to, bool peek)> on_code;
 
     // (These five: LspAccess's note_... say what they do.)
     bool follow(u64 at);

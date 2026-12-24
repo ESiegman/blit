@@ -1,0 +1,15 @@
+// The Arm test board with a thermometer on its I2C bus, for thermo.c.
+/include/ "arm.dts"
+
+/ {
+	aliases {
+		thermometer = &tmp108;
+	};
+};
+
+&i2c1 {
+	tmp108: sensor@48 {
+		compatible = "ti,tmp108";
+		reg = <0x48>;
+	};
+};

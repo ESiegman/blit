@@ -2,7 +2,8 @@
 // Programs run under a pseudo-terminal: what a terminal tab runs (a shell),
 // here or, through blit's agent, on another machine; and what starting and
 // ending programs takes that the agent's do too. blit_agentcore's, which
-// the agent is built with, so it stays plain POSIX.
+// the agent is built with, so it stays plain POSIX (on Windows,
+// src/agent/windows/programs.cpp has these functions instead).
 #include <sys/types.h>
 
 #include <span>
@@ -23,6 +24,17 @@ struct Pty {
 // add to, and whose PATH is searched, in place of this process's.)
 bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, unsigned rows, unsigned cols, Pty* out,
                std::string* err, const std::vector<std::string>* base = nullptr);
+
+// Starts argv[0] on three pipes (quiet: what it writes as errors goes
+// nowhere, and `err` is -1), in a process group of its own, with every
+// signal as it is by default. The folder, the environment and `base` as
+// pty_spawn's; the descriptors are non-blocking and closed on exec.
+struct Piped {
+    pid_t pid = -1;
+    int in = -1, out = -1, err = -1;
+};
+bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
+                const std::vector<std::string>* base = nullptr);
 
 // A program's full path: `name` looked for in the folders of `path` (a
 // PATH's; none or empty: /usr/bin:/bin), a regular file that can be run;

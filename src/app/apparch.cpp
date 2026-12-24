@@ -23,6 +23,7 @@
 #include "strutil.hpp"
 #include "git.hpp"
 #include "archmodel.hpp"
+#include "archpages.hpp"
 #include "buildscan.hpp"
 #include "diagram.hpp"
 #include "fsio.hpp"
@@ -63,20 +64,6 @@ namespace {
 std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 
 i64 arch_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
-
-std::string md_escape(std::string s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '|' || c == '*' || c == '_' || c == '[' || c == ']' || c == '<' || c == '`') out += '\\';
-        out += c;
-    }
-    return out;
-}
-
-// A link to a line of a file of the project.
-std::string line_link(const std::string& root, const std::string& rel, u32 line) {
-    return "[" + md_escape(rel) + ":" + std::to_string(line) + "](" + root + "/" + rel + "#L" + std::to_string(line) + ")";
-}
 
 }  // namespace
 
@@ -164,7 +151,7 @@ void ArchFeature::coupling_show() {
             const bool src_a = std::ranges::any_of(files, [&](const ArchFile& f) { return f.path == p.a; });
             const bool src_b = std::ranges::any_of(files, [&](const ArchFile& f) { return f.path == p.b; });
             const bool link = linked.contains({p.a, p.b});
-            const std::string row = "| [" + md_escape(p.a) + "](" + top + "/" + p.a + ") | [" + md_escape(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
+            const std::string row = "| [" + arch_md(p.a) + "](" + top + "/" + p.a + ") | [" + arch_md(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
                                     " | " + std::to_string(p.of_a) + " | " + std::to_string(p.of_b) + " |\n";
             if (link) seen += row, ++ns;
             else hidden += row, ++nh;
@@ -187,13 +174,9 @@ void ArchFeature::dsm_show() {
     const std::vector<ArchFile> files = arch_files(*root);
     const std::vector<ArchDep> deps = arch_deps(files);
     if (deps.empty()) return status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1);
-    // (a level deeper while the top has fewer than three folders)
-    int depth = 1;
-    for (; depth < 4; ++depth) {
-        std::set<std::string> mods;
-        for (const ArchFile& f : files) mods.insert(arch_module(f.path, depth));
-        if (mods.size() >= 3) break;
-    }
+    std::vector<std::string> paths;
+    for (const ArchFile& f : files) paths.push_back(f.path);
+    const int depth = arch_depth(paths);
     const ArchDsm m = arch_dsm(deps, depth);
     ArchUi& u = ui();
     u.cells = m.why;
@@ -206,7 +189,7 @@ void ArchFeature::dsm_show() {
     md += "\n";
     u32 above = 0;
     for (size_t r = 0; r < n; ++r) {
-        md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + md_escape(m.names[r]) + "** \xE2\x86\xBB" : md_escape(m.names[r])) + " |";
+        md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + arch_md(m.names[r]) + "** \xE2\x86\xBB" : arch_md(m.names[r])) + " |";
         for (size_t c = 0; c < n; ++c) {
             if (r == c) md += " \xE2\x96\xA0 |";
             else if (m.cells[r][c]) {
@@ -277,8 +260,8 @@ void ArchFeature::reflexion_show() {
         for (const auto& [e, ds] : r.divergent) {
             const std::string key = e.first + ">" + e.second;
             u.edges[key] = ds;
-            md += "- **" + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
-            for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + line_link(*root, ds[k].from, ds[k].line);
+            md += "- **" + arch_md(e.first) + " \xE2\x86\x92 " + arch_md(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
+            for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(*root, ds[k].from, ds[k].line);
             md += ds.size() > 3 ? ", \xE2\x80\xA6)\n" : ")\n";
             for (const ArchDep& d : ds) {
                 BuildProblem b;
@@ -292,12 +275,12 @@ void ArchFeature::reflexion_show() {
     }
     if (!r.absent.empty()) {
         md += "## Never used\n\n";
-        for (const auto& e : r.absent) md += "- " + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "\n";
+        for (const auto& e : r.absent) md += "- " + arch_md(e.first) + " \xE2\x86\x92 " + arch_md(e.second) + "\n";
         md += "\n";
     }
     if (!r.unmapped.empty()) {
         md += "## In no part\n\nNo glob of the map matches these:\n\n";
-        for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + md_escape(r.unmapped[k]) + "\n";
+        for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + arch_md(r.unmapped[k]) + "\n";
     }
     if (!u.arch_problems) u.arch_problems = layout_.new_id();
     build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
@@ -399,7 +382,7 @@ void ArchFeature::hotspots_draw(const std::string& root, const std::vector<ArchF
                      "| file | lines | commits |\n|---|---|---|\n";
     for (size_t k = 0; k < hots.size() && k < 40; ++k) {
         if (!hots[k].commits) break;
-        md += "| [" + md_escape(hots[k].path) + "](" + root + "/" + hots[k].path + ") | " + std::to_string(hots[k].lines) + " | " + std::to_string(hots[k].commits) + " |\n";
+        md += "| [" + arch_md(hots[k].path) + "](" + root + "/" + hots[k].path + ") | " + std::to_string(hots[k].lines) + " | " + std::to_string(hots[k].commits) + " |\n";
     }
     report("hotspots", md);
     // The map: a picture tab after the report, painted on a worker.

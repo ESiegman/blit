@@ -40,11 +40,14 @@ add_library(blit_core STATIC
   findmore.cpp
   fwimage.cpp
   hexrows.cpp
+  hops.cpp
+  windowshost.cpp
   hwtools.cpp
   ioc.cpp
   itm.cpp
   job.cpp
   keymap.cpp
+  keyreport.cpp
   matlab.cpp
   mca.cpp
   memview.cpp
@@ -63,6 +66,7 @@ add_library(blit_core STATIC
   streamplot.cpp
   structedit.cpp
   threads.cpp
+  treehost.cpp
   undo.cpp
   vcpkgstate.cpp
   vim.cpp
@@ -78,6 +82,7 @@ target_link_libraries(blit_core PUBLIC blit_agentcore blit_base Threads::Threads
 # the agent's, in its folder.
 if(NOT WIN32)
   target_sources(blit_core PRIVATE
+    discarded.cpp
     filetx.cpp
     fsio.cpp
     history.cpp
@@ -88,29 +93,36 @@ if(NOT WIN32)
     blitstate.cpp
     runfeed.cpp
     statedb.cpp
+    keptoutput.cpp
     term.cpp
+    termkeep.cpp
     topology.cpp
+    unsaved.cpp
   )
   target_include_directories(blit_core PUBLIC ${CMAKE_SOURCE_DIR}/src/agent)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
+  if(BLIT_DEV)
+    # (What the tests' stand-in for a Windows machine is given: tests/fake-windows.py.)
+    set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_STANDIN=1)
+  endif()
   if(BLIT_DEV AND NOT APPLE)
     # (The tests' builds use the Linux agent built here, from these sources,
     # rather than the fetched one: remote.cpp.)
     set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
   endif()
-  # The Linux agents: fetched, or built here (cmake/agents.cmake), each
+  # Linux's agents and Windows's: fetched, or built here (cmake/agents.cmake), each
   # passed to remote.cpp as the file it embeds.
   include(${CMAKE_SOURCE_DIR}/cmake/agents.cmake)
   set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent")
-  foreach(pair x86_64:X64 aarch64:ARM64 armv7:ARMV7 riscv64:RISCV64)
+  foreach(pair x86_64:LINUX_X64 aarch64:LINUX_ARM64 armv7:LINUX_ARMV7 riscv64:LINUX_RISCV64 windows:WINDOWS)
     string(REPLACE ":" ";" pair "${pair}")
     list(GET pair 0 arch)
     list(GET pair 1 macro)
     if(BLIT_AGENT_FILE_${arch})
-      set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_LINUX_${macro}="${BLIT_AGENT_FILE_${arch}}")
+      set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_${macro}="${BLIT_AGENT_FILE_${arch}}")
       list(APPEND blit_agent_files "${BLIT_AGENT_FILE_${arch}}")
       set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BLIT_AGENT_FILE_${arch}}")
     endif()

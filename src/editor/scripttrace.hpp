@@ -79,9 +79,9 @@ std::string trace_time(u64 ns);
 
 // The Script events tab: line_hook has each line's row (its place in rows())
 // and the hook of it that the line is (-1: the row's own line); {-1, -1}: none.
-struct TraceLine {
+struct ScriptTraceLine {
     i64 row = -1, hook = -1;
 };
-void scripttrace_text(ViewText* out, std::vector<TraceLine>* lines, const ScriptTrace& trace, bool handled_only);
+void scripttrace_text(ViewText* out, std::vector<ScriptTraceLine>* lines, const ScriptTrace& trace, bool handled_only);
 
 }  // namespace blit

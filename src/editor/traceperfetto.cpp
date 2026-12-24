@@ -10,11 +10,13 @@
 // - TrackEvent: type (9: begin, end, instant, counter), track_uuid (11),
 //   name_iid (10) or name (23), category_iids (3) or categories (22),
 //   counter_value (30) or double_counter_value (44), flow_ids (47, 36),
-//   terminating_flow_ids (48), debug_annotations (4);
+//   terminating_flow_ids (48), debug_annotations (4), source_location (33)
+//   or source_location_iid (34);
 // - TrackDescriptor: uuid (1), parent_uuid (5), name (2) or static_name
 //   (10), process (3), thread (4), counter (8);
 // - InternedData: event_categories (1), event_names (2),
-//   debug_annotation_names (3), each an iid (1) and a name (2).
+//   debug_annotation_names (3), each an iid (1) and a name (2);
+//   source_locations (4), each an iid (1), file_name (2), line_number (4).
 // Interning is per sequence, cleared with its incremental state; a
 // sequence's incremental clocks (an SDK's deltas) are made absolute from
 // its clock snapshot. Checked on rocprofv3 1.4.1's (Perfetto v44) of an
@@ -146,7 +148,7 @@ struct Desc {
 };
 
 struct Seq {  // a sequence's incremental state
-    std::unordered_map<u64, std::string> names, cats, ann;
+    std::unordered_map<u64, std::string> names, cats, ann, places;
     u64 default_track = 0;
     u32 default_clock = 0;
     struct Clock {
@@ -161,7 +163,7 @@ struct Seq {  // a sequence's incremental state
 struct Ev {
     u64 track = 0, t = 0;
     u8 type = 0;  // 1 begin, 2 end, 3 instant, 4 counter
-    std::string name, cat, args;
+    std::string name, cat, args, place;
     u64 flow = 0;
     double value = 0;
 };
@@ -217,7 +219,7 @@ private:
         }
         Seq& s = seqs[seq_id];
         if (cleared || (flags & 1)) {  // (SEQ_INCREMENTAL_STATE_CLEARED)
-            s.names.clear(), s.cats.clear(), s.ann.clear();
+            s.names.clear(), s.cats.clear(), s.ann.clear(), s.places.clear();
             s.default_track = 0, s.default_clock = 0;
             for (auto& [id, c] : s.clocks) c.last = 0;
         }
@@ -295,12 +297,31 @@ private:
         }
     }
 
+    // A SourceLocation as "file:line" ("": it names no file).
+    static std::string source_of(std::string_view b, u64* iid) {
+        std::string file;
+        u64 line = 1;
+        Reader r(b);
+        Field f;
+        while (r.next(&f)) {
+            if (f.num == 1 && f.wire == 0) *iid = f.v;
+            else if (f.num == 2 && f.wire == 2) file = std::string(f.bytes);
+            else if (f.num == 4 && f.wire == 0) line = f.v;
+        }
+        return file.empty() ? file : file + ":" + std::to_string(line);
+    }
+
     void read_interned(Seq& s, std::string_view b) {
         Reader r(b);
         Field f;
         while (r.next(&f)) {
-            if (f.wire != 2 || f.num < 1 || f.num > 3) continue;
+            if (f.wire != 2 || f.num < 1 || f.num > 4) continue;
             u64 iid = 0;
+            if (f.num == 4) {
+                const std::string place = source_of(f.bytes, &iid);
+                s.places[iid] = place;
+                continue;
+            }
             std::string_view name;
             Reader q(f.bytes);
             Field g;
@@ -379,6 +400,12 @@ private:
                 case 36:
                 case 48: each_number(f, [&](u64 v) { if (!e.flow) e.flow = v; }); break;
                 case 4: annotation(s, f.bytes, &e.args); break;
+                case 33: {
+                    u64 iid = 0;
+                    e.place = source_of(f.bytes, &iid);
+                    break;
+                }
+                case 34: if (auto it = s.places.find(f.v); it != s.places.end()) e.place = it->second; break;
                 default: break;
             }
         }
@@ -484,6 +511,7 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
                 st.pop_back();
                 out->span(track(e.track), b.t, std::max(b.t, e.t), b.name.empty() ? e.name : b.name, b.flow ? (1ull << 61) | (b.flow & ((1ull << 61) - 1)) : 0,
                           (b.cat.empty() ? std::string() : b.cat + (b.args.empty() ? "" : " \xC2\xB7 ")) + b.args);
+                out->span_of(b.cat, b.place);
                 count(b.cat);
                 break;
             }

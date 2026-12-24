@@ -215,8 +215,10 @@ void ProbesFeature::choose(std::function<void()> after) {
     if (!c) c = build_.run_config();
     const Board* b = c && c->board.set ? &c->board : nullptr;
     const bool mcu = b && board_mcu(*b);
-    u.worker = std::jthread([&u, root, fpga = !mcu] {
-        Found f = list_for(root, fpga);
+    // (Listed where the boards are plugged in; written into the project.)
+    u.worker = std::jthread([&u, root, at = build_.boards_root(), fpga = !mcu] {
+        Found f = list_for(at, fpga);
+        f.root = root;
         if (fpga) rank_by_part(f, fpga_project_part(root));
         {
             std::lock_guard lock(u.mu);
@@ -233,12 +235,12 @@ void ProbesFeature::match(const Board& board, std::function<void(const Board*)> 
     if (u.busy) return go(nullptr);
     if (u.worker.joinable()) u.worker.join();
     u.busy = u.matching = true;
-    u.worker = std::jthread([&u, root = workspace_.build_root(), board, go = std::move(go)]() mutable {
+    u.worker = std::jthread([&u, root = workspace_.build_root(), at = build_.boards_root(), board, go = std::move(go)]() mutable {
         Matched m{root, std::move(board), {}, std::move(go)};
         std::vector<UsbDevice> devices;
         std::string why, there, host;
-        split_remote(root, &host, &there);
-        if (usb_list_at(root, &devices, &why)) m.rows = probes_for(m.board, probe_rows(devices, host));
+        split_remote(at, &host, &there);
+        if (usb_list_at(at, &devices, &why)) m.rows = probes_for(m.board, probe_rows(devices, host));
         {
             std::lock_guard lock(u.mu);
             u.matched = std::move(m);
@@ -285,7 +287,7 @@ void ProbesFeature::sync() {
         if (m->rows.empty()) {
             // (west's runner looks for itself, and says what it does not find.)
             if (!flash_tool_for(m->board).empty()) return m->go(&m->board);
-            status_.notify("No debug probe for " + m->board.chip + " is plugged in" + (is_remote(m->root) ? " there" : ""), 1);
+            status_.notify("No debug probe for " + m->board.chip + " is plugged in" + (is_remote(build_.boards_root()) ? " there" : ""), 1);
             return m->go(nullptr);
         }
         if (m->rows.size() == 1) {

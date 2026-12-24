@@ -285,6 +285,7 @@ struct Config {
     bool perf_hud = false;           // the performance HUD over the window: frame times, each subsystem's share, the memory (appperfhud.cpp)
     bool crash_reports = false;      // a crash of blit's own written down where only this machine has it, and offered at the next start (crash.cpp)
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
+    std::string update_channel = "stable";  // which releases: "stable", or "preview" for the ones before them too (updatekeep.hpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     std::string watch_poll = "network";  // which folders are looked at every few seconds rather than heard: "network" (NFS, SMB, sshfs), "always", "never" (watch.hpp)
     bool state_in_repo = false;      // what blit makes for a project (profiles, sizes, waves, bench results) kept in its .blit/, not blit's state folder (fsio.hpp)
@@ -320,6 +321,8 @@ struct Config {
     // than this folded as its command ends, if it did well (0: none is).
     bool term_command_times = true;
     int term_fold_over = 0;
+    bool term_keep = true;        // a terminal's program runs on when blit quits, crashes or is updated, and is joined again (termkeep.hpp, appkept.cpp)
+    double term_keep_idle = 24;   // the hours one with no blit may be idle before it ends (0: it does not)
     int term_scrollback = 10000;  // lines a terminal keeps above its screen (terminal.scrollback)
     // commands.fpga, .hdl, .mcu, .esp32, .stm32, .gpu, .matlab: each kind's
     // commands offered when the project has that kind ("auto"), always
@@ -401,10 +404,14 @@ struct Config {
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> compiler_builds;  // builds of a compiler kept away from its source, for its definition files' generated code (compdefs.hpp) and its test suites in the Tests tab (lit's, DejaGnu's): each setting's added (a relative one the open folder's)
     std::vector<std::string> check_rules;  // folders (or files) of rules shared between projects, for "Check the code against its rules" (rulecheck.hpp): each setting's added
+    std::vector<std::string> pipeline_reads;  // more commands that only read, which a pipeline built step by step runs by itself (pipechain.hpp): each setting's added
     std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
+    std::vector<std::string> docs_search_without;  // the sources "Search the documentation" starts without, as it names them (docsearch.hpp)
     std::vector<std::string> docs_sphinx;  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)
+    bool notes_live = true;               // a note opens drawn as its preview is but for the cursor's line, and is edited there (notelive.hpp)
+    int notes_new_cards = 20;              // how many cards never reviewed before a day's review begins with (appnotecards.cpp)
     std::string notes_folder = "~/Notes";  // where the notes are (notesindex.hpp): "~/" the home folder's
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)

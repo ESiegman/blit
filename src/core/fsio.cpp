@@ -18,6 +18,7 @@
 
 #include "process.hpp"
 #include "remote.hpp"
+#include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
 
@@ -27,12 +28,13 @@ namespace blit {
 
 std::string parent_of(const std::string& path) {
     std::string host, there;
-    if (split_remote(path, &host, &there)) return remote_path(host, parent_of(there));  // (another machine's: its parent there)
+    if (split_remote(path, &host, &there)) return there.size() > 1 ? remote_path(host, parent_of(there)) : std::string();  // (another machine's: its parent there)
     return dir_of(path);
 }
 
 std::string full_path(const std::string& path) {
     if (path.empty()) return {};
+    if (tree_address(path)) return tree_address_whole(path);
     if (path[0] == '/' || is_remote(path)) return path;
     // The working directory, asked for once: blit never changes its own
     // (only the programs it starts get others), and asking is a few system
@@ -278,6 +280,7 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
                 else put += static_cast<size_t>(k);
             }
         }
+        if (ok && was && ::fsync(out) != 0) ok = false, *why = errno_text(errno);  // (on disk before it takes another's place)
         if (out >= 0 && ::close(out) != 0 && ok) ok = false, *why = errno_text(errno);
         if (ok && ::rename(tmp.c_str(), target.c_str()) != 0) ok = false, *why = errno_text(errno);
         if (!ok && out >= 0) ::unlink(tmp.c_str());
@@ -351,8 +354,15 @@ std::string project_state(const std::string& root, std::string_view what) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     const std::string in_repo = dir + "/.blit/" + std::string(what);
     if (g_state_in_repo || is_remote(dir) || fs_kind(in_repo) == 2) return in_repo;
+    const std::string here = project_state_here(dir, what);
+    return here.empty() ? in_repo : here;
+}
+
+std::string project_state_here(const std::string& root, std::string_view what) {
+    std::string dir = root;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     const std::string state = blit_state_dir();
-    if (state.empty()) return in_repo;
+    if (state.empty()) return {};
     // (Named for the folder, to be found by eye, and a hash of its whole path, FNV-1a's.)
     u64 h = 0xcbf29ce484222325ull;
     for (const char c : dir) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;

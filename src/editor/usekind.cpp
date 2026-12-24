@@ -45,30 +45,30 @@ bool typed_before(std::string_view before) {
 
 }  // namespace
 
-UseKind use_kind(std::string_view line, size_t col, size_t end) {
-    if (end > line.size() || col >= end) return UseKind::kRead;
+NameUseKind use_kind(std::string_view line, size_t col, size_t end) {
+    if (end > line.size() || col >= end) return NameUseKind::kRead;
     std::string_view after = line.substr(end), before = line.substr(0, col);
     const std::string_view spaced = before;
     while (!after.empty() && (after.front() == ' ' || after.front() == '\t')) after.remove_prefix(1);
     while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
-    if (after.starts_with("(")) return UseKind::kCall;
+    if (after.starts_with("(")) return NameUseKind::kCall;
     // (A template's arguments before the call: name<int>(...).)
     if (after.starts_with("<")) {
         const size_t close = after.find('>');
-        if (close != std::string_view::npos && after.substr(close + 1).starts_with("(") && after.substr(0, close).find_first_of(";=") == std::string_view::npos) return UseKind::kCall;
+        if (close != std::string_view::npos && after.substr(close + 1).starts_with("(") && after.substr(0, close).find_first_of(";=") == std::string_view::npos) return NameUseKind::kCall;
     }
-    if (after.starts_with("++") || after.starts_with("--") || before.ends_with("++") || before.ends_with("--")) return UseKind::kWrite;
+    if (after.starts_with("++") || after.starts_with("--") || before.ends_with("++") || before.ends_with("--")) return NameUseKind::kWrite;
     static constexpr std::string_view kOps[] = {"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ":=", "**=", "//="};
     for (const std::string_view op : kOps)
-        if (after.starts_with(op)) return UseKind::kWrite;
-    if (after.starts_with("=") && !after.starts_with("==") && !after.starts_with("=>")) return UseKind::kWrite;
+        if (after.starts_with(op)) return NameUseKind::kWrite;
+    if (after.starts_with("=") && !after.starts_with("==") && !after.starts_with("=>")) return NameUseKind::kWrite;
     // (A typed declaration with a value: "x: int = 3", "let x: T = ...".)
     if (after.starts_with(":") && !after.starts_with("::")) {
         const size_t eq = after.find('=');
-        if (eq != std::string_view::npos && after.substr(eq).substr(0, 2) != "==" && after.substr(0, eq).find_first_of("(){};") == std::string_view::npos) return UseKind::kWrite;
+        if (eq != std::string_view::npos && after.substr(eq).substr(0, 2) != "==" && after.substr(0, eq).find_first_of("(){};") == std::string_view::npos) return NameUseKind::kWrite;
     }
-    if (typed_before(spaced) && (after.empty() || std::string_view(";,)[{:").find(after.front()) != std::string_view::npos)) return UseKind::kDeclare;
-    return UseKind::kRead;
+    if (typed_before(spaced) && (after.empty() || std::string_view(";,)[{:").find(after.front()) != std::string_view::npos)) return NameUseKind::kDeclare;
+    return NameUseKind::kRead;
 }
 
 std::vector<NameUse> uses_of_name(std::vector<NameUse> uses, u64 cursor, const std::function<std::string(u64, u64)>& text) {

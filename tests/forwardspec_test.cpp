@@ -28,6 +28,15 @@ int main() {
         got += std::to_string(p.port) + " " + p.where + " " + p.program + "|";
     check("lsof", got, "5000 loopback Code H|");
     got.clear();
+    for (const ListeningPort& p : listening_ports("\r\nAktive Verbindungen\r\n\r\n  Proto  Lokale Adresse         Remoteadresse          Status           PID\r\n"
+                                                  "  TCP    0.0.0.0:135            0.0.0.0:0              ABH\xC3\x96REN         1234\r\n"
+                                                  "  TCP    127.0.0.1:8000         0.0.0.0:0              ABH\xC3\x96REN         4242\r\n"
+                                                  "  TCP    192.168.1.5:22         192.168.1.9:50110      HERGESTELLT     3000\r\n"
+                                                  "  TCP    [::]:135               [::]:0                 ABH\xC3\x96REN         1234\r\n"
+                                                  "  UDP    0.0.0.0:123            *:*                                    900\r\n"))
+        got += std::to_string(p.port) + " " + p.where + " " + p.program + "|";
+    check("Windows's netstat", got, "135 all process 1234|8000 loopback process 4242|");
+    got.clear();
     for (const PrintedPort& p : ports_printed("  Local:   http://localhost:5173/  and listening on port 3000"))
         got += std::to_string(p.port) + " " + p.url + "|";
     check("printed", got, "5173 http://localhost:5173/|3000 |");

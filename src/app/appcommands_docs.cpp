@@ -14,14 +14,19 @@
 #include "appaudio.hpp"
 #include "appdevdocs.hpp"
 #include "appdocs.hpp"
+#include "appdocsearch.hpp"
 #include "appdocsets.hpp"
 #include "appimage.hpp"
 #include "appjson.hpp"
 #include "applibrary.hpp"
 #include "appcite.hpp"
+#include "appcodenotes.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appnotelive.hpp"
+#include "appnoteresults.hpp"
 #include "apppicturelink.hpp"
+#include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
@@ -32,6 +37,7 @@
 #include "apppdf.hpp"
 #include "appreport.hpp"
 #include "appscriptdocs.hpp"
+#include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 
@@ -40,7 +46,11 @@ namespace blit {
 BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
     cmds.own("Refresh the document a script provides", {}, [this] { script_docs().refresh_front(); });
-    cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
+    cmds.own("Show two PDF pages side by side", {}, [this] { pdfs().spread(); }).needs |= kNeedPdf;
+    cmds.own("Pin the PDF page beside the others", {}, [this] { pdfs().pin(); }).needs |= kNeedPdf;
+    cmds.own("Save the PDF passage to its note", {}, [this] { pdfs().save(false); }).needs |= kNeedPdf;
+    cmds.own("Save the PDF passage to a note\xE2\x80\xA6", {}, [this] { pdfs().save(true); }).needs |= kNeedPdf;
+    cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { doc_search().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });
     cmds.own("Open the notes", {}, [this] { notes().open(); });
@@ -55,9 +65,21 @@ BLIT_COMMANDS(Docs, 1500) {
         else notes().tasks();
     });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
+    cmds.own("Live note editing (on or off)", {}, [this] { note_live().toggle(); }).state = [this] { return pane_->doc && note_live().on(*pane_->doc) ? 1 : 0; };
+    using Live = NoteLiveFeature;
+    for (const auto& [title, what] : {std::pair{"Indent the list item", Live::kItemIn}, {"Outdent the list item", Live::kItemOut}, {"Move the list item up", Live::kItemUp},
+                                      {"Move the list item down", Live::kItemDown}, {"Go to the next table cell", Live::kCellNext}, {"Go to the table cell before", Live::kCellBefore}})
+        cmds.own(title, {}, [this, what] { note_live().run(what); }).needs |= kNeedText;
+    cmds.own("Review the cards in notes", {}, [this] { note_cards().review(); });
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
-    cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
-    cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
+    cmds.own("Move this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(true); }).needs |= kNeedText;
+    cmds.own("Copy this comment to a note\xE2\x80\xA6", {}, [this] { code_notes().put(false); }).needs |= kNeedText;
+    cmds.own("Follow the link to a note", {}, [this] {
+        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), false, true)) note_links().follow_here();
+    }).needs |= kNeedText;
+    cmds.own("Peek at the linked note", {}, [this] {
+        if (Doc* d = pane_->doc; !code_notes().follow(d->ed.cursor(), true, true)) note_links().peek_here();
+    }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
     cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;
@@ -71,6 +93,8 @@ BLIT_COMMANDS(Docs, 1500) {
     });
     cmds.own("Insert a citation\xE2\x80\xA6", {}, [this] { cites().insert(); }).needs |= kNeedText;
     cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
+    cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
+    cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
@@ -82,6 +106,11 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Run the SQL statement", {}, [this] { sql().run_statement(); }).needs |= kNeedSql;
     cmds.own("Run the SQL file", {}, [this] { sql().run_file(); }).needs |= kNeedSql;
     cmds.own("Stop the SQL that runs", {}, [this] { sql().stop(); }).needs |= kNeedSql;
+    cmds.own("Open the request scratchpad", {}, [this] { requests().open_scratchpad(); });
+    cmds.own("Send the request", {}, [this] { requests().send(); }).needs |= kNeedHttp;
+    cmds.own("Stop the request", {}, [this] { requests().stop(); });
+    cmds.own("Keep a secret for requests\xE2\x80\xA6", {}, [this] { requests().secret_keep(); }).needs |= kNeedHttp;
+    cmds.own("Forget a secret for requests\xE2\x80\xA6", {}, [this] { requests().secret_forget(); }).needs |= kNeedHttp;
     cmds.own("Show as a tree", {}, [this] { json_trees().tree_open(); }).needs |= kNeedJson;
     cmds.own("Read the bytes as messages\xE2\x80\xA6", {}, [this] { messages().open(); });
     cmds.own("Show the system log", {}, [this] { system_log().open(); });

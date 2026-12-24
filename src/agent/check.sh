@@ -1,8 +1,8 @@
 #!/bin/sh
-# Whether the Linux agents were built from these sources, and whether
+# Whether the agents were built from these sources, and whether
 # they are the ones src/agent/agents.cmake names.
 #
-#   src/agent/check.sh [DIR]    each DIR/blit-agent-linux-* checked (DIR:
+#   src/agent/check.sh [DIR]    each DIR/blit-agent-* checked (DIR:
 #                               agents/bin, where build.sh builds them, when
 #                               there is one, else build/agents, where
 #                               cmake/agents.cmake fetches them): exit 1 if
@@ -27,14 +27,14 @@ src=$(cd "$here/.." && pwd)
 top=$(cd "$src/.." && pwd)
 bin=$top/agents/bin
 [ -d "$bin" ] || bin=$top/build/agents
-# (The agent's sources, from src/: its own (agent/*.cpp and agent/*.hpp,
-# not this folder's scripts or agents.cmake, which names the agents built
+# (The agent's sources, from src/: its own (agent/*.cpp and agent/*.hpp, and
+# all of Windows's part, agent/windows/; not this folder's scripts or agents.cmake, which names the agents built
 # from them) and all of blit_agentcore's (agentcore/, its source list
 # with them), each its path and its contents, in order.)
 hash() {
     (
         cd "$src"
-        for f in agent/*.cpp agent/*.hpp agentcore/*.cpp agentcore/*.hpp agentcore/sources.txt; do
+        for f in agent/*.cpp agent/*.hpp agent/windows/* agent/windows/include/* agent/windows/include/*/* agentcore/*.cpp agentcore/*.hpp agentcore/sources.txt; do
             [ -f "$f" ] && echo "$f"
         done
     ) | LC_ALL=C sort -u | while read -r f; do
@@ -50,8 +50,9 @@ fi
 if [ "${1:-}" = --manifest ]; then
     dir=${2:-$bin}
     bad=0
-    for arch in x86_64 aarch64 armv7 riscv64; do
+    for arch in x86_64 aarch64 armv7 riscv64 windows; do
         f=$dir/blit-agent-linux-$arch
+        [ $arch = windows ] && f=$dir/blit-agent-windows-x86_64.exe
         want=$(sed -n "s/^set(BLIT_AGENT_SHA256_$arch \"\([0-9a-f]*\)\")$/\1/p" "$here/agents.cmake")
         if [ ! -f "$f" ]; then
             echo "none   ${f##*/}: not in $dir"
@@ -71,7 +72,7 @@ fi
 [ $# -gt 0 ] && bin=$1
 [ -d "$bin" ] || { echo "no agents in $bin: src/agent/build.sh builds them, a configure fetches them" >&2; exit 1; }
 stale=0
-for f in "$bin"/blit-agent-linux-*; do
+for f in "$bin"/blit-agent-*; do
     got=$(LC_ALL=C grep -a -o 'blit-agent-source [0-9a-f]*' "$f" | head -1 | cut -d' ' -f2)
     if [ "$got" = "$want" ]; then
         echo "ok     ${f##*/}"

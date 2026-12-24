@@ -118,7 +118,7 @@ time in turn (build, flash, sim, bench, test, run, then all again) and
 
 Numbers are kept at each commit as well, the last 50,000 of them: each
 build's time, warnings and errors, and the size of the program a build
-that went well made; each task's time when it goes well; each memory
+that went well made (that size outside git too); each task's time when it goes well; each memory
 region's bytes used when the size view reads a firmware ("Show where the
 bytes are"); an FPGA build's resources, its worst slacks, each clock's
 fastest frequency and its power (as its Results tab reads them); and
