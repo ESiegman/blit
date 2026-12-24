@@ -6,6 +6,7 @@
 # header of a library above cannot be included at all, and
 # .github/ci/layers.py checks the includes against the links).
 add_library(blit_base STATIC
+  confine.cpp
   csv.cpp
   json.cpp
   mainqueue.cpp

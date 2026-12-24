@@ -674,7 +674,8 @@ The run imports the module's own code first, but not its `if __name__ ==
 "__main__":` part. It runs with the project's Python and stops after
 five seconds. It only runs on the function it is turned on for, since
 code with side effects (writing files, a GPU) runs each time. The same
-command turns it off. It works on files on this machine.
+command turns it off. It works on files on this machine. MATLAB and Octave
+files have the same ([Live values](matlab.md#live-values)).
 
 #### Code variants
 
