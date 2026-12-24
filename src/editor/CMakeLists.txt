@@ -269,6 +269,7 @@ target_sources(blit PRIVATE
   logpoints.cpp
   loginpath.cpp
   logread.cpp
+  logtable.cpp
   matrixedit.cpp
   mdtable.cpp
   memsnap.cpp
@@ -406,6 +407,8 @@ target_sources(blit PRIVATE
   custominsnsets.cpp
   insnheader.cpp
   insnuse.cpp
+  regexengines.cpp
+  regexpcre2.cpp
   regextest.cpp
   selpipe.cpp
   texttransform.cpp

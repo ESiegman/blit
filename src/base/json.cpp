@@ -258,6 +258,7 @@ struct Doc::Parser {
                 // (a line, a column, an id): those are read by hand. The
                 // rest go to strtod; the text is NUL-terminated, being a
                 // std::string, so it cannot run off the end.
+                const char* const began = p;
                 const char* q = p;
                 const bool neg = q < end && *q == '-';
                 if (neg) ++q;
@@ -277,6 +278,7 @@ struct Doc::Parser {
                 }
                 const u32 me = add(Type::Number);
                 d.nodes_[me].num = v;
+                d.nodes_[me].str_at = static_cast<u32>(began - d.text_.data()), d.nodes_[me].str_len = static_cast<u32>(p - began);
                 *out = me;
                 return true;
             }
@@ -327,6 +329,10 @@ i64 Value::integer(i64 otherwise) const {
     const double v = doc_->nodes_[node_].num;
     if (!(v > -9.2e18 && v < 9.2e18)) return otherwise;
     return static_cast<i64>(v);
+}
+
+std::string_view Value::number_text() const {
+    return type() == Type::Number ? doc_->str_of(doc_->nodes_[node_]) : std::string_view();
 }
 
 std::string_view Value::str() const {
