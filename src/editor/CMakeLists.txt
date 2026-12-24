@@ -17,6 +17,8 @@ target_sources(blit PRIVATE
   benchres.cpp
   audiofile.cpp
   audioview.cpp
+  bazel.cpp
+  bazeltests.cpp
   bibtex.cpp
   boardcmd.cpp
   boardsketch.cpp
@@ -613,6 +615,7 @@ target_sources(blit PRIVATE
   slxflow.cpp
   slxpage.cpp
   snippet.cpp
+  spack.cpp
   spell.cpp
   sphinxinv.cpp
   spice.cpp

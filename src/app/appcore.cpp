@@ -244,7 +244,9 @@
 #include "builds.hpp"
 #include "appspell.hpp"
 #include "appprojbox.hpp"
+#include "appbazel.hpp"
 #include "appcmake.hpp"
+#include "appspack.hpp"
 #include "appclang.hpp"
 #include "apptest.hpp"
 #include "appcpp.hpp"
@@ -1301,7 +1303,10 @@ struct App::Lent final : AppCore {
                 if (d->machine) app.machine().fill(*d);
     }
     std::string script_gpu_insn(const std::string& mnemonic) override { return app.script_gpu_insn(mnemonic); }
-    void cmake_server_args(LspServer* s, const std::string& folder) override { app.cmake().server_args(s, folder); }
+    void cmake_server_args(LspServer* s, const std::string& folder) override {
+        app.cmake().server_args(s, folder);
+        app.bazel().server_starts(*s, folder);
+    }
     std::vector<LspServer> folder_lsp_servers(const std::string& folder) override { return app.folder_lsp_servers(folder); }
     std::string folder_of(const std::string& path) override { return app.panel_extras_top(full_path(path)); }
     void place_shown(u64 line, u64 col) override { app.show_place(line, col); }
@@ -2364,6 +2369,8 @@ struct App::Features {
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     CmakeFeature cmake{core, core, core, core, core, core, core, core};
+    BazelFeature bazel{core, core, core, core};
+    SpackFeature spack{core, core, core, core, core};
     ProjFeature proj_boxes{core, core, core, core, core, core, core};
     SpellFeature spelling{core, core, core, core, core, core};
     LibraryFeature doc_library{core, core, core, core};
@@ -2622,6 +2629,8 @@ SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
 TestsFeature& App::testing() { return features().testing; }
 ClangFeature& App::clang_tools() { return features().clang_tools; }
 CmakeFeature& App::cmake() { return features().cmake; }
+BazelFeature& App::bazel() { return features().bazel; }
+SpackFeature& App::spack() { return features().spack; }
 ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }

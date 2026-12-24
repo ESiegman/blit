@@ -4,7 +4,8 @@
 // says, "[%f/%t] " unless it is set: the finished edges and the total, at
 // the start of each line it prints (on a terminal, "\r" then the line then
 // "\x1b[K", one line redrawn). CMake's Makefiles generator prints "[ 42%]"
-// (its cmake_echo_color --progress-num lines). Anything else in brackets
+// (its cmake_echo_color --progress-num lines), Bazel "[1,204 / 5,310] " (its
+// UiStateTracker: actions done and known so far, thousands apart). Anything else in brackets
 // at a line's start ("[INFO]", "[3/x]") is not progress.
 #include "ninjaprogress.hpp"
 
@@ -24,12 +25,17 @@ std::string_view skip_escapes(std::string_view s) {
     return s;
 }
 
-// Digits at `i` (at most 9 of them), as a number; false for none.
+// Digits at `i` (at most 9 of them, a comma between thousands passed over),
+// as a number; false for none.
 bool number(std::string_view s, size_t& i, u32* out) {
-    const size_t from = i;
+    const auto digit = [&](size_t k) { return k < s.size() && s[k] >= '0' && s[k] <= '9'; };
+    size_t digits = 0;
     u64 n = 0;
-    while (i < s.size() && s[i] >= '0' && s[i] <= '9' && i - from < 9) n = n * 10 + static_cast<u64>(s[i++] - '0');
-    if (i == from || (i < s.size() && s[i] >= '0' && s[i] <= '9')) return false;
+    while (digits < 9 && (digit(i) || (digits && s.substr(i).starts_with(',') && digit(i + 1) && digit(i + 2) && digit(i + 3) && !digit(i + 4)))) {
+        if (s[i] == ',') ++i;
+        n = n * 10 + static_cast<u64>(s[i++] - '0'), ++digits;
+    }
+    if (!digits || digit(i)) return false;
     *out = static_cast<u32>(n);
     return true;
 }
@@ -43,8 +49,9 @@ bool build_steps_line(std::string_view line, BuildSteps* out) {
     while (i < line.size() && line[i] == ' ') ++i;  // (CMake right-aligns its percent: "[  5%]")
     u32 a = 0;
     if (!number(line, i, &a) || i >= line.size()) return false;
-    if (line[i] == '/') {  // Ninja's [done/total]
-        ++i;
+    const bool apart = line.substr(i).starts_with(" / ");  // (Bazel's)
+    if (line[i] == '/' || apart) {  // Ninja's [done/total]
+        i += apart ? 3 : 1;
         u32 b = 0;
         if (!number(line, i, &b) || i >= line.size() || line[i] != ']' || b == 0 || a > b) return false;
         *out = BuildSteps{a, b, -1};

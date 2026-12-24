@@ -4,7 +4,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 
 On this page:
 
-- [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
+- [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Bazel](#bazel) · [Spack environments](#spack-environments) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
 - [Tests](#tests): [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
@@ -18,7 +18,9 @@ make (with its targets), autotools and Ninja for C, C++ and HIP,
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
 for a package with a `__main__`, and `uv run --script` for a script with
 PEP 723's `# /// script` block, which names its own dependencies), and
-[Cargo](rust.md#building-and-running) for Rust, and the tasks of two task
+[Cargo](rust.md#building-and-running) for Rust, [Bazel](#bazel) for any
+language its rules have, the [Spack environment](#spack-environments) all of
+them run in, and the tasks of two task
 runners, [just and pixi](#just-and-pixi). Other languages' build systems are
 init.lua's to add, with `blit.build.add` (below). A build preset whose
 folder has not been configured yet (a fresh clone) configures it first
@@ -496,6 +498,66 @@ target are clangd's too; the test list has that folder's CTest tests
 alone; the assembly view takes that folder's commands first; each of its
 executables has a **Run NAME** task under CMake, which F5 debugs; and the
 Target row lists its targets from the answer, without running anything.
+
+### Bazel
+
+A folder with `MODULE.bazel`, `WORKSPACE.bazel` or `WORKSPACE` is a Bazel
+workspace, and nothing in it has to be set up for blit. Its Build tab has:
+
+- **Build** (`bazel build //...`), **Test** and **Clean**;
+- **Build a target…**, **Run a program…** and **Test a target…**, which ask
+  Bazel for the workspace's targets, those that macros make too, and run the
+  one chosen;
+- a row for each program its `BUILD` files write out, up to 40, read from
+  the files themselves without starting Bazel. **Run //src:app** builds a C++,
+  Rust or Swift program with `-c dbg` and runs it from `bazel-bin` with its
+  target's `args`. F5 debugs it, and a breakpoint set in the source stops it
+  (the paths Bazel compiles with are turned back into the workspace's). Another
+  language's program is run by `bazel run`.
+
+The [Tests tab](#tests) lists each test target, by package,
+as `bazel query` gives them. Running them all is `bazel test //...`, which runs
+again only what a change reaches and leaves out tests tagged `manual`; one
+chosen runs by itself, `manual` or not. A failed test shows what it printed, and
+one that does not build the compiler's own errors. The marks beside the text are
+at each test's rule in its `BUILD` file, and at each `TEST()` of a C++ source,
+which stands for the whole target. A test of a native program is debugged as
+any other.
+
+clangd needs each file's compile command, which Bazel keeps to itself. When a
+C or C++ file of the workspace is first opened, blit asks for them
+(`bazel aquery`: nothing is built) and keeps a `compile_commands.json` in its own
+cache; it asks again when a `BUILD` file, a `.bzl` file, `MODULE.bazel` or
+`.bazelrc` is saved in blit. The assembly view and the checkers read the same one. A header that
+a rule generates is there once it has been built. A workspace with a
+`compile_commands.json` of its own keeps it, as does one with a CMake configuration
+chosen. "Write compile_commands.json from Bazel" (`\rZ`) writes one into the
+workspace, for other programs or for a workspace on another machine.
+
+To answer any of this Bazel runs the workspace's own rules, so blit asks it nothing
+until the folder is [trusted](plugins.md#trusting-a-folder). Without Bazel
+installed the targets are still listed, and the Tests tab says what is missing.
+
+### Spack environments
+
+A folder with a `spack.yaml` has its [Spack](https://spack.io) environment
+active in all that blit starts there, once the folder is
+[trusted](plugins.md#trusting-a-folder): builds, runs, tests, terminals, language servers and
+the debugger. CMake finds its packages (`CMAKE_PREFIX_PATH`), its programs are
+on the PATH, and clangd reads its headers for a file that no
+`compile_commands.json` names. An environment with no view (`view: false`)
+has its packages loaded one by one.
+
+`spack` itself is taken from the PATH, else from `SPACK_ROOT`, `~/spack`,
+`~/Dev/spack`, `~/src/spack` or `/opt/spack`; its shell support need not be set
+up. The Build tab's **Install**, **Concretize** and **Installed packages** run it
+on the folder's environment. Once something is installed, the language
+servers start again with it. Where Spack is not found, the
+environment has an error or nothing in it is installed yet, a message says so.
+
+"Choose the Spack environment…" (`\rY`) takes one of Spack's named environments
+for the project instead (those of `spack env list`), or none; it is remembered.
+On another machine all of this is that machine's Spack.
 
 ### Patterns of your own
 
@@ -1014,7 +1076,7 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 pytest` of the [project's Python](python.md#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
 `python3 -m pytest`), Rust's ([cargo test or
-nextest](rust.md#tests)), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
+nextest](rust.md#tests)), [Bazel's test targets](#bazel), and [Vitest's and Jest's](typescript.md#vitest-and-jest)
 (each package's own runner, from its `node_modules`), and a compiler's
 [lit, FileCheck and DejaGnu suites](compiler-tests.md), and [hardware
 tests](hardware-tests.md) (`*.hw.lua`), once for each board. A Build tab task that runs the tests (`make

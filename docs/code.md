@@ -52,13 +52,15 @@ after is those around blit's own. What it adds comes from
 sources there (`module load rocm`, `export CUDA_HOME=...`) once you trust
 the folder, and as it was then (see Trusting a folder in plugins.md), direnv's
 `.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
-tools and variables as mise trusts its file. The project's folder is the
-nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
-`.git`. A server is looked for on that PATH first, so a clangd or a ruff
+tools and variables as mise trusts its file, and its
+[Spack environment](build-and-test.md#spack-environments). The project's folder is the
+nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions`,
+`spack.yaml` or `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
-project's environment before its server starts, three seconds at most.
+project's environment before its server starts, three seconds at most (thirty
+for Spack's, which is slower to answer).
 It is asked again when one of those files changes (an `.envrc` edited,
-then allowed, a `mise.toml`, a `.env`): what starts next has the new one
+then allowed, a `mise.toml`, a `.env`, a `spack.yaml`): what starts next has the new one
 once it has come, and meanwhile the one before.
 A terminal's shell has its variables; a command a terminal runs (a task,
 a run configuration, the tests) exports them on its line, after the login

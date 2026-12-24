@@ -22,6 +22,8 @@
 #include "appconcept.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
+#include "appbazel.hpp"
+#include "appspack.hpp"
 #include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
@@ -99,6 +101,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Show what the compiler definition expands to", {}, [this] { compiler_defs().expand(); });
     cmds.own("Go to a compiler definition\xE2\x80\xA6", {}, [this] { compiler_defs().find(); });
     cmds.own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake().choose(); });
+    cmds.own("Choose the Spack environment\xE2\x80\xA6", {}, [this] { spack().choose(); });
+    cmds.own("Write compile_commands.json from Bazel", {}, [this] { bazel().write(); });
     cmds.own("Show the assembly beside the file", {}, [this] { assembly().asm_open(); });
     cmds.own("Compile this file", {}, [this] { clang_tools().compile_this_file(); });
     cmds.own("Show CMake's cache", {}, [this] { cxx_tools().cmake_cache_show(); });

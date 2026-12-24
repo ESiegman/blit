@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 JOBS = 3.5  # (how many at once a machine's -j 4 is worth, on its 3 cores)
-DEBUGGER = re.compile(r"build|rust|cosimdebug|debug(:\d+/\d+)?")
+DEBUGGER = re.compile(r"build|rust|cosimdebug|spackbazel|debug(:\d+/\d+)?")
 
 
 def main(argv):
