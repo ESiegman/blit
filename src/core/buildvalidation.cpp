@@ -410,6 +410,11 @@ void BuildScan::validation_end() {
     key += '\0';
     key += without_handles(m.message);
     for (const BuildNote& n : m.notes) key += '\0' + without_handles(n.message);
+    add_counted(std::move(m), std::move(key));
+}
+
+// A problem found, unless one with the same key was: that one counted.
+void BuildScan::add_counted(BuildProblem m, std::string key) {
     if (const auto it = val_seen_.find(key); it != val_seen_.end()) {
         BuildProblem& first = it->second;
         ++first.count;

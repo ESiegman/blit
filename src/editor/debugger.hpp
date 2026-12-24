@@ -38,6 +38,7 @@ class DeviceDesk;  // (devicedesk.hpp)
 struct DeviceClaim;
 struct DeviceLeft;
 struct ScriptDebugger;
+struct GpuLanesJob;  // (debugger.cpp)
 struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
@@ -378,7 +379,7 @@ public:
     // Memory written as it is, asked for at once: nothing asked for later comes before it (false: it could not be).
     void debug_write_bytes(u64 addr, const std::string& bytes, std::function<void(bool ok)> then);
     // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
-    void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
+    void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then, bool framed = true);  // (framed: in the frame shown)
     // The data views' (appdebugdata.cpp). The vector registers of the frame
     // chosen, or why not; the thread and function chosen while stopped, in
     // words ("main, worker 2"), and that thread and frame's number as a key.
@@ -510,16 +511,20 @@ public:
     void debug_waves_open();   // "Show the GPU's waves"
     void debug_waves_fill();
     bool debug_waves_key(const SDL_KeyboardEvent& k);  // Enter on a wave: it is the current thread; / filters
+    void debug_gpu_ask(const std::vector<std::string>& lines, std::function<void(std::vector<std::string> said)> then);
+    std::string debug_gpu_choose(int lane) const;
     void debug_lanes_ask();
+    void debug_lanes_each(std::vector<int> lanes, std::vector<std::string> commands, std::function<bool()> wanted, std::function<void(size_t row, size_t command, bool ok, const std::string& out)> said,
+                          std::function<void()> done);
+    void debug_lanes_next(const std::shared_ptr<GpuLanesJob>& job, size_t row);
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_vregs_fill();
     void debug_lanevals_open();  // "Show a value in each GPU lane…"
     void debug_lanevals_fill();
-    void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
     void debug_request_overdue();  // (a request not answered after a while, while stopped: said, and asked about)
-    void debug_toggle_hip_errors();
+    void debug_toggle_gpu_errors();
     void debug_disasm_ask(bool from_ip = false);
     void debug_disasm_render(u64 at);
     void debug_disasm_custom();
@@ -531,6 +536,9 @@ public:
     void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
+    void debug_memory_read(i64 line, i32 byte);
+    void debug_memory_gpu(u64 addr, u64 count, i64 line, i32 byte);
+    void debug_memory_value(const std::string& expr, const std::string& name, const std::string& space);
     void debug_memory_write();
     void debug_memory_type();
     void debug_watch_open(u32 w, i32 k);
@@ -641,7 +649,7 @@ private:
     Host& host_;
     u64& gen_;
     std::shared_ptr<State> s_;
-    bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
+    bool catch_gpu_ = true;  // a failed HIP or CUDA call stops the program, in each session ("Stop when a HIP or CUDA call fails")
     bool nan_traps_ = false;  // "Stop at the first NaN": each native session's floating-point exceptions trapped, a Python one's NumPy made to raise
 };
 

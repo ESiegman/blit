@@ -1,0 +1,32 @@
+========= COMPUTE-SANITIZER
+========= Error: Race reported between Write access at sum(int *, int *)+0x90 in /p/src/block.cu:41
+=========     and Read access at sum(int *, int *)+0x100 in /p/src/block.cu:51 [508 hazards]
+=========
+========= RACECHECK SUMMARY: 1 hazard displayed (1 error, 0 warnings)
+========= COMPUTE-SANITIZER
+========= Warning: (Warp Level Programming) Potential RAW hazard detected at __shared__ 0x8c in block (0,0,0) :
+=========     Write Thread (35,0,0) at sum(int *, int *)+0x90 in /p/src/warp.cu:44
+=========     Read Thread (32,0,0) at sum(int *, int *)+0x120 in /p/src/warp.cu:56
+=========     Current Value : 35
+=========
+========= COMPUTE-SANITIZER
+========= Uninitialized __global__ memory read of size 4 bytes
+=========     at add(int *)+0x70 in /p/src/init.cu:9
+=========     by thread (31,0,0) in block (1,0,0)
+=========     Address 0x7f3c7ec000fc
+=========
+=========  Unused __global__ memory in allocation 0x7fed9f400000 of size 100 bytes
+=========     Not written 80 bytes at offset 0x14 (0x7fed9f400014)
+=========     80% of allocation were unused.
+=========
+========= COMPUTE-SANITIZER
+========= Barrier error detected. Invalid arguments
+=========     at __cuda_sm70_warpsync+0x30
+=========     by thread (0,0,0) in block (0,0,0)
+=========     Device Frame:__syncwarp(unsigned int)+0xf0 in /usr/local/cuda/include/sm_30_intrinsics.hpp:110
+=========     Device Frame:mine(int *)+0x3c0 in /p/src/sync.cu:48
+=========
+========= Barrier called by threads starting at (32,0,0) in block (1,0,0), (active mask: 0xffffffff) at mine()+0x2b0 in /p/src/sync.cu:36
+========= Error: process didn't terminate successfully
+========= Target application returned an error
+========= ERROR SUMMARY: 3 errors

@@ -151,7 +151,7 @@ std::vector<std::string> command_words(std::string_view cmd);
 
 // What gdb printed of a value without its "$12 = " (and its last newline).
 std::string gdb_value(std::string_view printed);
-// The lane values' grid: a heading (lane, work-item, each expression),
+// The lane values' grid: a heading (lane, work-item (`item`), each expression),
 // then a line a lane: its values, "-" for a lane not active. *odd: for each
 // line, the byte ranges of the values that differ from what most active
 // lanes have (none where they all agree).
@@ -161,7 +161,8 @@ struct LaneRow {
     std::string pos;                  // its work-item ("[5,0,0]"), "" if not known
     std::vector<std::string> values;  // (by expression)
 };
-std::vector<std::string> lane_grid(const std::vector<std::string>& exprs, const std::vector<LaneRow>& rows, std::vector<std::vector<std::pair<u32, u32>>>* odd);
+std::vector<std::string> lane_grid(const std::vector<std::string>& exprs, const std::vector<LaneRow>& rows, std::vector<std::vector<std::pair<u32, u32>>>* odd,
+                                   std::string_view item = "work-item");
 // "a; b[i]; c": the expressions asked for, each trimmed.
 std::vector<std::string> lane_exprs(std::string_view typed);
 

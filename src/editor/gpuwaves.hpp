@@ -1,5 +1,5 @@
-// The GPU's waves as rocgdb lists them (`info threads`), for the Waves view
-// (debugger.cpp): each wave's dispatch, work-group, kernel and place,
+// The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps
+// are gpudebug.cpp's), for the Waves view (debugger.cpp): each wave's dispatch, work-group, kernel and place,
 // grouped by dispatch, then kernel, then file and line, the wave that
 // stopped (gdb's current thread) and its group first.
 #pragma once
@@ -12,8 +12,14 @@
 
 namespace blit {
 
+// What a vendor calls its waves and what they are in.
+struct GpuWords {
+    std::string_view wave = "wave", waves = "waves", group = "work-group", dispatch = "dispatch", dispatches = "dispatches", item = "work-item";
+};
+
 struct GpuWave {
     i64 thread = 0;        // gdb's thread number
+    std::string unit;      // where it runs, said in the thread's place ("device 0 sm 1 warp 2"); "" the thread's number
     bool current = false;  // gdb's current thread ("*")
     std::string id;        // agent:queue:dispatch:wave ("1:1:1:3")
     std::string dispatch;  // agent:queue:dispatch ("1:1:1")
@@ -35,7 +41,7 @@ std::vector<GpuWave> read_gpu_waves(std::string_view info_threads);
 // waves whose work-group and number ("(3,0,0)/1") have it in them, or with
 // a colon, a dispatch's ("1:1:2:"). root: the project's folder, its files
 // shown from it ("src/saxpy.hip:12", not rocgdb's whole path).
-std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root = {});
+std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root = {}, const GpuWords& words = {});
 
 // rocgdb's `info lanes` (the current wave's): each lane, active or not.
 struct GpuLane {
@@ -60,6 +66,7 @@ std::string gpu_lane_cells(u64 exec, int count, std::vector<int>* lane_at);
 struct GpuVectorRegs {
     std::vector<std::string> names;
     std::vector<std::vector<u32>> values;
+    std::vector<bool> missing;  // (by lane, where each was asked alone: those that could not be read)
 };
 GpuVectorRegs read_vector_registers(std::string_view text);
 
@@ -76,9 +83,6 @@ struct GpuDumpWave {
 };
 std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text);
 
-// rocgdb's address spaces (`local#0x10`): `typed`'s, its name taken off
-// the front into *space (global, the default, as none), true when it has one.
-bool gpu_address_space(std::string_view typed, std::string* space, std::string* rest);
 // The bytes of gdb's `x/Nxb` (each line an address, a colon, then bytes as
 // 0x2a), `count` of them: -1 for those it did not print (it could not read).
 std::vector<int> read_gdb_x_bytes(std::string_view text, size_t count);

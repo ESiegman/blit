@@ -1,0 +1,1313 @@
+=== says blit-debugger: gdb (cuda-gdb)
+=== focus 1099511627776:5
+=== lane cuda device (\d+) sm (\d+) warp (\d+)(?: lane (\d+))?
+=== reason attach
+=== thread 0x10000000000
+>>> threads
+{"threads": [{"id": 1, "name": ""}, {"id": 1099511627776, "name": "CUDA Warp 0:0:0"}, {"id": 1099511627777, "name": "CUDA Warp 0:0:1"}, {"id": 1099511627778, "name": "CUDA Warp 0:0:2"}, {"id": 1099511627779, "name": "CUDA Warp 0:0:3"}, {"id": 1099511631872, "name": "CUDA Warp 0:1:0"}, {"id": 1099511631873, "name": "CUDA Warp 0:1:1"}]}
+>>> cuda device sm warp lane
+device 0, sm 0, warp 0, lane 5
+>>> info cuda kernels
+  Kernel Dev Grid Status   SMs Mask GridDim BlockDim Invocation                                      
+*      0   0    1 Active 0x00000003 (3,1,1) (64,1,1) vadd(a=0x7fffb0000000, b=0x7fffb0001000, n=168) 
+>>> info cuda warps device all sm all
+  Wp Active Lanes Mask Divergent Lanes Mask          Active PC Kernel BlockIdx First Active ThreadIdx 
+Device 0 SM 0
+   0        0xffffffff           0x00000000 0x00007fff25a00630      0  (0,0,0)                (0,0,0) 
+   1        0xffffffff           0x00000000 0x00007fff25a003d0      0  (0,0,0)               (32,0,0) 
+   2        0xffffffff           0x00000000 0x00007fff25a00630      0  (1,0,0)                (0,0,0) 
+   3        0xffffffff           0x00000000 0x00007fff25a003d0      0  (1,0,0)               (32,0,0) 
+Device 0 SM 1
+   0        0xffffffff           0x00000000 0x00007fff25a00630      0  (2,0,0)                (0,0,0) 
+   1        0x000000ff           0xffffff00 0x00007fff25a00630      0  (2,0,0)               (32,0,0) 
+>>> info cuda threads kernel all block all thread all
+  BlockIdx ThreadIdx To BlockIdx ThreadIdx Count                 PC Filename  Line 
+Kernel 0
+*  (0,0,0)   (0,0,0)     (0,0,0)  (31,0,0)    32 0x00007fff25a00630  vadd.cu    10 
+   (0,0,0)  (32,0,0)     (0,0,0)  (63,0,0)    32 0x00007fff25a003d0  vadd.cu     9 
+   (1,0,0)   (0,0,0)     (1,0,0)  (31,0,0)    32 0x00007fff25a00630  vadd.cu    10 
+   (1,0,0)  (32,0,0)     (1,0,0)  (63,0,0)    32 0x00007fff25a003d0  vadd.cu     9 
+   (2,0,0)   (0,0,0)     (2,0,0)  (39,0,0)    40 0x00007fff25a00630  vadd.cu    10 
+   (2,0,0)  (40,0,0)     (2,0,0)  (63,0,0)    24 0x00007fff25a00700  vadd.cu    12 
+>>> info cuda devices
+  Dev PCI Bus/Dev ID                  Name Description SM Type SMs Warps/SM Lanes/Warp Max Regs/Lane Active SMs Mask 
+*   0        01:00.0 NVIDIA A100-SXM4-40GB   GA100GL-A   sm_80   2        4         32           255      0x00000003 
+>>> info cuda sms
+  SM  Active Warps Mask 
+Device 0
+*  0 0x000000000000000f 
+   1 0x0000000000000003 
+>>> set cuda api_failures stop
+>>> 1 | stackTrace
+{"stackFrames": [{"id": 0, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> cuda device 0 sm 0 warp 0
+CUDA focus unchanged.
+>>> 0:0:0:5 | info cuda lanes
+  Ln  State         PC         ThreadIdx       Exception      
+Device 0 SM 0 Warp 0
+   0 active 0x00007fff25a00630   (0,0,0)         None         
+   1 active 0x00007fff25a00630   (1,0,0)         None         
+   2 active 0x00007fff25a00630   (2,0,0)         None         
+   3 active 0x00007fff25a00630   (3,0,0)         None         
+   4 active 0x00007fff25a00630   (4,0,0)         None         
+*  5 active 0x00007fff25a00630   (5,0,0) Warp Illegal Address 
+   6 active 0x00007fff25a00630   (6,0,0)         None         
+   7 active 0x00007fff25a00630   (7,0,0)         None         
+   8 active 0x00007fff25a00630   (8,0,0)         None         
+   9 active 0x00007fff25a00630   (9,0,0)         None         
+  10 active 0x00007fff25a00630  (10,0,0)         None         
+  11 active 0x00007fff25a00630  (11,0,0)         None         
+  12 active 0x00007fff25a00630  (12,0,0)         None         
+  13 active 0x00007fff25a00630  (13,0,0)         None         
+  14 active 0x00007fff25a00630  (14,0,0)         None         
+  15 active 0x00007fff25a00630  (15,0,0)         None         
+  16 active 0x00007fff25a00630  (16,0,0)         None         
+  17 active 0x00007fff25a00630  (17,0,0)         None         
+  18 active 0x00007fff25a00630  (18,0,0)         None         
+  19 active 0x00007fff25a00630  (19,0,0)         None         
+  20 active 0x00007fff25a00630  (20,0,0)         None         
+  21 active 0x00007fff25a00630  (21,0,0)         None         
+  22 active 0x00007fff25a00630  (22,0,0)         None         
+  23 active 0x00007fff25a00630  (23,0,0)         None         
+  24 active 0x00007fff25a00630  (24,0,0)         None         
+  25 active 0x00007fff25a00630  (25,0,0)         None         
+  26 active 0x00007fff25a00630  (26,0,0)         None         
+  27 active 0x00007fff25a00630  (27,0,0)         None         
+  28 active 0x00007fff25a00630  (28,0,0)         None         
+  29 active 0x00007fff25a00630  (29,0,0)         None         
+  30 active 0x00007fff25a00630  (30,0,0)         None         
+  31 active 0x00007fff25a00630  (31,0,0)         None         
+>>> 0:0:0:5 | stackTrace
+{"stackFrames": [{"id": 0, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:0:0:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "107.5"}, {"variablesReference": 0, "name": "i", "value": "5"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 0 warp 1
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (0,0,0), thread (37,0,0), device 0, sm 0, warp 1, lane 5]
+0x00007fff25a003d0	9	        float s = a[i] + b[i];
+>>> 0:0:1:5 | info cuda lanes
+  Ln  State         PC         ThreadIdx Exception 
+Device 0 SM 0 Warp 1
+   0 active 0x00007fff25a003d0  (32,0,0)    None   
+   1 active 0x00007fff25a003d0  (33,0,0)    None   
+   2 active 0x00007fff25a003d0  (34,0,0)    None   
+   3 active 0x00007fff25a003d0  (35,0,0)    None   
+   4 active 0x00007fff25a003d0  (36,0,0)    None   
+*  5 active 0x00007fff25a003d0  (37,0,0)    None   
+   6 active 0x00007fff25a003d0  (38,0,0)    None   
+   7 active 0x00007fff25a003d0  (39,0,0)    None   
+   8 active 0x00007fff25a003d0  (40,0,0)    None   
+   9 active 0x00007fff25a003d0  (41,0,0)    None   
+  10 active 0x00007fff25a003d0  (42,0,0)    None   
+  11 active 0x00007fff25a003d0  (43,0,0)    None   
+  12 active 0x00007fff25a003d0  (44,0,0)    None   
+  13 active 0x00007fff25a003d0  (45,0,0)    None   
+  14 active 0x00007fff25a003d0  (46,0,0)    None   
+  15 active 0x00007fff25a003d0  (47,0,0)    None   
+  16 active 0x00007fff25a003d0  (48,0,0)    None   
+  17 active 0x00007fff25a003d0  (49,0,0)    None   
+  18 active 0x00007fff25a003d0  (50,0,0)    None   
+  19 active 0x00007fff25a003d0  (51,0,0)    None   
+  20 active 0x00007fff25a003d0  (52,0,0)    None   
+  21 active 0x00007fff25a003d0  (53,0,0)    None   
+  22 active 0x00007fff25a003d0  (54,0,0)    None   
+  23 active 0x00007fff25a003d0  (55,0,0)    None   
+  24 active 0x00007fff25a003d0  (56,0,0)    None   
+  25 active 0x00007fff25a003d0  (57,0,0)    None   
+  26 active 0x00007fff25a003d0  (58,0,0)    None   
+  27 active 0x00007fff25a003d0  (59,0,0)    None   
+  28 active 0x00007fff25a003d0  (60,0,0)    None   
+  29 active 0x00007fff25a003d0  (61,0,0)    None   
+  30 active 0x00007fff25a003d0  (62,0,0)    None   
+  31 active 0x00007fff25a003d0  (63,0,0)    None   
+>>> 0:0:1:5 | stackTrace
+{"stackFrames": [{"id": 1, "line": 9, "column": 0, "instructionPointerReference": "0x7fff25a003d0", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:0:1:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "<optimized out>"}, {"variablesReference": 0, "name": "i", "value": "37"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 0 warp 2
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (1,0,0), thread (5,0,0), device 0, sm 0, warp 2, lane 5]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:0:2:5 | info cuda lanes
+  Ln  State         PC         ThreadIdx Exception 
+Device 0 SM 0 Warp 2
+   0 active 0x00007fff25a00630   (0,0,0)    None   
+   1 active 0x00007fff25a00630   (1,0,0)    None   
+   2 active 0x00007fff25a00630   (2,0,0)    None   
+   3 active 0x00007fff25a00630   (3,0,0)    None   
+   4 active 0x00007fff25a00630   (4,0,0)    None   
+*  5 active 0x00007fff25a00630   (5,0,0)    None   
+   6 active 0x00007fff25a00630   (6,0,0)    None   
+   7 active 0x00007fff25a00630   (7,0,0)    None   
+   8 active 0x00007fff25a00630   (8,0,0)    None   
+   9 active 0x00007fff25a00630   (9,0,0)    None   
+  10 active 0x00007fff25a00630  (10,0,0)    None   
+  11 active 0x00007fff25a00630  (11,0,0)    None   
+  12 active 0x00007fff25a00630  (12,0,0)    None   
+  13 active 0x00007fff25a00630  (13,0,0)    None   
+  14 active 0x00007fff25a00630  (14,0,0)    None   
+  15 active 0x00007fff25a00630  (15,0,0)    None   
+  16 active 0x00007fff25a00630  (16,0,0)    None   
+  17 active 0x00007fff25a00630  (17,0,0)    None   
+  18 active 0x00007fff25a00630  (18,0,0)    None   
+  19 active 0x00007fff25a00630  (19,0,0)    None   
+  20 active 0x00007fff25a00630  (20,0,0)    None   
+  21 active 0x00007fff25a00630  (21,0,0)    None   
+  22 active 0x00007fff25a00630  (22,0,0)    None   
+  23 active 0x00007fff25a00630  (23,0,0)    None   
+  24 active 0x00007fff25a00630  (24,0,0)    None   
+  25 active 0x00007fff25a00630  (25,0,0)    None   
+  26 active 0x00007fff25a00630  (26,0,0)    None   
+  27 active 0x00007fff25a00630  (27,0,0)    None   
+  28 active 0x00007fff25a00630  (28,0,0)    None   
+  29 active 0x00007fff25a00630  (29,0,0)    None   
+  30 active 0x00007fff25a00630  (30,0,0)    None   
+  31 active 0x00007fff25a00630  (31,0,0)    None   
+>>> 0:0:2:5 | stackTrace
+{"stackFrames": [{"id": 2, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:0:2:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "203.5"}, {"variablesReference": 0, "name": "i", "value": "69"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 0 warp 3
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (1,0,0), thread (37,0,0), device 0, sm 0, warp 3, lane 5]
+0x00007fff25a003d0	9	        float s = a[i] + b[i];
+>>> 0:0:3:5 | info cuda lanes
+  Ln  State         PC         ThreadIdx Exception 
+Device 0 SM 0 Warp 3
+   0 active 0x00007fff25a003d0  (32,0,0)    None   
+   1 active 0x00007fff25a003d0  (33,0,0)    None   
+   2 active 0x00007fff25a003d0  (34,0,0)    None   
+   3 active 0x00007fff25a003d0  (35,0,0)    None   
+   4 active 0x00007fff25a003d0  (36,0,0)    None   
+*  5 active 0x00007fff25a003d0  (37,0,0)    None   
+   6 active 0x00007fff25a003d0  (38,0,0)    None   
+   7 active 0x00007fff25a003d0  (39,0,0)    None   
+   8 active 0x00007fff25a003d0  (40,0,0)    None   
+   9 active 0x00007fff25a003d0  (41,0,0)    None   
+  10 active 0x00007fff25a003d0  (42,0,0)    None   
+  11 active 0x00007fff25a003d0  (43,0,0)    None   
+  12 active 0x00007fff25a003d0  (44,0,0)    None   
+  13 active 0x00007fff25a003d0  (45,0,0)    None   
+  14 active 0x00007fff25a003d0  (46,0,0)    None   
+  15 active 0x00007fff25a003d0  (47,0,0)    None   
+  16 active 0x00007fff25a003d0  (48,0,0)    None   
+  17 active 0x00007fff25a003d0  (49,0,0)    None   
+  18 active 0x00007fff25a003d0  (50,0,0)    None   
+  19 active 0x00007fff25a003d0  (51,0,0)    None   
+  20 active 0x00007fff25a003d0  (52,0,0)    None   
+  21 active 0x00007fff25a003d0  (53,0,0)    None   
+  22 active 0x00007fff25a003d0  (54,0,0)    None   
+  23 active 0x00007fff25a003d0  (55,0,0)    None   
+  24 active 0x00007fff25a003d0  (56,0,0)    None   
+  25 active 0x00007fff25a003d0  (57,0,0)    None   
+  26 active 0x00007fff25a003d0  (58,0,0)    None   
+  27 active 0x00007fff25a003d0  (59,0,0)    None   
+  28 active 0x00007fff25a003d0  (60,0,0)    None   
+  29 active 0x00007fff25a003d0  (61,0,0)    None   
+  30 active 0x00007fff25a003d0  (62,0,0)    None   
+  31 active 0x00007fff25a003d0  (63,0,0)    None   
+>>> 0:0:3:5 | stackTrace
+{"stackFrames": [{"id": 3, "line": 9, "column": 0, "instructionPointerReference": "0x7fff25a003d0", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:0:3:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "<optimized out>"}, {"variablesReference": 0, "name": "i", "value": "101"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 1 warp 0
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (5,0,0), device 0, sm 1, warp 0, lane 5]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:0:5 | info cuda lanes
+  Ln  State         PC         ThreadIdx Exception 
+Device 0 SM 1 Warp 0
+   0 active 0x00007fff25a00630   (0,0,0)    None   
+   1 active 0x00007fff25a00630   (1,0,0)    None   
+   2 active 0x00007fff25a00630   (2,0,0)    None   
+   3 active 0x00007fff25a00630   (3,0,0)    None   
+   4 active 0x00007fff25a00630   (4,0,0)    None   
+*  5 active 0x00007fff25a00630   (5,0,0)    None   
+   6 active 0x00007fff25a00630   (6,0,0)    None   
+   7 active 0x00007fff25a00630   (7,0,0)    None   
+   8 active 0x00007fff25a00630   (8,0,0)    None   
+   9 active 0x00007fff25a00630   (9,0,0)    None   
+  10 active 0x00007fff25a00630  (10,0,0)    None   
+  11 active 0x00007fff25a00630  (11,0,0)    None   
+  12 active 0x00007fff25a00630  (12,0,0)    None   
+  13 active 0x00007fff25a00630  (13,0,0)    None   
+  14 active 0x00007fff25a00630  (14,0,0)    None   
+  15 active 0x00007fff25a00630  (15,0,0)    None   
+  16 active 0x00007fff25a00630  (16,0,0)    None   
+  17 active 0x00007fff25a00630  (17,0,0)    None   
+  18 active 0x00007fff25a00630  (18,0,0)    None   
+  19 active 0x00007fff25a00630  (19,0,0)    None   
+  20 active 0x00007fff25a00630  (20,0,0)    None   
+  21 active 0x00007fff25a00630  (21,0,0)    None   
+  22 active 0x00007fff25a00630  (22,0,0)    None   
+  23 active 0x00007fff25a00630  (23,0,0)    None   
+  24 active 0x00007fff25a00630  (24,0,0)    None   
+  25 active 0x00007fff25a00630  (25,0,0)    None   
+  26 active 0x00007fff25a00630  (26,0,0)    None   
+  27 active 0x00007fff25a00630  (27,0,0)    None   
+  28 active 0x00007fff25a00630  (28,0,0)    None   
+  29 active 0x00007fff25a00630  (29,0,0)    None   
+  30 active 0x00007fff25a00630  (30,0,0)    None   
+  31 active 0x00007fff25a00630  (31,0,0)    None   
+>>> 0:1:0:5 | stackTrace
+{"stackFrames": [{"id": 4, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:1:0:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "299.5"}, {"variablesReference": 0, "name": "i", "value": "133"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 1 warp 1
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (37,0,0), device 0, sm 1, warp 1, lane 5]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:5 | info cuda lanes
+  Ln   State           PC         ThreadIdx Exception 
+Device 0 SM 1 Warp 1
+   0   active  0x00007fff25a00630  (32,0,0)    None   
+   1   active  0x00007fff25a00630  (33,0,0)    None   
+   2   active  0x00007fff25a00630  (34,0,0)    None   
+   3   active  0x00007fff25a00630  (35,0,0)    None   
+   4   active  0x00007fff25a00630  (36,0,0)    None   
+*  5   active  0x00007fff25a00630  (37,0,0)    None   
+   6   active  0x00007fff25a00630  (38,0,0)    None   
+   7   active  0x00007fff25a00630  (39,0,0)    None   
+   8 divergent 0x00007fff25a00700  (40,0,0)    None   
+   9 divergent 0x00007fff25a00700  (41,0,0)    None   
+  10 divergent 0x00007fff25a00700  (42,0,0)    None   
+  11 divergent 0x00007fff25a00700  (43,0,0)    None   
+  12 divergent 0x00007fff25a00700  (44,0,0)    None   
+  13 divergent 0x00007fff25a00700  (45,0,0)    None   
+  14 divergent 0x00007fff25a00700  (46,0,0)    None   
+  15 divergent 0x00007fff25a00700  (47,0,0)    None   
+  16 divergent 0x00007fff25a00700  (48,0,0)    None   
+  17 divergent 0x00007fff25a00700  (49,0,0)    None   
+  18 divergent 0x00007fff25a00700  (50,0,0)    None   
+  19 divergent 0x00007fff25a00700  (51,0,0)    None   
+  20 divergent 0x00007fff25a00700  (52,0,0)    None   
+  21 divergent 0x00007fff25a00700  (53,0,0)    None   
+  22 divergent 0x00007fff25a00700  (54,0,0)    None   
+  23 divergent 0x00007fff25a00700  (55,0,0)    None   
+  24 divergent 0x00007fff25a00700  (56,0,0)    None   
+  25 divergent 0x00007fff25a00700  (57,0,0)    None   
+  26 divergent 0x00007fff25a00700  (58,0,0)    None   
+  27 divergent 0x00007fff25a00700  (59,0,0)    None   
+  28 divergent 0x00007fff25a00700  (60,0,0)    None   
+  29 divergent 0x00007fff25a00700  (61,0,0)    None   
+  30 divergent 0x00007fff25a00700  (62,0,0)    None   
+  31 divergent 0x00007fff25a00700  (63,0,0)    None   
+>>> 0:1:1:5 | stackTrace
+{"stackFrames": [{"id": 5, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:1:1:5 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "347.5"}, {"variablesReference": 0, "name": "i", "value": "165"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 0 warp 0 lane 9
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (0,0,0), thread (9,0,0), device 0, sm 0, warp 0, lane 9]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:0:0:9 | info cuda lanes
+  Ln  State         PC         ThreadIdx       Exception      
+Device 0 SM 0 Warp 0
+   0 active 0x00007fff25a00630   (0,0,0)         None         
+   1 active 0x00007fff25a00630   (1,0,0)         None         
+   2 active 0x00007fff25a00630   (2,0,0)         None         
+   3 active 0x00007fff25a00630   (3,0,0)         None         
+   4 active 0x00007fff25a00630   (4,0,0)         None         
+   5 active 0x00007fff25a00630   (5,0,0) Warp Illegal Address 
+   6 active 0x00007fff25a00630   (6,0,0)         None         
+   7 active 0x00007fff25a00630   (7,0,0)         None         
+   8 active 0x00007fff25a00630   (8,0,0)         None         
+*  9 active 0x00007fff25a00630   (9,0,0)         None         
+  10 active 0x00007fff25a00630  (10,0,0)         None         
+  11 active 0x00007fff25a00630  (11,0,0)         None         
+  12 active 0x00007fff25a00630  (12,0,0)         None         
+  13 active 0x00007fff25a00630  (13,0,0)         None         
+  14 active 0x00007fff25a00630  (14,0,0)         None         
+  15 active 0x00007fff25a00630  (15,0,0)         None         
+  16 active 0x00007fff25a00630  (16,0,0)         None         
+  17 active 0x00007fff25a00630  (17,0,0)         None         
+  18 active 0x00007fff25a00630  (18,0,0)         None         
+  19 active 0x00007fff25a00630  (19,0,0)         None         
+  20 active 0x00007fff25a00630  (20,0,0)         None         
+  21 active 0x00007fff25a00630  (21,0,0)         None         
+  22 active 0x00007fff25a00630  (22,0,0)         None         
+  23 active 0x00007fff25a00630  (23,0,0)         None         
+  24 active 0x00007fff25a00630  (24,0,0)         None         
+  25 active 0x00007fff25a00630  (25,0,0)         None         
+  26 active 0x00007fff25a00630  (26,0,0)         None         
+  27 active 0x00007fff25a00630  (27,0,0)         None         
+  28 active 0x00007fff25a00630  (28,0,0)         None         
+  29 active 0x00007fff25a00630  (29,0,0)         None         
+  30 active 0x00007fff25a00630  (30,0,0)         None         
+  31 active 0x00007fff25a00630  (31,0,0)         None         
+>>> 0:0:0:9 | stackTrace
+{"stackFrames": [{"id": 6, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:0:0:9 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "113.5"}, {"variablesReference": 0, "name": "i", "value": "9"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> cuda device 0 sm 1 warp 1 lane 40 !
+Invalid coordinates requested. CUDA focus unchanged.
+>>> cuda device 0 sm 1 warp 1 lane 0
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (32,0,0), device 0, sm 1, warp 1, lane 0]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:0 | info registers general
+R0             0xa0                160
+R1             0x10a0              4256
+R2             0x20a0              8352
+R3             0xa0                160
+R4             0x40a0              16544
+R5             0x50a0              20640
+R6             0x43aa0000          1135214592
+R7             0x70a0              28832
+R8             0x80a0              32928
+R9             0x90a0              37024
+R10            0xa0a0              41120
+R11            0xb0a0              45216
+R12            0xc0a0              49312
+R13            0xd0a0              53408
+R14            0xe0a0              57504
+R15            0xf0a0              61600
+>>> 0:1:1:0 | print i
+$1 = 160
+>>> 0:1:1:0 | print s
+$2 = 340
+>>> cuda device 0 sm 1 warp 1 lane 1
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (33,0,0), device 0, sm 1, warp 1, lane 1]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:1 | info registers general
+R0             0xa1                161
+R1             0x10a1              4257
+R2             0x20a1              8353
+R3             0xa1                161
+R4             0x40a1              16545
+R5             0x50a1              20641
+R6             0x43aac000          1135263744
+R7             0x70a1              28833
+R8             0x80a1              32929
+R9             0x90a1              37025
+R10            0xa0a1              41121
+R11            0xb0a1              45217
+R12            0xc0a1              49313
+R13            0xd0a1              53409
+R14            0xe0a1              57505
+R15            0xf0a1              61601
+>>> 0:1:1:1 | print i
+$3 = 161
+>>> 0:1:1:1 | print s
+$4 = 341.5
+>>> cuda device 0 sm 1 warp 1 lane 2
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (34,0,0), device 0, sm 1, warp 1, lane 2]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:2 | info registers general
+R0             0xa2                162
+R1             0x10a2              4258
+R2             0x20a2              8354
+R3             0xa2                162
+R4             0x40a2              16546
+R5             0x50a2              20642
+R6             0x43ab8000          1135312896
+R7             0x70a2              28834
+R8             0x80a2              32930
+R9             0x90a2              37026
+R10            0xa0a2              41122
+R11            0xb0a2              45218
+R12            0xc0a2              49314
+R13            0xd0a2              53410
+R14            0xe0a2              57506
+R15            0xf0a2              61602
+>>> 0:1:1:2 | print i
+$5 = 162
+>>> 0:1:1:2 | print s
+$6 = 343
+>>> cuda device 0 sm 1 warp 1 lane 3
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (35,0,0), device 0, sm 1, warp 1, lane 3]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:3 | info registers general
+R0             0xa3                163
+R1             0x10a3              4259
+R2             0x20a3              8355
+R3             0xa3                163
+R4             0x40a3              16547
+R5             0x50a3              20643
+R6             0x43ac4000          1135362048
+R7             0x70a3              28835
+R8             0x80a3              32931
+R9             0x90a3              37027
+R10            0xa0a3              41123
+R11            0xb0a3              45219
+R12            0xc0a3              49315
+R13            0xd0a3              53411
+R14            0xe0a3              57507
+R15            0xf0a3              61603
+>>> 0:1:1:3 | info cuda lanes
+  Ln   State           PC         ThreadIdx Exception 
+Device 0 SM 1 Warp 1
+   0   active  0x00007fff25a00630  (32,0,0)    None   
+   1   active  0x00007fff25a00630  (33,0,0)    None   
+   2   active  0x00007fff25a00630  (34,0,0)    None   
+*  3   active  0x00007fff25a00630  (35,0,0)    None   
+   4   active  0x00007fff25a00630  (36,0,0)    None   
+   5   active  0x00007fff25a00630  (37,0,0)    None   
+   6   active  0x00007fff25a00630  (38,0,0)    None   
+   7   active  0x00007fff25a00630  (39,0,0)    None   
+   8 divergent 0x00007fff25a00700  (40,0,0)    None   
+   9 divergent 0x00007fff25a00700  (41,0,0)    None   
+  10 divergent 0x00007fff25a00700  (42,0,0)    None   
+  11 divergent 0x00007fff25a00700  (43,0,0)    None   
+  12 divergent 0x00007fff25a00700  (44,0,0)    None   
+  13 divergent 0x00007fff25a00700  (45,0,0)    None   
+  14 divergent 0x00007fff25a00700  (46,0,0)    None   
+  15 divergent 0x00007fff25a00700  (47,0,0)    None   
+  16 divergent 0x00007fff25a00700  (48,0,0)    None   
+  17 divergent 0x00007fff25a00700  (49,0,0)    None   
+  18 divergent 0x00007fff25a00700  (50,0,0)    None   
+  19 divergent 0x00007fff25a00700  (51,0,0)    None   
+  20 divergent 0x00007fff25a00700  (52,0,0)    None   
+  21 divergent 0x00007fff25a00700  (53,0,0)    None   
+  22 divergent 0x00007fff25a00700  (54,0,0)    None   
+  23 divergent 0x00007fff25a00700  (55,0,0)    None   
+  24 divergent 0x00007fff25a00700  (56,0,0)    None   
+  25 divergent 0x00007fff25a00700  (57,0,0)    None   
+  26 divergent 0x00007fff25a00700  (58,0,0)    None   
+  27 divergent 0x00007fff25a00700  (59,0,0)    None   
+  28 divergent 0x00007fff25a00700  (60,0,0)    None   
+  29 divergent 0x00007fff25a00700  (61,0,0)    None   
+  30 divergent 0x00007fff25a00700  (62,0,0)    None   
+  31 divergent 0x00007fff25a00700  (63,0,0)    None   
+>>> 0:1:1:3 | stackTrace
+{"stackFrames": [{"id": 7, "line": 10, "column": 0, "instructionPointerReference": "0x7fff25a00630", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:1:1:3 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "s", "value": "344.5"}, {"variablesReference": 0, "name": "i", "value": "163"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> 0:1:1:3 | print i
+$7 = 163
+>>> 0:1:1:3 | print s
+$8 = 344.5
+>>> cuda device 0 sm 1 warp 1 lane 4
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (36,0,0), device 0, sm 1, warp 1, lane 4]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:4 | info registers general
+R0             0xa4                164
+R1             0x10a4              4260
+R2             0x20a4              8356
+R3             0xa4                164
+R4             0x40a4              16548
+R5             0x50a4              20644
+R6             0x43ad0000          1135411200
+R7             0x70a4              28836
+R8             0x80a4              32932
+R9             0x90a4              37028
+R10            0xa0a4              41124
+R11            0xb0a4              45220
+R12            0xc0a4              49316
+R13            0xd0a4              53412
+R14            0xe0a4              57508
+R15            0xf0a4              61604
+>>> 0:1:1:4 | print i
+$9 = 164
+>>> 0:1:1:4 | print s
+$10 = 346
+>>> cuda device 0 sm 1 warp 1 lane 5
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (37,0,0), device 0, sm 1, warp 1, lane 5]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:5 | info registers general
+R0             0xa5                165
+R1             0x10a5              4261
+R2             0x20a5              8357
+R3             0xa5                165
+R4             0x40a5              16549
+R5             0x50a5              20645
+R6             0x43adc000          1135460352
+R7             0x70a5              28837
+R8             0x80a5              32933
+R9             0x90a5              37029
+R10            0xa0a5              41125
+R11            0xb0a5              45221
+R12            0xc0a5              49317
+R13            0xd0a5              53413
+R14            0xe0a5              57509
+R15            0xf0a5              61605
+>>> 0:1:1:5 | print i
+$11 = 165
+>>> 0:1:1:5 | print s
+$12 = 347.5
+>>> cuda device 0 sm 1 warp 1 lane 6
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (38,0,0), device 0, sm 1, warp 1, lane 6]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:6 | info registers general
+R0             0xa6                166
+R1             0x10a6              4262
+R2             0x20a6              8358
+R3             0xa6                166
+R4             0x40a6              16550
+R5             0x50a6              20646
+R6             0x43ae8000          1135509504
+R7             0x70a6              28838
+R8             0x80a6              32934
+R9             0x90a6              37030
+R10            0xa0a6              41126
+R11            0xb0a6              45222
+R12            0xc0a6              49318
+R13            0xd0a6              53414
+R14            0xe0a6              57510
+R15            0xf0a6              61606
+>>> 0:1:1:6 | print i
+$13 = 166
+>>> 0:1:1:6 | print s
+$14 = 349
+>>> cuda device 0 sm 1 warp 1 lane 7
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (39,0,0), device 0, sm 1, warp 1, lane 7]
+0x00007fff25a00630	10	        a[i] = s;
+>>> 0:1:1:7 | info registers general
+R0             0xa7                167
+R1             0x10a7              4263
+R2             0x20a7              8359
+R3             0xa7                167
+R4             0x40a7              16551
+R5             0x50a7              20647
+R6             0x43af4000          1135558656
+R7             0x70a7              28839
+R8             0x80a7              32935
+R9             0x90a7              37031
+R10            0xa0a7              41127
+R11            0xb0a7              45223
+R12            0xc0a7              49319
+R13            0xd0a7              53415
+R14            0xe0a7              57511
+R15            0xf0a7              61607
+>>> 0:1:1:7 | print i
+$15 = 167
+>>> 0:1:1:7 | print s
+$16 = 350.5
+>>> cuda device 0 sm 1 warp 1 lane 8
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (40,0,0), device 0, sm 1, warp 1, lane 8]
+0x00007fff25a00700	12	}
+>>> 0:1:1:8 | info registers general
+R0             0xa8                168
+R1             0x10a8              4264
+R2             0x20a8              8360
+R3             0xa8                168
+R4             0x40a8              16552
+R5             0x50a8              20648
+R6             0x0                 0
+R7             0x70a8              28840
+R8             0x80a8              32936
+R9             0x90a8              37032
+R10            0xa0a8              41128
+R11            0xb0a8              45224
+R12            0xc0a8              49320
+R13            0xd0a8              53416
+R14            0xe0a8              57512
+R15            0xf0a8              61608
+>>> 0:1:1:8 | print i
+$17 = 168
+>>> 0:1:1:8 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 9
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (41,0,0), device 0, sm 1, warp 1, lane 9]
+0x00007fff25a00700	12	}
+>>> 0:1:1:9 | info registers general
+R0             0xa9                169
+R1             0x10a9              4265
+R2             0x20a9              8361
+R3             0xa9                169
+R4             0x40a9              16553
+R5             0x50a9              20649
+R6             0x0                 0
+R7             0x70a9              28841
+R8             0x80a9              32937
+R9             0x90a9              37033
+R10            0xa0a9              41129
+R11            0xb0a9              45225
+R12            0xc0a9              49321
+R13            0xd0a9              53417
+R14            0xe0a9              57513
+R15            0xf0a9              61609
+>>> 0:1:1:9 | info cuda lanes
+  Ln   State           PC         ThreadIdx Exception 
+Device 0 SM 1 Warp 1
+   0   active  0x00007fff25a00630  (32,0,0)    None   
+   1   active  0x00007fff25a00630  (33,0,0)    None   
+   2   active  0x00007fff25a00630  (34,0,0)    None   
+   3   active  0x00007fff25a00630  (35,0,0)    None   
+   4   active  0x00007fff25a00630  (36,0,0)    None   
+   5   active  0x00007fff25a00630  (37,0,0)    None   
+   6   active  0x00007fff25a00630  (38,0,0)    None   
+   7   active  0x00007fff25a00630  (39,0,0)    None   
+   8 divergent 0x00007fff25a00700  (40,0,0)    None   
+*  9 divergent 0x00007fff25a00700  (41,0,0)    None   
+  10 divergent 0x00007fff25a00700  (42,0,0)    None   
+  11 divergent 0x00007fff25a00700  (43,0,0)    None   
+  12 divergent 0x00007fff25a00700  (44,0,0)    None   
+  13 divergent 0x00007fff25a00700  (45,0,0)    None   
+  14 divergent 0x00007fff25a00700  (46,0,0)    None   
+  15 divergent 0x00007fff25a00700  (47,0,0)    None   
+  16 divergent 0x00007fff25a00700  (48,0,0)    None   
+  17 divergent 0x00007fff25a00700  (49,0,0)    None   
+  18 divergent 0x00007fff25a00700  (50,0,0)    None   
+  19 divergent 0x00007fff25a00700  (51,0,0)    None   
+  20 divergent 0x00007fff25a00700  (52,0,0)    None   
+  21 divergent 0x00007fff25a00700  (53,0,0)    None   
+  22 divergent 0x00007fff25a00700  (54,0,0)    None   
+  23 divergent 0x00007fff25a00700  (55,0,0)    None   
+  24 divergent 0x00007fff25a00700  (56,0,0)    None   
+  25 divergent 0x00007fff25a00700  (57,0,0)    None   
+  26 divergent 0x00007fff25a00700  (58,0,0)    None   
+  27 divergent 0x00007fff25a00700  (59,0,0)    None   
+  28 divergent 0x00007fff25a00700  (60,0,0)    None   
+  29 divergent 0x00007fff25a00700  (61,0,0)    None   
+  30 divergent 0x00007fff25a00700  (62,0,0)    None   
+  31 divergent 0x00007fff25a00700  (63,0,0)    None   
+>>> 0:1:1:9 | stackTrace
+{"stackFrames": [{"id": 8, "line": 12, "column": 0, "instructionPointerReference": "0x7fff25a00700", "moduleId": "<cuda-cubin:0x55d5c0:0x55e700>", "source": {"name": "vadd.cu", "path": "DIR/vadd.cu"}, "name": "vadd"}]}
+>>> 0:1:1:9 | variables
+{"variables": [{"variablesReference": 0, "name": "a", "value": "0x7fffb0000000", "namedVariables": 1}, {"variablesReference": 0, "name": "b", "value": "0x7fffb0001000", "namedVariables": 1}, {"variablesReference": 0, "name": "n", "value": "168"}, {"variablesReference": 0, "name": "i", "value": "169"}, {"variablesReference": 0, "name": "seen", "value": "", "indexedVariables": 64}]}
+>>> 0:1:1:9 | print i
+$18 = 169
+>>> 0:1:1:9 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 10
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (42,0,0), device 0, sm 1, warp 1, lane 10]
+0x00007fff25a00700	12	}
+>>> 0:1:1:10 | info registers general
+R0             0xaa                170
+R1             0x10aa              4266
+R2             0x20aa              8362
+R3             0xaa                170
+R4             0x40aa              16554
+R5             0x50aa              20650
+R6             0x0                 0
+R7             0x70aa              28842
+R8             0x80aa              32938
+R9             0x90aa              37034
+R10            0xa0aa              41130
+R11            0xb0aa              45226
+R12            0xc0aa              49322
+R13            0xd0aa              53418
+R14            0xe0aa              57514
+R15            0xf0aa              61610
+>>> 0:1:1:10 | print i
+$19 = 170
+>>> 0:1:1:10 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 11
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (43,0,0), device 0, sm 1, warp 1, lane 11]
+0x00007fff25a00700	12	}
+>>> 0:1:1:11 | info registers general
+R0             0xab                171
+R1             0x10ab              4267
+R2             0x20ab              8363
+R3             0xab                171
+R4             0x40ab              16555
+R5             0x50ab              20651
+R6             0x0                 0
+R7             0x70ab              28843
+R8             0x80ab              32939
+R9             0x90ab              37035
+R10            0xa0ab              41131
+R11            0xb0ab              45227
+R12            0xc0ab              49323
+R13            0xd0ab              53419
+R14            0xe0ab              57515
+R15            0xf0ab              61611
+>>> 0:1:1:11 | print i
+$20 = 171
+>>> 0:1:1:11 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 12
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (44,0,0), device 0, sm 1, warp 1, lane 12]
+0x00007fff25a00700	12	}
+>>> 0:1:1:12 | info registers general
+R0             0xac                172
+R1             0x10ac              4268
+R2             0x20ac              8364
+R3             0xac                172
+R4             0x40ac              16556
+R5             0x50ac              20652
+R6             0x0                 0
+R7             0x70ac              28844
+R8             0x80ac              32940
+R9             0x90ac              37036
+R10            0xa0ac              41132
+R11            0xb0ac              45228
+R12            0xc0ac              49324
+R13            0xd0ac              53420
+R14            0xe0ac              57516
+R15            0xf0ac              61612
+>>> 0:1:1:12 | print i
+$21 = 172
+>>> 0:1:1:12 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 13
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (45,0,0), device 0, sm 1, warp 1, lane 13]
+0x00007fff25a00700	12	}
+>>> 0:1:1:13 | info registers general
+R0             0xad                173
+R1             0x10ad              4269
+R2             0x20ad              8365
+R3             0xad                173
+R4             0x40ad              16557
+R5             0x50ad              20653
+R6             0x0                 0
+R7             0x70ad              28845
+R8             0x80ad              32941
+R9             0x90ad              37037
+R10            0xa0ad              41133
+R11            0xb0ad              45229
+R12            0xc0ad              49325
+R13            0xd0ad              53421
+R14            0xe0ad              57517
+R15            0xf0ad              61613
+>>> 0:1:1:13 | print i
+$22 = 173
+>>> 0:1:1:13 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 14
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (46,0,0), device 0, sm 1, warp 1, lane 14]
+0x00007fff25a00700	12	}
+>>> 0:1:1:14 | info registers general
+R0             0xae                174
+R1             0x10ae              4270
+R2             0x20ae              8366
+R3             0xae                174
+R4             0x40ae              16558
+R5             0x50ae              20654
+R6             0x0                 0
+R7             0x70ae              28846
+R8             0x80ae              32942
+R9             0x90ae              37038
+R10            0xa0ae              41134
+R11            0xb0ae              45230
+R12            0xc0ae              49326
+R13            0xd0ae              53422
+R14            0xe0ae              57518
+R15            0xf0ae              61614
+>>> 0:1:1:14 | print i
+$23 = 174
+>>> 0:1:1:14 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 15
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (47,0,0), device 0, sm 1, warp 1, lane 15]
+0x00007fff25a00700	12	}
+>>> 0:1:1:15 | info registers general
+R0             0xaf                175
+R1             0x10af              4271
+R2             0x20af              8367
+R3             0xaf                175
+R4             0x40af              16559
+R5             0x50af              20655
+R6             0x0                 0
+R7             0x70af              28847
+R8             0x80af              32943
+R9             0x90af              37039
+R10            0xa0af              41135
+R11            0xb0af              45231
+R12            0xc0af              49327
+R13            0xd0af              53423
+R14            0xe0af              57519
+R15            0xf0af              61615
+>>> 0:1:1:15 | print i
+$24 = 175
+>>> 0:1:1:15 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 16
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (48,0,0), device 0, sm 1, warp 1, lane 16]
+0x00007fff25a00700	12	}
+>>> 0:1:1:16 | info registers general
+R0             0xb0                176
+R1             0x10b0              4272
+R2             0x20b0              8368
+R3             0xb0                176
+R4             0x40b0              16560
+R5             0x50b0              20656
+R6             0x0                 0
+R7             0x70b0              28848
+R8             0x80b0              32944
+R9             0x90b0              37040
+R10            0xa0b0              41136
+R11            0xb0b0              45232
+R12            0xc0b0              49328
+R13            0xd0b0              53424
+R14            0xe0b0              57520
+R15            0xf0b0              61616
+>>> 0:1:1:16 | print i
+$25 = 176
+>>> 0:1:1:16 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 17
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (49,0,0), device 0, sm 1, warp 1, lane 17]
+0x00007fff25a00700	12	}
+>>> 0:1:1:17 | info registers general
+R0             0xb1                177
+R1             0x10b1              4273
+R2             0x20b1              8369
+R3             0xb1                177
+R4             0x40b1              16561
+R5             0x50b1              20657
+R6             0x0                 0
+R7             0x70b1              28849
+R8             0x80b1              32945
+R9             0x90b1              37041
+R10            0xa0b1              41137
+R11            0xb0b1              45233
+R12            0xc0b1              49329
+R13            0xd0b1              53425
+R14            0xe0b1              57521
+R15            0xf0b1              61617
+>>> 0:1:1:17 | print i
+$26 = 177
+>>> 0:1:1:17 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 18
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (50,0,0), device 0, sm 1, warp 1, lane 18]
+0x00007fff25a00700	12	}
+>>> 0:1:1:18 | info registers general
+R0             0xb2                178
+R1             0x10b2              4274
+R2             0x20b2              8370
+R3             0xb2                178
+R4             0x40b2              16562
+R5             0x50b2              20658
+R6             0x0                 0
+R7             0x70b2              28850
+R8             0x80b2              32946
+R9             0x90b2              37042
+R10            0xa0b2              41138
+R11            0xb0b2              45234
+R12            0xc0b2              49330
+R13            0xd0b2              53426
+R14            0xe0b2              57522
+R15            0xf0b2              61618
+>>> 0:1:1:18 | print i
+$27 = 178
+>>> 0:1:1:18 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 19
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (51,0,0), device 0, sm 1, warp 1, lane 19]
+0x00007fff25a00700	12	}
+>>> 0:1:1:19 | info registers general
+R0             0xb3                179
+R1             0x10b3              4275
+R2             0x20b3              8371
+R3             0xb3                179
+R4             0x40b3              16563
+R5             0x50b3              20659
+R6             0x0                 0
+R7             0x70b3              28851
+R8             0x80b3              32947
+R9             0x90b3              37043
+R10            0xa0b3              41139
+R11            0xb0b3              45235
+R12            0xc0b3              49331
+R13            0xd0b3              53427
+R14            0xe0b3              57523
+R15            0xf0b3              61619
+>>> 0:1:1:19 | print i
+$28 = 179
+>>> 0:1:1:19 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 20
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (52,0,0), device 0, sm 1, warp 1, lane 20]
+0x00007fff25a00700	12	}
+>>> 0:1:1:20 | info registers general
+R0             0xb4                180
+R1             0x10b4              4276
+R2             0x20b4              8372
+R3             0xb4                180
+R4             0x40b4              16564
+R5             0x50b4              20660
+R6             0x0                 0
+R7             0x70b4              28852
+R8             0x80b4              32948
+R9             0x90b4              37044
+R10            0xa0b4              41140
+R11            0xb0b4              45236
+R12            0xc0b4              49332
+R13            0xd0b4              53428
+R14            0xe0b4              57524
+R15            0xf0b4              61620
+>>> 0:1:1:20 | print i
+$29 = 180
+>>> 0:1:1:20 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 21
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (53,0,0), device 0, sm 1, warp 1, lane 21]
+0x00007fff25a00700	12	}
+>>> 0:1:1:21 | info registers general
+R0             0xb5                181
+R1             0x10b5              4277
+R2             0x20b5              8373
+R3             0xb5                181
+R4             0x40b5              16565
+R5             0x50b5              20661
+R6             0x0                 0
+R7             0x70b5              28853
+R8             0x80b5              32949
+R9             0x90b5              37045
+R10            0xa0b5              41141
+R11            0xb0b5              45237
+R12            0xc0b5              49333
+R13            0xd0b5              53429
+R14            0xe0b5              57525
+R15            0xf0b5              61621
+>>> 0:1:1:21 | print i
+$30 = 181
+>>> 0:1:1:21 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 22
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (54,0,0), device 0, sm 1, warp 1, lane 22]
+0x00007fff25a00700	12	}
+>>> 0:1:1:22 | info registers general
+R0             0xb6                182
+R1             0x10b6              4278
+R2             0x20b6              8374
+R3             0xb6                182
+R4             0x40b6              16566
+R5             0x50b6              20662
+R6             0x0                 0
+R7             0x70b6              28854
+R8             0x80b6              32950
+R9             0x90b6              37046
+R10            0xa0b6              41142
+R11            0xb0b6              45238
+R12            0xc0b6              49334
+R13            0xd0b6              53430
+R14            0xe0b6              57526
+R15            0xf0b6              61622
+>>> 0:1:1:22 | print i
+$31 = 182
+>>> 0:1:1:22 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 23
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (55,0,0), device 0, sm 1, warp 1, lane 23]
+0x00007fff25a00700	12	}
+>>> 0:1:1:23 | info registers general
+R0             0xb7                183
+R1             0x10b7              4279
+R2             0x20b7              8375
+R3             0xb7                183
+R4             0x40b7              16567
+R5             0x50b7              20663
+R6             0x0                 0
+R7             0x70b7              28855
+R8             0x80b7              32951
+R9             0x90b7              37047
+R10            0xa0b7              41143
+R11            0xb0b7              45239
+R12            0xc0b7              49335
+R13            0xd0b7              53431
+R14            0xe0b7              57527
+R15            0xf0b7              61623
+>>> 0:1:1:23 | print i
+$32 = 183
+>>> 0:1:1:23 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 24
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (56,0,0), device 0, sm 1, warp 1, lane 24]
+0x00007fff25a00700	12	}
+>>> 0:1:1:24 | info registers general
+R0             0xb8                184
+R1             0x10b8              4280
+R2             0x20b8              8376
+R3             0xb8                184
+R4             0x40b8              16568
+R5             0x50b8              20664
+R6             0x0                 0
+R7             0x70b8              28856
+R8             0x80b8              32952
+R9             0x90b8              37048
+R10            0xa0b8              41144
+R11            0xb0b8              45240
+R12            0xc0b8              49336
+R13            0xd0b8              53432
+R14            0xe0b8              57528
+R15            0xf0b8              61624
+>>> 0:1:1:24 | print i
+$33 = 184
+>>> 0:1:1:24 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 25
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (57,0,0), device 0, sm 1, warp 1, lane 25]
+0x00007fff25a00700	12	}
+>>> 0:1:1:25 | info registers general
+R0             0xb9                185
+R1             0x10b9              4281
+R2             0x20b9              8377
+R3             0xb9                185
+R4             0x40b9              16569
+R5             0x50b9              20665
+R6             0x0                 0
+R7             0x70b9              28857
+R8             0x80b9              32953
+R9             0x90b9              37049
+R10            0xa0b9              41145
+R11            0xb0b9              45241
+R12            0xc0b9              49337
+R13            0xd0b9              53433
+R14            0xe0b9              57529
+R15            0xf0b9              61625
+>>> 0:1:1:25 | print i
+$34 = 185
+>>> 0:1:1:25 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 26
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (58,0,0), device 0, sm 1, warp 1, lane 26]
+0x00007fff25a00700	12	}
+>>> 0:1:1:26 | info registers general
+R0             0xba                186
+R1             0x10ba              4282
+R2             0x20ba              8378
+R3             0xba                186
+R4             0x40ba              16570
+R5             0x50ba              20666
+R6             0x0                 0
+R7             0x70ba              28858
+R8             0x80ba              32954
+R9             0x90ba              37050
+R10            0xa0ba              41146
+R11            0xb0ba              45242
+R12            0xc0ba              49338
+R13            0xd0ba              53434
+R14            0xe0ba              57530
+R15            0xf0ba              61626
+>>> 0:1:1:26 | print i
+$35 = 186
+>>> 0:1:1:26 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 27
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (59,0,0), device 0, sm 1, warp 1, lane 27]
+0x00007fff25a00700	12	}
+>>> 0:1:1:27 | info registers general
+R0             0xbb                187
+R1             0x10bb              4283
+R2             0x20bb              8379
+R3             0xbb                187
+R4             0x40bb              16571
+R5             0x50bb              20667
+R6             0x0                 0
+R7             0x70bb              28859
+R8             0x80bb              32955
+R9             0x90bb              37051
+R10            0xa0bb              41147
+R11            0xb0bb              45243
+R12            0xc0bb              49339
+R13            0xd0bb              53435
+R14            0xe0bb              57531
+R15            0xf0bb              61627
+>>> 0:1:1:27 | print i
+$36 = 187
+>>> 0:1:1:27 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 28
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (60,0,0), device 0, sm 1, warp 1, lane 28]
+0x00007fff25a00700	12	}
+>>> 0:1:1:28 | info registers general
+R0             0xbc                188
+R1             0x10bc              4284
+R2             0x20bc              8380
+R3             0xbc                188
+R4             0x40bc              16572
+R5             0x50bc              20668
+R6             0x0                 0
+R7             0x70bc              28860
+R8             0x80bc              32956
+R9             0x90bc              37052
+R10            0xa0bc              41148
+R11            0xb0bc              45244
+R12            0xc0bc              49340
+R13            0xd0bc              53436
+R14            0xe0bc              57532
+R15            0xf0bc              61628
+>>> 0:1:1:28 | print i
+$37 = 188
+>>> 0:1:1:28 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 29
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (61,0,0), device 0, sm 1, warp 1, lane 29]
+0x00007fff25a00700	12	}
+>>> 0:1:1:29 | info registers general
+R0             0xbd                189
+R1             0x10bd              4285
+R2             0x20bd              8381
+R3             0xbd                189
+R4             0x40bd              16573
+R5             0x50bd              20669
+R6             0x0                 0
+R7             0x70bd              28861
+R8             0x80bd              32957
+R9             0x90bd              37053
+R10            0xa0bd              41149
+R11            0xb0bd              45245
+R12            0xc0bd              49341
+R13            0xd0bd              53437
+R14            0xe0bd              57533
+R15            0xf0bd              61629
+>>> 0:1:1:29 | print i
+$38 = 189
+>>> 0:1:1:29 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 30
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (62,0,0), device 0, sm 1, warp 1, lane 30]
+0x00007fff25a00700	12	}
+>>> 0:1:1:30 | info registers general
+R0             0xbe                190
+R1             0x10be              4286
+R2             0x20be              8382
+R3             0xbe                190
+R4             0x40be              16574
+R5             0x50be              20670
+R6             0x0                 0
+R7             0x70be              28862
+R8             0x80be              32958
+R9             0x90be              37054
+R10            0xa0be              41150
+R11            0xb0be              45246
+R12            0xc0be              49342
+R13            0xd0be              53438
+R14            0xe0be              57534
+R15            0xf0be              61630
+>>> 0:1:1:30 | print i
+$39 = 190
+>>> 0:1:1:30 | print s !
+No symbol "s" in current context.
+>>> cuda device 0 sm 1 warp 1 lane 31
+[Switching focus to CUDA kernel 0, grid 1, cluster (0,0,0), cluster dim (1,1,1), block (2,0,0), thread (63,0,0), device 0, sm 1, warp 1, lane 31]
+0x00007fff25a00700	12	}
+>>> 0:1:1:31 | info registers general
+R0             0xbf                191
+R1             0x10bf              4287
+R2             0x20bf              8383
+R3             0xbf                191
+R4             0x40bf              16575
+R5             0x50bf              20671
+R6             0x0                 0
+R7             0x70bf              28863
+R8             0x80bf              32959
+R9             0x90bf              37055
+R10            0xa0bf              41151
+R11            0xb0bf              45247
+R12            0xc0bf              49343
+R13            0xd0bf              53439
+R14            0xe0bf              57535
+R15            0xf0bf              61631
+>>> 0:1:1:31 | print i
+$40 = 191
+>>> 0:1:1:31 | print s !
+No symbol "s" in current context.
+>>> 0:1:1 | x/4096xb (@shared char*)0x0 !
+Error: read_shared_memory(0, 1, 1): failed to read shared memory at address 0x100 size 1, error=CUDBG_ERROR_INVALID_MEMORY_ACCESS, error message=
+>>> 0:1:1 | x/256xb (@shared char*)0x0
+0x0:	0x80	0x00	0x00	0x00	0x81	0x00	0x00	0x00
+0x8:	0x82	0x00	0x00	0x00	0x83	0x00	0x00	0x00
+0x10:	0x84	0x00	0x00	0x00	0x85	0x00	0x00	0x00
+0x18:	0x86	0x00	0x00	0x00	0x87	0x00	0x00	0x00
+0x20:	0x88	0x00	0x00	0x00	0x89	0x00	0x00	0x00
+0x28:	0x8a	0x00	0x00	0x00	0x8b	0x00	0x00	0x00
+0x30:	0x8c	0x00	0x00	0x00	0x8d	0x00	0x00	0x00
+0x38:	0x8e	0x00	0x00	0x00	0x8f	0x00	0x00	0x00
+0x40:	0x90	0x00	0x00	0x00	0x91	0x00	0x00	0x00
+0x48:	0x92	0x00	0x00	0x00	0x93	0x00	0x00	0x00
+0x50:	0x94	0x00	0x00	0x00	0x95	0x00	0x00	0x00
+0x58:	0x96	0x00	0x00	0x00	0x97	0x00	0x00	0x00
+0x60:	0x98	0x00	0x00	0x00	0x99	0x00	0x00	0x00
+0x68:	0x9a	0x00	0x00	0x00	0x9b	0x00	0x00	0x00
+0x70:	0x9c	0x00	0x00	0x00	0x9d	0x00	0x00	0x00
+0x78:	0x9e	0x00	0x00	0x00	0x9f	0x00	0x00	0x00
+0x80:	0xa0	0x00	0x00	0x00	0xa1	0x00	0x00	0x00
+0x88:	0xa2	0x00	0x00	0x00	0xa3	0x00	0x00	0x00
+0x90:	0xa4	0x00	0x00	0x00	0xa5	0x00	0x00	0x00
+0x98:	0xa6	0x00	0x00	0x00	0xa7	0x00	0x00	0x00
+0xa0:	0xa8	0x00	0x00	0x00	0xa9	0x00	0x00	0x00
+0xa8:	0xaa	0x00	0x00	0x00	0xab	0x00	0x00	0x00
+0xb0:	0xac	0x00	0x00	0x00	0xad	0x00	0x00	0x00
+0xb8:	0xae	0x00	0x00	0x00	0xaf	0x00	0x00	0x00
+0xc0:	0xb0	0x00	0x00	0x00	0xb1	0x00	0x00	0x00
+0xc8:	0xb2	0x00	0x00	0x00	0xb3	0x00	0x00	0x00
+0xd0:	0xb4	0x00	0x00	0x00	0xb5	0x00	0x00	0x00
+0xd8:	0xb6	0x00	0x00	0x00	0xb7	0x00	0x00	0x00
+0xe0:	0xb8	0x00	0x00	0x00	0xb9	0x00	0x00	0x00
+0xe8:	0xba	0x00	0x00	0x00	0xbb	0x00	0x00	0x00
+0xf0:	0xbc	0x00	0x00	0x00	0xbd	0x00	0x00	0x00
+0xf8:	0xbe	0x00	0x00	0x00	0xbf	0x00	0x00	0x00
+>>> 0:1:1 | x/4096xb (@generic char*)0x7fffb0000000 !
+Error: read_generic_memory(0, 1, 1, 0): Generic memory address 0x7fffb00002a0 is not available in this corefile, error=CUDBG_ERROR_MISSING_DATA, error message=
+>>> 0:1:1 | x/672xb (@generic char*)0x7fffb0000000
+0x7fffb0000000:	0x00	0x00	0x00	0x00	0x00	0x00	0x00	0x3f
+0x7fffb0000008:	0x00	0x00	0x80	0x3f	0x00	0x00	0xc0	0x3f
+0x7fffb0000010:	0x00	0x00	0x00	0x40	0x00	0x00	0x20	0x40
+0x7fffb0000018:	0x00	0x00	0x40	0x40	0x00	0x00	0x60	0x40
+0x7fffb0000020:	0x00	0x00	0x80	0x40	0x00	0x00	0x90	0x40
+0x7fffb0000028:	0x00	0x00	0xa0	0x40	0x00	0x00	0xb0	0x40
+0x7fffb0000030:	0x00	0x00	0xc0	0x40	0x00	0x00	0xd0	0x40
+0x7fffb0000038:	0x00	0x00	0xe0	0x40	0x00	0x00	0xf0	0x40
+0x7fffb0000040:	0x00	0x00	0x00	0x41	0x00	0x00	0x08	0x41
+0x7fffb0000048:	0x00	0x00	0x10	0x41	0x00	0x00	0x18	0x41
+0x7fffb0000050:	0x00	0x00	0x20	0x41	0x00	0x00	0x28	0x41
+0x7fffb0000058:	0x00	0x00	0x30	0x41	0x00	0x00	0x38	0x41
+0x7fffb0000060:	0x00	0x00	0x40	0x41	0x00	0x00	0x48	0x41
+0x7fffb0000068:	0x00	0x00	0x50	0x41	0x00	0x00	0x58	0x41
+0x7fffb0000070:	0x00	0x00	0x60	0x41	0x00	0x00	0x68	0x41
+0x7fffb0000078:	0x00	0x00	0x70	0x41	0x00	0x00	0x78	0x41
+0x7fffb0000080:	0x00	0x00	0x80	0x41	0x00	0x00	0x84	0x41
+0x7fffb0000088:	0x00	0x00	0x88	0x41	0x00	0x00	0x8c	0x41
+0x7fffb0000090:	0x00	0x00	0x90	0x41	0x00	0x00	0x94	0x41
+0x7fffb0000098:	0x00	0x00	0x98	0x41	0x00	0x00	0x9c	0x41
+0x7fffb00000a0:	0x00	0x00	0xa0	0x41	0x00	0x00	0xa4	0x41
+0x7fffb00000a8:	0x00	0x00	0xa8	0x41	0x00	0x00	0xac	0x41
+0x7fffb00000b0:	0x00	0x00	0xb0	0x41	0x00	0x00	0xb4	0x41
+0x7fffb00000b8:	0x00	0x00	0xb8	0x41	0x00	0x00	0xbc	0x41
+0x7fffb00000c0:	0x00	0x00	0xc0	0x41	0x00	0x00	0xc4	0x41
+0x7fffb00000c8:	0x00	0x00	0xc8	0x41	0x00	0x00	0xcc	0x41
+0x7fffb00000d0:	0x00	0x00	0xd0	0x41	0x00	0x00	0xd4	0x41
+0x7fffb00000d8:	0x00	0x00	0xd8	0x41	0x00	0x00	0xdc	0x41
+0x7fffb00000e0:	0x00	0x00	0xe0	0x41	0x00	0x00	0xe4	0x41
+0x7fffb00000e8:	0x00	0x00	0xe8	0x41	0x00	0x00	0xec	0x41
+0x7fffb00000f0:	0x00	0x00	0xf0	0x41	0x00	0x00	0xf4	0x41
+0x7fffb00000f8:	0x00	0x00	0xf8	0x41	0x00	0x00	0xfc	0x41
+0x7fffb0000100:	0x00	0x00	0x00	0x42	0x00	0x00	0x02	0x42
+0x7fffb0000108:	0x00	0x00	0x04	0x42	0x00	0x00	0x06	0x42
+0x7fffb0000110:	0x00	0x00	0x08	0x42	0x00	0x00	0x0a	0x42
+0x7fffb0000118:	0x00	0x00	0x0c	0x42	0x00	0x00	0x0e	0x42
+0x7fffb0000120:	0x00	0x00	0x10	0x42	0x00	0x00	0x12	0x42
+0x7fffb0000128:	0x00	0x00	0x14	0x42	0x00	0x00	0x16	0x42
+0x7fffb0000130:	0x00	0x00	0x18	0x42	0x00	0x00	0x1a	0x42
+0x7fffb0000138:	0x00	0x00	0x1c	0x42	0x00	0x00	0x1e	0x42
+0x7fffb0000140:	0x00	0x00	0x20	0x42	0x00	0x00	0x22	0x42
+0x7fffb0000148:	0x00	0x00	0x24	0x42	0x00	0x00	0x26	0x42
+0x7fffb0000150:	0x00	0x00	0x28	0x42	0x00	0x00	0x2a	0x42
+0x7fffb0000158:	0x00	0x00	0x2c	0x42	0x00	0x00	0x2e	0x42
+0x7fffb0000160:	0x00	0x00	0x30	0x42	0x00	0x00	0x32	0x42
+0x7fffb0000168:	0x00	0x00	0x34	0x42	0x00	0x00	0x36	0x42
+0x7fffb0000170:	0x00	0x00	0x38	0x42	0x00	0x00	0x3a	0x42
+0x7fffb0000178:	0x00	0x00	0x3c	0x42	0x00	0x00	0x3e	0x42
+0x7fffb0000180:	0x00	0x00	0x40	0x42	0x00	0x00	0x42	0x42
+0x7fffb0000188:	0x00	0x00	0x44	0x42	0x00	0x00	0x46	0x42
+0x7fffb0000190:	0x00	0x00	0x48	0x42	0x00	0x00	0x4a	0x42
+0x7fffb0000198:	0x00	0x00	0x4c	0x42	0x00	0x00	0x4e	0x42
+0x7fffb00001a0:	0x00	0x00	0x50	0x42	0x00	0x00	0x52	0x42
+0x7fffb00001a8:	0x00	0x00	0x54	0x42	0x00	0x00	0x56	0x42
+0x7fffb00001b0:	0x00	0x00	0x58	0x42	0x00	0x00	0x5a	0x42
+0x7fffb00001b8:	0x00	0x00	0x5c	0x42	0x00	0x00	0x5e	0x42
+0x7fffb00001c0:	0x00	0x00	0x60	0x42	0x00	0x00	0x62	0x42
+0x7fffb00001c8:	0x00	0x00	0x64	0x42	0x00	0x00	0x66	0x42
+0x7fffb00001d0:	0x00	0x00	0x68	0x42	0x00	0x00	0x6a	0x42
+0x7fffb00001d8:	0x00	0x00	0x6c	0x42	0x00	0x00	0x6e	0x42
+0x7fffb00001e0:	0x00	0x00	0x70	0x42	0x00	0x00	0x72	0x42
+0x7fffb00001e8:	0x00	0x00	0x74	0x42	0x00	0x00	0x76	0x42
+0x7fffb00001f0:	0x00	0x00	0x78	0x42	0x00	0x00	0x7a	0x42
+0x7fffb00001f8:	0x00	0x00	0x7c	0x42	0x00	0x00	0x7e	0x42
+0x7fffb0000200:	0x00	0x00	0x80	0x42	0x00	0x00	0x81	0x42
+0x7fffb0000208:	0x00	0x00	0x82	0x42	0x00	0x00	0x83	0x42
+0x7fffb0000210:	0x00	0x00	0x84	0x42	0x00	0x00	0x85	0x42
+0x7fffb0000218:	0x00	0x00	0x86	0x42	0x00	0x00	0x87	0x42
+0x7fffb0000220:	0x00	0x00	0x88	0x42	0x00	0x00	0x89	0x42
+0x7fffb0000228:	0x00	0x00	0x8a	0x42	0x00	0x00	0x8b	0x42
+0x7fffb0000230:	0x00	0x00	0x8c	0x42	0x00	0x00	0x8d	0x42
+0x7fffb0000238:	0x00	0x00	0x8e	0x42	0x00	0x00	0x8f	0x42
+0x7fffb0000240:	0x00	0x00	0x90	0x42	0x00	0x00	0x91	0x42
+0x7fffb0000248:	0x00	0x00	0x92	0x42	0x00	0x00	0x93	0x42
+0x7fffb0000250:	0x00	0x00	0x94	0x42	0x00	0x00	0x95	0x42
+0x7fffb0000258:	0x00	0x00	0x96	0x42	0x00	0x00	0x97	0x42
+0x7fffb0000260:	0x00	0x00	0x98	0x42	0x00	0x00	0x99	0x42
+0x7fffb0000268:	0x00	0x00	0x9a	0x42	0x00	0x00	0x9b	0x42
+0x7fffb0000270:	0x00	0x00	0x9c	0x42	0x00	0x00	0x9d	0x42
+0x7fffb0000278:	0x00	0x00	0x9e	0x42	0x00	0x00	0x9f	0x42
+0x7fffb0000280:	0x00	0x00	0xa0	0x42	0x00	0x00	0xa1	0x42
+0x7fffb0000288:	0x00	0x00	0xa2	0x42	0x00	0x00	0xa3	0x42
+0x7fffb0000290:	0x00	0x00	0xa4	0x42	0x00	0x00	0xa5	0x42
+0x7fffb0000298:	0x00	0x00	0xa6	0x42	0x00	0x00	0xa7	0x42
+>>> 0:1:1 | print &seen
+$41 = (@shared int (*)[64]) 0x0
+>>> 0:1:1 | print a
+$42 = (@generic float * @parameter) 0x7fffb0000000
+>>> 0:1:1 | = a
+0x7fffb0000000
+>>> 0:1:1 | = &seen
+0x0
