@@ -30,6 +30,7 @@
 #include "appremote.hpp"
 #include "appprofile.hpp"
 #include "apppdf.hpp"
+#include "apptable.hpp"
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparchive.hpp"
@@ -39,6 +40,7 @@
 #include "builds.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
+#include "datafile.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -2326,6 +2328,8 @@ void App::panel_menu_open(const std::string& target, int x, int y) {
     for (u32 i = 0; i < kMenuCount; ++i)
         items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
     const FileTree::Node* node = s.tree.find(target);
+    if (node && node->dir && (is_remote(target) ? data_kind(target) == DataKind::kArrays : is_array_folder(target)))  // (a Zarr store)
+        items.push_back({"Open its arrays", {}, [this, target] { tables().arrays_open(target); }});
     std::vector<ContextItem> more = plugins().script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
     if (!more.empty()) {
         items.push_back({});

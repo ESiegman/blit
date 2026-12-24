@@ -94,7 +94,14 @@ target_sources(blit PRIVATE
   crash.cpp
   cython.cpp
   dap.cpp
+  arraystore.cpp
+  arraytable.cpp
+  chunkadvice.cpp
+  chunkcodec.cpp
   datafile.cpp
+  hdfstore.cpp
+  netcdf.cpp
+  zarrstore.cpp
   datagen.cpp
   debugformat.cpp
   debuginfo.cpp

@@ -1,13 +1,13 @@
 # Files that aren't code
 
-Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
+Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, NetCDF, HDF5, Zarr, MAT-files), and the workbench's other tools.
 
 On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
-- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
+- [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [Files of arrays: NetCDF, HDF5, Zarr](#files-of-arrays-netcdf-hdf5-zarr) · [MAT-files](#mat-files)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
 ## Markdown preview
@@ -1083,14 +1083,73 @@ Parquet, Feather and Arrow files are read through DuckDB's command line
 where `duckdb` is installed, else Python's pyarrow, polars or pandas;
 spreadsheets (`.xlsx`, `.xlsm`) through Python's openpyxl (DuckDB's
 excel extension where it is already installed; blit installs nothing), a
-workbook's sheets listed first; HDF5 through a short h5py script (libhdf5
-is not linked): its groups and datasets listed with their types, shapes
-and attributes, Enter reading a dataset's rows (a slice at a time, as an
-array's, past two dimensions), `P` its picture. Each runs where the file
-is, here or on its machine through blit's agent, and hands over the first
-1,000,000 rows (the bottom row says how many there were). The Python is
-the project's (see The project's Python), else `python3`. A module that is
-not there is said, with what to install, and not installed.
+workbook's sheets listed first. Each runs where the file is, here or on
+its machine through blit's agent, and hands over the first 1,000,000 rows
+(the bottom row says how many there were). The Python is the project's
+(see The project's Python), else `python3`. A module that is not there is
+said, with what to install, and not installed.
+
+### Files of arrays: NetCDF, HDF5, Zarr
+
+NetCDF (`.nc`, `.nc4`), HDF5 (`.h5`, `.hdf5`, `.he5`) and Zarr (a `.zarr`
+folder, or one zipped as `.zarr.zip`) open as a tree of what is in them:
+the groups, each array with its shape, dimensions, type, chunks, packing
+and attributes, and the dimensions no array has the name of. Only what is
+shown is read, a part at a time as you scroll, so a file far larger than
+memory opens as fast as a small one; a cell that is still being read is
+empty until it comes.
+
+| Key | In the tree | In an array |
+|---|---|---|
+| Enter | Opens an array; folds or unfolds a group | |
+| Backspace | | Back to the tree |
+| `]`, `[` | | The next slice, the one before (a count before them: that many) |
+| `c` | The array's page: its chunks and compression, and advice | The same |
+| `r` | | Its numbers as they are stored, and back |
+| `P` | | The slice as a picture, in the inspector |
+| `p` | | Plots the column, as in any table |
+
+An array of one dimension is a column; of two, rows and columns; of more,
+a slice of its last two axes at a time, the bottom row saying which
+(`/temp [time 3, :, :] (degC)`); of records, their fields side by side.
+One with more than 20,000 columns is cut into widths of that many, stepped
+through as slices are. All that tables do works in each: a sort, a search,
+a filter or a copy reads the cells it needs on a thread of its own (sorts
+and filters up to 100,000,000 rows, plots up to 2,000,000, copies up to
+5,000,000 cells). A picture is of up to 4,096 cells a side, around the
+cursor, and the bottom row says which part.
+
+Where an array has a `scale_factor`, an `add_offset` or a missing value
+(`_FillValue`, `missing_value`: the CF conventions), its numbers are shown
+worked out and the missing ones empty; `r` shows what is stored.
+
+`c` (or "Show the array's chunks and compression") opens a page about the
+array: its size in the file and unpacked, the chunks' shape, how many are
+written, the smallest and the largest, and what they are packed with. A
+table gives what each way of reading it costs (along each axis, one slice,
+all of it): how many chunks are read, and how much is unpacked for what
+was wanted, with the chunks that would suit that way better. Under it is
+advice: which way of reading its chunks suit and which they make slow, a
+chunk larger than the library's cache (and the setting that mends it),
+chunks too small or too many, packing that saves nothing or has no shuffle
+before it; and the command that writes the array again in other chunks
+(`nccopy`, `h5repack` or a few lines of Python), to copy.
+
+NetCDF's three classic versions and Zarr's versions 2 and 3 are read by
+blit itself, here and through its agent on another machine. Zarr's chunks
+may be packed with gzip, zlib, zstd, LZ4 or Blosc (any of its packers but
+Snappy), shuffled, delta-coded, transposed, checked, or kept many to a
+shard; one packed with something else is listed, and opening it names what
+is missing. HDF5 files, and NetCDF-4's, which are HDF5 inside, are read by
+a short script of the project's Python where the file is, and need h5py
+there. A MAT-file of MATLAB 7.3 keeps [its own view](#mat-files).
+
+A Zarr store is a folder. One named `.zarr`, or with `zarr.json`,
+`.zgroup` or `.zarray` in it, opens as arrays from the command line
+(`blit data.zarr`) or dropped on the window; in the file tree, its menu
+has "Open its arrays", and "Open a folder of arrays (Zarr)…" (`\nz`) asks
+for one. A `.nc` file that is text (a machine tool's G-code has the same
+ending) opens as text.
 
 ### MAT-files
 
@@ -1107,8 +1166,7 @@ each, a sparse matrix as its rows, columns and values. Backspace goes back
 up, the cursor where it was, and the bottom row says where the table is
 (`s.data{2}`). All that tables have works in each. MATLAB 4's files
 (`save -v4`: matrices, text and sparse matrices) are read the same way. A
-v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
-Python's h5py), read as MATLAB has it: its variables listed with their
+v7.3 file is an HDF5 file, read through Python's h5py as MATLAB has it: its variables listed with their
 MATLAB class and size (`2x3`, not HDF5's reversed shape; MATLAB's own
 `#refs#` and `#subsystem#` left out), each matrix the right way round, its
 pages one at a time (`]` and `[`), text as rows of text, a logical as

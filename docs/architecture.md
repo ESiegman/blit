@@ -284,6 +284,7 @@ Quick lookup for the most common targets:
 | GPU tools (ISA, traces) | src/editor/isa.*, gpukit.*; src/app/appisa.cpp, appgpukit.cpp, apptrace.cpp |
 | Python, notebooks, MATLAB | src/app/apppython.cpp, appnotebook.cpp, appmatlab.cpp |
 | blit's own state and diagnostics | src/app/appdiag.cpp |
+| Files of arrays (NetCDF, HDF5, Zarr): their tree, an array read as it is shown, what its chunks cost | src/editor/arraystore.* (the model: nodes, and a box of cells read), a reader each: netcdf.*, zarrstore.* (chunkcodec.* unpacks its chunks), hdfstore.cpp (h5py); arraytable.* (the tree and the table over any of them), chunkadvice.* (the page `c` opens); tests/arraystore_test.cpp, its files made by tests/arrays/make.py |
 | SQL files: checked, completed and run on their database, the tables their rows open in | src/editor/sqltext.* (SQL as text: statements, what writes, completion), sqldb.* (a kind of database: `SqlKind`, one file each: sqldb_sqlite.cpp, sqldb_postgres.cpp through psql), sql.* (SQLite itself); src/app/appsql.*, apptable.cpp (`answer`) |
 | What blit keeps (persistent undo, changes to files, the provenance log, the Recent Runs feed) | src/core/statedb.* (a SQLite store: WAL, migrations by `user_version`, caps with the oldest let go, a broken file moved aside), src/core/blitstate.* (blit's `state.db` and a project's, their schemas), src/core/runfeed.* (the runs and the numbers kept at each commit, "what changed"), src/app/appruns.cpp (the Runs tab) |
 | Commands run, looked back on (counts and the search's order, the answers questions had, repeat the last one, why something opened) | src/core/commanduse.*, askhistory.*, openwhy.* (the models, the rows in `state.db`), src/app/appcmduse.cpp (App's side: its first comment says who tells it what) |
@@ -360,6 +361,13 @@ A new suite also needs a `blit_drive_test(SUITE)` line in CMakeLists.txt
 (`.github/ci/suites.py` checks every suite is registered). See
 [tests/drive/README.md](../tests/drive/README.md) for `t.blit`, scripts,
 `layoutdump` and the fakes.
+
+**A format of arrays.** Write a reader in src/editor that gives an
+`ArrayStore` (arraystore.hpp): its nodes, any box of an array's cells, and
+how much of one is stored. Add a row to `array_formats()` with how its
+first bytes are known, and its endings to `data_kind` (datafile.cpp). The
+tree, tables, pictures and advice work from that. What a Zarr chunk is
+packed with is a row of the table in chunkcodec.cpp.
 
 **A compiler's IR.** Write `src/editor/irNAME.cpp` ending in a
 `BLIT_IR(NAME, order, {...})`: how a file of it is known, its text read

@@ -36,6 +36,7 @@
 #include "appleader.hpp"
 #include "applsp.hpp"
 #include "appsql.hpp"
+#include "apptable.hpp"
 #include "appserial.hpp"
 #include "appupdate.hpp"
 #include "appvim.hpp"
@@ -380,6 +381,7 @@ u32 App::front_have() const {
     const std::string& path = front.ed.path;
     if (front.jtree || (front.has_own_text() && (path.ends_with(".json") || path.ends_with(".geojson") || path.ends_with(".ipynb") || lang == "json"))) have |= kNeedJson;
     if (front.table && TableTabs::is_db_path(path)) have |= kNeedDb;
+    if (front.table && const_cast<App&>(*this).tables().arrays_front()) have |= kNeedArrays;
     if (SqlFeature::sql_doc(&front)) have |= kNeedSql;
     if (!path.empty() && TableTabs::is_table_path(path)) have |= kNeedCsv;
     if (front.image || (!path.empty() && (ImageTabs::is_picture_path(path) || ImageTabs::is_data_path(path)))) have |= kNeedPicture;
