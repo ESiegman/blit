@@ -168,11 +168,16 @@ public:
     virtual void set_workdir(const std::string& dir) = 0;
 
     // For living on a desktop (appdesktop.hpp): a document's text as a save
-    // writes it (a notebook's JSON); its local history told a save comes, and
+    // writes it (a notebook's JSON; in its file's encoding, false with why
+    // where that cannot hold it); whether a save as root of the document in
+    // front goes on now, its file as blit last knew it (over: written
+    // whatever is there), or has been asked about; its local history told a save comes, and
     // one made as root (history, git, the language server, init.lua's
     // BufWritePost); a document saved to a path.
-    virtual std::string text_to_save(Doc& d) = 0;
-    virtual void history_before_save(Doc& d) = 0;
+    virtual bool text_to_save(Doc& d, std::string* out, std::string* err) = 0;
+    virtual bool sudo_goes_on(Doc& d, bool over) = 0;
+    virtual void history_before_save(Doc& d, bool over) = 0;
+    virtual void history_saved_over(Doc& d, std::string was, std::string now) = 0;  // (another machine's: HistoryFeature::saved_over)
     virtual void saved_as_root(Doc& d) = 0;
     virtual void save_named(const std::string& path, u64 doc) = 0;
 

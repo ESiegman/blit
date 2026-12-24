@@ -114,7 +114,7 @@ void App::preview_back() {
     if (Pane* p = nullptr; find_doc(preview, &p, &at)) {
         pane_ = p;
         tab_close(at, true);
-        pane_ = keep;
+        keys_back(keep);
         place_view(pane_);
     }
     dirty_ = true;

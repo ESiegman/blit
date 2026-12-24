@@ -5,6 +5,7 @@
 // listed; one file of it, or all of it, taken out. Nothing here knows about
 // windows or other machines: an archive is its bytes.
 #include <functional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,7 +62,25 @@ std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Arch
 // no owner, no time of theirs, names of any length ("" and why: zlib failed).
 std::string archive_pack(const std::vector<std::pair<std::string, std::string>>& files, std::string* why);
 
-// That part written under `dir` (made where it is not). The files written count up in *n.
-bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why);
+// Whether that part is no more than blit writes out (by what the archive
+// says each file is, which archive_take holds it to): asked before any of
+// it is written.
+bool archive_fits(const Archive& a, std::string_view under, std::string* why);
+
+// The files of that part which are in the folder already (here, or on another
+// machine): to ask about before they are written over.
+std::vector<std::string> archive_clashes(const Archive& a, std::string_view under, const std::string& dir);
+// What to ask then, and the two answers.
+struct ArchiveAsk {
+    std::string question, keep, replace;
+};
+ArchiveAsk archive_ask(const std::vector<std::string>& there, const std::string& dir);
+// A folder's name nothing has yet: "x", or "x 2", "x 3".
+std::string archive_folder_free(const std::string& folder);
+
+// That part written under `dir` (made where it is not), but what is in
+// `leave` (where each lands, as archive_part has it); a file already there is
+// written over. The files written count up in *n.
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave = {});
 
 }  // namespace blit

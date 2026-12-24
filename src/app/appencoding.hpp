@@ -11,6 +11,8 @@ class EncodingFeature {
 public:
     EncodingFeature(BufferAccess& docs, Status& status) : docs_(docs), status_(status) {}
     void detect(Doc& d);
+    // Its text as the bytes of a file in its encoding (false: not all of it can be, and why).
+    bool bytes(const Doc& d, std::string* out, std::string* err) const;
     bool write(Doc& d, std::string* err, unsigned flags = 0);
     void pick();
 

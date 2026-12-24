@@ -124,18 +124,23 @@ own is another thing: see below.)
 
 ### Unsaved snapshots
 
-A few seconds after a change, the session is written
-again (on the same thread, only when something in it has changed), and
-with it the text of each tab with changes not saved, a new file's too:
-one file each in a folder beside the session, written again only when
-its text has changed, and gone once the tab is saved or closed. So when
-blit ends without being asked (killed, a crash, the machine going down),
-opening the folder again brings those changes back: a file's in its tab,
-not saved, as one edit (one undo goes back to the text on disk), and a new
-file's in a new tab. A file changed on disk since keeps the text it has,
-and its changes come in a new tab, which is said. Quitting and choosing
-"Don't Save" keeps none. Files on another machine, and those over 64 MB,
-are not kept.
+A few seconds after a change, the session is written again (on the same
+thread, only when something in it has changed), and with it the text of
+each tab with changes not saved: one file each in a folder beside the
+session, written again only when its text has changed, and gone once the
+tab is saved or closed. That goes for a new file's text, a scratch tab's
+and a file's on another machine too, and for a window with no folder open.
+So when blit ends without being asked (killed, a crash, the machine going
+down), opening the folder again brings those changes back: a file's in its
+tab, not saved, as one edit (one undo goes back to the text on disk), and
+a new file's in a new tab. A file changed on disk since keeps the text it
+has, and its changes come in a new tab, which is said. What a window with
+no folder had comes back the next time blit starts. Two blits on one
+folder keep theirs apart: one that starts brings back only what a blit
+that has ended left. Quitting and choosing "Don't Save" keeps none. One
+over 64 MB is written once a minute at most, and one over 1 GB is not
+kept. When they cannot be written (a full disk), blit
+says so once, with why, and goes on trying.
 
 ### Programs it runs
 
@@ -1204,7 +1209,10 @@ minutes while it is being typed in: in blit's data folder
 (`~/.local/share/blit/history`, a folder for each file named by a hash of
 its path, each version a gzip file), written on a thread of its own. A
 text is not kept again while it is the newest; the 200 newest versions of
-a file are kept. A file on another machine (`ssh://host/path`,
+a file are kept. When another program has written the file since blit read
+it, and you save over it, what that program wrote is kept first, as a
+version of its own. A version is the text as the editor shows it, whatever
+encoding the file is in. A file on another machine (`ssh://host/path`,
 `docker://NAME/path`) has one too, kept on this machine by its whole path
 (the same path on two hosts is two histories), from the text blit has:
 at the first save of a session, the text as it was last read from there,

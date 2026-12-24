@@ -696,16 +696,20 @@ void App::caret_click(float x, float y, bool drag) {
     dirty_ = true;
 }
 
-// Copied with more carets than one: what each has selected, a line each.
-std::string App::carets_text() const {
+// Copied with more carets than one: what each has selected, a line each (an
+// empty one for a caret with nothing selected, so that each line goes back
+// to its own). False: none has anything selected, and nothing is copied.
+bool App::carets_text(std::string* out) const {
     const Editor& ed = pane_->doc->ed;
-    std::string out;
+    out->clear();
+    bool any = false, first = true;
     for (const Editor::Caret& c : ed.all_carets()) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
-        if (!out.empty()) out += '\n';
-        out += ed.buf.text(lo, hi - lo);
+        if (!std::exchange(first, false)) *out += '\n';
+        *out += ed.buf.text(lo, hi - lo);
+        any = any || hi > lo;
     }
-    return out;
+    return any;
 }
 
 // Pasted with more carets than one: as many lines as carets, a line each;
@@ -720,8 +724,9 @@ void App::carets_paste(const std::string& text, bool fit) {
         lines.push_back(text.substr(at, nl - at));
         at = nl + 1;
     }
-    if (!text.empty() && text.back() == '\n') lines.pop_back();
-    const bool spread = lines.size() == ed.carets().size() + 1;
+    const size_t carets = ed.carets().size() + 1;
+    if (text.ends_with('\n') && lines.size() != carets) lines.pop_back();  // (whole lines copied: no last empty one)
+    const bool spread = lines.size() == carets;
     size_t k = 0;
     ed.each_caret([&] {
         if (spread) return ed.insert(lines[k++]);

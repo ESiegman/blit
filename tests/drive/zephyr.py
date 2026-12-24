@@ -319,7 +319,7 @@ def test_boards_of_other_projects(t):
     probes.dev(t, usb, "1-1", "0483", "374e", "00", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
     probes.dev(t, usb, "1-3", "1366", "1015", "00", "SEGGER", "J-Link", "000801234567")
     for name, file, text, want in (
-        ("cubemx", "motor.ioc", "#MicroXplorer Configuration settings\nMcu.UserName=STM32F407VGTx\n", "Using the ST-LINK V3E 004D00283133510F37363734 for STM32F407VGTx"),
+        ("cubemx", "motor.ioc", "#MicroXplorer Configuration settings\nMcu.Name=STM32F407V(E-G)Tx\nMcu.UserName=STM32F407VGTx\n", "Using the ST-LINK V3E 004D00283133510F37363734 for STM32F407VGTx"),
         ("ses", "motor.emProject", '<configuration arm_target_device_name="nRF52840_xxAA" />\n', "Using the J-Link 000801234567 for nRF52840_xxAA"),
     ):
         t.write("%s/%s" % (name, file), text)

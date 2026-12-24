@@ -103,7 +103,7 @@ def test_trust(t):
     out = t.once("workdir:%s;frame;settle;%s;toastdump" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
     t.check("changed since (a pull): not run", out[-2:-1], ["blit: 4"])
     t.check("and asked again", [l.split(" | ")[0].replace(t.dir, "~") for l in out if "[Trust\u2026]" in l],
-            ["~/proj/.blit/init.lua changed since you trusted the folder, so it waits. Trust\u2026 shows it, with Trust and Not now. [Trust\u2026]"])
+            ["~/proj/.blit/init.lua is new or changed since you trusted the folder, so it waits. Trust\u2026 shows it, with Trust and Not now. [Trust\u2026]"])
     out = t.once("workdir:%s;frame;settle;toastclick;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
     t.check("trusted again: run", out[-1:], ["blit: 5"])
     # A project's own init.lua cannot say folders are trusted.
@@ -115,6 +115,66 @@ def test_trust(t):
     t.write("other/.blit/init.lua", "blit.opt.editor.tab_width = 2\n")
     out = t.once("workdir:%s;frame;settle;%s" % (t.path("other"), show), t.path("other/a.txt"), env=real)
     t.check("trust.projects off: every folder's run", out[-1:], ["blit: 2"])
+
+
+def test_trust_each_script(t):
+    # Each script of a trusted folder is as it was shown: a local.lua that
+    # comes later waits; one saved in blit is trusted, that one alone.
+    real = {"BLIT_TRUST_PROJECTS": None}
+    show = "lua:print(blit.opt.editor.tab_width)"
+    offered = lambda out: [l.split(" | ")[0].split(". Trust\u2026")[0].replace(t.dir, "~") for l in out if "[Trust\u2026]" in l]
+    t.write("proj/a.txt", "x\n")
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\n")
+    go = "workdir:%s;frame;settle;" % t.path("proj")
+    t.once(go + "toastclick;settle", t.path("proj/a.txt"), env=real)
+    t.write("proj/.blit/local.lua", "blit.opt.editor.tab_width = 7\n")
+    out = t.once(go + show + ";toastdump", t.path("proj/a.txt"), env=real)
+    t.check("a local.lua added since: neither run, and said", ([l for l in out if l.startswith("blit: ")][-1:], offered(out)),
+            (["blit: 4"], ["~/proj/.blit/local.lua is new or changed since you trusted the folder, so it waits"]))
+    out = t.once(go + "toastclick;settle;asked;" + show, t.path("proj/a.txt"), env=real)
+    t.check("shown, and run once trusted", (".blit/local.lua:\n    blit.opt.editor.tab_width = 7" in "\n".join(out), out[-1:]), (True, ["blit: 7"]))
+    # local.lua saved here: still trusted; init.lua, changed meanwhile, is not.
+    t.once(go + "key:End;text: ;save;frame", t.path("proj/.blit/local.lua"), env=real)
+    out = t.once(go + show, t.path("proj/a.txt"), env=real)
+    t.check("saved in blit: still trusted", out[-1:], ["blit: 7"])
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 5\n")
+    t.once(go + "key:End;text: ;save;frame", t.path("proj/.blit/local.lua"), env=real)
+    out = t.once(go + show + ";toastdump", t.path("proj/a.txt"), env=real)
+    t.check("the one saved, not the other", offered(out), ["~/proj/.blit/init.lua is new or changed since you trusted the folder, so it waits"])
+
+
+def test_trust_is_of_one_place(t):
+    # A path with ".." in it is the folder it leads to; a folder further in
+    # shows the work tree's own files; the command asks as the message does.
+    real = {"BLIT_TRUST_PROJECTS": None}
+    show = "lua:print(blit.opt.editor.tab_width)"
+    for d, width in (("proj", 3), ("next", 6), ("repo", 7)):
+        t.write(d + "/a.txt", "x\n")
+        t.write(d + "/.blit/init.lua", "blit.opt.editor.tab_width = %d\n" % width)
+    out = t.once("workdir:%s;frame;settle;command:Trust this folder;settle;asked;%s" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
+    t.check("\"Trust this folder\": asked, what would run shown", ("Trust %s?" % t.path("proj") in "\n".join(out), "    blit.opt.editor.tab_width = 3" in out, out[-1:]), (True, True, ["blit: 3"]))
+    for way in ("workdir:%s/../next" % t.path("proj"), "folder:%s/../next" % t.path("proj")):
+        out = t.once("%s;frame;settle;%s" % (way, show), env=real)
+        t.check("a folder beside a trusted one, by a path through it: not trusted (%s)" % way.split(":")[0], out[-1:], ["blit: 4"])
+    # The work tree's top trusted from a folder in it: its script shown.
+    t.write("repo/sub/b.txt", "x\n")
+    os.makedirs(t.path("repo/.git"))
+    out = t.once("workdir:%s;frame;settle;command:Trust this folder;settle;asked" % t.path("repo/sub"), t.path("repo/sub/b.txt"), env=real)
+    t.check("the box shows the top folder's script", ("%s/.blit/init.lua:" % t.path("repo") in out, "    blit.opt.editor.tab_width = 7" in out), (True, True))
+    out = t.once("workdir:%s;frame;settle;%s" % (t.path("repo"), show), t.path("repo/a.txt"), env=real)
+    t.check("and it runs there, as it was shown", out[-1:], ["blit: 7"])
+
+
+def test_trust_to_run_a_task(t):
+    # Trusted to run a task: the folder's scripts, which that box did not
+    # show, wait, and are offered.
+    real = {"BLIT_TRUST_PROJECTS": None}
+    t.write("proj/a.txt", "x\n")
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\n")
+    t.write("proj/.blit/tasks.json", '{ "tasks": [ { "label": "Say", "command": "echo said" } ] }\n')
+    out = t.once("workdir:%s;frame;settle;buildwait;buildrun:Say;buildwait;settle;frame;lua:print(blit.opt.editor.tab_width);toastdump" % t.path("proj"), t.path("proj/a.txt"), env=real)
+    t.check("the script not run", "blit: 4" in out, True)
+    t.check("and offered", any("/.blit/init.lua is new or changed since you trusted the folder" in l for l in out), True)
 
 
 def test_trust_git(t):

@@ -26,30 +26,45 @@
 // Asked without stopping anything (App::trust_offer); "not now" is
 // remembered until blit quits.
 //
-// A trusted folder's .blit/init.lua and .blit/env are trusted as they were
-// when it was trusted: changed since (a pull, a checkout), they wait and ask
-// again. Saving one in blit is the user's own change, and keeps it trusted.
+// A trusted folder's scripts (.blit/init.lua, .blit/local.lua and .blit/env)
+// are trusted each as it was when the box that asked showed it: one changed
+// or added since (a pull, a checkout), or not shown (another folder's than
+// the one asked about), waits and asks. Saving one in blit is the user's own
+// change, and keeps that one trusted.
+//
+// Folders are compared as the places they are: trust_key takes the ".." out
+// of a path before it is looked up or remembered, so that "/p/proj/../other"
+// is not in /p/proj.
+#include <map>
 #include <string>
+#include <vector>
 
 namespace blit {
 
 // Trusted: in trusted-folders, or inside a folder there.
 bool folder_trusted(const std::string& root);
-// Trusted from now on, its .blit/init.lua and .blit/env as they are now.
+// Trusted from now on (its scripts once they are approved, below).
 void folder_trust(const std::string& root);
+// A folder's path as trust knows it: with no "." or ".." in it (on this
+// machine as the file system has it, past links), and no slash at its end.
+std::string trust_key(const std::string& path);
 // Whether its own files wait: trust.projects on, and not trusted.
 bool folder_held_back(const std::string& root);
-// Its .blit/init.lua and .blit/env, as they are now, as one hash ("" if it
-// has neither); *env_text, if given, the .blit/env that was hashed.
-std::string folder_scripts_hash(const std::string& dir, std::string* env_text = nullptr);
-// Whether its .blit/init.lua and .blit/env may run: not held back, and each
-// as it was when the folder was trusted (or approved since). *env_text, if
-// given: the .blit/env that may run ("" if none may), as it was checked
-// (run that, not the file read again).
+// Its scripts there are, as they are now: each (".blit/init.lua",
+// ".blit/local.lua", ".blit/env"; of a folder on another machine the env
+// alone, the Lua is not run) with a hash of its text. *env_text, if given,
+// the .blit/env that was hashed.
+using FolderScripts = std::map<std::string, std::string>;
+FolderScripts folder_scripts(const std::string& dir, std::string* env_text = nullptr);
+// Those of them that wait: all, in a folder held back; else each that is
+// not as it was approved.
+std::vector<std::string> folder_scripts_waiting(const std::string& dir);
+// Whether none does. *env_text, if given: the .blit/env that may run (""
+// if it may not), as it was checked (run that, not the file read again).
 bool folder_scripts_ok(const std::string& dir, std::string* env_text = nullptr);
-// Its .blit/init.lua and .blit/env as they are now are the trusted ones (a
-// trusted folder's, saved in blit).
-void folder_scripts_approve(const std::string& dir);
+// These, as they were read, are the trusted ones from now on (a trusted
+// folder's: shown in the box, saved in blit, or made by it).
+void folder_scripts_approve(const std::string& dir, const FolderScripts& seen);
 // The git work tree a folder is in (the folder with .git), else "".
 std::string folder_work_tree(const std::string& root);
 // The folder trust is asked for and remembered by: the git work tree's,
