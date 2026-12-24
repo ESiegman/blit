@@ -5,7 +5,8 @@
 // architectures, its registers) are in its adapter alone: gpuamd.cpp (HIP),
 // gpunvidia.cpp (CUDA's SASS and PTX), gpumetal.cpp (Metal's AIR) and
 // gpuspirv.cpp (GLSL, HLSL, Slang, WGSL and OpenCL C). To add one: a file
-// ending in BLIT_GPU(...), and a line in CMakeLists.txt.
+// ending in BLIT_GPU(...), and a line in CMakeLists.txt. (What is worked out
+// from the code, threads that part and barriers some never reach: gpuflow.hpp.)
 //
 // Every adapter gives the same text: a function's name and a colon at the
 // start of a line, its own labels at the start of theirs, beginning with one
@@ -194,6 +195,7 @@ struct GpuVendor {
     std::string kinds;               // those it has, in words ("VALU, SMEM, ... each its own colour")
     GpuRegisters registers;
     bool occupancy = false;          // blit knows its GPUs' limits (gpukit.hpp's occupancy)
+    const struct GpuFlow* flow = nullptr;  // what its instructions do, for its kernels to be checked (gpuflow.hpp; null: they are not)
 };
 const std::vector<const GpuVendor*>& gpu_vendors();  // in the order of their BLIT_GPU
 const GpuVendor* gpu_vendor(std::string_view name);

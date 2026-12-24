@@ -493,12 +493,15 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gittree.cpp, gittree.hpp`: A commit's files as a tree to browse (treehost.hpp's "git://REV@REPOSITORY/" addresses) without checking it out
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpuamd.cpp`: AMD's GPU code (gpucode.hpp's adapter)
+- `gpuamdflow.cpp`: What each of an AMD GPU's instructions does to the wave's lanes, for gpuflow.hpp.
 - `gpucheck.cpp, gpucheck.hpp`: The checkers that run a program and watch its GPU kernels' memory and threads (compute-sanitizer for CUDA's, AddressSanitizer for HIP's), one row each
 - `gpucode.cpp, gpucode.hpp`: A GPU's code beside its source, whoever made the GPU
 - `gpudebug.cpp, gpudebug.hpp`: The GPU debuggers blit drives, one row each (rocgdb for AMD's, cuda-gdb for NVIDIA's), as the debugger (debugger.cpp) asks for things
+- `gpuflow.cpp, gpuflow.hpp`: What a GPU kernel's threads do together, worked out from its code alone, with nothing run
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpumetal.cpp`: Metal's GPU code (gpucode.hpp's adapter)
 - `gpunvidia.cpp`: NVIDIA's GPU code (gpucode.hpp's adapter)
+- `gpunvidiaflow.cpp`: What each of an NVIDIA GPU's instructions does to a warp's threads, for gpuflow.hpp
 - `gpurace.cpp, gpurace.hpp`: Races between the CPU and the GPU ("Find races between the CPU and the GPU")
 - `gpuracerun.cpp`: A run for races between the CPU and the GPU (gpurace.hpp)
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
@@ -1238,6 +1241,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkept.cpp, appkept.hpp`: The terminals kept running (appkept.cpp, over termkeep.hpp)
+- `appkernelcheck.cpp`: "Check the file's GPU kernels"
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appkicadprobe.cpp, appkicadprobe.hpp`: The board and the sources, probed across (appkicadprobe.cpp)
 - `applayout.cpp`: The arrangement of a window's splits as a whole

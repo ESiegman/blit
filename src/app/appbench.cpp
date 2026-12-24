@@ -2213,6 +2213,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             settle_until([&] { return assembly().gpukit_dump("sweep") != "running"; }, 60'000);
         } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
             std::fprintf(stderr, "%s\n", assembly().isa_labels_dump().c_str());
+        } else if (verb == "kernelsfound") {  // what was found in the front file's GPU kernels, after its lines: "line: label" each
+            std::fprintf(stderr, "%s\n", assembly().kernels_dump().c_str());
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
             const size_t at = arg.rfind('@');
             assembly().isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));

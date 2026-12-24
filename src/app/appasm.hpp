@@ -63,6 +63,12 @@ public:
     void asm_take();
     void isa_marks(FrameDesc& fd);
     bool isa_key(const SDL_KeyboardEvent& k);
+    // "Check the file's GPU kernels" (appkernelcheck.cpp): the ISA tab's of
+    // the file in front, or the one in front, opened beside it if there is
+    // none; what is found is listed as problems.
+    void kernels_check();
+    bool kernels_checked_key(int by);  // (]w and [w: the next and the one before in the ISA tab in front)
+    std::string kernels_dump();        // (the tests: the marks after the front file's lines)
     void isa_binary_pick();
     void isa_binary_open(const std::string& program, const std::string& arch);
     std::string isa_dump();
@@ -116,6 +122,8 @@ private:
     void isa_fill(Doc& d, i64 to = -1);  // (to: the line its cursor goes to)
     void isa_resources_seen(const std::vector<struct KernelResources>& res);
     void isa_binary_ask(Doc& d);
+    void isa_binary_take(Doc& d, struct GpuListing l, struct GpuChecked checked);
+    void kernels_said(Doc& d);  // (what was found, as problems)
     static std::string gpu_failed(const GpuVendor& v, int code, const std::string& err, const std::string& why, const std::string& host);
     void isa_build_output(u64 term, const std::string& dir);
     std::string gpu_project_archs() const;  // (those chosen for the project, ";" between them)

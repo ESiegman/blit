@@ -12,6 +12,7 @@
 #include <span>
 
 #include "gpucode.hpp"
+#include "gpuflow.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -275,13 +276,15 @@ void read_sass(std::string_view text, GpuText* out, GpuListing* l) {
             const std::string_view hex = line.substr(2, close - 2);
             if (std::from_chars(hex.data(), hex.data() + hex.size(), addr, 16).ptr != hex.data() + hex.size()) return;
             std::string_view insn = line.substr(close + 2);
-            insn = trim(insn.substr(0, insn.find(';')));
+            // (After its operands, whether it puts a register in memory for want of one, or back: (*"SpillRefill"*).)
+            const std::string_view note = insn.find("SpillRefill") != std::string_view::npos ? "SpillRefill" : "";
+            insn = trim(insn.substr(0, std::min(insn.find(';'), insn.find("(*\""))));
             if (insn == "NOP") {
                 idle.emplace_back("", addr);
                 return;
             }
             awake();
-            out->insn(insn, {}, addr);
+            out->insn(insn, note, addr);
             fresh = false;
             return;
         }
@@ -849,6 +852,7 @@ BLIT_GPU(nvidia, 200, {
     .kind = nv_kind,
     .kinds = "each lane's work, uniform (once a warp), constants, global memory, shared memory, jumps and waits each its own colour",
     .registers = {{"R", "UR", "P", "UP", "B", "%f", "%fd", "%h", "%r", "%rd", "%rs", "%rc", "%p"}, false, {".L_x_", "$L__"}},
+    .flow = &kNvidiaFlow,
 })
 
 }  // namespace blit

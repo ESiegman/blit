@@ -1,0 +1,20 @@
+checks.hip:13 barrier! in _Z6halvesPf, row 15
+    This barrier can wait for ever: some threads of the work-group go round it, since the condition on line 12 of checks.hip depends on threadIdx.
+    [can deadlock: not every thread gets here]
+    checks.hip:12: threads part here
+checks.hip:99 barrier! in _Z5callsPfi, row 129
+    The barrier in wait_if(int), called here, can wait for ever: some threads of the work-group go round it, since the condition on line 98 of checks.hip depends on what line 97 of checks.hip reads from memory at a place that threadIdx chooses.
+    [can deadlock: not every thread gets here]
+    checks.hip:98: threads part here
+    checks.hip:97: read from memory at a place that threadIdx chooses
+checks.hip:153 spill! in _Z7crowdedPKfPf, row 283
+    Too few VGPRs: 43 are wanted at once here and crowded(float const*, float*) has 31, so 16 values made on line 153 of checks.hip go to memory and back.
+    [spills 16 values: 43 VGPRs wanted, 31 there]
+    checks.hip:153: 16 values made here (64 B) kept in memory, read back on line 153
+checks.hip:12 divergent in _Z6halvesPf, row 11
+    A wave's lanes part here: the condition depends on threadIdx. The wave takes each way in turn, 3 instructions in all, until line 14 of checks.hip.
+    [lanes part by threadIdx]
+checks.hip:98 divergent in _Z5callsPfi, row 126
+    A wave's lanes part here: the condition depends on what line 97 of checks.hip reads from memory at a place that threadIdx chooses. The wave takes each way in turn, 3 instructions in all, until line 100 of checks.hip.
+    [lanes part by memory threadIdx indexes]
+    checks.hip:97: read from memory at a place that threadIdx chooses

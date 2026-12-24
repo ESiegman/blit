@@ -54,6 +54,10 @@ struct LinePlaces {
         return std::span(at).subspan(from, ends[line] - from);
     }
 
+    // A file's name as settle leaves it.
+    static std::string settled(const std::string& f, std::string_view source, const std::string& dir, const std::string& prefix = {}) {
+        return same_source(f, source) ? std::string() : prefix + std::filesystem::path(f.starts_with('/') ? f : dir + "/" + f).lexically_normal().string();
+    }
     // The files' names made ones to compare: "" for the one compiled
     // (`source`, its full path), the others' full paths, those named from
     // the folder the compiler ran in (`dir`) too, with what a path on that
@@ -62,7 +66,7 @@ struct LinePlaces {
         LinePlaces one;  // (two names of a file are one now)
         std::vector<u32> now;
         for (const std::string& f : files)
-            now.push_back(one.file(same_source(f, source) ? std::string() : prefix + std::filesystem::path(f.starts_with('/') ? f : dir + "/" + f).lexically_normal().string()));
+            now.push_back(one.file(settled(f, source, dir, prefix)));
         for (Place& p : at) p.file = now[p.file];
         files = std::move(one.files);
         last_ = 0;
