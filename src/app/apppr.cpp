@@ -1,9 +1,9 @@
-// Pull requests, through GitHub's own command, gh (its sign-in, its idea of
-// which repository this is): the open ones listed; one checked out, its
+// Pull requests, asked of the server origin is on (forgeserver.hpp: GitHub
+// through gh, a Gitea or a Forgejo over its API): the open ones listed; one checked out, its
 // changes shown, the comments on its lines listed (each gone to, and
 // answered) and shown after those lines in the files; and one approved,
 // sent back for changes, or commented on. Each runs in the background;
-// what posts to GitHub asks first.
+// what posts to the server asks first.
 #include <algorithm>
 #include <cstdlib>
 
@@ -11,15 +11,12 @@
 #include <memory>
 
 #include "apppr.hpp"
-#include "appgitlab.hpp"
-#include "appci.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
 #include "frame.hpp"
-#include "forgeread.hpp"
+#include "forgeserver.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
-#include "json.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -30,12 +27,7 @@ struct PrUi {
     std::vector<PrInfo> open;
     i64 number = 0;                  // the one the comments are of
     // The pending review's line comments, kept until it is sent (of pending_number).
-    struct Pending {
-        std::string path;
-        i64 line = 0;
-        std::string body;
-    };
-    std::vector<Pending> pending;
+    std::vector<PrComment> pending;
     i64 pending_number = 0;
     std::vector<PrComment> comments;
     // The notes after the commented lines on show, for each view.
@@ -49,11 +41,6 @@ struct PrUi {
 
 namespace {
 
-std::string gh_program() {
-    const char* own = std::getenv("BLIT_GH");  // (the tests: a stand-in)
-    return own && *own ? own : "gh";
-}
-
 std::string first_line(std::string_view s) {
     const size_t nl = s.find('\n');
     std::string out(s.substr(0, nl));
@@ -61,52 +48,25 @@ std::string first_line(std::string_view s) {
     return out;
 }
 
-// What gh said when it failed (or, never run, why: gh not installed).
-
 }  // namespace
 
-// The command gh is run with, in the repository (its answer to done). A
-// repository on another machine: gh runs here, pointed at it by -R (its
-// origin's GitHub name), and gh api's {owner}/{repo} spelt out.
-void PrFeature::run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
-    const std::string root = workspace_.git_root();
-    if (root.empty()) return status_.notify("Not in a git repository");
-    std::string cwd = root;
-    if (!gh_there(args, &cwd)) return;
-    args.insert(args.begin(), gh_program());
-    scripts_.script_run(std::move(args), cwd, std::move(done));
-}
+ForgeServer& PrFeature::server() { return forge_.forge_server(); }
 
-// For a repository on another machine (gh_run's): false, said, when gh
-// cannot be pointed at it.
-bool PrFeature::gh_there(std::vector<std::string>& args, std::string* cwd) {
-    const std::string root = workspace_.git_root();
-    std::string host, there;
-    if (!split_remote(root, &host, &there)) return true;
-    const std::string repo = github_repo(repo_.git_origin());
-    if (repo.empty()) {
-        status_.notify("The repository on " + host + " has no origin on GitHub, which gh needs", 1);
-        return false;
-    }
-    for (std::string& a : args)
-        for (size_t at = a.find("{owner}/{repo}"); at != std::string::npos; at = a.find("{owner}/{repo}", at + repo.size())) a.replace(at, 14, repo);
-    if (!args.empty() && args[0] != "api") args.insert(args.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(2, args.size())), {"-R", repo});
-    const char* home = SDL_getenv("HOME");
-    *cwd = home && *home ? home : "/";
-    return true;
+// What went wrong, said: whether anything did.
+bool PrFeature::failed(const ForgeFault& f) {
+    if (!f.ok()) status_.notify(f.why, f.level);
+    return !f.ok();
 }
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
 void PrFeature::list() {
     if (forge_.gitlab_origin()) return forge_.gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
-    if (const std::string f = forge_.git_forge(); !f.empty() && f != "github")  // (Gitea's, Bitbucket's, sourcehut's: neither gh nor glab)
-        return status_.notify("Pull requests in blit are GitHub's (through gh) and GitLab's (through glab): origin is on a " + f + " server", 1);
+    if (!forge_.forge_served("Pull requests")) return;
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision"},
-           [this](int code, const std::string& out, const std::string& err) {
-               if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    server().pr_list([this](const ForgeFault& f, const std::vector<PrInfo>& open) {
+               if (failed(f)) return;
                PrUi& u = *pr_;
-               u.open = pr_list_read(out);
+               u.open = open;
                if (u.open.empty()) return status_.notify("No open pull requests");
                std::vector<std::string> rows;
                for (const PrInfo& i : u.open) {
@@ -137,18 +97,11 @@ void PrFeature::menu(i64 n) {
     });
 }
 
-// Checked out (gh makes or updates its branch), and its comments asked for:
-// they show after their lines in the files from then on.
+// Checked out, and its comments asked for: they show after their lines in
+// the files from then on.
 void PrFeature::checkout(i64 n) {
-    if (is_remote(workspace_.git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
-        const std::string branch = "pr-" + std::to_string(n);
-        repo_.git_run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
-        repo_.git_act({"switch", branch}, "Switch to " + branch, {});
-        comments(n, false);
-        return;
-    }
-    run({"pr", "checkout", std::to_string(n)}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    server().pr_checkout(n, [this, n](const ForgeFault& f) {
+        if (failed(f)) return;
         repo_.git_switch_mark();  // (its branch's working set back without asking: it was checked out here)
         repo_.git_refresh();
         session_.reload_changed();  // (the files are the pull request's now)
@@ -157,10 +110,10 @@ void PrFeature::checkout(i64 n) {
     });
 }
 
-// Its changes, as gh gives them, in a tab of their own, coloured as a diff.
+// Its changes, as the server gives them, in a tab of their own, coloured as a diff.
 void PrFeature::changes(i64 n) {
-    run({"pr", "diff", std::to_string(n), "--color", "never"}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    server().pr_diff(n, [this, n](const ForgeFault& f, const std::string& out) {
+        if (failed(f)) return;
         std::string text;
         std::vector<u32> off;
         std::vector<u8> style;
@@ -193,11 +146,11 @@ void PrFeature::changes(i64 n) {
 // comment can be answered from there.
 void PrFeature::comments(i64 n, bool show) {
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, show](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+    server().pr_comments(n, [this, n, show](const ForgeFault& f, const std::vector<PrComment>& all) {
+        if (failed(f)) return;
         PrUi& u = *pr_;
         u.number = n;
-        u.comments = pr_comments_read(out);
+        u.comments = all;
         for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
         status_.redraw();
         if (!show) return;
@@ -239,16 +192,14 @@ void PrFeature::comment_menu(size_t i) {
                 docs_.cursor_shown();
             }
         } else if (k == 1) {
-            const i64 to = c.reply_to ? c.reply_to : c.id;  // (an answer goes to the thread's first comment)
-            status_.ask("Answer " + c.author, {}, [this, to](const std::string& text) {
-                if (text.empty() || !status_.confirm("Post this answer on GitHub?\n\n" + text, "Post")) return;
+            status_.ask("Answer " + c.author, {}, [this, c](const std::string& text) {
+                if (text.empty() || !status_.confirm("Post this answer on " + server().name() + "?\n\n" + text, "Post")) return;
                 const i64 n = pr_->number;
-                run({"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments/" + std::to_string(to) + "/replies", "-f", "body=" + text},
-                       [this, n](int code, const std::string& out, const std::string& err) {
-                           if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-                           status_.notify("Answered");
-                           comments(n, false);
-                       });
+                server().pr_answer(n, c, text, [this, n](const ForgeFault& f) {
+                    if (failed(f)) return;
+                    status_.notify("Answered");
+                    comments(n, false);
+                });
             });
         }
     });
@@ -258,12 +209,12 @@ void PrFeature::comment_menu(size_t i) {
 // for approving); asked first, for it is posted.
 void PrFeature::review(i64 n, const std::string& kind) {
     auto send = [this, n, kind](const std::string& text) {
-        const std::string what = kind == "approve" ? "Approve #" + std::to_string(n) + " on GitHub?" : kind == "request-changes" ? "Ask for changes to #" + std::to_string(n) + " on GitHub?" : "Post this comment on #" + std::to_string(n) + " on GitHub?";
+        const std::string tag = "#" + std::to_string(n), on = " on " + server().name() + "?";
+        const std::string what = (kind == "approve" ? "Approve " + tag : kind == "request-changes" ? "Ask for changes to " + tag : "Post this comment on " + tag) + on;
         if (!status_.confirm(what + (text.empty() ? std::string() : "\n\n" + text), kind == "approve" ? "Approve" : "Post")) return;
-        std::vector<std::string> args = {"pr", "review", std::to_string(n), "--" + kind};
-        if (!text.empty()) args.insert(args.end(), {"--body", text});
-        run(std::move(args), [this, kind, n](int code, const std::string& out, const std::string& err) {
-            if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        const PrVerdict verdict = kind == "approve" ? PrVerdict::kApprove : kind == "request-changes" ? PrVerdict::kRequestChanges : PrVerdict::kComment;
+        server().pr_review(n, verdict, text, {}, [this, kind, n](const ForgeFault& f) {
+            if (failed(f)) return;
             status_.notify(kind == "approve" ? "Approved #" + std::to_string(n) : kind == "request-changes" ? "Asked for changes to #" + std::to_string(n) : "Commented on #" + std::to_string(n));
         });
     };
@@ -357,52 +308,41 @@ struct PrTab {
 
 namespace {
 
-std::string pr_mark(std::string_view status, std::string_view conclusion, std::string_view state) {
-    if (!state.empty()) {  // (a status, not a check run: SUCCESS, FAILURE, PENDING, ERROR)
-        if (state == "SUCCESS") return "\xE2\x9C\x93";
-        if (state == "FAILURE" || state == "ERROR") return "\xE2\x9C\x97";
-        return "\xE2\x97\x8B";
+const char* check_mark(CheckState s) {
+    switch (s) {
+        case CheckState::kPassed: return "\xE2\x9C\x93";
+        case CheckState::kFailed: return "\xE2\x9C\x97";
+        case CheckState::kRunning: return "\xE2\x97\x8F";
+        case CheckState::kSkipped: return "\xE2\x8A\x98";
+        case CheckState::kWaiting: break;
     }
-    if (status != "COMPLETED") return status == "IN_PROGRESS" ? "\xE2\x97\x8F" : "\xE2\x97\x8B";
-    if (conclusion == "SUCCESS") return "\xE2\x9C\x93";
-    if (conclusion == "FAILURE" || conclusion == "TIMED_OUT" || conclusion == "STARTUP_FAILURE" || conclusion == "ACTION_REQUIRED") return "\xE2\x9C\x97";
-    return "\xE2\x8A\x98";
-}
-
-std::string lower_words(std::string s) {
-    for (char& c : s) c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
+    return "\xE2\x97\x8B";
 }
 
 }  // namespace
 
-// The pull request's tab, made (or made again) from what gh says of it and of its lines' comments.
+// The pull request's tab, made (or made again) from what the server says of it and of its lines' comments.
 void PrFeature::tab(i64 n) {
     if (!pr_) pr_ = std::make_shared<PrUi>();
-    const std::string fields = "number,title,body,author,state,isDraft,reviewDecision,headRefName,baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable,url";
-    run({"pr", "view", std::to_string(n), "--json", fields}, [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        auto view = std::make_shared<std::string>(out);
-        run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, view](int code2, const std::string& out2, const std::string& err2) {
-            if (code2 != 0) status_.notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
-            // (its lines' comments kept, as pr_comments keeps them: threads, and the notes after the lines)
+    server().pr_view(n, [this, n](const ForgeFault& f, const PrView& view) {
+        if (failed(f)) return;
+        server().pr_comments(n, [this, n, view](const ForgeFault& g, const std::vector<PrComment>& all) {
+            (void)failed(g);
+            // (its lines' comments kept, as comments() keeps them: threads, and the notes after the lines)
             PrUi& u = *pr_;
             u.number = n;
-            u.comments = code2 == 0 ? pr_comments_read(out2) : std::vector<PrComment>{};
+            u.comments = g.ok() ? all : std::vector<PrComment>{};
             for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
-            tab_fill(n, *view);
+            tab_fill(n, view);
         });
     });
 }
 
-void PrFeature::tab_fill(i64 n, const std::string& view) {
-    json::Doc doc;
-    if (!doc.parse(view)) return status_.notify("gh's answer could not be read", 1);
-    const json::Value v = doc.root();
+void PrFeature::tab_fill(i64 n, const PrView& v) {
     auto tab = std::make_shared<PrTab>();
     tab->number = n;
-    tab->base = std::string(v["baseRefName"].str());
-    tab->head = std::string(v["headRefName"].str());
+    tab->base = v.base;
+    tab->head = v.head;
     std::string text;
     auto put = [&](const std::string& line, PrTab::Row row = {}) {
         text += line + "\n";
@@ -417,54 +357,45 @@ void PrFeature::tab_fill(i64 n, const std::string& view) {
             at = nl + 1;
         }
     };
-    put("# #" + std::to_string(n) + " " + std::string(v["title"].str()));
+    put("# #" + std::to_string(n) + " " + v.title);
     put("");
-    std::string state = lower_words(std::string(v["state"].str()));
-    if (v["isDraft"].boolean()) state = "draft";
-    std::string said = std::string(v["author"]["login"].str()) + " \xC2\xB7 " + tab->head + " \xE2\x86\x92 " + tab->base + " \xC2\xB7 " + state;
-    if (const std::string d(v["reviewDecision"].str()); !d.empty()) said += " \xC2\xB7 " + lower_words(d);
-    said += " \xC2\xB7 +" + std::to_string(v["additions"].integer()) + " \xE2\x88\x92" + std::to_string(v["deletions"].integer());
-    if (const std::string m(v["mergeable"].str()); !m.empty() && m != "UNKNOWN") said += " \xC2\xB7 " + lower_words(m);
+    std::string said = v.author + " \xC2\xB7 " + tab->head + " \xE2\x86\x92 " + tab->base + " \xC2\xB7 " + v.state;
+    if (!v.decision.empty()) said += " \xC2\xB7 " + v.decision;
+    said += " \xC2\xB7 +" + std::to_string(v.additions) + " \xE2\x88\x92" + std::to_string(v.deletions);
+    if (!v.merges.empty()) said += " \xC2\xB7 " + v.merges;
     put(said);
     put("");
     put("## Description");
     put("");
-    const std::string body(v["body"].str());
-    if (body.find_first_not_of(" \n\r") == std::string::npos) put("(none)");
-    else put_block(docs_markdown(body));
+    if (v.body.find_first_not_of(" \n\r") == std::string::npos) put("(none)");
+    else put_block(docs_markdown(v.body));
     put("");
     put("## Checks");
     put("");
-    size_t checks = 0;
-    for (const json::Value c : v["statusCheckRollup"]) {
-        const std::string name = c["name"].exists() ? std::string(c["name"].str()) : std::string(c["context"].str());
-        const std::string wf(c["workflowName"].str());
-        // (a check run's page: .../actions/runs/RUN/job/JOB: its run opens in a CI run's tab)
-        PrTab::Row row;
-        const std::string url(c["detailsUrl"].exists() ? c["detailsUrl"].str() : c["targetUrl"].str());
-        if (const size_t at = url.find("/actions/runs/"); at != std::string::npos) row.kind = PrTab::Row::kCheck, row.run = std::atoll(url.c_str() + at + 14);
-        put(pr_mark(c["status"].str(), c["conclusion"].str(), c["state"].str()) + " " + (wf.empty() ? "" : wf + " / ") + name, row);
-        ++checks;
+    for (const PrCheck& c : v.checks) {
+        PrTab::Row row;  // (its run opens in a CI run's tab)
+        if (c.run) row.kind = PrTab::Row::kCheck, row.run = c.run;
+        put(std::string(check_mark(c.state)) + " " + c.name, row);
     }
-    if (!checks) put("(none)");
+    if (v.checks.empty()) put("(none)");
     put("");
     put("## Files");
     put("");
-    for (const json::Value f : v["files"]) {
+    for (const PrView::File& f : v.files) {
         PrTab::Row row;
         row.kind = PrTab::Row::kFile;
-        row.path = std::string(f["path"].str());
-        put(row.path + "  +" + std::to_string(f["additions"].integer()) + " \xE2\x88\x92" + std::to_string(f["deletions"].integer()), row);
+        row.path = f.path;
+        put(row.path + "  +" + std::to_string(f.additions) + " \xE2\x88\x92" + std::to_string(f.deletions), row);
     }
     put("");
     put("## Conversation");
-    for (const json::Value c : v["comments"]) {
+    for (const PrView::Said& c : v.conversation) {
         put("");
-        put("### " + std::string(c["author"]["login"].str()) + " \xC2\xB7 " + std::string(c["createdAt"].str()).substr(0, 10));
+        put("### " + c.author + " \xC2\xB7 " + c.when.substr(0, 10));
         put("");
-        put_block(docs_markdown(c["body"].str()));
+        put_block(docs_markdown(c.body));
     }
-    if (v["comments"].size() == 0) put(""), put("(none)");
+    if (v.conversation.empty()) put(""), put("(none)");
     put("");
     put("## Review threads");
     const PrUi& u = *pr_;
@@ -496,7 +427,7 @@ void PrFeature::tab_fill(i64 n, const std::string& view) {
         put("");
         put("## Pending review");
         put("");
-        for (const PrUi::Pending& p : u.pending) {
+        for (const PrComment& p : u.pending) {
             PrTab::Row row;
             row.kind = PrTab::Row::kFile;
             row.path = p.path;
@@ -556,21 +487,19 @@ void PrFeature::tell(const std::string& what) {
     const i64 n = here();
     if (!n) return status_.notify("No pull request open in a tab", 1);
     const std::string tag = "#" + std::to_string(n);
-    auto again = [this, n](int code, const std::string& out, const std::string& err) {
-        if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-        tab(n);
+    auto again = [this, n](const ForgeFault& f) {
+        if (!failed(f)) tab(n);
     };
     if (what == "comment") {
         status_.ask("Comment on " + tag, {}, [this, n, tag, again](const std::string& text) {
-            if (text.empty() || !status_.confirm("Post this comment on " + tag + " on GitHub?\n\n" + text, "Post")) return;
-            run({"pr", "comment", std::to_string(n), "--body", text}, again);
+            if (text.empty() || !status_.confirm("Post this comment on " + tag + " on " + server().name() + "?\n\n" + text, "Post")) return;
+            server().pr_comment(n, text, again);
         });
     } else if (what == "merge") {
         status_.choose("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
             if (k < 0 || k > 2) return;
-            static const char* const kHow[] = {"--merge", "--squash", "--rebase"};
-            if (!status_.confirm("Merge " + tag + " on GitHub (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
-            run({"pr", "merge", std::to_string(n), kHow[k]}, again);
+            if (!status_.confirm("Merge " + tag + " on " + server().name() + " (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
+            server().pr_merge(n, k == 0 ? PrMerge::kMerge : k == 1 ? PrMerge::kSquash : PrMerge::kRebase, again);
         });
     } else if (what == "approve" || what == "request-changes") {
         review(n, what);
@@ -591,7 +520,9 @@ void PrFeature::pending_add() {
         if (text.empty()) return;
         PrUi& u = *pr_;
         if (u.pending_number != n) u.pending.clear(), u.pending_number = n;
-        u.pending.push_back({rel, line, text});
+        PrComment c;
+        c.path = rel, c.line = line, c.body = text;
+        u.pending.push_back(std::move(c));
         status_.notify(std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " comment" : " comments") + " in the pending review of #" + std::to_string(n));
         if (tabs_.contains(n)) tab(n);
     });
@@ -604,16 +535,11 @@ void PrFeature::pending_submit() {
     const std::string tag = "#" + std::to_string(n);
     status_.choose("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag](int k) {
         if (k < 0 || k > 2) return;
-        static const char* const kEvent[] = {"COMMENT", "APPROVE", "REQUEST_CHANGES"};
         status_.ask("The review's own words", {}, [this, n, tag, k](const std::string& body) {
             const PrUi& u = *pr_;
-            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on GitHub?", "Send")) return;
-            std::vector<std::string> args = {"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/reviews", "-f", std::string("event=") + kEvent[k]};
-            if (!body.empty()) args.insert(args.end(), {"-f", "body=" + body});
-            for (const PrUi::Pending& p : u.pending)
-                args.insert(args.end(), {"-f", "comments[][path]=" + p.path, "-F", "comments[][line]=" + std::to_string(p.line), "-f", "comments[][body]=" + p.body});
-            run(std::move(args), [this, n](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+            if (!status_.confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on " + server().name() + "?", "Send")) return;
+            server().pr_review(n, k == 0 ? PrVerdict::kComment : k == 1 ? PrVerdict::kApprove : PrVerdict::kRequestChanges, body, u.pending, [this, n](const ForgeFault& f) {
+                if (failed(f)) return;
                 pr_->pending.clear();
                 status_.notify("Review sent");
                 tab(n);
@@ -632,13 +558,10 @@ void PrFeature::create() {
         status_.ask("Title", first, [this](const std::string& title) {
             if (title.empty()) return;
             status_.ask("Description", {}, [this, title](const std::string& body) {
-                if (!status_.confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
-                run({"pr", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
-                    if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
-                    const std::string url = first_line(out);
-                    const size_t slash = url.rfind('/');
-                    const i64 made = slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1);
-                    status_.notify("Made " + (made ? "#" + std::to_string(made) : url));
+                if (!status_.confirm("Make a pull request on " + server().name() + " of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
+                server().pr_create(title, body, [this](const ForgeFault& f, const i64& made) {
+                    if (failed(f)) return;
+                    status_.notify("Made " + (made ? "#" + std::to_string(made) : std::string("a pull request")));
                     if (made) tab(made);
                 });
             });
@@ -651,43 +574,26 @@ void PrFeature::create() {
 namespace blit {
 
 // The Git tab's word on the branch checked out: its pull request and its
-// checks ("#12 ✓3 ✗1 ●1"), asked of gh in the background, again a minute
-// after it was last asked or when the branch changes; only for a
-// repository with a remote on GitHub.
+// checks ("#12 ✓3 ✗1 ●1"), asked of the server in the background, again a
+// minute after it was last asked or when the branch changes; only for a
+// repository with a remote on GitHub, a Gitea or a Forgejo.
 std::string PrFeature::branch_state(const std::string& root, const std::string& branch) {
     PrBranch& b = branch_;
     const std::string key = root + "\n" + branch;
     const u64 now = SDL_GetTicksNS();
     if (key != b.key) b.key = key, b.state.clear(), b.at_ns = 0;
     if (b.asking || (b.at_ns && now - b.at_ns < 60'000'000'000ull)) return b.state;
-    if (github_repo(repo_.git_origin()).empty()) {
-        std::string config;
-        if (is_remote(root) || !fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) {
-            b.at_ns = now;  // (not GitHub's: not asked)
-            return b.state;
-        }
-    }
-    b.asking = true;
     b.at_ns = now;
-    std::vector<std::string> args = {"pr", "view", "--json", "number,statusCheckRollup"};
-    std::string cwd = root;
-    if (is_remote(root)) args.insert(args.begin() + 2, branch);  // (gh cannot tell the branch checked out there: named)
-    if (!gh_there(args, &cwd)) return b.state;
-    args.insert(args.begin(), gh_program());
-    scripts_.script_run(std::move(args), cwd, [this, key](int code, const std::string& out, const std::string&) {
+    b.asking = true;
+    server().pr_of_branch(root, branch, [this, key](i64 n, const std::vector<PrCheck>& checks) {
         PrBranch& p = branch_;
         p.asking = false;
         if (p.key != key) return;
         p.state.clear();
-        json::Doc doc;
-        if (code != 0 || !doc.parse(out)) return;
-        const json::Value v = doc.root();
-        int pass = 0, fail = 0, wait = 0;
-        for (const json::Value c : v["statusCheckRollup"]) {
-            const std::string m = pr_mark(c["status"].str(), c["conclusion"].str(), c["state"].str());
-            (m == "\xE2\x9C\x93" ? pass : m == "\xE2\x9C\x97" ? fail : wait) += 1;
-        }
-        p.state = "#" + std::to_string(v["number"].integer());
+        if (!n) return;
+        size_t pass = 0, fail = 0, wait = 0;
+        for (const PrCheck& c : checks) (c.state == CheckState::kPassed ? pass : c.state == CheckState::kFailed ? fail : wait) += 1;
+        p.state = "#" + std::to_string(n);
         if (pass) p.state += " \xE2\x9C\x93" + std::to_string(pass);
         if (fail) p.state += " \xE2\x9C\x97" + std::to_string(fail);
         if (wait) p.state += " \xE2\x97\x8F" + std::to_string(wait);
