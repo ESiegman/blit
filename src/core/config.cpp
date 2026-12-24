@@ -316,6 +316,7 @@ struct Plain {
     double lo = 0, hi = 0;  // (a number's range)
 };
 const Plain kPlain[] = {
+    {"editor.colour_swatches", &Config::colour_swatches},
     {"font.ligatures", &Config::ligatures},
     {"remote.remember_passwords", &Config::remember_passwords},
     {"remote.ports_detect", &Config::ports_detect},
@@ -1372,6 +1373,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
+    BLIT_GET("editor.colour_swatches", flag(c.colour_swatches)),
     BLIT_GET("editor.redact_secrets", flag(c.redact_secrets)),
     BLIT_GET("remote.askpass", flag(c.askpass)),
     BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),

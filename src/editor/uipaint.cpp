@@ -100,6 +100,34 @@ UiPaint::~UiPaint() = default;
 
 bool UiPaint::ok() const { return !faces_.empty(); }
 
+std::unique_ptr<UiPaint::Face> UiPaint::load(const std::string& file, int index, int weight) {
+    FT_Library lib = ft_lib();
+    if (!lib) return nullptr;
+    auto f = std::make_unique<Face>();
+    if (FT_New_Face(lib, file.c_str(), index, &f->face) || !FT_IS_SCALABLE(f->face)) {
+        if (f->face) FT_Done_Face(f->face), f->face = nullptr;
+        return nullptr;
+    }
+    // A face that varies by weight: set to the one wanted; one that
+    // does not is thickened for bold.
+    FT_MM_Var* mm = nullptr;
+    bool set = false;
+    if (FT_HAS_MULTIPLE_MASTERS(f->face) && !FT_Get_MM_Var(f->face, &mm) && mm) {
+        std::vector<FT_Fixed> coords(mm->num_axis);
+        for (FT_UInt a = 0; a < mm->num_axis; ++a) {
+            coords[a] = mm->axis[a].def;
+            if (mm->axis[a].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
+                coords[a] = std::clamp<FT_Fixed>(static_cast<FT_Fixed>(weight) << 16, mm->axis[a].minimum, mm->axis[a].maximum);
+                set = true;
+            }
+        }
+        FT_Set_Var_Design_Coordinates(f->face, mm->num_axis, coords.data());
+        FT_Done_MM_Var(lib, mm);
+    }
+    f->fake_bold = weight > 500 && !set;
+    return f;
+}
+
 void UiPaint::open(const std::string& code_font) {
     if (opened_) return;
     opened_ = true;
@@ -108,31 +136,6 @@ void UiPaint::open(const std::string& code_font) {
     std::string path = ui_face_file();
     if (path.empty()) path = code_font;
     if (path.empty()) return;
-    auto load = [&](const std::string& file, int index, int weight) -> std::unique_ptr<Face> {
-        auto f = std::make_unique<Face>();
-        if (FT_New_Face(lib, file.c_str(), index, &f->face) || !FT_IS_SCALABLE(f->face)) {
-            if (f->face) FT_Done_Face(f->face), f->face = nullptr;
-            return nullptr;
-        }
-        // A face that varies by weight: set to the one wanted; one that
-        // does not is thickened for bold.
-        FT_MM_Var* mm = nullptr;
-        bool set = false;
-        if (FT_HAS_MULTIPLE_MASTERS(f->face) && !FT_Get_MM_Var(f->face, &mm) && mm) {
-            std::vector<FT_Fixed> coords(mm->num_axis);
-            for (FT_UInt a = 0; a < mm->num_axis; ++a) {
-                coords[a] = mm->axis[a].def;
-                if (mm->axis[a].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
-                    coords[a] = std::clamp<FT_Fixed>(static_cast<FT_Fixed>(weight) << 16, mm->axis[a].minimum, mm->axis[a].maximum);
-                    set = true;
-                }
-            }
-            FT_Set_Var_Design_Coordinates(f->face, mm->num_axis, coords.data());
-            FT_Done_MM_Var(lib, mm);
-        }
-        f->fake_bold = weight > 500 && !set;
-        return f;
-    };
     // (Helvetica Neue's collection: its regular and its medium faces.)
     const bool helvetica = path.ends_with("HelveticaNeue.ttc");
     std::unique_ptr<Face> regular = load(path, 0, 400), bold = load(path, helvetica ? 10 : 0, 600);
@@ -209,6 +212,14 @@ int UiPaint::shape(std::string_view s, int px, int face, std::vector<u32>* cps, 
         FT_UInt gi = FT_Get_Char_Index(f->face, cp);
         for (size_t k = 2; !gi && k < faces_.size(); ++k)
             if ((gi = FT_Get_Char_Index(faces_[k]->face, cp))) f = faces_[k].get();
+        if (!gi && lacked_.insert(cp).second)  // (looked for once among all the system's fonts, as the text's are)
+            for (const FontFile& ff : font_fallbacks_for(cp)) {
+                std::unique_ptr<Face> more = load(ff.path, ff.index, 400);
+                if (!more || !(gi = FT_Get_Char_Index(more->face, cp))) continue;
+                faces_.push_back(std::move(more));
+                f = faces_.back().get();
+                break;
+            }
         if (!gi) f = faces_[static_cast<size_t>(face)].get();
         f->size(px);
         if (cps) cps->push_back(cp);

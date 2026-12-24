@@ -231,7 +231,7 @@ void AudioFeature::format_ask(const std::shared_ptr<Tab>& t, const std::string& 
         }
         start = f.text();
     }
-    status_.ask("Rate, channels and samples of " + t->name, start, [this, w = std::weak_ptr<Tab>(t)](const std::string& said) {
+    status_.ask("Rate, channels, samples", start, [this, w = std::weak_ptr<Tab>(t)](const std::string& said) {
         const std::shared_ptr<Tab> tab = w.lock();
         if (!tab) return;
         AudioFormat f = tab->guess;

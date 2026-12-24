@@ -33,8 +33,19 @@ struct ZephyrCache {
     std::string app;    // the application's, sysbuild's own where it is one
     bool sysbuild = false;
     bool qemu = false;  // the board is QEMU's
+    std::string preprocessor;            // what reads its devicetree: the C compiler, or one set for it
+    std::vector<std::string> dts_flags;  // and what that is told besides
 };
 ZephyrCache zephyr_cache(std::string_view text);
+
+// build_info.yml, in a build folder: the devicetree sources of the build,
+// the board's first, as they are laid over each other.
+struct ZephyrTree {
+    std::vector<std::string> files;     // all of them
+    std::vector<std::string> own;       // those the application gave (its overlays)
+    std::vector<std::string> includes;  // the folders their includes are looked for in
+};
+ZephyrTree zephyr_tree(std::string_view yaml);
 
 // sysbuild's domains.yaml: the images one build makes (the application,
 // MCUboot), each with its own build folder, in the order flashed.
