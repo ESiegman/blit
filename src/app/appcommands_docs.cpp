@@ -28,6 +28,7 @@
 #include "appmarkdown.hpp"
 #include "apppdf.hpp"
 #include "appreport.hpp"
+#include "appscriptdocs.hpp"
 #include "appsql.hpp"
 #include "apptable.hpp"
 
@@ -35,6 +36,7 @@ namespace blit {
 
 BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
+    cmds.own("Refresh the document a script provides", {}, [this] { script_docs().refresh_front(); });
     cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });

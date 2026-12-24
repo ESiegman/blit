@@ -169,18 +169,6 @@ blit_lsp: language servers and what is read from them.
 blit_archive: archives opened as folders.
 
 - `archive.cpp, archive.hpp`: Archives read as folders (the Files tab, a CI run's artefacts)
-- `nest.cpp, nest.hpp`: What is inside a file
-- `nestarchives.cpp`: Archives found inside other files (nest.hpp)
-- `nestboot.cpp`: What boot loaders start, and programs, found inside other files (nest.hpp)
-- `nestext.cpp`: ext2, ext3 and ext4 (nest.hpp)
-- `nestfat.cpp`: FAT12, FAT16 and FAT32 (nest.hpp)
-- `nestfdt.cpp`: Flattened device trees (nest.hpp)
-- `nestlittlefs.cpp`: LittleFS 2 (nest.hpp), a microcontroller's flash filesystem
-- `nestspiffs.cpp`: SPIFFS (nest.hpp), an ESP32's older flash filesystem.
-- `nestsquashfs.cpp`: SquashFS 4 (nest.hpp), a router's or an embedded Linux's root filesystem
-- `nesttables.cpp`: Partition tables (nest.hpp)
-- `unpack.cpp, unpack.hpp`: Packed bytes unpacked, whatever packed them
-- `unpacklzma.cpp`: LZMA and LZMA2 unpacked (unpack.hpp)
 
 ## src/sign
 
@@ -211,8 +199,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archmodel.cpp, archmodel.hpp`: A project's shape, read from its files and its history (apparch.cpp shows it)
 - `arraycmp.cpp, arraycmp.hpp`: Two arrays compared numerically, as numpy.allclose would and more
-- `arraystore.cpp, arraystore.hpp`: Files of many named arrays in groups (netCDF, HDF5, Zarr), as one model
-- `arraytable.cpp, arraytable.hpp`: A file of arrays (arraystore.hpp) in the table view
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
@@ -225,10 +211,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `binabitab.cpp`: The binary inspector's ABI tab (bininspect.hpp)
 - `binarchive.cpp`: Static libraries (`ar` archives: GNU's, BSD's and LLVM's, thin ones too) as the binary inspector's model (binfile.hpp)
 - `binbreak.cpp, binbreak.hpp`: Every byte of a program, library, object or archive given to what it is (a section, a source file, a symbol, a template it was made from), so that each way t...
-- `binchecks.cpp`: The binary inspector's Checksums tab (bininspect.hpp)
 - `bincode.cpp`: The binary inspector's Instructions tab (bininspect.hpp)
 - `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
-- `bincontents.cpp`: The binary inspector's Contents tab (bininspect.hpp)
 - `bindebug.cpp`: The binary inspector's Debug info tab (bininspect.hpp)
 - `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
 - `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
@@ -236,7 +220,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
 - `bininspect.cpp, bininspect.hpp`: The binary inspector
 - `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
-- `binparts.cpp`: The binary inspector's Parts tab (bininspect.hpp)
 - `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
 - `binsymbols.cpp`: The binary inspector's Symbols tab (bininspect.hpp)
 - `bintabs.cpp`: The binary inspector's Overview and Sections tabs (bininspect.hpp)
@@ -277,13 +260,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
 - `checkfail.cpp, checkfail.hpp`: A compiler's test suite in the Tests tab (lit with FileCheck, DejaGnu with GCC's directives)
 - `checkpointdesign.cpp, checkpointdesign.hpp`: What a simulation's checkpoint is of
-- `checksum.cpp, checksum.hpp`: Checksums, CRCs and hashes of a run of bytes
 - `chipdesc.cpp, chipdesc.hpp`: What a chip's interrupt controller, its memory protection and its DMA's descriptor rings are set to, read from the chip as a description of it says.
 - `chipexpr.cpp, chipexpr.hpp`: The arithmetic a chip's description is written in (chipdesc.hpp)
 - `chiprules.cpp`: The chips' descriptions chipdesc.hpp works from
 - `chipviews.cpp, chipviews.hpp`: A chip's interrupts, memory protection and DMA rings (chipdesc.hpp) as a tab's text
-- `chunkadvice.cpp, chunkadvice.hpp`: What the way an array is cut into chunks costs whoever reads it
-- `chunkcodec.cpp, chunkcodec.hpp`: What a chunk of an array is packed with, undone (zarrstore.cpp's)
 - `citations.cpp, citations.hpp`: Citations in Markdown, as Pandoc writes them
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
@@ -374,10 +354,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gantt.cpp`: Gantt charts and timelines, laid out along time (a Gantt chart's tasks as bars against a date axis) or along a row of periods (a timeline's, each with its ev...
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
-- `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
-- `gitrun.hpp`: Git run for a feature that needs several commands one after another (each asked with what the last one said)
 - `goldenfiles.cpp, goldenfiles.hpp`: Tests' expected files (golden files, snapshots) that no longer match what the tests make, to be looked over and accepted or not (apptestgolden.cpp).
 - `gpukit.cpp, gpukit.hpp`: What the GPU's smaller tools work out, without drawing anything (appgpukit.cpp draws them; tests/isa_test.cpp checks them)
 - `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
@@ -385,7 +363,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `handoff.cpp, handoff.hpp`: A hardware handoff: the file an FPGA tool exports a design with, for the software side.
 - `handofflitex.cpp`: LiteX's hardware handoff (handoff.hpp)
 - `handoffxsa.cpp`: AMD's hardware handoff (handoff.hpp)
-- `hdfstore.cpp`: HDF5 files, and so netCDF-4's, through h5py where the file is (libhdf5 is not linked)
 - `hdlblocks.cpp, hdlblocks.hpp`: An interface-level block diagram of a module (the research notes' A4, after Fuhrmann and von Hanxleden, and ELK's port-constrained layouts)
 - `hdlexpr.cpp, hdlexpr.hpp`: A Verilog-style expression of numbers and names, read once and worked out as often as asked, each name's value given by the caller
 - `hdlindex.cpp, hdlindex.hpp`: A Verilog/SystemVerilog design's hierarchy, from its sources' text
@@ -456,6 +433,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
 - `libfuzz.cpp, libfuzz.hpp`: A project's own fuzz targets (libFuzzer's LLVMFuzzerTestOneInput, run by libFuzzer or by AFL++'s afl-fuzz)
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
+- `linecache.hpp`: What was worked out for some lines of a text, kept by line
 - `lineplaces.hpp`: The places in the sources that each line of a compiler's output is of (its assembly's in asm.hpp, an IR's in ir.hpp)
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
@@ -465,7 +443,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `loginpath.cpp, loginpath.hpp`: The PATH a login shell would have, for a blit started from the Finder, the Dock or a desktop file.
 - `logpoints.cpp, logpoints.hpp`: What the program's logpoints said, each line known by the logpoint that said it
 - `logread.cpp, logread.hpp`: A log read (applog.cpp shows it)
-- `logtable.cpp, logtable.hpp`: Structured logs: a line that is a JSON object read as an entry (its time, level and message whatever the logger calls them, and its other fields), the filter...
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
@@ -479,6 +456,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_hardware.cpp`: blit.hardware: boards, serial ports, instruments, meters, buses and USB power for scripts, and the hardware tests written with them (*.hw.lua).
 - `luaapi_layout.cpp`: blit.layout, blit.pane, blit.doc, blit.tree, blit.theme, blit.workspace, blit.perspective and blit.profile
 - `luaapi_lsp.cpp`: blit.lsp, blit.diagnostics, blit.quickfix, blit.complete and blit.hover
+- `luaapi_marks.cpp`: blit.marks: what gives the marks (signs, notes, inline text, underlines) of the lines on show, asked for those lines only.
 - `luaapi_panel.cpp`: blit.panel, blit.toolbar, blit.status and blit.menu
 - `luaapi_pipe.cpp`: blit.pipe: text or data through a chain of steps, each a function or a program.
 - `luaapi_plugin.cpp`: blit.plugin: the plugins, loaded, reloaded and unloaded at run time.
@@ -486,7 +464,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_store.cpp`: blit.store and blit.db
 - `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
-- `luadebug.cpp, luadebug.hpp`: A debugger for the Lua scripts blit runs itself (init.lua, plugins, a project's .blit/init.lua), for the Debug tab
+- `luamarks.hpp`: What a mark is, read from a table of a script's
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
@@ -513,7 +491,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `moduleuseyosys.cpp`: Yosys's side of moduleuse.hpp
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
-- `netcdf.cpp, netcdf.hpp`: The classic netCDF format (its three versions: 32-bit offsets, 64-bit offsets, 64-bit data), read here.
 - `netlist.cpp, netlist.hpp`: A yosys netlist (`write_json -compat-int`), as the schematic draws it
 - `netview.cpp, netview.hpp`: A part of a large netlist, taken out to be drawn
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
@@ -535,9 +512,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `packetlink.cpp, packetlink.hpp`: How packets reach a link of .blit/packets.json (packet.hpp)
 - `packetrun.cpp, packetrun.hpp`: A sequence of packets run (packet.hpp)
 - `packs.cpp, packs.hpp`: CMSIS-Pack (milestone 12)
-- `partsexport.cpp`: A parts list (partslist.hpp) as the two documents tools for one read
-- `partslist.cpp, partslist.hpp`: A parts list (SBOM) of a build
-- `partspackages.cpp`: The packages a filesystem says it has installed (partslist.hpp)
 - `patchfiles.cpp, patchfiles.hpp`: The files a patch changes, read from its text (a unified diff, git's or diff -u's)
 - `pathmap.cpp, pathmap.hpp`: Paths printed somewhere else mapped to the project's files
 - `pathwatch.cpp, pathwatch.hpp`: A file or a folder watched for a script (blit.fs.watch and blit.async.file, luaapi_async.cpp)
@@ -559,10 +533,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `portrows.cpp, portrows.hpp`: The serial ports of the USB devices plugged in, as a picker lists them ("Open a serial port…", "Device images and updates…").
 - `postfix.cpp, postfix.hpp`: Postfix completion: `expr.if`, `expr.for`, `expr.ret` and the like, typed after an expression and rewritten around it.
 - `ppk2.cpp, ppk2.hpp`: A Nordic PPK2 through blit's own helper, blit_ppk2.py (its text is in ppk2.cpp)
-- `precision.cpp, precision.hpp`: Which lines of a program lose precision, and which of its results they spoil, as a checker of floating-point accuracy finds them.
-- `precisionherbgrind.cpp`: Herbgrind's findings read (precision.hpp)
-- `precisionverrou.cpp`: Verrou driven and read (precision.hpp).
-- `precisionview.cpp`: A precision report in words (precision.hpp)
 - `probes.cpp, probes.hpp`: What a USB device is, to someone who works on boards
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
@@ -575,7 +545,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
-- `rangediff.cpp, rangediff.hpp`: Two versions of a branch compared commit by commit ("Git: Compare two versions of the branch")
 - `rapl.cpp, rapl.hpp`: CPU energy (RAPL): a program run a few times under `perf stat -a` with the power PMU's energy counters (energy-pkg, -cores, -ram, -gpu, -psys: whichever this...
 - `raster.cpp, raster.hpp`: A small anti-aliased rasterizer
 - `rawdisasm.cpp, rawdisasm.hpp`: Instructions with no program file around them
@@ -585,8 +554,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `regagree.cpp, regagree.hpp`: Whether the register maps, the RTL and the firmware of a project say the same of its registers
 - `regagreefw.cpp`: The firmware held against the register maps (regagree.hpp)
 - `regagreertl.cpp`: The RTL held against the register maps (regagree.hpp).
-- `regexengines.cpp, regexengines.hpp`: A pattern tried in several regular expression engines on the same text, and a page of what each found and where two of them differ.
-- `regexpcre2.cpp`: The system's PCRE2 as a program of blit's (regexengines.hpp)
 - `regextest.cpp, regextest.hpp`: A regular expression tried against text with Python's own `re` (what the program will run, not an imitation)
 - `regionuse.cpp, regionuse.hpp`: How full a program's memory regions are after a build
 - `regrtl.cpp, regrtl.hpp`: A register in the hardware that has it
@@ -608,10 +575,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
 - `scpi.cpp, scpi.hpp`: Bench instruments over SCPI (appscpi.cpp)
+- `scriptdoc.cpp, scriptdoc.hpp`: The address of a document a script provides (blit.doc.provide)
 - `scripthooks.hpp`: The scripting state as the rest of App sees it
 - `scriptitems.hpp`: What a script adds to the window and is told (scriptaccess.hpp, scripthooks.hpp)
 - `scriptstore.cpp, scriptstore.hpp`: What one script keeps between runs (blit.store, blit.db)
-- `scripttrace.cpp, scripttrace.hpp`: What the scripts were called for, and what each call cost
 - `sdkfind.hpp`: What the finders of firmware's build systems share (buildsdk.cpp: ESP-IDF, PlatformIO, Arduino, MicroPython; buildzephyr.cpp: Zephyr)
 - `secboot.cpp, secboot.hpp`: ESP32 secure boot and flash encryption, checked (appsecboot.cpp)
 - `secret.cpp, secret.hpp`: Secrets kept by the system rather than in blit's own files
@@ -655,7 +622,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `srcgraph.cpp, srcgraph.hpp`: What an HDL build reads, as a graph
 - `srcplan.cpp`: What a build reads, as the file that says so has it
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
-- `storedcheck.cpp`: The checksums a file has stored in it (checksum.hpp), worked out again
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
 - `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
@@ -755,7 +721,6 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `workset.cpp, workset.hpp`: A working set per branch (after Mylyn's task context: Kersten and Murphy, FSE 2006)
 - `wrap.cpp, wrap.hpp`: Soft wrap: a view's map between its rows and the document's lines when lines longer than the view's width go on in the rows under them, broken after the last...
 - `xmltree.cpp, xmltree.hpp`: A small XML tree: elements, their text and attributes, as an SVD file and a CMSIS-Pack's index and description need (svd.cpp, packs.cpp).
-- `zarrstore.cpp, zarrstore.hpp`: Zarr, versions 2 and 3, read here
 - `zephyrproj.cpp, zephyrproj.hpp`: A Zephyr project as its files say it (all of it pure: text in, facts out; buildzephyr.cpp reads the files and makes the tasks)
 
 ## src/app
@@ -873,7 +838,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfx.cpp`: How things look and move
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp, appgit.hpp`: Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it and runs its actions), the marks in the line numbers for lines changed since the last...
-- `appgitabsorb.cpp, appgitabsorb.hpp`: "Git: Absorb staged fixes into their commits" (appgitabsorb.cpp)
 - `appgitlab.cpp, appgitlab.hpp`: GitLab through glab: its merge requests and pipelines, their jobs and logs, in tabs (appgitlab.cpp)
 - `appgitmore.cpp, appgitmore.hpp`: More of git: the reflog, undoing the last thing git did, fixup commits and autosquash, patches out and in, a branch deleted, stashes, a rebase onto another b...
 - `appgpu.cpp, appgpu.hpp`: "Open a GPU dump…", "Dump the GPU's waves" and "Show the GPU machine's report" (appgpu.cpp)
@@ -956,7 +920,6 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appplugins.hpp`: What plugins add to the window, and plugins taken out and run again while blit runs (appplugin.cpp)
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp, apppr.hpp`: Pull requests, through GitHub's own command, gh
-- `appprecision.cpp, appprecision.hpp`: "Find the lines that lose precision" (appprecision.cpp, over precision.hpp)
 - `apppreview.cpp`: A file's preview: beside it, in a split to its right, or in place of it, over the file in its own split and gone again with the same key or Esc.
 - `appprobe.cpp, appprobe.hpp`: The debug probes plugged in, found on a thread, and the one a board is debugged with chosen (appprobe.cpp)
 - `appprofile.cpp, appprofile.hpp`: "Record a profile", the Profile tab, profiles opened and compared, and traces (appprofile.cpp, apptrace.cpp)
@@ -972,11 +935,9 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apppytools.cpp, apppytools.hpp`: The Python project's tools (its packages, its builds and wheels, a notebook's outputs kept out of commits), Valgrind's memcheck, and a commit its pre-commit...
 - `appqemu.cpp, appqemu.hpp`: "Debug the firmware under QEMU…", "Record the firmware under QEMU" and "Replay a QEMU recording…" (appqemu.cpp)
 - `apprails.cpp, apprails.hpp`: "Show the supply rails" (apprails.cpp)
-- `apprangediff.cpp, apprangediff.hpp`: "Git: Compare two versions of the branch, commit by commit" (apprangediff.cpp)
 - `apprefactor.cpp, apprefactor.hpp`: The preview of a change to many files (apprefactor.cpp, over refactorplan.hpp)
 - `appreference.cpp`: Tool tabs and the reference slot.
 - `appregagree.cpp`: Whether a project's register maps, its RTL and its firmware say the same of its registers (docs/hdl.md, "Maps, RTL and firmware that disagree"; regagree.hpp...
-- `appregexengines.cpp, appregexengines.hpp`: "Try a regular expression in each engine…" (appregexengines.cpp)
 - `appregs.cpp, appregs.hpp`: A board's registers in the source, why it last reset, and its memory kept and compared (appregs.cpp)
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
@@ -989,7 +950,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
-- `appscriptdebug.cpp, appscriptdebug.hpp`: blit's own Lua scripts (init.lua, the plugins, a project's) debugged in the running window
+- `appscriptdocs.cpp, appscriptdocs.hpp`: The documents scripts provide (blit.doc.provide; appscriptdocs.cpp)
+- `appscriptmarks.cpp, appscriptmarks.hpp`: The marks scripts put in a text (signs in the gutter, notes after a line, text between its characters, underlines; appscriptmarks.cpp)
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
