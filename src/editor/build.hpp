@@ -375,6 +375,8 @@ bool find_zephyr(const std::string& root, const std::vector<FsEntry>& files, std
 // MicroPico or Pymakr project: mpremote's).
 bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 bool find_micropython(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+// A chip design's: the flow its settings are for (asicflow.cpp).
+bool find_asic(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 // An Arduino board's FQBN as blit's board's chip: "esp32s3", "rp2040",
 // "rp2350", "stm32" ("" for one it does not know).
 std::string arduino_chip(std::string_view fqbn);

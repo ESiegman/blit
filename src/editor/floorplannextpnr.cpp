@@ -122,7 +122,7 @@ bool floorplan_nextpnr_is(std::string_view text) {
     return head.find("Next Generation Place and Route") != std::string_view::npos && head.find("\"creator\"") != std::string_view::npos;
 }
 
-bool floorplan_nextpnr_read(std::string_view text, Floorplan* out, std::string* why) {
+bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside&, Floorplan* out, std::string* why) {
     Floorplan& p = *out;
     json::Doc doc;
     if (!doc.parse(std::string(text))) return *why = "not JSON at " + doc.error_where(), false;

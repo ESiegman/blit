@@ -118,11 +118,11 @@ DOMAINS = {
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow
-        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
+        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw poweractivity saif moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
         svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow queuewaves coretrace irqlatency wavedump waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlgen apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
+        appfloorplan appasicflow appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
         appschematic appsim appsv appsvcov appsvmatrix appsvtab apptcl apptiming appblocks
         tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit

@@ -1,0 +1,1133 @@
+==> logs/nangate45/mac/base/1_1_yosys_canonicalize.log
+Yosys 0.68
+3. Executing Verilog-2005 frontend: ./rtl/mac.v
+4. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_clkgate.v
+Elapsed time: 0:00.16[h:]min:sec. CPU time: user 0.13 sys 0.02 (95%). Peak memory: 36828KB.
+==> logs/nangate45/mac/base/1_2_yosys.log
+Yosys 0.68
+6.4.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+6.4.2. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/common/lcu_kogge_stone.v
+9.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_adders.v
+10.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/tools/install/yosys/bin/../share/yosys/techmap.v
+13.1. Executing Verilog-2005 frontend: /OpenROAD-flow-scripts/flow/platforms/nangate45/cells_latch.v
+25. Executing Verilog backend.
+Elapsed time: 0:00.70[h:]min:sec. CPU time: user 0.62 sys 0.07 (97%). Peak memory: 39584KB.
+==> logs/nangate45/mac/base/1_synth.json
+{
+	"synth__design__core__area": 0,
+	"synth__design__instance__count": 500,
+	"synth__design__instance__count__stdcell": 500,
+	"synth__design__instance__area__stdcell": 890.036
+}
+==> logs/nangate45/mac/base/1_synth.log
+OpenROAD 26Q4-4490-g51b519df38 
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+Elapsed time: 0:00.35[h:]min:sec. CPU time: user 0.32 sys 0.02 (95%). Peak memory: 109284KB.
+==> logs/nangate45/mac/base/2_1_floorplan.json
+{
+	"run__flow__platform__time_units": "1ns",
+	"floorplan__timing__setup__tns": -0.378096,
+	"floorplan__timing__hold__tns": 0,
+	"floorplan__timing__setup__ws": -0.0822939,
+	"floorplan__timing__hold__ws": 0.111386,
+	"floorplan__power__internal__total": 0.000698751,
+	"floorplan__power__switching__total": 0.000298902,
+	"floorplan__power__leakage__total": 2.23815e-05,
+	"floorplan__power__total": 0.00102004,
+	"floorplan__design__core__area": 2168.17,
+	"floorplan__design__instance__count": 500,
+	"floorplan__design__instance__count__stdcell": 500,
+	"floorplan__design__instance__area__stdcell": 970.634,
+	"floorplan__design__instance__utilization": 0.447675
+}
+==> logs/nangate45/mac/base/2_1_floorplan.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.90[h:]min:sec. CPU time: user 0.71 sys 0.13 (93%). Peak memory: 143008KB.
+==> logs/nangate45/mac/base/2_2_floorplan_macro.json
+{}
+==> logs/nangate45/mac/base/2_2_floorplan_macro.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.26[h:]min:sec. CPU time: user 0.21 sys 0.03 (95%). Peak memory: 107724KB.
+==> logs/nangate45/mac/base/2_3_floorplan_tapcell.json
+{}
+==> logs/nangate45/mac/base/2_3_floorplan_tapcell.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.30[h:]min:sec. CPU time: user 0.23 sys 0.05 (92%). Peak memory: 107380KB.
+==> logs/nangate45/mac/base/2_4_floorplan_pdn.json
+{}
+==> logs/nangate45/mac/base/2_4_floorplan_pdn.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.32[h:]min:sec. CPU time: user 0.24 sys 0.05 (90%). Peak memory: 111076KB.
+==> logs/nangate45/mac/base/3_1_place_gp_skip_io.json
+{}
+==> logs/nangate45/mac/base/3_1_place_gp_skip_io.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.65[h:]min:sec. CPU time: user 0.40 sys 0.16 (84%). Peak memory: 109080KB.
+==> logs/nangate45/mac/base/3_2_place_iop.json
+{}
+==> logs/nangate45/mac/base/3_2_place_iop.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.28[h:]min:sec. CPU time: user 0.18 sys 0.07 (87%). Peak memory: 107116KB.
+==> logs/nangate45/mac/base/3_3_place_gp.json
+{
+	"globalplace__timing__setup__tns": -0.618377,
+	"globalplace__timing__hold__tns": 0,
+	"globalplace__timing__setup__ws": -0.0910457,
+	"globalplace__timing__hold__ws": 0.115235,
+	"globalplace__power__internal__total": 0.000684082,
+	"globalplace__power__switching__total": 0.000342365,
+	"globalplace__power__leakage__total": 2.06611e-05,
+	"globalplace__power__total": 0.00104711,
+	"globalplace__design__core__area": 2168.17,
+	"globalplace__design__instance__count": 613,
+	"globalplace__design__instance__count__stdcell": 613,
+	"globalplace__design__instance__area__stdcell": 975.688,
+	"globalplace__design__instance__utilization": 0.450006
+}
+==> logs/nangate45/mac/base/3_3_place_gp.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:01.67[h:]min:sec. CPU time: user 1.24 sys 0.30 (92%). Peak memory: 250920KB.
+==> logs/nangate45/mac/base/3_4_place_resized.json
+{
+	"placeopt__timing__setup__tns": -0.618377,
+	"placeopt__timing__hold__tns": 0,
+	"placeopt__timing__setup__ws": -0.0910457,
+	"placeopt__timing__hold__ws": 0.115235,
+	"placeopt__power__internal__total": 0.000684082,
+	"placeopt__power__switching__total": 0.000342365,
+	"placeopt__power__leakage__total": 2.06611e-05,
+	"placeopt__power__total": 0.00104711,
+	"placeopt__design__core__area": 2168.17,
+	"placeopt__design__instance__count": 613,
+	"placeopt__design__instance__count__stdcell": 613,
+	"placeopt__design__instance__area__stdcell": 975.688,
+	"placeopt__design__instance__utilization": 0.450006
+}
+==> logs/nangate45/mac/base/3_4_place_resized.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.87[h:]min:sec. CPU time: user 0.76 sys 0.10 (98%). Peak memory: 238692KB.
+==> logs/nangate45/mac/base/3_5_place_dp.json
+{
+	"detailedplace__design__violations": 0,
+	"detailedplace__timing__setup__tns": -0.674208,
+	"detailedplace__timing__hold__tns": 0,
+	"detailedplace__timing__setup__ws": -0.0991061,
+	"detailedplace__timing__hold__ws": 0.115705,
+	"detailedplace__power__internal__total": 0.00068418,
+	"detailedplace__power__switching__total": 0.000345354,
+	"detailedplace__power__leakage__total": 2.06611e-05,
+	"detailedplace__power__total": 0.0010502,
+	"detailedplace__design__core__area": 2168.17,
+	"detailedplace__design__instance__count": 613,
+	"detailedplace__design__instance__count__stdcell": 613,
+	"detailedplace__design__instance__area__stdcell": 975.688,
+	"detailedplace__design__instance__utilization": 0.450006
+}
+==> logs/nangate45/mac/base/3_5_place_dp.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.94[h:]min:sec. CPU time: user 0.77 sys 0.15 (98%). Peak memory: 237356KB.
+==> logs/nangate45/mac/base/4_1_cts.json
+{
+	"cts__design__violations": 0,
+	"cts__timing__setup__tns": 0,
+	"cts__timing__hold__tns": 0,
+	"cts__timing__setup__ws": 0.00109168,
+	"cts__timing__hold__ws": 0.119072,
+	"cts__power__internal__total": 0.000751649,
+	"cts__power__switching__total": 0.000440419,
+	"cts__power__leakage__total": 2.12354e-05,
+	"cts__power__total": 0.0012133,
+	"cts__design__core__area": 2168.17,
+	"cts__design__instance__count": 621,
+	"cts__design__instance__count__stdcell": 621,
+	"cts__design__instance__area__stdcell": 989.786,
+	"cts__design__instance__utilization": 0.456508
+}
+==> logs/nangate45/mac/base/4_1_cts.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.26[h:]min:sec. CPU time: user 0.25 sys 0.01 (99%). Peak memory: 23132KB.
+Elapsed time: 0:01.91[h:]min:sec. CPU time: user 1.63 sys 0.21 (96%). Peak memory: 254252KB.
+==> logs/nangate45/mac/base/4_rsz_lec.log
+[2026-12-24 12:41:00.017] [kepler_formal_main_logger] [info] [KeplerFormal.cpp:2244] KEPLER FORMAL: Run.
+Elapsed time: 0:00.26[h:]min:sec. CPU time: user 0.25 sys 0.01 (99%). Peak memory: 23132KB.
+==> logs/nangate45/mac/base/4_rsz_lec_check.log
+[2026-12-24 12:41:00.204] [miter_logger] [info] MiterStrategy::run starting
+==> logs/nangate45/mac/base/5_1_grt.json
+{
+	"globalroute__repair_timing__design__violations": 0,
+	"globalroute__design__violations": 0,
+	"globalroute__timing__setup__tns": -0.0015612,
+	"globalroute__timing__hold__tns": 0,
+	"globalroute__timing__setup__ws": -0.00115497,
+	"globalroute__timing__hold__ws": 0.119295,
+	"globalroute__power__internal__total": 0.000755126,
+	"globalroute__power__switching__total": 0.000449307,
+	"globalroute__power__leakage__total": 2.15442e-05,
+	"globalroute__power__total": 0.00122598,
+	"globalroute__design__core__area": 2168.17,
+	"globalroute__design__instance__count": 621,
+	"globalroute__design__instance__count__stdcell": 621,
+	"globalroute__design__instance__area__stdcell": 995.638,
+	"globalroute__design__instance__utilization": 0.459207
+}
+==> logs/nangate45/mac/base/5_1_grt.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:04.66[h:]min:sec. CPU time: user 7.89 sys 0.29 (175%). Peak memory: 165620KB.
+==> logs/nangate45/mac/base/5_2_route.json
+{
+	"detailedroute__route__drc_errors": 0,
+	"detailedroute__route__wirelength": 3844
+}
+==> logs/nangate45/mac/base/5_2_route.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:12.25[h:]min:sec. CPU time: user 15.81 sys 0.82 (135%). Peak memory: 572660KB.
+==> logs/nangate45/mac/base/5_3_fillcell.json
+{}
+==> logs/nangate45/mac/base/5_3_fillcell.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.39[h:]min:sec. CPU time: user 0.30 sys 0.05 (90%). Peak memory: 107576KB.
+==> logs/nangate45/mac/base/6_1_fill.json
+{}
+==> logs/nangate45/mac/base/6_1_fill.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.27[h:]min:sec. CPU time: user 0.20 sys 0.04 (89%). Peak memory: 107256KB.
+==> logs/nangate45/mac/base/6_1_merge.log
+Warning: DEF UNITS does not match reader DBU (DEF UNITS is 2000 and corresponds to a DBU of 0.0005, but reader DBU is set to 0.0001) (line=5, cell=, file=6_final.def)
+Elapsed time: 0:00.35[h:]min:sec. CPU time: user 0.20 sys 0.08 (80%). Peak memory: 95452KB.
+==> logs/nangate45/mac/base/6_final_lec.log
+[2026-12-24 12:41:21.360] [kepler_formal_main_logger] [info] [KeplerFormal.cpp:2244] KEPLER FORMAL: Run.
+Elapsed time: 0:00.38[h:]min:sec. CPU time: user 0.30 sys 0.05 (92%). Peak memory: 22464KB.
+==> logs/nangate45/mac/base/6_final_lec_check.log
+[2026-12-24 12:41:21.569] [miter_logger] [info] MiterStrategy::run starting
+==> logs/nangate45/mac/base/6_report.json
+{
+	"finish__design__instance__count": 1290,
+	"finish__timing__setup__tns": 0,
+	"finish__timing__hold__tns": 0,
+	"finish__timing__setup__ws": 0.0010405,
+	"finish__timing__hold__ws": 0.118957,
+	"finish__power__internal__total": 0.000754514,
+	"finish__power__switching__total": 0.0004345,
+	"finish__power__leakage__total": 2.15442e-05,
+	"finish__power__total": 0.00121056,
+	"finish__design__core__area": 2168.17,
+	"finish__design__instance__count__stdcell": 621,
+	"finish__design__instance__area__stdcell": 995.638,
+	"finish__design__instance__utilization": 0.459207
+}
+==> logs/nangate45/mac/base/6_report.log
+OpenROAD 26Q4-4490-g51b519df38 
+Elapsed time: 0:00.38[h:]min:sec. CPU time: user 0.30 sys 0.05 (92%). Peak memory: 22464KB.
+Elapsed time: 0:02.59[h:]min:sec. CPU time: user 2.25 sys 0.32 (99%). Peak memory: 182600KB.
+==> results/nangate45/mac/base/2_1_floorplan.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/2_2_floorplan_macro.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/2_3_floorplan_tapcell.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/2_4_floorplan_pdn.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/3_1_place_gp_skip_io.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/3_2_place_iop.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/3_3_place_gp.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/3_4_place_resized.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/3_5_place_dp.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/4_1_cts.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/5_1_grt.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/5_2_route.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/5_3_fillcell.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/6_1_fill.odb
+(OpenROAD's database)
+==> results/nangate45/mac/base/6_final.def
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN mac ;
+UNITS DISTANCE MICRONS 2000 ;
+DIEAREA ( 0 0 ) ( 98340 98340 ) ;
+ROW ROW_0 FreePDK45_38x28_10R_NP_162NW_34O 2280 2800 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_1 FreePDK45_38x28_10R_NP_162NW_34O 2280 5600 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_2 FreePDK45_38x28_10R_NP_162NW_34O 2280 8400 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_3 FreePDK45_38x28_10R_NP_162NW_34O 2280 11200 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_4 FreePDK45_38x28_10R_NP_162NW_34O 2280 14000 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_5 FreePDK45_38x28_10R_NP_162NW_34O 2280 16800 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_6 FreePDK45_38x28_10R_NP_162NW_34O 2280 19600 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_7 FreePDK45_38x28_10R_NP_162NW_34O 2280 22400 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_8 FreePDK45_38x28_10R_NP_162NW_34O 2280 25200 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_9 FreePDK45_38x28_10R_NP_162NW_34O 2280 28000 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_10 FreePDK45_38x28_10R_NP_162NW_34O 2280 30800 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_11 FreePDK45_38x28_10R_NP_162NW_34O 2280 33600 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_12 FreePDK45_38x28_10R_NP_162NW_34O 2280 36400 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_13 FreePDK45_38x28_10R_NP_162NW_34O 2280 39200 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_14 FreePDK45_38x28_10R_NP_162NW_34O 2280 42000 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_15 FreePDK45_38x28_10R_NP_162NW_34O 2280 44800 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_16 FreePDK45_38x28_10R_NP_162NW_34O 2280 47600 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_17 FreePDK45_38x28_10R_NP_162NW_34O 2280 50400 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_18 FreePDK45_38x28_10R_NP_162NW_34O 2280 53200 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_19 FreePDK45_38x28_10R_NP_162NW_34O 2280 56000 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_20 FreePDK45_38x28_10R_NP_162NW_34O 2280 58800 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_21 FreePDK45_38x28_10R_NP_162NW_34O 2280 61600 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_22 FreePDK45_38x28_10R_NP_162NW_34O 2280 64400 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_23 FreePDK45_38x28_10R_NP_162NW_34O 2280 67200 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_24 FreePDK45_38x28_10R_NP_162NW_34O 2280 70000 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_25 FreePDK45_38x28_10R_NP_162NW_34O 2280 72800 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_26 FreePDK45_38x28_10R_NP_162NW_34O 2280 75600 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_27 FreePDK45_38x28_10R_NP_162NW_34O 2280 78400 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_28 FreePDK45_38x28_10R_NP_162NW_34O 2280 81200 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_29 FreePDK45_38x28_10R_NP_162NW_34O 2280 84000 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_30 FreePDK45_38x28_10R_NP_162NW_34O 2280 86800 N DO 247 BY 1 STEP 380 0 ;
+ROW ROW_31 FreePDK45_38x28_10R_NP_162NW_34O 2280 89600 FS DO 247 BY 1 STEP 380 0 ;
+ROW ROW_32 FreePDK45_38x28_10R_NP_162NW_34O 2280 92400 N DO 247 BY 1 STEP 380 0 ;
+TRACKS X 190 DO 259 STEP 380 LAYER metal1 ;
+TRACKS Y 140 DO 351 STEP 280 LAYER metal1 ;
+TRACKS X 190 DO 259 STEP 380 LAYER metal2 ;
+TRACKS Y 140 DO 351 STEP 280 LAYER metal2 ;
+TRACKS X 190 DO 259 STEP 380 LAYER metal3 ;
+TRACKS Y 140 DO 351 STEP 280 LAYER metal3 ;
+TRACKS X 190 DO 176 STEP 560 LAYER metal4 ;
+TRACKS Y 140 DO 176 STEP 560 LAYER metal4 ;
+TRACKS X 190 DO 176 STEP 560 LAYER metal5 ;
+TRACKS Y 140 DO 176 STEP 560 LAYER metal5 ;
+TRACKS X 190 DO 176 STEP 560 LAYER metal6 ;
+TRACKS Y 140 DO 176 STEP 560 LAYER metal6 ;
+TRACKS X 1790 DO 61 STEP 1600 LAYER metal7 ;
+TRACKS Y 1740 DO 61 STEP 1600 LAYER metal7 ;
+TRACKS X 1790 DO 61 STEP 1600 LAYER metal8 ;
+TRACKS Y 1740 DO 61 STEP 1600 LAYER metal8 ;
+TRACKS X 3390 DO 30 STEP 3200 LAYER metal9 ;
+TRACKS Y 3340 DO 30 STEP 3200 LAYER metal9 ;
+TRACKS X 3390 DO 30 STEP 3200 LAYER metal10 ;
+TRACKS Y 3340 DO 30 STEP 3200 LAYER metal10 ;
+GCELLGRID X 0 DO 17 STEP 5700 ;
+GCELLGRID Y 0 DO 17 STEP 5700 ;
+COMPONENTS 76 ;
+    - _0693_ AND2_X4 + PLACED ( 12160 16800 ) FS ;
+    - _0705_ AND2_X4 + PLACED ( 9120 14000 ) N ;
+    - _0715_ AND2_X4 + PLACED ( 14440 19600 ) N ;
+    - _0719_ AOI21_X1 + PLACED ( 35720 61600 ) FS ;
+    - _0720_ NAND3_X1 + PLACED ( 45980 33600 ) FS ;
+    - _0721_ NAND3_X1 + PLACED ( 44460 33600 ) FS ;
+    - _0722_ AOI21_X1 + PLACED ( 46360 16800 ) FS ;
+    - _0723_ INV_X1 + PLACED ( 47880 36400 ) N ;
+    - _0724_ INV_X1 + PLACED ( 47500 33600 ) FS ;
+    - _0725_ OAI221_X2 + PLACED ( 43700 36400 ) N ;
+    - _0726_ OR3_X1 + PLACED ( 40660 47600 ) N ;
+    - _0727_ OAI21_X2 + PLACED ( 44080 47600 ) N ;
+    - _0728_ NAND2_X1 + PLACED ( 38380 56000 ) FS ;
+    - _0729_ OAI21_X1 + PLACED ( 42180 58800 ) N ;
+    - _0730_ XOR2_X1 + PLACED ( 42180 61600 ) FS ;
+    - _0734_ OAI211_X2 + PLACED ( 43700 50400 ) FS ;
+    - _0735_ MUX2_X1 + PLACED ( 44080 53200 ) N ;
+    - _0736_ NAND2_X1 + PLACED ( 45600 56000 ) FS ;
+    - _0739_ NAND4_X1 + PLACED ( 46740 56000 ) FS ;
+    - _0776_ NAND2_X1 + PLACED ( 58140 78400 ) FS ;
+    - _0777_ OR4_X1 + PLACED ( 66500 72800 ) FS ;
+    - _0799_ NAND3_X1 + PLACED ( 83220 78400 ) FS ;
+    - _0827_ MUX2_X1 + PLACED ( 74480 89600 ) FS ;
+    - _0831_ OR4_X1 + PLACED ( 74480 75600 ) N ;
+    - _0835_ NAND3_X1 + PLACED ( 77140 75600 ) N ;
+    - _0844_ NAND3_X1 + PLACED ( 60040 86800 ) N ;
+    - _0856_ OAI221_X1 + PLACED ( 59280 72800 ) FS ;
+    - _0861_ OAI21_X1 + PLACED ( 60420 61600 ) FS ;
+    - _0874_ OAI221_X1 + PLACED ( 76380 64400 ) N ;
+    - _0885_ OAI221_X1 + PLACED ( 78280 56000 ) FS ;
+    - _0888_ OAI21_X1 + PLACED ( 78660 50400 ) FS ;
+    - _0921_ NAND2_X1 + PLACED ( 81700 22400 ) FS ;
+    - _0928_ AOI21_X1 + PLACED ( 81700 19600 ) N ;
+    - _0932_ NOR3_X1 + PLACED ( 70680 8400 ) N ;
+    - _0935_ AOI21_X1 + PLACED ( 83220 11200 ) FS ;
+    - _0938_ AOI21_X1 + PLACED ( 62700 8400 ) N ;
+    - _0943_ INV_X1 + PLACED ( 47880 30800 ) N ;
+    - _0959_ MUX2_X1 + PLACED ( 68020 89600 ) FS ;
+    - _0965_ FA_X1 + PLACED ( 12540 14000 ) N ;
+    - _0985_ FA_X1 + PLACED ( 31920 33600 ) FS ;
+    - _0994_ FA_X1 + PLACED ( 25460 33600 ) FS ;
+    - _0996_ FA_X1 + PLACED ( 21660 28000 ) FS ;
+    - _1025_ HA_X1 + PLACED ( 38380 33600 ) FS ;
+    - _1032_ HA_X1 + PLACED ( 42560 28000 ) FS ;
+    - _1043_ HA_X1 + PLACED ( 55100 70000 ) N ;
+    - clkbuf_0_clk CLKBUF_X3 + SOURCE TIMING + PLACED ( 71440 50400 ) FS ;
+    - clkbuf_2_1__f_clk CLKBUF_X3 + SOURCE TIMING + PLACED ( 78280 33600 ) FS ;
+    - clkbuf_2_2__f_clk CLKBUF_X3 + SOURCE TIMING + PLACED ( 62320 67200 ) FS ;
+    - clkbuf_2_3__f_clk CLKBUF_X3 + SOURCE TIMING + PLACED ( 82080 67200 ) FS ;
+    - input16 BUF_X2 + SOURCE TIMING + PLACED ( 10260 33600 ) FS ;
+    - place100 BUF_X2 + SOURCE TIMING + PLACED ( 42940 33600 ) FS ;
+    - place81 BUF_X1 + SOURCE TIMING + PLACED ( 46740 53200 ) N ;
+    - place84 BUF_X1 + SOURCE TIMING + PLACED ( 48260 33600 ) FS ;
+    - place85 BUF_X1 + SOURCE TIMING + PLACED ( 48640 36400 ) N ;
+    - place98 BUF_X2 + SOURCE TIMING + PLACED ( 44460 30800 ) N ;
+    - u_acc.sum\[0\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 60040 11200 ) FS ;
+    - u_acc.sum\[10\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 81700 50400 ) FS ;
+    - u_acc.sum\[11\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 78660 58800 ) N ;
+    - u_acc.sum\[12\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 79800 64400 ) N ;
+    - u_acc.sum\[13\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 53960 61600 ) FS ;
+    - u_acc.sum\[14\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 51680 72800 ) FS ;
+    - u_acc.sum\[15\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 51680 86800 ) N ;
+    - u_acc.sum\[16\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 76000 86800 ) N ;
+    - u_acc.sum\[17\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 75240 92400 ) N ;
+    - u_acc.sum\[18\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 87400 78400 ) FS ;
+    - u_acc.sum\[19\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 64980 92400 ) N ;
+    - u_acc.sum\[1\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 85120 11200 ) FS ;
+    - u_acc.sum\[2\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 69540 5600 ) FS ;
+    - u_acc.sum\[3\]$_SDFFE_PP0P_ DFF_X1 + PLACED ( 82840 22400 ) FS ;
+    - u_mult.p\[14\]$_DFF_P_ DFF_X1 + PLACED ( 52060 64400 ) N ;
+    - FILLER_0_1 FILLCELL_X32 + SOURCE DIST + PLACED ( 2660 2800 ) N ;
+    - FILLER_0_105 FILLCELL_X32 + SOURCE DIST + PLACED ( 42180 2800 ) N ;
+    - FILLER_0_137 FILLCELL_X16 + SOURCE DIST + PLACED ( 54340 2800 ) N ;
+    - FILLER_0_153 FILLCELL_X8 + SOURCE DIST + PLACED ( 60420 2800 ) N ;
+    - FILLER_0_161 FILLCELL_X4 + SOURCE DIST + PLACED ( 63460 2800 ) N ;
+    - FILLER_0_165 FILLCELL_X1 + SOURCE DIST + PLACED ( 64980 2800 ) N ;
+END COMPONENTS
+PINS 2 ;
+    - b[7] + NET b[7] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal5 ( -140 -140 ) ( 140 140 )
+        + PLACED ( 140 40460 ) N ;
+    - clk + NET clk + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER metal5 ( -140 -140 ) ( 140 140 )
+        + PLACED ( 98200 14700 ) N ;
+END PINS
+SPECIALNETS 2 ;
+    - VDD ( PIN VDD ) ( * VDD ) + USE POWER
+      + ROUTED metal7 2800 + SHAPE STRIPE ( 2280 36800 ) ( 96140 36800 )
+      NEW metal4 960 + SHAPE STRIPE ( 62280 5430 ) ( 62280 95370 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 95200 ) ( 96140 95200 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 89600 ) ( 96140 89600 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 84000 ) ( 96140 84000 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 78400 ) ( 96140 78400 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 72800 ) ( 96140 72800 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 67200 ) ( 96140 67200 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 61600 ) ( 96140 61600 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 56000 ) ( 96140 56000 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 50400 ) ( 96140 50400 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 44800 ) ( 96140 44800 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 39200 ) ( 96140 39200 ) ;
+    - VSS ( PIN VSS ) ( * VSS ) + USE GROUND
+      + ROUTED metal7 2800 + SHAPE STRIPE ( 2280 66800 ) ( 96140 66800 )
+      NEW metal7 2800 + SHAPE STRIPE ( 2280 6800 ) ( 96140 6800 )
+      NEW metal4 960 + SHAPE STRIPE ( 6280 2630 ) ( 6280 92570 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 92400 ) ( 96140 92400 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 86800 ) ( 96140 86800 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 81200 ) ( 96140 81200 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 75600 ) ( 96140 75600 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 70000 ) ( 96140 70000 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 64400 ) ( 96140 64400 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 58800 ) ( 96140 58800 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 53200 ) ( 96140 53200 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 47600 ) ( 96140 47600 )
+      NEW metal1 340 + SHAPE FOLLOWPIN ( 2280 42000 ) ( 96140 42000 ) ;
+END SPECIALNETS
+NETS 58 ;
+    - _0015_ ( _0965_ A ) ( _0693_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 15010 15540 ) ( 17670 * )
+      NEW metal2 ( 15010 15540 ) ( * 17500 )
+      NEW metal1 ( 17670 15540 ) via1_4
+      NEW metal2 ( 17670 15540 ) via2_5
+      NEW metal2 ( 15010 15540 ) via2_5
+      NEW metal1 ( 15010 17500 ) via1_4 ;
+    - _0016_ ( _0965_ CI ) ( _0705_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 11970 14980 ) ( 13870 * )
+      NEW metal1 ( 11970 14980 ) via1_4
+      NEW metal2 ( 11970 14980 ) via2_5
+      NEW metal1 ( 13870 14980 ) via1_4
+      NEW metal2 ( 13870 14980 ) via2_5 ;
+    - _0017_ ( _0965_ B ) ( _0715_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 17290 14980 ) ( * 20300 )
+      NEW metal1 ( 17290 14980 ) via1_4
+      NEW metal1 ( 17290 20300 ) via1_4 ;
+    - _0090_ ( _1025_ CO ) ( _0726_ A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 45030 35980 ) ( * 43260 )
+      NEW metal2 ( 41990 35980 ) ( 45030 * )
+      NEW metal2 ( 45410 46340 ) ( 45790 * )
+      NEW metal2 ( 45410 43260 ) ( * 46340 )
+      NEW metal2 ( 45030 43260 ) ( 45410 * )
+      NEW metal3 ( 40850 48860 ) ( 45410 * )
+      NEW metal2 ( 45410 46340 ) ( * 48860 )
+      NEW metal1 ( 45030 43260 ) via1_4 ;
+    - _0091_ ( place100 A ) ( _0721_ A3 ) ( _1025_ S ) + USE SIGNAL
+      + ROUTED metal3 ( 38570 35140 ) ( 43130 * )
+      NEW metal2 ( 44650 35140 ) ( * 35280 )
+      NEW metal2 ( 44270 35140 ) ( 44650 * )
+      NEW metal3 ( 43130 35140 ) ( 44270 * )
+      NEW metal1 ( 43130 35140 ) via1_4
+      NEW metal2 ( 43130 35140 ) via2_5
+      NEW metal1 ( 38570 35140 ) via1_4
+      NEW metal2 ( 38570 35140 ) via2_5 ;
+    - _0097_ ( place98 A ) ( _0721_ A2 ) ( _1032_ S ) + USE SIGNAL
+      + ROUTED metal2 ( 44650 30100 ) ( * 32060 )
+      NEW metal2 ( 43130 30100 ) ( 44650 * )
+      NEW metal2 ( 45030 34860 ) ( * 35140 )
+      NEW metal2 ( 44650 34860 ) ( 45030 * )
+      NEW metal2 ( 44650 32060 ) ( * 34860 )
+      NEW metal1 ( 44650 32060 ) via1_4
+      NEW metal1 ( 43130 30100 ) via1_7
+      NEW metal1 ( 45030 35140 ) via1_4 ;
+    - _0112_ ( _0776_ A2 ) ( _1043_ S ) + USE SIGNAL
+      + ROUTED metal3 ( 67450 82180 ) ( 70110 * )
+      NEW metal2 ( 68970 74340 ) ( * 82180 )
+      NEW metal2 ( 68590 71260 ) ( * 71820 )
+      NEW metal2 ( 68590 71820 ) ( 68970 * )
+      NEW metal2 ( 68970 71820 ) ( * 74340 )
+      NEW metal2 ( 69350 68740 ) ( * 69300 )
+      NEW metal2 ( 68970 69300 ) ( 69350 * )
+      NEW metal2 ( 68970 69300 ) ( * 70700 ) ;
+    - _0132_ ( u_mult.p\[14\]$_DFF_P_ D ) ( _0730_ Z ) + USE SIGNAL
+      + ROUTED metal2 ( 53390 62580 ) ( * 65660 )
+      NEW metal2 ( 53390 65660 ) ( 53770 * )
+      NEW metal3 ( 44270 62580 ) ( 53390 * )
+      NEW metal2 ( 53390 62580 ) via2_5
+      NEW metal1 ( 53770 65660 ) via1_4
+      NEW metal1 ( 44270 62580 ) via1_4
+      NEW metal2 ( 44270 62580 ) via2_5 ;
+    - _0142_ ( u_acc.sum\[18\]$_SDFFE_PP0P_ D ) ( _0799_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 84550 79660 ) ( * 79940 )
+      NEW metal3 ( 84550 79940 ) ( 89110 * )
+      NEW metal1 ( 84550 79660 ) via1_4
+      NEW metal2 ( 84550 79940 ) via2_5
+      NEW metal1 ( 89110 79940 ) via1_4
+      NEW metal2 ( 89110 79940 ) via2_5 ;
+    - _0143_ ( u_acc.sum\[17\]$_SDFFE_PP0P_ D ) ( _0827_ Z ) + USE SIGNAL
+      + ROUTED metal2 ( 76950 91980 ) ( * 93660 )
+      NEW metal1 ( 76950 91980 ) via1_7
+      NEW metal1 ( 76950 93660 ) via1_4 ;
+    - _0144_ ( u_acc.sum\[16\]$_SDFFE_PP0P_ D ) ( _0835_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 77330 77700 ) ( 77710 * )
+      NEW metal2 ( 77330 77700 ) ( * 88060 )
+      NEW metal2 ( 77330 88060 ) ( 77710 * )
+      NEW metal1 ( 77710 77700 ) via1_4
+      NEW metal1 ( 77710 88060 ) via1_4 ;
+    - _0145_ ( u_acc.sum\[15\]$_SDFFE_PP0P_ D ) ( _0844_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 53390 88060 ) ( * 88620 )
+      NEW metal3 ( 53390 88620 ) ( 60610 * )
+      NEW metal1 ( 53390 88060 ) via1_4
+      NEW metal2 ( 53390 88620 ) via2_5
+      NEW metal1 ( 60610 88620 ) via1_4
+      NEW metal2 ( 60610 88620 ) via2_5 ;
+    - _0146_ ( u_acc.sum\[14\]$_SDFFE_PP0P_ D ) ( _0856_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 53390 73500 ) ( * 74340 )
+      NEW metal3 ( 53390 73500 ) ( 61750 * )
+      NEW metal2 ( 61370 73500 ) ( 61750 * )
+      NEW metal1 ( 53390 74340 ) via1_4
+      NEW metal2 ( 53390 73500 ) via2_5
+      NEW metal2 ( 61750 73500 ) via2_5
+      NEW metal1 ( 61370 73500 ) via1_4 ;
+    - _0147_ ( u_acc.sum\[13\]$_SDFFE_PP0P_ D ) ( _0861_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 55670 62580 ) ( * 63140 )
+      NEW metal3 ( 55670 62580 ) ( 61370 * )
+      NEW metal1 ( 55670 63140 ) via1_4
+      NEW metal2 ( 55670 62580 ) via2_5
+      NEW metal1 ( 61370 62580 ) via1_4
+      NEW metal2 ( 61370 62580 ) via2_5 ;
+    - _0148_ ( u_acc.sum\[12\]$_SDFFE_PP0P_ D ) ( _0874_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 81510 65660 ) ( * 66220 )
+      NEW metal3 ( 77710 66220 ) ( 81510 * )
+      NEW metal1 ( 81510 65660 ) via1_4
+      NEW metal2 ( 81510 66220 ) via2_5
+      NEW metal1 ( 77710 66220 ) via1_7
+      NEW metal2 ( 77710 66220 ) via2_5 ;
+    - _0149_ ( u_acc.sum\[11\]$_SDFFE_PP0P_ D ) ( _0885_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 79990 60060 ) ( 80370 * )
+      NEW metal2 ( 79990 57820 ) ( * 60060 )
+      NEW metal1 ( 80370 60060 ) via1_4
+      NEW metal1 ( 79990 57820 ) via1_4 ;
+    - _0150_ ( u_acc.sum\[10\]$_SDFFE_PP0P_ D ) ( _0888_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 79610 51100 ) ( 83410 * )
+      NEW metal2 ( 83410 51100 ) ( * 51940 )
+      NEW metal1 ( 83410 51940 ) via1_4
+      NEW metal1 ( 79610 51100 ) via1_4
+      NEW metal2 ( 79610 51100 ) via2_5
+      NEW metal2 ( 83410 51100 ) via2_5 ;
+    - _0157_ ( u_acc.sum\[3\]$_SDFFE_PP0P_ D ) ( _0928_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 82270 21420 ) ( 84550 * )
+      NEW metal2 ( 84550 21420 ) ( * 23940 )
+      NEW metal1 ( 82270 21420 ) via1_4
+      NEW metal2 ( 82270 21420 ) via2_5
+      NEW metal2 ( 84550 21420 ) via2_5
+      NEW metal1 ( 84550 23940 ) via1_4 ;
+    - _0158_ ( u_acc.sum\[2\]$_SDFFE_PP0P_ D ) ( _0932_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 71250 7140 ) ( * 9100 )
+      NEW metal1 ( 71250 7140 ) via1_4
+      NEW metal1 ( 71250 9100 ) via1_7 ;
+    - _0159_ ( u_acc.sum\[1\]$_SDFFE_PP0P_ D ) ( _0935_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 86830 12740 ) ( * 13300 )
+      NEW metal3 ( 84170 13300 ) ( 86830 * )
+      NEW metal1 ( 86830 12740 ) via1_4
+      NEW metal2 ( 86830 13300 ) via2_5
+      NEW metal1 ( 84170 13300 ) via1_4
+      NEW metal2 ( 84170 13300 ) via2_5 ;
+    - _0160_ ( u_acc.sum\[0\]$_SDFFE_PP0P_ D ) ( _0938_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 63650 8540 ) ( * 8820 )
+      NEW metal3 ( 61370 8540 ) ( 63650 * )
+      NEW metal2 ( 61370 12740 ) ( 61750 * )
+      NEW metal2 ( 61370 8540 ) ( * 12740 )
+      NEW metal1 ( 63650 8820 ) via1_7
+      NEW metal2 ( 63650 8540 ) via2_5
+      NEW metal2 ( 61370 8540 ) via2_5
+      NEW metal1 ( 61750 12740 ) via1_4 ;
+    - _0162_ ( u_acc.sum\[19\]$_SDFFE_PP0P_ D ) ( _0959_ Z ) + USE SIGNAL
+      + ROUTED metal3 ( 66690 93660 ) ( 70490 * )
+      NEW metal2 ( 70490 91140 ) ( * 93660 )
+      NEW metal2 ( 70490 93660 ) via2_5
+      NEW metal1 ( 66690 93660 ) via1_4
+      NEW metal2 ( 66690 93660 ) via2_5
+      NEW metal1 ( 70490 91140 ) via1_4 ;
+    - _0175_ ( _0734_ B ) ( _0727_ A ) + USE SIGNAL
+      + ROUTED metal3 ( 36670 54180 ) ( 41610 * )
+      NEW metal2 ( 44270 48300 ) ( * 48860 )
+      NEW metal3 ( 38570 48300 ) ( 44270 * )
+      NEW metal2 ( 44270 48860 ) ( 44650 * )
+      NEW metal2 ( 36670 49140 ) ( * 54180 )
+      NEW metal2 ( 44650 48860 ) ( * 51940 )
+      NEW metal1 ( 36670 54180 ) via1_4
+      NEW metal2 ( 36670 54180 ) via2_5 ;
+    - _0223_ ( _0729_ A ) ( _0719_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 43510 60060 ) ( * 60620 )
+      NEW metal3 ( 36290 60620 ) ( 43510 * )
+      NEW metal2 ( 36290 60620 ) ( * 62580 )
+      NEW metal1 ( 43510 60060 ) via1_4
+      NEW metal2 ( 43510 60620 ) via2_5
+      NEW metal2 ( 36290 60620 ) via2_5
+      NEW metal1 ( 36290 62580 ) via1_4 ;
+    - _0224_ ( _0725_ A ) ( _0720_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 47310 35420 ) ( 47720 * )
+      NEW metal2 ( 47720 35420 ) ( * 35980 )
+      NEW metal2 ( 47690 35980 ) ( 47720 * )
+      NEW metal2 ( 47690 35980 ) ( * 37660 )
+      NEW metal1 ( 47310 35420 ) via1_4
+      NEW metal1 ( 47690 37660 ) via1_4 ;
+    - _0225_ ( _0725_ B1 ) ( _0721_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 45790 35980 ) ( 46170 * )
+      NEW metal2 ( 46170 35980 ) ( * 37940 )
+      NEW metal1 ( 45790 35980 ) via1_7
+      NEW metal1 ( 46170 37940 ) via1_7 ;
+    - _0226_ ( _0943_ A ) ( _0725_ B2 ) ( _0722_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 48070 31500 ) ( * 32060 )
+      NEW metal2 ( 47690 31500 ) ( 48070 * )
+      NEW metal2 ( 47690 29820 ) ( * 31500 )
+      NEW metal2 ( 47690 29820 ) ( 48070 * )
+      NEW metal2 ( 48070 20860 ) ( * 29820 )
+      NEW metal3 ( 46930 20860 ) ( 48070 * )
+      NEW metal2 ( 46930 17780 ) ( * 20860 )
+      NEW metal2 ( 46550 36260 ) ( * 37660 ) ;
+    - _0227_ ( place85 A ) ( _0725_ C1 ) ( _0723_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 44650 36820 ) ( 48450 * )
+      NEW metal2 ( 44650 36820 ) ( * 37660 )
+      NEW metal2 ( 48830 37660 ) ( * 37800 )
+      NEW metal2 ( 48830 37660 ) ( 49210 * )
+      NEW metal2 ( 49210 36820 ) ( * 37660 )
+      NEW metal3 ( 48450 36820 ) ( 49210 * )
+      NEW metal1 ( 48450 36820 ) via1_7
+      NEW metal2 ( 48450 36820 ) via2_5 ;
+    - _0228_ ( place84 A ) ( _0725_ C2 ) ( _0724_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 46930 35420 ) ( 48070 * )
+      NEW metal3 ( 46930 35420 ) ( * 35700 )
+      NEW metal3 ( 45410 35700 ) ( 46930 * )
+      NEW metal2 ( 45410 35700 ) ( * 37660 )
+      NEW metal2 ( 48450 35140 ) ( * 35420 )
+      NEW metal2 ( 48070 35420 ) ( 48450 * )
+      NEW metal1 ( 48070 35420 ) via1_4
+      NEW metal2 ( 48070 35420 ) via2_5 ;
+    - _0229_ ( _0734_ C1 ) ( _0727_ B1 ) ( _0725_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 44650 43260 ) ( 46170 * )
+      NEW metal2 ( 44650 38500 ) ( * 43260 )
+      NEW metal2 ( 45790 48860 ) ( 46170 * )
+      NEW metal2 ( 46170 43260 ) ( * 48860 )
+      NEW metal2 ( 46170 48860 ) ( * 51940 )
+      NEW metal1 ( 46170 51940 ) via1_4
+      NEW metal1 ( 46170 43260 ) via1_4
+      NEW metal2 ( 46170 43260 ) via2_5 ;
+    - _0230_ ( _0734_ C2 ) ( _0727_ B2 ) ( _0726_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 42370 51380 ) ( 45030 * )
+      NEW metal2 ( 45030 51300 ) ( * 51380 )
+      NEW metal2 ( 45790 51300 ) ( * 51660 )
+      NEW metal2 ( 45410 51300 ) ( 45790 * )
+      NEW metal2 ( 45410 50820 ) ( * 51300 )
+      NEW metal2 ( 45030 50820 ) ( 45410 * )
+      NEW metal2 ( 45030 49140 ) ( * 50820 )
+      NEW metal2 ( 45030 51300 ) ( 45410 * ) ;
+    - _0231_ ( place81 A ) ( _0729_ B1 ) ( _0727_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 42370 54460 ) ( 46930 * )
+      NEW metal2 ( 42370 54460 ) ( * 58940 )
+      NEW metal2 ( 42370 58940 ) ( 43130 * )
+      NEW metal2 ( 43130 58940 ) ( * 60060 )
+      NEW metal2 ( 46550 49140 ) ( * 54460 )
+      NEW metal1 ( 46930 54460 ) via1_4
+      NEW metal2 ( 46930 54460 ) via2_5
+      NEW metal2 ( 42370 54460 ) via2_5 ;
+    - _0232_ ( _0729_ B2 ) ( _0728_ ZN ) + USE SIGNAL
+      + ROUTED metal3 ( 38950 56980 ) ( 41990 * )
+      NEW metal2 ( 41990 56980 ) ( * 60060 )
+      NEW metal2 ( 41990 60060 ) ( 42370 * )
+      NEW metal1 ( 38950 56980 ) via1_4
+      NEW metal2 ( 38950 56980 ) via2_5
+      NEW metal2 ( 41990 56980 ) via2_5
+      NEW metal1 ( 42370 60060 ) via1_4 ;
+    - _0233_ ( _0730_ B ) ( _0729_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 43130 61180 ) ( * 62580 )
+      NEW metal1 ( 43130 61180 ) via1_7
+      NEW metal1 ( 43130 62580 ) via1_7 ;
+    - _0236_ ( _0735_ S ) ( _0734_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 43890 54460 ) ( 44270 * )
+      NEW metal2 ( 43890 51300 ) ( * 54460 )
+      NEW metal2 ( 43890 51300 ) ( 44270 * )
+      NEW metal2 ( 44270 51100 ) ( * 51300 )
+      NEW metal1 ( 44270 54460 ) via1_4
+      NEW metal1 ( 44270 51100 ) via1_4 ;
+    - _0237_ ( _0739_ A1 ) ( _0735_ Z ) + USE SIGNAL
+      + ROUTED metal2 ( 46550 55580 ) ( 48450 * )
+      NEW metal2 ( 48450 55580 ) ( * 57540 )
+      NEW metal1 ( 46550 55580 ) via1_7
+      NEW metal1 ( 48450 57540 ) via1_4 ;
+    - _0238_ ( _0739_ A2 ) ( _0736_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 47690 56700 ) ( * 57540 )
+      NEW metal2 ( 46170 56700 ) ( 47690 * )
+      NEW metal1 ( 47690 57540 ) via1_4
+      NEW metal1 ( 46170 56700 ) via1_4 ;
+    - _0274_ ( _0777_ A4 ) ( _0776_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 58710 75740 ) ( * 78820 )
+      NEW metal3 ( 58710 75740 ) ( 67830 * )
+      NEW metal2 ( 67830 74340 ) ( * 75740 )
+      NEW metal2 ( 59850 80780 ) ( * 82460 )
+      NEW metal2 ( 59090 80780 ) ( 59850 * )
+      NEW metal2 ( 59850 82460 ) ( * 85540 )
+      NEW metal1 ( 58710 78820 ) via1_7
+      NEW metal2 ( 58710 75740 ) via2_5 ;
+    - _0275_ ( _0831_ A3 ) ( _0777_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 75430 75180 ) ( * 76860 )
+      NEW metal3 ( 68590 75180 ) ( 75430 * )
+      NEW metal2 ( 79990 74340 ) ( * 75180 )
+      NEW metal3 ( 75430 75180 ) ( 79990 * )
+      NEW metal2 ( 83030 75180 ) ( * 77140 )
+      NEW metal3 ( 79990 75180 ) ( 83030 * )
+      NEW metal2 ( 84930 76580 ) ( * 76860 )
+      NEW metal3 ( 83030 76580 ) ( 84930 * ) ;
+    - _0327_ ( _0835_ A2 ) ( _0831_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 77710 76300 ) ( * 76860 )
+      NEW metal2 ( 76570 76300 ) ( 77710 * )
+      NEW metal1 ( 77710 76860 ) via1_4
+      NEW metal1 ( 76570 76300 ) via1_4 ;
+    - _0353_ ( _0888_ B2 ) ( _0861_ B2 ) + USE SIGNAL
+      + ROUTED metal3 ( 78590 51660 ) ( 78850 * )
+      NEW metal2 ( 78850 51660 ) ( * 51940 )
+      NEW metal3 ( 60610 37100 ) ( 65170 * )
+      NEW metal2 ( 77330 42980 ) ( * 43260 )
+      NEW metal3 ( 76910 42980 ) ( 77330 * )
+      NEW metal4 ( 76910 37100 ) ( * 42980 )
+      NEW metal3 ( 65170 37100 ) ( 76910 * )
+      NEW metal3 ( 77330 42980 ) ( 78590 * ) ;
+    - _0404_ ( _0928_ B1 ) ( _0921_ ZN ) + USE SIGNAL
+      + ROUTED metal2 ( 82650 20860 ) ( * 22540 )
+      NEW metal2 ( 82270 22540 ) ( 82650 * )
+      NEW metal2 ( 82270 22540 ) ( * 22820 )
+      NEW metal1 ( 82650 20860 ) via1_4
+      NEW metal1 ( 82270 22820 ) via1_7 ;
+    - _0484_ ( _0996_ CI ) ( _0965_ S ) + USE SIGNAL
+      + ROUTED metal2 ( 18430 16380 ) ( * 29820 )
+      NEW metal3 ( 18430 29820 ) ( 22990 * )
+      NEW metal1 ( 18430 16380 ) via1_7
+      NEW metal2 ( 18430 29820 ) via2_5
+      NEW metal1 ( 22990 29820 ) via1_4
+      NEW metal2 ( 22990 29820 ) via2_5 ;
+    - _0533_ ( _0985_ CI ) ( _0994_ S ) + USE SIGNAL
+      + ROUTED metal3 ( 31350 35420 ) ( 33250 * )
+      NEW metal1 ( 31350 35420 ) via1_4
+      NEW metal2 ( 31350 35420 ) via2_5
+      NEW metal1 ( 33250 35420 ) via1_4
+      NEW metal2 ( 33250 35420 ) via2_5 ;
+    - _0536_ ( _1025_ A ) ( _0985_ S ) + USE SIGNAL
+      + ROUTED metal2 ( 40470 34020 ) ( * 35140 )
+      NEW metal3 ( 37810 34020 ) ( 40470 * )
+      NEW metal1 ( 40470 35140 ) via1_4
+      NEW metal2 ( 40470 34020 ) via2_5
+      NEW metal1 ( 37810 34020 ) via1_7
+      NEW metal2 ( 37810 34020 ) via2_5 ;
+    - _0557_ ( _0994_ CI ) ( _0996_ S ) + USE SIGNAL
+      + ROUTED metal2 ( 27170 30100 ) ( 27550 * )
+      NEW metal2 ( 27170 30100 ) ( * 35420 )
+      NEW metal2 ( 26790 35420 ) ( 27170 * )
+      NEW metal1 ( 27550 30100 ) via1_4
+      NEW metal1 ( 26790 35420 ) via1_4 ;
+    - b[7] ( PIN b[7] ) ( input16 A ) + USE SIGNAL
+      + ROUTED metal5 ( 190 40460 0 ) ( 7470 * )
+      NEW metal3 ( 7470 40460 ) ( 10450 * )
+      NEW metal2 ( 10450 35140 ) ( * 40460 )
+      NEW metal3 ( 7470 40460 ) via3_2
+      NEW metal4 ( 7470 40460 ) via4_0
+      NEW metal2 ( 10450 40460 ) via2_5
+      NEW metal1 ( 10450 35140 ) via1_4 ;
+    - clk ( PIN clk ) ( clkbuf_0_clk A ) + USE CLOCK + NONDEFAULTRULE CTS_NDR_0
+      + ROUTED metal5 ( 97630 14700 ) ( 98190 * 0 )
+      NEW metal6 ( 97630 14700 ) ( * 16140 )
+      NEW metal7 ( 97630 16140 ) ( 97790 * )
+      NEW metal8 ( 97790 16140 ) ( * 51340 )
+      NEW metal6 ( 70750 51340 ) ( * 52780 )
+      NEW metal3 ( 70750 52780 ) ( 71630 * )
+      NEW metal2 TAPER ( 71630 51940 ) ( * 52780 )
+      NEW metal7 ( 70750 51340 ) ( 97790 * ) ;
+    - clknet_0_clk ( clkbuf_2_3__f_clk A ) ( clkbuf_2_2__f_clk A ) ( clkbuf_2_1__f_clk A ) ( clkbuf_0_clk Z ) + USE CLOCK + NONDEFAULTRULE CTS_NDR_0
+      + ROUTED metal2 TAPER ( 62570 68880 ) ( * 69020 )
+      NEW metal2 TAPER ( 62510 69020 ) ( 62570 * )
+      NEW metal2 TAPER ( 62510 68460 ) ( * 69020 )
+      NEW metal3 ( 62510 68460 ) ( 63470 * )
+      NEW metal5 ( 63470 68460 ) ( 80270 * )
+      NEW metal4 ( 80270 68460 ) ( * 68740 )
+      NEW metal3 ( 80270 68740 ) ( 82270 * )
+      NEW metal2 TAPER ( 78470 35280 ) ( * 35420 ) ;
+    - clknet_2_1__leaf_clk ( u_acc.sum\[1\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[2\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[3\]$_SDFFE_PP0P_ CK ) ( clkbuf_2_1__f_clk Z ) + USE CLOCK
+      + ROUTED metal2 ( 72010 7140 ) ( 72770 * )
+      NEW metal2 ( 88350 11620 ) ( * 12740 )
+      NEW metal3 ( 72010 11620 ) ( 88350 * )
+      NEW metal2 ( 86070 11620 ) ( * 23940 )
+      NEW metal2 ( 84170 32060 ) ( 85690 * )
+      NEW metal2 ( 85690 23940 ) ( * 32060 )
+      NEW metal2 ( 85690 23940 ) ( 86070 * )
+      NEW metal3 ( 79230 34300 ) ( 84170 * ) ;
+    - clknet_2_2__leaf_clk ( u_acc.sum\[13\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[14\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[15\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[19\]$_SDFFE_PP0P_ CK ) ( u_mult.p\[14\]$_DFF_P_ CK ) ( clkbuf_2_2__f_clk Z ) + USE CLOCK
+      + ROUTED metal3 ( 54910 91420 ) ( 68210 * )
+      NEW metal2 ( 68210 91420 ) ( * 93660 )
+      NEW metal2 ( 54530 76860 ) ( 54910 * )
+      NEW metal2 ( 54910 76860 ) ( * 88060 )
+      NEW metal2 ( 54910 74340 ) ( * 76860 )
+      NEW metal3 ( 53390 68740 ) ( 54910 * )
+      NEW metal2 ( 54910 68740 ) ( * 74340 )
+      NEW metal2 ( 55290 65660 ) ( * 68740 ) ;
+    - clknet_2_3__leaf_clk ( u_acc.sum\[10\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[11\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[12\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[16\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[17\]$_SDFFE_PP0P_ CK ) ( u_acc.sum\[18\]$_SDFFE_PP0P_ CK ) ( clkbuf_2_3__f_clk Z ) + USE CLOCK
+      + ROUTED metal2 ( 78470 93660 ) ( 79230 * )
+      NEW metal2 ( 91770 57540 ) ( * 60060 )
+      NEW metal2 ( 90630 79940 ) ( * 88060 )
+      NEW metal3 ( 79230 88060 ) ( 90630 * )
+      NEW metal2 ( 90630 74340 ) ( * 79940 )
+      NEW metal2 ( 83790 69580 ) ( * 72100 )
+      NEW metal3 ( 83790 72100 ) ( 90630 * )
+      NEW metal2 ( 90630 72100 ) ( * 74340 ) ;
+    - net100 ( _0723_ A ) ( _0720_ A2 ) ( place100 Z ) + USE SIGNAL
+      + ROUTED metal2 ( 46550 34020 ) ( * 35140 )
+      NEW metal3 ( 43890 34020 ) ( 46550 * )
+      NEW metal2 ( 48070 36540 ) ( * 37660 )
+      NEW metal3 ( 48070 36540 ) ( 49590 * )
+      NEW metal2 ( 49590 34300 ) ( * 36540 )
+      NEW metal3 ( 48350 34300 ) ( 49590 * )
+      NEW metal3 ( 48350 34020 ) ( * 34300 )
+      NEW metal3 ( 46550 34020 ) ( 48350 * ) ;
+    - net103 ( _0734_ A ) ( _0728_ A1 ) + USE SIGNAL
+      + ROUTED metal2 ( 39330 56700 ) ( * 57540 )
+      NEW metal3 ( 35530 56700 ) ( 39330 * )
+      NEW metal2 ( 40850 54460 ) ( 41230 * )
+      NEW metal2 ( 40850 54460 ) ( * 56700 )
+      NEW metal3 ( 39330 56700 ) ( 40850 * )
+      NEW metal3 ( 41230 51940 ) ( 44270 * )
+      NEW metal2 ( 41230 51940 ) ( * 54460 )
+      NEW metal2 ( 49210 51940 ) ( * 54180 ) ;
+    - net16 ( input16 Z ) ( _0715_ A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 10450 20580 ) ( * 28500 )
+      NEW metal2 ( 11210 32620 ) ( * 34020 )
+      NEW metal3 ( 10070 32620 ) ( 11210 * )
+      NEW metal2 ( 10070 28500 ) ( * 32620 )
+      NEW metal2 ( 10070 28500 ) ( 10450 * )
+      NEW metal3 ( 5890 35140 ) ( 8930 * )
+      NEW metal3 ( 10450 21140 ) ( 14630 * )
+      NEW metal3 ( 8930 35140 ) ( 11590 * ) ;
+    - net27 ( u_acc.sum\[13\]$_SDFFE_PP0P_ Q ) ( _1043_ B ) + USE SIGNAL
+      + ROUTED metal2 ( 57190 93660 ) ( 59090 * )
+      NEW metal2 ( 56810 71820 ) ( 57190 * )
+      NEW metal3 ( 57570 63700 ) ( 60230 * )
+      NEW metal2 ( 57570 63700 ) ( * 71820 )
+      NEW metal2 ( 57190 71820 ) ( 57570 * )
+      NEW metal2 ( 62510 63140 ) ( * 63700 )
+      NEW metal3 ( 60230 63700 ) ( 62510 * )
+      NEW metal2 ( 57190 71820 ) ( * 93660 ) ;
+    - net36 ( u_acc.sum\[3\]$_SDFFE_PP0P_ Q ) ( _0921_ A2 ) + USE SIGNAL
+      + ROUTED metal2 ( 92150 23660 ) ( * 23940 )
+      NEW metal2 ( 81890 23660 ) ( * 23940 )
+      NEW metal3 ( 72770 23660 ) ( 81890 * )
+      NEW metal3 ( 81890 23660 ) ( 89110 * )
+      NEW metal3 ( 89110 23660 ) ( 92150 * )
+      NEW metal1 ( 92150 23940 ) via1_4
+      NEW metal2 ( 92150 23660 ) via2_5
+      NEW metal1 ( 81890 23940 ) via1_4 ;
+    - net98 ( _0720_ A3 ) ( place98 Z ) + USE SIGNAL
+      + ROUTED metal2 ( 46170 35140 ) ( * 35700 )
+      NEW metal2 ( 46170 35700 ) ( 46930 * )
+      NEW metal2 ( 46930 35700 ) ( * 35980 )
+      NEW metal2 ( 46930 35980 ) ( 46960 * )
+      NEW metal2 ( 46960 35980 ) ( * 36260 )
+      NEW metal2 ( 46930 36260 ) ( 46960 * )
+      NEW metal2 ( 46930 36260 ) ( * 38220 )
+      NEW metal2 ( 46550 38220 ) ( 46930 * ) ;
+END NETS
+END DESIGN
+==> reports/nangate45/mac/base/6_finish.rpt
+
+==========================================================================
+finish report_tns
+--------------------------------------------------------------------------
+tns max 0.00
+
+==========================================================================
+finish report_wns
+--------------------------------------------------------------------------
+wns max 0.00
+
+==========================================================================
+finish report_worst_slack
+--------------------------------------------------------------------------
+worst slack max 0.00
+
+==========================================================================
+finish report_clock_min_period
+--------------------------------------------------------------------------
+clk period_min = 0.90 fmax = 1112.40
+
+==========================================================================
+finish report_clock_skew
+--------------------------------------------------------------------------
+Clock clk
+   0.07 source latency u_acc.sum[2]$_SDFFE_PP0P_/CK ^
+  -0.07 target latency u_acc.sum[6]$_SDFFE_PP0P_/CK ^
+   0.00 CRPR
+--------------
+   0.00 setup skew
+
+
+==========================================================================
+finish report_checks -path_delay min
+--------------------------------------------------------------------------
+Startpoint: u_acc.sum[3]$_SDFFE_PP0P_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: u_acc.sum[3]$_SDFFE_PP0P_
+          (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                          0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock source latency
+     1    4.24    0.00    0.00    0.00 ^ clk (in)
+                                         clk (net)
+                  0.00    0.00    0.00 ^ clkbuf_0_clk/A (CLKBUF_X3)
+     4    9.24    0.01    0.03    0.03 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+                                         clknet_0_clk (net)
+                  0.01    0.00    0.03 ^ clkbuf_2_1__f_clk/A (CLKBUF_X3)
+     9   15.24    0.02    0.04    0.07 ^ clkbuf_2_1__f_clk/Z (CLKBUF_X3)
+                                         clknet_2_1__leaf_clk (net)
+                  0.02    0.00    0.07 ^ u_acc.sum[3]$_SDFFE_PP0P_/CK (DFF_X1)
+     3    6.61    0.01    0.09    0.17 v u_acc.sum[3]$_SDFFE_PP0P_/Q (DFF_X1)
+                                         net36 (net)
+                  0.01    0.00    0.17 v _0921_/A2 (NAND2_X1)
+     1    1.77    0.01    0.02    0.18 ^ _0921_/ZN (NAND2_X1)
+                                         _0404_ (net)
+                  0.01    0.00    0.18 ^ _0928_/B1 (AOI21_X1)
+     1    1.27    0.01    0.01    0.20 v _0928_/ZN (AOI21_X1)
+                                         _0157_ (net)
+                  0.01    0.00    0.20 v u_acc.sum[3]$_SDFFE_PP0P_/D (DFF_X1)
+                                  0.20   data arrival time
+
+                          0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock source latency
+     1    4.24    0.00    0.00    0.00 ^ clk (in)
+                                         clk (net)
+                  0.00    0.00    0.00 ^ clkbuf_0_clk/A (CLKBUF_X3)
+     4    9.24    0.01    0.03    0.03 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+                                         clknet_0_clk (net)
+                  0.01    0.00    0.03 ^ clkbuf_2_1__f_clk/A (CLKBUF_X3)
+     9   15.24    0.02    0.04    0.07 ^ clkbuf_2_1__f_clk/Z (CLKBUF_X3)
+                                         clknet_2_1__leaf_clk (net)
+                  0.02    0.00    0.07 ^ u_acc.sum[3]$_SDFFE_PP0P_/CK (DFF_X1)
+                          0.00    0.07   clock reconvergence pessimism
+                          0.00    0.08   library hold time
+                                  0.08   data required time
+-----------------------------------------------------------------------------
+                                  0.08   data required time
+                                 -0.20   data arrival time
+-----------------------------------------------------------------------------
+                                  0.12   slack (MET)
+
+
+
+==========================================================================
+finish report_checks -path_delay max
+--------------------------------------------------------------------------
+Startpoint: b[7] (input port clocked by clk)
+Endpoint: u_mult.p[14]$_DFF_P_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                          0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (propagated)
+                          0.20    0.20 v input external delay
+     1    2.29    0.00    0.00    0.20 v b[7] (in)
+                                         b[7] (net)
+                  0.00    0.00    0.20 v input16/A (BUF_X2)
+     4   10.01    0.01    0.03    0.23 v input16/Z (BUF_X2)
+                                         net16 (net)
+                  0.01    0.00    0.23 v _0715_/A2 (AND2_X4)
+     1    3.64    0.01    0.03    0.25 v _0715_/ZN (AND2_X4)
+                                         _0017_ (net)
+                  0.01    0.00    0.25 v _0965_/B (FA_X1)
+     1    3.62    0.01    0.12    0.38 ^ _0965_/S (FA_X1)
+                                         _0484_ (net)
+                  0.01    0.00    0.38 ^ _0996_/CI (FA_X1)
+     1    2.92    0.02    0.09    0.47 v _0996_/S (FA_X1)
+                                         _0557_ (net)
+                  0.02    0.00    0.47 v _0994_/CI (FA_X1)
+     1    2.84    0.01    0.12    0.58 ^ _0994_/S (FA_X1)
+                                         _0533_ (net)
+                  0.01    0.00    0.58 ^ _0985_/CI (FA_X1)
+     1    3.21    0.02    0.09    0.68 v _0985_/S (FA_X1)
+                                         _0536_ (net)
+                  0.02    0.00    0.68 v _1025_/A (HA_X1)
+     2    3.31    0.01    0.06    0.73 v _1025_/S (HA_X1)
+                                         _0091_ (net)
+                  0.01    0.00    0.73 v place100/A (BUF_X2)
+     3    7.02    0.01    0.03    0.77 v place100/Z (BUF_X2)
+                                         net100 (net)
+                  0.01    0.00    0.77 v _0720_/A2 (NAND3_X1)
+     1    3.68    0.02    0.02    0.79 ^ _0720_/ZN (NAND3_X1)
+                                         _0224_ (net)
+                  0.02    0.00    0.79 ^ _0725_/A (OAI221_X2)
+     3    7.01    0.02    0.04    0.83 v _0725_/ZN (OAI221_X2)
+                                         _0229_ (net)
+                  0.02    0.00    0.83 v _0727_/B1 (OAI21_X2)
+     2    3.33    0.02    0.03    0.86 ^ _0727_/ZN (OAI21_X2)
+                                         _0231_ (net)
+                  0.02    0.00    0.86 ^ _0729_/B1 (OAI21_X1)
+     1    2.47    0.01    0.02    0.88 v _0729_/ZN (OAI21_X1)
+                                         _0233_ (net)
+                  0.01    0.00    0.88 v _0730_/B (XOR2_X1)
+     1    1.58    0.01    0.06    0.93 v _0730_/Z (XOR2_X1)
+                                         _0132_ (net)
+                  0.01    0.00    0.93 v u_mult.p[14]$_DFF_P_/D (DFF_X1)
+                                  0.93   data arrival time
+
+                          0.90    0.90   clock clk (rise edge)
+                          0.00    0.90   clock source latency
+     1    4.24    0.00    0.00    0.90 ^ clk (in)
+                                         clk (net)
+                  0.00    0.00    0.90 ^ clkbuf_0_clk/A (CLKBUF_X3)
+     4    9.24    0.01    0.03    0.93 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+                                         clknet_0_clk (net)
+                  0.01    0.00    0.93 ^ clkbuf_2_2__f_clk/A (CLKBUF_X3)
+    11   14.10    0.01    0.04    0.97 ^ clkbuf_2_2__f_clk/Z (CLKBUF_X3)
+                                         clknet_2_2__leaf_clk (net)
+                  0.01    0.00    0.97 ^ u_mult.p[14]$_DFF_P_/CK (DFF_X1)
+                          0.00    0.97   clock reconvergence pessimism
+                         -0.04    0.93   library setup time
+                                  0.93   data required time
+-----------------------------------------------------------------------------
+                                  0.93   data required time
+                                 -0.93   data arrival time
+-----------------------------------------------------------------------------
+                                  0.00   slack (MET)
+
+
+
+==========================================================================
+finish report_checks -unconstrained
+--------------------------------------------------------------------------
+Startpoint: b[7] (input port clocked by clk)
+Endpoint: u_mult.p[14]$_DFF_P_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                          0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (propagated)
+                          0.20    0.20 v input external delay
+     1    2.29    0.00    0.00    0.20 v b[7] (in)
+                                         b[7] (net)
+                  0.00    0.00    0.20 v input16/A (BUF_X2)
+     4   10.01    0.01    0.03    0.23 v input16/Z (BUF_X2)
+                                         net16 (net)
+                  0.01    0.00    0.23 v _0715_/A2 (AND2_X4)
+     1    3.64    0.01    0.03    0.25 v _0715_/ZN (AND2_X4)
+                                         _0017_ (net)
+                  0.01    0.00    0.25 v _0965_/B (FA_X1)
+     1    3.62    0.01    0.12    0.38 ^ _0965_/S (FA_X1)
+                                         _0484_ (net)
+                  0.01    0.00    0.38 ^ _0996_/CI (FA_X1)
+     1    2.92    0.02    0.09    0.47 v _0996_/S (FA_X1)
+                                         _0557_ (net)
+                  0.02    0.00    0.47 v _0994_/CI (FA_X1)
+     1    2.84    0.01    0.12    0.58 ^ _0994_/S (FA_X1)
+                                         _0533_ (net)
+                  0.01    0.00    0.58 ^ _0985_/CI (FA_X1)
+     1    3.21    0.02    0.09    0.68 v _0985_/S (FA_X1)
+                                         _0536_ (net)
+                  0.02    0.00    0.68 v _1025_/A (HA_X1)
+     2    3.31    0.01    0.06    0.73 v _1025_/S (HA_X1)
+                                         _0091_ (net)
+                  0.01    0.00    0.73 v place100/A (BUF_X2)
+     3    7.02    0.01    0.03    0.77 v place100/Z (BUF_X2)
+                                         net100 (net)
+                  0.01    0.00    0.77 v _0720_/A2 (NAND3_X1)
+     1    3.68    0.02    0.02    0.79 ^ _0720_/ZN (NAND3_X1)
+                                         _0224_ (net)
+                  0.02    0.00    0.79 ^ _0725_/A (OAI221_X2)
+     3    7.01    0.02    0.04    0.83 v _0725_/ZN (OAI221_X2)
+                                         _0229_ (net)
+                  0.02    0.00    0.83 v _0727_/B1 (OAI21_X2)
+     2    3.33    0.02    0.03    0.86 ^ _0727_/ZN (OAI21_X2)
+                                         _0231_ (net)
+                  0.02    0.00    0.86 ^ _0729_/B1 (OAI21_X1)
+     1    2.47    0.01    0.02    0.88 v _0729_/ZN (OAI21_X1)
+                                         _0233_ (net)
+                  0.01    0.00    0.88 v _0730_/B (XOR2_X1)
+     1    1.58    0.01    0.06    0.93 v _0730_/Z (XOR2_X1)
+                                         _0132_ (net)
+                  0.01    0.00    0.93 v u_mult.p[14]$_DFF_P_/D (DFF_X1)
+                                  0.93   data arrival time
+
+                          0.90    0.90   clock clk (rise edge)
+                          0.00    0.90   clock source latency
+     1    4.24    0.00    0.00    0.90 ^ clk (in)
+                                         clk (net)
+                  0.00    0.00    0.90 ^ clkbuf_0_clk/A (CLKBUF_X3)
+     4    9.24    0.01    0.03    0.93 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+==> reports/nangate45/mac/base/congestion.rpt
+violation type: Vertical congestion
+	srcs: net:_0039_ net:_0040_ net:_0041_ net:_0042_ net:b[2] net:net2 net:net3 net:net4 net:net11 net:net12 net:net13
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (2.1000, 4.2000) - (4.2000, 6.3000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0008_ net:_0009_ net:_0010_ net:_0032_ net:b[5] net:_0508_ net:net3 net:net5 net:net6 net:net12 net:net14 net:net113 net:net118
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (2.1000, 12.6000) - (4.2000, 14.7000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0015_ net:_0040_ net:b[1] net:_0520_ net:net1 net:net3 net:net4 net:net10 net:net11 net:net12 net:net14 net:net16 net:net115 net:net128 net:net124 net:net126
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (4.2000, 4.2000) - (6.3000, 6.3000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0017_ net:_0023_ net:_0025_ net:_0044_ net:_0082_ net:_0083_ net:_0500_ net:_0503_ net:net1 net:net2 net:net10 net:net16 net:net114 net:net116 net:net127 net:net124 net:net126
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (6.3000, 4.2000) - (8.4000, 6.3000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0012_ net:_0030_ net:_0034_ net:_0035_ net:_0058_ net:_0482_ net:_0490_ net:_0509_ net:_0518_ net:net4 net:net6 net:net9 net:net10 net:net13 net:net14 net:net16 net:net108
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (6.3000, 12.6000) - (8.4000, 14.7000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0018_ net:_0020_ net:_0263_ net:_0489_ net:_0491_ net:_0492_ net:_0493_ net:_0495_ net:_0508_ net:_0509_ net:_0535_ net:_0557_ net:net7 net:net9 net:net10 net:net110
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (10.5000, 12.6000) - (12.6000, 14.7000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0020_ net:_0029_ net:_0054_ net:_0090_ net:_0091_ net:_0097_ net:_0099_ net:net86 net:_0225_ net:_0227_ net:_0228_ net:_0229_ net:_0497_ net:_0535_ net:_0536_ net:net99
+	comment: capacity:6 usage:6 congestion:1 (vias)
+	bbox = (14.7000, 12.6000) - (16.8000, 14.7000) on Layer metal2
+violation type: Vertical congestion
+	srcs: net:_0009_ net:_0165_ net:_0167_ net:_0224_ net:_0225_ net:_0226_ net:_0228_ net:_0229_ net:_0419_ net:_0422_ net:net96 net:net97 net:net98 net:net99
+==> results/nangate45/mac/base/route.guide
+

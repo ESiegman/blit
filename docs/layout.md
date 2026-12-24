@@ -248,6 +248,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `arraystore.cpp, arraystore.hpp`: Files of many named arrays in groups (netCDF, HDF5, Zarr), as one model
 - `arraytable.cpp, arraytable.hpp`: A file of arrays (arraystore.hpp) in the table view
 - `artifactsync.cpp, artifactsync.hpp`: What a build on another machine made, brought here
+- `asicflow.cpp, asicflow.hpp`: A chip's flow, from its sources to its layout, as the program that ran it left it on disk
+- `asiclibrelane.cpp`: LibreLane's runs, and OpenLane 2's, which it goes on from (asicflow.hpp).
+- `asicorfs.cpp`: OpenROAD-flow-scripts' runs (asicflow.hpp).
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
@@ -446,6 +449,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `flashwearesp.cpp`: The wear of ESP-IDF's wear levelling (flashwear.hpp), the layer under FAT on an ESP32 (esp_vfs_fat_spiflash_mount_rw_wl).
 - `flashwearlfs.cpp`: LittleFS's wear (flashwear.hpp).
 - `floorplan.cpp, floorplan.hpp`: Where an FPGA design landed on its chip
+- `floorplandef.cpp`: A chip's layout as a Floorplan (floorplan.hpp)
 - `floorplandraw.cpp, floorplandraw.hpp`: A floorplan drawn (floorplan.hpp has it)
 - `floorplannextpnr.cpp`: nextpnr's design (--write FILE.json), as a Floorplan (floorplan.hpp)
 - `flowchart.cpp`: Flowcharts (graph, flowchart) and state diagrams, laid out in layers (Sugiyama's way, as Mermaid's own dagre does)
@@ -1045,6 +1049,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparchrules.cpp`: The architecture's rules checked as one types (archrules.hpp)
 - `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…", "Compare an array in lower precisions…" and "Run a command in each number format…" (apparraycmp.cpp)
 - `appartifacts.cpp, appartifacts.hpp`: What a build on another machine made, brought here (appartifacts.cpp, artifactsync.hpp)
+- `appasicflow.cpp, appasicflow.hpp`: The ASIC flow tab (appasicflow.cpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
 - `appaxicompose.cpp, appaxicompose.hpp`: "Generate the system's HDL from its blocks" (appaxicompose.cpp)

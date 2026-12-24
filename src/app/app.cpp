@@ -88,6 +88,7 @@
 #include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appboardsim.hpp"
@@ -3596,6 +3597,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
                 fpga_runs().sync();
                 fpga_use().runs_kept(fpga_runs().runs_kept());
+                asic_flow().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFloorplan)) {  // a floorplan read, or painted
@@ -3790,6 +3792,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (host_logic().key(k)) return;   // the hardware calls' tab: Enter, f, r, k, p, s (apphostlogic.cpp)
         if (sim_compare().key(k)) return;  // a simulator and the board compared: Enter, x, X, l, a, r, b, k, s (appsimcompare.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
+        if (asic_flow().key(k)) return;  // the ASIC flow: Enter, f, c, t, o, [ ], F8, r (appasicflow.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -4522,6 +4525,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("heap"), "heap map");
     add(feature_busy("kanban"), "project board");
     add(feature_busy("floorplan"), "floorplan");
+    add(feature_busy("ASIC flow"), "ASIC flow");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");
     add(feature_busy("block RAM"), "block RAM");

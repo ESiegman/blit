@@ -10,7 +10,9 @@
 // adds the path's registers to the waves; g s shows the schematic's gate
 // view as a cone back from where the path ends; g f draws the path on the
 // floorplan (appfloorplan.cpp); g v draws it from the netlist the vendor's
-// tool made (appnetlist.cpp).
+// tool made (appnetlist.cpp). A chip flow's cells are only numbered
+// (_1310_): each is shown and followed by the signal it holds, where that
+// is known (asicflow.hpp).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -46,12 +48,21 @@ std::string unbit(std::string s) {
     return s;
 }
 
+// A path's end as it is shown: its signal first, where its cell only has a number.
+std::string shown(const std::string& pin, const std::string& signal) {
+    if (signal.empty() || pin.find("$_") != std::string::npos) return signal.empty() ? pin : signal;
+    return signal + " (" + pin + ")";
+}
+// What it is in the sources.
+std::string sought(const std::string& pin, const std::string& signal) { return signal.empty() ? timing_cell(pin) : signal; }
+
 }  // namespace
 
 struct FpgaResultsFeature::TimingUi {
     u64 doc = 0;
     std::string source;  // what they were read from ("timing.rpt", "the last run of Implement")
     std::string dir;     // where its sources' names are from
+    std::string design;  // the layout they are of (a chip flow's stage's; "": the last build's)
     bool from_run = false;
     std::vector<TimingPath> paths;
     std::vector<bool> open;
@@ -98,15 +109,15 @@ void FpgaResultsFeature::timing_show() {
             return timing_set(std::move(found), r.substr(r.rfind('/') + 1), r.substr(0, r.rfind('/')), false);
         }
     }
-    status_.notify("No timing paths: open a timing report (report_timing, nextpnr's --report JSON), or run the FPGA build", 1);
+    status_.notify("No timing paths: open a timing report (report_timing, report_checks, nextpnr's --report JSON), or run the build", 1);
 }
 
-void FpgaResultsFeature::timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run) {
+void FpgaResultsFeature::timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run, const std::string& design) {
     if (!timingui_) timingui_ = std::make_shared<TimingUi>();
     TimingUi& u = *timingui_;
     u.paths = std::move(paths);
     u.open.assign(u.paths.size(), false);
-    u.source = source, u.dir = dir, u.from_run = from_run;
+    u.source = source, u.dir = dir, u.design = design, u.from_run = from_run;
     u.g = false;
     Doc* d = panels_.view_open(&u.doc, "Timing");
     d->no_numbers = true;
@@ -144,7 +155,7 @@ void FpgaResultsFeature::timing_fill(i64 line) {
     // cells, a longer name cut in its middle; a heading over them, the
     // bar's legend after it.)
     u32 from_w = 4, to_w = 2;
-    for (const TimingPath& p : u.paths) from_w = std::max(from_w, width_of(p.from)), to_w = std::max(to_w, width_of(p.to));
+    for (const TimingPath& p : u.paths) from_w = std::max(from_w, width_of(shown(p.from, p.from_signal))), to_w = std::max(to_w, width_of(shown(p.to, p.to_signal)));
     from_w = std::min<u32>(from_w, 40), to_w = std::min<u32>(to_w, 40);
     auto fit = [](std::string_view s, u32 cols) {  // (cut in its middle, padded to cols)
         std::string out(s);
@@ -184,10 +195,10 @@ void FpgaResultsFeature::timing_fill(i64 line) {
             for (int k = 0; k < 10; ++k) bar += k < solid ? "\xE2\x96\x88" : "\xE2\x96\x91";
             add(bar, 3);
             add("  " + fit((p.levels < 10 ? " " : "") + std::to_string(p.levels) + (p.levels == 1 ? " level" : " levels"), 9) + "  ", 4);
-            std::string to = fit(p.to, to_w);
+            std::string to = fit(shown(p.to, p.to_signal), to_w);
             if (p.group.empty())
                 while (to.ends_with(' ')) to.pop_back();
-            add(fit(p.from, from_w) + " \xE2\x86\x92 " + to, 0);
+            add(fit(shown(p.from, p.from_signal), from_w) + " \xE2\x86\x92 " + to, 0);
             if (!p.group.empty()) add("  " + p.group, 4);
             add("\n", 0);
             u.rows.push_back({static_cast<i32>(i), -1});
@@ -197,6 +208,7 @@ void FpgaResultsFeature::timing_fill(i64 line) {
                 add("      " + ns(hp.incr, true) + "  ", 0);
                 add(ns(hp.at, false) + "  ", 4);
                 add(hp.name, hp.net ? 4 : 0);
+                if (!hp.signal.empty() && hp.name.find(hp.signal) == std::string::npos) add("  " + hp.signal, 0);
                 if (!hp.type.empty()) add("  " + hp.type, 4);
                 if (!hp.source.empty()) add("  " + hp.source, 4);
                 add("\n", 0);
@@ -210,6 +222,18 @@ void FpgaResultsFeature::timing_fill(i64 line) {
     }
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 2);
+}
+
+void FpgaResultsFeature::timing_worst(bool setup) {
+    if (!timingui_) return;
+    TimingUi& u = *timingui_;
+    const auto it = std::ranges::find(u.paths, setup, &TimingPath::setup);  // (they come worst first)
+    if (it == u.paths.end()) return;
+    const i32 which = static_cast<i32>(it - u.paths.begin());
+    u.open[static_cast<size_t>(which)] = true;
+    timing_fill(-1);
+    for (size_t l = 0; l < u.rows.size(); ++l)
+        if (u.rows[l].path == which && u.rows[l].hop < 0) return timing_fill(static_cast<i64>(l));
 }
 
 bool FpgaResultsFeature::timing_doc(const Doc& d) const { return timingui_ && timingui_->doc && d.id == timingui_->doc; }
@@ -232,8 +256,8 @@ void FpgaResultsFeature::timing_go(i32 path, i32 hop) {
         docs_.go_to(file, line, col);
         return;
     }
-    if (h) return hdl_tools_.hdl_go_path(h->net ? unbit(h->name) : timing_cell(h->name));
-    hdl_tools_.hdl_go_path(timing_cell(p.to));
+    if (h) return hdl_tools_.hdl_go_path(h->net ? unbit(h->name) : h->signal.empty() ? timing_cell(h->name) : unbit(h->signal));
+    hdl_tools_.hdl_go_path(p.to_signal.empty() ? timing_cell(p.to) : unbit(p.to_signal));
 }
 
 // The registers a path's line (or a hop) names, added to the waves.
@@ -244,9 +268,9 @@ void FpgaResultsFeature::timing_waves(i32 path, i32 hop) {
     std::vector<std::string> names;
     if (hop >= 0) {
         const TimingHop& h = p.hops[static_cast<size_t>(hop)];
-        names.push_back(h.net ? h.name : timing_cell(h.name));
+        names.push_back(h.net ? h.name : sought(h.name, h.signal));
     } else {
-        names = {timing_cell(p.from), timing_cell(p.to)};
+        names = {sought(p.from, p.from_signal), sought(p.to, p.to_signal)};
         for (const TimingHop& h : p.hops)  // (nextpnr's: the nets the sources name)
             if (h.net && !h.source.empty()) names.push_back(h.name);
     }
@@ -274,9 +298,9 @@ void FpgaResultsFeature::timing_schematic(i32 path, i32 hop) {
     std::string at;
     if (hop >= 0) {
         const TimingHop& h = p.hops[static_cast<size_t>(hop)];
-        at = h.net ? h.name : timing_cell(h.name);
+        at = h.net ? h.name : sought(h.name, h.signal);
     } else {
-        at = timing_cell(p.to);
+        at = sought(p.to, p.to_signal);
         for (auto it = p.hops.rbegin(); it != p.hops.rend(); ++it)  // (nextpnr's cells are its own: the last net the sources name)
             if (it->net && !it->source.empty()) {
                 at = it->name;
@@ -363,6 +387,12 @@ bool FpgaResultsFeature::timing_key(const SDL_KeyboardEvent& k) {
     u.open[static_cast<size_t>(row.path)] = !u.open[static_cast<size_t>(row.path)];
     timing_fill(static_cast<i64>(line));
     return true;
+}
+
+std::string FpgaResultsFeature::timing_design(std::string* dir) const {
+    if (!timingui_ || !panels_.tab_open(timingui_->doc)) return {};
+    *dir = timingui_->dir;
+    return timingui_->design;
 }
 
 std::vector<TimingPath> FpgaResultsFeature::timing_now() const {

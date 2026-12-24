@@ -51,6 +51,10 @@ void slots_of(u32 n, float w, float h, u32* cols, u32* rows) {
 
 Box cell_box(const Floorplan& p, const FloorplanAt& at, u32 cell) {
     const FpCell& c = p.cells[cell];
+    if (c.w > 0) {  // (its own place and size)
+        const float up = static_cast<float>(p.h) - c.y - c.h;
+        return {at.x + c.x * at.tile, at.y + (p.y_up ? up : c.y) * at.tile, c.w * at.tile, c.h * at.tile};
+    }
     const Box b = tile_box(p, at, c.tile);
     const float gap = b.w * 0.08f;
     u32 cols = 1, rows = 1;
@@ -140,7 +144,8 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     auto tile_colour = [&](FpKind k) {
         switch (k) {
             case FpKind::kNone: return ground;
-            case FpKind::kRam: return pal.tone(kMdText, 0.17f);
+            case FpKind::kRam:
+            case FpKind::kMacro: return pal.tone(kMdText, 0.17f);
             case FpKind::kDsp: return pal.tone(kMdText, 0.24f);
             case FpKind::kRouting: return pal.tone(kMdText, 0.035f);
             default: return pal.tone(kMdText, k == FpKind::kLogic ? 0.07f : 0.11f);
@@ -185,6 +190,10 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     std::vector<Spot> spots(groups.size());
     if (modules)
         for (u32 c = 0; c < p.cells.size(); ++c) {
+            if (p.cells[c].port) {
+                fill(img, at.scale, cell_box(p, at, c), pal.tone(kMdText, 0.6f));
+                continue;
+            }
             const size_t g = nth[floorplan_group_of(p, p.cells[c].module, shown.depth)];
             const bool lit = is_lit(p.cells[c].module);
             const Box b = cell_box(p, at, c);
@@ -195,7 +204,9 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     Drawing dr;
     dr.w = at.w, dr.h = at.h;
     // Heading.
-    std::string about = std::to_string(p.cells.size()) + (p.cells.size() == 1 ? " cell" : " cells") + " \xC2\xB7 placed by " + p.tool;
+    const u32 cells = floorplan_cells(p);
+    std::string about = std::to_string(cells) + (cells == 1 ? " cell" : " cells") + (p.tool.empty() ? "" : " \xC2\xB7 placed by " + p.tool);
+    if (p.unplaced) about += ", " + std::to_string(p.unplaced) + " not placed yet";
     const std::string head = (p.design.empty() ? std::string() : p.design + " on ") + (p.device.empty() ? std::string("a chip not named") : p.device);
     dr.text(head, at.x, size * 1.5f, size * 1.15f, pal.of(kMdText), font, 0, true);
     static constexpr const char* kShows[] = {"cells by module", "routing congestion", "routing congestion, across", "routing congestion, up and down"};
@@ -214,7 +225,7 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     if (modules && shown.path.empty()) {
         std::vector<Box> put;
         for (size_t g = 0; g < groups.size() && g < kFloorplanColours; ++g) {
-            if (!spots[g].n || groups[g].cells * 50 < p.cells.size()) continue;
+            if (!spots[g].n || groups[g].cells * 50 < cells) continue;
             std::string name = name_of(p, groups[g].module);
             name = name.substr(name.rfind('.') + 1);
             const float x = static_cast<float>(spots[g].x / spots[g].n), y = static_cast<float>(spots[g].y / spots[g].n), w = font.width(name, size) + size;
@@ -275,7 +286,7 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     if (modules) {
         heading("Modules, by their cells");
         u32 rest = 0, rest_cells = 0;
-        const double all = static_cast<double>(std::max<size_t>(1, p.cells.size()));
+        const double all = static_cast<double>(std::max(1u, cells));
         for (size_t g = 0; g < groups.size(); ++g) {
             if (g >= kFloorplanColours && groups.size() > kFloorplanColours + 1) {
                 ++rest, rest_cells += groups[g].cells;
@@ -298,10 +309,14 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
         y += line;
         row(hex(kFull), "90% or more: nearly full", "");
         // (Against what: said, as it is not the same.)
-        dr.text(p.most_known ? "of the wires a tile starts:" : "of the most any tile has taken:", x, y + size, size, pal.of(kMdMuted), font);
+        dr.text(p.most_known ? p.own_routing ? "of the tracks through a tile, at most:" : "of the wires a tile starts:" : "of the most any tile has taken:", x, y + size, size, pal.of(kMdMuted), font);
         y += line;
         dr.text(std::to_string(p.most_across) + " across, " + std::to_string(p.most_up) + " up and down", x, y + size, size, pal.of(kMdMuted), font);
         y += line * 1.6f;
+        if (p.planned) {
+            dr.text("As the global router plans it", x, y + size, size, pal.of(kMdMuted), font);
+            y += line * 1.6f;
+        }
         if (!p.routed) {
             dr.text("Not routed yet", x, y + size, size, pal.of(kMdText), font);
             y += line;
@@ -316,7 +331,7 @@ RasterImage floorplan_draw(const Floorplan& p, const FloorplanShown& shown, cons
     }
     if (modules) {
         heading("The chip");
-        for (const FpKind k : {FpKind::kLogic, FpKind::kRam, FpKind::kDsp, FpKind::kIo}) {
+        for (const FpKind k : {FpKind::kLogic, FpKind::kRam, FpKind::kDsp, FpKind::kIo, FpKind::kMacro}) {
             u32 have = 0, used = 0;
             for (const FpTile& t : p.tiles)
                 if (t.kind == k) ++have, used += !t.cells.empty();

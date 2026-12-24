@@ -1,0 +1,196 @@
+"""Chip flows (asicflow.cpp, asiclibrelane.cpp, asicorfs.cpp, appasicflow.cpp):
+LibreLane and OpenROAD-flow-scripts run as tasks, each stage's result in the
+ASIC flow tab, a failing one opened at its cause, and from a stage to its
+layout, its congestion and its timing paths.
+
+The runs are tests/asicflow's: a small multiply-accumulate taken through
+sky130A and nangate45 by the real programs, cut down. Here a stand-in of each
+program writes one of them out, so no process kit is needed.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = true\n"
+SHOW = "command:Show the ASIC flow;asicflowwait;frame;"
+WHY = "command:Go to why the ASIC flow failed;asicflowwait;frame;"
+RUN = "buildrun:ASIC flow;buildwait;resultswait;asicflowwait;frame;"
+DUMP = "asicflowwait;frame;asicflowdump"
+PLAN = "floorplanwait;frame;floorplandump"
+
+# Writes a bundle ("==> path", then the file) into a folder; {run} in its paths and logs is the run's own name.
+UNPACK = r'''
+def unpack(bundle, to, run=None, only=None):
+    import os
+    for part in ("\n" + open(bundle, encoding="utf-8").read()).split("\n==> ")[1:]:
+        path, _, text = part.partition("\n")
+        if only and not path.startswith(only):
+            continue
+        if run:
+            text = text.replace("runs/try/", "runs/" + run + "/")
+        os.makedirs(os.path.dirname(os.path.join(to, path)), exist_ok=True)
+        with open(os.path.join(to, path), "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+'''
+LIBRELANE = """#!%s
+import os, sys
+%s
+which = open("which").read().strip()
+run = "RUN_" + str(len(os.listdir("runs")) if os.path.isdir("runs") else 0)
+print("librelane " + " ".join(sys.argv[1:]), flush=True)
+unpack(%r + "/librelane-" + which + ".txt", "runs/" + run, run)
+sys.exit(2)
+"""
+ORFS = """#!%s
+import os, shutil, sys
+%s
+print("flow " + " ".join(sys.argv[1:]) + " with " + os.environ.get("TOOLS", "nothing"), flush=True)
+which = open("which").read().strip()
+for d in ("logs", "results", "reports", "objects"):
+    shutil.rmtree(d, ignore_errors=True)
+if sys.argv[1] != "clean_all":
+    unpack(%r + "/orfs-" + which + ".txt", ".")
+sys.exit(0 if which == "done" else 2)
+"""
+SOURCE = "module mac (input clk, input [7:0] a, b, output reg [15:0] p);\n%salways @(posedge clk) p <= a * bb;\nendmodule\n"
+
+
+def samples(t):
+    return os.path.join(t.here, "asicflow")
+
+
+def says(dump, *words):
+    """The first line of a tab that has all these words."""
+    return next((line.strip() for line in dump.split(" | ") if all(w in line for w in words)), "no such line")
+
+
+def librelane(t, which):
+    """A LibreLane design, and a librelane that writes out the run named in the file `which`."""
+    t.init(INIT)
+    t.write("bin/librelane", LIBRELANE % (sys.executable, UNPACK, samples(t)), 0o755)
+    t.write("p/which", which)
+    t.write("p/config.yaml", "DESIGN_NAME: mac\nVERILOG_FILES: dir::src/*.v\nCLOCK_PERIOD: 8\nFP_CORE_UTIL: 98\n")
+    return t.write("p/src/mac.v", SOURCE % "\n"), {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
+
+
+def orfs(t, which):
+    """An OpenROAD-flow-scripts design, and that flow's folder with a makefile that writes out the run."""
+    t.tool("make")
+    t.init(INIT)
+    t.write("orfs/flow/run", ORFS % (sys.executable, UNPACK, samples(t)), 0o755)
+    t.write("orfs/flow/Makefile", "finish:\n\t@$(FLOW_HOME)/run finish\n%:\n\t@$(FLOW_HOME)/run $@\n.PHONY: finish\n")
+    t.write("orfs/env.sh", "export TOOLS=its-own-tools\n")
+    t.write("p/which", which)
+    t.write("p/config.mk", "export DESIGN_NAME = mac\nexport PLATFORM = nangate45\nexport VERILOG_FILES = ./rtl/mac.v\nexport CORE_UTILIZATION = 90\n")
+    t.write("p/bad/mac.v", "module mult8;\n\n;\n")
+    return t.write("p/rtl/mac.v", SOURCE % ""), {"FLOW_HOME": t.path("orfs/flow"), "OPENROAD_EXE": None}
+
+
+def start(t, file, env):
+    b = t.blit(file, cwd=t.path("p"), size="1500x900", env=env)
+    b("workdir:%s;buildsettle" % t.path("p"))
+    return b
+
+
+def test_failing_timing(t):
+    """LibreLane's task: the run fails at a check, its tab is on that stage; Enter goes to the paths that fail, by the sources' names, and they are drawn on the layout."""
+    b = start(t, *librelane(t, "timing"))
+    said = b.last(RUN + "toastdump")
+    t.check("the failure, said with a way to it", "LibreLane failed at 72 SetupViolations: 28 setup violations, the worst -0.915 ns [Show why]" in said, True)
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the run", out.split(" | ")[:3], ["ASIC flow: mac", "LibreLane \u00b7 mac on sky130A \u00b7 run RUN_0", "failed at 72 SetupViolations: 28 setup violations, the worst -0.915 ns"])
+    t.check("a stage's result", says(out, " Floorplan ", "OpenROAD").split(), "\u25b8 \u2713 13 Floorplan OpenROAD 1.0 s 45% used".split())
+    t.check("the failed one", says(out, "SetupViolations", "Checker")[:3], "\u25be \u2717")
+    t.check("where Enter goes", says(out, "Enter: "), "Enter: the paths that fail setup, found by 55 STAPostPNR")
+    paths = b.last("key:Return;frame;timingdump")
+    t.check("Enter: the paths of the stage that measured them", paths.split(" | ")[0], "Timing: mac, 55 STAPostPNR")
+    t.check("the worst, by its register in the sources", "-0.915" in paths and "p (_1310_/D)" in paths, True)
+    plan = b.last("vim:3G;key:g;key:f;" + PLAN)
+    t.check("g f: on the layout", (plan.split(" | ")[0], "1 of " in plan and "-0.915 ns" in plan), ("Floorplan: mac.def", True))
+    t.check("the command, from anywhere", b.last("open:%s;frame;" % t.path("p/src/mac.v") + WHY + "timingdump").split(" | ")[0], "Timing: mac, 55 STAPostPNR")
+
+
+def test_to_the_line(t):
+    """A failure in the sources opens at its line, one of a setting at the setting, though a later check reported it."""
+    b = start(t, *librelane(t, "lint"))
+    b(RUN)
+    said = b.last("toastclick;asicflowwait;frame;statusdump")
+    t.check("the message's button: the source's line", "mac.v" in said and " Ln 3," in said, True)
+    t.write("p/which", "dense")
+    b(SHOW)
+    out = b.last(RUN + "asicflowwait:GlobalPlacementSkipIO;asicflowdump")
+    t.check("the next run, in the same tab", says(out, "failed at"), "failed at 24 GlobalPlacementSkipIO: Utilization 118.182 % exceeds 100%.")
+    said = b.last("key:Return;frame;statusdump")
+    t.check("Enter on it: the setting's line", "config.yaml" in said and " Ln 4," in said, True)
+    b(SHOW)
+    t.check("[: the run before", says(b.last("key:[;" + DUMP), "run RUN_"), "LibreLane \u00b7 mac on sky130A \u00b7 run RUN_0 (2 of 2)")
+    t.check("]: back", says(b.last("key:];" + DUMP), "run RUN_"), "LibreLane \u00b7 mac on sky130A \u00b7 run RUN_1 (1 of 2)")
+
+
+def test_stages(t):
+    """From a stage: its files and numbers, its layout, the router's plan as congestion, its log; F8 through what is wrong."""
+    b = start(t, *librelane(t, "timing"))
+    b(RUN + SHOW)
+    out = b.last("key:g;key:g;key:shift+F8;frame;asicflowdump")
+    t.check("Shift+F8 from the top: the last wrong one, opened", says(out, "\u25be", "Checker")[:7], "\u25be \u2717 72 ")
+    line = 1 + b.last("asicflowdump").split(" | ")[1:].index(next(x for x in b.last("asicflowdump").split(" | ")[1:] if " GlobalRouting " in x))
+    out = b.last("vim:%dG;key:Return;frame;asicflowdump" % line)
+    t.check("Enter on a stage: what it left", says(out, "layout ", "mac.def"), "layout      39-openroad-globalrouting/mac.def")
+    plan = b.last("vim:%dG;key:c;" % line + PLAN).split(" | ")
+    t.check("c: the plan of its wires, by how full", (plan[0], plan[2]), ("Floorplan: mac.def", "congestion"))
+    t.check("the kit and the size", plan[1], "LibreLane sky130A, 118 \u00d7 128 \u00b5m 17x18")
+    t.check("f: by module", b.last(SHOW + "vim:%dG;key:f;" % line + PLAN).split(" | ")[2], "modules")
+    t.check("t: nothing timed by then, said", "No timing report by then" in b.last(SHOW + "vim:%dG;key:t;frame;toastdump" % line), True)
+    t.check("t further on", b.last(SHOW + "vim:G;key:t;frame;timingdump").split(" | ")[0], "Timing: mac, 55 STAPostPNR")
+    t.check("o: its log", "openroad-globalrouting.log" in b.last(SHOW + "vim:%dG;key:o;frame;statusdump" % line), True)
+
+
+def test_openroad_flow_scripts(t):
+    """The other program's: its tasks with its own tools, a run that went well, its floorplan by module, and one with a module missing."""
+    b = start(t, *orfs(t, "done"))
+    b(RUN)
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the run", (out.split(" | ")[1], out.split(" | ")[2][:8]), ("OpenROAD-flow-scripts \u00b7 mac on nangate45 \u00b7 run nangate45/mac/base", "done in "))
+    t.check("a stage's result", says(out, "Detailed routing").split()[2:], "5_2 Detailed routing OpenROAD 12 s 3.8 mm of wire \u00b7 no routing errors".split())
+    plan = b.last("command:Show the floorplan;" + PLAN)
+    t.check("the floorplan, of the last run", (plan.split(" | ")[0], " u_mult " in " " + plan.replace("|", " ")), ("Floorplan: 6_final.def", True))
+    t.check("the congestion", b.last("command:Show the routing congestion;" + PLAN).split(" | ")[2], "congestion")
+    t.check("the timing paths, of its report", "u_mult.p[14]" in b.last("command:Show the timing paths;frame;timingdump"), True)
+    t.check("nothing failed: said", "last run did not fail" in b.last(WHY + "toastdump"), True)
+    t.write("p/which", "syntax")
+    b(RUN)
+    said = b.last(WHY + "statusdump")
+    t.check("yosys's error: its line", "bad" in said and " Ln 3," in said, True)
+    out = b.last(SHOW + "asicflowdump")
+    t.check("what it did not come to", says(out, "Routing").split()[-2:], ["not", "reached"])
+
+
+def test_database(t):
+    """OpenROAD's own database, where a stage wrote nothing else, read by OpenROAD; without it, that is said."""
+    file, env = orfs(t, "dense")
+    b = start(t, file, env)
+    b(RUN)
+    said = b.last(SHOW + "key:f;floorplanwait;frame;toastdump")
+    t.check("no OpenROAD: named", "OpenROAD" in said and "is not on" in said, True)
+    b.close()
+    t.write("bin/or", "#!%s\nimport os, re, sys\nassert 'write_def' in open(sys.argv[-1]).read()\ns = open(%r, encoding='utf-8').read()\n"
+            "open(os.environ['BLIT_DEF'], 'w').write(re.search(r'==> \\S*6_final.def\\n(.*?)\\n==> ', s, re.S)[1])\n" % (sys.executable, os.path.join(samples(t), "orfs-done.txt")), 0o755)
+    b = start(t, file, dict(env, OPENROAD_EXE=t.path("bin/or")))
+    plan = b.last(SHOW + "key:f;" + PLAN)
+    t.check("read by OpenROAD", plan.split(" | ")[0].endswith(".odb") and "u_mult" in plan, True)
+
+
+def test_missing(t):
+    """No run, no program: each said, with the rest as it was."""
+    t.init(INIT)
+    t.write("p/config.yaml", "DESIGN_NAME: mac\nVERILOG_FILES: dir::src/*.v\n")
+    b = start(t, t.write("p/src/mac.v", SOURCE % ""), {"PATH": "/usr/bin:/bin", "FLOW_HOME": None})
+    t.check("no run", "No chip flow's run here: run LibreLane" in b.last(SHOW + "toastdump"), True)
+    t.check("no program", "LibreLane is not installed" in b.last("buildrun:ASIC flow;frame;buildwait;toastdump"), True)
+
+
+if __name__ == "__main__":
+    drive.main(globals())
