@@ -721,6 +721,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
 - `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.
+- `spec.cpp, spec.hpp`: Formal specifications checked
+- `specalloy.cpp`: Alloy 6 (spec.hpp): its commands, run by its own command line, and their instances, read from the XML it writes them in
+- `specquint.cpp`: Quint (spec.hpp): its simulator, its tests and Apalache through it.
+- `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
+- `specview.cpp`: A specification's report as it is shown (spec.hpp)
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
@@ -1120,6 +1125,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appslx.cpp, appslx.hpp`: "Show the Simulink model" and "Run the Simulink model (sim)" (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
+- `appspec.cpp, appspec.hpp`: "Check the specification" (appspec.cpp, over spec.hpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)

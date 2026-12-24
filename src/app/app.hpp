@@ -321,6 +321,7 @@ class DiagramViewFeature;
 class SysCanvasFeature;
 class AxiComposeFeature;
 class QueuesFeature;
+class SpecFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2307,6 +2308,7 @@ private:
     MpiFeature& mpi();             // MPI programs by rank (appmpi.cpp), where their ranks wait (appmpimap.cpp), a variable across them (appmpivalues.cpp)
     MpiMapFeature& mpi_map();
     MpiValuesFeature& mpi_values();
+    SpecFeature& specs();          // formal specifications (appspec.cpp)
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();

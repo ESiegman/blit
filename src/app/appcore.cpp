@@ -64,6 +64,7 @@
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
 #include "appmutation.hpp"
+#include "appspec.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
@@ -2631,6 +2632,7 @@ struct App::Features {
     MpiMapFeature mpi_waits{core, core, core, core, core};
     MpiFeature mpi_runs{mpi_waits, core, core, core, core, core, core, core};
     MpiValuesFeature mpi_compare{debugging, core, core, core, core, core, core};
+    SpecFeature spec_checks{core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2796,6 +2798,7 @@ StepCheckFeature& App::step_check() { return features().step_check; }
 MpiFeature& App::mpi() { return features().mpi_runs; }
 MpiMapFeature& App::mpi_map() { return features().mpi_waits; }
 MpiValuesFeature& App::mpi_values() { return features().mpi_compare; }
+SpecFeature& App::specs() { return features().spec_checks; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

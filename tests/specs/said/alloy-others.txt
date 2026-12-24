@@ -1,0 +1,292 @@
+
+=== blit spec said
+00. check c1                       0    1/1     SAT
+01. check Ok                       0    1/1     SAT expects=0
+02. check Off                      0    1/1     SAT
+03. run   run$4                    0       UNSAT
+04. run   show                     0    1/1     SAT
+05. run   few                      0    1/1     SAT expects=0
+Errors
+  0. 'Check Ok for 4 expect 0' was satisfied against expectation
+  1. 'Run few for 2 expect 0' was satisfied against expectation
+
+=== blit spec instance Off-solution-0.xml
+<alloy builddate="2025-01-09T08:17:18.350Z">
+
+<instance bitwidth="4" maxseq="2" mintrace="1" maxtrace="10" command="Check Off for 2" filename="" tracelength="1" looplength="1">
+
+<sig label="seq/Int" ID="0" parentID="1" builtin="yes">
+</sig>
+
+<sig label="Int" ID="1" parentID="2" builtin="yes">
+</sig>
+
+<sig label="String" ID="3" parentID="2" builtin="yes">
+</sig>
+
+<sig label="this/A" ID="4" parentID="2">
+   <atom label="A$0"/>
+   <atom label="A$1"/>
+</sig>
+
+<field label="r" ID="5" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<field label="nxt" ID="6" parentID="4">
+   <types> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<sig label="this/On" ID="7" parentID="2" var="yes">
+   <atom label="On$0"/>
+</sig>
+
+<sig label="univ" ID="2" builtin="yes">
+</sig>
+
+<sig label="this/Root" ID="8" one="yes">
+   <atom label="A$1"/>
+   <type ID="4"/>
+</sig>
+
+</instance>
+
+</alloy>
+
+=== blit spec instance Ok-solution-0.xml
+<alloy builddate="2025-01-09T08:17:18.350Z">
+
+<instance bitwidth="4" maxseq="4" mintrace="1" maxtrace="10" command="Check Ok for 4 expect 0" filename="" tracelength="1" looplength="1">
+
+<sig label="seq/Int" ID="0" parentID="1" builtin="yes">
+</sig>
+
+<sig label="Int" ID="1" parentID="2" builtin="yes">
+</sig>
+
+<sig label="String" ID="3" parentID="2" builtin="yes">
+</sig>
+
+<sig label="this/A" ID="4" parentID="2">
+   <atom label="A$0"/>
+   <atom label="A$1"/>
+   <atom label="A$2"/>
+   <atom label="A$3"/>
+</sig>
+
+<field label="r" ID="5" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$1"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$1"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$1"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$3"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$3"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$3"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$3"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$1"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$1"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$1"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$1"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$2"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$2"/> <atom label="A$3"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$3"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$3"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$3"/> <atom label="A$3"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<field label="nxt" ID="6" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$3"/> <atom label="A$0"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<sig label="this/On" ID="7" parentID="2" var="yes">
+</sig>
+
+<sig label="univ" ID="2" builtin="yes">
+</sig>
+
+<sig label="this/Root" ID="8" one="yes">
+   <atom label="A$3"/>
+   <type ID="4"/>
+</sig>
+
+<skolem label="$Ok_a" ID="9">
+   <tuple> <atom label="A$2"/> </tuple>
+   <types> <type ID="4"/> </types>
+</skolem>
+
+</instance>
+
+</alloy>
+
+=== blit spec instance c1-solution-0.xml
+<alloy builddate="2025-01-09T08:17:18.350Z">
+
+<instance bitwidth="4" maxseq="3" mintrace="1" maxtrace="10" command="Check c1 for 3" filename="" tracelength="1" looplength="1">
+
+<sig label="seq/Int" ID="0" parentID="1" builtin="yes">
+</sig>
+
+<sig label="Int" ID="1" parentID="2" builtin="yes">
+</sig>
+
+<sig label="String" ID="3" parentID="2" builtin="yes">
+</sig>
+
+<sig label="this/A" ID="4" parentID="2">
+   <atom label="A$0"/>
+   <atom label="A$1"/>
+   <atom label="A$2"/>
+</sig>
+
+<field label="r" ID="5" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$2"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$2"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$2"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$2"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$2"/> <atom label="A$2"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<field label="nxt" ID="6" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$2"/> <atom label="A$1"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<sig label="this/On" ID="7" parentID="2" var="yes">
+</sig>
+
+<sig label="univ" ID="2" builtin="yes">
+</sig>
+
+<sig label="this/Root" ID="8" one="yes">
+   <atom label="A$2"/>
+   <type ID="4"/>
+</sig>
+
+<skolem label="$c1_a" ID="9">
+   <tuple> <atom label="A$0"/> </tuple>
+   <types> <type ID="4"/> </types>
+</skolem>
+
+</instance>
+
+</alloy>
+
+=== blit spec instance few-solution-0.xml
+<alloy builddate="2025-01-09T08:17:18.350Z">
+
+<instance bitwidth="4" maxseq="2" mintrace="1" maxtrace="10" command="Run few for 2 expect 0" filename="" tracelength="1" looplength="1">
+
+<sig label="seq/Int" ID="0" parentID="1" builtin="yes">
+</sig>
+
+<sig label="Int" ID="1" parentID="2" builtin="yes">
+</sig>
+
+<sig label="String" ID="3" parentID="2" builtin="yes">
+</sig>
+
+<sig label="this/A" ID="4" parentID="2">
+   <atom label="A$0"/>
+   <atom label="A$1"/>
+</sig>
+
+<field label="r" ID="5" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$0"/> </tuple>
+   <tuple> <atom label="A$0"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <tuple> <atom label="A$1"/> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<field label="nxt" ID="6" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$1"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<sig label="this/On" ID="7" parentID="2" var="yes">
+</sig>
+
+<sig label="univ" ID="2" builtin="yes">
+</sig>
+
+<sig label="this/Root" ID="8" one="yes">
+   <atom label="A$1"/>
+   <type ID="4"/>
+</sig>
+
+</instance>
+
+</alloy>
+
+=== blit spec instance show-solution-0.xml
+<alloy builddate="2025-01-09T08:17:18.350Z">
+
+<instance bitwidth="4" maxseq="3" mintrace="1" maxtrace="10" command="Run show for 3 expect 1" filename="" tracelength="1" looplength="1">
+
+<sig label="seq/Int" ID="0" parentID="1" builtin="yes">
+</sig>
+
+<sig label="Int" ID="1" parentID="2" builtin="yes">
+</sig>
+
+<sig label="String" ID="3" parentID="2" builtin="yes">
+</sig>
+
+<sig label="this/A" ID="4" parentID="2">
+   <atom label="A$0"/>
+   <atom label="A$1"/>
+</sig>
+
+<field label="r" ID="5" parentID="4">
+   <tuple> <atom label="A$0"/> <atom label="A$1"/> <atom label="A$1"/> </tuple>
+   <types> <type ID="4"/> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<field label="nxt" ID="6" parentID="4">
+   <types> <type ID="4"/> <type ID="4"/> </types>
+</field>
+
+<sig label="this/On" ID="7" parentID="2" var="yes">
+</sig>
+
+<sig label="univ" ID="2" builtin="yes">
+</sig>
+
+<sig label="this/Root" ID="8" one="yes">
+   <atom label="A$0"/>
+   <type ID="4"/>
+</sig>
+
+</instance>
+
+</alloy>

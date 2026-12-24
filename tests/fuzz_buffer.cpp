@@ -1733,6 +1733,10 @@ void config_test() {
               Syntax::language_for("x.md", "(define_insn \"x\"") == "gccmd" && Syntax::language_for("gcc/config/README.md", "# Ports") == "markdown" &&
               Syntax::language_for("notes.md", "(a note)") == "markdown",
           "compiler definition files, and GCC's .md told from Markdown's");
+    check(Syntax::language_for("bank.qnt", "") == "quint" && Syntax::language_for("Bank.tla", "") == "tlaplus" && Syntax::language_for("bank.als", "") == "alloy" &&
+              Syntax::language_for("Bank.cfg", "SPECIFICATION Spec") == "tlaplus" && Syntax::language_for("Bank.cfg", "\\* What is checked") == "tlaplus" &&
+              Syntax::language_for("openocd.cfg", "source [find target/stm32f4x.cfg]") != "tlaplus",
+          "formal specifications, and TLC's .cfg told from others");
     check(Syntax::language_for("app.ts", "") == "typescript" && Syntax::language_for("app.d.mts", "") == "typescript" && Syntax::language_for("App.tsx", "") == "tsx" &&
               Syntax::language_for("a.cjs", "") == "javascript" && Syntax::language_for("App.jsx", "") == "javascript" && Syntax::language_for("s", "#!/usr/bin/env node") == "javascript" &&
               Syntax::language_for("s", "#!/usr/bin/env ts-node") == "typescript",
