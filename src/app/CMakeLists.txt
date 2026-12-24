@@ -114,6 +114,7 @@ add_executable(blit
   appfpgakeep.cpp
   appfpgaresults.cpp
   appfpgause.cpp
+  apppoweract.cpp
   appfsimage.cpp
   appfuzz.cpp
   apptestbench.cpp

@@ -114,6 +114,8 @@ may differ from it in a way the stand-in does not show.
 | TypeScript 7.1, Vitest 5.1, Jest 30.5, js-debug 1.151, Node 24 | The real programs, in CI on Linux | Each change | A sample project: its type error and completion, its tests run and debugged, a program's breakpoint and variables, a compiled one by its source map, a worker |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
 | Vendors' netlists | 50 files Vivado (2015 to 2018) and Synplify wrote, from an open-source collection; yosys 0.66's for Xilinx and Lattice | Dec 2026 | They are read, and some cells' connections are as in the file. No Vivado, Radiant or Diamond was run: the netlists of `tests/vendornet` are yosys's logic in those tools' form |
+| Equivalence checks | eqy 0.66 with yosys 0.66, SymbiYosys and z3 | Dec 2026 | A changed operator in a counter's design and in an ALU found and opened as waves, by the `sby` and `sat` strategies (`tests/eqy` is these runs); that `sat` proves anything equal before yosys 0.72 |
+| Power from a simulation's activity | OpenSTA 3.2.0 with its own gcd example in sky130hd | Dec 2026 | The power with the activity blit writes from the example's VCD is that with the example's own SAIF file. Vivado was not run |
 | Release signatures | SLH-DSA signatures made by OpenSSL 3.5 | Dec 2026 | Good signatures taken; changed files, comments, keys and cut-short signatures refused |
 | Several windows | Real SDL windows on Xvfb, in CI on Linux | Each change | Tabs moved out and back, windows closed each way, blit still running |
 | Testbenches blit writes | Icarus Verilog 13.0, Verilator 5.048, GHDL 6.0, cocotb 2, a UVM 2020-3.1 for Verilator | Dec 2026 | Run as written: cocotb's in all three, UVM's in Verilator, and waves replayed on the design they came from, in each simulator, which fail once it has a bug. The UVM options for Questa, Xcelium, VCS and xsim were not run |
@@ -144,7 +146,7 @@ probe, Lauterbach, Keil and IAR.
 
 Newer features met only stand-ins so far: rr recordings, the RP2040 and
 RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
-counterexamples explained, Vitis HLS, Bambu, VIO, Triton, rocprofv3 across ranks,
+counterexamples explained, Vivado's power from a simulation's activity, Vitis HLS, Bambu, VIO, Triton, rocprofv3 across ranks,
 nvc and vhdl_ls, probes on a real board, glab and GitLab, Gitea and Forgejo (recorded answers), latexmk, Typst,
 texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,

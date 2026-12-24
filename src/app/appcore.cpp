@@ -200,6 +200,7 @@
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
+#include "apppoweract.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
 #include "applibrary.hpp"
@@ -1013,6 +1014,7 @@ struct App::Lent final : AppCore {
     }
     void wave_add_var(WaveView& v, u32 var) override { app.wave_add_var(v, var); }
     void wave_first_decoder(WaveView& v, const std::string& line) override { app.wave_first_decoder(v, line); }
+    void wave_first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first) override { app.wave_first_rows(v, std::move(first)); }
     void wave_timing_log(const std::string& dump, const std::string& text) override { app.wave_timing_log(dump, text); }
     void wave_read_if_changed(WaveView& v, bool known) override { app.wave_read_if_changed(v, known); }
     void wave_names_again() override { app.wave_names_again(); }
@@ -2282,6 +2284,7 @@ struct App::Features {
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
+    PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core};
@@ -2505,6 +2508,7 @@ ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
+PowerActivityFeature& App::power_activity() { return features().power_activity; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
@@ -2770,6 +2774,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "binary") return features_->binary.busy();
     if (which == "audio") return features_->audio.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
+    if (which == "power activity") return features_->power_activity.busy();
     if (which == "floorplan") return features_->floorplan.busy();
     if (which == "netlist") return features_->netlist.busy();
     if (which == "fpga") return features_->fpga_runs.busy();

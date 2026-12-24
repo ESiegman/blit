@@ -394,6 +394,7 @@ struct WaveView {
     char pending = 0;  // m ' d g y: a key waiting for its second
     bool to_trigger = false;  // (an ILA capture's cursor: to its first trigger, once it is read)
     bool to_end = false;      // (a counterexample's: to its end, the step that failed, once it is read)
+    std::function<WaveFirst(const Wave&)> first;  // (its rows and cursor, once it is read: first_rows)
     bool touched = false;  // changed by hand: kept from then on
     // Assertions' failures (appsv.cpp: a run's output read): each a time as
     // the output wrote it and the assertion's name, drawn as lines in the
@@ -1054,8 +1055,45 @@ void start(WaveView& v, WaveTabs::Host& host) {
     ++v.gen;
 }
 
+// The rows and the cursor the dump's opener finds in it (first_rows), once
+// it is read, and not in a reading that another is to take the place of.
+void to_first(WaveView& v) {
+    if (!v.first || !v.started || v.changed || v.again || !(v.now.done || v.now.settled)) return;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    const Wave& w = *v.wave;
+    const WaveFirst f = std::exchange(v.first, nullptr)(w);
+    v.to_end = v.to_trigger = false;
+    v.cursor = f.at;
+    v.touched = true;
+    ++v.gen;
+    if (f.vars.empty()) return;
+    v.remember();
+    std::set<u32> decoded;  // (a decoder's rows stay: they are its)
+    for (const WaveView::Decoder& d : v.decoders)
+        if (d.on == v.wave.get()) decoded.insert(d.vars.begin(), d.vars.end());
+    std::erase_if(v.items, [&](const WaveItem& it) { return it.group || !decoded.contains(it.sig.var); });
+    std::vector<WaveItem> items;
+    for (const u32 var : f.vars) {
+        if (var >= w.vars.size()) continue;
+        WaveItem it;
+        it.sig.var = var;
+        it.sig.fmt.radix = wave_radix_default(w.vars[var]);
+        if (const auto e = v.enums.find(w.path(var)); e != v.enums.end()) {
+            it.sig.fmt.names = e->second;
+            it.sig.fmt.radix = WaveRadix::kEnum;
+        }
+        items.push_back(std::move(it));
+    }
+    v.items.insert(v.items.begin(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
+    v.rows = wave_rows(v.items, w);
+    v.sel = v.top = 0;
+    v.names_fit = 0;  // (as wide as these names want)
+}
+
 // An ILA capture's cursor at its first trigger, once it is read (unless it was moved by then).
 void to_trigger(WaveView& v) {
+    if (v.first) return to_first(v);
     if (v.to_end && v.started && (v.now.done || v.now.settled)) {  // (settled: a dump just written is followed, read to its end so far)
         std::shared_lock lock(v.wave->mu, std::try_to_lock);
         if (!lock.owns_lock()) return;
@@ -3980,6 +4018,12 @@ void WaveTabs::compare(WaveView& v, const WaveView& other) {
 
 void WaveTabs::cursor_to_end(WaveView& v) {
     v.to_end = true;
+    to_trigger(v);
+}
+
+void WaveTabs::first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first) {
+    v.first = std::move(first);
+    if (v.changed) impl_->again(v, true);  // (written again: whole, not what the last reading has of it)
     to_trigger(v);
 }
 

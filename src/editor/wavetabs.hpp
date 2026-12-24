@@ -27,6 +27,7 @@ class RegSpace;
 class Renderer;
 struct FrameDesc;
 struct TextPlace;
+struct WaveFirst;
 struct WaveView;
 struct Wave;
 struct WaveEnum;
@@ -128,6 +129,9 @@ public:
     void changed(WaveView& v);      // to be read again once on show (a run that wrote it has ended)
     void names_again(WaveView& v);  // the design's names for values asked again (its index came after the dump): now, or once the load lets go of it
     static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
+    // What the dump's reader finds in it shown first (waveview.hpp), once it
+    // is read, in place of the rows it has (undone as any change of them is).
+    void first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first);
     // Compared with another tab's run (its marker a lined up with this one's).
     static void compare(WaveView& v, const WaveView& other);
 

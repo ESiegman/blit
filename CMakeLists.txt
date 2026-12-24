@@ -1091,6 +1091,14 @@ if(BLIT_DEV)
   add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
+  # EQY's equivalence checks read, and what a trace of one shows first (tests/eqycheck_test.cpp).
+  add_executable(blit_eqycheck_test tests/eqycheck_test.cpp src/editor/eqycheck.cpp src/editor/formal.cpp src/editor/wavedump.cpp)
+  target_link_libraries(blit_eqycheck_test PRIVATE blit_core)
+  add_test(NAME eqycheck COMMAND blit_eqycheck_test ${CMAKE_SOURCE_DIR}/tests)
+  # Power from a simulation's activity: SAIF written, the tools' scripts, their reports read (tests/poweractivity_test.cpp).
+  add_executable(blit_poweractivity_test tests/poweractivity_test.cpp src/editor/poweractivity.cpp src/editor/saif.cpp src/editor/fpgaresults.cpp src/editor/tclread.cpp src/editor/tclsession.cpp)
+  target_link_libraries(blit_poweractivity_test PRIVATE blit_core)
+  add_test(NAME poweractivity COMMAND blit_poweractivity_test ${CMAKE_SOURCE_DIR}/tests/power)
   # A vendor's netlist read into one form: EDIF, a checkpoint, structural Verilog (tests/vendornet_test.cpp).
   add_executable(blit_vendornet_test tests/vendornet_test.cpp src/editor/vendornet.cpp src/editor/vendornetedif.cpp src/editor/vendornetverilog.cpp src/editor/netlist.cpp)
   target_link_libraries(blit_vendornet_test PRIVATE blit_core blit_archive)
@@ -1635,6 +1643,8 @@ if(BLIT_DEV)
     blit_drive_test(wavelines)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
+    # Equivalence checks in the Tests tab: a planted difference found and opened as waves (a stand-in eqy, a real one's files in tests/eqy).
+    blit_drive_test(equivalence)
     # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
     blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
@@ -1666,6 +1676,8 @@ if(BLIT_DEV)
     blit_drive_test(sizes)
     # What each module of an FPGA design uses, and the commit that made it more (stand-ins for yosys and Vivado).
     blit_drive_test(utilization)
+    # A design's power with a simulation's activity: SAIF, Vivado and OpenSTA (stand-in tools, their reports in tests/power).
+    blit_drive_test(activitypower)
     blit_drive_test(fwimages)
     # What a C++ compiler lays out (appcxxlayout.cpp): frames, virtual tables, what exceptions add; by stand-ins, and by the compilers there are.
     blit_drive_test(cxxlayout)

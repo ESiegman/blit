@@ -104,6 +104,7 @@ class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
 class FpgaUseFeature;
+class PowerActivityFeature;
 class ContainersFeature;
 class SlurmFeature;
 class GiteaServer;
@@ -390,6 +391,8 @@ struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
 class TableSource;  // where its rows come from (table.hpp)
+struct Wave;
+struct WaveFirst;
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
@@ -1789,6 +1792,7 @@ private:
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
     void wave_sync();
     void wave_first_decoder(WaveView& v, const std::string& line);
+    void wave_first_rows(WaveView& v, std::function<WaveFirst(const Wave&)> first);
     void wave_timing_log(const std::string& dump, const std::string& text);  // a run's output: its timing violations marked on the dump it wrote
     void wave_layout(FrameDesc& fd);
     bool wave_hit(int px, int py, Pane** pane);
@@ -2074,6 +2078,7 @@ private:
     BinaryFeature& binary();
     AudioFeature& audio();
     FpgaUseFeature& fpga_use();
+    PowerActivityFeature& power_activity();
     ContainersFeature& container_tabs();
     SlurmFeature& slurm();
     GiteaServer& gitea();

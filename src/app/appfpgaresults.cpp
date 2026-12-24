@@ -162,6 +162,7 @@ struct FpgaResultsFeature::FpgaUi {
     std::map<std::string, std::pair<std::string, std::string>> designs;  // each task's last placed design, and the folder it ran in
     u64 builds = 0;    // those ended
     std::string last;  // the task whose results came last
+    std::string open;  // the task whose next results are opened as they come (open_when_read)
     u64 kept = 0;  // (runs_kept)
     std::jthread worker;  // (last: it stops first)
 
@@ -261,7 +262,10 @@ void FpgaResultsFeature::sync() {
         }
         ++fpgaui_->builds;
         if (!r.design.empty()) fpgaui_->designs[r.key] = {r.design, r.dir}, fpgaui_->last = r.key;
+        const bool open = !fpgaui_->open.empty() && fpgaui_->open == r.name;
+        if (open) fpgaui_->open.clear();
         if (r.words.empty()) continue;
+        if (open) panels_.open_page("Results: " + r.name, r.page);
         build_.build_results(r.term, r.words);
         pages_.docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
@@ -290,6 +294,11 @@ std::string FpgaResultsFeature::design(std::string* dir, u64* builds) const {
     if (it == fpgaui_->designs.end()) return {};
     *dir = it->second.second;
     return it->second.first;
+}
+
+void FpgaResultsFeature::open_when_read(const std::string& task) {
+    if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
+    fpgaui_->open = task;
 }
 
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.

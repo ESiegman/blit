@@ -572,6 +572,48 @@ the step that failed.
 
 ![a SymbiYosys run in the Tests tab: an assertion failed under its line, and its counterexample in the waves](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/formal.png)
 
+### Equivalence checks
+
+An [EQY](https://github.com/YosysHQ/eqy) file (`*.eqy`) proves that two
+versions of a design do the same: its `[gold]` part reads the one known
+to be good, its `[gate]` part the changed one (or the netlist made from
+it), and its `[strategy]` parts say how each pair of outputs and registers
+is proved:
+
+```
+[gold]
+read_verilog rtl/pwm_gold.v
+prep -top pwm
+
+[gate]
+read_verilog rtl/pwm.v
+prep -top pwm
+
+[strategy sby]
+use sby
+depth 5
+engine smtbmc z3
+```
+
+It is a row in the Tests tab as a formal run is, found in the same
+folders, and running it runs `eqy -f FILE` in the file's folder. A tick
+says that every partition (an output, or a register the two have in
+common) was proved equal. A cross says which differ ("Not equal:
+pwm.out"), which could be neither proved nor disproved, or eqy's error.
+Each that differs is a problem in the Problems tab where the changed
+design declares it, with where the good one does.
+
+**w** on the row, or "Show the test's waves", opens the difference: the
+signals that differ, the good design's beside the changed one's
+(`gold.out`, `gate.out`: the partition's outputs, then the signals inside
+it), then its inputs, with the cursor at the first time the outputs
+differ. Where several partitions differ, blit asks which.
+
+A proof by eqy's own `sat` strategy is not believed where it proves
+nothing: yosys before 0.72 finds any two designs equal with it where a
+register of the good one has no initial value. blit shows such a run as
+not proved and says why; the `sby` strategy proves them with any yosys.
+
 ### Test runners
 
 VUnit's tests (a `run.py` with `vunit` in it, listed

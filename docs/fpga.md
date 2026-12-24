@@ -42,7 +42,7 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
 
 When an FPGA build ends (a task of kind `synthesis` in `.blit/tasks.json`,
 or one whose command runs `vivado`, `yosys`, `nextpnr-*`, `radiantc`,
-`diamondc` or `pnmainc`, or whose output gave nextpnr's or Vivado's
+`diamondc`, `pnmainc` or `sta`, or whose output gave nextpnr's or Vivado's
 timing), blit reads what it came to from its output and the reports it
 wrote during the run (under the folder it ran in, six folders deep:
 `.rpt`, `.twr`, `.mrp`, `.json`, `.txt`, `.summary`, `.log`, `.stat`,
@@ -60,7 +60,9 @@ placing and routing), the latest stage's is taken, by its Design State.
 
 Vivado's checks are read too, where the run wrote them: `report_power`
 (the total on-chip power, its dynamic and the device's static part, the
-junction temperature and how confident Vivado is in the figure),
+junction temperature and how confident Vivado is in the figure, what
+each kind of component and each instance takes, and the simulation's
+activity it was worked out with),
 `report_methodology` and `report_drc` (each rule's ID, severity, what it
 checks and how many times it was broken) and `report_cdc` (the clock
 domain crossings found, by ID and severity). The project template and
@@ -73,7 +75,7 @@ example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
 (+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
 its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
 (those with none used left out), each with its change since the task's
-run before, then the power (`0.072 W`) and how many critical and other
+run before, then the power (`0.072 W`, `0.735 mW`) and how many critical and other
 CDC and methodology findings there were. What each task's last run came to is kept in blit's cache, so
 the first run after blit starts is set against the last one before.
 
@@ -92,6 +94,40 @@ tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
 and an open tab is drawn again when the next run writes them. For one
 that can be asked what is where, see [the floorplan](#the-floorplan).
+
+### Power from a simulation's activity
+
+What a design takes depends on how often its nets change, which a power
+report guesses unless it is told. **Estimate power from activity**
+(`\h%p`) tells it, from a simulation:
+
+- The waves in front, in the stretch chosen with **v** if there is one;
+  else those of an open wave tab, else the `.vcd` or `.fst` the project's
+  simulations wrote last. blit writes them as SAIF: how long each net was
+  0, 1, x and z, and how often it changed. A `.saif` file a simulator
+  wrote itself (in front, or the newest) is used as it is.
+- The design as built, for the tool that reads it, asked which where
+  there are several:
+
+| Tool | Reads the design from |
+|---|---|
+| Vivado | a design checkpoint (`.dcp`): of a folder's, the furthest on (routed, else placed, else synthesised) |
+| OpenSTA (`sta`) | a Tcl script in the project with `read_liberty` and `link_design`: the cells' libraries, the netlist, its constraints and parasitics. It is run in its own folder, or the project's if the files it names are there |
+
+The tool runs in the output terminal and finds the design in the
+simulation by itself: the instance whose signals have the design's
+ports' names, below the testbench. The results page opens as it ends: whose
+activity it is and how many of the design's nets (OpenSTA: pins) had
+one, the total, the dynamic and the static power, and what each part and
+the instances that take the most have of it, each set against the run
+before. Nets the simulation has no activity for are worked out by the
+tool from those that have: a simulation of the netlist after synthesis
+or routing has them all, one of the sources only those whose names are
+kept.
+
+OpenSTA needs to be new enough to have `read_saif` (2024 or later); an
+older one is said to be too old. It cannot read names with characters
+such as `/` in them, so those nets are left out, and blit says how many.
 
 ### Vivado's messages
 
