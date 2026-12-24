@@ -1195,6 +1195,7 @@ def test_ci_runs(t):
     t.check("the cursor on the failed job", got[-2] if len(got) > 1 else "", "*4:1")
     got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump;caretdump;lsptext", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
+    t.check("the cursor on the error", " ;; *6:1 ;; " in got, True)
     check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
     t.write("gh.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;luawait;frame;command:Run the CI run's failed jobs again;luawait;asked"), "Run the failed jobs of tests #12 again?")

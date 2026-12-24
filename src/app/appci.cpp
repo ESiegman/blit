@@ -347,8 +347,8 @@ void CiFeature::log(i64 run, i64 job, const std::string& title) {
                 step = l.step;
                 off.push_back(static_cast<u32>(text.size()));
                 style.push_back(3);
+                lines += text.empty() ? 1 : 2;
                 text += (text.empty() ? "" : "\n") + std::string("\xE2\x96\xB8 ") + step + "\n";
-                lines += text.size() > step.size() + 4 ? 2 : 1;
                 off.push_back(static_cast<u32>(text.size()));
                 style.push_back(0);
             }
