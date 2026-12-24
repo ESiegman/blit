@@ -31,6 +31,10 @@ case "$statement" in
         # (Started at its prompt, as blit keeps it: tests/fake-matlab-session.py.)
         exec python3 "${FAKE_MATLAB_PY:?}" "$statement" "$0"
         ;;
+    "addpath('"*"blit_live('start'"*)
+        # (The one blit's live values run in: tests/fake-matlab-live.py.)
+        exec python3 "$(dirname "${FAKE_MATLAB_PY:?}")/fake-matlab-live.py" "$statement"
+        ;;
 esac
 [ -n "$FAKE_MATLAB_LOG" ] && printf '%s%s|%s|%s\n' "${FAKE_MATLAB_KEPT:+kept }" "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
 name=$(printf '%s' "$statement" | sed 's/^profile on; //; s/[^A-Za-z0-9_.>].*//')

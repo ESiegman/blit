@@ -1,9 +1,11 @@
-// Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's
-// examples, Rauch et al. 2019): a function the cursor is in, and an example
-// call kept with it ("# example: fit(xs, deg=3)" in or above it, or in
+// Projection boxes (Lerner, CHI 2020; Babylonian programming's examples,
+// Rauch et al. 2019): a function the cursor is in, and an example call kept
+// with it ("# example: fit(xs, deg=3)" in or above it, or in
 // .blit/examples.json), run on each pause in typing; beside each of its
 // lines the values that line set, one column a pass through it, and what
-// it returned. Arrays as their dtype, shape and range. It runs only on the
+// it returned. Arrays as their type, shape and range. A language is a
+// ProjLanguage (appprojlang.hpp): MATLAB's and Octave's, which shows whole
+// scripts too, is in appprojmatlab.cpp; Python's is here. It runs only the
 // function it is turned on for, the module's own code with it (its
 // `if __name__ == "__main__":` part not), with a five-second limit.
 #include <chrono>
@@ -13,6 +15,8 @@
 #include <unistd.h>
 
 #include "appprojbox.hpp"
+#include "appprojlang.hpp"
+#include "editor.hpp"
 #include "doc.hpp"
 #include "apppython.hpp"
 #include "fsio.hpp"
@@ -126,36 +130,14 @@ signal.alarm(0)
 real.write(json.dumps(out))
 )PY";
 
-// The function the cursor is in (its def's line, from 0, its name, its
-// last line), as its indentation says.
-bool function_at(const Doc& d, u64 line, u64* def, std::string* name, u64* last) {
-    static const std::regex kDef(R"(^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\()");
-    auto text_of = [&](u64 l) { return d.ed.buf.text(d.ed.buf.line_start(l), d.ed.line_end(l) - d.ed.buf.line_start(l)); };
-    auto indent_of = [](const std::string& s) { return s.find_first_not_of(" \t") == std::string::npos ? ~size_t{0} : s.find_first_not_of(" \t"); };
-    const u64 lines = d.ed.buf.line_count();
-    size_t cur = ~size_t{0};
-    for (u64 l = std::min(line, lines - 1) + 1; l-- > 0;) {
-        const std::string t = text_of(l);
-        const size_t in = indent_of(t);
-        if (in == ~size_t{0}) continue;
-        std::smatch m;
-        if (std::regex_search(t, m, kDef) && (cur == ~size_t{0} || in < cur || l == line)) {
-            *def = l;
-            *name = m[2];
-            u64 end = l;
-            for (u64 k = l + 1; k < lines; ++k) {  // (its body: lines indented more, blank ones with them)
-                const std::string b = text_of(k);
-                const size_t bi = indent_of(b);
-                if (bi == ~size_t{0}) continue;
-                if (bi <= in) break;
-                end = k;
-            }
-            *last = end;
-            return true;
-        }
-        if (cur == ~size_t{0} || in < cur) cur = in;
+std::vector<std::string_view> lines_of(std::string_view text) {
+    std::vector<std::string_view> out;
+    for (size_t from = 0;;) {
+        const size_t to = text.find('\n', from);
+        out.push_back(text.substr(from, to == std::string_view::npos ? to : to - from));
+        if (to == std::string_view::npos) return out;
+        from = to + 1;
     }
-    return false;
 }
 
 std::string trim(std::string s) {
@@ -164,145 +146,255 @@ std::string trim(std::string s) {
     return a == std::string::npos ? std::string() : s.substr(a);
 }
 
+class ProjPython final : public ProjLanguage {
+public:
+    ProjPython(TaskRunner& tasks, PythonAccess& python) : tasks_(tasks), python_(python) {}
+
+    // The function the line is in, as its indentation says.
+    bool target(const std::string& text, u64 line, ProjTarget* t, std::string* why) override {
+        static const std::regex kDef(R"(^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\()");
+        const std::vector<std::string_view> lines = lines_of(text);
+        constexpr size_t kBlank = ~size_t{0};
+        auto indent_of = [](std::string_view s) { return s.find_first_not_of(" \t\r"); };
+        size_t cur = kBlank;
+        for (u64 l = std::min<u64>(line, lines.size() - 1) + 1; l-- > 0;) {
+            const std::string said(lines[l]);
+            const size_t in = indent_of(said);
+            if (in == kBlank) continue;
+            std::smatch m;
+            if (std::regex_search(said, m, kDef) && (cur == kBlank || in < cur || l == line)) {
+                *t = {m[2], l, l, {}};
+                for (u64 k = l + 1; k < lines.size(); ++k) {  // (its body: lines indented more, blank ones with them)
+                    const size_t bi = indent_of(lines[k]);
+                    if (bi == kBlank) continue;
+                    if (bi <= in) break;
+                    t->last = k;
+                }
+                return true;
+            }
+            if (cur == kBlank || in < cur) cur = in;
+        }
+        return *why = "Put the cursor in a function (def)", false;
+    }
+
+    void run(ProjAsk ask, std::function<void(ProjValues)> done) override {
+        const std::string dir = ask.path.substr(0, ask.path.rfind('/'));
+        std::string python = python_.python_for(dir);
+        if (python.empty()) python = "python3";
+        std::error_code ec;
+        const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
+        tasks_.job([ask = std::move(ask), done = std::move(done), dir, python, tmp](std::stop_token) -> std::function<void()> {
+            std::string err, out;
+            if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", ask.text, &err))
+                out = "{\"error\": {\"message\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}}";
+            else
+                fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(ask.path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(ask.name) + " " + sh_word(ask.example), &out, 8000);
+            return [done, v = values(out, static_cast<u32>(ask.line))] { done(v); };
+        });
+    }
+
+    u64 pause_ns() const override { return 600'000'000ull; }
+    std::string limit() const override { return "run as you pause typing, five seconds at most"; }
+
+private:
+    static ProjValues values(const std::string& out, u32 def) {
+        ProjValues v;
+        json::Doc j;
+        if (!j.parse(out)) {
+            v.error = "The example did not run (the project's Python, or more than five seconds)";
+            v.error_line = def;
+            return v;
+        }
+        for (const json::Value l : j.root()["lines"]) {
+            const u32 line = static_cast<u32>(std::atoi(std::string(l.key()).c_str()));
+            std::string said;
+            bool any = false;
+            for (const json::Value pass : l) {
+                const std::string s(pass.str());
+                any = any || !s.empty();
+                said += (said.empty() ? "" : " \xE2\x94\x82 ") + (s.empty() ? std::string("\xC2\xB7") : s);
+            }
+            if (const i64 more = j.root()["more"][l.key()].integer(); more) said += " \xE2\x94\x82 +" + std::to_string(more) + " more";
+            if (any && line) v.values[line - 1] = said;
+        }
+        if (const json::Value e = j.root()["error"]; e) {
+            v.error = std::string(e["message"].str());
+            const i64 line = e["line"].integer();
+            v.error_line = line > 0 ? static_cast<u32>(line - 1) : def;
+        }
+        return v;
+    }
+
+    TaskRunner& tasks_;
+    PythonAccess& python_;
+};
+
+// The example a comment gives in a function or just above it ("# example:
+// CALL", "% example: CALL").
+std::string example_of(const std::string& text, const ProjTarget& t) {
+    static const std::regex kEx(R"(^\s*[#%]+\s*example:\s*(.+)$)");
+    const std::vector<std::string_view> lines = lines_of(text);
+    for (u64 l = t.line >= 3 ? t.line - 3 : 0; l <= t.last && l < lines.size(); ++l) {
+        const std::string said(lines[l]);
+        std::smatch m;
+        if (std::regex_search(said, m, kEx)) return trim(m[1]);
+    }
+    return {};
+}
+
+constexpr u32 kMostCells = 160;  // of a line's values
+
 }  // namespace
 
-struct ProjFeature::ProjUi {
+// What is on: heard of each edit, so that the values stay beside their
+// lines until they are worked out again.
+struct ProjFeature::ProjUi final : EditListener {
     u64 doc = 0;
+    Editor* ed = nullptr;     // (listened to while the file is open)
+    std::unique_ptr<ProjLanguage> lang;
     std::string func, example, path;
     u64 def = 0;
+    u64 run = 0;              // (which run is under way, or was last)
     u64 rev = ~0ull;          // (the text's revision last run on)
+    u64 stamp = 0;            // (and the language's word of what it ran with)
     u64 seen_rev = ~0ull;     // (and the last seen, with when: a pause after it runs it)
     u64 seen_ns = 0;
     bool running = false;
-    std::map<u32, std::string> values;  // (line from 0: what it says)
-    std::string error;
-    u32 error_line = 0;
+    bool commented = false;   // (its example is a comment's, read again at each run)
+    ProjValues now;
+    std::string waiting;      // said on its first line until there are values
+    std::vector<TextEdit> since;  // the edits since the run under way was started
     u64 gen = 0, noted_gen = ~0ull;
     u32 noted_font = ~0u;
     std::vector<GridNote> notes;
     std::vector<std::vector<u32>> cells;
-    std::vector<std::string> texts;
+
+    // A line's place after an edit: false, it has gone.
+    static bool moved(const TextEdit& e, u64* line) {
+        const u64 down = static_cast<u64>(e.new_end_row) - e.old_end_row;
+        if (*line > e.old_end_row || (*line == e.old_end_row && e.start_col == 0 && e.old_end_col == 0 && (e.start_row < e.old_end_row || e.new_end_col == 0))) *line += down;
+        else if (*line > e.start_row) return false;
+        return true;
+    }
+    static void move(const TextEdit& e, ProjValues* v) {
+        std::map<u32, std::string> to;
+        for (auto& [line, said] : v->values)
+            if (u64 l = line; moved(e, &l)) to[static_cast<u32>(l)] = std::move(said);
+        v->values = std::move(to);
+        if (u64 l = v->error_line; moved(e, &l)) v->error_line = static_cast<u32>(l);
+    }
+    void on_edit(const TextEdit& e) override {
+        if (running) since.push_back(e);
+        if (e.old_end_row == e.start_row && e.new_end_row == e.start_row) {
+            ++gen;  // (the line's length: its values are after its end)
+            return;
+        }
+        move(e, &now);
+        (void)moved(e, &def);
+        ++gen;
+    }
 };
+
+ProjFeature::~ProjFeature() = default;
 
 ProjFeature::ProjUi& ProjFeature::ui() {
     if (!proj_) proj_ = std::make_shared<ProjUi>();
     return *proj_;
 }
 
+void ProjFeature::off() {
+    if (proj_ && proj_->ed && docs_.find_doc(proj_->doc)) proj_->ed->unlisten(proj_.get());
+    if (proj_ && proj_->lang) proj_->lang->off();
+    proj_ = nullptr;
+    status_.redraw();
+}
+
 // "Show the values beside the function (projection boxes)": on for the
-// function at the cursor, off if it is on for it already.
+// function at the cursor (or the script), off if it is on for it already.
 void ProjFeature::toggle() {
     Doc& d = *docs_.front_doc();
-    ProjUi& p = ui();
-    if (d.ed.path.empty() || !d.ed.path.ends_with(".py") || d.nb) return status_.notify("Projection boxes: a function in a Python file");
-    if (is_remote(d.ed.path)) return status_.notify("Projection boxes run a Python file on this machine");
-    u64 def = 0, last = 0;
-    std::string name;
-    if (!function_at(d, d.ed.buf.line_of(d.ed.cursor()), &def, &name, &last)) return status_.notify("Put the cursor in a function (def)");
-    if (p.doc == d.id && p.func == name) {
-        proj_ = nullptr;
-        status_.redraw();
-        return status_.notify("Projection boxes off");
-    }
-    // Its example: "# example: CALL" in it or just above it, else the project's examples.json.
-    std::string example;
-    static const std::regex kEx(R"(^\s*#\s*example:\s*(.+)$)");
-    for (u64 l = def >= 3 ? def - 3 : 0; l <= last && example.empty(); ++l) {
-        const std::string t = d.ed.buf.text(d.ed.buf.line_start(l), d.ed.line_end(l) - d.ed.buf.line_start(l));
-        std::smatch m;
-        if (std::regex_search(t, m, kEx)) example = trim(m[1]);
+    const bool matlab = d.has_own_text() && !d.read_only && docs_.doc_language(d) == "matlab";
+    if (d.ed.path.empty() || (!matlab && (!d.ed.path.ends_with(".py") || d.nb))) return status_.notify("Projection boxes: a function in a Python, MATLAB or Octave file, or a MATLAB script");
+    if (is_remote(d.ed.path)) return status_.notify("Projection boxes run a file on this machine");
+    std::unique_ptr<ProjLanguage> lang = matlab ? proj_matlab(tasks_, matlab_, workspace_) : std::make_unique<ProjPython>(tasks_, python_);
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    ProjTarget t;
+    std::string why;
+    if (!lang->target(text, d.ed.buf.line_of(d.ed.cursor()), &t, &why)) return status_.notify(why);
+    if (proj_ && proj_->doc == d.id && proj_->func == t.name) {
+        off();
+        return status_.notify(matlab ? "Live values off" : "Projection boxes off");
     }
     const std::string full = full_path(d.ed.path);
-    const std::string* root = workspace_.open_folder();
-    const std::string top = root && full.starts_with(*root + "/") ? *root : full.substr(0, full.rfind('/'));
-    const std::string store = top + "/.blit/examples.json", key = full.substr(top.size() + 1) + ":" + name;
-    if (example.empty()) {
-        std::string text;
-        json::Doc j;
-        if (fs_read(store, &text) && j.parse(text)) example = std::string(j.root()[key].str());
-    }
-    auto start = [this, id = d.id, name, def, full](const std::string& ex) {
+    auto start = [this, id = d.id, t, full, matlab, lang = std::make_shared<std::unique_ptr<ProjLanguage>>(std::move(lang))](const std::string& ex, bool commented) {
+        Doc* now = docs_.find_doc(id);
+        if (!now) return;
+        off();
         ProjUi& q = ui();
-        q = ProjUi{};
-        q.doc = id, q.func = name, q.def = def, q.example = ex, q.path = full;
-        status_.notify("Projection boxes on for " + name + ": " + ex + " (run as you pause typing, five seconds at most)");
+        q.doc = id, q.func = t.name, q.def = t.line, q.example = ex, q.path = full, q.commented = commented;
+        q.lang = std::move(*lang);
+        q.waiting = q.lang->waiting();
+        q.ed = &now->ed;
+        now->ed.listen(&q);
+        status_.notify((matlab ? "Live values on for " : "Projection boxes on for ") + (t.name.empty() ? full.substr(full.rfind('/') + 1) : t.name + ": " + ex) + " (" + q.lang->limit() + ")");
         run();
     };
-    if (!example.empty()) return start(example);
-    status_.ask("An example call of " + name + " (kept in .blit/examples.json)", name + "(", [start, store, key](const std::string& ex) {
+    if (t.name.empty()) return start({}, false);
+    // Its example: "# example: CALL" in it or just above it, else the project's examples.json.
+    if (const std::string said = example_of(text, t); !said.empty()) return start(said, true);
+    if (!t.example.empty()) return start(t.example, false);
+    const std::string* root = workspace_.open_folder();
+    const std::string top = root && full.starts_with(*root + "/") ? *root : full.substr(0, full.rfind('/'));
+    const std::string store = top + "/.blit/examples.json", key = full.substr(top.size() + 1) + ":" + t.name;
+    std::string kept;
+    json::Doc j;
+    if (fs_read(store, &kept) && j.parse(kept))
+        if (const std::string example(j.root()[key].str()); !example.empty()) return start(example, false);
+    status_.ask("An example call of " + t.name + " (kept in .blit/examples.json)", t.name + "(", [start, store, key](const std::string& ex) {
         if (trim(ex).empty()) return;
-        std::string text, err;
-        fs_read(store, &text);
-        json::Doc j;
+        std::string had, err;
+        fs_read(store, &had);
+        json::Doc was;
         json::Writer w;
         w.begin_object();
-        if (j.parse(text))
-            for (const json::Value v : j.root())
+        if (was.parse(had))
+            for (const json::Value v : was.root())
                 if (v.key() != key) w.key(v.key()), w.value(v.str());
         w.key(key), w.value(trim(ex));
         w.end_object();
         (void)fs_mkdirs(store.substr(0, store.rfind('/')), &err);  // (what is made in it says if this failed)
         (void)fs_write(store, w.out + "\n", &err);  // (remembered for the next time only)
-        start(trim(ex));
+        start(trim(ex), false);
     });
 }
 
-// The function's example run on the text as it is now, on a thread.
+// The function's example (or the script) run on the text as it is now, on a thread.
 void ProjFeature::run() {
     if (!proj_) return;
     ProjUi& p = *proj_;
     Doc* d = docs_.find_doc(p.doc);
-    if (!d) {
-        proj_ = nullptr;
-        return;
-    }
+    if (!d) return off();
     if (p.running) return;
     p.running = true;
     p.rev = d->ed.revision();
-    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
-    const std::string dir = p.path.substr(0, p.path.rfind('/'));
-    std::string python = python_.python_for(dir);
-    if (python.empty()) python = "python3";
-    std::error_code ec;
-    const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-    tasks_.job([this, text, dir, python, tmp, path = p.path, func = p.func, example = p.example](std::stop_token) -> std::function<void()> {
-        std::string err, out;
-        if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", text, &err))
-            out = "{\"error\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}";
-        else fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(func) + " " + sh_word(example), &out, 8000);
-        return [this, out, path, func] {
-            if (!proj_ || proj_->path != path || proj_->func != func) return;
-            ProjUi& q = *proj_;
-            q.running = false;
-            q.values.clear();
-            q.error.clear();
-            json::Doc j;
-            if (!j.parse(out)) {
-                q.error = "The example did not run (the project's Python, or more than five seconds)";
-                q.error_line = static_cast<u32>(q.def);
-            } else {
-                for (const json::Value l : j.root()["lines"]) {
-                    const u32 line = static_cast<u32>(std::atoi(std::string(l.key()).c_str()));
-                    std::string said;
-                    bool any = false;
-                    for (const json::Value pass : l) {
-                        const std::string s(pass.str());
-                        any = any || !s.empty();
-                        said += (said.empty() ? "" : " \xE2\x94\x82 ") + (s.empty() ? std::string("\xC2\xB7") : s);
-                    }
-                    if (const i64 more = j.root()["more"][l.key()].integer(); more) said += " \xE2\x94\x82 +" + std::to_string(more) + " more";
-                    if (any && line) q.values[line - 1] = said;
-                }
-                if (const json::Value e = j.root()["error"]; e) {
-                    q.error = std::string(e["message"].str());
-                    const i64 line = e["line"].integer();
-                    q.error_line = line > 0 ? static_cast<u32>(line - 1) : static_cast<u32>(q.def);
-                }
-            }
-            ++q.gen;
-            status_.redraw();
-            if (Doc* now = docs_.find_doc(q.doc); now && now->ed.revision() != q.rev) q.seen_ns = 0;  // (changed while it ran: again after a pause)
-        };
+    p.stamp = p.lang->stamp();
+    p.since.clear();
+    std::string text = d->ed.buf.text(0, d->ed.buf.size()), why;
+    if (ProjTarget t; p.commented && p.lang->target(text, p.def, &t, &why) && t.name == p.func)  // (its comment may have been edited)
+        if (const std::string said = example_of(text, t); !said.empty()) p.example = said;
+    // (Turned off, or on for another, while it runs: what it gives is dropped.)
+    p.lang->run({p.path, std::move(text), p.func, p.example, p.def}, [this, of = std::weak_ptr<ProjUi>(proj_), run = ++p.run](ProjValues v) {
+        const std::shared_ptr<ProjUi> on = of.lock();
+        if (!on || on != proj_ || on->run != run) return;
+        ProjUi& q = *on;
+        q.running = false;
+        q.waiting.clear();
+        for (const TextEdit& e : q.since) ProjUi::move(e, &v);
+        q.since.clear();
+        if (v.unfinished) v.values = std::move(q.now.values);  // (typed half way: what the lines gave last stays)
+        q.now = std::move(v);
+        ++q.gen;
+        status_.redraw();
     });
 }
 
@@ -311,19 +403,19 @@ void ProjFeature::tick() {
     if (!proj_) return;
     ProjUi& p = *proj_;
     Doc* d = docs_.find_doc(p.doc);
-    if (!d) {
-        proj_ = nullptr;
+    if (!d) return off();
+    const u64 rev = d->ed.revision(), now = now_ns();
+    if (rev == p.rev) {
+        if (!p.running && p.lang->stamp() != p.stamp) run();  // (what it ran with has changed)
         return;
     }
-    const u64 rev = d->ed.revision(), now = now_ns();
-    if (rev == p.rev) return;
     if (rev != p.seen_rev) p.seen_rev = rev, p.seen_ns = now;
-    if (!p.running && p.seen_ns && now - p.seen_ns >= 600'000'000ull) run();
+    if (!p.running && p.seen_ns && now - p.seen_ns >= p.lang->pause_ns()) run();
 }
 
 int ProjFeature::wait_ms() const {
     if (!proj_ || proj_->running || proj_->seen_rev == proj_->rev || !proj_->seen_ns) return -1;
-    const u64 due = proj_->seen_ns + 600'000'000ull, now = now_ns();
+    const u64 due = proj_->seen_ns + proj_->lang->pause_ns(), now = now_ns();
     return due <= now ? 0 : static_cast<int>((due - now) / 1'000'000 + 1);
 }
 
@@ -338,21 +430,22 @@ void ProjFeature::marks(FrameDesc& fd) {
         p.noted_font = frame_.font().generation();
         p.notes.clear();
         p.cells.clear();
-        p.texts.clear();
         Font& font = frame_.font();
         auto add = [&](u64 line, const std::string& said, Ink ink) {
             if (line >= d->ed.buf.line_count()) return;
             TextBox box;
-            box.resize(std::min<u32>(width_of(said), 160), 1);
+            const u32 width = width_of(said);
+            box.resize(std::min(width, kMostCells), 1);
             put(box, font, 0, 0, said, ink);
+            if (width > kMostCells) put(box, font, kMostCells - 1, 0, "\xE2\x80\xA6", ink);
             p.cells.push_back(std::move(box.cells));
-            p.texts.push_back(std::to_string(line + 1) + ": " + said);
             const u64 start = d->ed.buf.line_start(line);
             p.notes.push_back({line, d->ed.col_between(start, d->ed.line_end(line)) + 3, nullptr, static_cast<u32>(p.cells.back().size())});
         };
-        for (const auto& [line, said] : p.values)
-            if (p.error.empty() || line != p.error_line) add(line, said, ink::kMuted);
-        if (!p.error.empty()) add(p.error_line, "\xE2\x9C\x97 " + p.error, ink::kError);
+        for (const auto& [line, said] : p.now.values)
+            if (p.now.error.empty() || line != p.now.error_line) add(line, said, ink::kMuted);
+        if (!p.now.error.empty()) add(p.now.error_line, "\xE2\x9C\x97 " + p.now.error, ink::kError);
+        if (!p.waiting.empty()) add(p.def, p.waiting, ink::kMuted);
         for (size_t k = 0; k < p.notes.size(); ++k) p.notes[k].cells = p.cells[k].data();
     }
     if (p.notes.empty()) return;
@@ -370,15 +463,18 @@ void ProjFeature::marks(FrameDesc& fd) {
 // For the tests: the values shown, once the run under way has ended.
 std::string ProjFeature::dump() {
     if (!proj_) return "off";
-    tasks_.settle_until([&] { return !proj_ || (!proj_->running && proj_->seen_rev == proj_->rev) || wait_ms() == 0; }, 10'000);
-    if (proj_ && wait_ms() == 0) tick();
-    tasks_.settle_until([&] { return !proj_ || !proj_->running; }, 10'000);
+    tasks_.settle_until([&] {
+        tick();
+        const Doc* d = proj_ ? docs_.find_doc(proj_->doc) : nullptr;
+        return !d || (!proj_->running && proj_->rev == d->ed.revision() && proj_->stamp == proj_->lang->stamp());
+    }, 30'000);
     if (!proj_) return "off";
     std::string out;
     std::map<u64, std::string> by;
-    for (const auto& [line, said] : proj_->values)
-        if (proj_->error.empty() || line != proj_->error_line) by[line] = said;
-    if (!proj_->error.empty()) by[proj_->error_line] = "x " + proj_->error;
+    const ProjValues& v = proj_->now;
+    for (const auto& [line, said] : v.values)
+        if (v.error.empty() || line != v.error_line) by[line] = said;
+    if (!v.error.empty()) by[v.error_line] = "x " + v.error;
     for (const auto& [line, said] : by) out += (out.empty() ? "" : " | ") + std::to_string(line + 1) + ": " + said;
     return out.empty() ? "none" : out;
 }

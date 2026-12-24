@@ -209,6 +209,59 @@ is changed. "Run the MATLAB
 section" (`\ m s`) and "Run all the MATLAB sections" (`\ m S`) do the
 same from the command menu.
 
+## Live values
+
+"Show live values beside the MATLAB code" (`\ m =`) puts beside each line
+of a script what it set, as you type. The code runs again each time
+typing pauses, on the text as it is then:
+
+```matlab
+n = 4;                     % n=4
+for k = 1:n                % k=1 │ k=2 │ k=3 │ k=4
+  s = k * 2;               % s=2 │ s=4 │ s=6 │ s=8
+end
+x = linspace(0, 1, 100);   % x=1x100 double 0..1
+```
+
+A loop's lines have a value for each pass, the first eight of them and how
+many more there were; `y(k) = ...` shows that element, not all of `y`. A short array is shown whole, a longer one by its
+size, class and range, with how many of its values are NaN. An error is
+shown in red on the line that raised it.
+
+In a file of functions, the function the cursor is in runs on an example
+call. The example is a `% example: fit([1 2 3])` comment in the function
+or just above it. Without one, blit asks for one and keeps it in
+`.blit/examples.json`; a function with no inputs needs none. Its first
+line shows what it was given and what it gave back (`xs=[1 2 3] ↦ t=6`).
+The same command turns the values off.
+
+The code runs in a second MATLAB, kept in the background while the values
+are shown, never in the command window's:
+
+- **Your workspace** is read, not changed: the variables that the code
+  names are copied out of the command window's MATLAB, those up to 64 MB
+  each, and copied again after something runs there. What the code sets
+  stays in the copy. `clear all` clears only the copy.
+- **Your files** are read, not changed: the system refuses that MATLAB
+  every write outside a folder of blit's own (Landlock on Linux,
+  `sandbox-exec` on a Mac), whatever the code or a program it starts
+  does. MATLAB's own settings folders (`~/.MathWorks` and the like) are
+  left open to it, since it does not start without them. Where the system
+  cannot do this (a Linux kernel before 5.13), the code is not run, and
+  blit says so.
+- **The network and devices** are not closed to it. Code that sends a
+  request or moves an instrument does so on each pause, so leave the
+  values off for that.
+- **A slow run is stopped** within a second, and the values up to there
+  are kept, with the line it was at. MATLAB is interrupted as Ctrl+C does
+  it, and started again if it has not come back after four seconds.
+
+Without MATLAB, the code runs in GNU Octave (`octave-cli` on the `PATH`).
+With both installed, a file written in Octave's own syntax (`#` comments,
+`endif`, `x += 1`) runs in Octave and everything else in MATLAB. Figures
+are drawn out of sight. Files on another machine and classes have no live
+values. For Python there are [projection boxes](python.md#projection-boxes).
+
 ## The workspace
 
 "Show MATLAB's workspace" (`\ m w`) lists its

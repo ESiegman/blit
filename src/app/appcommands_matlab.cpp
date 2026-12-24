@@ -13,6 +13,7 @@
 #include "appmex.hpp"
 #include "appmltbx.hpp"
 #include "appnotebook.hpp"
+#include "appprojbox.hpp"
 #include "appslx.hpp"
 
 namespace blit {
@@ -27,6 +28,7 @@ BLIT_COMMANDS(Matlab, 2300) {
     cmds.own("Run the lines in MATLAB", {}, [this] { matlab().send_lines(); }).needs |= kNeedMatlab;
     cmds.own("Run the MATLAB section", {}, [this] { if (!notebooks().run_cell()) notify("The file has no %% sections"); }).needs |= kNeedMatlab;
     cmds.own("Run all the MATLAB sections", {}, [this] { notebooks().run_all(); }).needs |= kNeedMatlab;
+    cmds.own("Show live values beside the MATLAB code", {}, [this] { proj_boxes().toggle(); }).needs |= kNeedMatlab;
     cmds.own("Interrupt MATLAB", {}, [this] { matlab().interrupt(); }).needs |= kNeedMatlab;
     cmds.own("Restart MATLAB", {}, [this] { matlab().restart(); }).needs |= kNeedMatlab;
     cmds.own("Show MATLAB's workspace", {}, [this] { matlab().workspace(); }).needs |= kNeedMatlab;

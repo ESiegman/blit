@@ -382,6 +382,9 @@ target_sources(blit PRIVATE
   matlabparfor.cpp
   matlabsession.cpp
   matlabshape.cpp
+  matlive.cpp
+  matlivehelper.cpp
+  matliverun.cpp
   mcuboot.cpp
   blehelper.cpp
   cbor.cpp
