@@ -76,6 +76,7 @@ public:
     void trace_pick();
     void trace_open(const std::string& path);
     void trace_memory();
+    void trace_waits();  // "Show where the GPU's waves waited"
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);

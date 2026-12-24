@@ -31,6 +31,8 @@
 #include "sql.hpp"
 #include "sysview.hpp"
 #include "systrace.hpp"
+#include "gfxcapture.hpp"
+#include "rgpfile.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
@@ -298,6 +300,13 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (!gunzip(text, &plain, kGzipMost, why)) return false;
         text = std::move(plain);
     }
+    if (rgp_is(text)) return read_rgp_trace(text, stop, out, about, why);  // (AMD's, a frame's waves)
+    if (gfx_is_rdc(text)) {
+        // (A RenderDoc capture: the AMD profile that can be kept in one.)
+        std::string profile;
+        if (!gfx_rdc_section(text, 6, &profile, why)) return *why = "the capture has no AMD GPU profile in it (" + *why + ")", false;
+        return read_rgp_trace(profile, stop, out, about, why);
+    }
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
     if (looks_like_itrace(text)) return read_itrace(text, out, about, why);  // (a chip's instruction trace, blit's own recording)
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why);  // (parsed where it is)
@@ -315,7 +324,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
         return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
     }
-    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, a SystemView recording, strace's or fs_usage's output)", false;
+    return *why = "not a trace blit reads (a rocpd database, an AMD RGP profile, a Perfetto trace, Chrome trace JSON, a SystemView recording, strace's or fs_usage's output)", false;
 }
 
 }  // namespace blit

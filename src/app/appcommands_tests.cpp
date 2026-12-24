@@ -63,6 +63,7 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
     cmds.own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
     cmds.own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
+    cmds.own("Show where the GPU's waves waited", {}, [this] { profiling().trace_waits(); });
     cmds.own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); }).needs |= kNeedGpu;
     cmds.own("Trace a command's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_pick(); });
     cmds.own("Trace a running program's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_attach_pick(); });

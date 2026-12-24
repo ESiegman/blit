@@ -85,9 +85,21 @@ void ProfileFeature::trace_memory() {
     panels_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
 }
 
+// "Show where the GPU's waves waited": an AMD profile's, the trace in front's
+// (else the last opened's).
+void ProfileFeature::trace_waits() {
+    const TraceTab* t = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc()->trace.get() : nullptr;
+    if (!t)
+        layout_.each_tab([&](Doc& d, bool) {
+            if (d.trace && !d.trace->v.about.waits.empty()) t = d.trace.get();
+        });
+    if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
+    panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
+}
+
 void ProfileFeature::trace_pick() {
     const std::string start = workspace_.build_root();
-    status_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    status_.ask_file("Open a trace (rocpd database, rocprofv3 CSV, AMD RGP profile, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }
@@ -299,7 +311,7 @@ void ProfileFeature::trace_go_source(TraceTab& t) {
         docs_.go_to(file, line, 1);
         return;
     }
-    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
+    status_.notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + (v.about.waits.empty() ? " (rocprofv3 keeps an API call's place only with its call stacks)" : ": an RGP profile has none"));
 }
 
 // A range of the trace as a profile (Enter on a range): each span's own
