@@ -101,6 +101,13 @@ std::string moved(const NoteMoves& moves, const std::string& path, bool back) {
     return at;
 }
 
+// The move that gave a file of this name another (null: none did).
+const std::pair<std::string, std::string>* renamed(const NoteMoves& moves, std::string_view target) {
+    for (const auto& m : moves)
+        if (str_lower(path_base(m.first)) == str_lower(path_base(target)) && path_base(m.first) != path_base(m.second)) return &m;
+    return nullptr;
+}
+
 bool word_byte_at(std::string_view s, size_t i) {
     const unsigned char c = static_cast<unsigned char>(s[i]);
     if (std::isalnum(c) || c == '_') return true;
@@ -215,6 +222,45 @@ std::string note_target_path(std::string_view target, std::string_view in, std::
     if (t.starts_with('/')) return !folder.empty() && in_path(t, folder) && plain(std::string_view(t).substr(folder.size() + 1), &out) ? out : std::string();
     const std::string_view dir = path_dir(in);
     return plain((dir.empty() ? std::string() : std::string(dir) + "/") + t, &out) ? out : std::string();
+}
+
+std::vector<std::string> note_file_places(const NoteLink& link, std::string_view in, std::string_view folder) {
+    std::vector<std::string> out;
+    if (link.target.empty() || link.outside()) return out;
+    const auto add = [&](std::string p) {
+        if (!p.empty() && std::ranges::find(out, p) == out.end()) out.push_back(std::move(p));
+    };
+    add(note_target_path(link.target, in, folder));
+    if (link.target[0] == '/') return out;
+    std::string top;
+    if (plain(link.wiki ? std::string(link.target) : decoded(link.target), &top) && !top.empty()) {
+        add(top);
+        if (link.wiki) add(std::string(kNoteAttachments) + "/" + top);
+    }
+    return out;
+}
+
+std::string note_file_link(std::string_view path, std::string_view in, bool embed, std::string_view folder, const std::function<bool(const std::string&)>& there) {
+    const std::string_view name = path_base(path);
+    const bool inside = !path.starts_with('/');
+    if (embed && inside) {
+        for (const std::string_view say : {name, path}) {
+            NoteLink l;
+            l.wiki = true, l.target = say;
+            if (!sayable(say)) continue;
+            for (const std::string& p : note_file_places(l, in, folder)) {
+                if (p == path) return "![[" + std::string(say) + "]]";
+                if (there(p)) break;
+            }
+        }
+    }
+    if (!embed && inside && note_file(path) && sayable(no_md(path))) return "[[" + std::string(no_md(path)) + "]]";
+    std::string said;
+    for (const char c : name) {
+        if (std::string_view("\\`*_[]<$&~=").contains(c)) said += '\\';
+        said += c;
+    }
+    return (embed ? "![" : "[") + said + "](" + encoded(inside ? relative(path, in) : std::string(path), false) + ")";
 }
 
 // ---------------------------------------------------------------- typed
@@ -394,7 +440,14 @@ bool note_link_moved(const NoteLink& link, const std::string& now, const NoteMov
     const i32 i = how.before.find(link, was);
     if (i < 0) {
         // (No note: a picture that moved, or that a moved note names from its folder.)
-        if (link.wiki) return link.target.find('/') != std::string::npos && note_moved_to(how.moves, link.target) != link.target;
+        if (link.wiki) {
+            // (Only the files say if it is another now: note_move_edits looks.)
+            if (path_base(link.target).find('.') == std::string_view::npos) return false;
+            if (was != now) return true;
+            for (const std::string& p : note_file_places(link, was, how.before.folder()))
+                if (note_moved_to(how.moves, p) != p) return true;
+            return renamed(how.moves, link.target) != nullptr;
+        }
         const std::string path = note_target_path(link.target, was, how.before.folder());
         return !path.empty() && note_target_path(link.target, now, how.after.folder()) != note_moved_to(how.moves, path);
     }
@@ -414,9 +467,22 @@ std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& not
         };
         const i32 i = how.before.find(l, was);
         if (i < 0) {
-            const std::string path = l.wiki ? l.target : note_target_path(l.target, was, how.before.folder());
+            if (l.wiki) {
+                // The file it was, where that is now; and what it names now,
+                // the moved note beside other files, or the file gone from where it was.
+                std::string file, names;
+                for (const std::string& p : note_file_places(l, was, how.before.folder()))
+                    if (const std::string at = note_moved_to(how.moves, p); file.empty() && there(at) && note_moved_back(how.moves, at) == p) file = at;
+                if (file.empty())
+                    if (const std::pair<std::string, std::string>* m = renamed(how.moves, l.target); m && there(m->second)) file = m->second;
+                for (const std::string& p : note_file_places(l, now, how.after.folder()))
+                    if (names.empty() && there(p)) names = p;
+                if (!file.empty() && names != file && sayable(file)) out.push_back({l.name_from, l.name_to, file});
+                continue;
+            }
+            const std::string path = note_target_path(l.target, was, how.before.folder());
             const std::string to = note_moved_to(how.moves, path);
-            if (there(to)) out.push_back({l.name_from, l.name_to, l.wiki ? to : markdown(to)});
+            if (there(to)) out.push_back({l.name_from, l.name_to, markdown(to)});
             continue;
         }
         const std::string want = note_moved_to(how.moves, how.before.notes()[static_cast<u32>(i)].path);

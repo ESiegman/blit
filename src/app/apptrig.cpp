@@ -27,6 +27,7 @@
 #include "trigwrite.hpp"
 #include "vim.hpp"
 #include "wave.hpp"
+#include "wavedump.hpp"
 #include "wavetabs.hpp"
 
 namespace blit {
@@ -34,8 +35,6 @@ namespace blit {
 namespace {
 
 constexpr std::string_view kEnding = ".trig";
-constexpr u64 kMostDump = 2048ull << 20;   // of memory, for the dump it is tried on
-constexpr u64 kMostFetch = 512ull << 20;   // of a dump on another machine
 constexpr size_t kMostSteps = 12;          // of a run, listed
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
@@ -56,31 +55,6 @@ std::string newest(const std::string& root, const char* name) {
         std::erase_if(found, [&](const SimDump& d) { return path_base(d.path) != name; });
     }
     return found.empty() ? std::string() : root + "/" + found.front().path;
-}
-
-// A dump read whole, on a worker.
-std::shared_ptr<const Wave> read_dump(const std::string& path, std::stop_token stop, std::string* why) {
-    auto w = std::make_shared<Wave>();
-    if (is_remote(path)) {
-        const auto fetch = [&](std::stop_token s, std::string* bytes, std::string* no) { return fs_read_whole(path, bytes, no, kMostFetch, s); };
-        WaveLoad load(w, fetch, project_state(parent_of(path), "waves"), kMostDump);
-        load.wait();
-    } else {
-        std::string head;
-        if (!fs_read_range(path, 0, kDumpHead, kDumpHead, &head, why, stop)) return nullptr;
-        if (dump_kind(head) == DumpKind::kFst) {
-            read_fst(w.get(), path, kMostDump, stop);
-        } else {
-            WaveLoad::ReadAt read;
-            u64 size = 0;
-            if (!WaveLoad::local_file(path, &read, &size, why)) return nullptr;
-            WaveLoad load(w, read, size, kMostDump);
-            load.wait();
-        }
-    }
-    if (!w->error.empty()) return *why = w->error, nullptr;
-    if (w->vars.empty()) return *why = "no signals in it", nullptr;
-    return w;
 }
 
 std::string cannot(const TrigAnalyser& a, std::string why) {
@@ -374,7 +348,7 @@ void TrigFeature::try_on() {
         Tried t;
         TrigTaken taken;
         if (on.empty()) t.error = "nothing yet: t chooses a capture or a simulation's waves";
-        else if (!w && !(w = read_dump(on, stop, &t.error))) t.error = "cannot be read: " + t.error;
+        else if (!w && !(w = wave_dump_read(on, stop, &t.error))) t.error = "cannot be read: " + t.error;
         std::vector<TrigSignal> probes;
         if (w) {
             const std::shared_lock lock(w->mu);
