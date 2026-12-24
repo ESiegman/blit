@@ -327,6 +327,9 @@ public:
     // g( on a statement), and the facts of the language's text that the
     // edits by structure go by (structedit.hpp; never null).
     std::function<bool(u64 at, std::vector<CodeStatements>*)> statements;
+    // The bytes that are one text of code with the one at `at` (a cell of a
+    // note's, whose code its prose is not); false: all of it.
+    std::function<bool(u64 at, u64* lo, u64* hi)> code_around;
     const CodeStyle* code = &code_style({});
     // The edits by structure as Normal mode's keys do them, for a caller
     // with no modes: g) and g( (count places on), g| (a list split or

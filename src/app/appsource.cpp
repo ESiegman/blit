@@ -60,6 +60,7 @@
 #include "json.hpp"
 #include "look.hpp"
 #include "missing.hpp"
+#include "notecells.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -106,8 +107,8 @@ bool App::format_with_program() {
 
 // The program for the document's language and how it is run (false: it
 // has none), its text on its input: on its machine, from its folder.
-bool App::format_program_spec(const Doc& d, EngineSpec* spec) {
-    const std::string lang = file_language();
+bool App::format_program_spec(const Doc& d, EngineSpec* spec, const LspCell* cell) {
+    const std::string lang = cell ? cell->language : file_language();
     const auto it = cfg_.format_programs.find(lang);
     // (VHDL with none set: VSG's fixes where it is installed here, on a copy
     // of the text, as vsg changes a file in place; what it cannot fix is
@@ -120,7 +121,8 @@ bool App::format_program_spec(const Doc& d, EngineSpec* spec) {
     std::string host, there;
     const std::string full = full_path(d.ed.path);
     const bool remote = split_remote(full, &host, &there);
-    const std::string file = remote ? there : full;
+    // (A cell's code as a file of its language beside the note: a program may go by the name.)
+    const std::string file = (remote ? there : full) + (cell ? "." + Syntax::file_ending(lang, cfg_.grammars) : std::string());
     std::vector<std::string> argv;
     for (std::string w : program) {
         for (size_t at = w.find("{file}"); at != std::string::npos; at = w.find("{file}", at + file.size())) w.replace(at, 6, file);
@@ -130,12 +132,13 @@ bool App::format_program_spec(const Doc& d, EngineSpec* spec) {
     spec->argv = std::move(argv);
     spec->cwd = file.empty() ? std::string() : parent_of(file);
     spec->input = d.ed.buf.text(0, d.ed.buf.size());
+    if (cell) spec->input = cell_code(spec->input, *cell);
     spec->timeout_ms = 10'000;
     return true;
 }
 
 // What the program gave back, put in (or why not, said).
-void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host) {
+void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host, const LspCell* cell) {
     if (!ex.started || ex.code == 127) return notify(!ex.error.empty() ? ex.error : not_installed(program, host), 1);
     if (ex.timed_out) return notify(program + " took too long to format it", 1);
     if (ex.code != 0) {
@@ -146,7 +149,14 @@ void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, con
     }
     // (lines came a line at a time: the file's last newline as it was)
     const std::string was = d.ed.buf.text(0, d.ed.buf.size());
-    if (!was.ends_with('\n') && out.ends_with('\n')) out.pop_back();
+    if (cell) {
+        CellChange change;
+        if (!cell_replaced(was, *cell, out, &change)) return;
+        out = was;
+        out.replace(change.from, change.to - change.from, change.text);
+    } else if (!was.ends_with('\n') && out.ends_with('\n')) {
+        out.pop_back();
+    }
     if (out == was) return;
     if (format_changed_ && format_only_changed(d, out)) return;
     size_t pre = 0;
@@ -165,7 +175,10 @@ void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, con
 bool App::format_soon(bool then_save, bool changed_only) {
     Doc& d = *pane_->doc;
     EngineSpec spec;
-    if (!format_program_spec(d, &spec)) return false;
+    // (In a note's cell, asked for by itself: that cell. A save formats the note, not its cells.)
+    std::optional<LspCell> cell;
+    if (const LspCell* c = then_save ? nullptr : front_cell()) cell = *c;
+    if (!format_program_spec(d, &spec, cell ? &*cell : nullptr)) return false;
     const u64 id = d.id;
     if (const auto it = formatting_.find(id); it != formatting_.end()) {  // (one on its way already: it saves, if asked now, when it is done)
         it->second = it->second || then_save;
@@ -180,8 +193,8 @@ bool App::format_soon(bool then_save, bool changed_only) {
     auto self = std::make_shared<std::shared_ptr<Engine>>();
     *self = Engine::run(
         std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
-        [this, out, err, self, id, rev, changed_only, program, host](const EngineExit& x) {
-            main_.post([this, out, err, self, id, rev, changed_only, program, host, x] {
+        [this, out, err, self, id, rev, changed_only, program, host, cell](const EngineExit& x) {
+            main_.post([this, out, err, self, id, rev, changed_only, program, host, cell, x] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
                 const bool save_after = formatting_[id];
@@ -199,7 +212,7 @@ bool App::format_soon(bool then_save, bool changed_only) {
                 pane_ = where, where->doc = doc;
                 if (doc->ed.revision() == rev) {
                     format_changed_ = changed_only;
-                    format_program_take(*doc, x, std::move(*out), *err, program, host);
+                    format_program_take(*doc, x, std::move(*out), *err, program, host, cell ? &*cell : nullptr);
                     format_changed_ = false;
                 } else if (save_after) {
                     notify("Changed while " + program + " formatted it: saved unformatted", 1);
