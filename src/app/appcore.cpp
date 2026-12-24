@@ -47,6 +47,7 @@
 #include "apppins.hpp"
 #include "appfpgagen.hpp"
 #include "appkicad.hpp"
+#include "appkicadprobe.hpp"
 #include "appmutation.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
@@ -1695,6 +1696,7 @@ struct App::Lent final : AppCore {
     bool schematic_click(Doc& d, float px, float py) override {
         app.floorplan().click(d, px, py);
         app.flash_wear().click(d, px, py);
+        app.kicad_probe().click(d, px, py);
         return app.netlist().click(d, px, py) || app.hdl().schematic_click(d, px, py);
     }
     bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang, std::shared_ptr<const std::map<std::string, std::string>>* widgets) override {
@@ -2162,6 +2164,7 @@ struct App::Features {
     AsmFeature assembly{core, core, core, core, core, core, core, core, core, core, core, core};
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
+    KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core};
     SlowBuildFeature slow_builds{core, core, core, core, core};
@@ -2362,6 +2365,7 @@ ProfileFeature& App::profiling() { return features().profiling; }
 AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2647,7 +2651,7 @@ bool App::feature_busy(std::string_view which) const {
 std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
-    if (features_->kicad.busy()) out.push_back("kicad");
+    if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     return out;

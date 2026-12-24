@@ -29,6 +29,7 @@
 #include "appirqshare.hpp"
 #include "appkconfig.hpp"
 #include "appkicad.hpp"
+#include "appkicadprobe.hpp"
 #include "apphandoff.hpp"
 #include "appmemmap.hpp"
 #include "apppacks.hpp"
@@ -63,6 +64,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
     cmds.own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
     cmds.own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
+    cmds.own("Follow the signal to the board (KiCad)", {}, [this] { kicad_probe().follow(); });
+    cmds.own("Show the board (KiCad)", {}, [this] { kicad_probe().show(); });
+    cmds.own("Link with KiCad", {}, [this] { kicad_probe().link(); });
     cmds.own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { packs().find(); });
     cmds.own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_libs().add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
