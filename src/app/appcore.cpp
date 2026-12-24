@@ -223,6 +223,7 @@
 #include "appcodenotes.hpp"
 #include "appnotelinks.hpp"
 #include "appnoteresults.hpp"
+#include "appnoteshere.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
@@ -2336,6 +2337,7 @@ struct App::Features {
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
     NoteResultsFeature note_results{notes, core, core, core, core, core};
     CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
+    NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2585,6 +2587,7 @@ ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }
+NotesHereFeature& App::notes_here() { return features().notes_here; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }

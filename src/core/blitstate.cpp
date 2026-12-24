@@ -110,6 +110,8 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             "CREATE TABLE item_use(title TEXT PRIMARY KEY, runs INTEGER NOT NULL, by_key INTEGER NOT NULL, by_search INTEGER NOT NULL,"
                             " last INTEGER NOT NULL, picked INTEGER NOT NULL);",
                             {}});
+    // (Notes taken off the list of those about where one is, noteshere.hpp: file "", everywhere.)
+    s.migrations.push_back({6, "CREATE TABLE notes_hidden(folder TEXT NOT NULL, note TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(folder, note, file)) WITHOUT ROWID;", {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
     s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});

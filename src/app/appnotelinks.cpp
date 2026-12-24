@@ -73,30 +73,6 @@ size_t tag_count(const std::vector<NoteTagAt>& uses) {
     return names.size();
 }
 
-// A line found, what was found in it brighter than the rest, and in view:
-// where it is far along, the line starts nearer to it.
-void put_line(TextBox& box, Font& font, u32 y, u32 x, u32 room, const NoteHit& h) {
-    const auto inside = [](char c) { return (static_cast<u8>(c) & 0xC0) == 0x80; };  // (a character's second byte on)
-    const auto width = [&](std::string_view s) { return static_cast<u32>(std::ranges::count_if(s, [&](char c) { return !inside(c); })); };
-    std::string_view text = h.text;
-    size_t from = 0, to = 0;
-    if (!h.marks.empty()) to = std::min<size_t>(h.marks[0].second, text.size()), from = std::min<size_t>(h.marks[0].first, to);
-    std::string_view found = text.substr(from, to - from);
-    const u32 before = std::max(room / 4, std::min(room / 2, room > width(found) + 2 ? room - width(found) - 2 : 0));
-    size_t cut = 0;
-    if (const u32 all = width(text.substr(0, from)); all > before) {
-        for (u32 over = all - before; over; --over)
-            do ++cut;
-            while (cut < from && inside(text[cut]));
-        if (const size_t space = text.substr(cut, from - cut).find(' '); space != std::string_view::npos) cut += space + 1;  // (from a whole word on)
-    }
-    const std::string head = (cut ? "\xE2\x80\xA6" : "") + std::string(text.substr(cut, from - cut));
-    put(box, font, y, x, fit_text(head + std::string(text.substr(from)), room), ink::kMuted);
-    while (!found.empty() && width(head) + width(found) + (found.data() + found.size() < text.data() + text.size()) > room) found.remove_suffix(1);
-    while (!found.empty() && static_cast<size_t>(found.data() - text.data()) + found.size() < text.size() && inside(found.data()[found.size()])) found.remove_suffix(1);
-    if (!found.empty()) put(box, font, y, x + width(head), found, ink::kText);
-}
-
 }  // namespace
 
 // One of the two tabs: what it shows, its rows, and where one is in them.
@@ -641,7 +617,10 @@ void NoteLinksFeature::panel_draw(Tab t, TextBox& box, bool focused) {
         const u32 at = x + 2, nw = static_cast<u32>(row.note.size());
         const u32 room = cols > at + nw + 1 ? cols - at - (nw ? nw + 1 : 0) : 1;
         const Ink in = row.kind == NoteRow::kSection ? ink::kHeading : ink::kText;
-        if (row.kind == NoteRow::kLine) put_line(box, font, y, at, room, (row.section == kNoteBacklinks ? v.backlinks : v.mentions)[row.index]);
+        if (row.kind == NoteRow::kLine) {
+            const NoteHit& h = (row.section == kNoteBacklinks ? v.backlinks : v.mentions)[row.index];
+            put_found(box, font, y, at, room, h.text, h.marks.empty() ? std::pair<u32, u32>() : h.marks[0]);
+        }
         else put(box, font, y, at, fit_text(row.text, room, row.kind == NoteRow::kNote), in);
         if (nw && cols > at + nw) put(box, font, y, cols - nw, row.note, ink::kMuted);
         if (v.top + r != v.sel) continue;

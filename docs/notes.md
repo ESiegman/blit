@@ -15,6 +15,7 @@ On this page:
 - [Tasks](#tasks)
 - [Cards](#cards)
 - [Links between notes](#links-between-notes)
+- [The notes about where you are](#the-notes-about-where-you-are)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
@@ -78,6 +79,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Np` | Peek at the linked note |
 | | `\Nb` | Show the links to this note |
 | | `\Nt` | Show the notes' tags |
+| | `\No` | Show the notes about this place |
 | | `\Nr` | Rename or move this note… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
@@ -422,6 +424,48 @@ when a note, or a folder of them, is renamed or moved in the side panel's
 Files tab or in the folder as text. Notes open with changes not saved keep them.
 **Undo the last change to files** takes the move and every link back in one step.
 A move made outside blit changes no links.
+
+## The notes about where you are
+
+**The Notes tab** of the side panel, **Show the notes about this place**
+(`\No`), is in every window. It lists the notes about the file in front and
+about what the cursor is in: a function or a class, a hardware module, a
+PDF's page, a note's heading. It follows the cursor, a moment after it comes
+to rest.
+
+Each note is under the reason it is listed, the strongest one it has, with
+the lines that say so. A line under them says what else it has:
+
+| Under | Is a note that |
+|---|---|
+| Link to `next_token` | Links to a line of the function the cursor is in, as **Capture a note…** makes such a link, or to `#next_token` of the file; in a PDF, to the page on show |
+| Link to `lexer.cpp` | Links to another place in the file, or to all of it |
+| Name `next_token` | Says the word at the cursor, or what the cursor is in, in its text, its name or its other names |
+| Name `lexer.cpp` | Says the file's name. A name such as `uart_rx` or `RM0090` counts without its ending |
+| Share its tags | Has a tag of the file |
+
+A name that could be any word (`count`, `data`) counts only where a note has
+it as code: `` `count` ``. One with an underscore, a digit or a capital inside
+it, and a class with a capital, counts anywhere. Capitals have to be the same,
+but in a language where they make no difference (VHDL).
+
+The tags of a file are those in its comments (`// #dma`) and those of the
+notes that link to it, so a datasheet has tags too. A tag nested in one of
+them counts (`#dma/burst`). A note's are its own.
+
+| Key | |
+|---|---|
+| `Enter` | Open the note at the line (a double click does too); on a heading, open or shut it |
+| `x` | Hide the note for this file |
+| `Shift+X` | Hide it for all files |
+
+What is hidden is under **Hidden**, at the end, where `x` shows a note again.
+It stays hidden in the next run, and when the note or the file is renamed in
+blit. There are no guesses in the list: a note with none of these reasons is
+not in it.
+
+A file on another machine works too. Up to 200 notes are looked into for the
+names, those that say them most, and up to 50 are listed for a tag alone.
 
 ## Pictures, files and embeds
 
