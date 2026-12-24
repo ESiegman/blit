@@ -1142,6 +1142,16 @@ if(BLIT_DEV)
     src/editor/precisionverrou.cpp src/editor/precisionview.cpp)
   target_link_libraries(blit_precision_test PRIVATE blit_core)
   add_test(NAME precision COMMAND blit_precision_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # Results in lower precisions: each format's rounding against NumPy's and ml_dtypes' (tests/arrayformats_test.cpp, tests/numformats/).
+  add_executable(blit_arrayformats_test tests/arrayformats_test.cpp src/editor/arrayformats.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp)
+  target_link_libraries(blit_arrayformats_test PRIVATE blit_core)
+  add_test(NAME arrayformats COMMAND blit_arrayformats_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # The first step whose result changes between runs, read from its script's output (tests/stepcheck_test.cpp, tests/steps/).
+  add_executable(blit_stepcheck_test tests/stepcheck_test.cpp src/editor/stepcheck.cpp src/editor/numformat.cpp)
+  target_link_libraries(blit_stepcheck_test PRIVATE blit_core)
+  target_include_directories(blit_stepcheck_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_stepcheck_test blit_embed_lists)
+  add_test(NAME stepchecktext COMMAND blit_stepcheck_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1284,7 +1294,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Arrays compared, Triton's kernels, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/triton.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -1448,6 +1458,8 @@ if(BLIT_DEV)
     blit_drive_test(hlsschedule)
     # Lines that lose precision: Herbgrind's report and Verrou's runs by a stand-in Valgrind, a bad result followed back, a machine with neither (appprecision.cpp).
     blit_drive_test(precisionlines)
+    # Results in lower precisions, and the first step that changes from run to run: planted races over a stand-in for HIP and for CUDA (appstepcheck.cpp, apparraycmp.cpp).
+    blit_drive_test(stepcheck)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

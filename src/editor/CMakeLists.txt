@@ -6,6 +6,7 @@ target_sources(blit PRIVATE
   aligntext.cpp
   archmodel.cpp
   arraycmp.cpp
+  arrayformats.cpp
   asm.cpp
   atspi.cpp
   benchres.cpp
@@ -428,6 +429,7 @@ target_sources(blit PRIVATE
   precisionherbgrind.cpp
   precisionverrou.cpp
   precisionview.cpp
+  stepcheck.cpp
   probes.cpp
   profnames.cpp
   profread.cpp

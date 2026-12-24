@@ -16,6 +16,7 @@
 #include "appscriptdebug.hpp"
 #include "appdebugdata.hpp"
 #include "appprecision.hpp"
+#include "appstepcheck.hpp"
 #include "applsp.hpp"
 #include "appconfigsync.hpp"
 #include "appdesktop.hpp"
@@ -3634,6 +3635,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (bram().key(k)) return;           // a memory file's rows (appbram.cpp)
         if (chip().key(k)) return;           // a chip's interrupts and DMA rings (appchip.cpp)
         if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
+        if (step_check().key(k)) return;     // the first step whose result changes (appstepcheck.cpp)
         if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)

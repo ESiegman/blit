@@ -134,6 +134,8 @@ may differ from it in a way the stand-in does not show.
 | ABI checks | libabigail 2.4, abi-dumper 1.2, abi-compliance-checker 2.3, on Linux | Dec 2026 | A C++ and a C library compared with an older version by both: functions removed, fields moved, what is only new |
 | Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
 | Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
+| Results in lower precisions | NumPy 2 and ml_dtypes 0.7 | Dec 2026 | Every code of the four 8-bit formats, and values at and around halfway in all six, the same (`tests/numformats` is their table) |
+| The first step that changes | PoCL 6.0's OpenCL on a CPU, on Linux x86-64 | Dec 2026 | A race between work-items found in its kernel, at the line that launches it (`tests/steps` is that run); HIP and CUDA only by the test suite's stand-in for their runtimes, never on a GPU |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 

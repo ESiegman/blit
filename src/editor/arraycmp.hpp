@@ -22,7 +22,10 @@ struct NumArray {
     std::string what;        // "npy <f4 (512, 512)", "text (3, 4)"
 };
 
-// `dtype`: for raw files, "f4" "f8" "i4" "u8" ...; "" from the extension (.f64: f8; else f4).
+// `dtype`: for raw files, "f4" "f8" "i4" "u8" ..., or a float's name as
+// numformat.hpp knows it ("bf16", "e4m3"); "" from the extension (.f64: f8;
+// else f4). A .npy tells its own, except bfloat16's and most 8-bit floats':
+// `dtype` is theirs.
 bool array_read(const std::string& name, std::string_view bytes, const std::string& dtype, NumArray* out, std::string* why);
 
 struct ArrayTolerance {

@@ -17,6 +17,7 @@
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
 #include "appprecision.hpp"
+#include "appstepcheck.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
 #include "findbox.hpp"
@@ -2393,7 +2394,7 @@ struct App::Features {
     SlxFeature slx{core, core, core, core, core};
     CythonFeature cython{core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
-    ArrayCmpFeature array_cmp{core, core, core, core};
+    ArrayCmpFeature array_cmp{core, core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
     HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
@@ -2462,6 +2463,7 @@ struct App::Features {
     DebugDataFeature debug_data{debugging, tables, core, core, core, core, core, core, core};
     BundleFeature debug_bundles{debugging, core, core, core, core, core, core, core, core};
     PrecisionFeature precision_checks{core, core, core, core, core, core};
+    StepCheckFeature step_check{core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2594,6 +2596,7 @@ ChipFeature& App::chip() { return features().chip; }
 BramFeature& App::bram() { return features().bram; }
 FlashLayoutFeature& App::flash_layout() { return features().flash_layout; }
 PrecisionFeature& App::precision() { return features().precision_checks; }
+StepCheckFeature& App::step_check() { return features().step_check; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
@@ -2807,6 +2810,8 @@ std::vector<const char*> App::features_busy() const {
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
+    if (features_->step_check.busy()) out.push_back("results compared step by step");
+    if (features_->array_cmp.busy()) out.push_back("runs in each number format");
     if (plugins().script_plots_busy()) out.push_back("plots in panels");
     return out;
 }

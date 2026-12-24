@@ -15,6 +15,7 @@
 #include "appdebug.hpp"
 #include "appdebugdata.hpp"
 #include "appprecision.hpp"
+#include "appstepcheck.hpp"
 #include "appnotebook.hpp"
 #include "apppytools.hpp"
 #include "appscriptdebug.hpp"
@@ -37,6 +38,9 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Stop the precision check", {}, [this] { precision().stop(); });
     cmds.own("Show the lines that lose precision", {}, [this] { precision().show(); });
     cmds.own("Follow a bad result to its cause", {}, [this] { precision().follow(); });
+    cmds.own("Find the first step whose result changes\xE2\x80\xA6", {}, [this] { step_check().find(); });
+    cmds.own("Show the first step whose result changes", {}, [this] { step_check().show(); });
+    cmds.own("Stop looking for the step that changes", {}, [this] { step_check().stop(); });
     cmds.own("Show the vector registers", {}, [this] { debug_data().vectors_show(); });
     cmds.own("Show what the log points say", {}, [this] { debug_data().logs_show(); });
     cmds.own("Plot the log points' numbers", {}, [this] { debug_data().logs_plot(); });

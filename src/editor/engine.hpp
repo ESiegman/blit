@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -101,5 +102,11 @@ private:
     std::condition_variable cv_;
     std::jthread thread_;
 };
+
+// A script for sh run to its end, waited for (never on the main thread):
+// each line of its output given to `on_line`, on the run's thread, and the
+// run ended once `stop` is asked for. False, and why, if it could not start;
+// false alone if it was stopped.
+bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, std::stop_token stop, const std::function<void(std::string_view line)>& on_line, std::string* why);
 
 }  // namespace blit

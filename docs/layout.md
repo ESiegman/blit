@@ -216,6 +216,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `aligntext.cpp, aligntext.hpp`: Lines lined up on a sign or on the matches of a pattern ("Align the lines on…", appcolumns.cpp)
 - `archmodel.cpp, archmodel.hpp`: A project's shape, read from its files and its history (apparch.cpp shows it)
 - `arraycmp.cpp, arraycmp.hpp`: Two arrays compared numerically, as numpy.allclose would and more
+- `arrayformats.cpp, arrayformats.hpp`: A result in lower precisions (half, bfloat16, 8-bit floats) against the same result in full
 - `arraystore.cpp, arraystore.hpp`: Files of many named arrays in groups (netCDF, HDF5, Zarr), as one model
 - `arraytable.cpp, arraytable.hpp`: A file of arrays (arraystore.hpp) in the table view
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
@@ -727,6 +728,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `srcgraph.cpp, srcgraph.hpp`: What an HDL build reads, as a graph
 - `srcplan.cpp`: What a build reads, as the file that says so has it
 - `statemachine.cpp, statemachine.hpp`: A state diagram run: a Mermaid stateDiagram's text (one written by hand, or one blit makes of a state machine it read, such as an HDL design's: fsm.hpp) read...
+- `stepcheck.cpp, stepcheck.hpp`: A program run again and again, to find the first step whose result is not what it was in the first run
 - `stopjson.cpp`: A stop written down (stoprecord.hpp) as JSON, and read.
 - `stoprecord.cpp, stoprecord.hpp`: A stop, written down
 - `storedcheck.cpp`: The checksums a file has stored in it (checksum.hpp), worked out again
@@ -850,7 +852,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appactions.cpp, appactions.hpp`: "Board actions…": what the board can have done to it without a debug session, and its option bytes or eFuses as a table (appactions.cpp)
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
-- `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…" (apparraycmp.cpp)
+- `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…", "Compare an array in lower precisions…" and "Run a command in each number format…" (apparraycmp.cpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
@@ -1120,6 +1122,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appstack.cpp, appstack.hpp`: "Show the stack depth" (appstack.cpp)
 - `appstart.cpp`: The start screen: what blit shows when it starts with no file to open.
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.
+- `appstepcheck.cpp, appstepcheck.hpp`: "Find the first step whose result changes" (appstepcheck.cpp, over stepcheck.hpp)
 - `appstreamhealth.cpp, appstreamhealth.hpp`: "Show the streams' health" (appstreamhealth.cpp)
 - `appstudio.cpp, appstudio.hpp`: The Pro Studio frame (appstudio.cpp)
 - `appsv.cpp, appsv.hpp`: "Choose the simulation configuration…", "Edit the simulation configurations" and "Run the simulation…" (appsv.cpp)

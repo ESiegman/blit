@@ -770,6 +770,94 @@ two numbers that are exact may cancel and lose nothing, so look first at
 those that a bad result leads back to. The notes go when their line is
 changed, and all of them at the next check.
 
+#### Results in lower precisions
+
+"Compare an array in lower precisions…" (`\ d % n`) tells what half
+precision, bfloat16 and the 8-bit floats do to a result. It asks for the
+result in full (a file as [Comparing two arrays](#comparing-two-arrays)
+takes: `.npy`, `.csv`, `.txt`, raw `.f32` or `.f64`), then for what was
+computed in lower precisions, a format and a file each, in the same folder
+or by their whole path: `f16=half.npy bf16=brain.npy e4m3=fp8.bin`. Leave
+that empty to see what rounding alone would cost. The page has two tables:
+
+- **What was computed**: how many of a result's values are the nearest its
+  format has to the full ones, how many became NaN or infinite, the worst
+  and the mean error in the format's *steps* (the distance between two of
+  its numbers there), and the signal over the error in dB beside what
+  rounding alone would leave. A result close to rounding's is as good as the
+  format allows; one far below it was lost in the computing. The ten worst
+  values follow, with the nearest number possible.
+- **What rounding alone costs**: for each format its largest number, how many
+  values are beyond it, how many become 0, how many are subnormal and keep
+  fewer digits. For an 8-bit format, and any whose range is too small, a
+  second row scales the values by a power of two first.
+
+The formats are `f16`, `bf16`, `e4m3` and `e5m2` (the Open Compute
+Project's, with 4 and 5 bits of exponent) and AMD's `e4m3fnuz` and
+`e5m2fnuz`; PyTorch's and ml_dtypes' names (`float8_e4m3fn`) are known too.
+A `.npy` of bfloat16 or of 8 bits does not say which it is, so the format
+given with it does. A raw file's size tells whether it holds the format's own
+bits, or `f32` or `f64` that the program widened them to; values that are no
+numbers of the format at all are pointed out.
+
+"Run a command in each number format…" (`\ d % r`) makes the results too: a
+command with `{format}` where it is told the format (`./sim --type {format}
+-o out-{format}.npy`), the file it writes, and the formats, the full one
+first. `bf16=bfloat16` gives the name the command has for one. The runs are
+made one after another in the project's folder, on its machine; their results
+go to blit's cache, and a file that was there before is put back. "Stop the
+runs in each number format" (`\ d % R`) ends them.
+
+#### The first step that changes from run to run
+
+A GPU program that gives another result each time has a race somewhere, or a
+sum made in no fixed order, and the last result says nothing of where. "Find
+the first step whose result changes…" (`\ d % c`) asks for a command and how
+many times to run it, and compares each kernel's results in every run with
+the first run's. It tells the first kernel whose result is not the same, in
+how many runs, the line that launches it (also in the Problems tab), and the
+values that differ. "Show the first step whose result changes" (`\ d % C`)
+opens the report: **Enter** on a place goes there, **Enter** on a buffer
+compares its two contents whole, and **t** reads its values as another type
+(blit guesses, as no GPU library knows). "Stop looking for the step that
+changes" (`\ d % X`) ends the runs.
+
+What it says is one of these:
+
+- **A kernel's result changes**: it was given the same, so the race is inside
+  it.
+- **A kernel was given other data**: the host changed a buffer before it, by a
+  copy or a write.
+- **The steps themselves change**: other kernels were launched, or other
+  buffers made.
+- **Only when kernels overlap**: each kernel is waited for at first, which
+  hides a race between two of them. So if nothing changes, the command is run
+  as often again with only the program's own waits, and the kernels launched
+  before the first wait whose results change are listed.
+
+The program is not built again, but `-g` gives the lines. blit builds a small
+library with the machine's C compiler and loads it into the command
+(`LD_PRELOAD`), so this works on Linux, here or over a remote project. It
+knows programs that use the shared libraries of HIP, of CUDA (the runtime and
+the driver) and of OpenCL. `nvcc` links its own copy of CUDA's runtime unless
+told `-cudart=shared` (in CMake, `CMAKE_CUDA_RUNTIME_LIBRARY` set to
+`Shared`). Buffers are what is compared: textures, images, OpenCL's shared
+virtual memory and memory a program maps by itself are not.
+
+Any other program, or one that keeps results on the host, can name its steps
+itself. The function is there only while blit looks:
+
+```c
+extern void blit_step(const char *name, const void *data, size_t bytes) __attribute__((weak));
+if (blit_step) blit_step("sums", sums, sizeof sums);
+```
+
+Every buffer is read back around every kernel, so give the program a small
+input, and the same one: a seed from the clock changes everything. New device
+memory is filled with zeros while blit looks, so a kernel that reads memory
+nobody wrote repeats itself here though it may not elsewhere. In a command of
+several processes, the first to use the GPU is watched.
+
 ### Crashes
 
 "Open a crash…" lists macOS's crash reports

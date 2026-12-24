@@ -283,6 +283,15 @@ reads a JSON report written before. Omniprobe's device code knows AMD's
 data-center GPUs (gfx90a, gfx942: an MI200 or MI300), not the Radeon ones,
 and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
 
+### Precision and repeatability
+
+A kernel's results in half precision, bfloat16 or 8-bit floats can be
+compared with those in full
+([Results in lower precisions](debug-and-profile.md#results-in-lower-precisions)),
+and a program that gives another result each time is run again and again to
+find the first kernel whose result changes
+([The first step that changes from run to run](debug-and-profile.md#the-first-step-that-changes-from-run-to-run)).
+
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `c` and `k` the ISA compared, `H` hipify
