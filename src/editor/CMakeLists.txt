@@ -15,6 +15,7 @@ target_sources(blit PRIVATE
   boardcmd.cpp
   boardsketch.cpp
   cacheshare.cpp
+  codetokens.cpp
   conceptfail.cpp
   coroframe.cpp
   cxxexpand.cpp
@@ -306,7 +307,10 @@ target_sources(blit PRIVATE
   regspace.cpp
   resetcause.cpp
   splittree.cpp
+  layoutedit.cpp
   layouthistory.cpp
+  layoutplan.cpp
+  layoutread.cpp
   toolchains.cpp
   symbolfilter.cpp
   usbpower.cpp

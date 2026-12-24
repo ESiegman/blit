@@ -304,6 +304,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
+- `codetokens.cpp, codetokens.hpp`: The words of a stretch of C or C++ code to walk through, with no compiler
 - `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
@@ -498,7 +499,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ksyfile.cpp, ksyfile.hpp`: A Kaitai Struct description (.ksy: https://doc.kaitai.io) read into the types it lays over a file, its expressions parsed.
 - `ksyread.cpp`: A file read by a Kaitai Struct description (ksyfile.hpp) into a tree (msgtree.hpp).
 - `langdebug.cpp, langdebug.hpp`: The debuggers of languages whose programs are run by another program
+- `layoutedit.cpp, layoutedit.hpp`: The code changed so that a struct is laid out in another way (layoutplan.hpp), as edits to look over
 - `layouthistory.cpp, layouthistory.hpp`: Layout undo and redo
+- `layoutplan.cpp, layoutplan.hpp`: A struct kept in arrays, laid out in other ways
+- `layoutread.cpp, layoutread.hpp`: A struct in a project's C and C++ text, and the code that goes through arrays of it, read without a compiler
 - `lfs.cpp, lfs.hpp`: Git LFS: a pointer file (what a checkout leaves for a file LFS keeps when it was not fetched: "version https://git-lfs.github.com/spec/v1", its oid and size)...
 - `libfuzz.cpp, libfuzz.hpp`: A project's own fuzz targets (libFuzzer's LLVMFuzzerTestOneInput, run by libFuzzer or by AFL++'s afl-fuzz)
 - `libraries.cpp, libraries.hpp`: The libraries a new project can be made with, and where they are looked up
@@ -915,6 +919,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcxxtools.cpp, appcxxtools.hpp`: C and C++ projects' tools around the build (appcxxtools.cpp)
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
 - `appdatagen.cpp, appdatagen.hpp`: Test data and lookup tables generated from a recipe (datagen.hpp)
+- `appdatalayout.cpp, appdatalayout.hpp`: "Plan the struct's data layout" and "Convert the struct to another layout…" (appdatalayout.cpp)
 - `appdebug.cpp, appdebug.hpp`: Debugging in the window (appdebug.cpp, appdebugview.cpp; debugger.hpp has the debugger's own state and logic)
 - `appdebugdata.cpp, appdebugdata.hpp`: The debugger's data views (appdebugdata.cpp)
 - `appdebugview.cpp`: A debugged program's value in a view of its own

@@ -217,6 +217,7 @@
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
 #include "appcxxlayout.hpp"
+#include "appdatalayout.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -2262,6 +2263,7 @@ struct App::Features {
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
+    DataLayoutFeature data_layouts{core, core, core, core, core, core, core, clang_tools};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2578,6 +2580,7 @@ ExpandFeature& App::expander() { return features().expander; }
 ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
 SigSyncFeature& App::signatures() { return features().signatures; }
+DataLayoutFeature& App::data_layouts() { return features().data_layouts; }
 SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyImportsFeature& App::py_imports() { return features().py_imports; }
@@ -2803,6 +2806,7 @@ std::vector<const char*> App::features_busy() const {
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
+    if (features_->data_layouts.busy()) out.push_back("data layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");

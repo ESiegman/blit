@@ -175,6 +175,7 @@ class PassesFeature;
 class ExpandFeature;
 class ConceptFeature;
 class SigSyncFeature;
+class DataLayoutFeature;
 class SpeedFeature;
 class SqlFeature;
 class EditorConfigFeature;
@@ -2142,6 +2143,7 @@ private:
     ExpandFeature& expander();
     ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
+    DataLayoutFeature& data_layouts();  // a struct's layouts compared, and made (appdatalayout.cpp)
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
     EditorConfigFeature& editorconfig();

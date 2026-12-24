@@ -674,6 +674,62 @@ or 128 for most; left at 0 it is this machine's for a file compiled for it,
 and 64 for another's. The struct's hover divides its bytes at the same
 size.
 
+### A struct laid out for its loops
+
+"Plan the struct's data layout" (`\Cyd`) sets the ways the struct at the
+cursor could be laid out side by side, by how many cache lines each loop
+that goes through an array of it brings in:
+
+- as it is written;
+- the largest fields first, where that makes it smaller;
+- the fields that loops use first;
+- those fields apart from the rest, in two arrays;
+- an array for each field.
+
+The page has a row for each loop (which array, which fields it reads and
+writes), the total for this machine's line size and for lines of 64 and 128
+bytes, and a drawing of where each field lies in the lines. Where they lie
+now is the file's own compiler's word, any that writes DWARF debug
+information; the loops are read from the project's C and C++ files (up to
+4,000 of them, else those of the file's folder), through the functions an
+element is given to. Loops over a `std::vector`, `std::array`, span, C array
+or pointer count, by index, by iterator or `for (auto& p : ps)`. One that
+looks its index up (`ps[order[i]]`) or follows an array of pointers takes its
+elements in no order, and brings in all of an element's lines for each.
+
+"Convert the struct to another layout…" (`\Cya`) lists them, and shows the
+one chosen as a change to look over: untick what is not wanted, and
+Cmd+Enter (Ctrl+Enter on Linux) makes it; one undo takes it back.
+
+| Layout | What changes |
+|---|---|
+| Another order | the fields, each with its comments; values given by their places (`{1, 2}`) follow them, in C by name (`.id = 1`) |
+| In several arrays, a `std::vector` | a type is written after the struct (`ParticleArrays`), with `size`, `push_back`, `resize`, `get`, `set` and the like; `ps[i].x` becomes `ps.x[i]`, a `for (auto& p : ps)` goes by index |
+| In several arrays, a C array | `struct S ps[N]` becomes a struct of arrays in place; one that is used in a way blit can't follow stays as it is |
+
+Where blit can't make a change that means the same, it says why and changes
+nothing (a structured binding, for another order; a template, bit fields, a
+base or private fields, for several arrays). A use of a `std::vector` it
+can't follow (an iterator, `std::sort`, an element given on by reference) is
+left as it is, does not compile until it is changed by hand, and is listed
+once the rest is made. Code that takes the struct as bytes (`fwrite`,
+`memcpy`, a cast) compiles as before and means something else in another
+order: the page and the preview name it.
+
+The numbers are a count, not a measurement: they hold for arrays larger than
+the caches, take every loop to run as often as the others, and leave out what
+the processor fetches ahead by itself. Held against a benchmark
+([bench.py](../tests/datalayout/bench.py): four loops over the layouts as
+blit converts them, GCC 16 at `-O2`), they came within 0.07 lines an element
+of the misses Valgrind's cachegrind counted, and in the same order, for lines
+of 64 and of 128 bytes. On a Xeon with lines of 64 bytes the loop that goes
+through all the elements and uses six fields took, in one run, 8.5 ns an element as
+written, 7.2 in two arrays and 2.0 in an array for each field, the order
+predicted (1, 0.63 and 0.38 lines). No processor with lines of 128 bytes was
+timed. blit's layouts come from
+[layoutplan.cpp](../src/editor/layoutplan.cpp), any other compiler's or
+processor's structs through the same debug information.
+
 ## C++20 modules
 
 Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
