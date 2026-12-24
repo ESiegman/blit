@@ -2,8 +2,9 @@
 // Pictures put into a Markdown document (apppicturelink.cpp, over
 // picturelink.hpp): one on the clipboard, or a picture's file dropped on
 // the text or copied, saved beside the document and linked where the
-// cursor or the pointer is. A feature of its own, through the parts of
-// AppCore it takes.
+// cursor or the pointer is. In a note it is saved in the notes folder's
+// attachments, and any other file is linked where it is. A feature of its
+// own, through the parts of AppCore it takes.
 #include <string>
 
 #include "bufferaccess.hpp"
@@ -13,9 +14,11 @@
 
 namespace blit {
 
+class NotesFeature;
+
 class PictureLinkFeature {
 public:
-    PictureLinkFeature(BufferAccess& docs, Status& status, TaskRunner& tasks, InputAccess& input) : docs_(docs), status_(status), tasks_(tasks), input_(input) {}
+    PictureLinkFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, InputAccess& input) : notes_(notes), docs_(docs), status_(status), tasks_(tasks), input_(input) {}
 
     // The clipboard's picture (or a picture's file copied) put into the
     // document in front, in place of what is selected (false: there is none
@@ -30,8 +33,11 @@ public:
 
 private:
     bool markdown(const Doc& d) const;
+    std::string note_of(const Doc& d) const;  // its path from the notes folder ("": it is no note)
+    void put_in_note(std::string bytes, const std::string& file, const std::string& note, u64 at, u64 to);
     void put(std::string bytes, const std::string& file, u64 at, u64 to);
-    void link(u64 doc, u64 rev, u64 at, u64 to, const std::string& name, const std::string& why);
+    void link(u64 doc, u64 rev, u64 at, u64 to, const std::string& name, const std::string& said, const std::string& why);
+    NotesFeature& notes_;
     BufferAccess& docs_;
     Status& status_;
     TaskRunner& tasks_;

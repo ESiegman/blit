@@ -122,6 +122,8 @@ FIELDS
         # runs on is a stand-in too, and $BLIT_FAKE_HOME that one's.)
         home=${BLIT_FAKE_CONTAINER_HOME:-${BLIT_FAKE_HOME:-}}
         [ -n "$home" ] && HOME=$home && export HOME
+        # (What runs in a container is dockerd's, not the batch job's step that asked.)
+        unset BLIT_FAKE_STEP
         exec "$@" ;;
     *) echo "fake docker: $what?" >&2; exit 1 ;;
 esac

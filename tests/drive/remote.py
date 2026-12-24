@@ -421,7 +421,7 @@ def test_the_agent_started_under_srun(t):
         check(t, "a program there: the agent's environment, as via gave it; the log says so", " ;; ".join(said),
               "blit: through ;;  ;; box ;;   the agent started under env BLIT_VIA=through ;;   connecting to box")
         said = run(there, "frame", init=t.write("via2.lua", INIT + 'blit.opt.remote.hosts.box = { via = "srun" }\n')).split(" ;; ")[0]
-        check(t, "not a list: said", said, 'blit: via2.lua:4: remote.hosts.box.via should be a list like ["srun", "--jobid=48211", "--overlap"], with no \' in it')
+        check(t, "not a list: said", said, 'blit: via2.lua:4: remote.hosts.box.via should be a list like ["srun", "--jobid=48211", "--overlap", "--unbuffered"], with no \' in it')
     finally:
         there.end()
 
