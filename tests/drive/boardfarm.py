@@ -89,7 +89,8 @@ def test_waited_for_in_line(t):
 
 def test_a_console_and_firmware(t):
     farm(t, places={"nucleo-1": {"who": "vm/dev"}})
-    go(t, "key:c;settle;" + OPEN + "key:Return;frame;text:Write firmware;key:Return;key:cmd+a;text:%s;key:Return;settle" % t.path("fw/fw.elf"))
+    # (What runs in a terminal tab is a run, which settle leaves be.)
+    go(t, "key:c;buildwait;" + OPEN + "key:Return;frame;text:Write firmware;key:Return;key:cmd+a;text:%s;key:Return;buildwait" % t.path("fw/fw.elf"))
     t.check("both", asked(t), ["labgrid-client -p nucleo-1 console", "labgrid-client -p nucleo-1 bootstrap " + t.path("fw/fw.elf")])
     # (The palette's own commands: the one board that is mine.)
     t.write("log", "")
@@ -108,7 +109,7 @@ def test_a_script_only_once_armed(t):
 
 def test_jumpstarter(t):
     farm(t, tools=("jmp",), init="blit.opt.farm.lease_minutes = 45\n")
-    got = go(t, "embdump:farm;key:s;settle;embdump:farm;key:p;settle;key:Return;frame;text:Write firmware;key:Return;settle;key:cmd+a;text:%s;key:Return;settle;%skey:s;settle" % (t.path("fw/fw.elf"), OPEN))
+    got = go(t, "embdump:farm;key:s;settle;embdump:farm;key:p;settle;key:Return;frame;text:Write firmware;key:Return;settle;key:cmd+a;text:%s;key:Return;buildwait;%skey:s;settle" % (t.path("fw/fw.elf"), OPEN))
     a, b = tabs(got)
     t.check("the farm whose client is missing is named", "Labgrid: labgrid-client is not installed (pip install labgrid)" in a, True)
     t.check("mine", row(b, "imx8-01").startswith("imx8-01 yours, until "), True)
