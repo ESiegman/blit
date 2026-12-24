@@ -323,6 +323,9 @@ class LeaderFeature;
 class DesktopFeature;
 class LspFeature;
 class DebugDataFeature;
+class MpiFeature;
+class MpiMapFeature;
+class MpiValuesFeature;
 class BundleFeature;
 class PrecisionFeature;
 class StepCheckFeature;
@@ -2297,6 +2300,9 @@ private:
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
     PrecisionFeature& precision();
     StepCheckFeature& step_check();
+    MpiFeature& mpi();             // MPI programs by rank (appmpi.cpp), where their ranks wait (appmpimap.cpp), a variable across them (appmpivalues.cpp)
+    MpiMapFeature& mpi_map();
+    MpiValuesFeature& mpi_values();
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();

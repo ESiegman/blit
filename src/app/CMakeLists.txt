@@ -255,6 +255,9 @@ add_executable(blit
   appscriptmarks.cpp
   appppk2.cpp
   apppr.cpp
+  appmpi.cpp
+  appmpimap.cpp
+  appmpivalues.cpp
   appprecision.cpp
   appstepcheck.cpp
   appprobe.cpp
@@ -399,6 +402,7 @@ set(BLIT_EMBEDDED src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh 
     src/editor/boardsim/blit_board.cs
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp src/editor/stepcheck/blit_steps.c
     src/editor/clocks/xilinx.json src/editor/clocks/lattice.json src/editor/clocks/stm32.json src/editor/clocks/others.json
+    src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c src/editor/mpirun/blit_mpiwait.c
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c src/editor/pyrun/blit_pyrun.py
     src/editor/gpurace/blit_gpurace.cpp src/editor/gpurace/blit_gpurace_calls.inc src/editor/gpurace/blit_gpurace_code.hpp src/editor/gpurace/blit_gpurace_cc.sh src/editor/gpurace/blit_gpurace_run.sh
     src/editor/hostlogic/blit_wire.h src/editor/hostlogic/blit_host.h src/editor/hostlogic/blit_host.c src/editor/hostlogic/blit_board.h src/editor/hostlogic/blit_board.c

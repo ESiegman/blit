@@ -140,6 +140,7 @@ DOMAINS = {
         hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic
         appprov appstreamhealth""",
     "debug": """valgrind precision precisionherbgrind precisionverrou precisionview stepcheck langdebug debugtext coredumps debugformat heapdraw heapfile heapmap heaptarget debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
+        mpilaunch mpioutput mpiwait mpiwaitdraw mpivalues appmpi appmpimap appmpivalues
         appbundle appdebug appdebugdata appprecision appstepcheck appdebugview appcrash appblitcrash appheapmap appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
