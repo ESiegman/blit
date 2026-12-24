@@ -167,6 +167,7 @@
 #include "appcodenotes.hpp"
 #include "appvalidusage.hpp"
 #include "appaudio.hpp"
+#include "appshader.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -2609,6 +2610,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return !binary().busy() && binary().dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "binwait: %s\n", binary().dump({}).c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
+        } else if (verb == "shaderdump") {  // the live shader's lines, joined by |; shaderdump:at:X,Y, the colour there; :state, :clock, :cursor, :device, :pid, :slide:N,PART (appshader.cpp)
+            std::fprintf(stderr, "%s\n", shaders().dump(arg).c_str());
+        } else if (verb == "shaderwait") {  // the live shader is compiled and drawn, moving or stopped; shaderwait:STATE, in that state; shaderwait:TEXT, its lines have TEXT (60 s at most)
+            const auto there = [&] {
+                const std::string state = shaders().dump("state");
+                if (arg.empty()) return !shaders().busy() && (state == "drawn" || state == "moving" || state == "stopped");
+                return state == arg || shaders().dump({}).contains(arg);
+            };
+            if (!settle_until(there, 60'000)) std::fprintf(stderr, "shaderwait: %s: %s\n", shaders().dump("state").c_str(), shaders().dump({}).c_str());
         } else if (verb == "audiowait") {  // the sound in front is read and drawn (30 s at most)
             if (!settle_until([&] { return !audio().busy() && audio().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "audiowait: %s\n", audio().dump({}).c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |

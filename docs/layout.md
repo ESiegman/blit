@@ -206,7 +206,12 @@ blit_gpu: the GPU (Vulkan, or Metal on a Mac) and pictures read into pixels; on 
 - `picture.h`: Image files read into pixels
 - `picture_linux.cpp`: Image files, SVG and PDF pages on Linux (see picture.h), as picture_mac.m has them from the system's ImageIO, AppKit and PDFKit.
 - `picture_mac.m`: Image files read by the system's own ImageIO (see picture.h)
+- `shader_metal.m`: A shader being tried, on Metal (shadergpu.h)
+- `shader_vulkan.cpp`: A shader being tried, on Vulkan (shadergpu.h)
+- `shadergpu.h`: The GPU, as a shader being tried uses it (`blit --shader-run`,
 - `spell_mac.m`: Spelling on a Mac: the system's spell checker, in English.
+- `spirvread.cpp, spirvread.hpp`: What a SPIR-V shader wants given to it
+- `vulkan_pick.cpp, vulkan_pick.hpp`: Which of a machine's Vulkan devices draws, for blit's window (gpu_vulkan.cpp) and for a shader being tried (shader_vulkan.cpp).
 - `watch_mac.m`: The folder watched on a Mac
 
 ## src/editor
@@ -695,6 +700,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `sequence.cpp`: Sequence diagrams (sequenceDiagram), laid out as Mermaid lays them out
 - `serialtab.cpp, serialtab.hpp`: A serial monitor's tab
 - `servicewait.cpp, servicewait.hpp`: Whether a service a task started answers yet (BuildTask::ready)
+- `shaderbox.cpp, shaderbox.hpp`: The program a shader being tried runs in, and blit's end of it.
+- `shaderinputs.cpp, shaderinputs.hpp`: The inputs of a shader being tried (appshader.cpp), as its tab shows and changes them
+- `shaderlang.cpp, shaderlang.hpp`: Shader languages, as a shader is tried in blit's sandbox (appshader.cpp)
+- `shadermake.cpp, shadermake.hpp`: A shader's file made into what the GPU's interface takes (SPIR-V, or MSL's text)
+- `shaderrun.cpp`: `blit --shader-run`: the program a shader being tried runs in (shaderbox.hpp says what it is asked and answers).
 - `share.cpp, share.hpp`: Two blits editing the same files (appshare.cpp is the app's side)
 - `shellint.cpp, shellint.hpp`: Shell integration: what a terminal tab's login shell is started with so that it marks its prompts, what is typed, each command's output and how it ended (OSC...
 - `signalchain.cpp, signalchain.hpp`: A signal followed from where it is in the sources to where it ends on the board
@@ -1106,6 +1116,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appserial.cpp, appserial.hpp`: Serial monitors (appserial.cpp, serialtab.hpp)
 - `appsession.cpp`: Sessions: what was open in each project folder, kept so that opening the folder again brings it back.
 - `appsettings.cpp`: The settings screen: a tab of every setting, under the headings init.example.lua groups them by, each with its value, where it was set (init.lua's line, over...
+- `appshader.cpp, appshader.hpp`: A shader run live in a tab of its own (appshader.cpp)
 - `appshape.cpp`: The shape of the text, from its syntax tree (the worker's SyntaxStructure, made with the colours)
 - `appshare.cpp, appshare.hpp`: Two blits editing the same files (appshare.cpp, over share.hpp)
 - `appsigsync.cpp, appsigsync.hpp`: A C or C++ function's declaration and its definition kept matching (appsigsync.cpp, over signatures.hpp)

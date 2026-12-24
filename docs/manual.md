@@ -33,6 +33,7 @@ Each section of the old single page is on the page below.
 | Notebooks | [python.md](python.md#notebooks) |
 | Pictures | [files.md](files.md#pictures) |
 | Sound | [files.md](files.md#sound) |
+| Shaders, run live | [files.md](files.md#shaders-run-live) |
 | PDFs | [files.md](files.md#pdfs) |
 | Tables | [files.md](files.md#tables) |
 | Notes | [notes.md](notes.md) |

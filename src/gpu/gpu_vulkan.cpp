@@ -25,7 +25,7 @@
 // and their set and binding numbers are SDL_GPU's: set 2 has the atlas (or
 // a picture) and the cells, set 3 the uniforms. Sets 0 and 1 are empty.
 #include "gpu.h"
-#include "gpu_pick.hpp"
+#include "vulkan_pick.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -38,8 +38,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <memory>
 #include <thread>
@@ -49,8 +47,6 @@
 // Vulkan's structures are made with their type alone and the rest filled in
 // by name: what is not named starts at zero, as it should.
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-
-namespace gpupick = blit::gpupick;
 
 namespace {
 
@@ -792,68 +788,8 @@ bool has_extension(const std::vector<VkExtensionProperties>& all, const char* na
 // then the rest (a CPU's).
 char g_prefer[16];  // blit_gpu_prefer's: window.gpu ("": auto)
 
-// A battery that powers the machine (a laptop's; not a mouse's, whose scope
-// is "Device").
-bool on_battery_machine() {
-#if defined(__linux__)
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator("/sys/class/power_supply", ec)) {
-        auto read = [&](const char* name) {
-            std::ifstream f(e.path() / name);
-            std::string v;
-            std::getline(f, v);
-            return v;
-        };
-        if (read("type") == "Battery" && read("scope") != "Device") return true;
-    }
-#endif
-    return false;
-}
-
 bool pick_device(BlitGpu* g) {
-    uint32_t n = 0;
-    vkEnumeratePhysicalDevices(g->instance, &n, nullptr);
-    std::vector<VkPhysicalDevice> all(n);
-    vkEnumeratePhysicalDevices(g->instance, &n, all.data());
-    auto set = [](const char* name) {
-        const char* v = std::getenv(name);
-        return v && *v;
-    };
-    const gpupick::Prefer prefer = gpupick::resolve(g_prefer, std::getenv("BLIT_GPU_PREFER"));
-    gpupick::Situation sit;
-    sit.outside = set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT");
-    sit.battery = prefer == gpupick::Prefer::automatic && !sit.outside && on_battery_machine();
-    // (Drawing with the CPU asked for, BLIT_SOFTWARE: a CPU's first.)
-    const char* soft = std::getenv("BLIT_SOFTWARE");
-    sit.cpu_first = soft && *soft && std::strcmp(soft, "0") != 0;
-    int best = -1;
-    for (VkPhysicalDevice pd : all) {
-        VkPhysicalDeviceProperties props;
-        vkGetPhysicalDeviceProperties(pd, &props);
-        if (props.apiVersion < VK_API_VERSION_1_1) continue;
-        uint32_t qn = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(pd, &qn, nullptr);
-        std::vector<VkQueueFamilyProperties> qs(qn);
-        vkGetPhysicalDeviceQueueFamilyProperties(pd, &qn, qs.data());
-        int family = -1;
-        for (uint32_t i = 0; i < qn && family < 0; ++i) {
-            if (!(qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
-            VkBool32 shows = VK_TRUE;
-            if (g->t->surface) vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, g->t->surface, &shows);
-            if (shows) family = static_cast<int>(i);
-        }
-        if (family < 0) continue;
-        const gpupick::Kind kind = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU              ? gpupick::Kind::cpu
-                                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? gpupick::Kind::discrete
-                                   : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? gpupick::Kind::integrated
-                                                                                                : gpupick::Kind::other;
-        const int rank = gpupick::rank(kind, prefer, sit);
-        if (rank > best) {
-            best = rank;
-            g->phys = pd;
-            g->family = static_cast<uint32_t>(family);
-        }
-    }
+    g->phys = vulkan_pick(g->instance, g->t->surface, g_prefer, &g->family);
     return g->phys != VK_NULL_HANDLE;
 }
 
