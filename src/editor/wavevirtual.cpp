@@ -61,7 +61,8 @@ i64 wave_resolve(const Wave& w, const std::string& n, const std::string& scope) 
     }
     for (u32 x = 0; var < 0 && x < w.vars.size(); ++x) {
         const std::string p = w.path(x);
-        if (p.size() > n.size() && p.ends_with(n) && p[p.size() - n.size() - 1] == '.') var = x;
+        // (A whole path too: find looks in the first scope of a name, and a dump may have it several times.)
+        if (p == n || (p.size() > n.size() && p.ends_with(n) && p[p.size() - n.size() - 1] == '.')) var = x;
     }
     return var;
 }
