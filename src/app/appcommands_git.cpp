@@ -154,9 +154,12 @@ BLIT_COMMANDS(Git, 3000) {
         if (Commands::git_ready(*this)) git_more().rebase_onto_pick();
     });
     cmds.own("Git: Merge the file's conflicts", {}, [this] {
-        if (!Commands::git_ready(*this)) return;
         if (pane_->doc->ed.path.empty()) return notify("Not a file in the repository");
-        git().merge_open(full_path(pane_->doc->ed.path));
+        git().merge_open(full_path(pane_->doc->ed.path));  // (out of a repository: by the file's own markers)
+    });
+    cmds.own("Git: Show or hide the merge's common ancestor", {}, [this] { git().merge_base_toggle(); });
+    cmds.own("Git: Edit the hunk, then stage it", {}, [this] {
+        if (Commands::git_ready(*this)) git().hunk_edit();
     });
     cmds.own("Git: Resolve the simple conflicts", {}, [this] {
         if (Commands::git_ready(*this)) git().merge_take(0, true);

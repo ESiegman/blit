@@ -215,7 +215,7 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
             icon = UiIcon::kWave, ink = c.purple;
         } else if (d.prof || d.trace) {
             icon = UiIcon::kChart, ink = c.amber;
-        } else if (d.gitview || d.merge) {
+        } else if (d.gitview || d.merge || d.hunk_tab) {
             icon = UiIcon::kBranch, ink = c.purple;
         } else {
             ink = theme_.palette[file_icon(std::string_view(name).substr(name.find_last_of('/') + 1), false, false).ink];

@@ -1490,6 +1490,7 @@ bool App::save() {
     }
     lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
     if (!pane_->doc->nb || NotebookFeature::script(*pane_->doc)) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    git().patch_saving(*pane_->doc);  // (a patch file's headings, counted again)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history().before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history().saved(*pane_->doc);
@@ -1714,7 +1715,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !scratch().kept(d) && !d.rebase && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote().saving_all(d) && !scratch().kept(d) && !d.for_git() && !sharing().owned(d); };  // (a scratch tab is kept, a rebase's to-do or a hunk not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1798,7 +1799,7 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->for_git()) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;

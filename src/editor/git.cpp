@@ -18,7 +18,9 @@
 #include <unordered_map>
 #include <utility>
 
+#include "conflictread.hpp"
 #include "encoding.hpp"
+#include "fsio.hpp"
 #include "jobqueue.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
@@ -1029,6 +1031,37 @@ std::vector<std::string> split_lines(std::string_view s) {
 
 }  // namespace
 
+namespace {
+
+// Whether a conflict is simple: no line changed by both sides, and no two
+// things put in at one place.
+bool apart(const GitMerge::Chunk& c) {
+    for (const GitMerge::Span& y : c.ys)
+        for (const GitMerge::Span& t : c.ts)
+            if ((y.b0 < t.b1 && t.b0 < y.b1) || (y.b0 == y.b1 && t.b0 == t.b1 && y.b0 == t.b0)) return false;
+    return true;
+}
+
+}  // namespace
+
+void merge_changes(const GitMerge& m, GitMerge::Chunk& c) {
+    const std::hash<std::string_view> hash;
+    auto hashes = [&](const std::vector<std::string>& lines, u32 a, u32 b) {
+        std::vector<u64> out;
+        for (u32 i = a; i < b; ++i) out.push_back(hash(lines[i]));
+        return out;
+    };
+    const std::vector<u64> old = hashes(m.base, c.b0, c.b1);
+    auto changes = [&](const std::vector<u64>& now, u32 n0) {
+        std::vector<GitMerge::Span> out;
+        for (const Spans& s : spans_of(diff_lines(old, now))) out.push_back({c.b0 + s.old0, c.b0 + s.old1, n0 + s.new0, n0 + s.new1});
+        return out;
+    };
+    c.ys = changes(hashes(m.yours, c.y0, c.y1), c.y0);
+    c.ts = changes(hashes(m.theirs, c.t0, c.t1), c.t0);
+    c.simple = apart(c);
+}
+
 GitMerge merge3(std::string_view base, std::string_view yours, std::string_view theirs) {
     GitMerge m;
     m.base = split_lines(base), m.yours = split_lines(yours), m.theirs = split_lines(theirs);
@@ -1077,11 +1110,7 @@ GitMerge merge3(std::string_view base, std::string_view yours, std::string_view 
         } else {
             const bool alike = c.y1 - c.y0 == c.t1 - c.t0 && std::equal(m.yours.begin() + c.y0, m.yours.begin() + c.y1, m.theirs.begin() + c.t0);
             c.kind = alike ? GitMerge::Chunk::kBoth : GitMerge::Chunk::kConflict;
-            // Simple: no line changed by both, and no two things put in at one place.
-            c.simple = true;
-            for (const GitMerge::Span& y : c.ys)
-                for (const GitMerge::Span& t : c.ts)
-                    if ((y.b0 < t.b1 && t.b0 < y.b1) || (y.b0 == y.b1 && t.b0 == t.b1 && y.b0 == t.b0)) c.simple = false;
+            c.simple = apart(c);
         }
         if (c.kind != GitMerge::Chunk::kConflict) c.ys.clear(), c.ts.clear();
         m.chunks.push_back(std::move(c));
@@ -1112,15 +1141,25 @@ std::vector<std::string> GitMerge::lines_of(const Chunk& c) const {
         case Chunk::kTheirs: add(theirs, c.t0, c.t1); break;
         case Chunk::kConflict:
             switch (c.take) {
-                case Chunk::kOpen:
-                    out.emplace_back("<<<<<<< yours\n");
+                case Chunk::kOpen: {
+                    // (The markers' lines end as those around them do.)
+                    const bool crlf = c.y1 > c.y0 ? yours[c.y0].ends_with("\r\n") : c.t1 > c.t0 && theirs[c.t0].ends_with("\r\n");
+                    const char* const eol = crlf ? "\r\n" : "\n";
+                    auto marker = [&](const char* mark, const std::string& name) {
+                        end_line();
+                        out.push_back(mark + (name.empty() ? name : " " + name) + eol);
+                    };
+                    marker("<<<<<<<", yours_name);
                     add(yours, c.y0, c.y1);
-                    end_line();
-                    out.emplace_back("=======\n");
+                    if (base_markers && !c.no_base) {
+                        marker("|||||||", base_name);
+                        add(base, c.b0, c.b1);
+                    }
+                    marker("=======", {});
                     add(theirs, c.t0, c.t1);
-                    end_line();
-                    out.emplace_back(">>>>>>> theirs\n");
+                    marker(">>>>>>>", theirs_name);
                     break;
+                }
                 case Chunk::kTakeTheirs: add(theirs, c.t0, c.t1); break;
                 case Chunk::kTakeYours: add(yours, c.y0, c.y1); break;
                 case Chunk::kTakeYoursTheirs:
@@ -1160,7 +1199,7 @@ std::string GitMerge::result() const {
     return out;
 }
 
-void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
+void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out, bool base) {
     out->text.clear();
     out->off.clear();
     out->style.clear();
@@ -1177,10 +1216,11 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         out->off.push_back(at);
         out->style.push_back(st);
     };
-    const u32 w = std::max<u32>(12, cols > 6 ? (cols - 6) / 3 : 0);
+    const u32 columns = base ? 4 : 3, rules = 3 * (columns - 1);
+    const u32 w = std::max<u32>(12, cols > rules ? (cols - rules) / columns : 0);
     // A line as the rows of a column w wide (each padded to it but the last
     // column's), and where each starts in its side's code.
-    out->codes.assign(3, {});
+    out->codes.assign(columns, {});
     out->runs.clear();
     struct Row {
         std::string text;
@@ -1192,10 +1232,10 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         if (l.ends_with('\n')) l.remove_suffix(1);
         cells.set(l, tab_width);
         std::string& side = out->codes[code].text;
-        const u32 base = static_cast<u32>(side.size());
+        const u32 from = static_cast<u32>(side.size());
         side += cells.text;
         side += '\n';
-        Row row{{}, code, base};
+        Row row{{}, code, from};
         u32 used = 0;
         for (const Cells::Ch& ch : cells.ch) {
             if (used + ch.w > w) {
@@ -1230,13 +1270,16 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         }
     };
     auto title = [&](const char* t, bool pad) { cell(t, 3, pad); };
+    if (base) title("Common ancestor", true), mark(4), s += " │ ";
     title("Theirs", true), mark(4), s += " │ ", title("Result", true), mark(4), s += " │ ", title("Yours", false);
     s += '\n';
     out->chunk_of_row.push_back(~0u);
     using C = GitMerge::Chunk;
     for (u32 k = 0; k < m.chunks.size(); ++k) {
         const C& c = m.chunks[k];
-        std::vector<Row> left, mid, right;
+        std::vector<Row> old, left, mid, right;
+        if (base)
+            for (u32 i = c.b0; i < c.b1; ++i) rows_of(m.base[i], 3, &old);
         for (u32 i = c.t0; i < c.t1; ++i) rows_of(m.theirs[i], 0, &left);
         for (const std::string& l : m.lines_of(c)) rows_of(l, 1, &mid);
         for (u32 i = c.y0; i < c.y1; ++i) rows_of(m.yours[i], 2, &right);
@@ -1255,9 +1298,16 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
                 }
                 break;
         }
-        const size_t n = std::max({left.size(), mid.size(), right.size(), size_t{1}});
+        // (The ancestor's lines plain where they are read to settle a conflict, muted where the result has others.)
+        const u8 so = c.kind == C::kSame || (c.kind == C::kConflict && c.take == C::kOpen) ? 0 : 4;
+        const size_t n = std::max({old.size(), left.size(), mid.size(), right.size(), size_t{1}});
         static const std::string none;
         for (size_t r = 0; r < n; ++r) {
+            if (base) {
+                if (c.no_base && r == 0) cell("(not in markers)", 4, true);
+                else cell(r < old.size() ? old[r].text : none, so, true, r < old.size() ? &old[r] : nullptr);
+                mark(4), s += " │ ";
+            }
             cell(r < left.size() ? left[r].text : none, sl, true, r < left.size() ? &left[r] : nullptr);
             mark(4), s += " │ ";
             cell(r < mid.size() ? mid[r].text : none, sm, true, r < mid.size() ? &mid[r] : nullptr);
@@ -2620,13 +2670,24 @@ struct Git::Worker {
                 }
                 std::string base, yours, theirs;
                 const bool has_yours = blob(L, 0, ":2:" + rel, &yours, top), has_theirs = blob(L, 0, ":3:" + rel, &theirs, top);
+                // (The file as it is: edited since git wrote its markers, what was
+                // done there is kept; and markers git has no conflict for are read alone.)
+                std::string file;
+                fs_read(job.path, &file, 64u << 20);
                 if (!has_yours && !has_theirs) {
-                    res.text = rel + " has no conflict";
+                    auto alone = std::make_shared<GitMerge>(read_conflicts(file));
+                    if (!alone->open()) {
+                        res.text = rel + " has no conflict";
+                        break;
+                    }
+                    res.merge = std::move(alone);
+                    res.text = "markers";
+                    res.ok = true;
                     break;
                 }
                 blob(L, 0, ":1:" + rel, &base, top);  // (none where both sides added it)
                 if (let_go(L)) return false;
-                res.merge = std::make_shared<GitMerge>(merge3(base, yours, theirs));
+                res.merge = std::make_shared<GitMerge>(merge_with_file(base, yours, theirs, file));
                 res.ok = true;
                 break;
             }

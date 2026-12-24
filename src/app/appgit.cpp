@@ -25,6 +25,7 @@
 #include "jobqueue.hpp"
 #include "build.hpp"
 #include "config.hpp"
+#include "conflictread.hpp"
 #include "datafile.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
@@ -62,6 +63,9 @@ std::vector<std::string> diff_args(const std::string& rel, bool staged) {
     args.insert(args.end(), {"--", rel});
     return args;
 }
+
+// A merge tab as wide as this has the common ancestor's column from the start.
+constexpr u32 kFourColumns = 132;
 
 // The first tab that fits shown, with the keyboard (its split's, not the
 // panel's); null: none fits.
@@ -119,6 +123,7 @@ struct GitView {
     u32 cols = 0;                   // the room those were laid out for
     bool asked = false;             // its text has been asked for, and is not here yet
     u32 goto_line = 0;              // when it comes: the cursor to the hunk with this line of the file (from 1)
+    bool edit = false;              // and that hunk opened to be edited
     int keep_hunk = -1;             // or to this hunk (after one was staged, the one after it is in its place)
     std::shared_ptr<const std::string> source;  // the diff as git printed it
     std::shared_ptr<const GitDiff> diff;
@@ -128,6 +133,7 @@ struct GitView {
     // The keys for the hunk the cursor is in, after its heading.
     std::vector<u32> note_cells;
     GridNote note;
+    std::string note_said;
     u64 note_key = 0;
 
     // The line of the diff a line of the tab shows (in two columns the
@@ -176,6 +182,15 @@ struct GitFeature::Ui final : GitPanel::Host {
     GitModel& m() { return panel.model(); }
     const GitModel& m() const { return panel.model(); }
 
+    // One more note on a view, beside those it has (the scroll bar's marks, folds').
+    std::string note_said;  // (for the tests: the last frame's)
+    void note_add(GridSpec& grid, const GridNote& note, std::string said) {
+        note_said = std::move(said);
+        notes.assign(grid.notes.begin(), grid.notes.end());
+        notes.push_back(note);
+        grid.notes = notes;
+    }
+
     explicit Ui(GitFeature& g) : git(g), panel(*this, g.git_, g.gen_) {}
 
     TabLooks looks() override { return git.panels_.tab_looks(); }
@@ -219,7 +234,7 @@ struct GitFeature::Ui final : GitPanel::Host {
     bool open_path(const std::string& path) override { return git.docs_.open_file(path); }
     u64 front_doc(bool* read_only) override {
         const Doc& d = *git.docs_.front_doc();
-        *read_only = d.read_only || d.rebase;  // (a rebase's to-do, typed in, is nobody's project either)
+        *read_only = d.read_only || d.for_git();  // (a rebase's to-do or a hunk, typed in, is nobody's project either)
         return d.id;
     }
     // (With other folders in the session: the one the file in front is in,
@@ -249,6 +264,8 @@ struct GitFeature::Ui final : GitPanel::Host {
     // Blame of the cursor's line, as cells.
     std::vector<u32> note_cells;
     GridNote blame_note;
+    std::string blame_said;
+    std::vector<GridNote> notes;  // (the view's, one of git's among them)
     u64 note_key = 0;
 
     // What a click on a change's mark in the gutter offers: its actions in
@@ -320,7 +337,7 @@ void GitFeature::sync() {
                 // have edits not saved, say so rather than show what was.)
                 if (was_merging && !g.m().status.merging && !g.m().status.picking && !g.m().status.rebasing)
                     layout_.each_tab_split([&](Pane* p, Doc& d, bool) {
-                        if (!d.merge || d.ed.modified()) return;
+                        if (!d.merge || d.merge->alone || d.ed.modified()) return;
                         d.merge.reset();
                         d.measurer = {};
                         d.marks.reset();
@@ -361,6 +378,7 @@ void GitFeature::sync() {
                         if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
                     repo_.hook_failed(r.text, files, st.root);
                 }
+                if (r.label == kHunkLabel) hunk_sent(r.ok, r.text);
                 if (!r.ok) g.m().switching_ns = 0;  // (a change of branch that did not happen: the next one seen is not taken for it)
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) repo_.worktree_open(tree, std::string(g.m().status.root));
                 shows = true;
@@ -521,6 +539,10 @@ void GitFeature::sync() {
                     break;
                 }
                 d->merge->m = std::move(r.merge);
+                if (r.text == "markers") {  // (git has no conflict there: the file's own markers, and nothing to stage)
+                    d->merge->alone = true;
+                    status_.notify("Read from the conflict markers in the file");
+                }
                 // (The cursor to the first conflict.)
                 i64 first = -1;
                 for (size_t k = 0; k < d->merge->m->chunks.size() && first < 0; ++k)
@@ -641,6 +663,7 @@ void GitFeature::want(Doc& d) {
         if (d.merge->m && layout_.split_doc(at) == &d && layout_.split_cols(at) != d.merge->cols) merge_lay(d, -1);
         return;
     }
+    if (d.hunk_tab) return hunk_colour(d);
     if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
         const u64 rev = d.ed.revision();
         if (cfg().git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
@@ -898,6 +921,7 @@ void GitFeature::view_set(Pane* p, Doc& d, Git::Result& r) {
     GitView& v = *d.gitview;
     v.asked = false;
     if (!r.ok || !r.view) {
+        v.edit = false;
         if (v.source || d.ed.buf.size()) return;  // (it showed something: that stays)
         d.ed.insert("git: " + r.text + "\n");
         d.ed.move_to(0, false);
@@ -953,6 +977,7 @@ void GitFeature::view_set(Pane* p, Doc& d, Git::Result& r) {
     layout_.split_stale(p);
     layout_.tab_cursor_shown(d.id);  // (where it is in front)
     frame_.theme_pick();
+    if (std::exchange(v.edit, false) && docs_.front_doc() == &d) hunk_edit();
 }
 
 // Once a frame for a diff tab on show: two columns are laid out again when
@@ -1414,8 +1439,13 @@ bool GitFeature::boxes_key(const SDL_KeyboardEvent& k) {
 bool GitFeature::view_key(const SDL_KeyboardEvent& k) {
     const bool elsewhere = input_.keys_taken_elsewhere();
     const Doc& front = *docs_.front_doc();
-    if (cfg().git && !elsewhere && front.merge) return merge_key(k);
+    if (!elsewhere && front.merge) return merge_key(k);
     if (cfg().git && !elsewhere && front.rebase) return rebase_key(k);
+    if (!elsewhere && front.hunk_tab && (k.mod & kPrimaryMod) && k.key == SDLK_S) {
+        hunk_save();
+        panels_.key_taken();
+        return true;
+    }
     if (cfg().git && !elsewhere && !front.blame_at.empty() && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) &&
         !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {  // a blame tab: the line's commit
         if (cfg().modal && input_.vim_half_typed(false)) return false;
@@ -1453,6 +1483,12 @@ bool GitFeature::view_key(const SDL_KeyboardEvent& k) {
             if (shift || v.kind != kViewStaged) return false;
             stage_here(false);
             break;
+        case SDLK_E: {  // the hunk edited, then staged
+            u64 lo = 0, hi = 0;
+            if (shift || v.kind == kViewOther || (cfg().modal && input_.vim_selected(&lo, &hi))) return false;  // (e: to a word's end, in Visual mode)
+            hunk_edit();
+            break;
+        }
         case SDLK_RIGHTBRACKET:
         case SDLK_LEFTBRACKET: {  // to the next hunk, or the one before
             if (!v.diff || v.diff->hunks.empty() || shift) return false;
@@ -1610,7 +1646,6 @@ void GitFeature::view_note(FrameDesc& fd) {
     GitView& v = *d.gitview;
     if (!v.diff || v.kind == kViewOther) return;
     GridSpec& grid = fd.views[view].grid;
-    if (!grid.notes.empty()) return;
     u64 cur_line = 0;
     bool lines = false;
     frame_.front_laid_out(&cur_line, &lines);
@@ -1623,15 +1658,41 @@ void GitFeature::view_note(FrameDesc& fd) {
     if (key != v.note_key) {
         v.note_key = key;
         const char* what = v.kind == kViewChanges ? (lines ? "stage the lines" : "stage") : (lines ? "unstage the lines" : "unstage");
-        const Hint hint{"Enter", what};
+        const Hint hints[] = {{"Enter", what}, {"e", "edit"}};
+        const std::span<const Hint> shown(hints, lines ? 1 : 2);
+        v.note_said = "Enter " + std::string(what) + (lines ? "" : ", e edit");
         TextBox box;
-        box.resize(hints_width({&hint, 1}, font), 1);
-        put_hints(box, font, 0, 0, {&hint, 1});
+        box.resize(hints_width(shown, font), 1);
+        put_hints(box, font, 0, 0, shown);
         v.note_cells = std::move(box.cells);
     }
     const u64 start = d.ed.buf.line_start(head);
     v.note = {head, d.ed.col_between(start, d.ed.line_end(head)) + 4, v.note_cells.data(), static_cast<u32>(v.note_cells.size())};
-    grid.notes = {&v.note, 1};
+    ui_->note_add(grid, v.note, v.note_said);
+}
+
+// The hunk at the cursor in a tab of its own (appgithunk.cpp). In a file:
+// its diff opened first, at the change there.
+void GitFeature::hunk_edit() {
+    Ui& g = *ui_;
+    if (!cfg().git || !g.m().status.repo) return;
+    const Doc& d = *docs_.front_doc();
+    if (!d.gitview) {
+        const std::string rel = d.ed.path.empty() ? std::string() : in_repo(g.m().status.root, full_path(d.ed.path));
+        const u64 line = d.ed.buf.line_of(d.ed.cursor());
+        const GitHunk* h = rel.empty() ? nullptr : hunk_on(d.hunks, line, d.ed.buf.line_count());
+        if (!h) return status_.notify("No change at the cursor to edit");
+        if (d.ed.modified()) return status_.notify("Save the file first: a hunk is edited as git has it");
+        const bool staged = h->staged;
+        open_view(diff_args(rel, staged), std::string(name_of(rel)) + (staged ? " (staged)" : " (changes)"), staged ? kViewStaged : kViewChanges, rel, h->line + 1);
+        if (Doc* opened = docs_.front_doc(); opened->gitview) opened->gitview->edit = true;
+        return;
+    }
+    const GitView& v = *d.gitview;
+    if (!v.diff || v.kind == kViewOther) return status_.notify("Only a hunk of a file's changes, or of what is staged, can be edited");
+    const int hunk = v.hunk_at_row(d.ed.buf.line_of(d.ed.cursor()));
+    if (hunk < 0) return status_.notify("No hunk at the cursor");
+    hunk_open(v.source, v.diff, static_cast<size_t>(hunk), v.kind == kViewStaged, std::string(name_of(v.path)));
 }
 
 // ---------------------------------------------------------------- interactive rebase
@@ -1944,12 +2005,21 @@ std::string GitFeature::rebase_dump() {
 // touch, x opens it again, a takes each side's in every such simple one;
 // ] and [ go to the next conflict and the one before. Cmd+S writes the
 // result to the file, and stages it once no conflict is open.
+//
+// A file git has no conflict for (committed with its markers in, written by
+// another program, in no repository) is merged from its own markers.
 void GitFeature::merge_open(const std::string& full) {
     Ui& g = *ui_;
-    if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     if (show_tab(layout_, panels_, docs_, [&](const Doc& d) { return d.merge && d.merge->full == full; })) return;
-    const std::string rel = in_repo(g.m().status.root, full);
-    if (rel.empty()) return status_.notify("Not in the repository");
+    const std::string rel = cfg().git && g.m().status.repo ? in_repo(g.m().status.root, full) : std::string();
+    if (rel.empty()) {
+        std::string text;
+        if (!fs_read(full, &text, 64u << 20)) return status_.notify("Cannot read " + full, 2);
+        auto m = std::make_shared<GitMerge>(read_conflicts(text));
+        if (!m->open()) return status_.notify(std::string(name_of(full)) + " has no conflict markers");
+        merge_alone(full, std::move(m), "Cmd+S saves");
+        return;
+    }
     // (Three columns want the room: in a split of the files', not the
     // bottom panel's beside the terminal that had the keyboard last.)
     input_.keys_to_files();
@@ -1970,20 +2040,26 @@ void GitFeature::merge_open(const std::string& full) {
 // result, yours). Cmd+S writes the result there; nothing is staged (git
 // mergetool does that). The tab's document, 0 when a file cannot be read.
 u64 GitFeature::merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged) {
-    std::string yours, theirs, was;
+    std::string yours, theirs, was, file;
     if (!fs_read(local, &yours)) return status_.notify("Cannot read " + local, 2), 0;
     if (!fs_read(remote, &theirs)) return status_.notify("Cannot read " + remote, 2), 0;
     fs_read(base, &was);  // (none where both sides added the file)
+    fs_read(merged, &file);  // (what git wrote there, its markers in it)
+    return merge_alone(merged, std::make_shared<GitMerge>(merge_with_file(was, yours, theirs, file)), "Cmd+S saves, closing the tab hands it back");
+}
+
+// A merge tab of a file git is not asked about, saved and not staged.
+u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then) {
     input_.keys_to_files();
     Doc* d = docs_.new_doc();
-    const std::string name(name_of(merged));
+    const std::string name(name_of(full));
     d->title = name + " (merge)";
     d->read_only = true;
     d->merge = std::make_shared<MergeView>();
-    d->merge->full = merged;
+    d->merge->full = full;
     d->merge->rel = name;
     d->merge->alone = true;
-    d->merge->m = std::make_shared<GitMerge>(merge3(was, yours, theirs));
+    d->merge->m = std::move(m);
     docs_.show_doc(d->id);
     panels_.panel_focus(false);
     i64 first = -1;
@@ -1991,7 +2067,7 @@ u64 GitFeature::merge_files(const std::string& local, const std::string& remote,
         if (d->merge->m->chunks[k].kind == GitMerge::Chunk::kConflict) first = static_cast<i64>(k);
     merge_lay(*d, first);
     const u32 open = d->merge->m->open();
-    status_.notify(name + ": " + (open ? std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " to settle; Cmd+S saves, closing the tab hands it back" : std::string("no conflicts; Cmd+S saves")));
+    status_.notify(name + ": " + (open ? std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " to settle; " + then : std::string("no conflicts; Cmd+S saves")));
     return d->id;
 }
 
@@ -2003,7 +2079,8 @@ void GitFeature::merge_lay(Doc& d, i64 chunk) {
     Pane* const where = layout_.tab_split(d.id);
     const u32 cols = layout_.split_cols(where ? where : input_.keys_split());
     GitMergeView view;
-    merge_view(*mv.m, cols, d.ed.tab_width, &view);
+    const bool base = merge_base_ < 0 ? cols >= kFourColumns : merge_base_ > 0;
+    merge_view(*mv.m, cols, d.ed.tab_width, &view, base);
     const u64 row = d.ed.buf.line_of(d.ed.cursor());
     mv.cols = cols;
     mv.chunk_of_row = std::move(view.chunk_of_row);
@@ -2058,6 +2135,10 @@ bool GitFeature::merge_key(const SDL_KeyboardEvent& k) {
         case SDLK_E: merge_take(C::kTakeEach, false); break;
         case SDLK_X: merge_take(C::kOpen, false); break;
         case SDLK_A: merge_take(C::kTakeEach, true); break;
+        case SDLK_C:
+            if (shift) return false;
+            merge_base_toggle();
+            break;
         case SDLK_RIGHTBRACKET:
         case SDLK_LEFTBRACKET: {  // to the next conflict, or the one before
             if (shift) return false;
@@ -2113,6 +2194,19 @@ void GitFeature::merge_take(u8 take, bool all_simple) {
     merge_lay(d, at);
 }
 
+void GitFeature::merge_base_toggle() {
+    Doc& d = *docs_.front_doc();
+    if (!d.merge || !d.merge->m) return status_.notify("Not in a merge tab");
+    const bool shown = merge_base_ < 0 ? d.merge->cols >= kFourColumns : merge_base_ > 0;
+    merge_base_ = shown ? 0 : 1;
+    // (The cursor stays on the conflict it was on, whose rows may be more or fewer.)
+    const u64 row = d.ed.buf.line_of(d.ed.cursor());
+    const u32 at = row < d.merge->chunk_of_row.size() ? d.merge->chunk_of_row[row] : ~0u;
+    layout_.each_tab([&](Doc& other, bool) {
+        if (other.merge && other.merge->m) merge_lay(other, &other == &d && at != ~0u ? static_cast<i64>(at) : -1);
+    });
+}
+
 // The result written to the file; staged once no conflict is open.
 void GitFeature::merge_save() {
     Doc& d = *docs_.front_doc();
@@ -2131,6 +2225,10 @@ void GitFeature::merge_save() {
     ++gen_;
     status_.notify("Saved and staged " + mv.rel);
 }
+
+// What git says after a line of the text in front, as last drawn, for the
+// tests: a hunk's keys, who last changed the cursor's line.
+std::string GitFeature::line_note_dump() { return ui_->note_said.empty() ? "no note" : ui_->note_said; }
 
 // The merge tab in front, for the tests: each chunk that is a change (its
 // kind and what is taken), and how many conflicts are open.
@@ -2530,6 +2628,7 @@ void GitFeature::blame_open(const std::string& rev, const std::string& rel, u32 
 // mark offers.)
 void GitFeature::note(FrameDesc& fd) {
     Ui& g = *ui_;
+    g.note_said.clear();
     offer_layout(fd);
     before_layout(fd);
     view_note(fd);
@@ -2540,7 +2639,7 @@ void GitFeature::note(FrameDesc& fd) {
     u64 cur_line = 0;
     bool selected = false;
     frame_.front_laid_out(&cur_line, &selected);
-    if (!grid.notes.empty() || cur_line >= d.blame->lines.size()) return;  // (a problem's message has the line already)
+    if (cur_line >= d.blame->lines.size() || std::ranges::any_of(grid.notes, [&](const GridNote& n) { return n.row < 0 && n.line == cur_line; })) return;  // (a problem's message has the line already)
     const GitBlame::Commit& c = d.blame->commits[d.blame->lines[cur_line]];
     Font& font = frame_.font();
     const u64 key = (d.id * 1000003 + d.blame_gen) * 1000003 + cur_line + (static_cast<u64>(font.generation()) << 48);
@@ -2548,6 +2647,7 @@ void GitFeature::note(FrameDesc& fd) {
         g.note_key = key;
         std::string text = c.time ? c.author + ", " + relative_age(c.time, static_cast<i64>(std::time(nullptr))) + " \xC2\xB7 " + c.summary : c.author;
         text = fit_text(text, 120);
+        g.blame_said = text;
         TextBox box;
         box.resize(width_of(text), 1);
         put(box, font, 0, 0, text, ink::kMuted);  // (upright: the font's italic may be a script)
@@ -2555,7 +2655,7 @@ void GitFeature::note(FrameDesc& fd) {
     }
     const u64 start = d.ed.buf.line_start(cur_line);
     g.blame_note = {cur_line, d.ed.col_between(start, d.ed.line_end(cur_line)) + 4, g.note_cells.data(), static_cast<u32>(g.note_cells.size())};
-    grid.notes = {&g.blame_note, 1};
+    g.note_add(grid, g.blame_note, g.blame_said);
 }
 
 // ---------------------------------------------------------------- the Git tab

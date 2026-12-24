@@ -304,6 +304,22 @@ before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
+`c` ("Git: Show or hide the merge's common ancestor", `\ g +`) shows a
+fourth column before the others: the common ancestor, the lines as they
+were before either side changed them. A wide tab (132 columns of text or
+more) has it from the start.
+
+A file edited since git wrote its markers (a conflict settled by hand, a
+line changed beside them) is merged from the file as it is, so that what
+was done there is kept. The markers may be in any of git's styles
+(`merge.conflictStyle`): `merge`, or `diff3` and `zdiff3`, which have the
+ancestor's lines between them too; a conflict left open is written back in
+the style the file has. "Git: Merge the file's conflicts" also opens a file
+git has no conflict for, committed with its markers in, written by another
+program or in no repository at all, from its markers alone: there Cmd+S
+saves and stages nothing, and where the markers leave the ancestor out its
+column says so.
+
 ![a merge stopped for conflicts, in three columns: theirs, the result, and ours](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/merge.png)
 
 ## Rebasing interactively
@@ -365,6 +381,31 @@ applied as commits with `git am --3way`, keeping their authors and
 messages; a plain diff is checked first and applied to the files with `git
 apply`. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
+
+A patch file (`.patch`, `.diff` or `.rej`) can be edited by hand: as it is
+saved, each hunk's heading (`@@ -12,3 +12,4 @@`) is made to count the lines
+under it as they are now, and the hunks after it in the file are moved by as
+much, so that git does not call the patch corrupt. Headings already right
+are left alone, white space at the ends of its lines is never trimmed, and
+undo takes the counts back too. `blit.opt.git.recount_patches = false`
+leaves the headings as they are typed. Whether the lines it names are in
+the file it is for is still the patch's own affair.
+
+### Editing a hunk
+
+In a file's diff tab, of its changes or of what is staged, `e` opens the
+hunk the cursor is in as text in a tab of its own ("Git: Edit the hunk, then
+stage it", `\ g =`, does so from the file too, at a change that is saved),
+to stage something other than what the file has, as `git add -p`'s `e` does.
+A line to be added starts with `+`, one taken away with `-`, one that stays
+with a space. Cmd+S (or `:w`) stages it; the file itself is not touched. A
+staged hunk edited so is staged as it reads then.
+
+An edited hunk always applies, whatever was typed in it: a line of the file
+that the edit lost stays in the file, a context line typed over is that line
+changed, and a line with no sign before it is added; blit says how many
+lines it put right. The heading's numbers need no care: they are counted
+again.
 
 ## Git's difftool and mergetool
 

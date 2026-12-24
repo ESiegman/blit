@@ -335,6 +335,7 @@ const Plain kPlain[] = {
     {"git.enabled", &Config::git},
     {"git.working_set", &Config::working_set},
     {"git.change_coupling", &Config::change_coupling},
+    {"git.recount_patches", &Config::recount_patches},
     {"git.secret_scan", &Config::secret_scan},
     {"git.config_status", &Config::config_status},
     {"git.blame_ignore_revs", &Config::git_blame_ignore_revs},
