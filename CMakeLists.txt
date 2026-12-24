@@ -231,6 +231,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_ranktrace_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME ranktrace_readers COMMAND blit_ranktrace_test)
   add_dependencies(blit blit_ranktrace_test)
+  # A GPU's memory and copies over one program's trace by each vendor's tools (tests/gpumemory_test.cpp).
+  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_gpumemory_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME gpumemory COMMAND blit_gpumemory_test)
+  # GPU memory accesses worked out from their index, against counts taken on real GPUs (tests/bankpattern_test.cpp).
+  add_executable(blit_bankpattern_test tests/bankpattern_test.cpp src/editor/bankpattern.cpp)
+  target_link_libraries(blit_bankpattern_test PRIVATE blit_core)
+  add_test(NAME bankpattern COMMAND blit_bankpattern_test)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
@@ -1732,7 +1740,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_proton_test PRIVATE blit_core)
   add_test(NAME proton COMMAND blit_proton_test)
   # Arrays compared, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp src/editor/gpuplace.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).

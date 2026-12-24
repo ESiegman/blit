@@ -1305,6 +1305,8 @@ struct App::Lent final : AppCore {
         return d;
     }
     bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span); }
+    TraceSeen trace_seen(u64 tab) override { return app.profiling().trace_seen(tab); }
+    void trace_cursor_to(u64 tab, double ns) override { app.profiling().trace_cursor_to(tab, ns); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
@@ -2437,7 +2439,7 @@ struct App::Features {
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core};
-    HeapMapFeature heap_map{core, core, core, core, core, core, core, core};
+    HeapMapFeature heap_map{core, core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};

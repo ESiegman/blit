@@ -417,6 +417,40 @@ how many.
 The same reports are problems wherever a task or a run configuration prints
 them, as one that runs `compute-sanitizer` by itself.
 
+### A memory access worked out
+
+**Work out a GPU memory access…** (`\dgB`) says what an array access costs
+with nothing run and no GPU needed. With the cursor on one (`tile[col][row]`),
+it reads the array's type and memory from its declaration and follows the
+names in its index to where they are set, in CUDA, HIP, OpenCL, SYCL, GLSL,
+HLSL and Metal. What it found is shown to be changed before it is worked out:
+
+```
+nvidia shared float[x * 32 + y] block=32,32 read
+```
+
+- the GPU: `nvidia`, `cdna3` (MI100 to MI300), `cdna4` (MI350), `rdna`,
+  `intel`, or an architecture (`gfx942`);
+- `shared` (LDS, SLM, threadgroup memory) or `global`;
+- the type (or its bytes) and the index, where `x`, `y` and `z` are the
+  thread's place in its block, and `dx`, `dy`, `dz` the block's size;
+- `block=` the block's size, `read`, `write`, `atomic` or `swap` (a compare
+  and swap), `base=` the array's first byte, and a value for each other name
+  (`N=1024`). A name the code does not set is left as `N=?` to fill in.
+
+For shared memory it gives the bank conflicts of each warp (wavefront,
+sub-group): the passes more than the least, as NVIDIA's Nsight Compute, AMD's
+`SQ_LDS_BANK_CONFLICT` and Omniprobe count them. For global memory it gives
+the cache lines and sectors touched and how many would do. Then the stride,
+how many lanes want each bank, the changes that would cost less, each worked
+out the same way (a row one element longer, padding, x and y turned round), and
+what other strides cost on that GPU.
+
+The model gives the counts measured on an MI210, an MI350X and NVIDIA's GPUs
+for the patterns published. For RDNA and Intel only the banks are published;
+how they serve accesses over 4 bytes is assumed, and the page says so, as it does for
+atomics, which are known for AMD's CDNA alone.
+
 ### Memory accesses (Omniprobe)
 
 "Check the GPU kernels' memory
@@ -520,6 +554,7 @@ find the first kernel whose result changes
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
+`B` a memory access worked out,
 `c` and `k` the ISA compared, `H` hipify
 shown first, `F` a [graphics capture](#graphics-captures), `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
 opens a report), `C` races between the CPU and the GPU (`W` with a
@@ -550,19 +585,63 @@ multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
   each GPU's memory in use (MiB) over time, from its allocations and
   frees.
 
-**Show the trace's GPU memory** (`\pM`) opens what the allocations came
-to in the Docs tab: for each process, its allocations and frees, each
-GPU's peak in use and what was left at exit, and what was never freed,
-largest first, with its address, size, GPU and the call that allocated it
-(`hipMalloc`, `hipMallocManaged`..., by its correlation id). (Read from
-CSV files written to rocprofv3's documented columns, not from a real
-multi-GPU run.)
+What those allocations and copies came to is worked out from any trace that
+has them: [GPU memory over a trace](#gpu-memory-over-a-trace).
 
 A trace tab's time cursor can be shared with the other tabs that show
 time (waves, other traces, a board's serial and RTT logs): **Align this
 tab's time with the shared cursor** or **Link this tab's time cursor (on
 or off)**, as [One time cursor across
 tabs](embedded.md#one-time-cursor-across-tabs) says.
+
+### GPU memory over a trace
+
+Three commands say the same of a trace whoever wrote it. They need its
+allocations and copies recorded:
+
+| Trace | Allocations | Copies |
+|---|---|---|
+| rocprofv3, as CSV files or a rocpd database | `--memory-allocation-trace` | `--memory-copy-trace` |
+| Nsight Systems | `--cuda-memory-usage=true` | `--trace=cuda` |
+| PyTorch's profiler, on either | `profile_memory=True` | always there |
+
+With `--hip-trace` (or `--trace=cuda,nvtx`) too, each is named by the call
+that made it, and by the marked ranges (ROCTx, NVTX) around that call.
+
+**Show the trace's GPU memory** (`\pM`) plots each GPU's memory in use, with
+where the most was, and under it the holes: memory freed between two
+blocks still held, all of them together and the largest one. The lines above
+say what was never freed and what keeps growing. `t` opens the details
+in a tab: the peaks, who keeps growing (a call in `step 3` and in `step 4`
+is one place), and each block that was never freed, largest first, with its
+address, size and the call that allocated it. `]` and `[` go to the next GPU's
+memory and back, where there are several.
+
+An allocator that keeps its memory can fill a hole only with something
+smaller, so holes that add up while the largest stays small are memory it
+cannot use. PyTorch's traces show that of its own allocator. What `hipFree`
+or `cudaFree` gives back to the driver is not lost that way.
+
+**Show the GPU's memory at the trace's cursor as a map** (`\pG`) draws the
+blocks and holes by address, as [the live heap
+map](debug-and-profile.md#a-live-heap-map) does, with its keys: each block in the
+colour of who allocated it, what keeps growing in red. It follows the
+trace's cursor, so with the two side by side it changes as you move. `,` and
+`.` move the cursor to the change before and after, `m` to where the most
+was in use, and `p` shows the next GPU's memory (or the host's).
+
+**Show the trace's copies that could overlap with work** (`\pV`) lists the
+copies between the GPU and the host that ran while no kernel did, by the
+call that asked for them, with what could be saved at most. A GPU copies
+with engines of its own, in both directions, while it computes: the next
+step's data can come over while this step runs. The first row opens
+all of them as a page, with why each ran alone (the call waits for the copy,
+the host's memory is not pinned, the kernels are behind it in its stream,
+nothing was launched until it was over) and what to do about it. Any other
+row goes to the longest of its copies in the trace. A copy to the GPU is held
+against the kernels before it and one from it against those after, so
+the figure is the most there is to save: whether they use the same data, only
+the program knows.
 
 ## Nsight Systems traces
 
@@ -578,7 +657,8 @@ tabs](embedded.md#one-time-cursor-across-tabs) says.
   domains and categories.
 - **The GPUs**: each stream's kernels (with their grid, work-group and
   memory), copies with their sizes and directions, fills, and page
-  faults, and the memory in use over time.
+  faults, and the memory in use over time
+  ([more of it](#gpu-memory-over-a-trace)).
 - **CPU samples**, each thread's, and the GPU, SoC and network card
   metrics nsys sampled, as counters.
 

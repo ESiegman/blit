@@ -29,6 +29,7 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
     cmds.own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { assembly().isa_compare_kernels(); });
     cmds.own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { assembly().isa_occupancy(); });
+    cmds.own("Work out a GPU memory access\xE2\x80\xA6", {}, [this] { assembly().gpu_access(); });
     cmds.own("Show the GPU architectures' figures", {}, [this] { assembly().gpu_specs(); }).needs |= kNeedGpu;
     cmds.own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { assembly().gpu_rocm_choose(); });
     cmds.own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { assembly().gpu_archs_choose(); }).needs |= kNeedGpu;

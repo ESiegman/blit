@@ -275,6 +275,7 @@ target_sources(blit PRIVATE
   rgpfile.cpp
   sqtt.cpp
   gpukit.cpp
+  bankpattern.cpp
   gpumetal.cpp
   gpunvidia.cpp
   gpusample.cpp
@@ -301,6 +302,7 @@ target_sources(blit PRIVATE
   heapmap.cpp
   heaptarget.cpp
   heaptrace.cpp
+  gpumemory.cpp
   hexdiff.cpp
   hipify.cpp
   hls.cpp
@@ -740,6 +742,8 @@ target_sources(blit PRIVATE
   traceperfetto.cpp
   traceprofile.cpp
   tracereaders.cpp
+  gpuplace.cpp
+  gpucopies.cpp
   tracerocpd.cpp
   traceuftrace.cpp
   traceview.cpp

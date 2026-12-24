@@ -6,6 +6,8 @@
 // - kernels: each GPU a group, its queues under it, each dispatch with its
 //   grid, workgroup, LDS and scratch;
 // - memory_copies: a group of their own, a track for each direction;
+// - memory_allocations: into TraceAbout::use, and a counter of what is in
+//   use under each GPU;
 // - counters (rocprof-sys's telemetry), each a track under its process,
 //   where the database has them.
 // An API call and the dispatch or copy it made share their correlation id:
@@ -113,6 +115,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     std::map<std::string, u32> procs, gpus;
     std::map<std::pair<std::string, std::string>, u32> threads, markers, queues;
     std::map<std::string, u32> copy_tracks;
+    GpuUse& use = *about->use;
     i32 copies_group = -1;
     auto proc = [&](const std::string& pid) {
         if (auto it = procs.find(pid); it != procs.end()) return it->second;
@@ -125,7 +128,8 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     };
     auto marker = [&](const std::string& pid, const std::string& tid) {
         if (auto it = markers.find({pid, tid}); it != markers.end()) return it->second;
-        return markers[{pid, tid}] = out->track("Markers " + tid, static_cast<i32>(proc(pid)), TraceKind::kMarker, static_cast<u32>(whole(tid) * 2 + 1));
+        const u32 of = thread(pid, tid);
+        return use.markers[of] = markers[{pid, tid}] = out->track("Markers " + tid, static_cast<i32>(proc(pid)), TraceKind::kMarker, static_cast<u32>(whole(tid) * 2 + 1));
     };
     auto gpu = [&](const std::string& index) {
         if (auto it = gpus.find(index); it != gpus.end()) return it->second;
@@ -169,15 +173,20 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             if (t1 < t0) continue;
             std::string q = ks->cell(r, 2);
             if (q.empty() && !ks->cell(r, 3).empty()) q = "Queue " + ks->cell(r, 3);
+            const u32 on = queue(ks->cell(r, 1), q);
+            use.queue(on, use.device("GPU " + ks->cell(r, 1)));
             const std::string detail = "dispatch " + ks->cell(r, 15) + " \xC2\xB7 grid " + ks->cell(r, 7) + "\xC3\x97" + ks->cell(r, 8) + "\xC3\x97" + ks->cell(r, 9) + " \xC2\xB7 workgroup " + ks->cell(r, 10) + "\xC3\x97" + ks->cell(r, 11) + "\xC3\x97" + ks->cell(r, 12) +
                                        " \xC2\xB7 LDS " + bytes_text(whole(ks->cell(r, 13))) + " \xC2\xB7 scratch " + bytes_text(whole(ks->cell(r, 14)));
-            out->span(queue(ks->cell(r, 1), q), t0, t1, ks->cell(r, 0), whole(ks->cell(r, 6)), detail);
+            out->span(on, t0, t1, ks->cell(r, 0), whole(ks->cell(r, 6)), detail);
             ++about->dispatches;
         }
     }
 
     // The copies, a track for each direction.
-    if (auto cs = ask(db, "SELECT name, start, \"end\", stack_id, size, src_device, dst_device FROM memory_copies ORDER BY start", stop, &ignore)) {
+    // (An older database's view says no agent's number.)
+    const auto agents_of = ask(db, "SELECT count(*) FROM pragma_table_info('memory_copies') WHERE name IN ('src_agent_abs_index', 'dst_agent_abs_index')", stop, &ignore);
+    const std::string numbers = agents_of && agents_of->rows() && whole(agents_of->cell(0, 0)) == 2 ? "src_agent_abs_index, dst_agent_abs_index" : "0, 0";
+    if (auto cs = ask(db, "SELECT name, start, \"end\", stack_id, size, src_device, dst_device, " + numbers + " FROM memory_copies ORDER BY start", stop, &ignore)) {
         for (u64 r = 0; r < cs->rows(); ++r) {
             if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
             const u64 t0 = whole(cs->cell(r, 1)), t1 = whole(cs->cell(r, 2));
@@ -187,9 +196,27 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             auto it = copy_tracks.find(name);
             if (it == copy_tracks.end()) it = copy_tracks.emplace(name, out->track(name, copies_group, TraceKind::kCopy, static_cast<u32>(copy_tracks.size()))).first;
             const u64 size = whole(cs->cell(r, 4));
+            if (GpuUse::Way way; GpuUse::way_of(name, &way)) use.copies.push_back({t0, t1, size, whole(cs->cell(r, 3)), use.device("GPU " + cs->cell(r, way == GpuUse::Way::kIn ? 8 : 7)), it->second, way, false, -1});
             out->span(it->second, t0, t1, name + " " + bytes_text(size), whole(cs->cell(r, 3)), cs->cell(r, 5) + " \xE2\x86\x92 " + cs->cell(r, 6) + " \xC2\xB7 " + bytes_text(size));
             ++about->copies;
         }
+    }
+
+    // What was allocated and freed. (Scratch is the queues' own: it comes and goes with the kernels.)
+    if (auto ms = ask(db, "SELECT pid, start, type, agent_abs_index, agent_type, address, size, stack_id FROM memory_allocations WHERE level IS NOT 'SCRATCH' ORDER BY start", stop, &ignore)) {
+        for (u64 r = 0; r < ms->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const std::string pid = ms->cell(r, 0), type = ms->cell(r, 2), index = ms->cell(r, 3);
+            const bool frees = type == "FREE", host = ms->cell(r, 4) == "CPU";
+            if (!frees && type != "ALLOC") continue;
+            // (A free says no agent: any pool of its process's will do.)
+            const std::string process = out->tracks()[proc(pid)].name;
+            const auto known = std::ranges::find(use.pools, process, &GpuUse::Pool::process);
+            if (frees && known == use.pools.end()) continue;
+            const u32 pool = frees ? static_cast<u32>(known - use.pools.begin()) : use.pool(process, host ? "Host" : "GPU " + index, "", static_cast<i32>(proc(pid)), 900000 + static_cast<u32>(whole(index)));
+            use.events.push_back({whole(ms->cell(r, 1)), whole(ms->cell(r, 5)), whole(ms->cell(r, 6)), whole(ms->cell(r, 7)), pool, -1, 0, frees, -1});
+        }
+        use.settle(out);
     }
 
     // The CPU's samples (rocprof-sys's: each frame of a sample a row of its
@@ -255,7 +282,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     }
     if (stop.stop_requested()) return false;
     out->finish();
-    if (!about->api && !about->dispatches && !about->copies && !about->markers && !about->samples) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
+    if (!about->api && !about->dispatches && !about->copies && !about->markers && !about->samples && use.events.empty()) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
     return true;
 }
 
@@ -299,7 +326,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         std::vector<std::pair<std::string, std::string>> files;
         for (const std::string& d : dirs)
             for (const FsEntry& e : fs_list(d)) {
-                if (e.dir || !looks_like_rocprof_csv(d + "/" + e.name)) continue;
+                if (e.dir || !(looks_like_rocprof_csv(d + "/" + e.name) || e.name.ends_with("agent_info.csv"))) continue;
                 std::string text;
                 if (!fs_read_whole(d + "/" + e.name, &text, why, kFileMost, stop)) return false;
                 files.emplace_back(d + "/" + e.name, std::move(text));

@@ -77,6 +77,7 @@ public:
     void gpu_devices_set(const std::string& root, std::string ids);
     std::string gpu_devices_chosen() const;
     void isa_occupancy();
+    void gpu_access();  // "Work out a GPU memory access…"
     void gpu_specs();
     void isa_next_form();  // (the vendor's next kind of code: SASS, then PTX)
     void isa_compare_before();
@@ -122,6 +123,7 @@ private:
     std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
     void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
     void isa_occupancy_show(const std::string& line);
+    void gpu_access_show(const std::string& line);
     void gpu_specs_fill();
     void isa_made(u64 doc, const std::string& text);
     void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);

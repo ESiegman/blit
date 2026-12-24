@@ -2,7 +2,8 @@
 // A heap as a map (heapmap.cpp): the memory an allocator has (its arenas),
 // the blocks held in it, the holes between them, and who holds what. One
 // model for every heap: a program's run with blit's allocator
-// (heapfile.hpp) and a board's, read through the debugger (heaptarget.hpp).
+// (heapfile.hpp), a board's, read through the debugger (heaptarget.hpp),
+// and a GPU's at a time of its trace (gpumemory.hpp).
 // From one read to the next: which blocks were there already, and whose
 // share only grows. Pure; drawn by heapdraw.hpp, shown by
 // src/app/appheapmap.cpp.
@@ -73,6 +74,7 @@ struct HeapView {
     std::vector<HeapBlock> blocks;  // by address
     std::vector<HeapGroup> groups;
     u64 now = 0;            // ms, by the heap's clock
+    u32 per_ms = 1;         // (the ticks of that clock in a ms, where it is finer: a GPU trace's, in us)
     u64 bytes = 0, most = 0;
     i64 made = -1, freed = -1;
     i64 least_free = -1;    // the least the allocator says was ever free
@@ -130,7 +132,7 @@ std::vector<u32> heap_order(const HeapView& v);
 
 // Sizes and times as the page writes them: "1.2 MB", "640 B"; "12.4 s", "2 min 5 s".
 std::string heap_bytes(u64 n);
-std::string heap_time(u64 ms);
+std::string heap_time(u64 t, u32 per_ms = 1);
 // The page's first lines: what heap this is, what it holds, and how broken
 // up its free room is.
 std::vector<std::string> heap_lines(const HeapView& v);
