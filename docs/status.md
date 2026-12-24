@@ -130,6 +130,7 @@ may differ from it in a way the stand-in does not show.
 | Devicetrees | Zephyr 4.4's boards, 13 boards and an overlay of Linux 6.12, a tree compiled by dtc 1.7, a build folder made by Zephyr 4.4's CMake | Dec 2026 | Read without a wrong problem; the pins of STM32, nRF, i.MX, Rockchip, Raspberry Pi and others named as their sources name them |
 | ABI checks | libabigail 2.4, abi-dumper 1.2, abi-compliance-checker 2.3, on Linux | Dec 2026 | A C++ and a C library compared with an older version by both: functions removed, fields moved, what is only new |
 | Rule checks, CERT C and C++ | semgrep 1.190, Opengrep 1.12, ast-grep 0.51, clang-tidy 23.1, cppcheck 2.13, on Linux | Dec 2026 | Findings of all five under their rules, waived by the comment each reads; no network connection opened by any (strace) |
+| Lines that lose precision | Herbgrind (Valgrind 3.15) and Verrou 2.7.0, on Linux x86-64 | Dec 2026 | The smaller root of a quadratic: the subtraction that cancels found by both, and the results it spoils led back to it and to the `sqrt` before it (`tests/precision` is these runs) |
 | Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
 | CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 

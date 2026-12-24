@@ -266,6 +266,7 @@ class DesktopFeature;
 class LspFeature;
 class DebugDataFeature;
 class BundleFeature;
+class PrecisionFeature;
 class DebugFeature;
 class TermsFeature;
 class FindFeature;
@@ -2114,6 +2115,7 @@ private:
     FlashLayoutFeature& flash_layout();
     DebugDataFeature& debug_data();
     BundleFeature& bundles();      // debug bundles (appbundle.cpp)
+    PrecisionFeature& precision();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     OscilloscopeFeature& oscilloscope();

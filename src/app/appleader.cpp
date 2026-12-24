@@ -752,6 +752,12 @@ std::vector<Leaf> leader_tree() {
     cmd("d,p", "plot log points", "Plot the log points' numbers");
     cmd("d,o", "lock order", "Show the order threads take locks");
     cmd("d,r", "record lock order", "Record the order threads take locks (on or off)");
+    group("d%", "precision");
+    cmd("d%p", "find lines that lose it", "Find the lines that lose precision");
+    cmd("d%w", "with the checker\xE2\x80\xA6", "Find the lines that lose precision with\xE2\x80\xA6");
+    cmd("d%s", "what was found", "Show the lines that lose precision");
+    cmd("d%f", "follow a bad result", "Follow a bad result to its cause");
+    cmd("d%x", "stop the check", "Stop the precision check");
     group("dM", "memory");
     cmd("dMn", "next page", "Next page of memory");
     cmd("dMp", "previous page", "Previous page of memory");
