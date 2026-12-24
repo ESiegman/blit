@@ -64,6 +64,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
+#include "appnotebook.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
@@ -380,8 +381,10 @@ struct App::SessionUi {
         UnsavedText was;
         std::string text;
         Kept kept;  // (its file as this run's, once written)
+        bool asked_for = false;  // (it was to be saved, and could not be: kept even if the unsaved changes are not)
     };
     std::vector<Waiting> waiting;
+    std::map<u64, Kept> unwritten;  // (those of saves on their way to other machines: RemoteFeature::unwritten)
     std::map<u64, Kept> held;  // (those of the review of recovered text: RecoveryFeature::held)
     u64 snap_seq = 0;
     // Files from another machine still on their way: the view to give each when it is here.
@@ -499,6 +502,7 @@ void App::session_create() {
     u.dir = sessions_dir(opt_);
     if (!u.dir.empty()) recovery().folder = u.dir + "/discarded";
     recovery().changed = [this] { snap_soon(); };
+    remote().unwritten_changed = [this] { snap_soon(); };
     if (!u.dir.empty()) u.loose = u.dir + (opt_.notes ? "/notes.unsaved" : "/loose.unsaved");
     u.recent = recent_path(opt_);
     // The start screen will show Recent: its folders' tab counts are read
@@ -859,18 +863,41 @@ void App::snap_save(SaveWhy why, bool scratch_kept) {
         listed(k, std::move(t));
         snaps[d->id] = std::move(k);
     }
-    if (!discard)
-        for (SessionUi::Waiting& w : u.waiting) {  // (another machine's, not come yet: kept as they were)
-            placed(w.kept, project.empty() ? u.loose : project);
-            if (w.kept.rev) {
-                auto t = std::make_shared<Taken>();
-                t->name = w.kept.name;
-                t->own = w.text;
-                all[w.kept.dir].texts.push_back(std::move(t));
-                w.kept.rev = 0;
-            }
-            listed(w.kept, w.was);
+    for (SessionUi::Waiting& w : u.waiting) {  // (another machine's, not come yet: kept as they were)
+        if (discard && !w.asked_for) continue;
+        placed(w.kept, project.empty() ? u.loose : project);
+        if (w.kept.rev) {
+            auto t = std::make_shared<Taken>();
+            t->name = w.kept.name;
+            t->own = w.text;
+            all[w.kept.dir].texts.push_back(std::move(t));
+            w.kept.rev = 0;
         }
+        listed(w.kept, w.was);
+    }
+    // The texts of saves on their way to other machines, until they are
+    // written: those of tabs closed since, and on quit any that no tab's
+    // snapshot above has (they were asked to be saved, whatever became of
+    // the other changes).
+    std::map<u64, SessionUi::Kept> unwritten;
+    for (const RemoteFiles::Unwritten& x : remote().unwritten(why == kSaveQuit)) {
+        if (!x.text || snaps.contains(x.doc) || throwaway_path(x.path) || x.path.find('\n') != std::string::npos) continue;
+        SessionUi::Kept k;
+        if (const auto was = u.unwritten.find(x.id); was != u.unwritten.end()) k = was->second;
+        placed(k, project.empty() ? u.loose : project);
+        if (k.rev) {
+            auto t = std::make_shared<Taken>();
+            t->name = k.name;
+            t->own = *x.text;
+            all[k.dir].texts.push_back(std::move(t));
+            k.rev = 0;
+        }
+        UnsavedText t;
+        t.path = full_path(x.path), t.stamp = x.stamp;
+        listed(k, std::move(t));
+        unwritten[x.id] = std::move(k);
+    }
+    u.unwritten = std::move(unwritten);
     if (later && !snap_due_ns_) snap_due_ns_ = now + 60'000'000'000ull;
     u.snaps = std::move(snaps);
     // (Those to be looked over: until they have been, however blit ends.)
@@ -940,6 +967,8 @@ void App::snap_written(const std::string& dir, const std::set<std::string>& fail
     for (SessionUi::Waiting& w : u.waiting)
         if (failed.contains(w.kept.name)) w.kept.rev = ~0ull;
     for (auto& [item, k] : u.held)
+        if (failed.contains(k.name)) k.rev = ~0ull;
+    for (auto& [save, k] : u.unwritten)
         if (failed.contains(k.name)) k.rev = ~0ull;
     SessionUi::SnapFolder& f = u.snap_folders[dir];
     f.written = false;
@@ -1063,27 +1092,72 @@ void App::snap_restore_loose() {
 
 // A file from another machine in its tab: the snapshot of its unsaved
 // changes put back, if one waits for it and the file there is as it was;
-// else kept for the review of recovered text. Either way that is said.
+// else kept for the review of recovered text. Either way that is said. (Two
+// can wait for one file: a text still to be looked over, and a later one.
+// The one that can go in the tab goes first.)
 void App::snap_remote_opened(Doc& d) {
-    if (!session_ || session_->waiting.empty()) return;
+    if (!session_) return;
     SessionUi& u = *session_;
-    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.was.path == (d.given.empty() ? full_path(d.ed.path) : d.given); });
+    const std::string path = d.given.empty() ? full_path(d.ed.path) : d.given;
+    std::vector<SessionUi::Waiting> mine;
+    std::erase_if(u.waiting, [&](SessionUi::Waiting& w) {
+        if (w.was.path != path) return false;
+        mine.insert(w.was.stamp == d.disk_stamp ? std::ranges::find_if(mine, [&](const SessionUi::Waiting& o) { return o.was.stamp != d.disk_stamp; }) : mine.end(), std::move(w));
+        return true;
+    });
+    if (mine.empty()) return;
+    bool asked_for = true;
+    for (const SessionUi::Waiting& w : mine) {
+        asked_for &= w.asked_for;
+        if (d.read_only || (d.nb && !NotebookFeature::script(d))) {  // (a notebook's tab holds its cells, not its file's text)
+            tab_new();
+            pane_->doc->ed.insert(w.text);
+            notify(std::string(base_name(w.was.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
+        } else if (snap_put_back(d, w.was, w.text, d.disk_stamp == w.was.stamp, d.ed.modified() ? "its tab has other changes: not in it yet" : d.given.empty() ? "changed on its machine since: not in its tab yet" : "changed since: not in its tab yet")) {
+            Editor& ed = d.ed;
+            const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
+            ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);
+        }
+    }
+    if (!asked_for || !recovery().held().empty()) recovery().appear(false);  // (a save not made just now has been said, and its text is in its tab)
+    snap_note();  // (written again as this window's)
+    dirty_ = true;
+}
+
+void App::snap_remote_refused(const std::string& path) {
+    if (!session_) return;
+    SessionUi& u = *session_;
+    const auto it = std::ranges::find_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.was.path == full_path(path); });
     if (it == u.waiting.end()) return;
     const SessionUi::Waiting w = std::move(*it);
     u.waiting.erase(it);
-    const bool same = d.disk_stamp == w.was.stamp;
-    if (d.read_only) {
-        tab_new();
-        pane_->doc->ed.insert(w.text);
-        notify(std::string(base_name(w.was.path)) + " cannot be changed here: the changes blit kept for it are in a new tab", 1);
-    } else if (snap_put_back(d, w.was, w.text, same, d.ed.modified() ? "its tab has other changes: not in it yet" : d.given.empty() ? "changed on its machine since: not in its tab yet" : "changed since: not in its tab yet")) {
-        Editor& ed = d.ed;
-        const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(w.was.line, last), start = ed.buf.line_start(line);
-        ed.move_to(std::min(start + w.was.col, ed.line_end(line)), false);
-    }
-    recovery().appear(false);
-    snap_note();  // (written again as this window's)
+    tab_new();
+    pane_->doc->ed.insert(w.text);
+    notify(std::string(base_name(path)) + " cannot be opened: the changes blit kept for it are in a new tab", 1);
+    snap_note();
     dirty_ = true;
+}
+
+// (The tab typed into meanwhile keeps the keyboard.)
+void App::snap_unwritten(const std::string& path, std::string text, i64 stamp) {
+    SessionUi& u = *session_;
+    UnsavedText was;
+    was.path = full_path(path), was.stamp = stamp;
+    std::erase_if(u.waiting, [&](const SessionUi::Waiting& w) { return w.asked_for && w.was.path == was.path; });  // (an earlier save's)
+    u.waiting.push_back({std::move(was), std::move(text), {}, true});
+    snap_soon();
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (find_open(path, &where, &at)) {
+        if (Doc* d = where->docs[at].get(); !d->loading) snap_remote_opened(*d);
+        return;
+    }
+    const u64 front = pane_->doc->id;
+    open_path(path.c_str());
+    if (pane_->doc->id != front && find_doc(front, &where, &at)) {
+        focus_pane(where);
+        tab_show(at);
+    }
 }
 
 std::string App::session_dump() {

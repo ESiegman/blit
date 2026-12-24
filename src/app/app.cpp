@@ -1674,8 +1674,9 @@ bool App::save() {
         // from there, then this. One written over a text there that was
         // never read here: once it is written, with that text before it.)
         history().before_save(*pane_->doc, over);
-        if (!over && !pane_->doc->renamed_from) history().saved(*pane_->doc);
-        remote().save(*pane_->doc, over);
+        const bool known = !over && !pane_->doc->renamed_from;
+        if (!remote().save(*pane_->doc, over)) return false;
+        if (known) history().saved(*pane_->doc);
         return true;
     }
     history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)

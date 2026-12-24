@@ -642,7 +642,7 @@ struct App::Lent final : AppCore {
         app.builds().build_given(name, kind, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
-    bool term_lines(const Doc& d, TermLines* out) override { return app.terms().lines(d, out); }
+    bool term_lines(const Doc& d, TermLines* out, size_t most) override { return app.terms().lines(d, out, most); }
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.terms().links(); }
@@ -1477,11 +1477,14 @@ struct App::Lent final : AppCore {
         app.pane_->target_y = app.pane_->scroll_y = std::clamp(y, 0.0, std::max(0.0, app.max_scroll_y()));
         return true;
     }
-    bool reread_only(u64 id, const std::string& text) override {
+    void encoding_detect(Doc& d) override {
+        if (!d.nb && !d.mlx) app.encodings().detect(d);
+    }
+    bool reread_only(u64 id, const std::string& text, bool bytes) override {
         Pane* where = nullptr;
         Doc* d = id ? app.find_doc(id, &where) : nullptr;
         if (!d || !where) return false;
-        app.reread(*where, *d, &text);
+        app.reread(*where, *d, &text, bytes);
         return true;
     }
     Doc* new_doc_end() override { return app.add_doc(app.pane_->docs.size()); }
@@ -1542,6 +1545,12 @@ struct App::Lent final : AppCore {
     }
     void quit_now() override { app.running_ = false; }
     void quit_called_off() override { app.quit_after_ask_ = false; }
+    void unwritten_back(const std::string& path, std::string text, i64 stamp) override { app.snap_unwritten(path, std::move(text), stamp); }
+    void unwritten_alone(const std::string& path) override { app.snap_remote_refused(path); }
+    void quit_stays() override {
+        app.find_drop_script();
+        app.quit_after_ask_ = false;
+    }
     void doc_named_back(Doc& d, const std::string& path) override {
         if (app.lsp().followed() == &d) app.lsp().stop_lsp();
         d.ed.path = path;
@@ -2391,7 +2400,7 @@ struct App::Features {
     FuzzFeature fuzz{core, core, core, core, core};
     TestbenchFeature testbenches{core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
-    EncodingFeature encodings{core, core};
+    EncodingFeature encodings{core, core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};

@@ -58,12 +58,20 @@ std::vector<NetSocket> proc_net_read(std::string_view text, std::string_view pro
 // (`pid user args` a line, after "blit-ps").
 std::vector<Holder> holders_from_proc(std::string_view text, const HoldQuery& q);
 
-// What a process was started as, to start it again: its command line (as
-// ps prints it) and its folder (Linux's /proc/PID/cwd, else lsof's).
+// What a process was started as, to start it again: its command line,
+// quoted for sh, and its folder (Linux's /proc/PID/cwd, else lsof's).
+// `argv` holds its arguments as they were given (Linux's
+// /proc/PID/cmdline); without them the command line is ps's, which joins
+// the arguments with spaces: `ps` is what it printed, and each of its
+// words is quoted as one argument.
 struct Relaunch {
     std::string args, cwd;
+    std::vector<std::string> argv;
+    std::string ps;
 };
 std::string relaunch_script(i32 pid);
 bool relaunch_read(std::string_view out, Relaunch* r);
+// Arguments read another way (process_args), taken if they are what ps printed.
+void relaunch_exact(std::vector<std::string> argv, Relaunch* r);
 
 }  // namespace blit

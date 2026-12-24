@@ -1942,6 +1942,16 @@ struct Remote::Impl {
             if (closing) return;
             closing = true;
             goodbye = up && lasting;
+            // (Gone already, with programs its agent goes on keeping: nobody
+            // hears of them again, so whoever reads or waits for one is told
+            // here that it has ended. fail() does so for a link still there.)
+            if (gone)
+                for (auto& [id, p] : procs)
+                    if (!p->exited) {
+                        p->exited = true;
+                        p->status = -1;
+                        p->queue.push_back({0, {}});
+                    }
             if (!up && ssh > 0) ::kill(ssh, SIGTERM);  // (still connecting: a password may be waited for)
             if (!up && carrier && carried) carrier->kill(carried, SIGTERM);
         }
@@ -2844,13 +2854,17 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
 }
 
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
+                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped, bool* gone) {
+    if (gone) *gone = false;
     if (impl_->is_tree) {
         Impl::TreeWalk w;
         {
             std::lock_guard lock(impl_->mu);
             const auto it = std::ranges::find(impl_->walks, walk_id, &Impl::TreeWalk::id);
-            if (it == impl_->walks.end()) return false;
+            if (it == impl_->walks.end()) {
+                if (gone) *gone = true;
+                return false;
+            }
             w = *it;
         }
         impl_->used_ns = now_ns();
@@ -2875,7 +2889,12 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
     }
     hit_files->resize(r.u32());
     for (u32& f : *hit_files) f = r.u32();
-    return r.ok;
+    if (!r.ok) return false;
+    if (r.n > 0 && r.u8() != 0) {  // (an older agent does not say)
+        if (gone) *gone = true;
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- programs

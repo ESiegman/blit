@@ -757,7 +757,7 @@ bool reread_lines(Editor& ed, std::string_view now) {
 // outlive another program's change (a formatter's, git checkout's, an
 // agent's), and the language server and the syntax hear of the lines that
 // changed, as they would of typing.
-void App::reread(Pane& p, Doc& d, const std::string* bytes) {
+void App::reread(Pane& p, Doc& d, const std::string* bytes, bool raw) {
     constexpr u64 kInPlaceMost = 8u << 20;
     d.hist_disk = false;  // (another program's text: kept in the local history before a save here takes its place)
     if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
@@ -795,7 +795,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     bool read = true;
     if (bytes) d.ed.open_bytes(d.ed.path, *bytes);
     else read = d.ed.open(d.ed.path.c_str(), &err);
-    if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
+    if (read && (!bytes || raw) && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
     if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
     if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its script again)
     if (read) text_note(d);  // (large or not, as it is now)

@@ -174,7 +174,11 @@ exit 0
 """
 PS = r"""#!/bin/sh
 echo "ps $*" >>"$LOG"
-echo "echo restarted-openocd"
+echo "echo restarted-openocd  (it's one)"
+"""
+# (Its arguments, as /proc has them: two, and the second holds spaces and a quote.)
+OD = r"""#!/bin/sh
+printf " 65 63 68 6f 00 72 65 73 74 61 72 74 65 64 2d 6f\n 70 65 6e 6f 63 64 20 20 28 69 74 27 73 20 6f 6e\n 65 29 00\n"
 """
 
 
@@ -183,7 +187,7 @@ def holders_env(t):
     os.makedirs(t.path("state"), exist_ok=True)
     t.write("state/alive", "")
     t.write("log", "")
-    for name, text in (("lsof", LSOF), ("kill", KILL), ("ps", PS)):
+    for name, text in (("lsof", LSOF), ("kill", KILL), ("ps", PS), ("od", OD)):
         t.write("bin/" + name, text, mode=0o755)
     env = dict(t.env)
     env.update({"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", "")), "STATE": t.path("state"), "LOG": t.path("log"), "HERE": t.dir})
@@ -222,12 +226,12 @@ def test_who_holds_restart(t):
     got = [l for l in t.once("command:Who holds a port or device…;text::3333;key:Return;holdwait;machinedump:go:4242;key:shift+R;holdwait;"
                              "machinedump:relaunched;machinedump:holders;buildtextwait:restarted-openocd;builddump:text;machinedump:top;key:shift+R", x, env=env)
            if not l.startswith("[")]
-    t.check("R: what it was started as, in its folder", [l for l in got if l.startswith("relaunched")], ["relaunched: echo restarted-openocd @ " + t.dir])
+    t.check("R: what it was started as, in its folder", [l for l in got if l.startswith("relaunched")], ["relaunched: echo 'restarted-openocd  (it'\\''s one)' @ " + t.dir])
     with open(t.path("log")) as f:
         log = [l.strip() for l in f]
     t.check("ended first, then waited for", [l for l in log if l.startswith("kill")][:2], ["kill -TERM 4242", "kill -0 4242"])
     t.check("asked first", [l for l in got if l.startswith("asked")] or "(scripted: yes)", "(scripted: yes)")
-    t.check("started again in a terminal tab, as it was", [l.split("|[")[0] for l in got if "restarted-openocd" in l and not l.startswith("relaunched")][:1], ["|restarted-openocd"])
+    t.check("started again in a terminal tab, as it was", [l.split("|[")[0] for l in got if "restarted-openocd" in l and not l.startswith("relaunched")][:1], ["|restarted-openocd  (it's one)"])
     t.check("asked again once it was started", [l for l in got if l.startswith("Who holds")],
             ["Who holds :3333 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | "
              "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)"])

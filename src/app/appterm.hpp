@@ -83,7 +83,7 @@ public:
 
     // Its stored lines (taken again if they changed); one of them brought
     // into view; its screen as JSON members (the tests' driver).
-    bool lines(const Doc& d, TermLines* out);
+    bool lines(const Doc& d, TermLines* out, size_t most = ~size_t{0});
     void view_line(const Doc& d, u64 line);
     std::string state_json(const Doc& d);
 

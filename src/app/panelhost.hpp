@@ -116,8 +116,9 @@ public:
     virtual void quickfix(std::string title, std::vector<ResultHit> hits) = 0;
 
     // A terminal tab's lines, its history and screen (false: it is no
-    // terminal).
-    virtual bool term_lines(const Doc& d, TermLines* out) = 0;
+    // terminal, or they are as `out` has them). `most`: only the last of
+    // them, about that many cells.
+    virtual bool term_lines(const Doc& d, TermLines* out, size_t most = ~size_t{0}) = 0;
     // A table tab's cells in inks of their own: {source row, column, ink
     // of the palette} each.
     virtual void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) = 0;

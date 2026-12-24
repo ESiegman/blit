@@ -99,7 +99,7 @@ bool left_out(std::string_view rel, std::string_view name, bool dir, std::span<c
 // file with a zero byte in its first 8 KB is taken for one that is not text,
 // and left there unread past that (false).
 bool read_file(const std::string& path, u64 max_bytes, std::string* into, bool text_only = false) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return false;
     struct stat st;
     bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && static_cast<u64>(st.st_size) <= max_bytes;

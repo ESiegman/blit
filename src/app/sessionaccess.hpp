@@ -93,9 +93,12 @@ public:
     // For a shared session: whether the text's font is made (nothing is laid
     // out before); a tab's text put in place of what it has, as a file read
     // again is (its colours made again, the cursor kept on its line; false: it
-    // is not open).
+    // is not open; bytes: it is a file's, in whatever encoding they are).
     virtual bool text_ready() = 0;
-    virtual bool reread_only(u64 id, const std::string& text) = 0;
+    virtual bool reread_only(u64 id, const std::string& text, bool bytes = false) = 0;
+    // A tab whose file's bytes are its text: the encoding they are in found,
+    // and the text as that (a notebook's cells are UTF-8 already).
+    virtual void encoding_detect(Doc& d) = 0;
 
     // For files on other machines (appremote.cpp): the status bar's word on
     // the connections and the files on their way drawn anew; a file come from
@@ -129,6 +132,15 @@ public:
     virtual void saves_done(bool quit, bool asked, u64 doc) = 0;
     virtual void quit_now() = 0;
     virtual void quit_called_off() = 0;
+    // A text that could not be written to its file on another machine, its
+    // tab closed since: put back in a tab of that file, changed and not
+    // saved (stamp: the file's time as that tab had it), or held for the
+    // review of recovered text if the file is not as it was. Quitting that
+    // waited for the save is called off, and its box closed.
+    virtual void unwritten_back(const std::string& path, std::string text, i64 stamp) = 0;
+    // What of such a text's file could not be read (or is no file): the text in a new tab.
+    virtual void unwritten_alone(const std::string& path) = 0;
+    virtual void quit_stays() = 0;
     virtual void doc_named_back(Doc& d, const std::string& path) = 0;
     virtual void doc_written(Doc& d, const std::string& path) = 0;
 

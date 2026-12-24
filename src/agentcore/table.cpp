@@ -154,11 +154,16 @@ CsvSource::~CsvSource() {
 }
 
 std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (never waiting for a named pipe's other end: it is refused below)
     if (fd < 0) return *why = std::strerror(errno), nullptr;
     struct stat st{};
     if (::fstat(fd, &st) != 0) {
         *why = std::strerror(errno);
+        ::close(fd);
+        return nullptr;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        *why = "it is not a file";
         ::close(fd);
         return nullptr;
     }

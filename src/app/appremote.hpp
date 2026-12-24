@@ -74,7 +74,7 @@ public:
     // over: even if it has changed there since it was read).
     void load(const Doc& d, bool reload);
     void compare(const Doc& d);
-    void save(Doc& d, bool over = false);
+    bool save(Doc& d, bool over = false);  // (false: its encoding cannot hold the text, which is said)
     bool saving(u64 doc) const;       // a save of it is under way
     bool saving_all(const Doc& d) const;  // and nothing but that has changed it
     void forget(u64 doc);  // its text is about to go: a save of it takes its own copy first
@@ -84,6 +84,11 @@ public:
     bool hold_quit(bool asked);
     // Saves made while a machine could not be reached: kept, and made once
     // it is back (asked first if the file changed there meanwhile).
+    // The texts asked to be saved there and not written yet, and what is
+    // called as they change, for them to outlive blit (App::snap_save).
+    // all: those their tabs still hold too.
+    std::vector<RemoteFiles::Unwritten> unwritten(bool all);
+    std::function<void()> unwritten_changed;
     bool save_queued(u64 doc) const;
     std::string queue_dump();  // (tests) the files whose saves wait for their machine
     // A folder there, for the box that opens files: true with its entries,
@@ -116,13 +121,17 @@ public:
     // A copy of a file saved on another machine, or on this one from another
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     void copy_pick(bool here);
-    void copy_file(const std::string& from, const std::string& to);
+    // (replace: over what is there, which has been asked about.)
+    void copy_file(const std::string& from, const std::string& to, bool replace);
 
 private:
     struct Ui;
     void saved();
     void hold_box(u8 what, u64 doc);
     void copy_sync();
+    void carry_into(const std::string& from, const std::string& dir);
+    void carry_as(const std::string& from, const std::string& dir, const std::string& as, std::stop_token stop);
+    void carried(bool ok, const std::string& said, const std::stop_token& stop);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

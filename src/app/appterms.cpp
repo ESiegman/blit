@@ -225,7 +225,7 @@ void TermsFeature::stop(u64 doc, bool hard) {
 
 // ---------------------------------------------------------------- its lines as text
 
-bool TermsFeature::lines(const Doc& d, TermLines* out) { return d.term && TermTabs::lines(*d.term, out); }
+bool TermsFeature::lines(const Doc& d, TermLines* out, size_t most) { return d.term && TermTabs::lines(*d.term, out, most); }
 
 void TermsFeature::view_line(const Doc& d, u64 line) {
     if (!d.term) return;

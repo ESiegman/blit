@@ -3041,7 +3041,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)
             if (!settle_until([&] { return build_progress_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
-        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
+        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] [inputlines=N, how many lines came said, not each] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
             EngineSpec spec;
             u32 cancel_ms = 0;
             const size_t dashes = arg.starts_with("-- ") ? 0 : arg.find(" -- ");
@@ -3055,23 +3055,29 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 else if (w.starts_with("timeout=")) spec.timeout_ms = static_cast<u32>(std::atoi(w.c_str() + 8));
                 else if (w.starts_with("cancel=")) cancel_ms = static_cast<u32>(std::atoi(w.c_str() + 7));
                 else if (w.starts_with("input=")) spec.input = w.substr(6) + "\n";
+                else if (w.starts_with("inputlines="))
+                    for (long k = std::atol(w.c_str() + 11); k > 0; --k) spec.input += "a line of the text given to it\n";
                 at = sp + 1;
             }
             spec.argv = {"/bin/sh", "-c", dashes == std::string::npos ? arg : arg.substr(dashes + (dashes ? 4 : 3))};
             std::mutex mu;
             std::string out;
             std::atomic<u64> first_ns{0}, end_ns{0};
+            const bool many = opts.find("inputlines=") != std::string::npos;
+            size_t lines = 0;
             static constexpr const char* kStream[] = {"", "out", "err", "redrawn"};
             const std::shared_ptr<Engine> engine = Engine::run(
                 spec,
                 [&](std::string_view line, Engine::Stream s) {
                     std::lock_guard lock(mu);
                     if (!first_ns) first_ns = now_ns();
-                    out += std::string(kStream[s]) + ": " + std::string(line) + "\n";
+                    ++lines;
+                    if (!many) out += std::string(kStream[s]) + ": " + std::string(line) + "\n";
                 },
                 [&](const EngineExit& x) {
                     std::lock_guard lock(mu);
                     end_ns = now_ns();
+                    if (many) out += std::to_string(lines) + " lines\n";
                     out += "exit: " + std::to_string(x.code) + (x.started ? "" : " (not started: " + x.error + ")") + (x.timed_out ? " (timed out)" : "") +
                            (x.cancelled ? " (cancelled)" : "") + (x.started && !x.error.empty() ? " (" + x.error + ")" : "");
                 },

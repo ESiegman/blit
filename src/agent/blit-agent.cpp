@@ -74,6 +74,7 @@
 #include <map>
 #include <set>
 #include <memory>
+#include <random>
 #include <optional>
 #include <span>
 #include <mutex>
@@ -364,7 +365,7 @@ void wave_files_gone() {
 
 void wave_read(const std::string& path, uint64_t most, Writer& out) {
     auto fail = [&](const std::string& why) { out.u8(0).str(why).str(std::string()).u64(0); };
-    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return fail(std::strerror(errno));
     char head[blit::kDumpHead] = {};
     const ssize_t got = ::pread(fd, head, sizeof head, 0);
@@ -433,7 +434,7 @@ void wave_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer&
         const uint64_t most = r.u64();
         auto fail = [&](const std::string& why) { out.u8(0).str(why).u32(0).str(std::string()); };
         auto o = std::make_shared<WaveOpen>();
-        int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         if (fd < 0) return fail(std::strerror(errno));
         char head[blit::kDumpHead] = {};
         const ssize_t got = ::pread(fd, head, sizeof head, 0);
@@ -839,10 +840,12 @@ void search_priority() {
 #endif
 }
 
-// The latest few folders walked, by number, for searches in them.
+// The latest few folders walked, by number, for searches in them. (The
+// numbers start anywhere: one an agent before this gave is not taken for
+// one of its own.)
 std::mutex walks_mu;
 std::map<uint32_t, std::shared_ptr<const blit::FileIndex>> walks;
-uint32_t next_walk = 1;
+uint32_t next_walk = 1 + (std::random_device{}() >> 2);
 
 
 // ---------------------------------------------------------------- programs
@@ -2370,6 +2373,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 for (const blit::FindHit& h : hits) out.u32(h.file).u32(h.line).u32(h.col).str(h.text);
                 out.u32(static_cast<uint32_t>(hit_files.size()));
                 for (const uint32_t f : hit_files) out.u32(f);
+                out.u8(!ix);
                 reply(*cl, id, out, true);
             });
         }

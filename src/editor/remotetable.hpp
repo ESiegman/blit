@@ -46,7 +46,7 @@ public:
     bool fetching() const override;
 
 private:
-    RemoteTable() = default;
+    explicit RemoteTable(std::shared_ptr<Remote> r, std::function<void()> told);
     static constexpr u64 kBlock = 256;  // rows a fetch brings
     static constexpr size_t kBlocksKept = 64;
     struct Block {
@@ -54,27 +54,37 @@ private:
         std::vector<u64> numbers;
         u64 used = 0;  // (when it was last asked for: the least lately used are let go of)
     };
-    bool call(u8 what, const std::string& body, std::string* answer) const;
-    bool fetch(u64 block, u64 gen, Block* out) const;  // (waits)
-    const Block* have(u64 block) const;                 // (mu_ held) here, or null
-    void keep(u64 block, Block b) const;                // (mu_ held)
-    void fetch_loop(std::stop_token stop);
+    // What the table and the thread that fetches its rows share. That thread
+    // is not waited for as the table goes (its answer may be a slow link's):
+    // it holds this, and closes the table there as its last act.
+    struct Shared {
+        std::shared_ptr<Remote> remote;
+        u32 id = 0;
+        std::stop_source stop;
+        std::mutex told_mu;          // (held as told is called: none is once the table has gone)
+        std::function<void()> told;  // (told_mu)
+        std::mutex mu;
+        std::condition_variable_any wanted_cv;
+        std::map<u64, Block> blocks;  // (mu)
+        std::deque<u64> wanted;       // (mu) blocks to fetch, the latest asked for first
+        u64 used = 0;                 // (mu)
+        bool busy = false;            // (mu) a fetch on its way
+        u64 rows = 0;                 // (mu) those shown
+        u64 gen = 0;                  // (mu) its order's: a block of an older one is dropped
 
-    std::shared_ptr<Remote> remote_;
-    u32 id_ = 0;
+        bool call(u8 what, const std::string& body, std::string* answer);
+        bool fetch(u64 block, u64 of_gen, Block* out);  // (waits)
+        const Block* have(u64 block);                   // (mu held) here, or null
+        void keep(u64 block, Block b);                  // (mu held)
+        void fetch_loop();
+        void close();
+    };
+
+    std::shared_ptr<Shared> s_;
     std::vector<TableColumn> cols_;
     std::string kind_;
     u64 total_ = 0;
-    std::function<void()> told_;
-    mutable std::mutex mu_;
-    mutable std::condition_variable_any wanted_cv_;
-    mutable std::map<u64, Block> blocks_;  // (mu_)
-    mutable std::deque<u64> wanted_;       // (mu_) blocks to fetch, the latest asked for first
-    mutable u64 used_ = 0;                 // (mu_)
-    mutable bool busy_ = false;            // (mu_) a fetch on its way
-    u64 rows_ = 0;                         // (mu_) those shown
-    u64 gen_ = 0;                          // (mu_) its order's: a block of an older one is dropped
-    std::jthread fetcher_;                 // (last: stopped first)
+    bool fetching_ = false;  // (its thread has begun)
 };
 
 }  // namespace blit
