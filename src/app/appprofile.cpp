@@ -40,6 +40,7 @@
 #include "rapl.hpp"
 #include "profnames.hpp"
 #include "profread.hpp"
+#include "pyrun.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -281,6 +282,30 @@ struct ProfView {
     std::vector<Word> words;
 };
 
+// The inline performance labels, for each document: made again when its text,
+// the profile shown or the font change.
+struct ProfileFeature::ProfNotes {
+    u64 rev = ~0ull, font = ~0ull;
+    const Profile* p = nullptr;
+    std::vector<std::pair<u64, std::vector<u32>>> lines;  // line (from 0), cells
+    std::vector<char> kinds;                               // 'F' a function's line, 'L' a hot line
+    std::vector<u64> hits;                                 // how often each ran, where counted (for the tests)
+    // Each line's time, where the profile timed lines (line_profiler's):
+    // what the gutter says beside it.
+    struct Time {
+        u64 line = 0;
+        std::string text;
+        u32 ink = 0;
+    };
+    std::vector<Time> times;
+    u64 made = 0;  // (counts up each time these are made)
+    // The file's lines (line_hashes) when this profile was first shown on
+    // it: the labels kept on their lines as the file is edited after,
+    // through the changes since (one on a line changed itself goes).
+    const Profile* base_p = nullptr;
+    std::vector<u64> base;
+};
+
 struct ProfileFeature::ProfUi {
     // What the next recording is of.
     std::string program, args, cwd;
@@ -310,6 +335,7 @@ struct ProfileFeature::ProfUi {
     };
     std::shared_ptr<GpuCode> gpu_code = std::make_shared<GpuCode>();
     std::unique_ptr<ProfileJob> job;
+    bool finding_python = false;  // (Record pressed, the project's Python still being looked for)
     u64 job_started_ns = 0;  // (for the system's notification when it ends behind another window: job_notify)
     SDL_TimerID timer = 0;
     std::string error;
@@ -340,21 +366,8 @@ struct ProfileFeature::ProfUi {
     u32 sel = 0;
     float tones[8][4] = {};  // the frames' colours (Popup::tones)
     float diff_tones[8][4] = {};  // and a comparison's: grown, the same, shrunk
-    // The inline performance labels, for each document: made again when its text,
-    // the profile shown or the font change.
-    struct Notes {
-        u64 rev = ~0ull, font = ~0ull;
-        const Profile* p = nullptr;
-        std::vector<std::pair<u64, std::vector<u32>>> lines;  // line (from 0), cells
-        std::vector<char> kinds;                               // 'F' a function's line, 'L' a hot line
-        std::vector<u64> hits;                                 // how often each ran, where counted (for the tests)
-        // The file's lines (line_hashes) when this profile was first shown on
-        // it: the labels kept on their lines as the file is edited after,
-        // through the changes since (one on a line changed itself goes).
-        const Profile* base_p = nullptr;
-        std::vector<u64> base;
-    };
-    std::unordered_map<u64, Notes> notes;
+    std::unordered_map<u64, ProfNotes> notes;
+    u64 notes_made = 0;
     // Where each document's file is in the profile shown (looked for once, not each frame).
     struct Where {
         std::string raw, full;  // the path the document has, and its full path
@@ -469,7 +482,7 @@ void ProfileFeature::prof_record(bool built) {
         else u.program = build_.build_program();
     }
     std::string program = u.program;
-    if (u.job || program.empty()) return;
+    if (u.job || u.finding_python || program.empty()) return;
     if (!built) return build_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
@@ -502,8 +515,24 @@ void ProfileFeature::prof_record(bool built) {
     if (python_program(program)) {
         const std::string dir = !u.cwd.empty() ? u.cwd : !workspace_.build_root().empty() ? workspace_.build_root() : program.starts_with("-m ") ? workspace_.build_root() : parent_of(program);
         const std::optional<PyFound> py = python_.python_known(dir);
-        r.python = py && !py->command.empty() ? py->command : "python3";
+        if (!py) {  // (still being looked for: recorded once it is known, not with whichever Python the PATH has)
+            u.finding_python = true;
+            return python_.python_when(dir, [this] {
+                profui_->finding_python = false;
+                prof_record(true);
+            });
+        }
+        r.python = !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
+        // (The runner blit measures its lines, waits and objects with, and
+        // the folder whose files are the project's; its trace is kept beside
+        // the project, where that is on its machine.)
+        r.python_helper = pyrun_helper();
+        std::string host, there, rh, root, kh, kept;
+        const bool remote = split_remote(program, &host, &there);
+        const std::string top = workspace_.build_root().empty() ? dir : workspace_.build_root();
+        if (split_remote(top, &rh, &root) == remote && rh == host) r.python_root = remote ? root : top;
+        if (const std::string folder = prof_kept_folder(); r.kind == ProfileRequest::kPyTrace && !folder.empty() && split_remote(folder, &kh, &kept) == remote && kh == host) r.keep = (remote ? kept : folder) + "/trace";
     }
     if (r.gpu()) {
         // The GPU's tools as init.lua has them for that machine, and the
@@ -565,6 +594,23 @@ void ProfileFeature::prof_attach_pick() {
             });
         };
     });
+}
+
+// A Python program measured one way (kind_word's): the Profile tab's, or
+// the file in front where that is one and the tab's is not.
+void ProfileFeature::prof_python(const std::string& kind) {
+    if (profui_->job) return status_.notify("A recording is under way: stop it first");
+    if (!python_program(prof_program())) {
+        const Doc* d = docs_.front_doc();
+        if (!d || !d->ed.path.ends_with(".py")) return status_.notify("Open the Python program, or choose it in the Profile tab", 1);
+        prof_set("program", d->ed.path);
+        profui_->args.clear();
+        profui_->cwd.clear();
+        profui_->env.clear();
+    }
+    prof_set("kind", kind);
+    perf_.panel_show_profile();
+    prof_record();
 }
 
 void ProfileFeature::prof_attach(i64 pid, const std::string& name) {
@@ -855,9 +901,23 @@ std::string kind_title(const Profile& p) {
 
 // What the Record row says the next recording is of, and the tests' word for it.
 const char* kind_name(ProfileRequest::Kind k) {
-    constexpr const char* kNames[] = {"Time on the CPU", "Memory first touched", "Time waiting", "Every allocation", "GPU trace", "GPU PC samples", "GPU counters"};
+    constexpr const char* kNames[] = {"Time on the CPU", "Memory first touched", "Time waiting", "Every allocation", "GPU trace", "GPU PC samples", "GPU counters", "Time of each line", "Every call, on a timeline", "Objects kept, and cycles"};
     return kNames[k];
 }
+
+// What can be recorded of a Python program, in the order it is offered.
+constexpr ProfileRequest::Kind kPythonKinds[] = {ProfileRequest::kTime, ProfileRequest::kPyLines, ProfileRequest::kWaiting, ProfileRequest::kPyTrace, ProfileRequest::kMemory, ProfileRequest::kPyObjects};
+
+// (Their names there: memory is memray's, waiting the interpreter lock's.)
+const char* python_kind_name(ProfileRequest::Kind k) { return k == ProfileRequest::kMemory ? "Memory at its peak" : k == ProfileRequest::kWaiting ? "Time waiting, and the interpreter lock" : kind_name(k); }
+
+std::vector<std::string> python_kind_items(ProfileRequest::Kind chosen) {
+    std::vector<std::string> items;
+    for (const ProfileRequest::Kind k : kPythonKinds) items.push_back(std::string(python_kind_name(k)) + (k == chosen ? "  (chosen)" : ""));
+    return items;
+}
+
+size_t python_kind_at(ProfileRequest::Kind k) { return static_cast<size_t>(std::ranges::find(kPythonKinds, k) - std::begin(kPythonKinds)); }
 
 // The kinds a Record row offers, the one chosen marked.
 std::vector<std::string> kind_items(int n, int chosen, const std::string& no_samples = {}) {
@@ -889,7 +949,7 @@ std::string gpu_no_samples(const std::string& program) {
 }
 
 const char* kind_word(ProfileRequest::Kind k) {
-    constexpr const char* kWords[] = {"time", "memory", "waiting", "allocations", "gputrace", "gpusamples", "gpucounters"};
+    constexpr const char* kWords[] = {"time", "memory", "waiting", "allocations", "gputrace", "gpusamples", "gpucounters", "lines", "calls", "objects"};
     return kWords[k];
 }
 
@@ -1118,8 +1178,15 @@ void ProfileFeature::prof_sync() {
     std::shared_ptr<Profile> p = u.job->result();
     std::shared_ptr<Profile> held = u.job->held();
     const std::string db = u.job->database();
+    const std::string trace = u.job->trace(), report = u.job->report(), ran = u.job->request().program;
+    const u64 job_started = u.job_started_ns;
     u.job.reset();
+    if (!trace.empty()) return trace_open(trace);  // (VizTracer's)
     if (!p) {
+        if (!report.empty()) {
+            prof_python_report(report, ran, {});
+            return session_.job_notify("Objects kept", short_path(ran), docs_.front_doc()->id, job_started);
+        }
         if (!db.empty()) views_.open_table_file(db);  // (the GPU's counters: the analysis, as the Compute tab)
         return;
     }
@@ -1138,7 +1205,31 @@ void ProfileFeature::prof_sync() {
     if (u.done.size() > 20) u.done.resize(20);
     u.done_files.resize(std::min(u.done_files.size(), u.done.size()));
     prof_open(p);
+    if (!report.empty()) prof_python_report(report, ran, kept_name(*p));
     session_.job_notify("Profile recorded", short_path(p->program), docs_.front_doc()->id, u.job_started_ns);
+}
+
+// What blit's runner said of a Python program's waits or its objects, as a
+// page kept beside its profiles (by the name of the profile it is of, if any).
+void ProfileFeature::prof_python_report(const std::string& said, const std::string& program, const std::string& profile) {
+    std::string host, there;
+    const std::string prefix = split_remote(program, &host, &there) ? remote_prefix(host) : std::string();
+    const std::string name = short_path(program);
+    std::string md = pyrun_waits_markdown(said, name, prefix);
+    if (md.empty()) md = pyrun_objects_markdown(said, name, prefix);
+    if (md.empty()) return session_.tell(2, "Profiling failed: what was recorded of " + name + " could not be read");
+    std::string file = profile;
+    if (file.empty()) {
+        Profile p;
+        p.program = program;
+        p.kind = "objects";
+        file = kept_name(p);
+    }
+    file = file.substr(0, file.rfind('.')) + ".md";
+    const std::string folder = prof_kept_folder();
+    std::string err;
+    if (folder.empty() || !fs_mkdirs(folder, &err) || !fs_write(folder + "/" + file, md, &err) || !panels_.open_report(folder + "/" + file, &md)) panels_.open_page(name, md);  // (nowhere to keep it: shown all the same)
+    status_.notify(name + ": " + pyrun_summary(said));
 }
 
 // The graph and the list as they were in the stretch of time chosen (all
@@ -1287,7 +1378,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     const std::string shown_program = prof_program();
     const bool python = python_program(shown_program);
     const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
-    if ((python && u.kind != ProfileRequest::kMemory) || matlab) u.kind = ProfileRequest::kTime;
+    if ((python ? python_kind_at(u.kind) >= std::size(kPythonKinds) : ProfileRequest::python_only(u.kind)) || matlab) u.kind = ProfileRequest::kTime;
     std::string py_by;
     if (python) {
         const char* chosen = SDL_getenv("BLIT_PY_PROFILER");
@@ -1298,6 +1389,9 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         const bool sampler_may = true;
 #endif
         py_by = u.kind == ProfileRequest::kMemory ? "memray"
+                : u.kind == ProfileRequest::kPyLines ? "line_profiler"
+                : u.kind == ProfileRequest::kPyTrace ? "VizTracer"
+                : u.kind != ProfileRequest::kTime ? "blit's sampler"
                 : want == "cprofile"              ? "cProfile"
                 : want == "py-spy"                ? "py-spy"
                 : want == "tachyon"               ? "Tachyon, else cProfile"
@@ -1308,7 +1402,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
                            : python                               ? py_by
                            : u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler")
                            : u.kind == ProfileRequest::kGpuCounters ? std::string("rocprof-compute")
-                           : u.kind >= ProfileRequest::kGpuTrace    ? std::string("rocprofv3")
+                           : ProfileRequest::gpu(u.kind)           ? std::string("rocprofv3")
                            : tool.empty()                           ? std::string("Profiler")
                            : tool == "perf"                         ? "perf"
                                                                     : "xctrace";
@@ -1350,7 +1444,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         u.rows[r] = {ProfUi::kKind, 0};
         const u32 c = put(box, font, r, 0, "Measure", ink::kText);  // (not "Record": the button under it is)
         put(box, font, r++, c + 2,
-            fit_text(kind_name(u.kind), cols > c + 2 ? cols - c - 2 : 1), ink::kMuted);
+            fit_text(python ? python_kind_name(u.kind) : kind_name(u.kind), cols > c + 2 ? cols - c - 2 : 1), ink::kMuted);
     }
     ++r;
     if (r < rows) {  // record, or stop: the button, with its key on the right
@@ -1515,8 +1609,14 @@ void ProfileFeature::prof_do(u32 row) {
             std::lock_guard lock(u.gpu_code->mu);
             if (!u.matlab.empty()) break;  // (a MATLAB run configuration's: its time alone)
             u.kind_chosen = true;
-            if (const std::string p = prof_program(); python_program(p)) {  // (a Python program's: its time, or its memory)
-                u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
+            if (const std::string p = prof_program(); python_program(p)) {  // (a Python program's: what its own tools can say)
+                status_.choose("Record", python_kind_items(u.kind), [this](int k) {
+                    if (k < 0 || static_cast<size_t>(k) >= std::size(kPythonKinds)) return;
+                    if (profui_->kind != kPythonKinds[k]) profui_->error.clear();
+                    profui_->kind = kPythonKinds[k];
+                    status_.redraw();
+                });
+                input_.find_set_rows(python_kind_items(u.kind), std::min(python_kind_at(u.kind), std::size(kPythonKinds) - 1));
                 break;
             }
             // (A list of what can be recorded, the one chosen marked: not a
@@ -2623,6 +2723,18 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
 
 // ---------------------------------------------------------------- inline performance labels
 
+namespace {
+
+// A line's time in the gutter's few cells: "1.24 s", "312 ms", "45 \xC2\xB5s".
+std::string line_time(u64 ns) {
+    const double t = static_cast<double>(ns);
+    if (ns >= 999'500'000) return std::format("{:.{}f} s", t * 1e-9, t >= 99.95e9 ? 0 : t >= 9.995e9 ? 1 : 2);
+    if (ns >= 999'500) return std::format("{:.{}f} ms", t * 1e-6, t >= 9.95e6 ? 0 : 1);
+    return std::format("{:.0f} \xC2\xB5s", std::max(1.0, t * 1e-3));
+}
+
+}  // namespace
+
 // The line (from 0) a function's definition starts on: looking up from
 // the first line with time on it for its name and a bracket after it;
 // that line itself if there is none.
@@ -2655,6 +2767,118 @@ u64 ProfileFeature::prof_definition(const Doc& d, const ProfileFunc& f) const {
     return first;
 }
 
+// A file's labels and its lines' times, as the profile shown has them: made
+// when it, the text or the font changed (null: it has none in the file).
+ProfileFeature::ProfNotes* ProfileFeature::prof_notes(const Doc& d) {
+    if (!profui_ || !profui_->annotate || !profui_->shown || d.ed.path.empty() || d.loading) return nullptr;
+    ProfUi& u = *profui_;
+    const Profile& p = *u.shown;
+    Font& font = frame_.font();
+    ProfUi::Where& at = u.where[d.id];
+    if (!at.known || at.raw != d.ed.path) {
+        at.raw = d.ed.path;
+        at.full = full_path(d.ed.path);
+        const auto found = p.lines.find(at.full);
+        at.lines = found == p.lines.end() ? nullptr : &found->second;
+        at.known = true;
+    }
+    if (!at.lines) return nullptr;
+    const std::string& path = at.full;
+    ProfNotes& nt = u.notes[d.id];
+    if (nt.rev != d.ed.revision() || nt.p != &p || nt.font != font.generation()) {
+        nt.made = ++u.notes_made;
+        const bool edited = nt.base_p == &p && nt.rev != d.ed.revision();
+        nt.rev = d.ed.revision();
+        nt.p = &p;
+        nt.font = font.generation();
+        nt.lines.clear();
+        nt.kinds.clear();
+        nt.hits.clear();
+        nt.times.clear();
+        const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+        if (nt.base_p != &p) nt.base_p = &p, nt.base = line_hashes(text);
+        // (Where each line the profile names is now: none, for one changed.)
+        std::vector<GitHunk> changes;
+        if (edited) changes = diff_lines(nt.base, line_hashes(text));
+        auto now_at = [&](u64 l) -> i64 {
+            i64 shift = 0;
+            for (const GitHunk& h : changes) {
+                if (l < h.old_line) break;
+                if (l < static_cast<u64>(h.old_line) + h.removed || (h.kind == GitHunk::kModified && l < static_cast<u64>(h.old_line) + std::max(h.removed, 1u))) return -1;
+                shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+            }
+            return static_cast<i64>(l) + shift;
+        };
+        std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
+        std::map<u64, u64> hits;
+        const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)
+        for (u32 fi = 1; fi < p.funcs.size(); ++fi) {
+            const ProfileFunc& f = p.funcs[fi];
+            if (f.file != path || f.total <= min_func) continue;
+            ProfileFunc moved = f;  // (its first line with time, where the edits since have put it)
+            if (!changes.empty() && f.line) {
+                const i64 now = now_at(f.line - 1);
+                if (now < 0) continue;
+                moved.line = static_cast<u32>(now + 1);
+            }
+            const u64 l = prof_definition(d, moved);
+            // (line_profiler's times hold what each line called, so they are
+            // no shares of one whole: a function's time is said itself.)
+            const bool lined = std::ranges::any_of(*at.lines, [](const auto& timed) { return timed.second.whole != 0; });
+            std::string said = "\xE2\x97\x86 " + (lined ? line_time(f.total) : percent(f.total, p.weight) + " total");
+            if (f.self && !lined) said += ", " + percent(f.self, p.weight) + " self";
+            if (by_line.contains(l)) by_line[l].first = said + " \xC2\xB7 " + by_line[l].first;
+            else by_line[l] = {said, kInkAccent};
+        }
+        for (const auto& [line, w] : *at.lines)  // (line_profiler's: each line's own time, for the gutter)
+            if (const i64 now = !w.whole || line == 0 ? -1 : changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1); now >= 0)
+                nt.times.push_back({static_cast<u64>(now), line_time(w.self), static_cast<u32>(w.self * 2 > w.whole ? kInkDiagnostic : w.self * 10 > w.whole ? kInkDiagnostic + 1 : kInkMuted)});
+        for (const auto& [line, w] : *at.lines) {
+            // (line_profiler's: a line's share is of its function's time,
+            // as each line's is with what it called.)
+            if (w.self <= (w.whole ? w.whole / 200 : min_line) || line == 0) continue;
+            const i64 now = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
+            if (now < 0) continue;  // (a line changed since: its time is no longer its)
+            const u64 l = static_cast<u64>(now);
+            std::string said = "\xE2\x97\x8F " + percent(w.self, w.whole ? w.whole : p.weight);
+            if (w.hits) {  // (line_profiler's: how often it ran)
+                said += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
+                hits[l] = w.hits;
+            }
+            if (by_line.contains(l)) by_line[l].first += "  " + said;
+            else by_line[l] = {said, static_cast<u32>(w.self * 20 > (w.whole ? w.whole : p.weight) ? kInkDiagnostic + 1 : kInkMuted)};
+        }
+        for (const auto& [l, t] : by_line) {
+            TextBox box;
+            box.resize(std::min<u32>(width_of(t.first), 160), 1);
+            box.put(font, 0, 0, t.first, t.second);  // (upright: the font's italic may be a script)
+            nt.lines.push_back({l, std::move(box.cells)});
+            nt.kinds.push_back(t.first.starts_with("\xE2\x97\x86") ? 'F' : 'L');
+            nt.hits.push_back(hits.contains(l) ? hits[l] : 0);
+        }
+    }
+    return &nt;
+}
+
+bool ProfileFeature::prof_line_times(const Doc& d) {
+    const ProfNotes* const nt = prof_notes(d);
+    return nt && !nt->times.empty();
+}
+
+std::string ProfileFeature::prof_line_time(const Doc& d, u64 line, u32* ink) {
+    const ProfNotes* const nt = prof_notes(d);
+    if (!nt) return {};
+    const auto at = std::ranges::lower_bound(nt->times, line, {}, &ProfNotes::Time::line);
+    if (at == nt->times.end() || at->line != line) return {};
+    *ink = at->ink;
+    return at->text;
+}
+
+u64 ProfileFeature::prof_line_gen(const Doc& d) {
+    const ProfNotes* const nt = prof_notes(d);
+    return nt && !nt->times.empty() ? nt->made : 0;
+}
+
 // Adds the times to each view of a file the profile shown has times in:
 // after each function that took time, its share of it all and of its own;
 // after a line that took much, its share. (One note to a line: a language
@@ -2663,85 +2887,13 @@ void ProfileFeature::prof_marks(FrameDesc& fd) {
     if (!profui_) return;
     ProfUi& u = *profui_;
     if (!u.annotate || !u.shown) return;
-    const Profile& p = *u.shown;
-    Font& font = frame_.font();
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = docs_.find_doc(g.doc);
         if (!d || d->ed.path.empty() || d->loading) continue;
-        ProfUi::Where& at = u.where[d->id];
-        if (!at.known || at.raw != d->ed.path) {
-            at.raw = d->ed.path;
-            at.full = full_path(d->ed.path);
-            const auto found = p.lines.find(at.full);
-            at.lines = found == p.lines.end() ? nullptr : &found->second;
-            at.known = true;
-        }
-        if (!at.lines) continue;
-        const std::string& path = at.full;
-        ProfUi::Notes& nt = u.notes[d->id];
-        if (nt.rev != d->ed.revision() || nt.p != &p || nt.font != font.generation()) {
-            const bool edited = nt.base_p == &p && nt.rev != d->ed.revision();
-            nt.rev = d->ed.revision();
-            nt.p = &p;
-            nt.font = font.generation();
-            nt.lines.clear();
-            nt.kinds.clear();
-            nt.hits.clear();
-            const std::string text = d->ed.buf.text(0, d->ed.buf.size());
-            if (nt.base_p != &p) nt.base_p = &p, nt.base = line_hashes(text);
-            // (Where each line the profile names is now: none, for one changed.)
-            std::vector<GitHunk> changes;
-            if (edited) changes = diff_lines(nt.base, line_hashes(text));
-            auto now_at = [&](u64 l) -> i64 {
-                i64 shift = 0;
-                for (const GitHunk& h : changes) {
-                    if (l < h.old_line) break;
-                    if (l < static_cast<u64>(h.old_line) + h.removed || (h.kind == GitHunk::kModified && l < static_cast<u64>(h.old_line) + std::max(h.removed, 1u))) return -1;
-                    shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
-                }
-                return static_cast<i64>(l) + shift;
-            };
-            std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
-            std::map<u64, u64> hits;
-            const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)
-            for (u32 fi = 1; fi < p.funcs.size(); ++fi) {
-                const ProfileFunc& f = p.funcs[fi];
-                if (f.file != path || f.total <= min_func) continue;
-                ProfileFunc moved = f;  // (its first line with time, where the edits since have put it)
-                if (!changes.empty() && f.line) {
-                    const i64 now = now_at(f.line - 1);
-                    if (now < 0) continue;
-                    moved.line = static_cast<u32>(now + 1);
-                }
-                const u64 l = prof_definition(*d, moved);
-                std::string said = "\xE2\x97\x86 " + percent(f.total, p.weight) + " total";
-                if (f.self) said += ", " + percent(f.self, p.weight) + " self";
-                if (by_line.contains(l)) by_line[l].first = said + " \xC2\xB7 " + by_line[l].first;
-                else by_line[l] = {said, kInkAccent};
-            }
-            for (const auto& [line, w] : *at.lines) {
-                if (w.self <= min_line || line == 0) continue;
-                const i64 now = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
-                if (now < 0) continue;  // (a line changed since: its time is no longer its)
-                const u64 l = static_cast<u64>(now);
-                std::string said = "\xE2\x97\x8F " + percent(w.self, p.weight);
-                if (w.hits) {  // (line_profiler's: how often it ran)
-                    said += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
-                    hits[l] = w.hits;
-                }
-                if (by_line.contains(l)) by_line[l].first += "  " + said;
-                else by_line[l] = {said, static_cast<u32>(w.self * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
-            }
-            for (const auto& [l, t] : by_line) {
-                TextBox box;
-                box.resize(std::min<u32>(width_of(t.first), 160), 1);
-                box.put(font, 0, 0, t.first, t.second);  // (upright: the font's italic may be a script)
-                nt.lines.push_back({l, std::move(box.cells)});
-                nt.kinds.push_back(t.first.starts_with("\xE2\x97\x86") ? 'F' : 'L');
-                nt.hits.push_back(hits.contains(l) ? hits[l] : 0);
-            }
-        }
+        const ProfNotes* const made = prof_notes(*d);
+        if (!made) continue;
+        const ProfNotes& nt = *made;
         if (nt.lines.empty()) continue;
         std::vector<GridNote>& notes = u.view_notes[vi];
         notes.assign(g.notes.begin(), g.notes.end());
@@ -2799,7 +2951,7 @@ void ProfileFeature::prof_set(const std::string& what, const std::string& value)
     else if (what == "kind") {
         u.kind_chosen = true;
         u.kind = ProfileRequest::kTime;
-        for (u8 k = 0; k <= ProfileRequest::kGpuCounters; ++k)
+        for (u8 k = 0; k < ProfileRequest::kKinds; ++k)
             if (value == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);
     }
     perf_.profile_changed();
@@ -2815,7 +2967,7 @@ void ProfileFeature::prof_kind_default() {
         std::lock_guard lock(u.gpu_code->mu);
         gpu_code = u.gpu_code->has;
     }
-    if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
+    if (gpu_code == 0 && ProfileRequest::gpu(u.kind)) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
     if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
 }
 
@@ -2829,7 +2981,7 @@ std::string ProfileFeature::prof_kind_word() const { return kind_word(profui_->k
 bool ProfileFeature::prof_busy() const {
     if (!profui_) return false;
     std::lock_guard lock(profui_->kept->mu);
-    return profui_->job || profui_->kept->busy > 0 || !profui_->kept->read.empty();
+    return profui_->job || profui_->finding_python || profui_->kept->busy > 0 || !profui_->kept->read.empty();
 }
 
 // What choosing a row of the Profile tab's sections does (profiles: those
@@ -2845,7 +2997,10 @@ bool ProfileFeature::prof_pick(const std::string& section, u32 n) {
             prof_do(i);
             // (The kind's list: the one after the chosen picked, as Down and
             // Return would.)
-            if (a == ProfUi::kKind && !was_open && status_.find_open()) {
+            if (a == ProfUi::kKind && !was_open && status_.find_open() && python_program(prof_program())) {
+                input_.find_set_rows(python_kind_items(u.kind), (python_kind_at(u.kind) + 1) % std::size(kPythonKinds));
+                input_.find_accept();
+            } else if (a == ProfUi::kKind && !was_open && status_.find_open()) {
                 int kinds = 0;
                 {
                     std::lock_guard lock(u.gpu_code->mu);

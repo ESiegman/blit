@@ -51,6 +51,7 @@ struct ProfileNode {
 struct ProfileLine {
     u64 self = 0, total = 0;
     u64 hits = 0;  // times it ran, where the profiler counts them (line_profiler's); 0: not counted
+    u64 whole = 0;  // its function's time, where each line is timed with what it called (line_profiler's); 0: it is not
     bool operator==(const ProfileLine&) const = default;
 };
 
@@ -272,9 +273,16 @@ struct ProfileRequest {
     // where a kernel was, by source line); or its counters by
     // rocprof-compute, profiled and analyzed (the analysis database, for
     // the Compute tab). Kept beside the project, on the program's machine.
-    enum Kind : u8 { kTime, kMemory, kWaiting, kAllocations, kGpuTrace, kGpuSamples, kGpuCounters };
+    // Or (a Python program only) each line's time, by line_profiler; every
+    // call on a timeline, by VizTracer (a trace, kept beside the project on
+    // the program's machine); or the objects still held at the end, by what
+    // holds them, with the reference cycles made. A Python program's
+    // kWaiting is its threads' waits for the interpreter lock and others.
+    enum Kind : u8 { kTime, kMemory, kWaiting, kAllocations, kGpuTrace, kGpuSamples, kGpuCounters, kPyLines, kPyTrace, kPyObjects, kKinds };
     Kind kind = kTime;
-    bool gpu() const { return kind >= kGpuTrace; }
+    static bool gpu(Kind k) { return k >= kGpuTrace && k <= kGpuCounters; }
+    static bool python_only(Kind k) { return k >= kPyLines && k <= kPyObjects; }
+    bool gpu() const { return gpu(kind); }
     // The GPU's tools there, as init.lua's blit.gpu.engines has them for
     // that machine: "rocprofv3", "rocprof_compute", "analyze" (rocprof-compute's
     // analyze step, which may want a Python of its own), each the words a
@@ -285,13 +293,17 @@ struct ProfileRequest {
     // with the kernels traced beside them), here or ssh://host/...:
     // profread.hpp's read_profile_file, which this library does not have.
     bool (*reader)(const std::string& path, std::stop_token stop, Profile* out, std::string* why) = nullptr;
-    std::string keep;  // where the GPU's results are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu
+    std::string keep;  // where the GPU's results, or VizTracer's trace, are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu (or /trace)
     // A Python program (a .py file, or "-m module"): the words, for a shell,
     // that run its Python (the project's). Its time is recorded by Tachyon
     // (Python 3.15's profiling.sampling) where that Python has it, else by
     // py-spy; its memory by memray (its high-water mark's allocations). What
     // they write is read by `reader`. Empty: not a Python program.
     std::string python;
+    // What runs it for the kinds blit measures from inside it (each line's
+    // time, waiting, objects): pyrun.hpp's pyrun_helper(), a Python program;
+    // and the project's folder there, whose files are the project's own.
+    std::string python_helper, python_root;
 };
 
 // What grep looks for in a program with HIP's code for the GPU: the name
@@ -320,6 +332,8 @@ public:
     std::shared_ptr<Profile> result() const;
     std::shared_ptr<Profile> held() const;  // (allocations: what was still held at the end)
     std::string database() const;  // (GPU counters: the analysis database made, ssh://host/... for another machine's)
+    std::string trace() const;     // (VizTracer's: the trace made, likewise)
+    std::string report() const;    // (what python_helper wrote of a program's waits or objects, as it wrote it)
     std::string error() const;
     const ProfileRequest& request() const { return req_; }
 

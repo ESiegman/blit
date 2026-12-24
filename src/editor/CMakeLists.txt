@@ -486,6 +486,7 @@ target_sources(blit PRIVATE
   projenv.cpp
   provlog.cpp
   pyasync.cpp
+  pyrun.cpp
   pydeps.cpp
   pyimportgraph.cpp
   pyimports.cpp

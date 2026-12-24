@@ -401,7 +401,7 @@ std::string Profile::to_json() const {
         bool one = true;
         for (const auto& [line, w] : by_line) {
             o += std::format("{}[{},{},{}", one ? "" : ",", line, w.self, w.total);
-            o += w.hits ? std::format(",{}]", w.hits) : std::string("]");
+            o += w.whole ? std::format(",{},{}]", w.hits, w.whole) : w.hits ? std::format(",{}]", w.hits) : std::string("]");
             one = false;
         }
         o += "]";
@@ -458,7 +458,7 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
     }
     for (json::Value file : r["lines"])
         for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer()),
-                                                                                    l.size() > 3 ? static_cast<u64>(l.at(3).integer()) : 0};
+                                                                                    l.size() > 3 ? static_cast<u64>(l.at(3).integer()) : 0, l.size() > 4 ? static_cast<u64>(l.at(4).integer()) : 0};
     if (p.nodes.empty() || p.funcs.empty()) {
         if (err) *err = "the profile's file is damaged";
         return false;
@@ -1642,6 +1642,7 @@ struct ProfileJob::Impl {
     std::string status = "Starting", error;
     std::shared_ptr<Profile> result, held;
     std::string database;  // (GPU counters: the analysis database)
+    std::string trace, report;  // (a Python program's: VizTracer's trace; what the helper wrote)
     std::function<void()> notify;
     std::chrono::steady_clock::time_point started{};
     bool recording = false;
@@ -1757,22 +1758,46 @@ struct ProfileJob::Impl {
     // (a Mac, where both need root; neither installed) by the standard
     // library's cProfile (every call timed: pstats); its memory by memray,
     // run then transformed into speedscope's JSON (the allocations that make
-    // its high-water mark). Run through a shell there, in dir; then read.
+    // its high-water mark). Its waits, the objects it keeps and each line's
+    // time by blit's own runner (req.python_helper), the last with
+    // line_profiler; every call on a timeline by VizTracer. Run through a
+    // shell there, in dir; then read.
     template <class Clean>
     void python(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd, const std::string& dir,
                 const std::shared_ptr<Remote>& remote, Clean& clean) {
         const std::string where = host.empty() ? "" : " on " + host;
         const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
-        if (req.kind != ProfileRequest::kTime && req.kind != ProfileRequest::kMemory) {
+        const char* const helped = req.kind == ProfileRequest::kPyLines ? "lines" : req.kind == ProfileRequest::kWaiting ? "waits" : req.kind == ProfileRequest::kPyObjects ? "objects" : nullptr;
+        const bool memory = req.kind == ProfileRequest::kMemory, traced = req.kind == ProfileRequest::kPyTrace;
+        if ((req.kind != ProfileRequest::kTime && !memory && !traced && !helped) || (helped && req.python_helper.empty())) {
             clean();
-            return fail("a Python program's time on the CPU (Tachyon, py-spy) or its memory (memray) is recorded");
+            return fail("a Python program's allocations and GPU are not recorded: its time, memory, waiting, lines, calls and objects are");
         }
-        const bool memory = req.kind == ProfileRequest::kMemory;
         const auto q = [](const std::string& w) { return sh_quote(w); };
         const std::string py = req.python, freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
         std::string sh = "PATH=\"$PATH:$HOME/.local/bin\"\nout=\"$1\"; shift\n";
         for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
-        if (memory)
+        std::string trace_at;  // (VizTracer's file)
+        if (traced) {
+            std::string name = there.starts_with("-m ") ? there.substr(3) : there.substr(there.find_last_of('/') + 1);
+            const std::time_t now = std::time(nullptr);
+            std::tm local{};
+            char when[40];
+            ::localtime_r(&now, &local);
+            std::strftime(when, sizeof when, "-%Y-%m-%d-%H%M%S", &local);
+            const std::string kept = req.keep.empty() ? (cwd.empty() ? std::string(".") : cwd) + "/.blit/profiles/trace" : req.keep;
+            trace_at = kept + "/" + name + when + ".json";
+            sh += py + " -c 'import viztracer' 2>/dev/null || exit 127\n"
+                  "echo VizTracer > \"$out.tool\"\n"
+                  "mkdir -p -- " + q(kept) + " || exit 1\n"
+                  "exec " + py + " -m viztracer --quiet --ignore_frozen -o " + q(trace_at) + " \"$@\"\n";
+        } else if (helped) {
+            // (The runner written beside what it makes, and run in the program's place.)
+            sh += "echo " + std::string(req.kind == ProfileRequest::kPyLines ? "line_profiler" : "blit") + " > \"$out.tool\"\n"
+                  "cat > \"$out.py\" <<'BLIT_PYRUN_END'\n" + req.python_helper + "\nBLIT_PYRUN_END\n"
+                  "export BLIT_PYRUN_ROOT=" + q(req.python_root) + "\n"
+                  "exec " + py + " \"$out.py\" " + helped + " \"$out.json\" \"$@\"\n";
+        } else if (memory)
             sh += "if " + py + " -c 'import memray' 2>/dev/null; then m=\"" + py + " -m memray\"\n"
                   "elif command -v memray >/dev/null 2>&1; then m=memray\n"
                   "else exit 127; fi\n"
@@ -1832,6 +1857,9 @@ struct ProfileJob::Impl {
         if (code == 127 && p->output.find("profiling.sampling") == std::string::npos) {
             clean();
             return fail(memory ? "a Python program's memory is recorded by memray, which is not installed" + where + " (pip install memray, in the project's Python)"
+                        : traced ? "a Python program's calls are traced by VizTracer, which is not installed" + where + " (pip install viztracer, in the project's Python)"
+                        : req.kind == ProfileRequest::kPyLines && p->output.find("line_profiler is not installed") != std::string::npos
+                            ? "each line's time is measured by line_profiler, which is not installed" + where + " (pip install line_profiler, in the project's Python)"
                                : "the program's Python could not be run" + where);
         }
         // Which tool wrote what: its file read (there, through the agent).
@@ -1841,8 +1869,34 @@ struct ProfileJob::Impl {
             if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore);
             tool = last_line(tool);
         }
+        if (traced) {  // (not read here: the Trace tab reads it where it is)
+            clean();
+            Run t;
+            if (!start(remote, {"test", "-s", trace_at}, "", &t, &ignore) || finish(t, nullptr, nullptr) != 0)
+                return fail("VizTracer wrote no trace" + where + (last_line(p->output).empty() ? std::string() : ": " + last_line(p->output)));
+            {
+                std::lock_guard lock(mu);
+                trace = prefix + trace_at;
+            }
+            return set(kDone, "Done");
+        }
         const std::string file = dir + (tool == "Tachyon" || tool == "cProfile" ? "/profile.pstats" : "/profile.json");
         set(kReading, "Reading what " + (tool.empty() ? std::string("it") : tool) + " recorded" + where);
+        if (helped && req.kind != ProfileRequest::kPyLines) {  // (what the runner wrote, kept as it is for the report)
+            Run t;
+            std::string said;
+            if (start(remote, {"cat", file}, "", &t, &ignore)) finish(t, &said, &ignore);
+            if (said.empty()) {
+                clean();
+                return fail("the program ended before what it did could be written" + where + (last_line(p->output).empty() ? std::string() : ": " + last_line(p->output)));
+            }
+            std::lock_guard lock(mu);
+            report = std::move(said);
+        }
+        if (req.kind == ProfileRequest::kPyObjects) {
+            clean();
+            return set(kDone, "Done");
+        }
         Profile got;
         std::string why;
         const bool ok = req.reader && req.reader(prefix + file, {}, &got, &why);
@@ -1862,7 +1916,7 @@ struct ProfileJob::Impl {
         got.when = p->when;
         got.output = p->output;
         got.backend = tool;
-        got.kind = memory ? "memory" : "time";
+        got.kind = memory ? "memory" : req.kind == ProfileRequest::kWaiting ? "waiting" : "time";
 #ifdef __APPLE__
         constexpr bool mac = true;
 #else
@@ -2606,6 +2660,16 @@ std::shared_ptr<Profile> ProfileJob::held() const {
 std::string ProfileJob::database() const {
     std::lock_guard lock(impl_->mu);
     return impl_->database;
+}
+
+std::string ProfileJob::trace() const {
+    std::lock_guard lock(impl_->mu);
+    return impl_->trace;
+}
+
+std::string ProfileJob::report() const {
+    std::lock_guard lock(impl_->mu);
+    return impl_->report;
 }
 
 std::string ProfileJob::error() const {
