@@ -259,6 +259,17 @@ def test_rows(t):
     t.check("saved, its comment and address kept", read(t, "fw.hex"), "// the boot code\n00a00513 00000033\n@8 0000006f\n")
 
 
+def test_custom_instructions(t):
+    """One the folder describes (docs/hdl.md) said as it is described, though the objdump knows no such one."""
+    P = setup(t)
+    os.link(t.path("fw.new"), P + "/build/fw.elf")
+    board(t, "iceprog", {"design": "build/top.asc", "base": "0x1000"})
+    t.write("proj/.blit/instructions.json", '{"instructions": [{"set": "riscv", "syntax": "fir.step {rd}, {rs1}, {rs2}", "encoding": "0000001 rs2 rs1 000 rd 0101011"}]}\n')
+    t.write("proj/fw.hex", "02d5052b 00000593\n")
+    d = dumps(rows(t, "fw.hex", "embwait:memory=fir"))
+    t.check("its row", d[0][-3:-1] if d else d, ["0000  00001000  02d5052b  +...  fir.step a0, a0, a3", "0001  00001004  00000593  ....  word 593"])
+
+
 def test_coe(t):
     """A .coe: its words, one typed, saved."""
     setup(t)

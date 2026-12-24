@@ -321,6 +321,9 @@ it, Delete takes it away), and what the program printed.
   Debug tab lists them under *Instruction breakpoints*). It follows the
   frame chosen. *Show the disassembly at…* shows it at an address, a
   function or what an expression points to instead, until the next stop.
+  [Custom instructions](hdl.md#custom-instructions) that the folder
+  describes have their names in it (of an ELF program on this machine or
+  the board's).
 - **Memory.** *Show memory at…* opens a page of memory (4 KB) where an
   expression points (`&total`, `p`, `0x16fdfe0c8`), the cursor on that
   byte; a length after a comma shows that much instead (`buf, 64`,
