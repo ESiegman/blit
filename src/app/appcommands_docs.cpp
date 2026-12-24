@@ -40,6 +40,10 @@ namespace blit {
 BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Go to page\xE2\x80\xA6", {}, [this] { pdfs().page_ask(); }).needs |= kNeedPdf;
     cmds.own("Refresh the document a script provides", {}, [this] { script_docs().refresh_front(); });
+    cmds.own("Show two PDF pages side by side", {}, [this] { pdfs().spread(); }).needs |= kNeedPdf;
+    cmds.own("Pin the PDF page beside the others", {}, [this] { pdfs().pin(); }).needs |= kNeedPdf;
+    cmds.own("Save the PDF passage to its note", {}, [this] { pdfs().save(false); }).needs |= kNeedPdf;
+    cmds.own("Save the PDF passage to a note\xE2\x80\xA6", {}, [this] { pdfs().save(true); }).needs |= kNeedPdf;
     cmds.own("Search the documentation\xE2\x80\xA6", {}, [this] { docs().search(); });
     cmds.own("Search the document library\xE2\x80\xA6", {}, [this] { doc_library().search(); });
     cmds.own("Find in notes\xE2\x80\xA6", {}, [this] { notes().find(); });

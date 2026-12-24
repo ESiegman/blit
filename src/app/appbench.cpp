@@ -75,6 +75,7 @@
 #include "ir.hpp"
 #include "apptable.hpp"
 #include "apppcap.hpp"
+#include "apphighlight.hpp"
 #include "apppdf.hpp"
 #include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
@@ -2453,13 +2454,13 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdfs().wait();
         } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
-            if (!settle_until([&] { return !doc_library().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
+            if (!settle_until([&] { return !doc_library().busy() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", doc_library().dump("status").c_str());
         } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags: the rows of those tabs
             std::fprintf(stderr, "notes %s\n", arg == "links" ? note_links().dump(NoteLinksFeature::kLinks).c_str() : arg == "tags" ? note_links().dump(NoteLinksFeature::kTags).c_str() : notes().dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
@@ -2560,8 +2561,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", pdfs().dump().c_str());
         } else if (verb == "pdfpage") {  // pdfpage:N, where its page N is drawn
             std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdfs().page_rect(std::atoi(arg.c_str())).c_str());
-        } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
-            std::fprintf(stderr, "%s\n", pdfs().dump_more(verb.substr(3)).c_str());
+        } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline" || verb == "pdfpin") {  // what Cmd+C copied, the web address a link opened, the outline; pdfpin[:TEXT], where the page pinned (TEXT on it) is
+            std::fprintf(stderr, "%s\n", pdfs().dump_more(verb == "pdfpin" ? "pin:" + arg : verb.substr(3)).c_str());
         } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
             settle_until([&] { return !profiling().trace_loading(); }, 20'000);
         } else if (verb == "systracewait") {  // the system call runs ended, bpftrace's output read, and the traces they opened read (20 s at most)

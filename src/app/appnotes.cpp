@@ -326,21 +326,25 @@ void NotesFeature::capture() {
     status_.ask(std::string("Capture a note in ") + kNotesInbox, text, [this, file, line](const std::string& typed) {
         const std::string entry = note_captured(typed, file.empty() || is_remote(file) ? file : full_path(file), line);
         if (entry.empty()) return;
-        std::string why;
-        const std::string at = made_folder(&why);
-        if (at.empty()) return status_.notify(why, 1);
-        auto done = [this](const std::string& wrong) { status_.notify(wrong.empty() ? std::string("Captured in ") + kNotesInbox : wrong, wrong.empty() ? 0 : 2); };
-        if (!workspace_.notes_window().empty() || !other_windows()) return done(captured(entry));
-        // The Notes window's to write, if it is open: Inbox.md may have
-        // changes there that are not saved.
-        tasks_.job([this, entry, at, done](std::stop_token) -> std::function<void()> {
-            InstanceAsk ask;
-            ask.capture = entry;
-            std::string reply;
-            if (!instance_remote(ask, &reply, instance_socket(at), 5000)) return [this, entry, done] { done(captured(entry)); };
-            while (reply.ends_with('\n')) reply.pop_back();
-            return [done, wrong = reply.starts_with("failed ") ? reply.substr(7) : std::string()] { done(wrong); };
-        });
+        add_entry(entry, {}, [this](const std::string& wrong) { status_.notify(wrong.empty() ? std::string("Captured in ") + kNotesInbox : wrong, wrong.empty() ? 0 : 2); });
+    });
+}
+
+void NotesFeature::add_entry(const std::string& entry, const std::string& file, std::function<void(const std::string& wrong)> done) {
+    std::string why;
+    const std::string at = made_folder(&why);
+    if (at.empty()) return done(why);
+    if (own_window() || !other_windows()) return done(captured(entry, file));
+    // The Notes window's to write, if it is open: the note may have
+    // changes there that are not saved.
+    tasks_.job([this, entry, file, at, done = std::move(done)](std::stop_token) -> std::function<void()> {
+        InstanceAsk ask;
+        ask.capture = entry;
+        ask.capture_in = file;
+        std::string reply;
+        if (!instance_remote(ask, &reply, instance_socket(at), 5000)) return [this, entry, file, done] { done(captured(entry, file)); };
+        while (reply.ends_with('\n')) reply.pop_back();
+        return [done, wrong = reply.starts_with("failed ") ? reply.substr(7) : std::string()] { done(wrong); };
     });
 }
 
@@ -350,22 +354,28 @@ Doc* NotesFeature::open_changed(const std::string& path) const {
     return nullptr;
 }
 
-std::string NotesFeature::captured(const std::string& line) {
+std::string NotesFeature::captured(const std::string& line, const std::string& file) {
     std::string why;
     const std::string at = made_folder(&why);
     if (at.empty()) return why;
-    const std::string path = at + "/" + kNotesInbox;
+    const std::string name = file.empty() ? std::string(kNotesInbox) : file, path = at + "/" + name;
+    if (!file.empty()) {  // (another blit's word for it: a note's name, as one typed is)
+        if (note_new_file(file, &why) != file) return why.empty() ? "Not a note's name: " + file : why;
+        if (made_note(file, &why).empty()) return why;
+    }
+    auto after = [&](const std::string& have) { return file.empty() ? note_line_after(have, line) : note_part_after(have, line); };
     // (Open here with changes: put after them, to be saved with them. As it
     // is on disk, the file is written, and read again here as any other is.)
     if (Doc* d = open_changed(path)) {
         const u64 size = d->ed.buf.size();
-        d->ed.apply_remote(size, 0, note_line_after(size ? d->ed.buf.text(size - 1, 1) : std::string(), line));
+        const u64 end = std::min<u64>(size, 2);
+        d->ed.apply_remote(size, 0, after(d->ed.buf.text(size - end, end)));
         status_.redraw();
         return {};
     }
     std::string text = note_new_text(kNotesInbox), err;
-    if (fs_kind(path) != 0 && !fs_read_whole(path, &text, &err, 64u << 20, {})) return std::string(kNotesInbox) + " could not be read: " + err;
-    return write(path, text + note_line_after(text, line));
+    if (fs_kind(path) != 0 && !fs_read_whole(path, &text, &err, 64u << 20, {})) return name + " could not be read: " + err;
+    return write(path, text + after(text));
 }
 
 // The index says something else now: asked again, if the box is open.

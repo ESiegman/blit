@@ -453,6 +453,10 @@ if(BLIT_DEV)
   add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
+  # A PDF's passage as a link names it: written, read back, found again, quoted in a note (tests/pdfpassage_test.cpp).
+  add_executable(blit_pdfpassage_test tests/pdfpassage_test.cpp src/editor/pdfpassage.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_pdfpassage_test PRIVATE blit_core)
+  add_test(NAME pdfpassage COMMAND blit_pdfpassage_test)
   # New notes from templates, the daily notes' days, the Tasks tab's rows, a task ticked in its note, the days one repeats on, what waits for what (tests/notetasks_test.cpp).
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)

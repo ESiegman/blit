@@ -204,6 +204,7 @@
 #include "appfpgause.hpp"
 #include "appforward.hpp"
 #include "apphexdiff.hpp"
+#include "apphighlight.hpp"
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
@@ -807,6 +808,12 @@ struct App::Lent final : AppCore {
     }
     void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
     void pdf_open_beside(const std::string& path, int page, const std::string& find) override {
+        if (pdf_beside(path)) app.pdfs().show(page, find);
+    }
+    void pdf_open_passage(const std::string& path, const PdfPassage& passage) override {
+        if (pdf_beside(path)) app.pdfs().show(passage);
+    }
+    bool pdf_beside(const std::string& path) {
         Pane* where = nullptr;
         size_t at = 0;
         if (!app.find_open(path, &where, &at) && !app.pane_->doc->pdf && !app.pane_->doc->docs) {
@@ -819,8 +826,7 @@ struct App::Lent final : AppCore {
                 app.tab_show(0);
             }
         }
-        if (!app.open_path(path.c_str(), true) || !app.pane_->doc->pdf) return;
-        app.pdfs().show(page, find);
+        return app.open_path(path.c_str(), true) && app.pane_->doc->pdf;
     }
     u32 front_view() override { return app.focus_view_; }
     void frame_now() override { app.frame(); }
@@ -1563,7 +1569,7 @@ struct App::Lent final : AppCore {
         app.set_language(d, lang);
         app.pane_ = keys;
     }
-    bool library_link(const std::string& url) override { return app.doc_library().link(url); }
+    bool library_link(const std::string& url) override { return app.highlights().follow(url) || app.doc_library().link(url); }
     bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
     void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where) override { app.dev_docs().entries(items, where); }
@@ -2097,7 +2103,7 @@ struct App::Lent final : AppCore {
     bool docs_lookup(u64 off) override { return app.docs().lookup(off); }
     void docs_from_hover(const std::string& word, const std::string& markdown) override { app.docs().from_hover(word, markdown); }
     bool markdown_outline() override { return app.docs().markdown_outline(); }
-    bool doc_library_link(const std::string& word) override { return app.doc_library().link(word); }
+    bool doc_library_link(const std::string& word) override { return app.highlights().follow(word) || app.doc_library().link(word); }
     void open_named(std::string name) override { app.open_named(std::move(name)); }
     void ldscript_completions(std::vector<CompletionItem>* out) override { app.embedded().ldscript_completions(out); }
     std::vector<std::string> ldscript_hover(u64 off) override { return app.embedded().ldscript_hover(off); }
@@ -2471,6 +2477,7 @@ struct App::Features {
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, core, core, core, core, core, core, core, core, core, core, core};
+    HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2516,6 +2523,7 @@ SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
+HighlightFeature& App::highlights() { return features().highlighting; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }

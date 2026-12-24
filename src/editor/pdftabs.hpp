@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common.hpp"
 #include "look.hpp"
@@ -21,6 +22,7 @@ namespace blit {
 
 class Renderer;
 struct FrameDesc;
+struct PdfPassage;
 struct PdfView;
 
 class PdfTabs {
@@ -32,6 +34,9 @@ public:
         virtual void redraw() = 0;
         virtual void copy(const std::string& text) = 0;     // into the system's clipboard
         virtual void open_url(const std::string& url) = 0;  // with the system's opener
+        virtual void say(const std::string& what) = 0;
+        // A passage chosen, to be saved to a note (`ask`: to one the user chooses).
+        virtual void save(const std::string& path, const PdfPassage& passage, const std::string& text, bool ask) = 0;
     };
 
     PdfTabs(Host& host, Renderer& gpu);
@@ -78,6 +83,15 @@ public:
     // A page shown (from 0), with what is looked for in it found (and the
     // first found on it or after it chosen); before it is read, once it is.
     void show(PdfView& v, int page, const std::string& find);
+    // A passage shown, chosen, wherever it is now (at once, or once it is read).
+    void show(PdfView& v, const PdfPassage& p);
+    // The passages notes have of it, washed over its pages.
+    void passages(PdfView& v, const std::vector<PdfPassage>& have);
+    // The keys 2, P and s (S): two pages side by side, or not; the page on
+    // show pinned beside the others, or let go; what is chosen to a note.
+    void spread(PdfView& v);
+    void pin(PdfView& v);
+    void save(PdfView& v, bool ask);
     bool text(PdfView& v, const char* text);
     void wheel(PdfView& v, const SDL_MouseWheelEvent& e, float mx, float my, SDL_Keymod mod);
     void pinch(PdfView& v, float by, float mx, float my);
