@@ -61,6 +61,9 @@ void place_kernels(std::vector<KernelResources>* res, const AsmView& v, std::str
 
 // ---------------------------------------------------------------- the code, read
 
+// The function a line of such a text is the heading of ("main:  ; kernel"), "" where it is none.
+std::string_view gpu_function(std::string_view line);
+
 // A GPU's code as a view (each function a label, then its instructions), each
 // line's source line and file (an index into *files; -1 none), and its
 // address (0 for a label, or not known).
@@ -180,12 +183,15 @@ struct GpuVendor {
     std::string program_is;
     std::string (*program)(size_t form);
     GpuListing (*program_read)(const GpuOutput& o);
+    // What a build's own output says of the kernels it compiled (null: such a build says nothing).
+    std::vector<KernelResources> (*build_said)(std::string_view output) = nullptr;
 
     std::string_view (*insn)(std::string_view line);     // an instruction's name (insn_name's)
     std::string (*doc)(std::string_view mnemonic);       // what it does, "" where blit has no words for it
     InsnKind (*kind)(std::string_view insn);
     std::string kinds;               // those it has, in words ("VALU, SMEM, ... each its own colour")
     GpuRegisters registers;
+    bool occupancy = false;          // blit knows its GPUs' limits (gpukit.hpp's occupancy)
 };
 const std::vector<const GpuVendor*>& gpu_vendors();  // in the order of their BLIT_GPU
 const GpuVendor* gpu_vendor(std::string_view name);

@@ -212,10 +212,7 @@ void AsmFeature::isa_fill(Doc& d) {
         // The line as made, with its own colours (and, toned, an instruction's kind's).
         u8 tone = 0;
         if (t.tones && !label) {
-            std::string_view m = l;
-            while (!m.empty() && m.front() == ' ') m.remove_prefix(1);
-            m = m.substr(0, m.find(' '));
-            tone = static_cast<u8>(8 + static_cast<int>(insn_kind(m)));
+            tone = static_cast<u8>(8 + static_cast<int>(t.vendor->kind(l)));
         }
         for (size_t i = 0; i < l.size(); ++i) {
             const u8 st = style_at(a + i);
@@ -224,9 +221,9 @@ void AsmFeature::isa_fill(Doc& d) {
         }
         // A kernel's heading: its resources after it.
         if (label && !t.res.empty()) {
-            const std::string_view name = l.substr(0, l.find(':'));
+            const std::string_view name = gpu_function(l);
             for (const KernelResources& r : t.res)
-                if (r.name == name) {
+                if (!name.empty() && r.name == name) {
                     const std::string said = resource_label(r);
                     if (said.empty()) break;
                     mark(resource_warn(r) ? 7 : 4);
@@ -248,7 +245,7 @@ void AsmFeature::isa_fill(Doc& d) {
             at = static_cast<i64>(k);
             for (size_t j = k; j-- > 0 && k - j < 400;) {
                 const std::string_view l = std::string_view(v.text).substr(starts[j], (j + 1 < lines ? starts[j + 1] - 1 : v.text.size()) - starts[j]);
-                if (!l.empty() && l.back() == ':' && l[0] != ' ' && l[0] != '\t' && l[0] != '.') {
+                if (!gpu_function(l).empty()) {
                     at = static_cast<i64>(j);
                     break;
                 }
@@ -280,7 +277,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = docs_.find_doc(g.doc);
-        if (!d || !d->asmv || !d->asmv->gpu || d->asmv->asking) continue;
+        if (!d || !d->asmv || !d->asmv->vendor || d->asmv->asking) continue;
         IsaUi& u = ui(isa_);
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
         if (row < g.top_line || row >= g.bottom()) continue;
@@ -291,7 +288,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
             n.line = line;
             n.font = fnt.generation();
             n.cells.clear();
-            if (const std::string said = isa_insn_note(line); !said.empty()) {
+            if (const std::string said = isa_insn_note(*d, line); !said.empty()) {
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
                 box.put(fnt, 0, 0, "\xE2\x80\xA2 " + said, kInkMuted);
@@ -312,7 +309,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
     if (s != u.samples_seen) {
         u.samples_seen = s;
         layout_.each_tab([&](Doc& d, bool) {
-            if (d.asmv && d.asmv->gpu && !d.asmv->asking && d.asmv->samples != s) isa_fill(d);
+            if (d.asmv && d.asmv->vendor && !d.asmv->asking && d.asmv->samples != s) isa_fill(d);
         });
     }
     if (u.by_file.empty()) return;
@@ -358,7 +355,7 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
 // The ISA tab's keys (in Vim's Normal mode, or any time without it).
 bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
-    if (!d || !d->asmv || !d->asmv->gpu) return false;
+    if (!d || !d->asmv || !d->asmv->vendor) return false;
     AsmTab& t = *d->asmv;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (workspace_.config().modal) {
@@ -401,7 +398,7 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
         // its line's instructions' together) where a profile has them.
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
         std::string mnemonic;
-        const std::string doc = isa_insn_doc(d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row)), &mnemonic);
+        const std::string doc = isa_insn_doc(*d, d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row)), &mnemonic);
         const Profile* p = perf_.profile_shown();
         if (!p || !p->isa) {
             if (!doc.empty()) return status_.notify(mnemonic + ": " + doc), panels_.key_taken(), true;
@@ -441,10 +438,12 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_T) {
         t.tones = !t.tones;
         isa_fill(*d);
-        status_.notify(t.tones ? "Toned by kind: VALU, SMEM, VMEM, LDS, MFMA, branches and waits each its own colour" : "Tones off");
+        status_.notify(t.tones ? "Toned by kind: " + t.vendor->kinds : "Tones off");
         return panels_.key_taken(), true;
     }
+    if (k.key == SDLK_F) return isa_next_form(), panels_.key_taken(), true;
     if (k.key == SDLK_A || k.key == SDLK_D) {
+        if (!t.vendor->arch) return status_.notify(t.vendor->name + "'s code is the same for every GPU"), panels_.key_taken(), true;
         if (!t.program.empty() && k.key == SDLK_A) {
             if (t.archs.size() < 2) return status_.notify("The program has code for " + (t.archs.empty() ? std::string("no other GPU") : t.archs.front() + " only")), true;
             const auto at = std::find(t.archs.begin(), t.archs.end(), t.arch);
@@ -471,8 +470,8 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
     return false;
 }
 
-// "Show a program's GPU code (ISA)…": its code objects' architectures
-// listed on its machine, then the first's (or blit.opt.gpu.arch's) ISA.
+// "Show a program's GPU code (ISA)…": the architectures it has code for
+// listed on its machine, then the first's (or blit.opt.gpu.arch's) code.
 void AsmFeature::isa_binary_pick() {
     const std::string start = workspace_.build_root();
     status_.ask_file("Show a program's GPU code", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
@@ -497,76 +496,66 @@ void AsmFeature::isa_binary_open(const std::string& program, const std::string& 
         return;
     }
     Doc* d = docs_.new_doc();
-    d->title = "ISA: " + file_name(program);
+    d->title = "ISA: " + file_name(program);  // (whose its code is, and so what it is called, is found out on its machine)
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->program = program;
-    d->asmv->gpu = true;
+    d->asmv->vendor = gpu_vendors().front();
     d->asmv->arch = arch;
     docs_.show_doc(d->id);
     asm_ask(*d);
 }
 
-// A program's ISA made on its machine: its code objects' architectures
-// listed (the first, or the one asked for, taken out and disassembled with
-// its notes), all with ROCm's LLVM programs.
+// Why a vendor's code could not be made or read: what its tools said, under
+// the one that is not there.
+std::string AsmFeature::gpu_failed(const GpuVendor& v, int code, const std::string& err, const std::string& why, const std::string& host) {
+    const GpuSaid said = gpu_said(err);
+    std::string out;
+    if (const std::string& tool = !said.missing.empty() ? said.missing : code == 127 ? v.maker : std::string(); !tool.empty())
+        out = not_installed(tool, host) + (tool == v.maker || v.path_said.starts_with("nor ") ? " (" + v.path_said + ")" : "") + "\n";
+    // (Without what the scripts say to blit itself.)
+    for (size_t at = 0; at < why.size();) {
+        const size_t nl = std::min(why.find('\n', at), why.size() - 1);
+        if (const std::string_view l = std::string_view(why).substr(at, nl + 1 - at); !l.starts_with("blit-gpu")) out += l;
+        at = nl + 1;
+    }
+    return out;
+}
+
+// A program's code listed on its machine, by the tools of the vendor whose
+// GPU it is for, which is found out there: the architecture asked for, else
+// the first there is.
 void AsmFeature::isa_binary_ask(Doc& d) {
     AsmTab& t = *d.asmv;
     std::string host, there;
     const bool far = split_remote(t.program, &host, &there);
-    const std::string path = far ? there : t.program;
     t.asking = true;
-    const u64 id = d.id;
-    // (No architecture chosen: the bundle listed first, the GPU's first then.)
-    std::string script = isa_from_binary_script(path, t.arch.empty() ? "@FIRST@" : t.arch);
-    if (t.arch.empty()) {
-        const std::string find = "a='@FIRST@'; ";
-        script.replace(script.find(find), find.size(),
-                       "a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
-                       "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; ");
-    }
-    tasks_.host_run(host, with_rocm_path({"sh", "-c", script}), far ? parent_of(there) : parent_of(t.program), [this, id, host, far](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run(host, gpu_program_command(far ? there : t.program, t.arch, t.form), far ? parent_of(there) : parent_of(t.program), [this, id = d.id, host, far](int code, const std::string& out, const std::string& err) {
         Doc* const tab = docs_.find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         a.asking = false;
-        // Its architectures (from the bundler's list, on the error stream).
-        std::vector<std::string> archs;
-        std::string said;
-        for (size_t at = 0; at < err.size();) {
-            size_t nl = err.find('\n', at);
-            if (nl == std::string::npos) nl = err.size();
-            const std::string_view l = std::string_view(err).substr(at, nl - at);
-            if (l.starts_with("blit-isa-arch: ")) {
-                for (const std::string& x : bundle_archs(l.substr(15)))
-                    if (std::find(archs.begin(), archs.end(), x) == archs.end()) archs.push_back(x);
-            } else if (l.starts_with("blit-isa: ")) {
-                said += std::string(l.substr(10)) + "\n";
-            }
-            at = nl + 1;
-        }
-        if (!archs.empty()) a.archs = archs;
+        const GpuSaid said = gpu_said(err);
+        if (said.vendor) a.vendor = said.vendor, a.form = std::min(said.form, said.vendor->forms.size() - 1);
+        if (!said.archs.empty()) a.archs = said.archs;
         if (code != 0) {
-            std::string why = !said.empty() ? said : err.empty() ? out : err;
-            if (code == 127 || why.find("not found") != std::string::npos)
-                why = not_installed("clang-offload-bundler", host) + " (ROCm's LLVM: nor in /opt/rocm/llvm/bin)\n" + why;
+            const std::string why = gpu_failed(*a.vendor, code, err, !said.why.empty() ? said.why : err.empty() ? out : err, host);
             a.line.clear();
             panels_.view_fill(tab->id, why.empty() ? "The program's GPU code could not be read." : why, {0}, {4}, 0, 0);
             return;
         }
-        const size_t split = out.find("\n--- notes");
-        IsaView iv = read_objdump(std::string_view(out).substr(0, split));
-        std::vector<KernelResources> res = split == std::string::npos ? std::vector<KernelResources>{} : read_amdgpu_metadata(std::string_view(out).substr(split));
+        GpuListing l = a.vendor->program_read({out, err, {}, a.form});
         const std::string prefix = far ? remote_prefix(host) : std::string();
-        for (std::string& f : iv.files)
+        for (std::string& f : l.code.files)
             if (f.starts_with('/')) f = prefix + f;
-        if (a.arch.empty() || a.arch == "@FIRST@") a.arch = a.archs.empty() ? std::string() : a.archs.front();
-        tab->title = "ISA: " + file_name(a.program) + (a.arch.empty() ? "" : " (" + a.arch + ")");
-        a.files = std::move(iv.files);
-        a.file_of = std::move(iv.file);
-        a.addr = std::move(iv.addr);
-        a.res = std::move(res);
-        a.made = std::move(iv.v);
+        if (!l.arch.empty()) a.arch = l.arch;
+        else if (a.arch = gpu_arch_for(*a.vendor, {a.arch}); a.arch.empty() && !a.archs.empty()) a.arch = a.archs.front();
+        tab->title = a.vendor->forms[a.form] + ": " + file_name(a.program) + (a.arch.empty() ? "" : " (" + a.arch + ")");
+        a.files = std::move(l.code.files);
+        a.file_of = std::move(l.code.file);
+        a.addr = std::move(l.code.addr);
+        a.res = std::move(l.res);
+        a.made = std::move(l.code.v);
         if (a.made.text.empty()) a.made.text = "(no code)", a.made.line = {0}, a.made.off = {0}, a.made.style = {4};
         a.samples = nullptr;
         isa_fill(*tab);
@@ -574,20 +563,29 @@ void AsmFeature::isa_binary_ask(Doc& d) {
     });
 }
 
-// A build's run has ended: clang's kernel resource remarks in what it
-// printed (-Rpass-analysis=kernel-resource-usage, the HIP template's
-// "resources" switch) become the labels after the kernels' definitions.
+// A build's run has ended: what it printed of its kernels' resources
+// (clang's -Rpass-analysis=kernel-resource-usage, the HIP template's
+// "resources" switch; nvcc's -res-usage) becomes the labels after their
+// definitions. Where it did not say where those are, they are looked for in
+// the open files that are the same vendor's.
 void AsmFeature::isa_build_output(u64 term, const std::string& dir) {
     const Doc* d = docs_.find_doc(term);
     if (!d || !d->term) return;
     TermLines lines;
     if (!panels_.term_lines(*d, &lines)) return;
-    if (lines.text.find("kernel-resource-usage") == std::string::npos) return;
-    std::vector<KernelResources> res = read_resource_remarks(lines.text);
     std::string host, there;
     const bool far = split_remote(dir, &host, &there);
+    std::vector<KernelResources> res;
+    for (const GpuVendor* const v : gpu_vendors()) {
+        std::vector<KernelResources> said = v->build_said ? v->build_said(lines.text) : std::vector<KernelResources>();
+        if (std::ranges::any_of(said, [](const KernelResources& r) { return r.file.empty(); }))
+            for (const Doc* const open : docs_.open_docs())
+                if (!open->ed.path.empty() && !open->asmv && !open->term && gpu_vendor_of({}, open->ed.path) == v) place_kernels(&said, {}, open->ed.buf.text(0, open->ed.buf.size()), full_path(open->ed.path));
+        res.insert(res.end(), std::make_move_iterator(said.begin()), std::make_move_iterator(said.end()));
+    }
+    if (res.empty()) return;
     for (KernelResources& r : res)
-        if (!r.file.empty() && !r.file.starts_with('/')) r.file = (far ? there : dir) + "/" + r.file;
+        if (!r.file.empty() && !r.file.starts_with('/') && !is_remote(r.file)) r.file = (far ? there : dir) + "/" + r.file;
     if (far)
         for (KernelResources& r : res)
             if (r.file.starts_with('/')) r.file = remote_prefix(host) + r.file;
@@ -662,8 +660,8 @@ std::string AsmFeature::isa_labels_dump() {
 std::string AsmFeature::isa_dump() {
     bool pending = false;  // (an assembly tab whose command is still being looked for, on a worker: whether it is the GPU's is not known yet)
     for (Doc* d : docs_.open_docs()) {
-        if (d->asmv && !d->asmv->gpu && d->asmv->asking) pending = true;
-        if (!d->asmv || !d->asmv->gpu) continue;
+        if (d->asmv && !d->asmv->vendor && d->asmv->asking) pending = true;
+        if (!d->asmv || !d->asmv->vendor) continue;
         if (d->asmv->asking) return "asking";
         std::string out = d->title + "\n";
         const u64 n = std::min<u64>(400, d->ed.buf.line_count());
@@ -710,7 +708,7 @@ void AsmFeature::triton_open(const TritonKernel& k) {
     d->asmv->source = source;
     d->asmv->path = k.source.empty() ? k.assembly : k.source;
     d->asmv->listing = k.assembly;
-    d->asmv->gpu = true;
+    d->asmv->vendor = gpu_vendor("AMD");
     d->asmv->arch = k.arch;
     docs_.show_doc(d->id);
     input_.keys_back(editing);

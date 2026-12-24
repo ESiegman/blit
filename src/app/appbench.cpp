@@ -2129,7 +2129,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::string note;
             if (Doc* d = pane_->doc; d && d->asmv) {
                 const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
-                note = assembly().isa_insn_note(d->ed.buf.text(at, d->ed.line_end(l) - at));
+                note = assembly().isa_insn_note(*d, d->ed.buf.text(at, d->ed.line_end(l) - at));
             }
             std::fprintf(stderr, "%s\n", note.empty() ? "none" : note.c_str());
         } else if (verb == "gpukitdump") {  // gpukitdump:choices|clangd|sweep, the GPU tools' state (appgpukit.cpp)

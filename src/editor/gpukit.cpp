@@ -12,6 +12,7 @@
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
+#include "gpucode.hpp"
 #include "isa.hpp"
 #include "json.hpp"
 #include "match.hpp"
@@ -306,8 +307,6 @@ std::string_view uncommented(std::string_view l) {
     return l;
 }
 
-bool function_label(std::string_view l) { return !l.empty() && l.back() == ':' && std::string_view(" \t.$%").find(l[0]) == std::string_view::npos; }
-
 }  // namespace
 
 std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
@@ -358,7 +357,7 @@ std::string isa_normalized(std::string_view text, const GpuRegisters& written) {
     each_line(text, [&](std::string_view raw) {
         const std::string_view l = uncommented(raw);
         if (trim(l).empty()) return;
-        if (function_label(l)) {
+        if (!gpu_function(l).empty()) {
             regs.clear(), next.clear(), labels.clear();
             out += std::string(l) + "\n";
             return;
@@ -411,8 +410,8 @@ std::vector<std::string> isa_functions(std::string_view text) {
     std::vector<std::string> out;
     each_line(text, [&](std::string_view raw) {
         const std::string_view l = uncommented(raw);
-        if (function_label(l)) {
-            std::string n(l.substr(0, l.size() - 1));
+        if (const std::string_view f = gpu_function(l); !f.empty()) {
+            std::string n(f);
             if (std::find(out.begin(), out.end(), n) == out.end()) out.push_back(std::move(n));
         }
     });
@@ -424,7 +423,7 @@ std::string isa_function_text(std::string_view text, std::string_view name) {
     bool in = false;
     each_line(text, [&](std::string_view raw) {
         const std::string_view l = uncommented(raw);
-        if (function_label(l)) in = l.substr(0, l.size() - 1) == name;
+        if (const std::string_view f = gpu_function(l); !f.empty()) in = f == name;
         if (in) out += std::string(raw) + "\n";
     });
     return out;

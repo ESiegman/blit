@@ -107,14 +107,10 @@ std::vector<std::string> overlay(const std::string& root) {
 
 std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
-// A line's instruction's name: past the ISA tab's columns of samples (to "│ "), its first word.
-std::string mnemonic_of(std::string_view l) {
-    if (const size_t bar = l.find("\xE2\x94\x82 "); bar != std::string_view::npos) l = l.substr(bar + 4);
-    while (!l.empty() && (l.front() == ' ' || l.front() == '\t')) l.remove_prefix(1);
-    const size_t end = l.find_first_of(" \t");
-    std::string m(l.substr(0, end));
-    if (m.empty() || m.back() == ':' || m.front() == '.' || m.front() == ';') return {};
-    return m;
+// A line of an ISA tab past its columns of samples (to "│ ").
+std::string_view past_columns(std::string_view l) {
+    const size_t bar = l.find("\xE2\x94\x82 ");
+    return bar == std::string_view::npos ? l : l.substr(bar + 4);
 }
 
 // A doc's first sentence, for the note beside the line.
@@ -145,9 +141,12 @@ std::string AsmFeature::gpu_choice_root() const {
 
 // The architecture clangd and the ISA tab compile a GPU's code for, where
 // nothing names one: the first of those chosen for the project.
-std::string AsmFeature::gpu_project_arch() const {
+std::string AsmFeature::gpu_project_archs() const {
     const std::string root = gpu_choice_root();
-    const std::string archs = root.empty() ? std::string() : cmake_choice(root, "gpu archs");
+    return root.empty() ? std::string() : cmake_choice(root, "gpu archs");
+}
+std::string AsmFeature::gpu_project_arch() const {
+    const std::string archs = gpu_project_archs();
     return archs.substr(0, archs.find(';'));
 }
 
@@ -332,17 +331,16 @@ void AsmFeature::isa_occupancy() {
     q.arch = gpu_project_arch().empty() ? workspace_.config().gpu_arch : gpu_project_arch();
     const KernelResources* r = nullptr;
     Doc* d = docs_.front_doc();
-    if (d && d->asmv && d->asmv->gpu) {
+    if (d && d->asmv && d->asmv->vendor) {
         AsmTab& t = *d->asmv;
+        if (!t.vendor->occupancy) return status_.notify("The waves a GPU can hold are worked out from limits blit knows for AMD's GPUs only: this is " + t.vendor->name + "'s code", 1);
         q.arch = t.arch;
         // (The kernel whose heading is the nearest above the cursor.)
         for (u64 row = d->ed.buf.line_of(d->ed.cursor()) + 1; row-- > 0 && !r;) {
-            std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));
-            if (const size_t bar = l.find("\xE2\x94\x82 "); bar != std::string::npos) l = l.substr(bar + 4);
-            const size_t colon = l.find(':');
-            if (l.empty() || l[0] == ' ' || l[0] == '.' || colon == std::string::npos) continue;
+            const std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));
+            const std::string_view name = gpu_function(past_columns(l));
             for (const KernelResources& k : t.res)
-                if (k.name == l.substr(0, colon)) r = &k;
+                if (!name.empty() && k.name == name) r = &k;
         }
         if (!r && !t.res.empty()) r = &t.res.front();
     } else if (d && !d->ed.path.empty() && isa_) {
@@ -350,13 +348,14 @@ void AsmFeature::isa_occupancy() {
         const u64 row = d->ed.buf.line_of(d->ed.cursor()) + 1;
         if (list)
             for (const KernelResources& k : *list)
-                if (k.line && k.line <= row && (!r || k.line > r->line)) r = &k;
+                if (k.line && k.line <= row && k.count("vgpr") >= 0 && (!r || k.line > r->line)) r = &k;
     }
     GpuKitUi& u = kit(gpukit_);
     std::string line;
     if (r) {
-        q.vgprs = std::max(0, r->vgpr), q.agprs = std::max(0, r->agpr), q.sgprs = std::max(0, r->sgpr), q.lds = std::max(0, r->lds);
-        if (r->wave > 0) q.wave = r->wave;
+        auto count = [&](std::string_view what) { return static_cast<int>(std::max<i64>(0, r->count(what))); };
+        q.vgprs = count("vgpr"), q.agprs = count("agpr"), q.sgprs = count("sgpr"), q.lds = count("lds");
+        if (count("wave") > 0) q.wave = count("wave");
         if (q.arch.empty() || q.arch == "native") q.arch = "gfx942";
         line = occupancy_ask_text(q);
     } else {
@@ -469,7 +468,10 @@ void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::st
     std::vector<u32> doff;
     std::vector<u8> dstyle;
     i64 first = 0;
-    diff_text(isa_normalized(was), isa_normalized(now), &diff, &doff, &dstyle, &first);
+    const Doc* const of = docs_.find_doc(from);
+    if (!of || !of->asmv || !of->asmv->vendor) return;
+    const GpuRegisters& written = of->asmv->vendor->registers;
+    diff_text(isa_normalized(was, written), isa_normalized(now, written), &diff, &doff, &dstyle, &first);
     Pane* where = layout_.tab_split(from);
     if (!where) return;
     Pane* const keep = input_.keys_split();
@@ -490,11 +492,29 @@ void AsmFeature::isa_diff_show(u64 from, const std::string& title, const std::st
     frame_.theme_pick();
 }
 
+namespace {
+constexpr const char* kNoIsa = "Not an ISA tab: \"Show the assembly beside the file\" on a GPU's file (HIP, CUDA, Metal, a shader) opens one";
+}
+
+// "Show another form of the GPU code": an ISA tab's (the one in front, or
+// the front file's), its vendor's next kind of code.
+void AsmFeature::isa_next_form() {
+    Doc* const d = asm_tab_of(docs_.front_doc());
+    if (!d || !d->asmv || !d->asmv->vendor) return status_.notify(kNoIsa, 1);
+    AsmTab& t = *d->asmv;
+    const std::vector<std::string>& forms = t.vendor->forms;
+    if (forms.size() < 2 || !t.listing.empty()) return status_.notify(t.vendor->name + "'s code has " + (t.listing.empty() ? "one form: " : "been kept in one form: ") + forms[t.form]);
+    t.form = (t.form + 1) % forms.size();
+    kit(gpukit_).made.erase(d->id);  // (not one to compare with what it was)
+    t.placed = false;
+    asm_ask(*d);
+}
+
 // "Compare the ISA with its build before": the ISA tab in front's code
 // against what it was before it was last made (the file saved since).
 void AsmFeature::isa_compare_before() {
     Doc* d = docs_.front_doc();
-    if (!d || !d->asmv || !d->asmv->gpu) return status_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    if (!d || !d->asmv || !d->asmv->vendor) return status_.notify(kNoIsa, 1);
     GpuKitUi& u = kit(gpukit_);
     const auto it = u.made.find(d->id);
     if (it == u.made.end() || it->second.second.empty()) return status_.notify("Made once so far: save the file (or choose another architecture) and it is made again", 1);
@@ -505,7 +525,7 @@ void AsmFeature::isa_compare_before() {
 // "Compare two kernels of the ISA…": two of the tab's functions, chosen in turn.
 void AsmFeature::isa_compare_kernels() {
     Doc* d = docs_.front_doc();
-    if (!d || !d->asmv || !d->asmv->gpu) return status_.notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    if (!d || !d->asmv || !d->asmv->vendor) return status_.notify(kNoIsa, 1);
     const std::vector<std::string> fns = isa_functions(d->asmv->made.text);
     if (fns.size() < 2) return status_.notify("The ISA has " + std::string(fns.empty() ? "no kernels" : "one kernel") + ": nothing to compare it with", 1);
     const u64 id = d->id;
@@ -527,18 +547,19 @@ void AsmFeature::isa_compare_kernels() {
 }
 
 // The note beside an ISA tab's cursor line: what its instruction does.
-std::string AsmFeature::isa_insn_note(const std::string& line) {
-    const std::string doc = isa_insn_doc(line, nullptr);
+std::string AsmFeature::isa_insn_note(const Doc& d, const std::string& line) {
+    const std::string doc = isa_insn_doc(d, line, nullptr);
     return doc.empty() ? std::string() : first_sentence(doc);
 }
 
 // What an instruction does: init.lua's words for it (blit.gpu.insns), else blit's.
-std::string AsmFeature::isa_insn_doc(const std::string& line, std::string* mnemonic) {
-    const std::string m = mnemonic_of(line);
+std::string AsmFeature::isa_insn_doc(const Doc& d, const std::string& line, std::string* mnemonic) {
+    if (!d.asmv || !d.asmv->vendor) return {};
+    const std::string m(d.asmv->vendor->insn(past_columns(line)));
     if (mnemonic) *mnemonic = m;
     if (m.empty()) return {};
     if (std::string own = perf_.script_gpu_insn(m); !own.empty()) return own;
-    return insn_doc(m);
+    return d.asmv->vendor->doc(m);
 }
 
 // ---------------------------------------------------------------- hipify and the porting lint

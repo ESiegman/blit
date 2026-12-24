@@ -6,8 +6,8 @@
 
 #include "asm.hpp"
 #include "common.hpp"
+#include "gpucode.hpp"
 #include "ir.hpp"
-#include "isa.hpp"
 
 namespace blit {
 
@@ -46,9 +46,10 @@ struct AsmTab {
     // file it is of (`path` a copy of its text as it is, unsaved or not,
     // written again each time it is made). Its options are `extra`.
     std::string cc, of;
-    // The GPU's code (an ISA tab): the architecture it is for, those the
-    // file's command names, and each kernel's registers and memory.
-    bool gpu = false;
+    // The GPU's code (an ISA tab): whose GPU (null: not such a tab), the
+    // architecture it is for, those the file's command names, and each
+    // kernel's registers and memory. (`form`: which of its vendor's.)
+    const GpuVendor* vendor = nullptr;
     std::string arch;
     std::vector<std::string> archs;
     std::vector<KernelResources> res;

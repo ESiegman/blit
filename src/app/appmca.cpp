@@ -37,7 +37,7 @@ std::string mca_find() {
 void McaFeature::analyze() {
     Doc* d = docs_.front_doc();
     Doc* tab = perf_.asm_tab_of(d);
-    if (!tab || !tab->asmv || tab->asmv->kind != AsmKind::kAssembly || tab->asmv->gpu || !tab->asmv->program.empty())
+    if (!tab || !tab->asmv || tab->asmv->kind != AsmKind::kAssembly || tab->asmv->vendor || !tab->asmv->program.empty())
         return status_.notify("No assembly beside this file: Show the assembly beside the file first (llvm-mca models a CPU's, not a GPU's)", 1);
     const AsmTab& t = *tab->asmv;
     const Editor& ed = d->ed;

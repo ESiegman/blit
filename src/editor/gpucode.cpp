@@ -128,7 +128,7 @@ void place_kernels(std::vector<KernelResources>* res, const AsmView& v, std::str
     std::string_view in;
     size_t row = 0;
     each_line(v.text, [&](std::string_view l) {
-        if (const size_t colon = l.find(':'); !l.empty() && l[0] != ' ' && l[0] != '.' && l[0] != '$' && l[0] != '%' && colon != std::string_view::npos) in = l.substr(0, colon);
+        if (const std::string_view f = gpu_function(l); !f.empty()) in = f;
         if (const auto places = v.places.of(row); !in.empty() && !places.empty() && same_source(v.places.files[places.back().file], path)) first.try_emplace(std::string(in), places.back().line);
         ++row;
     });
@@ -161,6 +161,13 @@ i64 GpuShared::of(std::string_view function) const {
 }
 
 // ---------------------------------------------------------------- the code, written
+
+std::string_view gpu_function(std::string_view line) {
+    if (line.empty() || std::string_view(" \t.$%;(").find(line[0]) != std::string_view::npos) return {};
+    const size_t colon = line.find(':');
+    if (colon == std::string_view::npos || (colon + 1 < line.size() && line[colon + 1] != ' ' && line[colon + 1] != '\r')) return {};
+    return line.substr(0, colon);
+}
 
 void GpuText::mark(u8 style) {
     AsmView& v = iv_.v;
@@ -316,7 +323,7 @@ std::vector<std::string> gpu_program_command(const std::string& program, const s
     for (const GpuVendor* v : gpu_vendors()) {
         path += v->path;
         const size_t f = form < v->forms.size() ? form : 0;
-        const std::string body = "a=" + sh_quote(gpu_arch_for(*v, {arch})) + "; echo " + sh_quote("blit-gpu: " + v->name + " " + std::to_string(f)) + " >&2\n" + v->program(f) + "\n";
+        const std::string body = "a=" + sh_quote(arch == "native" ? std::string() : gpu_arch_for(*v, {arch})) + "; echo " + sh_quote("blit-gpu: " + v->name + " " + std::to_string(f)) + " >&2\n" + v->program(f) + "\n";
         if (v->program_is.empty()) {
             last = body;
             continue;
