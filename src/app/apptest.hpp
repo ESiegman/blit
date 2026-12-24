@@ -38,7 +38,9 @@ class TestChecks;
 struct TestCase;
 class TestGolden;
 struct GoldenTrial;
+struct PropReplaying;
 class TestHardware;
+class TestProps;
 class TestStress;
 struct StressHooks;
 struct TestSeed;
@@ -53,7 +55,8 @@ public:
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
     void sync();
     // (trial: run to have the expected files written again, to be looked over: apptestgolden.hpp)
-    void run(const std::vector<size_t>& which, bool coverage = false, const std::shared_ptr<const GoldenTrial>& trial = {});
+    void run(const std::vector<size_t>& which, bool coverage = false, const std::shared_ptr<const GoldenTrial>& trial = {},
+             const std::shared_ptr<const PropReplaying>& replay = {});  // (replay: one test, on one case that failed: apptestprops.hpp)
     void run_touched();  // the tests the change touches (testpick.hpp)
     void run_failed();
     void run_here();
@@ -62,6 +65,10 @@ public:
     void locate_fault();
     void feature_lines();
     void hypothesis_show();
+    void property_replay(bool debugged, bool in_tab = false);  // (a property-based test's failing case, run again alone, or in the debugger)
+    void property_save();                 // (written into the test's file)
+    void fixtures_show();                 // (what the tests need set up, as a graph with what each cost)
+    void fixtures_settle();               // (the tests: until it is drawn)
     std::string located_dump();
     void reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
     void doc_closed(u64 doc);  // (where its tests are defined, let go)
@@ -132,6 +139,8 @@ private:
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
     std::vector<size_t> meant(bool in_tab);
+    i64 property_meant(bool in_tab);  // (the test whose failing case is meant; -1: none, and said)
+    static bool plugins_write(const std::string& dir);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)
     void suites_took(const std::vector<size_t>& failed, bool alone);  // (tests that are files of checks, failed: each check read, a problem at its line; alone: the run had no others)
@@ -152,6 +161,7 @@ private:
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::unique_ptr<TestHardware> hardware_;
     std::unique_ptr<TestGolden> golden_;
+    std::unique_ptr<TestProps> props_;
     std::unique_ptr<TestStress> stress_;
     std::shared_ptr<TestUi> testui_;
     u64 gen_ = 1;  // counts up whenever what the Tests tab shows may have changed

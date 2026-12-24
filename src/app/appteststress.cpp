@@ -63,6 +63,19 @@ std::string why_not(const TestCase& t) {
 
 }  // namespace
 
+std::string test_tmp(const std::string& root) {
+    std::string host, there;
+    if (split_remote(root, &host, &there)) {
+        std::string in;
+        const std::shared_ptr<Remote> r = remote_for(root, &in);
+        return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
+    }
+    std::error_code ec;
+    std::string t = std::filesystem::temp_directory_path(ec).string();
+    while (t.size() > 1 && t.ends_with('/')) t.pop_back();
+    return t.empty() ? "/tmp" : t;
+}
+
 TestStress::TestStress(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, TermAccess& terms, StressHooks hooks)
     : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), terms_(terms), hooks_(std::move(hooks)) {}
 
@@ -73,19 +86,7 @@ std::string TestStress::name() const {
     return n.substr(0, n.find('[')) + " (" + std::to_string(of_.tests.size()) + " tests)";
 }
 
-// The folder for temporary files where the tests run, as blit names it.
-std::string TestStress::tmp() const {
-    std::string host, there;
-    if (split_remote(of_.root, &host, &there)) {
-        std::string in;
-        const std::shared_ptr<Remote> r = remote_for(of_.root, &in);
-        return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
-    }
-    std::error_code ec;
-    std::string t = std::filesystem::temp_directory_path(ec).string();
-    while (t.size() > 1 && t.ends_with('/')) t.pop_back();
-    return t.empty() ? "/tmp" : t;
-}
+std::string TestStress::tmp() const { return test_tmp(of_.root); }
 
 // The folder of the pytest plugin that takes the seed: in blit's cache there,
 // kept (a seed is debugged after the runs' own folder has gone).
