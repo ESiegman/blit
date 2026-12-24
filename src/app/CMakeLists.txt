@@ -288,6 +288,7 @@ add_executable(blit
   appserial.cpp
   appsession.cpp
   appsettings.cpp
+  appshader.cpp
   appshape.cpp
   appshare.cpp
   appsim.cpp

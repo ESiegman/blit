@@ -293,6 +293,17 @@ if(BLIT_DEV)
   add_executable(blit_audio_test tests/audio_test.cpp src/editor/audiofile.cpp src/editor/audioview.cpp src/editor/fft.cpp)
   target_link_libraries(blit_audio_test PRIVATE blit_core)
   add_test(NAME audiofile COMMAND blit_audio_test)
+  # A shader run live: what its SPIR-V wants, its language and compilers, its inputs (tests/spirvread_test.cpp, shaderlang_test.cpp, shaderinputs_test.cpp).
+  add_executable(blit_spirvread_test tests/spirvread_test.cpp src/gpu/spirvread.cpp)
+  target_include_directories(blit_spirvread_test PRIVATE src/gpu)
+  target_link_libraries(blit_spirvread_test PRIVATE blit_core)
+  add_test(NAME spirvread COMMAND blit_spirvread_test ${CMAKE_SOURCE_DIR}/tests/shaders)
+  add_executable(blit_shaderlang_test tests/shaderlang_test.cpp src/editor/shaderlang.cpp)
+  target_link_libraries(blit_shaderlang_test PRIVATE blit_core)
+  add_test(NAME shaderlang COMMAND blit_shaderlang_test)
+  add_executable(blit_shaderinputs_test tests/shaderinputs_test.cpp src/editor/shaderinputs.cpp src/editor/shaderlang.cpp)
+  target_link_libraries(blit_shaderinputs_test PRIVATE blit_core)
+  add_test(NAME shaderinputs COMMAND blit_shaderinputs_test)
   # The wave tab's rows made by scripts and models, and timing violations out of simulators' logs.
   add_executable(blit_timinglog_test tests/timinglog_test.cpp src/editor/timinglog.cpp)
   target_link_libraries(blit_timinglog_test PRIVATE blit_archive blit_lsp blit_core)
@@ -2062,6 +2073,8 @@ if(BLIT_DEV)
     blit_drive_test(binaries)
     # Sound files as signals (appaudio.cpp): WAVs and raw samples, zoomed, a tone at its frequency.
     blit_drive_test(audio)
+    # A shader run live (appshader.cpp): saved, broken, hung, its inputs changed, through stand-ins for the compilers and the ones there are.
+    blit_drive_test(shader)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
     blit_drive_test(abi)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).

@@ -13,11 +13,12 @@ if(APPLE)
   # (Objective-C whatever C's compiler is: once C is on too, CMake would
   # give the .m files to it, and GCC, where CC names it, cannot read
   # the SDK's headers.)
-  set_source_files_properties(gpu_metal.m macapp.m picture_mac.m spell_mac.m watch_mac.m PROPERTIES LANGUAGE OBJC)
+  set_source_files_properties(gpu_metal.m macapp.m picture_mac.m shader_metal.m spell_mac.m watch_mac.m PROPERTIES LANGUAGE OBJC)
   add_library(blit_gpu STATIC
     gpu_metal.m
     macapp.m
     picture_mac.m
+    shader_metal.m
     spell_mac.m
     watch_mac.m
   )
@@ -34,6 +35,9 @@ else()
   add_library(blit_gpu STATIC
     gpu_vulkan.cpp
     picture_linux.cpp
+    shader_vulkan.cpp
+    spirvread.cpp
+    vulkan_pick.cpp
   )
   target_include_directories(blit_gpu SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/third_party/vulkan-headers/include)
   target_link_libraries(blit_gpu PUBLIC ${BLIT_VULKAN_LOADER} SDL3::SDL3 blit_base)
