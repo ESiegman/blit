@@ -92,19 +92,19 @@ def ids(t, *files):
 def test_only_what_changed(t):
     T = setup(t, rules=RULES % "there")
     got = run(t, FETCH + ";" + FETCH)
-    t.check("the files the rules name, then none of them again", said(got, "Fetched", "Nothing"), "Fetched 2 files from box: build/fw.elf and fpga/top.bit, in ~/home/fetched / Nothing to fetch from box: 2 files unchanged")
+    t.check("the files the rules name, then none of them again", said(got, "Fetched", "Nothing"), "Fetched 2 files from box: build/fw.elf and fpga/top.bit, in ~/fetched / Nothing to fetch from box: 2 files unchanged")
     t.check("in the project's folders here", fetched(t), "build/fw.elf=x fpga/top.bit=s")
     # One changed, one only touched (a build that wrote the same again).
     before = ids(t, "fpga/top.bit")
     flash.mkelf(t, T + "/build/fw.elf", "B", "y")
     os.utime(T + "/fpga/top.bit")
-    t.check("one changed: it alone", said(run(t, FETCH), "Fetched"), "Fetched 1 file from box: build/fw.elf (1 unchanged), in ~/home/fetched")
+    t.check("one changed: it alone", said(run(t, FETCH), "Fetched"), "Fetched 1 file from box: build/fw.elf (1 unchanged), in ~/fetched")
     t.check("(the other left as it was)", [fetched(t), ids(t, "fpga/top.bit") == before], ["build/fw.elf=y fpga/top.bit=s", True])
     # The same size and time, another content.
     st = os.stat(T + "/fpga/top.bit")
     t.write("there/fw/fpga/top.bit", "bitz")
     os.utime(T + "/fpga/top.bit", ns=(st.st_atime_ns, st.st_mtime_ns))
-    t.check("one with the same size and time, changed", said(run(t, FETCH), "Fetched"), "Fetched 1 file from box: fpga/top.bit (1 unchanged), in ~/home/fetched")
+    t.check("one with the same size and time, changed", said(run(t, FETCH), "Fetched"), "Fetched 1 file from box: fpga/top.bit (1 unchanged), in ~/fetched")
     # One no longer made there.
     os.remove(T + "/fpga/top.bit")
     t.check("one gone there: gone here", [said(run(t, FETCH), "Nothing"), fetched(t)], ["Nothing to fetch from box: 1 file unchanged; no longer made there, taken away here: fpga/top.bit", "build/fw.elf=y"])
@@ -141,7 +141,7 @@ def test_a_container(t):
     t.write("state-docker/box", "true\n")
     env = {"BLIT_DOCKER": os.path.join(t.here, "fake-docker.sh"), "BLIT_FAKE_DOCKER_STATE": t.path("state-docker"), "BLIT_FAKE_DOCKER_LOG": t.path("docker-log"), "BLIT_FAKE_HOME": t.path("there")}
     got = run(t, FETCH, at="docker://box", env=env)
-    t.check("from a container", [said(got, "Fetched"), fetched(t)], ["Fetched 3 files from docker:box: big.bit, build/fw.elf and fpga/top.bit, in ~/home/fetched", "big.bit=b build/fw.elf=x fpga/top.bit=s"])
+    t.check("from a container", [said(got, "Fetched"), fetched(t)], ["Fetched 3 files from docker:box: big.bit, build/fw.elf and fpga/top.bit, in ~/fetched", "big.bit=b build/fw.elf=x fpga/top.bit=s"])
 
 
 def test_the_rules_file(t):
@@ -183,7 +183,7 @@ def test_an_image_no_rule_names(t):
     t.check("fetched for the flash", [said(got, "Fetched"), got[-1], fetched(t)], ["Fetched 1 file from box: build/fw.elf", flash.PROBE_RS, "build/fw.elf=x"])
     flash.mkelf(t, T + "/build/fw.elf", "B", "y")
     t.write("there/fw/.blit/sync.toml", RULES % "here")
-    t.check("with the rest after", [said(run(t, FETCH), "Fetched"), fetched(t)], ["Fetched 2 files from box: build/fw.elf and fpga/top.bit, in ~/home/fetched", "build/fw.elf=y fpga/top.bit=s"])
+    t.check("with the rest after", [said(run(t, FETCH), "Fetched"), fetched(t)], ["Fetched 2 files from box: build/fw.elf and fpga/top.bit, in ~/fetched", "build/fw.elf=y fpga/top.bit=s"])
 
 
 def test_an_esp32_flashed_here(t):

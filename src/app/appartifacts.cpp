@@ -49,12 +49,12 @@ void ArtifactsFeature::start(bool asked) {
     running_ = true;
     tasks_.job([this, root, r, asked](std::stop_token stop) -> std::function<void()> {
         SyncDone d = sync_fetch(root, r, {}, stop);
-        return [this, root, asked, d = std::move(d)] {
+        return [this, root, asked, to = r.to, d = std::move(d)] {
             running_ = false;
             std::string host, there;
             split_remote(root, &host, &there);
             std::string said = sync_said(d, host);
-            if (!d.copied.empty()) said += ", in " + d.folder;
+            if (!d.copied.empty() && !to.empty()) said += ", in " + to;
             if (asked || !d.why.empty() || !d.copied.empty() || !d.removed.empty()) status_.notify(said, d.why.empty() ? 0 : 1);
             if (std::exchange(again_, {}) == workspace_.build_root() && !build_.sync_rules().files.empty()) start(false);
         };
