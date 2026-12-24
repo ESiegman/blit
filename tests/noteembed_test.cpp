@@ -127,6 +127,21 @@ void test_lines() {
     check("drawn in a frame", drawn, "x\n\n\xE2\x96\x8F y\n\xE2\x96\x8F\n\xE2\x96\x8F z\n");
 }
 
+void test_blocks() {
+    notes["Spec.md"] = "# Spec\n\nThe rate is 16. ^rate\n\n- Out\n    - Far in ^in\n        - under\n\n| Id | Says |\n|---|---|\n| one | 1 ^one |\n| two | ^REQ-2 |\n\n## Rx ^REQ-3\n\nIt reads. ^REQ-1\n";
+    check("a block", shown("![[Spec#^rate]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA rate](note:Spec.md#%5Erate)**\n>\n> The rate is 16.");
+    check("an item, from the edge", shown("![[Spec#^in]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA in](note:Spec.md#%5Ein)**\n>\n> - Far in\n>     - under");
+    check("a row, with its table", shown("![[Spec#^REQ-2]]"), "> [!embed]\n> **[Spec \xE2\x80\xBA REQ\\-2](note:Spec.md#%5EREQ-2)**\n>\n> | Id | Says |\n> |---|---|\n> | one | 1 |\n> | two | `REQ-2` |");
+    check("none such", shown("![[Spec#^gone]]"), "[Spec \xE2\x80\xBA gone](note:Spec.md#%5Egone) *(it has no such block)*");
+    check("a link to one", shown("[[Spec#^rate]] [[Spec#^rate|this]]"), "[Spec\\, rate](note:Spec.md#%5Erate) [this](note:Spec.md#%5Erate)");
+    check("ids: a requirement's shown, another's not", shown("One. ^a\n\nTwo. ^REQ-1\n\n## Rx ^REQ-3"), "One.\n\nTwo. `REQ-1`\n\n## Rx <a id=\"rx\"></a>`REQ-3`");
+    check("a link to one in the same note", shown("[[#^A]] [[#^t]]\n\nOne. ^a\n\n| x |\n|---|\n\n^t"),
+          "[A](#^a) [t](#^t)\n\nOne. <a id=\"^a\"></a>\n\n<a id=\"^t\"></a>\n\n| x |\n|---|\n\n");
+    std::string ids;
+    for (const MdRow& r : md_render(shown("[[#^A]] [[#^t]]\n\nOne. ^a\n\n| x |\n|---|\n\n^t"), 40)) ids += r.id.empty() ? "" : r.id + "=" + md_row_text(r) + " ";
+    check("(which is found there)", ids, "^a=One. ^t= ");
+}
+
 void test_scrambled() {
     std::mt19937 rng(5);
     std::string seed;
@@ -159,6 +174,7 @@ int main() {
     test_pictures();
     test_labels();
     test_lines();
+    test_blocks();
     test_scrambled();
     if (failures) std::printf("%d failed\n", failures);
     return failures ? 1 : 0;

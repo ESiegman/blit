@@ -46,5 +46,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         must(c.line < c.end && c.end <= lines && c.from <= c.to && c.to <= size);
         (void)blit::note_cell_code(text, c);
     }
+    for (const blit::NoteBlock& b : n.blocks) {
+        must(b.line < b.end && b.end <= lines && b.from < b.to && b.to <= size && text[b.from] == '^' && text.substr(b.from + 1, b.to - b.from - 1) == b.id);
+        blit::NoteBlock at;
+        must(!n.blocks.empty() && (&b != &n.blocks.front() || blit::note_block_around(text, b.line, &at)));
+        must(at.from <= size && at.to <= size);
+    }
     return 0;
 }

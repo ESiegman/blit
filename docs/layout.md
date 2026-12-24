@@ -664,6 +664,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `remotetable.cpp, remotetable.hpp`: A CSV or TSV file on another machine too large to fetch (more than 64 MB), read as a table by blit's agent there (kTable, protocol.hpp)
 - `render.cpp, render.hpp`: The renderer: draws a frame (frame.hpp) as cells and a few draws.
 - `report.cpp, report.hpp`: An FPGA tool's report read as what it is
+- `reqtrace.cpp, reqtrace.hpp`: Requirements traced: each a block of a note named with capitals and a number ("... ^REQ-7", notemd.hpp), and the comments and strings of the project's code a...
 - `resetcause.cpp, resetcause.hpp`: Why a chip last reset, from the register it keeps the cause in.
 - `rtlcheck.cpp, rtlcheck.hpp`: blit's own checks of a design's logic, the same for Verilog and VHDL (rtlmodel.hpp's processes and assignments, whichever reader made them)
 - `rtleval.cpp, rtleval.hpp`: A module's logic worked out, bit by bit, from its source as rtlmodel.hpp reads it, whichever language wrote it
@@ -1085,6 +1086,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appremote.cpp, appremote.hpp`: Other machines (appremote.cpp, appremotemore.cpp; remote.hpp has the connections, remotefiles.hpp the threads that read, write and list files there)
 - `appremotemore.cpp`: More for working on other machines (appremote.cpp has the files there, the connections followed, and the saves)
 - `appreport.cpp, appreport.hpp`: The Report view: an FPGA tool's report read as its sections and tables, "Show the report's tables" (appreport.cpp)
+- `appreqtrace.cpp, appreqtrace.hpp`: "Show the requirements and their tests", "Go to the requirement named here" and "Show the code that cites this requirement" (appreqtrace.cpp, over reqtrace.h...
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)

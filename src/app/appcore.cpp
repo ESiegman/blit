@@ -206,6 +206,7 @@
 #include "appcite.hpp"
 #include "appexport.hpp"
 #include "appnotelinks.hpp"
+#include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
 #include "appnotes.hpp"
 #include "builds.hpp"
@@ -2273,6 +2274,7 @@ struct App::Features {
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
+    ReqTraceFeature requirements{notes, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2500,6 +2502,7 @@ CiteFeature& App::cites() { return features().citing; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
+ReqTraceFeature& App::requirements() { return features().requirements; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }

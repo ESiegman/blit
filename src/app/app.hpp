@@ -97,6 +97,7 @@ class ExportFeature;
 class NoteLinksFeature;
 class PictureLinkFeature;
 class NotesFeature;
+class ReqTraceFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class FpgaResultsFeature;
@@ -2062,6 +2063,7 @@ private:
     LibraryFeature& doc_library();
     NotesFeature& notes();
     NoteLinksFeature& note_links();
+    ReqTraceFeature& requirements();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();

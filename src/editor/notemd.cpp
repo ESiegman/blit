@@ -137,9 +137,54 @@ size_t tag_length(std::string_view s) {
     return letter ? i : 0;
 }
 
+// Where the ^id a block's text ends with starts ("... ^sampling", or
+// nothing before it); kNone: it ends with none.
+size_t block_id(std::string_view s) {
+    constexpr size_t kLongest = 100;
+    size_t i = s.size();
+    while (i > 0 && s.size() - i <= kLongest && (alpha(s[i - 1]) || digit(s[i - 1]) || s[i - 1] == '-' || s[i - 1] == '_' || s[i - 1] == '.')) --i;
+    if (i == 0 || i == s.size() || s[i - 1] != '^' || !alpha(s[i]) || s.back() == '.') return kNone;
+    --i;
+    return i == 0 || std::strchr(" \t\n", s[i - 1]) ? i : kNone;
+}
+
+// A table's row as words: its cells, " \xC2\xB7 " between them.
+std::string row_words(std::string_view s) {
+    std::string out;
+    size_t from = 0;
+    const auto cell = [&](size_t to) {
+        const std::string_view c = str_trim(s.substr(from, to - from));
+        if (!c.empty()) (out += out.empty() ? "" : " \xC2\xB7 ") += c;
+        from = to + 1;
+    };
+    for (size_t i = 0; i < s.size(); ++i)
+        if (s[i] == '\\') ++i;
+        else if (s[i] == '|') cell(i);
+    if (from < s.size()) cell(s.size());
+    return out;
+}
+
+// What a block says, in one line and no longer than it need be.
+std::string one_line(std::string_view s) {
+    constexpr size_t kLongest = 1000;
+    std::string out;
+    for (const char c : s) {
+        const bool space = c == ' ' || c == '\t' || c == '\n' || c == '\r';
+        if (!space) out += c;
+        else if (!out.empty() && out.back() != ' ') out += ' ';
+        if (out.size() < kLongest) continue;
+        while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80) out.pop_back();
+        out.pop_back();
+        return out + "\xE2\x80\xA6";
+    }
+    while (out.ends_with(' ')) out.pop_back();
+    return out;
+}
+
 class Reader {
 public:
-    explicit Reader(std::string_view text) : text_(text) {}
+    // (every: the blocks with no id too.)
+    explicit Reader(std::string_view text, bool every = false) : text_(text), every_(every) {}
 
     Note read() {
         size_t at = text_.starts_with("\xEF\xBB\xBF") ? 3 : 0;
@@ -148,6 +193,7 @@ public:
         flush();
         if (fence_.on) end_fence(line_, text_.size(), false);
         while (!callouts_.empty()) end_callout();
+        blocks_end();
         // (One inside another's text is met before it.)
         std::ranges::stable_sort(note_.links, {}, &NoteLink::from);
         return std::move(note_);
@@ -228,7 +274,7 @@ private:
             h.text = para_;
             std::ranges::replace(h.text, '\n', ' ');
             note_.headings.push_back(std::move(h));
-            flush();
+            flush(kHeading);
             return step();
         }
         // (Further in than a block may be: the paragraph goes on.)
@@ -250,6 +296,7 @@ private:
                 const std::string_view after = body.substr(n);
                 const u32 gap = indent_of(after);
                 const u32 was = ind;
+                item_ = was + 1;
                 ind += static_cast<u32>(n) + (str_trim(after).empty() || gap > 4 ? 1 : gap);
                 lists.push_back(ind);
                 body = str_trim(after);
@@ -284,7 +331,7 @@ private:
             else if (end + 1 < t.size() && (t[end] == ' ' || t[end] == '\t')) t = str_trim(t.substr(0, end));
             note_.headings.push_back({std::string(t), line_, level});
             add(t);
-            flush();
+            flush(kHeading);
             return step();
         }
         if (rule_line(body)) {
@@ -299,7 +346,7 @@ private:
         if (body[0] == '|') {  // (a table's row by itself: a ` in one cell does not pair with one in the next row)
             flush();
             add(body);
-            flush();
+            flush(kRow);
             return step();
         }
         if (para_.empty()) underlinable_ = true;
@@ -332,7 +379,7 @@ private:
         callouts_.emplace_back(note_.callouts.size(), depth_);
         note_.callouts.push_back(std::move(c));
         add(title);
-        flush();
+        flush(kCallout);
         return true;
     }
     void end_callout() {
@@ -397,7 +444,8 @@ private:
         t.mark = place(body) + 1;
         t.indent = indent;
         t.done = body[1] != ' ';
-        const std::string_view s = str_trim(body.substr(3));
+        std::string_view s = str_trim(body.substr(3));
+        if (const size_t id = block_id(s); id != kNone) s = str_trim_right(s.substr(0, id));  // (its block's name stays last on the line)
         t.text = s;
         t.end = s.empty() ? t.mark + 2 : place(s) + static_cast<u32>(s.size());
         for (size_t at = 0, end = 0; at < s.size(); at = end) {
@@ -540,8 +588,8 @@ private:
     // A key's value: one, or (list) several with commas between, each
     // perhaps in quotes.
     void value(const std::string& key, std::string_view v, bool list) {
-        const bool tags = key == "tags", aliases = key == "aliases", date = key == "date";
-        if (!tags && !aliases && !date) return;
+        const bool tags = key == "tags", aliases = key == "aliases", date = key == "date", code = key == "code";
+        if (!tags && !aliases && !date && !code) return;
         for (size_t i = 0; i < v.size();) {
             while (i < v.size() && (v[i] == ' ' || v[i] == '\t' || v[i] == ',')) ++i;
             if (i >= v.size()) break;
@@ -565,8 +613,8 @@ private:
                 if (note_.front.date.empty() && note_date(one.substr(0, 10))) note_.front.date = one.substr(0, 10);
                 return;
             }
-            if (aliases) {
-                note_.front.aliases.emplace_back(one);
+            if (aliases || code) {
+                (aliases ? note_.front.aliases : note_.front.code).emplace_back(one);
                 continue;
             }
             while (!one.empty()) {  // (a tag has no space in it: more than one)
@@ -594,11 +642,114 @@ private:
         pieces_.push_back({static_cast<u32>(para_.size()), place(s), line_});
         para_ += s;
     }
-    void flush() {
-        if (!para_.empty()) inline_read();
+    enum Of : u8 { kText, kHeading, kRow, kCallout };  // (what a paragraph is the text of)
+    void flush(Of of = kText) {
+        if (!para_.empty()) {
+            inline_read();
+            block_read(of);
+        }
         para_.clear();
         pieces_.clear();
         underlinable_ = false;
+        item_ = 0;
+    }
+
+    // The paragraph as a block, if it has an id (or every one is wanted).
+    void block_read(Of of) {
+        std::string_view s = para_;
+        if (of == kRow) {  // (its id is the last thing in its last cell)
+            if (s.size() > 1 && s.ends_with('|') && s[s.size() - 2] != '\\') s.remove_suffix(1);
+            s = str_trim_right(s);
+        }
+        size_t id = block_id(s);
+        // (A cell with nothing else in it, and no space in front.)
+        if (id == kNone && of == kRow)
+            if (const size_t bar = s.rfind('|'); bar != kNone && block_id(s.substr(bar + 1)) == 0) id = bar + 1;
+        if (id == kNone && !every_) return;
+        NoteBlock b;
+        b.line = pieces_.front().line;
+        b.end = pieces_.back().line + 1;
+        b.row = of == kRow;
+        std::string_view said = s;
+        if (id != kNone) {
+            b.id = s.substr(id + 1);
+            b.from = off(id);
+            b.to = b.from + 1 + static_cast<u32>(b.id.size());
+            b.apart = id == 0;
+            said = str_trim_right(s.substr(0, id));
+        } else {
+            b.from = b.to = s.empty() ? pieces_.front().from : off(s.size() - 1) + 1;
+        }
+        b.text = one_line(of == kRow ? row_words(said) : std::string(said));
+        if (of == kHeading && id != kNone) note_.headings.back().text = b.text;
+        if (of == kCallout && id != kNone) note_.callouts.back().title = b.text;
+        more_.push_back({of, item_, depth_, static_cast<u32>(note_.headings.size())});
+        note_.blocks.push_back(std::move(b));
+    }
+
+    // Once all of it is read: where the blocks that go on past their own
+    // text end, and what the ids on lines of their own are of.
+    void blocks_end() {
+        if (note_.blocks.empty()) return;
+        std::vector<size_t> starts{0};
+        for (size_t nl = text_.find('\n'); nl != kNone; nl = text_.find('\n', nl + 1)) starts.push_back(nl + 1);
+        const u32 lines = static_cast<u32>(starts.size() - (starts.back() == text_.size() ? 1 : 0));
+        // (A line without the quote's marks; false: it is not in the quote.)
+        const auto line_in = [&](u32 k, u32 depth, std::string_view* out) {
+            size_t rest = 0, next = 0;
+            const std::string_view l = line_at(starts[k], &next);
+            if (quote_marks(l, depth, 3, &rest) != depth) return false;
+            *out = l.substr(rest);
+            return true;
+        };
+        u32 taken = note_.front.lines;  // (the lines up to the last id on a line of its own)
+        size_t callout = 0;
+        for (size_t i = 0; i < note_.blocks.size(); ++i) {
+            NoteBlock& b = note_.blocks[i];
+            const More& m = more_[i];
+            std::string_view s;
+            if (b.apart && !b.id.empty()) {
+                const u32 at = b.line;
+                u32 last = at;
+                while (last > taken && line_in(last - 1, m.depth, &s) && str_trim(s).empty()) --last;
+                b.end = last;
+                b.line = last;
+                const auto cell = std::ranges::upper_bound(note_.cells, last, {}, &NoteCell::line);
+                if (cell != note_.cells.begin() && std::prev(cell)->end == last && std::prev(cell)->closed) {
+                    b.line = std::prev(cell)->line;
+                } else {
+                    while (b.line > taken && line_in(b.line - 1, m.depth, &s) && !str_trim(s).empty()) --b.line;
+                }
+                taken = at + 1;
+                std::string said;
+                for (u32 k = b.line; k < b.end && said.size() < 2000; ++k)
+                    if (line_in(k, m.depth, &s)) {
+                        size_t rest = 0;
+                        quote_marks(s, kMostNest, 3, &rest);
+                        s = str_trim(s.substr(rest));
+                        if (s.starts_with("[!") && s.find(']') != kNone) s = str_trim_left(s.substr(s.find(']') + 1));
+                        (said += said.empty() ? "" : " ") += s.starts_with('|') ? row_words(s) : std::string(s);
+                    }
+                b.text = one_line(said);
+                if (b.line == b.end) b.line = at, b.end = at + 1;  // (under nothing: itself)
+                continue;
+            }
+            if (m.of == kHeading) {
+                size_t h = m.headings;
+                const u32 level = note_.headings[h - 1].level;
+                while (h < note_.headings.size() && note_.headings[h].level > level) ++h;
+                b.end = h < note_.headings.size() ? note_.headings[h].line : lines;
+            } else if (m.of == kCallout) {
+                while (callout < note_.callouts.size() && note_.callouts[callout].line < b.line) ++callout;
+                if (callout < note_.callouts.size() && note_.callouts[callout].line == b.line) b.end = std::max(b.end, note_.callouts[callout].end);
+            } else if (m.item) {
+                for (u32 k = b.end; k < lines && line_in(k, m.depth, &s); ++k) {
+                    if (str_trim(s).empty()) continue;
+                    if (indent_of(s) < m.item) break;
+                    b.end = k + 1;
+                }
+            }
+        }
     }
     const Piece& piece(size_t at) const {
         const auto it = std::upper_bound(pieces_.begin(), pieces_.end(), at, [](size_t a, const Piece& p) { return a < p.at; });
@@ -845,7 +996,16 @@ private:
     };
 
     std::string_view text_;
+    bool every_ = false;
     Note note_;
+    // What blocks_end is to know of each block.
+    struct More {
+        Of of = kText;
+        u32 item = 0, depth = 0;  // (the first column inside its list item, 0 in none; the >s it is in)
+        u32 headings = 0;         // (how many headings there were by then)
+    };
+    std::vector<More> more_;
+    u32 item_ = 0;  // (the list item the paragraph starts: the first column inside it)
     u32 line_ = 0;
     u32 depth_ = 0;                    // (the last line's >s)
     std::vector<u32> lists_[kMostNest];  // (at each depth of quote, the columns the text of each list item open is at)
@@ -870,6 +1030,50 @@ bool NoteLink::outside() const {
 Note note_read(std::string_view text) {
     if (text.size() >= (u64{1} << 31)) text = {};  // (places are 32 bits)
     return Reader(text).read();
+}
+
+bool note_block_around(std::string_view text, u32 line, NoteBlock* out) {
+    if (text.size() >= (u64{1} << 31)) return false;
+    const Note note = Reader(text, true).read();
+    const NoteBlock* best = nullptr;
+    for (const NoteBlock& b : note.blocks) {
+        if (line < b.line || line >= b.end) continue;
+        // (The one whose own text is nearest above; one that is an id's for all of it, over its paragraphs.)
+        if (!best || b.apart || (!best->apart && b.line >= best->line)) best = &b;
+    }
+    // A cell, or math on lines of its own, with no id under it yet.
+    const auto under = [&](u32 from, u32 end) {
+        if (line < from || line >= end || (best && best->apart)) return false;
+        *out = {};
+        out->line = from, out->end = end, out->apart = true;
+        size_t at = 0;
+        for (u32 k = 0; k < end && at < text.size(); ++k) at = std::min(text.find('\n', at), text.size() - 1) + 1;
+        if (at > 0 && text[at - 1] == '\n') --at;
+        if (at > 0 && text[at - 1] == '\r') --at;
+        out->from = out->to = static_cast<u32>(at);
+        return true;
+    };
+    for (const NoteCell& c : note.cells)
+        if (c.closed && under(c.line, c.end)) return out->text = c.lang, true;
+    for (const NoteMath& m : note.math)
+        if (m.block && under(m.line, m.line + 1 + static_cast<u32>(std::ranges::count(text.substr(m.from, m.to - m.from), '\n')))) return out->text = m.tex, true;
+    if (!best) return false;
+    *out = *best;
+    return true;
+}
+
+bool note_requirement(std::string_view id) {
+    const auto capital = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const size_t dash = id.rfind('-');
+    if (dash == kNone || dash == 0 || !capital(id[0])) return false;
+    for (size_t i = 0; i < dash; ++i)
+        if (!capital(id[i]) && !digit(id[i]) && id[i] != '_' && (id[i] != '-' || id[i - 1] == '-')) return false;
+    std::string_view n = id.substr(dash + 1);
+    if (n.size() > 1 && n.back() >= 'a' && n.back() <= 'z') n.remove_suffix(1);  // ("REQ-7a")
+    if (n.empty() || id[dash - 1] == '-') return false;
+    for (size_t i = 0; i < n.size(); ++i)
+        if (!digit(n[i]) && (n[i] != '.' || i == 0 || i + 1 == n.size() || !digit(n[i - 1]))) return false;
+    return true;
 }
 
 std::string note_cell_code(std::string_view text, const NoteCell& cell) {

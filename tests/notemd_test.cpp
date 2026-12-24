@@ -212,6 +212,50 @@ static void test_headings() {
 }
 
 // (A file made so that a reader that looks ahead again and again never ends.)
+static std::string blocks_of(std::string_view text) {
+    std::string out;
+    for (const NoteBlock& b : note_read(text).blocks) {
+        add(out, b.id + " " + std::to_string(b.line) + "-" + std::to_string(b.end) + (b.apart ? " apart" : "") + (b.row ? " row" : "") + ": " + b.text);
+        if (text.substr(b.from, b.to - b.from) != "^" + b.id) out += " (not at its place)";
+    }
+    return out;
+}
+static std::string around(std::string_view text, u32 line) {
+    NoteBlock b;
+    if (!note_block_around(text, line, &b)) return "none";
+    return b.id + " " + std::to_string(b.line) + "-" + std::to_string(b.end) + (b.apart ? " apart" : "") + " at " + std::to_string(b.from) + ": " + b.text;
+}
+
+static void test_blocks() {
+    check("a paragraph's, over its lines", blocks_of("a\n\none\ntwo ^x-1\n\nb\n"), "x-1 2-4: one two");
+    check("an item's, with what is under it", blocks_of("- one ^a\n  - in\n\n  more\n- two ^b\n\nafter\n"), "a 0-4: one | b 4-5: two");
+    check("a task's, and what it says", blocks_of("- [ ] Do it due:2026-01-20 ^t\n") + " / " + note_read("- [ ] Do it due:2026-01-20 ^t\n").tasks[0].text + " / " + std::to_string(note_read("- [ ] Do it ^t\n").tasks[0].end), "t 0-1: Do it due:2026-01-20 / Do it / 11");
+    check("a heading's section, its name without it", blocks_of("# A ^h\n\ntext\n\n## B\n\n# C\n") + " / " + note_read("# A ^h\n").headings[0].text, "h 0-6: A / A");
+    check("an underlined one's", blocks_of("A ^h\n===\nx\n"), "h 0-3: A");
+    check("table rows", blocks_of("| a | b |\n|---|---|\n| one | two ^r |\n| three | ^s |\n|^u|\n"), "r 2-3 row: one \xC2\xB7 two | s 3-4 row: three | u 4-5 row: ");
+    check("under a table", blocks_of("x\n\n| a |\n|---|\n| b |\n\n^t\n"), "t 2-5 apart: a --- b");
+    check("under a cell, its blank lines too", blocks_of("```c\na\n\nb\n```\n\n^c\n"), "c 0-5 apart: ```c a b ```");
+    check("a callout's, by its first line", blocks_of("> [!note] T ^q\n> x\n>\n> y\n\nz\n"), "q 0-4: T");
+    check("under a quote", blocks_of("> [!note] T\n> x\n\n^q\n"), "q 0-2 apart: T x");
+    check("under nothing", blocks_of("^a\n\n^b\n"), "a 0-1 apart:  | b 2-3 apart: ");
+    check("not one", blocks_of("2 ^10\n\nx^a\n\n^a b\n\n`x ^a`\n\n$x ^a$\n\nnote[^a]\n\nx ^a.\n\n    x ^a\n\n```\nx ^a\n```\n"), "");
+    std::string req;
+    for (const char* id : {"REQ-7", "SYS-UART-012", "FR-2.1", "R2_D-3a", "x-1", "REQ-", "REQ", "-7", "REQ--7", "REQ-7.", "Req-7", "REQ-7ab"})
+        if (note_requirement(id)) add(req, id);
+    check("a requirement's", req, "REQ-7 | SYS-UART-012 | FR-2.1 | R2_D-3a");
+    check("the block a line is in", around("one\ntwo\n\n- a\n  - b\n", 1), " 0-2 at 7: one two");
+    check("the innermost item", around("one\ntwo\n\n- a\n  - b\n", 4), " 4-5 at 18: b");
+    check("one that has an id", around("one ^x\n", 0), "x 0-1 at 4: one");
+    check("a cell: a line for it", around("```c\na\n```\nb\n", 1), " 0-3 apart at 10: c");
+    check("a table's id under it", around("| a |\n|---|\n\n^t\n", 0), "t 0-2 apart at 13: a ---");
+    check("a blank line", around("a\n\nb\n", 1), "none");
+    check("the projects it is for", [] {
+        std::string out;
+        for (const std::string& c : note_read("---\ncode: [~/Dev/uart, \"my lab\"]\n---\n").front.code) add(out, c);
+        return out;
+    }(), "~/Dev/uart | my lab");
+}
+
 static void test_verbatim() {
     check("code in a line", verbatim("a `b [[c]]` d ``e ` f``"), "`b [[c]]` | ``e ` f``");
     check("a comment, and one of many lines", verbatim("a <!-- b --> c\n\n<!-- d\n\ne -->\nf"), "<!-- b --> | <!-- d\n\ne -->\n");
@@ -228,7 +272,7 @@ static void test_slow() {
     };
     const u64 t0 = now_ns();
     size_t sum = 0;
-    for (const char* s : {"[[", "[", "](", "[a](", "$x", "$$", "$$\n", "`", "` `` ", "<!--", "<a", "\\(", "> ", ">\n", "- ", "#a/", "![[a", "[![a](b)", "[a](b", "```\n", "$`", "\"' ,", "- [ ] due:", "a\n", "[x]: ", "[!a", "\xE2", "<pre>"}) {
+    for (const char* s : {"[[", "[", "](", "[a](", "$x", "$$", "$$\n", "`", "` `` ", "<!--", "<a", "\\(", "> ", ">\n", "- ", "#a/", "![[a", "[![a](b)", "[a](b", "```\n", "$`", "\"' ,", "- [ ] due:", "a\n", "[x]: ", "[!a", "\xE2", "<pre>", "^a\n\n", "| ^a |\n^b\n", "- x ^a\n", "  - x ^a\n\n", "# a ^b\n", "```\n```\n^a\n", " ^a", "| x "}) {
         const Note a = note_read(many(s)), b = note_read("> [!a]\n> " + many(s)), c = note_read("---\ntags: " + many(s) + "\n---\n");
         sum += a.links.size() + b.links.size() + c.tags.size();
     }
@@ -246,6 +290,7 @@ int main() {
     test_callouts();
     test_cells();
     test_headings();
+    test_blocks();
     test_verbatim();
     test_slow();
     check("names", std::string(note_title("a/b.c.md")) + " " + std::string(note_title("x.MD")) + (note_file(".md") ? " y" : " n") + (note_file("a.txt") ? "y" : "n") + (note_file(".hidden.md") ? "y" : "n"), "b.c x nnn");

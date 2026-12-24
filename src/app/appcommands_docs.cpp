@@ -58,6 +58,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Capture a note\xE2\x80\xA6", {}, [this] { notes().capture(); });
     cmds.own("Follow the link to a note", {}, [this] { note_links().follow_here(); }).needs |= kNeedText;
     cmds.own("Peek at the linked note", {}, [this] { note_links().peek_here(); }).needs |= kNeedText;
+    cmds.own("Copy a link to this block", {}, [this] { note_links().block_link(); }).needs |= kNeedText;
     cmds.own("Show the links to this note", {}, [this] { note_links().links_show(); });
     cmds.own("Show the notes' tags", {}, [this] { note_links().tags_show(); });
     cmds.own("Rename or move this note\xE2\x80\xA6", {}, [this] { note_links().rename(); }).needs |= kNeedText;

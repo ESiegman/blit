@@ -458,6 +458,7 @@ target_sources(blit PRIVATE
   remotetable.cpp
   render.cpp
   report.cpp
+  reqtrace.cpp
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp

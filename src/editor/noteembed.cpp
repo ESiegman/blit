@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <memory>
 #include <set>
 #include <utility>
@@ -67,6 +68,12 @@ std::string anchor(std::string_view heading) {
     }
     return out;
 }
+
+// What links in the text call a block (a heading's anchor has no ^).
+std::string block_place(std::string_view id) { return "^" + str_lower(id); }
+
+// What a link says of the heading, or the block ("^sampling"), it names.
+std::string heading_said(const std::string& heading) { return heading.starts_with('^') ? heading.substr(1) : heading; }
 
 // "480" or "480x300": the size a picture is to have, as an <img> has it.
 bool sized(std::string_view s, std::string* attributes) {
@@ -155,7 +162,7 @@ struct Writer {
     // *instead of it, when it cannot be.
     bool embed(const NoteLink& l, const std::string& path, const std::string& in, Body* body, std::string* instead) {
         const std::string name(note_title(path));
-        const std::string said = name + (l.heading.empty() ? "" : " \xE2\x80\xBA " + l.heading);
+        const std::string said = name + (l.heading.empty() ? "" : " \xE2\x80\xBA " + heading_said(l.heading));
         const auto no = [&](const char* why) {
             *instead = link(said, note_address(path, l.heading)) + " *(" + why + ")*";
             wrong(said + " is not shown in " + std::string(note_title(in)) + ": " + why);
@@ -169,9 +176,16 @@ struct Writer {
         for (size_t nl = text.find('\n'); nl != kNone; nl = text.find('\n', nl + 1)) starts.push_back(static_cast<u32>(nl + 1));
         const auto start = [&](size_t line) { return line < starts.size() ? starts[line] : static_cast<u32>(text.size()); };
         size_t first = note.front.lines, end = starts.size();
-        if (!l.heading.empty()) {
+        const NoteBlock* const block = note_block(note, l.heading);
+        if (block) {
+            first = block->line, end = block->end;
+            // (A row alone is no table: with the rest of it.)
+            const auto row = [&](size_t k) { return str_trim(std::string_view(text).substr(start(k), start(k + 1) - start(k))).starts_with('|'); };
+            while (block->row && first > 0 && row(first - 1)) --first;
+            while (block->row && end < starts.size() && row(end)) ++end;
+        } else if (!l.heading.empty()) {
             const i64 line = note_heading_line(note, l.heading);
-            if (line < 0) return no("it has no such heading");
+            if (line < 0) return no(l.heading.starts_with('^') ? "it has no such block" : "it has no such heading");
             first = static_cast<size_t>(line);
             u32 level = 6;
             for (const NoteHeading& h : note.headings)
@@ -198,6 +212,10 @@ struct Writer {
         while (!of.text.empty() && str_trim(of.text.back()).empty()) of.text.pop_back(), of.nos.pop_back();
         while (!of.text.empty() && str_trim(of.text.front()).empty()) of.text.erase(of.text.begin()), of.nos.erase(of.nos.begin());
         if (of.text.empty()) of.add("*(nothing in it yet)*", 0);
+        // (An item far in, in lists that are not here, starts at the edge.)
+        if (block)
+            if (const size_t far = std::min(of.text[0].find_first_not_of(' '), of.text[0].size()))
+                for (std::string& s : of.text) s.erase(0, std::min(far, std::min(s.find_first_not_of(' '), s.size())));
         for (std::string& s : of.text) body->add(std::move(s), 0);
         return true;
     }
@@ -224,7 +242,7 @@ struct Writer {
             sites.push_back({path, l.from});
             e->kind = embed(l, note, path, &e->body, &instead) ? Edit::kEmbed : Edit::kInLine;
             sites.pop_back();
-            e->text = e->kind == Edit::kEmbed ? link(std::string(note_title(note)) + (l.heading.empty() ? "" : " \xE2\x80\xBA " + l.heading), note_address(note, l.heading)) : instead;
+            e->text = e->kind == Edit::kEmbed ? link(std::string(note_title(note)) + (l.heading.empty() ? "" : " \xE2\x80\xBA " + heading_said(l.heading)), note_address(note, l.heading)) : instead;
             return true;
         }
         if (l.wiki) {
@@ -237,8 +255,8 @@ struct Writer {
                 e->text = "<img src=\"" + address(file.empty() ? l.target : file) + "\"" + size + " alt=\"" + alt + "\">";
                 return true;
             }
-            const std::string said = !l.text.empty() && !(l.embed && has_size) ? l.text : l.target.empty() ? l.heading : l.target + (l.heading.empty() ? "" : ", " + l.heading);
-            if (l.target.empty() && mine) e->text = "[" + md_escape(said) + "](#" + anchor(l.heading) + ")";
+            const std::string said = !l.text.empty() && !(l.embed && has_size) ? l.text : l.target.empty() ? heading_said(l.heading) : l.target + (l.heading.empty() ? "" : ", " + heading_said(l.heading));
+            if (l.target.empty() && mine) e->text = "[" + md_escape(said) + "](#" + (l.heading.starts_with('^') ? block_place(heading_said(l.heading)) : anchor(l.heading)) + ")";
             else if (!file.empty()) e->text = link(said, address(file) + (l.heading.empty() ? "" : "#" + address(l.heading)));
             else e->text = link(said, note_address(note.empty() ? l.target : note, l.heading));
             if (l.embed && note.empty() && file.empty() && at.sure) {
@@ -385,6 +403,27 @@ struct Writer {
             if (e.kind != Edit::kInLine && l.from > 0 && text[l.from - 1] == '[') e.kind = Edit::kInLine;
             edits.push_back(std::move(e));
         }
+        // The blocks' ids: a requirement's is part of what it says, any other
+        // only a name for links; a place where a link here goes to it.
+        std::vector<std::pair<u32, std::string>> places;  // (put above the block, by its line)
+        for (const NoteBlock& b : note.blocks) {
+            if (b.from < from || b.to > to) continue;
+            std::string shown = note_requirement(b.id) ? "`" + b.id + "`" : "";
+            if (mark.empty() && std::ranges::any_of(note.links, [&](const NoteLink& l) { return l.target.empty() && note_block(note, l.heading) == &b; })) {
+                const std::string place = "<a id=\"" + block_place(b.id) + "\"></a>";
+                const u32 top = lines[b.line].first;
+                if (b.apart && top < text.size() && !std::strchr(" \t>", text[top])) places.emplace_back(b.line, place);
+                else shown = place + shown;
+            } else if (!shown.empty() && std::ranges::any_of(note.headings, [&](const NoteHeading& h) { return h.line == b.line; })) {
+                shown = "<a id=\"" + anchor(b.text) + "\"></a>" + shown;  // (links to the heading go by what it says without it)
+            }
+            u32 start = b.from;
+            if (shown.empty())
+                while (start > from && (text[start - 1] == ' ' || text[start - 1] == '\t')) --start;
+            edits.push_back({Edit::kInLine, start, b.to, std::move(shown), {}});
+        }
+        std::ranges::stable_sort(places, {}, &std::pair<u32, std::string>::first);
+        size_t placed = 0;
         std::ranges::stable_sort(edits, [](const Edit& a, const Edit& b) { return a.from != b.from ? a.from < b.from : a.to > b.to; });
 
         // Each line: its text with what is written otherwise in it; and
@@ -420,6 +459,7 @@ struct Writer {
             const auto [a, b] = lines[first + k];
             const u32 no = static_cast<u32>(first + k);
             const Line& l = of[k];
+            for (; placed < places.size() && places[placed].first <= no; ++placed) body.add(places[placed].second, no), body.add("", no);
             const std::string_view whole = text.substr(a, b - a), said = whole.substr(std::min(l.in.text, whole.size()));
             // (Not in a heading, nor in a table's row: there it is what stands for it.)
             const bool heading = said.starts_with('#') && said.find_first_not_of('#') != kNone && said[said.find_first_not_of('#')] == ' ';

@@ -310,7 +310,42 @@ void NoteLinksFeature::go_file(const std::string& path, const NoteLink& link, bo
         input_.remember_place();
         docs_.open_at(path, line, 0);
     }
-    if (lost) status_.notify(std::string(note_title(path)) + " has no heading \"" + link.heading + "\"", 1);
+    if (lost) status_.notify(std::string(note_title(path)) + (link.heading.starts_with('^') ? " has no block \"" : " has no heading \"") + link.heading + "\"", 1);
+}
+
+// The block the cursor is in named, if it has no name yet, and the link to
+// it put on the clipboard.
+void NoteLinksFeature::block_link() {
+    const Doc* d = docs_.front_doc();
+    const std::string in = d ? note_of(docs_.front_path()) : std::string();
+    if (in.empty()) return status_.notify("A link goes to a block of a note: open one of the notes folder first", 1);
+    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const u64 line = d->ed.buf.line_of(d->ed.cursor());
+    NoteBlock b;
+    if (!note_block_around(text, static_cast<u32>(line), &b)) return status_.notify("There is no block here to link to: go to a line with something on it", 1);
+    if (b.id.empty()) {
+        if (d->read_only) return status_.notify("This note cannot be changed, and the block has no name to link to it by", 1);
+        b.id = note_block_name(note_read(text), b.text);
+        std::string put = " ^" + b.id;
+        if (b.apart) {  // (a line for it, blank ones round it)
+            const size_t next = text.find('\n', b.from);
+            put = "\n\n^" + b.id;
+            if (next != std::string::npos && next + 1 < text.size() && text[next + 1] != '\n' && text[next + 1] != '\r') put += "\n";
+        }
+        const u64 cur = d->ed.cursor();
+        (void)docs_.front_changes({{b.from, b.from, put}}, {cur + (cur > b.from ? put.size() : 0)});
+    }
+    with_names([this, in, id = b.id] {
+        const i32 i = names_ ? names_->at(in) : -1;
+        const std::string name = i >= 0 ? names_->link_name(static_cast<u32>(i)) : shown(in);
+        std::string link = "[[" + name + "#^" + id + "]]";
+        if (name.empty()) {  // (a name no [[ ]] can say)
+            link = names_->link_to(static_cast<u32>(i), {}, {});
+            link.insert(link.size() - (link.ends_with(">)") ? 2 : 1), "#^" + id);
+        }
+        input_.clip_set(link);
+        status_.notify("Copied " + link);
+    });
 }
 
 bool NoteLinksFeature::uses(u64 at) {

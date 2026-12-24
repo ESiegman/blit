@@ -13,6 +13,8 @@ On this page:
 - [Templates](#templates)
 - [Tasks](#tasks)
 - [Links between notes](#links-between-notes)
+- [Links to one block](#links-to-one-block)
+- [Requirements, and the code that meets them](#requirements-and-the-code-that-meets-them)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [What is written in a note](#what-is-written-in-a-note)
@@ -72,6 +74,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
+| | `\Nk` | Copy a link to this block |
 | | `\Nb` | Show the links to this note |
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
@@ -295,6 +298,82 @@ Files tab or in the folder as text. Notes open with changes not saved keep them.
 **Undo the last change to files** takes the move and every link back in one step.
 A move made outside blit changes no links.
 
+## Links to one block
+
+A link can go to one paragraph, list item, table row or cell, not only to a
+heading. The block has a name for that, `^` and a word, at its end:
+
+```markdown
+The receiver samples 16 times a bit. ^sampling
+
+Why 16: [[Receiver#^sampling]].
+```
+
+**Copy a link to this block** (`\Nk`) puts the link to the block the cursor
+is in on the clipboard, and first gives the block a name, from its first
+words, if it has none. You can write one yourself too: a letter, then
+letters, digits, `-`, `_` and `.`, after a space.
+
+| The name is at the end of | The link is to |
+|---|---|
+| A paragraph | That paragraph |
+| A list's item | The item, with what is under it |
+| A heading | The heading, with its section |
+| A callout's first line | The callout |
+| A table row's last cell, or in a cell alone | The row (an embed shows its table) |
+| Nothing: it is on a line of its own, after a blank line | What is above it: a whole table, a cell, a quote, math |
+
+These links are followed, peeked at and embedded (`![[Receiver#^sampling]]`)
+as those to a heading are. The preview and the PDF leave the names out.
+
+## Requirements, and the code that meets them
+
+A block whose name is capitals and a number is a requirement: `^REQ-7`,
+`^SYS-UART-12`, `^FR-2.1`. The part in front of the number is yours to
+choose. The preview shows the name of these.
+
+```markdown
+---
+code: ~/Dev/uart
+---
+# Receiver
+
+- Samples 16 times a bit ^REQ-1
+- Drops a start bit shorter than half a bit ^REQ-2
+```
+
+`code:` in the front matter says which project the note's requirements are
+for: its folder, or that folder's name alone (`code: uart`), which is the same
+on every machine. A list names several. Markdown files in the project
+itself need no `code:`.
+
+Code and tests cite a requirement by its name, in a comment or a string of
+any language whose comments blit knows:
+
+```cpp
+// REQ-2: shorter than half a bit is noise
+```
+
+**Show the requirements and their tests** (`\cqr`) looks through the
+project and shows them as a table: those **without a test** first, each with
+the lines of code that cite it, then those with one, and with its tests. Each name
+and place is a link. Below are the names found in the code that no note
+has (a number mistyped, or a requirement taken out), and those written
+twice. The table is made again as a file of the project or a note is saved.
+
+**Go to the requirement named here** (`\cqR`) goes from a comment to its
+note, and **Show the code that cites this requirement** (`\cqt`) lists the
+tests and the code of the one at the cursor.
+
+A citation counts as a test's when its file is one by its name or folder
+(`tests/`, `test_rx.py`, `rx_test.cpp`, `rx_tb.sv`), or when it is in the part
+of a Rust file after `#[cfg(test)]`. It says that a test is meant for the requirement, not
+that the test passes. Folders that hold builds, packages or other people's
+code (`build`, `node_modules`, `third_party`, and names that start with a dot) are
+passed over, and so are files over 2 MB. The project has to be on this
+machine. In the Notes window, the project is the one the note in front names
+by its folder.
+
 ## Pictures, files and embeds
 
 These are drawn in the note's [preview](files.md#markdown-preview) and in its
@@ -356,6 +435,8 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
 | `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
+| `... ^sampling`, `[[Receiver#^sampling]]` | [A block's name](#links-to-one-block), and a link to it |
+| `... ^REQ-7` | [A requirement](#requirements-and-the-code-that-meets-them) |
 | `#algebra`, `#math/algebra` | A tag, and one nested in `math` |
 | `- [ ] Read chapter 4 due:2026-01-20` | A task, and the day it is due; `- [x]` is done ([more a task can say](#tasks)) |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
@@ -363,7 +444,8 @@ Markdown, and in it:
 | ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
 
 At the very top a note can have front matter: its tags, the other names it
-goes by, and its date.
+goes by, its date, and the project its
+[requirements](#requirements-and-the-code-that-meets-them) are for (`code:`).
 
 ```markdown
 ---

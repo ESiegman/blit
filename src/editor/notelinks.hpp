@@ -102,8 +102,16 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
 // The link at a byte of a note's text (null: none is there).
 const NoteLink* note_link_at(const Note& note, size_t at);
 // The line a link's heading is on, from 0 ("Parsing", "Parsing#Trees" the
-// last of them, or as a web page's anchor: "parse-trees"); -1: no such one.
+// last of them, or as a web page's anchor: "parse-trees"), or the block's
+// ("^sampling") it names; -1: no such one.
 i64 note_heading_line(const Note& note, std::string_view heading);
+
+// The block a link's heading names ("^sampling", in either case); null: it
+// names a heading, or no block there is.
+const NoteBlock* note_block(const Note& note, std::string_view heading);
+// An id for a block that has none: its first words ("the-receiver-samples"),
+// one no other block of the note has.
+std::string note_block_name(const Note& note, std::string_view text);
 
 // Where a note's text says one of `names` (whole words, in either case)
 // with no link there: not in code, comments, math, tags, the front matter

@@ -453,6 +453,10 @@ if(BLIT_DEV)
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
+  # Requirements in notes, the code and tests that cite them, the report (tests/reqtrace_test.cpp).
+  add_executable(blit_reqtrace_test tests/reqtrace_test.cpp src/editor/reqtrace.cpp src/editor/notemd.cpp src/editor/callorder.cpp)
+  target_link_libraries(blit_reqtrace_test PRIVATE blit_core)
+  add_test(NAME reqtrace COMMAND blit_reqtrace_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
   add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
@@ -1689,6 +1693,7 @@ if(BLIT_DEV)
     blit_drive_test(library)
     # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
     blit_drive_test(notes)
+    blit_drive_test(requirements)
     # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
     blit_drive_test(celltools)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".

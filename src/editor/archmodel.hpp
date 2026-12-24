@@ -35,6 +35,10 @@ struct ArchFile {
 // Zig, Haskell, Julia, Dart, PHP), not drawn as the architecture.
 std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000, bool every_language = false);
 
+// Whether a folder of this name is passed over: what a build or a tool made,
+// packages, and those whose names start with a dot.
+bool arch_skips(const std::string& name);
+
 struct ArchDep {
     std::string from, to;  // files, relative
     u32 line = 0;          // (from 1) where `from` says it
