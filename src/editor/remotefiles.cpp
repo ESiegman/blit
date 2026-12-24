@@ -12,6 +12,7 @@
 #include <mutex>
 
 #include "qos.hpp"
+#include "table.hpp"
 #include "wake.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
@@ -57,6 +58,7 @@ struct RemoteFiles::Impl {
         bool reload = false;  // only if it has changed there since known
         i64 known = 0;
         bool compare = false;  // (read for "Compare with disk")
+        bool as_text = false;  // (a CSV or TSV: its text, not its table)
     };
     std::mutex mu;
     std::condition_variable_any cv;
@@ -160,6 +162,10 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
                 if (std::string head; !j.reload && !j.compare && WaveTabs::is_csv_path(j.path) &&
                                       r->fetch(there, 0, kDumpHead, kDumpHead, &head, halt.get_token()) == 0 && dump_kind(head) == DumpKind::kIlaCsv)
                     d.status = kCapture;
+                // (A large CSV or TSV is not fetched to be shown as a table: the table
+                // tab has blit's agent read it there. An older agent can't: fetched.)
+                else if (!j.reload && !j.compare && !j.as_text && is_table_path(j.path) && r->reads_tables() && r->table_is_large(there))
+                    d.status = kTable;
                 else
                     d.status = r->fetch(there, 0, ~0ull, kMost, &d.bytes, halt.get_token(), {}, &d.modified);
                 if (d.status == 2 && r->stat(there, &st) && st.kind == 2) d.status = 6;
@@ -276,12 +282,12 @@ void RemoteFiles::errand(RemoteErrand work) {
     impl_->cv.notify_all();  // (the others wait on it too)
 }
 
-void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known) {
+void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text) {
     {
         std::lock_guard lock(impl_->mu);
         for (const Impl::Job& j : impl_->jobs)
             if (j.doc == doc && !j.compare) return;  // (asked for already)
-        impl_->jobs.push_back({doc, path, reload, known});
+        impl_->jobs.push_back({doc, path, reload, known, false, as_text});
     }
     impl_->cv.notify_all();  // (the saver and the lister wait on it too)
 }

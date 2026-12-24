@@ -1023,8 +1023,9 @@ the file, and sorts, filters, finds and counts there, and only the rows
 on show come here, a few hundred at a time as they come into view (a row
 on its way is drawn empty for that moment). A plot, and what is copied,
 waits for the rows it needs and is made of all of them; the bottom row
-says if some cannot be read. An agent from an older blit's build can't do
-that, and the table says so.
+says if some cannot be read. For its text, the whole file is fetched. An
+agent from an older blit's build can't read tables, so there a file up
+to 1 GB is fetched whole when it is opened.
 
 ### Plots
 

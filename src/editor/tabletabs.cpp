@@ -13,7 +13,6 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -49,14 +48,6 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kRemoteMost = 64ull << 20;     // (a CSV on another machine is fetched whole up to this; larger, read there: remotetable.hpp)
-
-u64 remote_most() {
-#if BLIT_DEV
-    if (const char* e = std::getenv("BLIT_TABLE_FETCH_MOST"); e && *e) return std::strtoull(e, nullptr, 10);  // (the tests': a small file read there)
-#endif
-    return kRemoteMost;
-}
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
@@ -1643,8 +1634,10 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
         };
         // Another machine's database: asked there by its agent (kQuery, agent 7),
         // only answers crossing; with an older agent, fetched whole as a CSV is.
+        // A CSV or TSV there larger than is fetched: read there by its agent
+        // (kTable), only the rows shown coming here.
         std::unique_ptr<SqlDb> there_db;
-        if (database && !have && is_remote(full)) {
+        if (!mat && !have && is_remote(full)) {
             std::string there;
             std::shared_ptr<Remote> r;
             for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(full, &there, 200);
@@ -1652,9 +1645,21 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                 if (!stop.stop_requested()) d.why = remote_error(full);
                 return;
             }
-            if (r->agent_level() >= 7) {
+            if (database && r->agent_level() >= 7) {
                 there_db = SqlDb::on(std::move(r), there, &d.why);
                 if (!there_db) return;
+            } else if (!database && r->table_is_large(there)) {
+                if (!r->reads_tables()) return void(d.why = "tables larger than 64 MB on another machine are not shown with an older agent there");
+                std::string why;
+                d.src = RemoteTable::open(std::move(r), there, [sh] {
+                    {
+                        std::lock_guard lock(sh->mu);
+                        sh->done.emplace_back();  // (a block of rows has come: drawn again)
+                    }
+                    post_wake(Wake::kTable);
+                }, &why, stop);
+                if (!d.src) d.why = why;
+                return;
             }
         }
         if (!have && is_remote(full) && !there_db) {  // (another machine's: fetched whole first)
@@ -1662,24 +1667,8 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                 std::lock_guard lock(sh->mu);
                 sh->fetched = done;
             };
-            if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : remote_most(), &given, &d.why, stop, fetched)) {
-                if (d.why.starts_with("the file is too big") && !database && !mat) {  // (larger: read there by the agent, kTable, only the rows shown coming here)
-                    std::string there;
-                    std::shared_ptr<Remote> r = remote_for(full, &there, 30000);
-                    if (!r) return void(d.why = remote_error(full));
-                    if (r->agent_level() < 9) return void(d.why = "tables larger than 64 MB on another machine are not shown with an older agent there");
-                    std::string why;
-                    d.src = RemoteTable::open(std::move(r), there, [sh] {
-                        {
-                            std::lock_guard lock(sh->mu);
-                            sh->done.emplace_back();  // (a block of rows has come: drawn again)
-                        }
-                        post_wake(Wake::kTable);
-                    }, &why, stop);
-                    if (!d.src) d.why = why;
-                    return;
-                }
-                if (d.why.starts_with("the file is too big")) d.why = mat ? "MAT-files larger than 64 MB on another machine are not shown yet" : "databases larger than 512 MB on another machine are not shown yet";
+            if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : Remote::table_fetch_most(), &given, &d.why, stop, fetched)) {
+                if (d.why.starts_with("the file is too big") && (database || mat)) d.why = mat ? "MAT-files larger than 64 MB on another machine are not shown yet" : "databases larger than 512 MB on another machine are not shown yet";
                 return;
             }
         }

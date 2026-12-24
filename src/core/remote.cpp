@@ -2769,6 +2769,18 @@ bool Remote::query(const std::string& path, const std::string& sql, u64 most, st
     return impl_->call(kQuery, w.b, answer, 600'000, {}, false, {}, stop);
 }
 
+u64 Remote::table_fetch_most() {
+#if BLIT_DEV
+    if (const char* e = std::getenv("BLIT_TABLE_FETCH_MOST"); e && *e) return std::strtoull(e, nullptr, 10);  // (the tests': a small file read there)
+#endif
+    return 64ull << 20;
+}
+
+bool Remote::table_is_large(const std::string& path) {
+    RemoteStat st;
+    return stat(path, &st) && st.kind == 1 && st.size > table_fetch_most();
+}
+
 bool Remote::table(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop) {
     std::string b(1, static_cast<char>(what));
     b += body;

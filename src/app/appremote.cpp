@@ -108,7 +108,7 @@ void RemoteFeature::keep_working(bool keep) {
 void RemoteFeature::load(const Doc& d, bool reload) {
     if (!remote_) return;
     if (reload && saving(d.id)) return;  // (being written there: what is there is what it is writing)
-    remote_->files.load(d.id, d.ed.path, reload, d.disk_stamp);
+    remote_->files.load(d.id, d.ed.path, reload, d.disk_stamp, d.as_text);
 }
 
 // "Compare with disk" on a file there: read on the worker, and compared when it is here.
@@ -556,9 +556,10 @@ void RemoteFeature::sync() {
             panels_.open_waves(x.path, where, at);
             continue;
         }
-        if (x.status == 0 && !d->as_text && TableTabs::is_table_path(x.path)) {  // a CSV or TSV that is not a capture: its table in this one's place (apptable.cpp)
+        const bool there = x.status == RemoteFiles::kTable;  // (a large one: read there)
+        if (there || (x.status == 0 && !d->as_text && TableTabs::is_table_path(x.path))) {  // a CSV or TSV that is not a capture: its table in this one's place (apptable.cpp)
             session_.session_dropped(x.doc, {});
-            views_.open_table_file(x.path, where, at, &x.bytes);
+            views_.open_table_file(x.path, where, at, there ? nullptr : &x.bytes);
             continue;
         }
         if (x.status != 0 && session_.session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {
