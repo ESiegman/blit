@@ -51,6 +51,9 @@ public:
     // The same, but each asked in its turn and none dropped: what must be
     // answered though something else is asked (a rename's links).
     void look_up(std::function<void(NotesAll*)> ask);
+    // The same for the queries on show: they do not wait for what is looked
+    // up (the links of a large folder take longer than all of them do).
+    void query(std::function<void(NotesAll*)> ask);
     // `then` called on a worker once what is being read now has been (at
     // once, if nothing is): for a question whose answer should have it all.
     void read(std::function<void()> then);
@@ -67,8 +70,8 @@ private:
     std::function<void()> changed_;
     Shelves shelves_;  // (one for each of folders_)
     std::shared_ptr<std::atomic<bool>> gone_ = std::make_shared<std::atomic<bool>>(false);  // (this has: read's `then` is not called)
-    Readers reader_, looker_;  // (asks_'s, looks_'s)
-    JobLane asks_{"notes asked"}, looks_{"notes looked up"};
+    Readers reader_, looker_, answerer_;  // (asks_'s, looks_'s, queries_')
+    JobLane asks_{"notes asked"}, looks_{"notes looked up"}, queries_{"notes queried"};
 };
 
 // A file of a notes folder by its name alone, wherever it is in it (""

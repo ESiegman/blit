@@ -261,6 +261,9 @@ src/editor/noteplan.*       the tasks laid out on days and hours, and the change
 src/editor/noterefile.*     a task or section moved to another note: what goes with it, where it is put, the links that follow
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
+src/editor/noteprops.*      a note's properties: their types (Properties.md, or guessed), a value read and checked, dates by words, the change that puts one in or takes it out
+src/editor/notequery.*      ```query blocks: read, a mistake said with its columns, answered from what the index has, written as Markdown with its links
+src/editor/notequeryrun.*   one asked of the notes' index, with the text of open notes not saved yet; the mistakes in a note's blocks and front matter
 src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/notefolders.*    several folders of notes: a note's place in them, which may link to which, what a link names, the list as it is kept
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
@@ -274,6 +277,8 @@ src/app/appnotelinks.cpp    links between notes: completed, followed (the note m
 src/app/appkanban.*         the project board: TODO comments and tasks as cards in columns, decision records beside them
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
+src/app/appnotequeries.cpp  a note's queries: answered again when a note or the day changes, a row followed, a task ticked, their mistakes in Problems
+src/app/appnoteprops.cpp    "Edit this note's properties…": the fields, each changed by its type
 src/app/appnotehealth.cpp   "Check the notes for problems": its tab, and the fixes handed to the preview of changes
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden

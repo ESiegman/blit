@@ -22,6 +22,7 @@
 
 namespace blit {
 
+class NoteQueriesFeature;
 class NotesFeature;
 class PathWatch;
 struct NoteResultAsk;
@@ -29,7 +30,7 @@ struct NoteResultShown;
 
 class NoteResultsFeature {
 public:
-    NoteResultsFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, InputAccess& input);
+    NoteResultsFeature(NotesFeature& notes, NoteQueriesFeature& queries, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, InputAccess& input);
     ~NoteResultsFeature();
     NoteResultsFeature(const NoteResultsFeature&) = delete;
     NoteResultsFeature& operator=(const NoteResultsFeature&) = delete;
@@ -52,7 +53,7 @@ public:
     // its line counted from `from`). False: it is no such link.
     bool follow(const std::string& url, u64 doc, u32 from = 0);
 
-    bool busy() const { return under_way_ > 0; }  // (the tests)
+    bool busy() const;  // (the tests)
 
 private:
     struct Entry {
@@ -81,6 +82,7 @@ private:
     void freeze(u64 doc, u32 line, i64 run);
 
     NotesFeature& notes_;
+    NoteQueriesFeature& queries_;  // (a block that is one is its own)
     BufferAccess& docs_;
     Status& status_;
     TaskRunner& tasks_;

@@ -232,6 +232,7 @@ Edit the results in place -- Makes the list of results editable; saving it chang
 Edit the run configurations -- Opens the file with the programs, arguments and boards that can be run.
 Edit the simulation configurations -- Opens the file that describes the project's simulations.
 Edit the sleep states and the battery -- Opens .blit/power.json, with the chip's sleep currents, what wakes it, and the battery.
+Edit this note's properties… -- Shows what the note's front matter says as fields, to change, add to or take out.
 Embed a live result… -- Puts a build, test run, plot or waveform in the note, which shows the newest run.
 Enable or disable the breakpoint -- Turns the breakpoint on the cursor's line off without removing it, or on again.
 End the Tcl session -- Ends the FPGA tool's Tcl shell.
@@ -480,6 +481,7 @@ Insert a cell below -- Adds an empty cell below.
 Insert a citation… -- Puts in a citation from the bibliography, found by author, title or key.
 Insert a link to a note… -- Puts in a link to a note you choose.
 Insert a math symbol by name… -- Finds a math symbol by its name and puts it in.
+Insert a query of the notes… -- Puts a list of matching notes or tasks in the note, which keeps itself current.
 Insert a snippet… -- Lists the snippets for the file's language and puts in the one chosen.
 Insert a symbol by name… -- Finds any Unicode character or icon by its name, number or TeX name and puts it in.
 Insert a table column on the left -- Adds a column to the left of the cursor's in the Markdown table.
