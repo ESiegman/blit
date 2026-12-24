@@ -1424,7 +1424,7 @@ struct Remote::Impl {
                 for (size_t nl; (nl = part.find('\n')) != std::string::npos; part.erase(0, nl + 1)) {
                     std::string_view l(part.data(), nl);
                     if (l.ends_with('\r')) l.remove_suffix(1);
-                    if (!l.empty()) log_line(self->host_, std::format("ssh: {}", l));
+                    if (!l.empty() && !powershell_aside(l)) log_line(self->host_, std::format("ssh: {}", l));
                 }
                 if (part.size() > 4096) part.clear();
                 std::lock_guard lock(mu);
@@ -1442,8 +1442,15 @@ struct Remote::Impl {
                 said = hop_why(*hop, said);
             }
             if (refused(said)) refused_once = true;
-            while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
-            if (const size_t nl = said.rfind('\n'); nl != std::string::npos) said = said.substr(nl + 1);
+            for (;;) {  // (its last line that says anything)
+                while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
+                const size_t nl = said.rfind('\n'), at = nl == std::string::npos ? 0 : nl + 1;
+                if (powershell_aside(std::string_view(said).substr(at))) said.resize(at);
+                else {
+                    said.erase(0, at);
+                    break;
+                }
+            }
             return said.empty() ? std::string(what) : std::format("{}: {}", what, said);
         };
         set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", host));

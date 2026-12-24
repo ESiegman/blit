@@ -39,6 +39,9 @@ std::string demangle_names(std::string_view text);
 // a compiler's IR of it (ir.hpp).
 enum class AsmKind : u8 { kAssembly, kPreprocessed, kIr };
 
+// Whether a command's program takes cl's options, not GCC's (cl, clang-cl), by its name.
+bool msvc_driver(std::string_view program);
+
 // A compile_commands.json's command for `file`: its words and the folder
 // to run them in. False: no entry for it.
 bool compile_entry(std::string_view compile_commands, std::string_view file, std::vector<std::string>* words, std::string* dir);

@@ -51,5 +51,8 @@ std::vector<WslDistro> wsl_list_parse(std::string_view said);
 std::string wsl_mounted(std::string_view path);
 // What a program of Windows's said, as UTF-8: wsl.exe writes UTF-16.
 std::string windows_text(std::string_view said);
+// A line of what PowerShell writes of itself on its error stream, for another
+// PowerShell to read ("#< CLIXML", then its progress as XML): no reason.
+bool powershell_aside(std::string_view line);
 
 }  // namespace blit

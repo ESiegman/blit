@@ -106,7 +106,7 @@ void ForwardFeature::forward_pick() {
         auto ui = forwardui_;
         u.lister = std::jthread([ui, root](std::stop_token) {
             std::string out;
-            fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            fs_run(root, std::string(kListeningCommand), &out, 15000);
             std::vector<ListeningPort> found = listening_ports(out);
             {
                 std::lock_guard lock(ui->mu);
@@ -362,7 +362,7 @@ void ForwardFeature::ports_watch() {
             bool up = false;
             for (const std::shared_ptr<Remote>& r : Remote::all()) up |= r->host() == host && r->state() == Remote::kReady;
             std::string out;
-            const bool ran = up && fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            const bool ran = up && fs_run(root, std::string(kListeningCommand), &out, 15000);
             if (ran) {
                 std::vector<ListeningPort> found = listening_ports(out);
                 const std::shared_ptr<ForwardUi> ui = weak.lock();

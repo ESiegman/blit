@@ -45,6 +45,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -804,6 +805,7 @@ void ProfileFeature::cpu_topology() {
     status_.notify("Reading " + where + "'s CPUs\xE2\x80\xA6");
     tasks_.job([this, dir, where, prof](std::stop_token) -> std::function<void()> {
         std::string out;
+        if (windows_system(remote_system(dir))) return [this, where] { status_.notify("blit does not read the CPU topology of a Windows machine: " + where, 1); };
         fs_run(dir, topology_command(), &out, 30'000);
         Topology t;
         std::string why;

@@ -185,6 +185,8 @@ std::string windows_native(std::string_view path) {
     return p;
 }
 
+bool powershell_aside(std::string_view line) { return line.starts_with("#< CLIXML") || line.starts_with("<Objs Version="); }
+
 std::string windows_text(std::string_view said) {
     // (UTF-16 with no mark of it: its plain letters are each followed by a zero.)
     if (said.starts_with("\xFF\xFE")) said.remove_prefix(2);

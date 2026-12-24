@@ -109,6 +109,8 @@ int main() {
     check("none", distros(utf16("Windows Subsystem for Linux has no installed distributions.\r\n")), "");
     check("its text", windows_text(utf16("abc")) + windows_text("d\xC3\xBC") + windows_text(std::string("\xFF\xFE\xFC\0", 4)), "abcd\xC3\xBC\xC3\xBC");
 
+    check("PowerShell's asides", std::string(powershell_aside("#< CLIXML\r") ? "y" : "n") + (powershell_aside("<Objs Version=\"1.1.0.1\" xmlns=") ? "y" : "n") + (powershell_aside("blit: Access is denied.") ? "y" : "n"), "yyn");
+
     // ---- the bootstrap
     const std::string command = windows_bootstrap("");
     const size_t at = command.rfind(' ');

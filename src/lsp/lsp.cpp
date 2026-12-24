@@ -25,6 +25,7 @@
 #include "process.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
+#include "windowshost.hpp"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -1465,7 +1466,7 @@ struct Lsp::Conn::Worker {
     std::string there(const std::string& p) const { return c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size()); }
     std::string from_uri(std::string_view u) const {
         std::string p = uri_to_path(u);
-        return p.empty() || c.remote.empty() ? p : c.remote + p;
+        return p.empty() || c.remote.empty() ? p : c.remote + windows_path(p);  // (a Windows machine's server may say /c:/x)
     }
 
     // Runs a program on the other machine and gives what it printed (false if it could not be run).

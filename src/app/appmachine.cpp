@@ -56,6 +56,7 @@
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
+#include "windowshost.hpp"
 
 namespace blit {
 
@@ -620,7 +621,8 @@ void MachineFeature::look_holders(Doc& d) {
         std::stop_source never;
         MachineUi::Came c;
         c.doc = doc, c.hold = true;
-        if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        if (windows_system(remote_system(remote_path(host, "/")))) c.why = "blit does not see who holds a file or a port of a Windows machine";
+        else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
         else c.holders = holders_read(out, q, &c.hold_from);
         ui->post(std::move(c));
     }).detach();

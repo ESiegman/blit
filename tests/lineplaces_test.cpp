@@ -180,6 +180,17 @@ static void between() {
     check("a launcher takes no option", join(compile_view_command({"ccache", "g++", "-c", "a.cpp"}, AsmKind::kAssembly)), "g++ -S -g -fno-asynchronous-unwind-tables -o - a.cpp");
 }
 
+// A build's database written on Windows, as CMake writes one for cl.
+void windows_database() {
+    const std::string text = R"([{"directory":"C:/src/app/build","command":"C:\\VS\\cl.exe /nologo -DNAME=\\\"x\\\" \"-IC:\\Program Files\\inc\" -c C:\\src\\app\\main.cpp","file":"C:\\src\\app\\main.cpp"}])";
+    std::vector<std::string> words;
+    std::string at, got;
+    check("a Windows file found as blit writes its path", compile_entry(text, "/C:/src/app/main.cpp", &words, &at) ? at : "none", "/C:/src/app/build");
+    for (const std::string& w : words) got += w + "|";
+    check("its command's words, backslashes kept", got, "C:\\VS\\cl.exe|/nologo|-DNAME=\"x\"|-IC:\\Program Files\\inc|-c|C:\\src\\app\\main.cpp|");
+    check("whose options they are", std::string(!words.empty() && msvc_driver(words[0]) ? "cl's" : "GCC's") + (msvc_driver("/usr/bin/clang++") ? " cl's" : " GCC's"), "cl's GCC's");
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     if (argc > 1) dir = argv[1];
@@ -187,6 +198,7 @@ int main(int argc, char** argv) {
     mlir();
     forms();
     between();
+    windows_database();
     if (failed) std::printf("%d failed\n", failed);
     else std::puts("ok");
     return failed ? 1 : 0;

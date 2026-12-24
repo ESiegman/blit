@@ -298,7 +298,7 @@ follow them; the keys still go to Vim as they always did.
 | | |
 |---|---|
 | `blit FILE...`, `blit FILE:LINE[:COL]`, `blit DIR` | open files (at a line and column, as compilers and grep print them) or a folder to work in |
-| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path`, `slurm://job/path`, `condor://job/path` | a file or folder on another machine, in a container, in a Kubernetes pod or on a batch job's node; `NAME@HOST` for one on another machine ([Another machine, a container](remote.md)) |
+| `blit ssh://host/path`, `docker://name/path`, `podman://name/path`, `k8s://pod/path`, `slurm://job/path`, `condor://job/path`, `wsl://name@host/path` | a file or folder on another machine, in a container, in a Kubernetes pod, on a batch job's node or in a Windows machine's WSL; `NAME@HOST` for one on another machine ([Another machine, a container](remote.md)) |
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
 | `--notes [DIR]` | the Notes window, for the notes folder or another ([Notes](notes.md#the-notes-window)) |
 | `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)); two ELF files are compared in the terminal ([below](#two-elf-files)) |
