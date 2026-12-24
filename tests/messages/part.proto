@@ -1,0 +1,8 @@
+syntax = "proto2";
+package part;
+message Tag {
+  required fixed32 code = 1;
+  optional group Inner = 2 { optional bool on = 3; }
+  extensions 10 to 20;
+}
+extend Tag { optional sfixed64 more = 10; }

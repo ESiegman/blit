@@ -44,6 +44,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(ioc src/core/ioc.cpp)
   blit_fuzzer(can src/editor/can.cpp src/editor/cankcd.cpp src/editor/j1939.cpp src/editor/xmltree.cpp src/base/strutil.cpp)
   blit_fuzzer(packet src/editor/packet.cpp src/editor/packetrun.cpp src/editor/embcheck.cpp src/core/calc.cpp src/base/json.cpp src/base/strutil.cpp)
+  blit_fuzzer(messages src/editor/msgtree.cpp src/editor/msgcbor.cpp src/editor/msgpack.cpp src/editor/msgproto.cpp src/editor/protofile.cpp src/editor/ksyexpr.cpp src/editor/ksyfile.cpp src/editor/ksyread.cpp src/core/encoding.cpp
+    src/base/yaml.cpp src/base/json.cpp src/base/strutil.cpp)
   blit_fuzzer(ble src/editor/ble.cpp src/base/json.cpp)
   # (pictures, documents, dumps and what other programs send)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)

@@ -19,6 +19,7 @@ namespace blit {
 
 struct ResultHit;  // (panelhost.hpp)
 struct StructLayout;  // (hexrows.hpp)
+struct HexLit;
 class TableSource;
 struct Doc;
 struct Pane;  // (a split: a token here, kept and given back)
@@ -44,6 +45,16 @@ public:
     // `near`'s folder) or as typed, for laying over bytes (false: why not).
     virtual void hex_edit(const std::string& path, u64 offset) = 0;
     virtual bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) = 0;
+    // A hex editor's tab: the one open on a file (0: none) and the file it is
+    // of ("": it is none); its bytes as they are in the tab, edits and all
+    // (false: why its rows can't be read); the byte its cursor is on; bytes
+    // of it lit (none: `lit.len` 0), its cursor put on them and the view
+    // brought to them if `go`, wherever the keyboard is.
+    virtual u64 hex_tab(const std::string& path) = 0;
+    virtual std::string hex_file(u64 tab) = 0;
+    virtual bool hex_bytes(u64 tab, std::string* bytes, std::string* why) = 0;
+    virtual u64 hex_cursor(u64 tab) = 0;
+    virtual void hex_light(u64 tab, const HexLit& lit, bool go) = 0;
     // A JSON tree (appjson.cpp) of text `read` gives on a worker (false: why
     // not), in a tab named `name`, `key` its own.
     virtual void json_tree_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) = 0;
