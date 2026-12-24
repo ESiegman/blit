@@ -136,6 +136,19 @@ static void test_kept() {
     check("a note's links", links, "Grammars#LL(1)|LL;!tree.png#|300;");
 }
 
+static void test_pdf_links() {
+    std::unique_ptr<NotesDb> db = open();
+    if (!db) return;
+    put("Clocks.md", "> set\n>\n> [RM, page 4](/ds/RM.PDF#page=4&text=set%20by) and [all](/ds/RM.pdf), [[RM.pdf#Page]], [web](x.html#page=2)\n");
+    dated("Clocks.md", 700);
+    scan_file(*db, dir + "/Clocks.md");
+    std::string got;
+    db->each_pdf_link([&](const std::string& note, i64 modified, const NoteLink& l) { got += note + " " + (modified > 0 ? "" : "?") + l.target + "#" + l.heading + ";"; });
+    check("links to a PDF's page, with their note", got, "Clocks.md /ds/RM.PDF#page=4&text=set%20by;");
+    std::filesystem::remove(dir + "/Clocks.md");
+    scan(*db);
+}
+
 static void test_found() {
     std::unique_ptr<NotesDb> db = open();
     if (!db) return;
@@ -337,6 +350,7 @@ int main() {
     check("where it is kept", db_path.substr(0, db_path.size() - 22), top + "/cache/notes/My_Notes-");
     notes_made();
     test_kept();
+    test_pdf_links();
     test_found();
     test_changes();
     test_linked();

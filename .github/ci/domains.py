@@ -89,7 +89,7 @@ DOMAINS = {
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw statemachine flowchart sequence gantt pie mindmap classdiagram
+    "data": """sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
         markdown mdparse mathdraw htmldoc matfile datafile texdata picturestore arraycmp regextest inspect remotetable selpipe
         aligntext colourvalue symbolnames numbercol numformat datagen mdtable matrixedit tableedit numbuf""",
@@ -168,7 +168,7 @@ DOMAINS = {
     "notes": "notefiles noteembed notelinks notemd notesdb notesindex notetasks notetemplate appnotes appnotelinks appnotetasks",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF.
-    "pages": """bibtex citations picturelink docpdf pdfwrite appexport
+    "pages": """bibtex citations picturelink docpdf pdfwrite appexport apphighlight
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a folder's disk use) and the features that open them.

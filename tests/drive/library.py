@@ -199,3 +199,180 @@ def test_packs(t):
         t.check("the pack itself not kept, nor what was not wanted of it", sorted(os.listdir(os.path.dirname(os.path.dirname(svd)))), ["Acme.STM32F4xx_DFP.pdsc", "Documents", "SVD", "books"])
     finally:
         server.shutdown()
+
+
+# ---------------------------------------------------------------- two pages, and passages in notes
+
+# A longer manual: a page to pin, a passage of several lines, one on two pages.
+CLOCKS = [
+    ["Clock tree", "The HSE oscillator drives the PLL.", "Reserved", "Reserved bits keep their reset value."],
+    ["6.2 Clocks", "The clock of a port has to be on before any of its", "registers is written, or the write is lost. This is", "easy to miss: nothing reports it, and the pin stays", "as it was after reset [31:0].", "A last line on this page"],
+    ["goes on here, on the next.", "GPIO", "Each port has ten registers."],
+    ["Appendix", "Revision history"],
+    ["Index", "PLL 1"],
+]
+SETTLE = "frame;pdfwait;noteswait;frame;pdfwait;frame;"
+
+
+def clocks(t, more=""):
+    d = setup(t)
+    pdf(os.path.join(d, "RM0400_rev1.pdf"), CLOCKS)
+    notes = t.path("Notes")
+    os.makedirs(notes)
+    t.init(INIT + 'blit.opt.docs.pdfs = { "%s" }\nblit.opt.notes.folder = "%s"\n%s' % (d, notes, more))
+    return os.path.realpath(d), notes
+
+
+def dumps(out):
+    """The PDF's dumps, without what depends on the window."""
+    return [", ".join(p for p in l.split(", ")[2:] if not re.match(r"zoom |drawn |top ", p)) for l in out if ".pdf: ready" in l]
+
+
+def rects(out, start):
+    return [tuple(int(n) for n in l[len(start):].split(",")) for l in out if l.startswith(start) and re.search(r"\d+,\d+$", l)]
+
+
+def passage(out):
+    """The last dump's passage: its page, and that it is both chosen and lit
+    (where it is on the page depends on what reads the PDF)."""
+    m = re.search(r"^page (\d+), chosen (p\d+@\d+) to (p\d+@\d+)(?:, in notes (p\d+@\d+)-(p\d+@\d+))?$", (dumps(out) or [""])[-1])
+    if not m:
+        return "\n".join(out)
+    lit = "" if not m.group(4) else ", lit" if m.group(2, 3) == m.group(4, 5) else ", another lit"
+    return "page %s, %s-%s%s" % (m.group(1), m.group(2).split("@")[0], m.group(3).split("@")[0], lit)
+
+
+def drag(rect):
+    """Its text chosen with the mouse (which is in points, two pixels each)."""
+    x0, y0, x1, y1 = rect
+    return "click:%d,%d;drag:%d,%d;release;" % (x0 // 2 + 1, (y0 + y1) // 4, x1 // 2 + 1, (y0 + y1) // 4)
+
+
+def read(*path):
+    with open(os.path.join(*path)) as f:
+        return f.read()
+
+
+def test_two_side_by_side(t):
+    # 2: pages 1 and 2 meet in the middle of the tab, both whole across it;
+    # n goes on by two; the page on show stays when it is turned off again;
+    # text is chosen from the right one. Ctrl+O and marks are of pages, not
+    # of how far down the document it was.
+    d, _ = clocks(t)
+    b = t.blit(os.path.join(d, "RM0400_rev1.pdf"))
+    b(SETTLE + "key:2;" + SETTLE)
+    one, two, three = (rects([b.one("pdfpage:%d" % n)], "page %d at " % n)[0] for n in (1, 2, 3))
+    t.check("the second beside the first", (one[1] == two[1], 0 < two[0] - one[2] < 40, one[3] - one[1] == two[3] - two[1]), (True, True, True))
+    t.check("the third under the first", (three[0] == one[0], three[1] > one[3]), (True, True))
+    t.check("said", dumps(b("pdfdump")), ["page 1, two side by side"])
+    out = b(drag(rects(b("pdftextat:2:registers is written"), "2:registers is written at ")[0]) + "key:cmd+c;pdfwait;pdfclip")
+    t.check("chosen from the right one", any(l.startswith("copied: ") and "is written" in l and len(l) < 34 for l in out), True)
+    t.check("the next two", dumps(b("key:Escape;key:n;" + SETTLE + "pdfdump")), ["page 3, two side by side"])
+    t.check("one under another again, on the same page", dumps(b("key:2;" + SETTLE + "pdfdump")), ["page 3"])
+    t.check("back to a page after turning it on", dumps(b("key:m;key:a;key:g;key:g;key:2;" + SETTLE + "key:';key:a;" + SETTLE + "pdfdump;key:ctrl+o;" + SETTLE + "pdfdump")), ["page 3, two side by side", "page 1, two side by side"])
+
+
+def test_a_page_pinned(t):
+    # P: the page on show in the tab's right half, while the others go on
+    # beside it; text chosen from it is copied; the wheel over it moves it
+    # alone; read again when its file changes; P lets it go.
+    d, _ = clocks(t)
+    at = os.path.join(d, "RM0400_rev1.pdf")
+    b = t.blit(at)
+    b(SETTLE + "key:n;key:shift+p;" + SETTLE + "key:n;key:n;" + SETTLE)
+    t.check("page 2 stays, page 4 beside it", dumps(b("pdfdump")), ["page 4, page 2 pinned"])
+    page, where = b.one("pdfpin").split(" ")
+    x0, y0, x1, y1 = (int(n) for n in where.split(","))
+    four = rects(b("pdfpage:4"), "page 4 at ")[0]
+    t.check("in the right half", (page, x0 >= four[2]), ("2", True))
+    text = rects(b("pdfpin:The clock of a port"), "")[0]
+    out = b(drag(text) + "key:cmd+c;pdfwait;pdfclip;pdfdump")
+    t.check("chosen from it", (any(l.startswith("copied: ") and "clock of a port" in l and len(l) < 34 for l in out), dumps(out)), (True, ["page 4, page 2 pinned (chosen from)"]))
+    before = b.one("pdfpin").split(" ")[1]
+    out = b("mouse:%d,%d;wheel:-3;frame;pdfpin;pdfdump" % (text[0] // 2, text[1] // 2))
+    t.check("the wheel moves it, and it alone", (out[0].split(" ")[1] != before, dumps(out)), (True, ["page 4, page 2 pinned (chosen from)"]))
+    pdf(at, CLOCKS + [["A page more"]])
+    os.utime(at, (5, 5))
+    t.check("read again: still pinned", dumps(b("reload;" + SETTLE + "pdfdump")), ["page 4, page 2 pinned"])
+    t.check("let go", dumps(b("key:shift+p;" + SETTLE + "pdfdump")), ["page 4"])
+
+
+PASSAGE = "The clock of a port has to be on before any of its registers is written, or the write is lost. This is easy to miss: nothing reports it, and the pin stays as it was after reset \\[31:0\\]."
+
+
+def test_a_passage_to_a_note(t):
+    # s: what is chosen is a quote in the PDF's own note, with a link to its
+    # page and words; it is lit on the page, and still is in the next run;
+    # the link opens that page with the passage chosen, from the note, from
+    # its preview and from a comment; and after the PDF has moved in the
+    # library, been renamed, or has pages more before it.
+    d, notes = clocks(t)
+    at = os.path.join(d, "RM0400_rev1.pdf")
+    out = t.once(SETTLE + "key:n;" + SETTLE + "key:v;key:j;key:0;key:v;key:j;key:j;key:j;key:shift+4;key:s;" + SETTLE + "toastdump;pdfdump", at)
+    note = os.path.join(notes, "RM0400_rev1.md")
+    t.check("said", any("Saved to the note RM0400_rev1" in l for l in out), True)
+    text = read(note)
+    m = re.fullmatch(r"# RM0400_rev1\n\n> (.*)\n>\n> \[RM0400_rev1, page 2\]\((.*)\)\n", text)
+    t.check("a quote and its link", (m.group(1), re.sub(r"\d+-\d+$", "", m.group(2))) if m else text, (PASSAGE, at + "#page=2&text=The%20clock%20of%20a%20port%20has,as%20it%20was%20after%20reset%20%5B31%3A0%5D.&at="))
+    lit = re.sub("^page 2, ", "", dumps(out)[-1])
+    t.check("lit on its page", bool(re.fullmatch(r"in notes p2@\d+-p2@\d+", lit)), True)
+    t.check("and in the next run", dumps(t.once(SETTLE + "pdfdump", at)), ["page 1, " + lit])
+    link, chosen = m.group(2), "page 2, p2-p2, lit"
+    follow = "librarywait;" + SETTLE + "vim:5G5|;command:Follow the link to a note;" + "librarywait;" + SETTLE + SETTLE + "pdfdump;toastdump"
+    t.check("followed from the note", passage(t.once(follow, note)), chosen)
+    src = t.write("main.c", "// see %s\n" % link)
+    t.check("gx on it in a comment", passage(t.once("librarywait;vim:1G12|gx;" + SETTLE + SETTLE + "pdfdump", src)), chosen)
+    os.makedirs(os.path.join(d, "st", "old"))
+    moved = os.path.join(d, "st", "old", "RM0400_rev1.pdf")
+    os.rename(at, moved)
+    pdf(os.path.join(d, "st", "RM0400_rev1.pdf"), [["Another document of the name"], ["Nothing of that"]])
+    t.check("moved in the library, with another of its name there", passage(t.once(follow, note)), chosen)
+    os.remove(os.path.join(d, "st", "RM0400_rev1.pdf"))
+    # (Moved while blit runs: the library is looked through again.)
+    b = t.blit(note)
+    b("librarywait;" + SETTLE)
+    os.rename(moved, at + ".tmp")
+    os.rename(at + ".tmp", os.path.join(d, "RM0400_rev1.pdf").replace("RM0400", "st/RM0400"))
+    t.check("moved while it runs", passage(b("vim:5G5|;command:Follow the link to a note;librarywait;" + SETTLE + SETTLE + "pdfdump")), chosen)
+    b.close()
+    os.remove(os.path.join(d, "st", "RM0400_rev1.pdf"))
+    pdf(os.path.join(d, "RM0400_rev2.pdf"), [["New", "Front matter"]] + CLOCKS)
+    out = t.once(follow, note)
+    t.check("a revision by another name, a page further on", (passage([l for l in out if ".pdf: ready" in l]), any("RM0400_rev1.pdf is RM0400_rev2.pdf now" in l for l in out)), ("page 3, p3-p3", True))
+    os.remove(os.path.join(d, "RM0400_rev2.pdf"))
+    t.check("gone: said", any("No RM0400_rev1.pdf where the link says, nor in the document library" in l for l in t.once(follow, note)), True)
+
+
+def test_which_note(t):
+    # S asks which note, those there are and a name for a new one, and that
+    # note is the PDF's from then on, in the next run too; a passage on two
+    # pages; with nothing chosen it is said; the Notes window, where the
+    # note is open with changes, writes it itself.
+    d, notes = clocks(t)
+    at = os.path.join(d, "RM0400_rev1.pdf")
+    with open(os.path.join(notes, "Clocks.md"), "w") as f:
+        f.write("# Clocks")
+    out = t.once(SETTLE + "key:s;frame;toastdump;key:v;key:shift+4;key:shift+s;noteswait;pdfwait;noteswait;frame;finddump;text:Clocks;key:Return;" + SETTLE + "toastdump", at)
+    t.check("nothing chosen: said", any("Choose the passage first" in l for l in out), True)
+    t.check("its own name first, then the notes", any("RM0400_rev1" in l and "Clocks" in l for l in out if l.startswith("pick ")), True)
+    link = "](" + at + "#page=1&text=Clock%20tree&at=0-9)\n"
+    first = "# Clocks\n\n> Clock tree\n>\n> [RM0400_rev1, page 1" + link
+    t.check("in the note chosen", read(notes, "Clocks.md"), first)
+    b = t.blit(at)
+    b(SETTLE + "key:n;" + SETTLE + "key:v;" + "key:j;" * 5 + "key:0;key:v;" + SETTLE + "key:j;key:shift+4;key:s;" + SETTLE + SETTLE)
+    got = read(notes, "Clocks.md")
+    t.check("there again in the next run", got.startswith(first + "\n> "), True)
+    t.check("on two pages", "[RM0400_rev1, pages 2-3](" in got and "&to=3&" in got, True)
+    b.close()
+    t.env["BLIT_INSTANCE_SOCKET"] = t.path("s")
+    window = t.blit(args=["--notes", notes, os.path.join(notes, "Clocks.md")])
+    window("vim:gg;text:imine ;key:Escape;frame")  # (a change not saved)
+    b = t.blit(at)
+    import threading
+    asked = threading.Thread(target=lambda: b(SETTLE + "key:v;key:shift+4;key:s;" + SETTLE))
+    asked.start()
+    while asked.is_alive():
+        window("wait:100")
+    t.check("open with changes: not written under them", read(notes, "Clocks.md"), got)
+    window("save;settle")
+    t.check("put after them, saved with them", read(notes, "Clocks.md"), "mine " + got + "\n> Clock tree\n>\n> [RM0400_rev1, page 1" + link)

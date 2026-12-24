@@ -56,9 +56,12 @@ public:
     void link();     // "Insert a link to a note…", chosen from their names, at the cursor or over what is selected
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
-    // A captured line put at the end of Inbox.md, here (by the Notes window
-    // for a code window's): "" or why it could not be.
-    std::string captured(const std::string& line);
+    // Text put at the end of a note (from the notes folder, made if it is
+    // not there; "": a line, for Inbox.md), by the Notes window if it is
+    // open; `done` told "" or why it could not be.
+    void add_entry(const std::string& entry, const std::string& file, std::function<void(const std::string& wrong)> done);
+    // The same, here (by the Notes window for a code window's): "" or why not.
+    std::string captured(const std::string& line, const std::string& file = {});
 
     // The notes folder (the Notes window's own, else notes.folder's) as a
     // whole path, "~" the home folder.

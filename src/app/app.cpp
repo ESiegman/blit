@@ -40,6 +40,7 @@
 #include "appprofile.hpp"
 #include "appasm.hpp"
 #include "apptable.hpp"
+#include "apphighlight.hpp"
 #include "apppdf.hpp"
 #include "apptest.hpp"
 #include "apptestgolden.hpp"
@@ -660,7 +661,7 @@ bool App::init(std::string* err) {
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
-    instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
+    instances().on_capture = [this](const std::string& line, const std::string& note) { return notes().captured(line, note); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
     else post_wake(Wake::kInstance);  // (what came while it started)
     updates().check(false);  // (a newer release, once a day: appupdate.cpp)
@@ -3079,6 +3080,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 dev_docs().done();
                 packs().done();
+                highlights().library_read();
                 docs().man_done();
                 break;
             }

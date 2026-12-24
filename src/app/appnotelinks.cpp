@@ -21,6 +21,7 @@
 #include "notesdb.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
+#include "pdfpassage.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -245,6 +246,10 @@ void NoteLinksFeature::peek_here() {
 void NoteLinksFeature::go(const NoteLink& link, const std::string& in, bool peek) {
     if (link.outside()) return peek ? status_.notify(link.target + " is no note: following the link opens it") : layout_.open_link(link.target, false);
     if (link.target.empty()) return go_file(notes_.folder() + "/" + in, link, peek);
+    // A page of a PDF (from the note's folder, if its path is not whole): the
+    // file is found where it is now (apphighlight.cpp).
+    if (const std::string pdf = link.target + "#" + link.heading; !link.heading.empty() && pdf_link_read(pdf, nullptr, nullptr))
+        return peek ? status_.notify("A passage of a PDF: following the link opens it") : layout_.open_link(pdf_link_from(pdf, parent_of(notes_.folder() + "/" + in)), false);
     NotesIndex* ix = notes_.index();
     if (!ix) return;
     ++under_way_;

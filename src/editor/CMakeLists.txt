@@ -347,6 +347,7 @@ target_sources(blit PRIVATE
   packetlink.cpp
   packetrun.cpp
   pathwatch.cpp
+  pdfpassage.cpp
   pdftabs.cpp
   pdfwrite.cpp
   perfhud.cpp

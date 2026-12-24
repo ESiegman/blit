@@ -626,6 +626,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Ni", "cite\xE2\x80\xA6", "Insert a citation\xE2\x80\xA6");
     cmd("Nv", "paste a picture", "Paste the picture and link it");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
+    cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");
+    cmd("N2", "two PDF pages side by side", "Show two PDF pages side by side");
+    cmd("NP", "pin the PDF page", "Pin the PDF page beside the others");
     cmd("Nr", "rename or move this note\xE2\x80\xA6", "Rename or move this note\xE2\x80\xA6");
 
     group("n", "notebook / cells");

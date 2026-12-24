@@ -73,6 +73,10 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
 
 std::string note_line_after(std::string_view have, std::string_view line) { return (have.empty() || have.ends_with('\n') ? "" : "\n") + std::string(line); }
 
+std::string note_part_after(std::string_view have, std::string_view part) {
+    return (have.empty() || have == "\n" || have.ends_with("\n\n") ? "" : have.ends_with('\n') ? "\n" : "\n\n") + std::string(part);
+}
+
 std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes) {
     // (A link names a note by its file's name, in either case; where two
     // have the same one, by its path.)

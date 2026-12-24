@@ -108,6 +108,9 @@ public:
     std::vector<NoteTaskIn> tasks(bool open_only);   // by due day (none: last), then path and line
     std::vector<NoteLink> links(const std::string& path);  // a note's, in order (without what a rename needs: read the note for that)
 
+    // Every link to a page of a PDF ("ds/RM0090.pdf#page=47..."), with its note and when that changed.
+    void each_pdf_link(const std::function<void(const std::string& path, i64 modified, const NoteLink& link)>& each);
+
     // For notelinks.hpp. Every link of every note, told with the note's path
     // (what it names, not its heading nor its place); each place a tag is written, by tag, then note.
     void each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each);

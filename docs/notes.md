@@ -75,6 +75,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nt` | Show the notes' tags |
 | | `\Nr` | Rename or move this note… |
 | | `\Nc` | Capture a note… |
+| | `\Nh`, `\NH` | Save the PDF passage to its note, or to a note… |
 | | `\NN` | Open the notes |
 
 What those keys are for in a code window is on other keys there: the file
@@ -264,6 +265,9 @@ it came from:
 The link opens that file at that line. With the Notes window open and
 changes in `Inbox.md` not saved yet, the line goes after them, in its tab.
 
+A passage chosen in a PDF goes to a note as a quote with a link back to its
+page, with `s` (`\Nh`): [Passages in notes](files.md#passages-in-notes).
+
 ## What is written in a note
 
 Markdown, and in it:
@@ -321,7 +325,8 @@ it is saved.
 
 ## The index
 
-The first search in a run of blit starts the index: every note read into
+The first search in a run of blit, or the first PDF opened (whose passages
+in notes are shown on it), starts the index: every note read into
 one SQLite file in [blit's cache](install.md#where-blit-keeps-things) (its
 `notes` folder), which the next run goes on from, reading again only the notes that changed. From then on it is
 kept current as notes are saved in blit or changed by anything else (git, a

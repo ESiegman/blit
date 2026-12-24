@@ -548,6 +548,16 @@ std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
     return out;
 }
 
+void NotesDb::each_pdf_link(const std::function<void(const std::string&, i64, const NoteLink&)>& each) {
+    db_->query("SELECT n.path, n.modified, l.target, l.heading FROM links l JOIN notes n ON n.id = l.note WHERE l.target LIKE '%.pdf' AND l.heading LIKE 'page=%' ORDER BY n.path, l.n", {}, [&](const StateRow& r) {
+        NoteLink l;
+        l.target = r[2].text();
+        l.heading = r[3].text();
+        each(r[0].text(), r[1].integer(), l);
+        return true;
+    });
+}
+
 std::vector<NoteLink> NotesDb::links(const std::string& path) {
     std::vector<NoteLink> out;
     db_->query("SELECT l.target, l.heading, l.text, l.line, l.wiki, l.embed FROM links l JOIN notes n ON n.id = l.note WHERE n.path = ? ORDER BY l.n", {path}, [&](const StateRow& r) {

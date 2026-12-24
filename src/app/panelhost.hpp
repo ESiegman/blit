@@ -25,6 +25,7 @@ struct Doc;
 struct Pane;
 struct TermLines;
 struct ImageView;
+struct PdfPassage;
 struct PictureInfo;
 struct TabLooks;
 
@@ -165,6 +166,8 @@ public:
     // it has one, else in a split to the right of a file being edited (where
     // the Docs tab is, if there is one), as K's pages go.
     virtual void pdf_open_beside(const std::string& path, int page, const std::string& find) = 0;
+    // The same, at a passage (pdfpassage.hpp), which is chosen there.
+    virtual void pdf_open_passage(const std::string& path, const PdfPassage& passage) = 0;
 };
 
 }  // namespace blit

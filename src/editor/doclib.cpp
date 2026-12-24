@@ -298,6 +298,26 @@ std::vector<DocLibrary::Doc> DocLibrary::docs() const {
     return out;
 }
 
+std::vector<std::string> DocLibrary::named(const std::string& file) const {
+    std::vector<std::string> out;
+    const std::string want = lower(file);
+    Stmt q(reader(), "SELECT path FROM docs ORDER BY path");
+    while (q.row())
+        if (std::string path = q.col(0); lower(leaf(path)) == want) out.push_back(std::move(path));
+    return out;
+}
+
+std::vector<std::pair<std::string, int>> DocLibrary::having(const std::string& words) const {
+    std::vector<std::pair<std::string, int>> out;
+    std::string phrase = words;
+    std::ranges::replace(phrase, '"', ' ');
+    Stmt s(reader(), "SELECT d.path, p.page FROM pages p JOIN docs d ON d.id = p.doc WHERE pages MATCH ? ORDER BY d.path, p.page LIMIT 1000");
+    if (!s) return out;
+    s.text(1, "\"" + phrase + "\"");
+    while (s.row()) out.emplace_back(s.col(0), static_cast<int>(s.coln(1)));
+    return out;
+}
+
 std::string DocLibrary::path_of(const std::string& id) const {
     if (id.empty()) return {};
     const std::string want = lower(id);

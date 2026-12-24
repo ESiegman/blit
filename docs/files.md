@@ -6,7 +6,7 @@ On this page:
 
 - [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
-- [PDFs](#pdfs): [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
+- [PDFs](#pdfs): [Passages in notes](#passages-in-notes) · [The document library](#the-document-library) · [LaTeX and Typst](#latex-and-typst)
 - [Tables](#tables): [Plots](#plots) · [TensorBoard's logs](#tensorboards-logs) · [Benchmark results](#benchmark-results) · [Databases](#databases) · [Arrays and data files](#arrays-and-data-files) · [MAT-files](#mat-files)
 - [The workbench](#the-workbench): [JSON as a tree](#json-as-a-tree) · [The system log](#the-system-log) · [Containers](#containers) · [The machine](#the-machine) · [Who holds a port or device](#who-holds-a-port-or-device) · [Disk use](#disk-use) · [Comparing files](#comparing-files) · [The hex view](#the-hex-view) · [Numbers and the calculator](#numbers-and-the-calculator) · [Scratch tabs](#scratch-tabs) · [Docsets](#docsets) · [Other markups](#other-markups)
 
@@ -753,12 +753,15 @@ middle of the view, of how many, and the zoom.
 | Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
 | Fit the width / the whole page / its own size | `0` (or Cmd+0) / `9` / `1` |
 | Move it | drag it where there is no text; `h` `l` and Left / Right sideways when it is wider than the tab |
+| Two pages side by side | `2` (`\N2`), and `2` again for one under another: each pair meets in the middle, fitted to the width, and `n` / `p` go two on or back |
+| Pin a page | `P` (`\NP`) keeps the page on show in the tab's right half while the others go on beside it, and `P` lets it go; the wheel, a pinch, a drag and the mouse's choosing of text are the pinned page's when over it, and a link on it goes there in the others |
+| Save a passage to a note | choose it, then `s` (`\Nh`), or `S` (`\NH`) to say which note: [Passages in notes](#passages-in-notes) |
 | Choose text | drag over it; two clicks a word, three a line; Cmd+A all of it; Esc lets go |
 | Copy it | Cmd+C |
 | Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done; while finding, Alt+C its case as typed, Alt+W whole words only, Alt+R a pattern (Vim's, as `/` takes it), each marked after Find while it is on |
 | Marks | `m` and a letter marks where the view is; `'` (or `` ` ``) and the letter goes back there (a jump, as Ctrl-O knows), while blit runs |
 | Dark pages | `i`: the pages drawn with their colours turned, white the theme's background and black its text, a colour's hue kept (pictures too: `i` again turns them back) |
-| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
+| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `v` again chooses from there on; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
 | Follow a link | click it |
 | The outline | `o` shows it in a box at the side, or hides it; `j` / `k` (or the arrows) along it from the entry the view is in, Enter (or a click) to go there, Esc puts it away |
 
@@ -794,6 +797,39 @@ A PDF **locked with a password** asks for it in its tab (a dot a letter):
 Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
+
+### Passages in notes
+
+`s` with text chosen in a PDF (**Save the PDF passage to its note**, `\Nh`)
+puts it at the end of a [note](notes.md) as a quote, its lines joined, with
+a link back to where it is:
+
+```markdown
+> Address offset: 0x30
+>
+> [RM0090_rev19, page 47](/home/me/Datasheets/RM0090_rev19.pdf#page=47&text=Address%20offset%3A%200x30&at=48-66)
+```
+
+A PDF's passages go in the note changed last that has one of them, or, for
+the first, in a new note named after the file (`RM0090_rev19.md`). `S`
+(**Save the PDF passage to a note…**, `\NH`) asks which note, by name, or a
+new name; the next ones go there too. With the Notes window open, it writes
+the note, so changes there that are not saved are kept.
+
+The passages the notes have of a PDF are washed in the theme's green on its
+pages, wherever it is open. The note is all there is of them: take the quote
+out of it and the page is clean again. The PDF itself is never written to.
+
+Following the link (in the note, its preview, or `gx` on it in a comment)
+opens the PDF at that page with the passage chosen. The passage is found by
+its first and last words, on its page first and then on the pages around it,
+so the link also works in a revision with pages added, and on another system.
+If the file is not where the link says, the document library is looked
+through for it: by the file's name, in any of its folders (of several, the
+one with the passage), then, if it has been renamed, by the passage's words.
+A project's own library folders are looked in from that project's window; to
+follow links from the Notes window too, name them in your own settings.
+Other PDF readers go to the page (`#page=47`).
 
 ### The document library
 

@@ -62,6 +62,7 @@
 #include "diagramlang.hpp"
 #include "diagrampage.hpp"
 #include "markdown.hpp"
+#include "pdfpassage.hpp"
 #include "picturelink.hpp"
 #include "nbview.hpp"
 #include "mathdraw.hpp"
@@ -1445,6 +1446,10 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = docs_.find_doc(v.source); src && !src->ed.path.empty()) {
             const std::string of = full_path(src->ed.path);
+            if (pdf_link_read(link, nullptr, nullptr)) {  // (a PDF's page, wherever the file is now)
+                layout_.open_link(pdf_link_from(link, parent_of(of)), false);
+                break;
+            }
             if (notes_.follow_shown(link, of)) break;
             std::string path = link.substr(0, link.find('#'));
             if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
