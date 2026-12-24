@@ -6,6 +6,7 @@
 #include <cstring>
 #include <thread>
 
+#include "mapguard.hpp"
 #include "safewrite.hpp"
 #include "scan.hpp"
 #include "utf8.hpp"
@@ -14,7 +15,6 @@
 #include <io.h>
 #else
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -136,88 +136,9 @@ size_t char_boundary(const char* s, size_t want) {
 
 }  // namespace
 
-// ---------------------------------------------------------------- mapped files
-//
 // The original file is memory mapped, and copied only at the first edit
-// (own_map). The price of that is that another program can shrink the file
-// underneath us before then, and touching a page past its new end raises
-// SIGBUS. Instead of dying (and taking unsaved
-// edits along), the handler below backs such a page with zeros and lets the
-// read continue: the lost text shows up as blanks.
-
-#if !defined(_WIN32)
-namespace {
-
-struct Mapping {
-    std::atomic<char*> base{nullptr};
-    std::atomic<size_t> len{0};
-};
-// (64 at a time, in chunks that are added as more files are open and never
-// freed: the signal handler walks them with no lock and no allocation.)
-struct MapChunk {
-    Mapping slots[64];
-    std::atomic<MapChunk*> next{nullptr};
-};
-constinit MapChunk g_maps;
-constinit std::atomic<bool> g_guard_installed{false};
-struct sigaction g_old_bus, g_old_segv;
-
-void on_bad_page(int sig, siginfo_t* info, void* ctx) {
-    char* addr = static_cast<char*>(info->si_addr);
-    for (MapChunk* c = &g_maps; c; c = c->next.load(std::memory_order_acquire))
-    for (Mapping& m : c->slots) {
-        char* base = m.base.load(std::memory_order_acquire);
-        if (!base || addr < base || addr >= base + m.len.load(std::memory_order_acquire)) continue;
-        const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-        char* at = reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(addr) & ~(page - 1));
-        // (Writable, as own_map writes to every page of the mapping.)
-        if (mmap(at, page, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0) != MAP_FAILED) return;
-    }
-    // Not ours: hand over to whoever was there before, or the default.
-    struct sigaction* old = sig == SIGBUS ? &g_old_bus : &g_old_segv;
-    if (old->sa_flags & SA_SIGINFO) {
-        if (old->sa_sigaction) return old->sa_sigaction(sig, info, ctx);
-    } else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN) {
-        return old->sa_handler(sig);
-    }
-    signal(sig, SIG_DFL);
-}
-
-void guard_mapping(char* base, size_t len) {
-    if (!g_guard_installed.exchange(true)) {
-        struct sigaction sa{};
-        sa.sa_sigaction = on_bad_page;
-        sa.sa_flags = SA_SIGINFO;
-        sigemptyset(&sa.sa_mask);
-        sigaction(SIGBUS, &sa, &g_old_bus);
-        sigaction(SIGSEGV, &sa, &g_old_segv);  // some systems report it this way
-    }
-    for (MapChunk* c = &g_maps;;) {
-        for (Mapping& m : c->slots) {
-            char* expected = nullptr;
-            if (m.base.load() == nullptr) {
-                m.len.store(len);
-                if (m.base.compare_exchange_strong(expected, base)) return;
-            }
-        }
-        MapChunk* next = c->next.load(std::memory_order_acquire);
-        if (!next) {  // (all taken: another chunk)
-            auto* more = new MapChunk;
-            if (c->next.compare_exchange_strong(next, more, std::memory_order_acq_rel)) next = more;
-            else delete more;
-        }
-        c = next;
-    }
-}
-
-void unguard_mapping(char* base) {
-    for (MapChunk* c = &g_maps; c; c = c->next.load(std::memory_order_acquire))
-        for (Mapping& m : c->slots)
-            if (m.base.load() == base) m.base.store(nullptr);
-}
-
-}  // namespace
-#endif
+// (own_map): until then its mapping is guarded (mapguard.hpp), as another
+// program can cut the file short underneath.
 
 // ---------------------------------------------------------------- lifetime
 
@@ -250,7 +171,7 @@ void Buffer::drop_map() {
     map_copy_wait();
 #if !defined(_WIN32)
     if (map_ && map_is_mmap_) {
-        unguard_mapping(static_cast<char*>(map_));
+        unguard_mapping(map_);
         munmap(map_, map_len_);
     }
 #endif
@@ -421,7 +342,7 @@ bool Buffer::load_file(const char* path, std::string* err) {
         void* m = n ? mmap(nullptr, n, PROT_READ, MAP_PRIVATE, fd, 0) : nullptr;
         ::close(fd);
         if (n && m == MAP_FAILED) return fail("cannot map");
-        if (n) guard_mapping(static_cast<char*>(m), n);
+        if (n) guard_mapping(m, n);
         load_view(static_cast<const char*>(m), n);
         map_ = m;
         map_len_ = n;

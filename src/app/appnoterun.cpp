@@ -412,9 +412,10 @@ bool NoteRunFeature::start(Doc& d, Runner& r) {
         std::string python = py ? py->command : std::string("python3");
         if (!r.jupyter.empty()) {
             if (!r.python.empty()) python = r.python;
-            exports += "export BLIT_JUPYTER=" + sh_word(r.jupyter) + "; " + (r.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(r.jupyter_kernel) + "; ");
+            exports += "export BLIT_JUPYTER=-; " + (r.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(r.jupyter_kernel) + "; ");
         }
         ok = k->start(python, folder, folder, kernel_wake, &err, exports, workspace_.config().python_kernel_wrap);
+        if (ok && !r.jupyter.empty()) k->jupyter(r.jupyter);
     }
     if (!ok) return status_.notify("The kernel for " + said_language(r.name) + " could not start: " + err, 2), false;
     r.kernel = std::move(k);

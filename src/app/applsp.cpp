@@ -5289,7 +5289,7 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
         return true;
     }
     if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)
-        panels_.open_url(std::string(args.at(0).str()));
+        panels_.open_link_outside(std::string(args.at(0).str()));
         return true;
     }
     if (name == "slang.quickPick") {

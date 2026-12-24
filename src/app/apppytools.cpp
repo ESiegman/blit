@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <filesystem>
 #include <map>
 #include <memory>
 #include <set>
@@ -440,12 +439,12 @@ void PyToolsFeature::valgrind_run() {
     std::string host, there;
     const bool remote = split_remote(dir, &host, &there);
     std::string err;
-    const std::string tmp = remote ? std::string("/tmp") : std::filesystem::temp_directory_path().string();
-    const std::string xml = tmp + "/blit-valgrind-" + std::to_string(::getpid()) + "-" + std::to_string(layout_.new_id()) + ".xml";
+    std::string xml = private_tmp_on(dir) + "/blit-valgrind-" + std::to_string(::getpid()) + "-" + std::to_string(layout_.new_id()) + ".xml", h1;
+    if (remote) split_remote(xml, &h1, &xml);
     std::string prog_there = program, h2;
     split_remote(program, &h2, &prog_there);
     const std::string cmd = "if ! command -v valgrind >/dev/null 2>&1; then echo 'Valgrind is not installed (it runs on Linux; apt install valgrind, dnf install valgrind)' >&2; exit 127; fi; "
-                            "valgrind --tool=memcheck --leak-check=full --track-origins=yes --xml=yes --xml-file=" + sh_word(xml) + " --child-silent-after-fork=yes -- " +
+                            "(umask 077; : >" + sh_word(xml) + "); valgrind --tool=memcheck --leak-check=full --track-origins=yes --xml=yes --xml-file=" + sh_word(xml) + " --child-silent-after-fork=yes -- " +
                             sh_word(prog_there) + (args.empty() ? std::string() : " " + args);
     build_.build_first("Valgrind's run", [this, dir, cmd, xml, remote, host] {
         tasks_.run_command(dir, cmd, "Valgrind", [this, dir, xml, remote, host](int status) {

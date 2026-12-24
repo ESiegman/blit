@@ -220,7 +220,7 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
     if (remote_) {  // (asked there: the agent's answer read into a table)
         if (stop.stop_requested()) return nullptr;
         std::string a;
-        if (!remote_->query(there_, std::string(sql), most, &a)) {
+        if (!remote_->query(there_, std::string(sql), most, &a, stop)) {
             if (!stop.stop_requested()) *why = "blit's agent on " + remote_->host() + " did not answer";
             return nullptr;
         }

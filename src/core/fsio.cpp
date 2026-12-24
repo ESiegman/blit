@@ -301,6 +301,36 @@ bool fs_mkdirs(const std::string& path, std::string* err) {
     return true;
 }
 
+std::string private_tmp() {
+    struct Own {
+        std::string path;
+        pid_t pid = ::getpid();
+        Own() {
+            const char* tmp = std::getenv("TMPDIR");
+            for (std::string in : {std::string(tmp && *tmp ? tmp : "/tmp"), std::string("/tmp"), cache_dir()}) {
+                while (in.size() > 1 && in.back() == '/') in.pop_back();
+                if (in.empty()) continue;
+                std::string made = in + "/blit-XXXXXX";
+                if (!::mkdtemp(made.data())) continue;  // (0700)
+                path = std::move(made);
+                return;
+            }
+        }
+        ~Own() {
+            if (!path.empty() && pid == ::getpid()) ::rmdir(path.c_str());  // (not with files in it: what blit started may still read them)
+        }
+    };
+    static const Own own;
+    return own.path;
+}
+
+std::string private_tmp_on(const std::string& root) {
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return private_tmp();
+    const std::shared_ptr<Remote> r = remote_for(root, &there);
+    return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
+}
+
 std::string cache_dir() {
     if (const char* d = std::getenv("BLIT_CACHE_DIR"); d && *d) return d;
 #if defined(__APPLE__)
@@ -383,7 +413,7 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     const i64 until = process_now_ms() + ms;
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
-        const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
+        const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs, stop);
         RemoteProc p;
         p.errors = false;  // (the shell sends them to /dev/null anyway)
         std::string err;

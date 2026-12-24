@@ -436,7 +436,7 @@ std::string isa_from_binary_script() {
     // (No architecture chosen: that of the bundle listed first, the GPU's first then.)
     std::string s = "[ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
                     "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; "
-                    "d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
+                    "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-isa.XXXXXX\") || exit 1; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
                     "if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then "
                     "  llvm-objcopy --dump-section=.hip_fatbin=\"$d/fat\" \"$p\" \"$d/copy\" 2>/dev/null || objcopy -O binary --only-section=.hip_fatbin \"$p\" \"$d/fat\" || exit 3; "

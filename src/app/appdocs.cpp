@@ -432,7 +432,7 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
         if (url.empty()) return false;
         const DocsTab& t = *d->docs;
         if (t.at < t.pages.size() && !t.pages[t.at].url.empty()) url = url_join(t.pages[t.at].url, url);
-        if (k.mod & SDL_KMOD_SHIFT) panels_.open_url(url);
+        if (k.mod & SDL_KMOD_SHIFT) panels_.open_link_outside(url);
         else this->url(url);
         panels_.key_taken();
         return true;
@@ -619,7 +619,8 @@ std::string web_cache(const std::string& url) {
 
 // A link followed from anywhere (the Markdown preview, a PDF, a server's
 // link, gx): a documentation page, or one fetched before, in the Docs tab;
-// anything else, or with Shift, the system's (the browser).
+// anything else, or with Shift, the system's (the browser), one that is not
+// a web page's asked about first.
 void DocsFeature::open_link(const std::string& url, bool shift) {
     if (!shift && pages_.library_link(url)) return;  // (DOCID#page=N: the document library's)
     if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
@@ -628,7 +629,7 @@ void DocsFeature::open_link(const std::string& url, bool shift) {
         for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (docs_host(host, workspace_.config().docs_hosts) || fs_kind(web_cache(url)) == 1) return this->url(url);
     }
-    panels_.open_url(url);
+    panels_.open_link_outside(url);
 }
 
 // A page in the Docs tab by its address: a file here (file://, or a path),

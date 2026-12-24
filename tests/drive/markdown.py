@@ -1019,3 +1019,18 @@ def test_web_pictures(t):
     got = shown({"BLIT_INIT": on})
     kept = len(os.listdir(t.path("cache", "pictures"))) if os.path.isdir(t.path("cache", "pictures")) else 0
     t.check("the server gone: drawn from blit's cache", "%s, %d kept" % (got, kept), "picture: http://127.0.0.1:PORT/quad.png 8x4, 1 kept")
+
+
+def test_a_link_that_is_not_a_web_page(t):
+    """A link in a document to anything but a web page or mail is opened only once the question about it is answered."""
+    p = t.write("links.md", "# Links\n\n[site](https://example.org/a) [mail](mailto:a@example.org) [app](someapp://do/this)\n")
+
+    def said(script):
+        return [l for l in once(t, "1600x1100", "frame;mdpreview;frame;mdwait;frame;" + script, p) if "opens" in l or l.startswith("pick")]
+    t.check("a web page, mail: opened", said("mdclick:https://example.org/a;frame;mdclick:mailto:a@example.org;frame"), ["blit: opens https://example.org/a", "blit: opens mailto:a@example.org"])
+    t.check("another: asked, and shown", said("mdclick:someapp://do/this;frame;finddump"), ["pick [] 3 : someapp://do/this >Open it Cancel"])
+    long = "someapp://" + "".join("%03d/" % i for i in range(150))
+    t.write("links.md", "# Links\n\n[site](https://example.org/a) [mail](mailto:a@example.org) [app](someapp://do/this) [long](%s)\n" % long)
+    t.check("a long one: in rows of 60, how much is not shown said", said("mdclick:%s;frame;finddump" % long), ["pick [] 11 : " + " ".join(long[i:i + 60] for i in range(0, 360, 60))])  # (its first six rows)
+    t.check("Open it", said("mdclick:someapp://do/this;frame;key:Return;frame"), ["blit: opens someapp://do/this"])
+    t.check("Cancel, or Escape: not opened", said("mdclick:someapp://do/this;frame;key:Down;key:Return;frame;mdclick:someapp://do/this;frame;key:Escape;frame"), [])

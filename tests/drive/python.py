@@ -129,6 +129,25 @@ def test_nothing_waits(t):
     check(t, "a Python slow to answer: nothing waits for it", got, "within 2000 ms ;; a.py | Ln 2, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.97 (.venv) Ln 2, Col 1 Spaces: 4 LF Python")
 
 
+def test_quitting_meanwhile(t):
+    # Nor does the end of blit wait for a Python that does not answer (its
+    # half minute is asked for here): the question is stopped.
+    setup(t)
+    S = t.path("stuck")
+    venv(t, S + "/.venv", "3.97.0", "28")
+    t.write("stuck/a.py", "x = 1\n")
+    b = t.blit(S + "/a.py")
+    b._send({"script": "workdir:%s;frame" % S})
+    for _ in range(200):
+        if os.path.exists(t.path("asked")):
+            break
+        time.sleep(0.05)
+    asked, at = os.path.exists(t.path("asked")), time.monotonic()
+    b.close()
+    took = time.monotonic() - at
+    t.check("asked; blit ends at once", [asked, "at once" if took < 14 else "%.0f s" % took], [True, "at once"])
+
+
 def test_looked_at_again(t):
     # Looked at again: a venv made in the folder, and taken away, as the
     # watcher hears; one made in a folder that is not watched, when blit comes
@@ -591,6 +610,12 @@ def test_console_variables(t):
     out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Down;key:Return;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
     t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols column 1# 0# 1# | rows 1:0,1,2 2:1,3,4")
+    # A dict of columns, each converted once however many rows there are; the shorter ones end in empty cells.
+    start = "workdir:%s;command:Open the Python console;termwait:>>>;text:cols = {'a': [1, 2, 3], 'b': ('x', 'y'), 'c': range(100000)};key:Return;termlast:>>>;" % C
+    out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Return;cppwait;tablewait;frame;tabledump", C + "/a.py", size="1400x800")
+    dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
+    t.check("a dict of columns", dumped[-1][:len("blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")] if dumped else out[-4:],
+            "blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")
 
 
 def test_debugpy_value_as_a_table(t):

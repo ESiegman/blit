@@ -2256,7 +2256,65 @@ DiagramVec loop_label_at(const Graph& g, const Edge& e, float u, LoopLabels& ll)
     return at;
 }
 
-void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float h, Drawing* d, DiagramGeometry* geo) {
+// A graph with its nodes and its edges' lines put in place.
+struct Laid {
+    Graph g;
+    float w = 0, h = 0;
+    std::vector<Route> lines;
+};
+
+// What of a graph (its styles resolved) its layout is worked out from: all
+// but its colours, the widths of its lines and their dashes.
+std::string layout_key(const Graph& g, const DiagramStyle& style, bool compact) {
+    std::string k;
+    auto num = [&](auto v) { k.append(reinterpret_cast<const char*>(&v), sizeof v); };
+    auto text = [&](const std::string& s) { num(s.size()), k += s; };
+    auto texts = [&](const std::vector<std::string>& ss) {
+        num(ss.size());
+        for (const std::string& s : ss) text(s);
+    };
+    auto look = [&](const Style& s) { num(s.bold), num(s.head_from), num(s.head_to), text(s.word_from), text(s.word_to); };
+    text(style.font->path()), num(style.font->index()), num(style.size), num(compact);
+    num(g.dir), num(g.state), num(g.layered), num(g.sep), look(g.link_default);
+    num(g.nodes.size());
+    for (const Node& n : g.nodes) text(n.id), texts(n.lines), num(n.shape), num(n.dead), num(n.cluster), look(n.style), num(n.note_of), num(n.note_left), num(n.end_room), num(n.fixed), num(n.w), num(n.h);
+    num(g.edges.size());
+    for (const Edge& e : g.edges) num(e.from), num(e.to), texts(e.label), num(e.line), num(e.head_from), num(e.head_to), num(e.minlen), look(e.style), num(e.end_reach), num(e.end_half), num(e.end_word);
+    num(g.clusters.size());
+    for (const Cluster& c : g.clusters) text(c.id), texts(c.title), num(c.parent), num(c.dir), num(c.state), look(c.style);
+    return k;
+}
+
+// The graph laid out, or as it was laid out before (its styles its own).
+bool put_in_place(Laid* l, const DiagramStyle& style, bool compact, std::string* err) {
+    std::string key;
+    if (style.kept) {
+        key = layout_key(l->g, style, compact);
+        if (const auto was = std::static_pointer_cast<const Laid>(style.kept->find(key))) {
+            Graph now = std::move(l->g);
+            *l = *was;
+            for (size_t k = 0; k < now.nodes.size(); ++k) l->g.nodes[k].style = std::move(now.nodes[k].style);
+            for (size_t k = 0; k < now.edges.size(); ++k) l->g.edges[k].style = std::move(now.edges[k].style);
+            for (size_t k = 0; k < now.clusters.size(); ++k) l->g.clusters[k].style = std::move(now.clusters[k].style);
+            l->g.link_default = std::move(now.link_default);
+            return true;
+        }
+    }
+    Layout lay(l->g, style, *style.font, compact);
+    if (!lay.absolute(&l->w, &l->h)) {
+        *err = lay.gave_up;
+        return false;
+    }
+    l->lines = routes(l->g, lay);
+    if (style.stop.stop_requested()) {
+        *err = "stopped";
+        return false;
+    }
+    if (style.kept) style.kept->keep(std::move(key), std::make_shared<const Laid>(*l));
+    return true;
+}
+
+void draw(Graph& g, const Layout& lay, const std::vector<Route>& lines, const DiagramStyle& style, float w, float h, Drawing* d, DiagramGeometry* geo) {
     const DiagramPalette& p = style.palette;
     const DiagramFont& font = *style.font;
     const float u = lay.u, size = lay.size, line = lay.line;
@@ -2276,10 +2334,10 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
     d->w = w, d->h = h;
     if (geo) geo->edges = static_cast<int>(std::count_if(g.edges.begin(), g.edges.end(), [](const Edge& e) { return e.line != kInvisible; }));
 
-    auto text_block = [&](const std::vector<std::string>& lines, float cx, float cy, DiagramColour c, bool bold) {
-        const float th = static_cast<float>(lines.size()) * line;
+    auto text_block = [&](const std::vector<std::string>& words, float cx, float cy, DiagramColour c, bool bold) {
+        const float th = static_cast<float>(words.size()) * line;
         float y = cy - th / 2 + (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
-        for (const std::string& l : lines) {
+        for (const std::string& l : words) {
             d->text(l, cx, y, size, c, font, 1, bold);
             y += line;
         }
@@ -2312,7 +2370,6 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
     };
     std::vector<LabelAt> labels;
     const std::vector<std::pair<DiagramVec, DiagramVec>> titles = titles_of(g, lay);
-    const std::vector<Route> lines = routes(g, lay);
     std::map<int, LoopLabels> loop_labels = loop_labels_of(g, u);
     for (size_t k = 0; k < g.edges.size(); ++k) {
         Edge& e = g.edges[k];
@@ -2523,13 +2580,11 @@ void draw(Graph& g, const Layout& lay, const DiagramStyle& style, float w, float
 
 bool lay_out(Graph g, const DiagramStyle& style, Drawing* out, DiagramGeometry* geo, std::string* err, bool compact = false) {
     resolve_styles(g);
-    Layout lay(g, style, *style.font, compact);
-    float w = 0, h = 0;
-    if (!lay.absolute(&w, &h)) {
-        *err = lay.gave_up;
-        return false;
-    }
-    draw(g, lay, style, w, h, out, geo);
+    Laid laid;
+    laid.g = std::move(g);
+    if (!put_in_place(&laid, style, compact, err)) return false;
+    const Layout lay(laid.g, style, *style.font, compact);  // (its sizes)
+    draw(laid.g, lay, laid.lines, style, laid.w, laid.h, out, geo);
     if (style.stop.stop_requested()) {
         *err = "stopped";
         return false;
@@ -2585,7 +2640,8 @@ bool flowchart_layout(const std::vector<std::string>& st, bool state, const Diag
 }
 
 bool diagram_layered(LayeredGraph* lg, const DiagramStyle& style, std::string* err) {
-    Graph g;
+    Laid laid;
+    Graph& g = laid.g;
     g.dir = lg->dir, g.sep = lg->sep, g.layered = true;
     for (const LayeredGraph::Node& ln : lg->nodes) {
         Node n;
@@ -2615,16 +2671,10 @@ bool diagram_layered(LayeredGraph* lg, const DiagramStyle& style, std::string* e
         g.edges.push_back(std::move(e));
     }
     // (As a flowchart's: its work bounded, and given up when asked to stop.)
-    Layout lay(g, style, *style.font, false);
-    if (!lay.absolute(&lg->w, &lg->h)) {
-        *err = lay.gave_up;
-        return false;
-    }
-    const std::vector<Route> lines = routes(g, lay);
-    if (style.stop.stop_requested()) {
-        *err = "stopped";
-        return false;
-    }
+    if (!put_in_place(&laid, style, false, err)) return false;
+    const Layout lay(g, style, *style.font, false);  // (its sizes)
+    const std::vector<Route>& lines = laid.lines;
+    lg->w = laid.w, lg->h = laid.h;
     for (size_t k = 0; k < g.nodes.size(); ++k) lg->nodes[k].x = g.nodes[k].x, lg->nodes[k].y = g.nodes[k].y;
     for (size_t k = 0; k < g.clusters.size(); ++k) {
         const Cluster& c = g.clusters[k];

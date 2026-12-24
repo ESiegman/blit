@@ -15,9 +15,11 @@
 // diagram_paint() draws.
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -67,6 +69,8 @@ public:
     DiagramFont& operator=(const DiagramFont&) = delete;
     ~DiagramFont();
     bool open(const std::string& path, int index, const std::vector<FontFile>& fallbacks = {});
+    const std::string& path() const { return path_; }
+    int index() const { return index_; }
     bool same(const std::string& path, int index, const std::vector<FontFile>& fallbacks) const { return path == path_ && index == index_ && fallbacks == fallback_files_; }
     bool ok() const { return face_ != nullptr; }
     // In points at `size` points (an em): how wide text is, and how far
@@ -152,6 +156,22 @@ struct DiagramGeometry {
 // No day (a Gantt chart's todayMarker then marks nothing).
 constexpr i64 kDiagramNoDay = INT64_MIN;
 
+// The last graphs laid out, kept from one drawing of a tab's diagram to the
+// next: one that differs only in its colours and its lines' widths (another
+// node lit) is drawn again where its nodes and lines were put. On any thread.
+class DiagramKept {
+public:
+    std::shared_ptr<const void> find(const std::string& key) const;
+    void keep(std::string key, std::shared_ptr<const void> laid);
+    u32 found() const;  // how often one was there (the tests)
+
+private:
+    static constexpr size_t kMost = 4;
+    mutable std::mutex mu_;
+    mutable u32 found_ = 0;
+    std::vector<std::pair<std::string, std::shared_ptr<const void>>> laid_;  // the oldest first
+};
+
 // What a diagram is laid out for: the font and its size, the colours, the
 // room it has across (points), and the date (a picture is the same however
 // often it is drawn on one day: the clock is not read while laying out).
@@ -162,6 +182,7 @@ struct DiagramStyle {
     DiagramPalette palette;
     std::stop_token stop;  // (asked to stop: it gives up, "stopped")
     bool canvas = false;  // (a system of blocks: with its grid and room around it, to be edited)
+    std::shared_ptr<DiagramKept> kept;  // (a tab's: see DiagramKept)
     i64 today = kDiagramNoDay;  // the local date, in days from 1 January 1970
     float unit() const { return size / 16; }  // (Mermaid's sizes are for 16 pixel text: in proportion)
 };

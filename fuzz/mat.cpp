@@ -10,7 +10,7 @@
 // (A MAT-file's tables, which the fuzzer never makes, have TableSource for
 // their base: its two defaults here, rather than table.cpp and all it takes.)
 std::string blit::TableSource::cell(u64, u32) const { return {}; }
-blit::TableStats blit::TableSource::stats_there(u32) const { return {}; }
+blit::TableStats blit::TableSource::stats_there(u32, const std::stop_token&) const { return {}; }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     blit::MatFile m;

@@ -5,6 +5,7 @@
 // selection, else the file in front.
 
 #include <memory>
+#include <utility>
 
 #include "apppyimports.hpp"
 #include "archmodel.hpp"
@@ -17,46 +18,60 @@
 
 namespace blit {
 
+static constexpr const char* kReading = "Reading the project's Python files\xE2\x80\xA6";
+
 void PyImportsFeature::show() {
     const std::string* rootp = workspace_.open_folder();
     if (!rootp || is_remote(*rootp)) return status_.notify("The Python import graph: a project folder on this machine", 1);
     const std::string root = *rootp;
-    std::vector<ArchFile> files = arch_files(root);
-    std::erase_if(files, [](const ArchFile& f) { return !f.path.ends_with(".py"); });
-    if (files.empty()) return status_.notify("No Python file in the project", 1);
-    std::vector<PyImport> imports;
-    for (const ArchDep& d : arch_deps(files)) {
-        PyImport i;
-        i.from = python_module_name(root, root + "/" + d.from);
-        i.to = python_module_name(root, root + "/" + d.to);
-        if (i.from.empty() || i.to.empty() || i.from == i.to) continue;
-        i.path = d.from, i.line = d.line, i.why = d.why;
-        imports.push_back(std::move(i));
-    }
-    std::vector<PyContract> contracts;
-    std::string cfg;
-    for (const char* name : {".importlinter", "setup.cfg", "pyproject.toml"}) {
-        cfg.clear();
-        if (!fs_read(root + "/" + name, &cfg, 4u << 20)) continue;
-        for (PyContract& c : py_contracts(cfg, std::string_view(name) == "pyproject.toml")) contracts.push_back(std::move(c));
-    }
-    // (Whole module names, else packages to fewer levels till it can be drawn.)
-    int depth = 0;
-    PyGraph g = py_graph(imports, depth, contracts);
-    for (int d = 3; g.modules.size() > 40 && d >= 1; --d) g = py_graph(imports, depth = d, contracts);
-    std::vector<BuildProblem> problems;
-    for (const auto& [name, i] : g.broken) {
-        BuildProblem b;
-        b.path = root + "/" + i.path, b.line = i.line, b.severity = 1;
-        b.message = i.from + " imports " + i.to + ", which the contract \"" + name + "\" forbids";
-        b.code = "import-linter";
-        problems.push_back(std::move(b));
-    }
-    panels_.problems(&problems_, "Import contracts", std::move(problems));
-    panels_.open_diagram(py_graph_page(g, contracts, depth, root));
-    std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
-    if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
-    status_.notify(say);
+    if (std::exchange(drawing_, true)) return;
+    status_.notify(kReading);
+    tasks_.job([this, root](std::stop_token stop) -> std::function<void()> {
+        const std::vector<ArchFile> files = arch_python_files(root, stop);
+        if (files.empty())
+            return [this] {
+                drawing_ = false;
+                status_.unnotify(kReading);
+                status_.notify("No Python file in the project", 1);
+            };
+        std::vector<PyImport> imports;
+        for (const ArchDep& d : arch_deps(files)) {
+            PyImport i;
+            i.from = python_module_name(root, root + "/" + d.from);
+            i.to = python_module_name(root, root + "/" + d.to);
+            if (i.from.empty() || i.to.empty() || i.from == i.to) continue;
+            i.path = d.from, i.line = d.line, i.why = d.why;
+            imports.push_back(std::move(i));
+        }
+        std::vector<PyContract> contracts;
+        std::string cfg;
+        for (const char* name : {".importlinter", "setup.cfg", "pyproject.toml"}) {
+            cfg.clear();
+            if (!fs_read(root + "/" + name, &cfg, 4u << 20)) continue;
+            for (PyContract& c : py_contracts(cfg, std::string_view(name) == "pyproject.toml")) contracts.push_back(std::move(c));
+        }
+        // (Whole module names, else packages to fewer levels till it can be drawn.)
+        int depth = 0;
+        PyGraph g = py_graph(imports, depth, contracts);
+        for (int d = 3; g.modules.size() > 40 && d >= 1; --d) g = py_graph(imports, depth = d, contracts);
+        std::vector<BuildProblem> problems;
+        for (const auto& [name, i] : g.broken) {
+            BuildProblem b;
+            b.path = root + "/" + i.path, b.line = i.line, b.severity = 1;
+            b.message = i.from + " imports " + i.to + ", which the contract \"" + name + "\" forbids";
+            b.code = "import-linter";
+            problems.push_back(std::move(b));
+        }
+        std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
+        if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
+        return [this, page = py_graph_page(g, contracts, depth, root), problems = std::move(problems), say]() mutable {
+            drawing_ = false;
+            status_.unnotify(kReading);
+            panels_.problems(&problems_, "Import contracts", std::move(problems));
+            panels_.open_diagram(std::move(page));
+            status_.notify(say);
+        };
+    });
 }
 
 void PyImportsFeature::regex_test() {

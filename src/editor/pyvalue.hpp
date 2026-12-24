@@ -12,8 +12,9 @@ namespace blit {
 // column each, a structured array's fields; a dict of columns or a list of
 // records (dicts), of rows (lists), or of values. Anything else: a
 // TypeError, which says what it is.
-inline constexpr const char* kPyTableWriter = R"PY(import csv
+inline constexpr const char* kPyTableWriter = R"PY(import csv, itertools, os
 def _blit_table(x, path):
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
     t = type(x)
     mod = t.__module__.split('.')[0]
     if mod in ('pandas', 'polars', 'modin'):
@@ -51,9 +52,9 @@ def _blit_table(x, path):
             vals = [v if isinstance(v, (list, tuple)) or hasattr(v, '__len__') and not isinstance(v, (str, bytes, dict)) else [v] for v in x.values()]
             if cols and all(isinstance(v, (list, tuple)) or hasattr(v, '__len__') and not isinstance(v, (str, bytes, dict)) for v in x.values()):
                 w.writerow([''] + [str(c) for c in cols])
-                n = max(len(v) for v in vals)
-                for i in range(min(n, 1000000)):
-                    w.writerow([i] + [list(v)[i] if i < len(v) else '' for v in vals])
+                vals = [list(itertools.islice(v, 1000000)) for v in vals]
+                for i, r in enumerate(itertools.zip_longest(*vals, fillvalue='')):
+                    w.writerow((i,) + r)
             else:
                 w.writerow(['key', 'value'])
                 for k, v in list(x.items())[:1000000]:
@@ -109,6 +110,7 @@ def _blit_vars(ns, path):
         except Exception as e:
             text = '<%s>' % type(e).__name__
         rows.append([k, kind, shape, text[:200]])
+    os.close(os.open(path + '.part', os.O_CREAT | os.O_WRONLY, 0o600))
     with open(path + '.part', 'w', newline='') as f:
         w = csv.writer(f)
         w.writerow(['name', 'type', 'shape', 'value'])
