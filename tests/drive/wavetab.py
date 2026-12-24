@@ -416,12 +416,12 @@ def test_commands(t):
 
 
 def test_the_view_kept(t):
-    # The view kept (waves/icarus.json in what blit keeps for the dump's
+    # The view kept (waves/icarus-HASH.json in what blit keeps for the dump's
     # folder, there being no project folder here; in its state folder, not
     # the folder's .blit) and brought back as it was.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = t.state(W, "waves", "icarus.json")
+    kept = t.wave_view(W, "icarus.vcd")
     # (A frame after the last key: the view is kept as a frame draws it.)
     before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;frame;wavedump", icarus)).replace(">", " ")
     t.check("the view kept in blit's state folder", "kept" if os.path.isfile(kept) else "not kept", "kept")
@@ -436,7 +436,39 @@ def test_the_view_kept(t):
     t.check("a kept row the dump has not got", head1(lines), "icarus.vcd: read, cursor 55 ns, view 27.5 ns to 1.4135 us, 1 kept rows dropped, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
     # Not changed by hand: nothing kept.
     run(t, "1600x900", "frame;wavewait;key:j;key:k;wavedump", W + "/verilator.vcd")
-    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") or os.path.exists(t.state(W, "waves", "verilator.json")) else "nothing kept", "nothing kept")
+    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") or os.path.exists(t.wave_view(W, "verilator.vcd")) else "nothing kept", "nothing kept")
+
+
+def test_two_dumps_of_one_name(t):
+    # Two folders' dumps of one name each have their own view; one an older
+    # blit kept, by the name alone, is read where there is none.
+    W = setup(t)
+    for d in ("sim1", "sim2"):
+        os.makedirs(W + "/" + d, exist_ok=True)
+        shutil.copy(W + "/icarus.vcd", W + "/" + d + "/dump.vcd")
+    fresh(t)
+    def show(d):
+        return "workdir:%s;panel;frame;open:%s/%s/dump.vcd;frame;wavewait;" % (W, W, d)
+    log = W + "/times-icarus.log"
+    count = "key:j;key:j;key:j;key:j;"
+    run(t, "1600x900", show("sim1") + count + "key:r;frame", log, keep=True)
+    run(t, "1600x900", show("sim2") + count + "key:r;key:r;frame", log, keep=True)
+    got = [row(run(t, "1600x900", show(d) + "wavedump", log, keep=True), "tb.count").split()[-1] for d in ("sim1", "sim2")]
+    t.check("each its own radix", got, ["unsigned", "signed"])
+    shutil.move(t.wave_view(W, "sim1/dump.vcd"), t.state(W, "waves", "dump.json"))
+    os.remove(t.wave_view(W, "sim2/dump.vcd"))
+    got = row(run(t, "1600x900", show("sim2") + "wavedump", log, keep=True), "tb.count").split()[-1]
+    t.check("an older blit's view: read", got, "unsigned")
+
+
+def test_slow_wheel(t):
+    # A touchpad moved slowly: fractions of a row an event, added up.
+    W = setup(t)
+    top = lambda lines: next(i for i, l in enumerate(l for l in lines if re.match(r"^[ >]", l)) if l.startswith(">"))
+    slow = "frame;wavewait;mouse:400,150;" + "wheel:-0.4;" * 40 + "wavedump"
+    lines = run(t, "1600x600", slow, W + "/icarus.vcd")
+    still = run(t, "1600x600", "frame;wavewait;wavedump", W + "/icarus.vcd")
+    t.check("the rows turned, the chosen one with them", top(lines) > top(still), True)
 
 
 def test_colours(t):
@@ -446,7 +478,7 @@ def test_colours(t):
     # none clears it.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = t.state(W, "waves", "icarus.json")
+    kept = t.wave_view(W, "icarus.vcd")
     coloured = "frame;wavewait;key:j;key:j;key:j;key:j;%s;key:k;key:k;key:k;key:k;%s;key:j;key:shift+V;key:j;%s" % (colour("warning"), colour("keyword"), colour("hint"))
     # (A frame after the last: the view is kept as a frame draws it, and a
     # run that ends at once, on a busy machine, ended before one did.)
@@ -1112,7 +1144,7 @@ def test_decoders(t):
     t.check("the decoded row, idle at the start", rows[0] if rows else "", " decoded.uart:tx = ")
     t.check("its first byte", rows[1] if len(rows) > 1 else "", ">decoded.uart:tx = 0x48 'H'")
     t.check("its second", rows[2] if len(rows) > 2 else "", ">decoded.uart:tx = 0x69 'i'")
-    kept = t.state(W, "waves", "uart.json")
+    kept = t.wave_view(W, "uart.vcd")
     with open(kept) as f:
         t.check("kept with the view", "kept" if '"uart rx=tb.tx baud=1M"' in f.read() else "not kept", "kept")
     lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
@@ -1267,7 +1299,7 @@ def test_virtual_signals(t):
     lines = run(t, "1600x900", add % "rose = a && !prev(a) @ posedge clk" + step + ";key:n;wavedump", vcd)
     t.check("sampled at the clock's rising edges, prev() the sample before: a's rise, one cycle long",
             values(lines), [">virtual.rose =  @0", ">virtual.rose = 0 @5", ">virtual.rose = 1 @15", ">virtual.rose = 0 @25"])
-    kept = t.state(W, "waves", "virt.json")
+    kept = t.wave_view(W, "virt.vcd")
     with open(kept) as f:
         text = f.read()
     t.check("kept with the view, its names written whole", "kept" if "virtual rose = tb.a && !prev(tb.a) @ posedge tb.clk" in text else text, "kept")
@@ -1275,6 +1307,12 @@ def test_virtual_signals(t):
     t.check("made again when the dump is opened again", re.sub(r" = .*", "", row(lines, r"virtual\.")), " virtual.rose")
     lines = run(t, "1600x900", add % "wide = n + 1" + ";key:j;key:j;key:j;key:n;key:n;wavedump", vcd)
     t.check("a bus: as wide as what it reads", row(lines, r"virtual\."), ">virtual.wide[3:0] = 3 hex in accent")
+    # In a generate block: a path no Verilog name can be, kept and made again.
+    t.write("work/gen.vcd", virtual_vcd().replace("module tb", "begin g[0]"))
+    lines = run(t, "1600x900", add % "both = a && b" + step, W + "/gen.vcd")
+    t.check("in a generate block: made", "Not" in J(lines), False)
+    lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", W + "/gen.vcd", keep=True)
+    t.check("and again when the dump is opened again", re.sub(r" = .*", "", row(lines, r"virtual\.")), " virtual.both")
     lines = run(t, "1600x900", add % "bad = nosuch + 1", vcd)
     t.check("a name the dump has not: said, and no row", ("said" if any("Not made" in l and "nosuch" in l for l in lines) else J(lines)), "said")
 

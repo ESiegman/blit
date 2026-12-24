@@ -19,30 +19,50 @@ bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c
 
 constexpr std::string_view kPrev = "__prev__";
 
+// The text with each escaped name (\ to the next space) as so many letters: what
+// is looked for in an expression (=, @, a bracket, a name) is none of theirs.
+std::string escaped_out(std::string_view s) {
+    std::string out(s);
+    for (size_t i = 0; i < out.size(); ++i)
+        if (out[i] == '\\')
+            while (i < out.size() && !std::isspace(static_cast<unsigned char>(out[i]))) out[i++] = '_';
+    return out;
+}
+
+bool plain_name(std::string_view s) { return !s.empty() && std::ranges::all_of(s, name_char); }
+bool escaped_name(std::string_view s) { return s.size() > 1 && s[0] == '\\' && std::ranges::none_of(s, [](char c) { return std::isspace(static_cast<unsigned char>(c)); }); }
+
+// A signal's path as an expression reads it back: as it is, or escaped, its
+// space after it (tb.g[0].q, in a generate block); "" if neither can say it.
+std::string written_name(const std::string& path) {
+    if (plain_name(path) && !std::isdigit(static_cast<unsigned char>(path[0]))) return path;
+    return escaped_name("\\" + path) ? "\\" + path + " " : std::string();
+}
+
 }  // namespace
 
 bool wave_virtual_parse(std::string_view text, WaveVirtual* out, std::string* why) {
     *out = {};
-    const size_t eq = text.find('=');
+    const size_t eq = escaped_out(text).find('=');
     if (eq == std::string_view::npos || (eq + 1 < text.size() && text[eq + 1] == '=')) return *why = "name = expression (and @ posedge clk to sample at a clock)", false;
     out->name = trim(text.substr(0, eq));
     if (out->name.empty() || !std::all_of(out->name.begin(), out->name.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }) ||
         std::isdigit(static_cast<unsigned char>(out->name[0])))
         return *why = "Not a name for the signal: \"" + out->name + "\" (letters, digits and _)", false;
     std::string rest = trim(text.substr(eq + 1));
-    if (const size_t at = rest.rfind('@'); at != std::string::npos) {
+    if (const size_t at = escaped_out(rest).rfind('@'); at != std::string::npos) {
         std::string clk = trim(rest.substr(at + 1));
         rest = trim(rest.substr(0, at));
         if (clk.starts_with("(") && clk.ends_with(")")) clk = trim(clk.substr(1, clk.size() - 2));
         if (clk.starts_with("posedge ")) out->edge = 1, clk = trim(clk.substr(8));
         else if (clk.starts_with("negedge ")) out->edge = -1, clk = trim(clk.substr(8));
         else out->edge = 0;
-        if (clk.empty() || !std::all_of(clk.begin(), clk.end(), name_char)) return *why = "Not a clock: \"" + clk + "\" (@ posedge clk)", false;
+        if (!plain_name(clk) && !escaped_name(clk)) return *why = "Not a clock: \"" + clk + "\" (@ posedge clk)", false;
         out->clock = clk;
     }
     out->expr = rest;
     if (out->expr.empty()) return *why = "No expression after =", false;
-    if (out->expr.find("prev(") != std::string::npos && out->clock.empty()) return *why = "prev() is the value a sample before: give a clock to sample at (@ posedge clk)", false;
+    if (escaped_out(out->expr).find("prev(") != std::string::npos && out->clock.empty()) return *why = "prev() is the value a sample before: give a clock to sample at (@ posedge clk)", false;
     return true;
 }
 
@@ -53,6 +73,8 @@ std::string wave_virtual_text(const WaveVirtual& v) {
 }
 
 i64 wave_resolve(const Wave& w, const std::string& n, const std::string& scope) {
+    if (escaped_name(n))  // (an escaped name: without its \, unless the dump has it so)
+        if (const i64 var = wave_resolve(w, n.substr(1), scope); var >= 0) return var;
     i64 var = w.find(n);
     for (std::string at = scope; var < 0 && !at.empty();) {
         var = w.find(at + "." + n);
@@ -72,6 +94,16 @@ void wave_virtual_whole(const Wave& w, WaveVirtual* v, const std::string& scope)
     const std::string& e = v->expr;
     for (size_t i = 0; i < e.size();) {
         const char c = e[i];
+        if (c == '\\') {
+            size_t j = i;
+            while (j < e.size() && !std::isspace(static_cast<unsigned char>(e[j]))) ++j;
+            const std::string n = e.substr(i, j - i);
+            const i64 var = wave_resolve(w, n, scope);
+            const std::string whole = var >= 0 ? written_name(w.path(static_cast<u32>(var))) : std::string();
+            out += whole.empty() ? n : whole;
+            i = whole.ends_with(' ') && j < e.size() ? j + 1 : j;  // (its space is the one there)
+            continue;
+        }
         const bool starts = (std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$') && (i == 0 || (e[i - 1] != '\'' && !name_char(e[i - 1])));
         if (!starts) {
             out += c, ++i;
@@ -83,24 +115,28 @@ void wave_virtual_whole(const Wave& w, WaveVirtual* v, const std::string& scope)
         size_t k = j;
         while (k < e.size() && e[k] == ' ') ++k;
         const i64 var = n == "prev" && k < e.size() && e[k] == '(' ? -1 : wave_resolve(w, n, scope);
-        out += var >= 0 ? w.path(static_cast<u32>(var)) : n;
+        const std::string whole = var >= 0 ? written_name(w.path(static_cast<u32>(var))) : std::string();
+        out += whole.empty() ? n : whole;
         i = j;
     }
-    v->expr = out;
+    v->expr = trim(out);
     if (!v->clock.empty())
-        if (const i64 var = wave_resolve(w, v->clock, scope); var >= 0) v->clock = w.path(static_cast<u32>(var));
+        if (const i64 var = wave_resolve(w, v->clock, scope); var >= 0)
+            if (const std::string whole = trim(written_name(w.path(static_cast<u32>(var)))); !whole.empty()) v->clock = whole;
 }
 
 bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why, const std::stop_token& stop) {
-    // prev(x) read as a name of its own, __prev__x.
+    // prev(x) read as a name of its own, __prev__x (an escaped one's \ before it).
     std::string text;
+    const std::string looked = escaped_out(v.expr);
     for (size_t i = 0; i < v.expr.size();) {
-        if (v.expr.compare(i, 5, "prev(") == 0 && (i == 0 || !name_char(v.expr[i - 1]))) {
-            const size_t close = v.expr.find(')', i);
+        if (looked.compare(i, 5, "prev(") == 0 && (i == 0 || !name_char(looked[i - 1]))) {
+            const size_t close = looked.find(')', i);
             if (close == std::string::npos) return *why = "prev( has no )", false;
             const std::string inner = trim(std::string_view(v.expr).substr(i + 5, close - i - 5));
-            if (inner.empty() || !std::all_of(inner.begin(), inner.end(), name_char)) return *why = "prev() takes a signal's name: prev(" + inner + ")", false;
-            text += std::string(kPrev) + inner;
+            const bool escaped = escaped_name(inner);
+            if (!escaped && !plain_name(inner)) return *why = "prev() takes a signal's name: prev(" + inner + ")", false;
+            text += escaped ? "\\" + std::string(kPrev) + inner.substr(1) + " " : std::string(kPrev) + inner;
             i = close + 1;
             continue;
         }
@@ -117,8 +153,8 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
     std::vector<const Lane*> lanes;
     u32 width = 1;
     for (const std::string& n : e.names()) {
-        const bool prev = n.starts_with(kPrev);
-        const std::string sig = prev ? n.substr(kPrev.size()) : n;
+        const bool escaped = n.starts_with('\\'), prev = n.substr(escaped ? 1 : 0).starts_with(kPrev);
+        const std::string sig = !prev ? n : escaped ? "\\" + n.substr(1 + kPrev.size()) : n.substr(kPrev.size());
         const i64 var = wave_resolve(w, sig, scope);
         if (var < 0) return *why = "No signal " + sig + " in the dump", false;
         const Lane& lane = w.lanes[w.vars[static_cast<size_t>(var)].lane];

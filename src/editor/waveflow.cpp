@@ -466,12 +466,13 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
     auto rewrite = [&](const std::string& src, std::string* dst, std::string* why) {
         dst->clear();
         for (size_t i = 0; i < src.size();) {
+            if (src[i] == '\'' || std::isdigit(static_cast<unsigned char>(src[i]))) {  // (a literal, whole: 8'hA5, 'b1x, 0x1f)
+                do *dst += src[i++];
+                while (i < src.size() && (word_char(src[i]) || src[i] == '\'' || src[i] == '?'));
+                continue;
+            }
             const bool fn = src[i] == '$';
             if (fn || std::isalpha(static_cast<unsigned char>(src[i])) || src[i] == '_') {
-                if (i > 0 && (src[i - 1] == '\'' || std::isdigit(static_cast<unsigned char>(src[i - 1])))) {  // (a literal's base and digits: 8'hff)
-                    *dst += src[i++];
-                    continue;
-                }
                 size_t j = i + 1;
                 while (j < src.size() && (word_char(src[j]) || src[j] == '.' || src[j] == '$')) ++j;
                 const std::string name = src.substr(i, j - i);

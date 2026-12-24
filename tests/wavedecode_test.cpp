@@ -130,6 +130,17 @@ static void test_uart() {
     uart_byte(v, &t, 0x55, 0, true);
     check("uart: bytes, a character each, a framing error", decoded(v.text(), "uart rx=tb.tx baud=1M"),
           "uart:tx: 5000=0x48 'H' 15000=- 17000=0x69 'i' 27000=- 29000=0x0a 39000=- 41000=0x55 'U' frame! 51000=-");
+    // The line idles low: every bit the other way up.
+    std::string up = v.body;
+    bool time = false;
+    for (char& c : up) {
+        if (c == '#') time = true;
+        else if (c == '\n') time = false;
+        else if (!time && (c == '0' || c == '1')) c = c == '0' ? '1' : '0';
+    }
+    const std::string plain = decoded(v.text(), "uart rx=tb.tx baud=1M");
+    v.body = up;
+    check("uart: inverted, the same bytes", decoded(v.text(), "uart rx=tb.tx baud=1M invert=1"), plain);
     Vcd p;
     p.var("tx");
     p.at(0, "tx", 1);
@@ -578,8 +589,38 @@ static void test_stopped() {
     check("stopped, at a clock", virt("both = tx @ posedge clk", true, asked.get_token()), "stopped");
 }
 
+// Signals in a generate block, or an array: their paths are no Verilog
+// names, so they are written escaped, and the line kept is read again.
+static void test_virtual_escaped() {
+    Wave w;
+    if (!read("$timescale 1ns $end\n$scope module tb $end\n$scope begin g[0] $end\n$var wire 1 ! clk $end\n$var wire 1 \" a $end\n$var wire 4 # n-x [3:0] $end\n$upscope $end\n"
+              "$scope begin prev(1) $end\n$var wire 1 % b $end\n$upscope $end\n$upscope $end\n"
+              "$enddefinitions $end\n#0\n0!\n0\"\nb0101 #\n1%\n#5\n1!\n#10\n0!\n1\"\n#15\n1!\n#20\n0!\n#25\n1!\n",
+              &w))
+        return;
+    const auto kept = [&](const std::string& text) {
+        WaveVirtual v, again;
+        WaveDecoded out;
+        std::string why;
+        if (!wave_virtual_parse(text, &v, &why) || !wave_virtual_run(w, v, "tb.g[0]", nullptr, &why)) return "no: " + why;
+        wave_virtual_whole(w, &v, "tb.g[0]");
+        const std::string line = wave_virtual_text(v);
+        if (!wave_virtual_parse(line, &again, &why) || !wave_virtual_run(w, again, {}, &out, &why)) return line + ": not read again: " + why;
+        wave_virtual_whole(w, &again, {});
+        if (wave_virtual_text(again) != line) return line + ": then " + wave_virtual_text(again);
+        std::string s = line + ":";
+        for (u64 i = 0; i < out.lane.size(); ++i) s += " " + std::to_string(out.lane.time(i)) + "=" + (out.lane.xz(i, 0, 1) ? "x" : std::to_string(out.lane.bits(i, 0, 1)));
+        return s;
+    };
+    check("in a generate block", kept("both = a && clk"), "both = \\tb.g[0].a  && \\tb.g[0].clk: 0=0 15=1 20=0 25=1");
+    check("in a generate block, at a clock", kept("rose = a && !prev(a) @ posedge clk"), "rose = \\tb.g[0].a  && !prev(\\tb.g[0].a ) @ posedge \\tb.g[0].clk: 5=0 15=1 25=0");
+    check("typed escaped, a bit of it", kept("low = \\n-x [0] && a"), "low = \\tb.g[0].n-x [0] && \\tb.g[0].a: 0=0 10=1");
+    check("a scope named prev(1)", kept("same = b == a"), "same = \\tb.prev(1).b  == \\tb.g[0].a: 0=0 10=1");
+}
+
 int main(int argc, char** argv) {
     test_stopped();
+    test_virtual_escaped();
     test_uart();
     test_spi();
     test_i2c();

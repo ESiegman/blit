@@ -365,6 +365,7 @@ struct TableView {
     u64 row = 0;  // the cursor: a row of those shown, and a column
     u32 col = 0;
     u64 top = 0;
+    WheelRows wheel, wheel_across;
     u32 left = 0;  // the first column on show
     std::string count;
     bool g = false;
@@ -2511,7 +2512,7 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
         const TabLooks lk = m.host.looks();
         const int ch = lk.font->cell_h();
         const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, ch);
-        compute_wheel(*v.compute, static_cast<u32>(std::max(0, gy)), static_cast<i64>(std::lround(-e.y * m.host.scroll_lines())));
+        compute_wheel(*v.compute, static_cast<u32>(std::max(0, gy)), v.wheel.turn(-e.y * m.host.scroll_lines()));
         ++v.gen;
         m.host.redraw();
         return;
@@ -2520,13 +2521,13 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
     const bool across = (mod & SDL_KMOD_SHIFT) || std::fabs(e.x) > std::fabs(e.y);
     if (across) {
         const float by = (mod & SDL_KMOD_SHIFT) ? -e.y : e.x;
-        const i64 steps = static_cast<i64>(std::lround(by));
+        const i64 steps = v.wheel_across.turn(by);
         if (steps) {
             v.left = m.step_col(v, v.left, steps);
             v.col = std::max(v.col, v.left);
         }
     } else {
-        const i64 by = static_cast<i64>(std::lround(-e.y * lines));
+        const i64 by = v.wheel.turn(-e.y * lines);
         const u64 n = v.shown(), vis = std::max<u32>(1, v.data_rows());
         const u64 most = n > vis ? n - vis : 0;
         v.top = by < 0 ? (v.top > static_cast<u64>(-by) ? v.top - static_cast<u64>(-by) : 0) : std::min(most, v.top + static_cast<u64>(by));

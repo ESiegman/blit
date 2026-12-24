@@ -1028,7 +1028,8 @@ them draws no tile again. Nothing is drawn while nothing changes.
 
 **The view is kept** in `waves/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
 worked in (or, for a dump outside it, of the dump's own folder), as
-`DUMP.json` (data, not Lua): the rows by their paths, groups, radixes,
+`DUMP-HASH.json` (data, not Lua; the hash is of the dump's path, so that
+two dumps of one name in two folders each have their own): the rows by their paths, groups, radixes,
 fixed points, colours, the names given to values, markers, the cursor
 and the stretch on show. It is written once the view has been changed by hand,
 and it comes back when the dump is opened again; a row whose signal the
@@ -2292,7 +2293,9 @@ posedge clk` is sampled at the clock's edges as a register would, with
 `prev(x)` the sample before. An X in what it reads makes it X. It is one
 bit wide if it is only ever 0 or 1, else as wide as the widest signal it
 reads. It is kept with the view (its names written whole) and made again
-when the dump is opened again; `dd` on its row removes it. This lets a
+when the dump is opened again; `dd` on its row removes it. A path no
+Verilog name can be (`tb.g[0].q`, in a generate block) is written escaped,
+as Verilog has it: a `\` before it and a space after. This lets a
 fix be tried against the waves without simulating again.
 
 #### Valid/ready throughput

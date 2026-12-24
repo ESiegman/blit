@@ -437,6 +437,22 @@ def test_drivers_and_loads(t):
     t.check("hdl.drivers = \"text\": driven by the counter's output q, read by the assign", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
 
 
+def test_a_signal_a_tool_named(t):
+    # A dump of what a tool made of the design: its n_q_0 is the source's n,
+    # for gD, for the values at the wave cursor and for adding it. Of two
+    # made from one, neither is it.
+    p = waves(t)
+    t.init(INIT + 'blit.opt.hdl.drivers = "text"\n')
+    t.write("w/sim.vcd", VCD.replace(" n [3:0]", " n_q_0 [3:0]"))
+    got = wrun(t, p, "key:j;key:j;key:j;key:g;key:shift+D;frame;finddump")
+    t.check("gD on top.n_q_0: n's drivers and loads", "pick [] 2 : >drives  6: counter" in got, True)
+    got = wrun(t, p, "key:j;key:n;key:cmd+alt+Left;frame;frame;hdlvalues")
+    t.check("n's value in the source", "6: clk = 0, rst = 0, go = 1, n = 0" in got, True)
+    t.write("w/sim.vcd", VCD.replace(" n [3:0]", " n_0 [3:0]").replace("$var wire 4 $ n_0 [3:0] $end", "$var wire 4 $ n_0 [3:0] $end\n$var wire 4 $ n_1 [3:0] $end"))
+    got = wrun(t, p, "key:j;key:n;key:cmd+alt+Left;frame;frame;hdlvalues")
+    t.check("of n_0 and n_1, neither is n", ("6: clk = 0, rst = 0, go = 1" in got, "n = 0" in got), (True, False))
+
+
 def test_schematic_to_the_waves(t):
     import shutil
     if not shutil.which("yosys"):
@@ -980,7 +996,7 @@ proc open_hw_target {t} { set ::target $t }
 proc get_hw_devices {args} { return xc7a35t_0 }
 proc current_hw_device {args} { return xc7a35t_0 }
 proc refresh_hw_device {args} {}
-proc program_hw_devices {d} { note "program $::prop(PROGRAM.FILE,$d)" }
+proc program_hw_devices {d} { if {[info exists ::env(ILA_NO_PROGRAM)]} { error "the bitstream is for another part" }; note "program $::prop(PROGRAM.FILE,$d)" }
 proc get_hw_ilas {args} { return hw_ila_1 }
 proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; if {[lindex $args end] eq "hw_vio_1"} { return {sw led_on duty} }; return {count phase sum sw_q wrap} }
 proc get_hw_vios {args} { return hw_vio_1 }
@@ -993,8 +1009,8 @@ foreach {name kind width radix value} {sw INPUT 4 HEX A led_on OUTPUT 1 BINARY 0
     set ::prop(${kind}_VALUE_RADIX,$name) $radix
 }
 proc get_property {name obj} { if {![info exists ::prop($name,$obj)]} { error "no property $name on $obj" }; return $::prop($name,$obj) }
-proc set_property {name value obj} { set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
-proc run_hw_ila {args} { note "run_hw_ila $args" }
+proc set_property {name value obj} { if {$name eq "CONTROL.DATA_DEPTH" && $value == 3} { error "3 is not a depth it has" }; set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
+proc run_hw_ila {args} { if {[info exists ::env(ILA_DIES)]} { exit 1 }; note "run_hw_ila $args" }
 proc wait_on_hw_ila {args} {}
 proc upload_hw_ila_data {ila} { return hw_ila_data_1 }
 proc write_hw_ila_data {args} { file copy -force $::env(ILA_CSV) [lindex $args end-1] }
@@ -1063,6 +1079,25 @@ def test_ila(t):
     said = open(log).read()
     t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(t.state(P, "ila", "capture-002.csv")), True)
     t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
+    # What Vivado refuses stays said after the state is read again, till
+    # something works.
+    depth = show + "key:Down;" * 6 + "key:Return;frame;text:3;key:Return;frame;ilawait;frame;iladump"
+    refused = "| Vivado: 3 is not a depth it has |"
+    got = run(t, depth + ";key:Return;frame;text:2048;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")
+    t.check("a setting refused: said, until one is taken", (refused in got[-2], refused in got[-1], re.search(r"\| Samples +2048 \|", got[-1]) is not None), (True, False, True))
+    got = run(t, show + "key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=dict(env, ILA_NO_PROGRAM="1")).split(" ;; ")[-1]
+    t.check("programming that failed: said", "| Vivado: the bitstream is for another part |" in got, True)
+    # Vivado gone while it waits for the trigger: the wait is over, and
+    # what is asked next is answered too.
+    got = run(t, show + "key:r;ilawait;frame;iladump;key:t;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=dict(env, ILA_DIES="1")).split(" ;; ")
+    ended = "| Vivado: the session has ended |"
+    t.check("Vivado gone during a capture: said, and no longer waiting", (ended in got[-2], ended in got[-1]), (True, True))
+    # Another tool's session, running a command: asked before it is ended.
+    busy = "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;%sframe;command:Show the ILA;frame;ilawait;frame;asked;iladump"
+    got = run(t, busy % (P, "text:after 20000;key:Return;"), P + "/rtl/ila_top.v", env=env)
+    t.check("a busy session: asked first", "End the tclsh session, which is running a command, to start Vivado's?" in got, True)
+    got = run(t, busy % (P, ""), P + "/rtl/ila_top.v", env=env)
+    t.check("one with nothing under way: not", ("End the tclsh" in got, "ILA: hw_ila_1 |" in got), (False, True))
     # The VIO's probes, in the same tab: an input read from the FPGA, the
     # outputs as set; Enter on a one-bit output flips it, on a wider one
     # types its value; each set and committed.

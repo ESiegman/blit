@@ -35,7 +35,9 @@ public:
     virtual ~HdlAccess() = default;
 
     // Whether Vivado's Tcl session runs here; a command sent to it, its
-    // events given to `quiet` (none: shown in the Tcl console); its number.
+    // answer given to `quiet` (none: shown in the Tcl console), always: also
+    // that the session has ended, or that there is none (0, `quiet` told
+    // before this returns); its number.
     // (there: whether it runs, here or on another machine.)
     virtual bool tcl_vivado_running() = 0;
     virtual bool tcl_vivado_there() = 0;
@@ -72,7 +74,7 @@ public:
     virtual void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0) = 0;
 
     // Vivado's Tcl session, started if it is not running (false: it could not
-    // be).
+    // be, or another session it would end is to be kept).
     virtual bool tcl_vivado() = 0;
 
     // Whether the HDL design is another machine's, still to come (`then`

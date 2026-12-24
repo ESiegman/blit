@@ -1335,7 +1335,7 @@ void ref_set(std::vector<RefChange>& c, u64 t, const std::string& v, bool event 
 // each of its compressions (zlib, FastLZ, LZ4) and the gzip wrapper around
 // a whole file, many sections, a timescale of 10 ps and a time zero, task
 // and fork scopes, a 130-bit bus, a bit select, an ascending range, an
-// array's element, a string, a real, an event and an alias, values of 0 1 x
+// array's element, a string (empty at times), a real, an event and an alias, values of 0 1 x
 // z (an x or a z anywhere in a 64-bit word) and std_logic's h l u w -, and
 // $dumpoff. Read back, every lane is the
 // list of values it was written.
@@ -1410,7 +1410,7 @@ void writer_fst_test(const std::string& scratch) {
                 ref_set(ref[mem], t, u.substr(4));
             }
             if (step % 50 == 0) {
-                const std::string s = step % 100 ? "RUN" : step % 200 ? "IDLE" : "a state " + std::to_string(step);
+                const std::string s = step % 350 == 50 ? "" : step % 100 ? "RUN" : step % 200 ? "IDLE" : "a state " + std::to_string(step);
                 fstWriterEmitVariableLengthValueChange(f, state, s.data(), static_cast<uint32_t>(s.size()));
                 ref_set(ref[state], t, s);
                 const double d = static_cast<double>(step) / 8.0 - 3.3;
@@ -1974,6 +1974,25 @@ int run_wire(const std::string& dir, std::string scratch) {
         load.wait();
         waves.emplace_back("ila_windows.csv", load.wave());
     }
+    {  // (what an FST says of its variables: their values' names, their places in the sources)
+        const std::shared_ptr<Wave> said = read_vcd(slurp(dir + "/icarus.vcd"));
+        said->names = {{{0, "IDLE"}, {1, "RUN"}}, {}, {{~0ull, "LAST"}}};
+        said->sources = {"rtl/a.sv", "rtl/b.sv"};
+        said->vars[0].names = 1, said->vars[1].names = 3;
+        said->vars[0].src = 2, said->vars[0].line = 14, said->vars[2].src = 1, said->vars[2].line = 3;
+        waves.emplace_back("an FST's names", said);
+    }
+    {  // The form an older agent sends, with none of that: read without it.
+        const auto w = read_vcd("$timescale 1ns $end\n$var wire 1 ! a $end\n$enddefinitions $end\n#0\n0!\n#5\n1!\n");
+        std::string bytes, why;
+        wave_encode(*w, [&](std::string_view piece) { return bytes.append(piece), true; });
+        // (The one variable is after the magic, the scopes' count and the root: its three numbers, and no tables, taken out.)
+        const size_t var = kWaveWireMagic.size() + 4 + (4 + 1 + 4 + 4 + 4 + 4) + 4, end = var + (4 + 1) + (4 + 1) + 4 + 4 + 2 + 4 + 1 + 8;
+        bytes.erase(end, 12 + 8);
+        bytes.replace(0, kWaveWireMagic1.size(), kWaveWireMagic1);
+        Wave back;
+        check(is_wave_wire(bytes) && wave_decode(bytes, &back, &why) && same_wave(back, *w), "an older agent's waves: read (" + why + ")");
+    }
     std::mt19937_64 rng(7);
     for (const auto& [name, w] : waves) {
         std::string bytes;
@@ -1984,6 +2003,9 @@ int run_wire(const std::string& dir, std::string scratch) {
         check(ok, name + ": decoded (" + why + ")");
         check(ok && same_wave(back, *w) && back.samples == w->samples && back.triggers == w->triggers && back.windows == w->windows && back.changes == w->changes && back.done,
               name + ": the same Wave");
+        check(ok && back.names == w->names && back.sources == w->sources, name + ": the values' names and the source files");
+        for (u32 v = 0; ok && v < w->vars.size(); ++v)
+            check(back.vars[v].names == w->vars[v].names && back.vars[v].src == w->vars[v].src && back.vars[v].line == w->vars[v].line, name + ": what is said of " + w->path(v));
         for (u32 v = 0; ok && v < w->vars.size(); ++v) check(back.path(v) == w->path(v) && back.vars[v].radix == w->vars[v].radix && back.vars[v].code == w->vars[v].code, name + ": variable " + w->path(v));
         // Cut short anywhere, or changed: said, and the Wave left empty.
         const size_t step = std::max<size_t>(1, bytes.size() / 3000);
@@ -2010,7 +2032,7 @@ int run_wire(const std::string& dir, std::string scratch) {
         {
             const u64 half = w->start + (w->end - w->start) / 2;
             auto mid = std::make_shared<Wave>();
-            mid->scopes = w->scopes, mid->vars = w->vars;
+            mid->scopes = w->scopes, mid->vars = w->vars, mid->names = w->names, mid->sources = w->sources;
             mid->unit_mult = w->unit_mult, mid->unit_exp = w->unit_exp, mid->unit_given = w->unit_given;
             mid->start = w->start, mid->end = half, mid->samples = w->samples, mid->date = w->date, mid->version = w->version;
             mid->header = true, mid->reached = half;

@@ -255,11 +255,9 @@ void FpgaResultsFeature::timing_waves(i32 path, i32 hop) {
     std::vector<std::pair<std::string, std::string>> added;
     for (const std::string& n : names) {
         HdlPlace at;
-        std::string what;
-        if (!hdl_path_place(*ix, unbit(n), &at, &what) || !what.starts_with("signal ")) continue;
-        const size_t in = what.rfind(" in ");
-        if (in == std::string::npos) continue;
-        std::pair<std::string, std::string> s{what.substr(in + 4), what.substr(7, in - 7)};
+        HdlPathSignal sig;
+        if (!hdl_path_place(*ix, unbit(n), &at, nullptr, &sig) || sig.name.empty()) continue;
+        std::pair<std::string, std::string> s{std::move(sig.module), std::move(sig.name)};
         if (std::ranges::find(added, s) != added.end()) continue;
         added.push_back(s);
         hdl_tools_.hdl_wave_add(s.first, s.second);

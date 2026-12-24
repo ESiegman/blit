@@ -519,6 +519,12 @@ static void vhdl() {
     HdlPlace at;
     std::string what;
     check("vhdl path", hdl_path_place(ix, "top.u_rx.state", &at, &what) ? what + "@" + std::to_string(at.line) : "", "signal state in uart_rx@14");
+    // The module and the signal by themselves, of a name a tool made from it too.
+    const auto signal = [&](const std::string& path) {
+        HdlPathSignal sig;
+        return hdl_path_place(ix, path, &at, nullptr, &sig) ? sig.module + "|" + sig.name + (sig.made ? "|made" : "") : "";
+    };
+    check("a path's signal", signal("top.u_rx.state") + " " + signal("top.u_rx.state_q_0") + " " + signal("top.u_rx"), "uart_rx|state uart_rx|state|made |");
     check("vhdl instance text", vhdl_instance_text(m, "u", ""), "u : entity work.uart_rx\n    generic map (\n        w   => 8,\n        div => div\n    )\n    port map (\n"
                                                                   "        clk => clk,\n        rst => rst,\n        d   => d,\n        q   => q\n    );\n");
     const std::string bench = vhdl_testbench_text(m, "uart_rx_tb", "clk", "rst", false);

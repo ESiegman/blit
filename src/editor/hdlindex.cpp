@@ -488,7 +488,8 @@ std::string bare(std::string_view p) {
 
 }  // namespace
 
-bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what) {
+bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what, HdlPathSignal* named) {
+    if (named) *named = {};
     std::vector<std::string> parts;
     size_t from = 0;
     for (size_t i = 0; i <= path.size(); ++i)
@@ -538,6 +539,7 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
         if (const auto sig = m->signals.find(p); sig != m->signals.end()) {
             *at = sig->second;
             if (what) *what = "signal " + p + " in " + m->name;
+            if (named) *named = {m->name, p, false};
             return true;
         }
         // (A name a tool made from one in the source: Vivado's bcd1_carry__0_i_4,
@@ -553,6 +555,7 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
                     if (const auto sig = m->signals.find(r); sig != m->signals.end()) {
                         *at = sig->second;
                         if (what) *what = "signal " + r + " in " + m->name + " (" + p + " was made from it)";
+                        if (named) *named = {m->name, r, true};
                         return true;
                     }
                     if (!std::isdigit(static_cast<unsigned char>(r.back()))) break;

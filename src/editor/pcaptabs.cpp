@@ -118,6 +118,7 @@ struct PcapView {
     u32 time_w = kTimeCols;  // the time column: as wide as the longest shown
     bool ends = false;       // (a packet with addresses has been shown)
     u64 row = 0, top = 0;
+    WheelRows wheel;
     std::string count;
     bool g = false;
     std::string message;
@@ -1046,7 +1047,7 @@ bool cell_at(const PcapView& v, const TabLooks& lk, float px, float py, u32* gx,
 void PcapTabs::wheel(PcapView& v, const SDL_MouseWheelEvent& e, float px, float py) {
     u32 gx = 0, gy = 0;
     if (!v.file || !cell_at(v, impl_->host.looks(), px, py, &gx, &gy)) return;
-    const i64 by = std::lround(-e.y * impl_->host.scroll_lines());
+    const i64 by = v.wheel.turn(-e.y * impl_->host.scroll_lines());
     const auto turned = [&](u64 top, u64 n, u64 page) {
         const u64 most = n > page ? n - page : 0;
         return by < 0 ? top - std::min(top, static_cast<u64>(-by)) : std::min(most, top + static_cast<u64>(by));
