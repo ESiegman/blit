@@ -13,7 +13,9 @@
 // OpenOCD through a pipe, and its gdb), blackmagic (the probe's own GDB
 // port, as extended-remote), pyocd (its gdb server), qemu (the simulator
 // started by gdb through a pipe), renode (its GDB server) and wokwi
-// (wokwi-cli's GDB server, the simulation paused until gdb attaches).
+// (wokwi-cli's GDB server, the simulation paused until gdb attaches), and
+// west (Zephyr's: the gdb server of one of the board's runners; for a QEMU
+// board, "west-qemu", the build's own QEMU).
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +62,11 @@ std::string qemu_machine(const Board& b, std::string* why);
 // server's and gdb's command lines and commands.
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams = nullptr);
 
+// A crash dump's session (dumpserver.hpp): gdb, as for the board (its SDK's
+// or its own, `b`; else the one for the ELF's machine), attached to what
+// `server` serves, a command for sh.
+BoardDebug dump_debug(const Board& b, const std::string& elf, const std::string& server);
+
 // The board's other image's symbols (debug.symbols, from `root`) added
 // to gdb's once attached: add-symbol-file, at the addresses in its ELF.
 void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d);
@@ -75,5 +82,9 @@ std::string board_missing(std::string_view names, std::string_view host);
 // they are loaded from) outside the machine's flash and RAM, and the
 // machines whose memory has them.
 std::string qemu_map_check(const std::string& machine, const std::string& elf);
+
+// Whether a probe is to be found for a board before it is flashed or
+// debugged: it names none, and what flashes it needs one.
+bool board_wants_probe(const Board& b);
 
 }  // namespace blit

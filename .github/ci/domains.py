@@ -97,7 +97,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "jsproject compiledb build cargo buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -131,8 +131,8 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs termblocks shellint streamtab serialtab linktab appterm.hpp appterms",
     "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear usbdesc espparts ulp mcuboot secboot trustzone irqshare
-        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
-        appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad
+        energy memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs misra appactions appble appcan appcanreplay appemb appesp
+        appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         applfs appmcuboot appmemmap appmisra apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails
         appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices apphwscripts appwokwi appcapture
         appprov appstreamhealth""",

@@ -164,6 +164,7 @@ struct TermView {
     // dump, the crashes handed over with the problems).
     std::unique_ptr<CrashScan> crash;
     std::vector<CrashScan::Insert> crash_lines;  // (the reader's own)
+    std::vector<std::string> cores;              // core dumps found in it (scan_mu)
     std::mutex scan_mu;
     std::vector<BuildProblem> scanned;   // (scan_mu)
     std::vector<std::string> scan_dirs;  // (scan_mu) the folders the build said it went into
@@ -463,7 +464,7 @@ struct TermView {
     // What the scan has found, handed over (on the reader's thread).
     u64 scan_fed = 0;  // (a follow-file tab's: when its scan was last fed what it has not handed over yet)
     void scan_hand_over() {
-        const bool crashed = crash && !crash->found().empty();
+        const bool crashed = crash && (!crash->found().empty() || !crash->cores().empty());
         if (scan->found().empty() && scan->dirs_gen() == scan_dirs_gen && scan->test_results().empty() && scan->outcome_gen() == scan_outcome_gen &&
             scan->progress_gen() == scan_progress_gen && !crashed)
             return;
@@ -473,6 +474,8 @@ struct TermView {
             if (crashed) {
                 for (BuildProblem& p : crash->found()) scanned.push_back(std::move(p));
                 crash->found().clear();
+                for (std::string& c : crash->cores()) cores.push_back(std::move(c));
+                crash->cores().clear();
             }
             if (scan->dirs_gen() != scan_dirs_gen) scan_dirs = scan->dirs();
             for (BuildScan::TestResult& r : scan->test_results()) scan_results.push_back(std::move(r));
@@ -1206,12 +1209,14 @@ struct SerialCrash final : SerialScan {
         hand_over();
     }
     void hand_over() {
-        if (crash.found().empty()) return;
+        if (crash.found().empty() && crash.cores().empty()) return;
         {
             std::lock_guard lock(v.scan_mu);
+            for (std::string& c : crash.cores()) v.cores.push_back(std::move(c));
             for (BuildProblem& p : crash.found()) v.scanned.push_back(std::move(p));
         }
         crash.found().clear();
+        crash.cores().clear();
         v.scan_news = true;  // (the reader wakes the main thread once the line is drawn)
     }
 };
@@ -1359,9 +1364,10 @@ TermTabs::News TermTabs::sync(TermView& v) {
         n.notices = s->take_news();
         n.title = s->title();
         if (v.scan_news.exchange(false)) {
-            n.found_new = true;
             std::lock_guard lock(v.scan_mu);
             n.found.swap(v.scanned);
+            n.found_new = !n.found.empty();
+            n.cores.swap(v.cores);
         }
         return n;
     }
@@ -1390,6 +1396,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             std::lock_guard lock(v.scan_mu);
             n.found.swap(v.scanned);
             n.found_new = !n.found.empty();
+            n.cores.swap(v.cores);
         }
         n.ended = v.ended;
         n.status = v.status;
@@ -1399,6 +1406,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
         std::lock_guard lock(v.scan_mu);
         n.found.swap(v.scanned);
         n.found_new = !n.found.empty();
+        n.cores.swap(v.cores);
         n.results.swap(v.scan_results);
         if (std::exchange(v.scan_outcome_new, false)) n.outcome = v.scan_outcome;
         if (std::exchange(v.scan_progress_new, false)) n.progress = v.scan_progress;

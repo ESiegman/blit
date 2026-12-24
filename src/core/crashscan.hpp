@@ -14,11 +14,18 @@
 //   0x400d1234:0x3ffb1230 ..." (and of any backtrace it prints, a task
 //   watchdog's), the register dump's MEPC and RA on RISC-V, and abort()'s
 //   "abort() was called at PC 0x...";
+// - Zephyr's fatal error, on Arm ("***** BUS FAULT *****", the "Faulting
+//   instruction address (r15/pc)" and lr) and RISC-V ("mcause: 7,
+//   Store/AMO access fault", mepc, ra and its call trace);
 // - the program's own format: Lua patterns (a run configuration's "crash"
 //   in .blit/run.json), a line one takes being a dump's, the hexadecimal
 //   numbers in its first capture (the whole match, with none) its
 //   addresses, innermost first; lines one after another that the patterns
 //   take are one dump.
+//
+// A core dump the board writes into its log (a row of dump_formats() that
+// says how one begins and ends: Zephyr's "#CD:BEGIN#" to "#CD:END#") is kept
+// whole, with the lines before it, for the debugger to open (cores()).
 //
 // It runs on the thread that reads the program's output, before the bytes
 // go onto the screen (appterm.cpp: a task's and a run's output, fed its
@@ -26,6 +33,7 @@
 // windows. The ELF is asked for when a dump first needs it, and an address
 // is decoded as the dump is read (a unit's tables the first time: a few
 // milliseconds).
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -82,6 +90,9 @@ public:
     // them): one for each crash; the same crash again (a board that crashes
     // at each start) is the one problem again with its count one more.
     std::vector<BuildProblem>& found() { return found_; }
+    // The core dumps found in it since this was last emptied: each its
+    // text, with the lines of the log before it (dump_read reads one).
+    std::vector<std::string>& cores() { return cores_; }
     // Whether any dump has been seen (for the tests).
     u32 dumps() const { return dumps_; }
     // Whether a command decodes its own dumps (`idf.py monitor`,
@@ -91,6 +102,8 @@ public:
     static constexpr size_t kMaxLine = 4096;   // bytes of a line looked at
     static constexpr u32 kMaxAddresses = 64;   // addresses of one line decoded, at most
     static constexpr u32 kMaxDumpLines = 200;  // lines a dump goes on for, at most
+    static constexpr size_t kMaxCore = 64u << 20;   // bytes of a core dump's text kept, at most
+    static constexpr size_t kLinesBefore = 80;      // lines of the log kept with it
 
 private:
     // The bytes from p onto the line being put together (escapes left out,
@@ -100,7 +113,12 @@ private:
     void line(std::string_view text, std::vector<std::string>* add);
     // Each address's frames, as lines under the dump's line (`label`: the
     // register's name, if any); the frames kept for its problem if `keep`.
-    void decode(const std::vector<u64>& addrs, std::string_view label, std::vector<std::string>* add, bool keep);
+    // `called`: they are return addresses, whose call is what is told.
+    void decode(const std::vector<u64>& addrs, std::string_view label, std::vector<std::string>* add, bool keep, bool called = false);
+    // A line of Zephyr's fatal error (true: it was one).
+    bool zephyr(std::string_view text, std::vector<std::string>* add);
+    // A line of a core dump, kept (true: it was one).
+    bool core(std::string_view text);
     void begin(u8 kind, std::string reason);
     void end();
     bool own(const std::string& path) const;
@@ -119,7 +137,7 @@ private:
 
     // The dump being read: whose, why it stopped (the exception), its
     // frames so far (the backtrace's, once it has one), and how far it has gone.
-    enum : u8 { kNone, kEsp, kOwn };
+    enum : u8 { kNone, kEsp, kOwn, kZephyr };
     u8 dump_ = kNone;
     std::string reason_;
     std::vector<SourceFrame> frames_;
@@ -127,6 +145,10 @@ private:
     u32 dump_lines_ = 0;
     u32 dumps_ = 0;
     std::vector<BuildProblem> found_;
+    std::vector<std::string> cores_;
+    std::string core_;                 // (the core dump being kept)
+    std::string_view core_ends_;       // (what its last line holds; "": none is being kept)
+    std::deque<std::string> before_;   // (the lines before one)
     std::unordered_map<std::string, u32> seen_;  // (each problem's times so far, by what it says)
 };
 

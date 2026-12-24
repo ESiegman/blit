@@ -213,6 +213,10 @@ if(BLIT_DEV)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
   add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
+  # A board's core dump read and served to gdb (tests/dump_test.cpp).
+  add_executable(blit_dump_test tests/dump_test.cpp)
+  target_link_libraries(blit_dump_test PRIVATE blit_core)
+  add_test(NAME dump COMMAND blit_dump_test ${CMAKE_SOURCE_DIR}/tests/zephyr)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
@@ -322,7 +326,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_memmap_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME memmapread COMMAND blit_memmap_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/memmap)
   # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
-  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
@@ -901,7 +905,7 @@ if(BLIT_DEV)
   add_test(NAME holders COMMAND blit_holders_test)
   # Who has each device, one owner at a time (tests/devicedesk_test.cpp), and
   # the Devices tab's rows and text (tests/devicelist_test.cpp).
-  set(DEVICE_SOURCES src/editor/devicedesk.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  set(DEVICE_SOURCES src/editor/devicedesk.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/probes.cpp)
   add_executable(blit_devicedesk_test tests/devicedesk_test.cpp ${DEVICE_SOURCES})
   target_link_libraries(blit_devicedesk_test PRIVATE blit_core)
   add_test(NAME devicedesk COMMAND blit_devicedesk_test)
@@ -918,7 +922,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_memtext_test PRIVATE blit_core)
   add_test(NAME memtext COMMAND blit_memtext_test)
   # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).
-  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/xmltree.cpp)
+  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
   # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
@@ -935,9 +939,18 @@ if(BLIT_DEV)
   add_test(NAME netview COMMAND blit_netview_test ${CMAKE_SOURCE_DIR}/tests/vendornet)
   # Hardware for scripts: a board's memory and a USB port's power by each tool (tests/boardcmd_test.cpp),
   # hardware tests listed and heard (tests/hwtests_test.cpp), devices held open only while armed (tests/hwlink_test.cpp).
-  add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  add_executable(blit_boardcmd_test tests/boardcmd_test.cpp src/editor/boardcmd.cpp src/editor/usbpower.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/probes.cpp)
   target_link_libraries(blit_boardcmd_test PRIVATE blit_core)
   add_test(NAME boardcmd COMMAND blit_boardcmd_test)
+  # A Zephyr project as its files say it, its runner and probe, west's flash
+  # (tests/zephyrproj_test.cpp), the boards other tools' projects name and
+  # the probe that goes with one (tests/boardfind_test.cpp).
+  add_executable(blit_zephyrproj_test tests/zephyrproj_test.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_zephyrproj_test PRIVATE blit_core)
+  add_test(NAME zephyrproj COMMAND blit_zephyrproj_test)
+  add_executable(blit_boardfind_test tests/boardfind_test.cpp src/editor/boardfind.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_boardfind_test PRIVATE blit_core)
+  add_test(NAME boardfind COMMAND blit_boardfind_test)
   add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
   target_link_libraries(blit_hwtests_test PRIVATE blit_lsp blit_core)
   add_test(NAME hwtestfiles COMMAND blit_hwtests_test)
@@ -1047,9 +1060,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_spice_test PRIVATE blit_core)
   add_test(NAME spice COMMAND blit_spice_test ${CMAKE_SOURCE_DIR}/tests/spice)
   # KiCad: the schematic's nets as kicad-cli's, the pins against an .ioc (tests/kicad_test.cpp).
-  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp)
-  target_link_libraries(blit_kicad_test PRIVATE blit_core)
+  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_kicad_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME kicad COMMAND blit_kicad_test ${CMAKE_SOURCE_DIR}/tests/kicad)
+  # KiCad's layout and sheets drawn, a signal's way over them, firmware pins, the link with a running KiCad (tests/kicadprobe_test.cpp).
+  add_executable(blit_kicadprobe_test tests/kicadprobe_test.cpp src/editor/kicad.cpp src/editor/kicadpcb.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/fwpins.cpp src/editor/kicadlink.cpp src/editor/loopback.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  target_link_libraries(blit_kicadprobe_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME kicadprobe COMMAND blit_kicadprobe_test ${CMAKE_SOURCE_DIR}/tests/kicad/led)
   # CPU energy (RAPL): perf stat's lines, the page (tests/rapl_test.cpp).
   add_executable(blit_rapl_test tests/rapl_test.cpp src/editor/rapl.cpp)
   target_link_libraries(blit_rapl_test PRIVATE blit_core)
@@ -1359,6 +1376,8 @@ if(BLIT_DEV)
     blit_drive_test(slowbuild)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
+    # Zephyr: west's builds for boards of two architectures and native_sim, flashed and debugged through a stand-in west; real core dumps opened at their fault; the board other tools' projects name.
+    blit_drive_test(zephyr)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # Hardware from Lua and hardware tests: one script on two boards of different makers, nothing written while hardware is not armed.
@@ -1418,6 +1437,8 @@ if(BLIT_DEV)
     blit_drive_test(flashlayout)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
+    # A KiCad board beside its sources: a signal followed to its connector, nets and parts lit, linked with a (stand-in) KiCad.
+    blit_drive_test(kicadboard)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.
     blit_drive_test(netlist)
     blit_drive_test(sizes)

@@ -68,6 +68,7 @@ struct App::BuildUi final : Builds::Host {
     void system_say(const std::string& title, const std::string& body, u64 doc) override { app.system_say(title, body, doc); }
     bool inline_problems() override { return app.cfg_.lsp_inline; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
+    void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
     bool confirm(const std::string& question, const std::string& yes) override { return app.confirm(question, yes.c_str()); }
     void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) override { app.find_choose_item(title, std::move(items), std::move(chose)); }
