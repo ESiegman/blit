@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "notelinks.hpp"
 #include "notesdb.hpp"
 #include "notetasks.hpp"
 
@@ -18,6 +19,9 @@ namespace blit {
 // without), from the notes folder: "classes/Compilers.md". "" for a name
 // that cannot be one, and *why (nothing typed: "" too, and no why).
 std::string note_new_file(std::string_view typed, std::string* why);
+// A new note's place by the name typed: "classes/Compilers", in the folder
+// `in` is in, or "Papers:classes/Compilers". "" and *why as note_new_file.
+std::string note_new_place(std::string_view typed, std::string_view in, const NoteFolders& folders, std::string* why);
 
 // What a new note starts with: its name as its heading, and an empty line
 // to go on from.
@@ -39,13 +43,15 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
 // not end with one.
 std::string note_line_after(std::string_view have, std::string_view line);
 
-// The notes to link to, by path, each with its other names after it: what
-// its row says, and the link that names it ("Compilers", "Compilers|COP
-// 4020" by another name, "math/Groups" where two notes are called Groups).
+// The notes to link to from the note `in`, by path, each with its other
+// names after it: what its row says, and the link that names it
+// ("Compilers", "Compilers|COP 4020" by another name, "math/Groups" where
+// two notes are called Groups, "Papers:Groups" in another folder, those of
+// its own before them).
 struct NoteChoice {
     std::string row, link;
 };
-std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes);
+std::vector<NoteChoice> note_choices(const NoteNames& names, std::string_view in);
 // The link written: [[Compilers]], or with text of its own shown
 // ([[Compilers|the class]]); text that cannot be in one is left out.
 std::string note_link(std::string_view link, std::string_view shown);
@@ -57,6 +63,6 @@ std::string note_link(std::string_view link, std::string_view shown);
 struct NoteTaskRow {
     std::string row, note;
 };
-std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today);
+std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today, const NoteFolders& folders = {});
 
 }  // namespace blit

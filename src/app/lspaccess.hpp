@@ -174,7 +174,6 @@ public:
     // after the cursor is the rest of it (false: none is being typed; `begin`:
     // the list is not open yet). Notes moved, as whole paths (the move
     // kept): every link to them made to follow.
-    virtual std::string notes_folder_of(const std::string& path) = 0;  // (the notes folder a note is in; "" for any other file)
     virtual bool note_follow(u64 at) = 0;
     virtual bool note_peek(u64 at) = 0;
     virtual bool note_uses(u64 at) = 0;

@@ -446,19 +446,23 @@ if(BLIT_DEV)
   target_link_libraries(blit_docpdf_test PRIVATE blit_view blit_microtex)
   add_test(NAME docpdf COMMAND blit_docpdf_test)
   # The notes blit makes and writes in, and the rows its pickers show of them (tests/notefiles_test.cpp).
-  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notemd.cpp)
+  add_executable(blit_notefiles_test tests/notefiles_test.cpp src/editor/notefiles.cpp src/editor/notefolders.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefiles_test PRIVATE blit_core)
   add_test(NAME notefiles COMMAND blit_notefiles_test)
+  # Several folders of notes: a note's place, what a link names, which may see which, the list kept (tests/notefolders_test.cpp).
+  add_executable(blit_notefolders_test tests/notefolders_test.cpp src/editor/notefolders.cpp src/editor/notefiles.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_notefolders_test PRIVATE blit_core)
+  add_test(NAME notefolders COMMAND blit_notefolders_test)
   # New notes from templates, the daily notes' days, the Tasks tab's rows, a task ticked in its note, the days one repeats on, what waits for what (tests/notetasks_test.cpp).
-  add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
   # Links between notes: which one a link names, names completed, mentions, a move's edits, the tabs' rows (tests/notelinks_test.cpp).
-  add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+  add_executable(blit_notelinks_test tests/notelinks_test.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
   add_test(NAME notelinks COMMAND blit_notelinks_test)
   # A note as it is shown: notes and sections embedded in it, pictures on lines of their own, none that embeds itself without end (tests/noteembed_test.cpp).
-  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteembed_test PRIVATE blit_core blit_microtex)
   add_test(NAME noteembed COMMAND blit_noteembed_test)
   # A Vivado block design as a diagram tab's page: a Mermaid chart and its tables (tests/blockdesign_test.cpp).
@@ -558,7 +562,7 @@ if(BLIT_DEV)
     add_test(NAME statedb COMMAND blit_statedb_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
-    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
@@ -1689,6 +1693,8 @@ if(BLIT_DEV)
     blit_drive_test(library)
     # Notes: "Find in notes…" over the notes folder's index, as it is typed and as notes change.
     blit_drive_test(notes)
+    # Several folders of notes: one added, what it may not see or run until it is let, all found together, a note moved between them.
+    blit_drive_test(manynotes)
     # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
     blit_drive_test(celltools)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
@@ -1748,7 +1754,7 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notemd.cpp src/editor/watch.cpp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")

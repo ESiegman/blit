@@ -22,6 +22,7 @@
 #include "notelinks.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
+#include "strutil.hpp"
 
 using namespace blit;
 
@@ -34,7 +35,7 @@ static void check(const char* what, const std::string& got, const std::string& w
 }
 static void check(const char* what, i64 got, i64 want) { check(what, std::to_string(got), std::to_string(want)); }
 
-static std::string top, dir, db_path;
+static std::string top, dir, cache, db_path;
 
 static void put(const std::string& rel, const std::string& text) {
     const std::string path = dir + "/" + rel;
@@ -91,7 +92,8 @@ static std::string said(NotesDb& db, const std::string& path, size_t most = 50) 
     const std::string out = shown(db.mentions(path, NoteNames(db.notes(), dir), most, &more));
     return out + (more ? " +" : "");
 }
-static std::string find(NotesDb& db, const std::string& typed, size_t most = 50) {
+template <class Db>
+static std::string find(Db& db, const std::string& typed, size_t most = 50) {
     std::vector<NoteHit> hits;
     if (!db.find(notes_query(typed), most, &hits)) return "failed";
     return shown(hits);
@@ -238,7 +240,7 @@ static std::string asked(NotesIndex& ix, const std::string& typed) {
     std::condition_variable cv;
     std::string out;
     bool done = false;
-    ix.ask([&](NotesDb* db) {
+    ix.ask([&](NotesAll* db) {
         std::lock_guard lock(mu);
         out = db ? find(*db, typed) : "no index";
         done = true;
@@ -289,18 +291,96 @@ static void test_linked() {
     check("every link", links, "Compilers.md>;Rings.md>Groups;math/Compilers.md>Compilers;math/Groups.md>../Compilers.md;math/Groups.md>Compilers;math/Groups.md>compilers;");
     db.reset();
     // Looked up: each answered, though others are asked meanwhile.
-    NotesIndex ix(dir, db_path, {});
+    NotesIndex ix(dir, cache, {});
     settled(ix);
     std::atomic<int> answered{0};
-    for (int k = 0; k < 20; ++k) ix.look_up([&](NotesDb* d) { answered += d != nullptr; });
+    for (int k = 0; k < 20; ++k) ix.look_up([&](NotesAll* d) { answered += d != nullptr; });
     for (const u64 until = now_ns() + 20'000'000'000ull; answered < 20 && now_ns() < until;) ::usleep(1'000);
     check("each question answered", answered.load(), 20);
     dir = was_dir, db_path = was_db;
 }
 
+// Two folders asked as one: each note named with its folder, the best of
+// each in turn, folder: for one of them; and what a note is shown of the
+// other, by what they may see.
+static void test_folders() {
+    const std::string was_dir = dir;
+    dir = top + "/home";
+    put("Groups.md", "# Groups\n\nA yurt. See [[Papers:Rings]].\n#Math\n- [ ] Pitch it due:2026-01-02\n");
+    put("Rings.md", "yurt\n");
+    dir = top + "/shared";
+    put("Rings.md", "The yurt, and Groups. [[Notes:Groups]] [[Fields]]\n#math #own\n");
+    put("Fields.md", "yurt [[Rings]]\n- [ ] Read it due:2026-01-01\n");
+    const auto folders = [&](bool links) { return NoteFolders(std::vector<NoteFolder>{{top + "/home", "Notes", true, true, false, {}}, {top + "/shared", "Papers", false, links, true, {}}}); };
+    std::atomic<int> told{0};
+    NotesIndex ix(folders(false), cache, [&] { ++told; });
+    settled(ix);
+    check("how many", ix.status(), "4 notes in 2 folders");
+    const auto with = [&](const std::function<std::string(NotesAll&)>& ask) {
+        std::atomic<bool> done{false};
+        std::string out = "no answer";
+        ix.look_up([&](NotesAll* all) { out = all ? ask(*all) : "no index", done = true; });
+        for (const u64 until = now_ns() + 20'000'000'000ull; !done && now_ns() < until;) ::usleep(1'000);
+        return done ? out : std::string("no answer");
+    };
+    const auto places = [](const std::vector<NoteHit>& hits) {
+        std::string out;
+        for (const NoteHit& h : hits) out += h.path + ":" + std::to_string(h.line) + ";";
+        return out;
+    };
+    const auto found = [&](const std::string& typed, size_t most = 50) {
+        return with([&](NotesAll& all) {
+            std::vector<NoteHit> hits;
+            return all.find(notes_query(typed), most, &hits) ? places(hits) : "failed";
+        });
+    };
+    const std::string every = found("yurt");
+    std::string both;  // (whichever is best in each: one of the one, one of the other)
+    for (const char* p : {"Papers:Rings.md:0;", "Papers:Fields.md:0;", "Rings.md:0;", "Groups.md:2;"}) both += every.contains(p) ? "y" : "-";
+    check("found in both", both, "yyyy");
+    check("in turn", std::to_string(every.starts_with("Papers:") + (every.find("Papers:", every.find(';')) == every.find(';') + 1)), "1");
+    check("folder:", found("yurt folder:pap").contains(";Rings") || found("yurt folder:pap").starts_with("Rings") ? "others" : "its own", "its own");
+    check("no such folder", found("yurt folder:none"), "");
+    const std::string one = found("yurt", 1);
+    check("no more than asked for", std::to_string(std::ranges::count(one, ';')), "1");
+    check("the tags, together", with([](NotesAll& all) {
+              std::string out;
+              for (const NoteTagUse& t : all.tags()) out += str_lower(t.name) + " " + std::to_string(t.notes) + ";";
+              return out;
+          }), "math 2;own 1;");
+    check("the tasks", with([](NotesAll& all) {
+              std::string out;
+              for (const NoteTaskIn& t : all.tasks(true)) out += t.path + " " + t.task.text + ";";
+              return out;
+          }), "Groups.md Pitch it;Papers:Fields.md Read it;");
+    const auto links = [&](const std::string& to) {
+        return with([&](NotesAll& all) {
+            const NoteNames names(all.notes(), all.folders());
+            bool more = false;
+            const std::string said = places(all.mentions(to, names, 50, &more));
+            return places(all.links_to(to, names)) + (said.empty() ? "" : " said " + said);
+        });
+    };
+    check("what links there, of its own folder alone", links("Papers:Rings.md"), "Papers:Fields.md:0;");
+    check("nor is it told what the shared one says", links("Groups.md"), "");
+    ix.set(folders(true));
+    settled(ix);
+    check("let link", links("Papers:Rings.md"), "Groups.md:2;Papers:Fields.md:0;");
+    check("both ways", links("Groups.md"), "Papers:Rings.md:0; said Papers:Rings.md:0;");
+    dir = top + "/shared";
+    put("Saved.md", "gerbil\n");
+    ix.saved(dir + "/Saved.md");
+    settled(ix);
+    check("one saved in the other", found("gerbil"), "Papers:Saved.md:0;");
+    ix.set(NoteFolders(top + "/home"));
+    settled(ix);
+    check("one let go of", ix.status() + " " + found("gerbil"), "2 notes ");
+    dir = was_dir;
+}
+
 static void test_watched() {
     std::atomic<int> told{0};
-    NotesIndex ix(dir + "/", db_path, [&] { ++told; });
+    NotesIndex ix(dir + "/", cache, [&] { ++told; });
     settled(ix);
     check("ready", ix.status(), "4 notes");
     check("and said so", told > 0 ? "yes" : "no", "yes");
@@ -334,7 +414,7 @@ static void test_lost() {
     }
     std::filesystem::remove(db_path + "-wal");
     std::filesystem::remove(db_path + "-shm");
-    NotesIndex ix(dir, db_path, {});
+    NotesIndex ix(dir, cache, {});
     settled(ix);
     check("damaged between runs: made again", ix.status() + ", " + asked(ix, "yaks"), "4 notes, Parser.md:0:9 It reads <yaks>.");
 }
@@ -343,13 +423,15 @@ int main() {
     top = scratch_name("blit-notesdb-XXXXXX");
     if (!::mkdtemp(top.data())) return 1;
     dir = top + "/My Notes";
-    db_path = notes_db_path(top + "/cache", dir);
+    cache = top + "/cache";
+    db_path = notes_db_path(cache, dir);
     check("where it is kept", db_path.substr(0, db_path.size() - 22), top + "/cache/notes/My_Notes-");
     notes_made();
     test_kept();
     test_found();
     test_changes();
     test_linked();
+    test_folders();
     test_watched();
     test_lost();
     std::filesystem::remove_all(top);

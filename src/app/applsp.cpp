@@ -69,6 +69,7 @@
 #include "grammars.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
+#include "notefolders.hpp"
 #include "notemd.hpp"
 #include "look.hpp"
 #include "refactorplan.hpp"
@@ -775,9 +776,10 @@ void LspFeature::lsp_reconcile() {
     a.waiting = false;
     for (Doc* dp : docs_.open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
-            // (A large file, or one with a very long line: none until allowed, appbigfile.cpp.)
+            // (A large file, or one with a very long line: none until allowed, appbigfile.cpp;
+            // nor one of a folder of notes that may not run anything, appnotefolders.cpp.)
             const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() &&
-                                (d.large_allowed || (!d.large && static_cast<double>(d.ed.buf.size()) <= most));
+                                (d.large_allowed || (!d.large && static_cast<double>(d.ed.buf.size()) <= most)) && workspace_.may_run(full_path(d.ed.path));
             cells_reconcile(d, wanted, extras.empty(), list_of);
             if (const std::string* as = lsp_->opened_as(d.id)) {
                 if (wanted && *as == d.ed.path) {
@@ -849,7 +851,11 @@ void LspFeature::none_installed(const std::string& lang, const std::vector<LspSe
 // less). Notes only, the Markdown files of the notes folder: a README's
 // blocks are of many programs, and hardly ever whole.
 void LspFeature::cells_reconcile(Doc& d, bool wanted, bool one_folder, const std::function<const std::vector<LspServer>&(const std::string&)>& list_of) {
-    const std::string notes = wanted && !is_remote(d.ed.path) && note_file(d.ed.path) ? code_.notes_folder_of(full_path(d.ed.path)) : std::string();
+    std::string notes;
+    if (wanted && !is_remote(d.ed.path) && note_file(d.ed.path)) {
+        const NoteFolders& all = workspace_.notes_folders();
+        if (const std::string place = all.place(full_path(d.ed.path)); !place.empty()) notes = all.all()[all.of(place)].path;
+    }
     if (notes.empty() || d.ed.buf.size() > kCellsMost) return lsp_->close_cells(d.id);
     LspCellSource source;
     source.folder = notes;
@@ -874,6 +880,7 @@ void LspFeature::cells_reconcile(Doc& d, bool wanted, bool one_folder, const std
 // Why a file has no server, by its session folder's servers (a folder
 // added beside the first has its own: lsp_reconcile).
 std::string LspFeature::why_none(const Doc& d) {
+    if (std::string why; workspace_.config().lsp && !d.ed.path.empty() && !workspace_.may_run(full_path(d.ed.path), &why)) return why;
     const std::string folder = workspace_.extra_folders().empty() || is_remote(d.ed.path) ? std::string() : code_.folder_of(d.ed.path);
     const std::vector<LspServer> servers = folder.empty() ? lsp_server_list(workspace_.config().lsp_servers) : code_.folder_lsp_servers(folder);
     const LspCell* cell = &d == docs_.front_doc() ? docs_.front_cell() : nullptr;

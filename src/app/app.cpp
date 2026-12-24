@@ -677,6 +677,10 @@ bool App::init(std::string* err) {
     if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch().restore();  // (the scratch tabs kept at the last quit)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
+    notes().on_folders = [this](bool stops) {  // (what may run is another now: servers for what they may read)
+        if (stops) lsp().lsp_restart();  // (those of the folder that may not run now go with the others, which start again)
+        lsp_pending_ = true;
+    };
     instances().on_capture = [this](const std::string& line) { return notes().captured(line); };
     if (!opt_.notes) instances().start();  // (files from a later `blit` come here; the Notes window has been listening since notes_begin)
     else post_wake(Wake::kInstance);  // (what came while it started)
@@ -4068,6 +4072,7 @@ bool App::loop_once(int block_ms) {
             const perf::Scope files_time(perf::kFiles);
             git().tick();
         }
+        notes().folders_check();
         fx_tick();
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
         if (terms().guesses_due(now_ns())) dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)

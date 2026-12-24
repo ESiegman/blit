@@ -1,10 +1,13 @@
 #pragma once
 // Notes (appnotes.cpp, over notesindex.hpp): the folder notes.folder
-// names, indexed from the first time it is asked for and kept current from
-// then on; "Find in notes…", a new note, a day's, a link, the tasks (the
-// Tasks tab: appnotetasks.cpp), a line captured in Inbox.md, and the Notes window they are opened in (`blit
-// --notes`, a blit of its own: App::notes_begin): a feature of its own,
-// through the parts of AppCore it takes.
+// names, and those opened beside it (appnotefolders.cpp: which they are,
+// what each is allowed), indexed from the first time they are asked for and
+// kept current from then on; "Find in notes…", a new note, a day's, a link,
+// the tasks (the Tasks tab: appnotetasks.cpp), a line captured in Inbox.md,
+// and the Notes window they are opened in (`blit --notes`, a blit of its
+// own: App::notes_begin): a feature of its own, through the parts of
+// AppCore it takes. A note is known by its place in the folders
+// (notefolders.hpp).
 #include <functional>
 #include <map>
 #include <memory>
@@ -13,6 +16,7 @@
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "notefolders.hpp"
 #include "notetasks.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -25,7 +29,7 @@ struct SDL_MouseButtonEvent;
 namespace blit {
 
 class Font;
-class NotesDb;
+class NotesAll;
 class NotesIndex;
 struct NoteStart;
 struct Ink;
@@ -43,7 +47,7 @@ public:
     void find();
     // A file has been saved here: read again at once, if it is a note.
     void saved(const std::string& path);
-    // The folder's index (null, and why said, if it has none).
+    // The folders' index (null, and why said, if there is no notes folder).
     NotesIndex* index();
 
     // "Open the notes": the Notes window brought to the front, or started;
@@ -63,8 +67,24 @@ public:
     std::string captured(const std::string& line);
 
     // The notes folder (the Notes window's own, else notes.folder's) as a
-    // whole path, "~" the home folder.
+    // whole path, "~" the home folder: where new notes, daily ones and
+    // captures go.
     std::string folder() const;
+    // It and the folders opened beside it, each with what it is allowed: as
+    // the list in blit's cache has them now (every window's: read again a
+    // second after it was, when asked for).
+    const NoteFolders& folders() const;
+    std::string whole(const std::string& place) const { return folders().whole(place); }
+    // Whether programs may be run for a file (a note's cells, their language
+    // servers, a formatter, a notebook): not in a folder of notes that has
+    // not been let. `why`: said, where it may not.
+    bool may_run(const std::string& path, std::string* why = nullptr) const;
+    void folders_choose();  // "Notes folders…": those open, and what one is allowed changed
+    void folder_add();      // "Add a folder of notes…": opened beside them, allowed neither to run nor to link
+    // Now and then: what the list says (another window may have changed it)
+    // put to use: the index, the Files tab, what is on show.
+    void folders_check();
+    std::function<void(bool stops)> on_folders;  // (told that they, or what one is allowed, have changed; stops: one that ran may not now)
     // The same, made if it is not there (the folder it is in must be): ""
     // and *why if it cannot be.
     std::string made_folder(std::string* why) const;
@@ -78,16 +98,16 @@ public:
     void tasks_draw(TextBox& box, Font& font, bool focused, const std::function<void(u32, u32, const std::string&, u32, Ink)>& name_at);
     bool tasks_key(const SDL_KeyboardEvent& k);
     void tasks_click(int row, int col, const SDL_MouseButtonEvent& b);
-    // A file's path from the notes folder ("": it is not in it).
-    std::string inside(const std::string& path) const;
+    // A file's place in the notes' folders ("": it is in none of them).
+    std::string inside(const std::string& path) const { return folders().place(path); }
     // Whether this is the Notes window.
     bool own_window() const { return !workspace_.notes_window().empty(); }
-    // The note `file` (from the notes folder) made, if it is not there: its
-    // whole path ("" and *why: it could not be). It starts from the template
-    // `from` ("": daily for a day's note, else note), or with its name as its
-    // heading where there is no such template; *start: what it was given, if
-    // it was made now.
-    std::string made_note(const std::string& file, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
+    // The note at `place` made, if it is not there: its whole path ("" and
+    // *why: it could not be). It starts from the notes folder's template
+    // `from` ("": its own folder's, daily for a day's note, else note), or
+    // with its name as its heading where there is no such template; *start:
+    // what it was given, if it was made now.
+    std::string made_note(const std::string& place, std::string* why, NoteStart* start = nullptr, const std::string& from = {});
     // Told, on the main thread, when the index says something else.
     std::function<void()> on_changed;
 
@@ -106,12 +126,20 @@ private:
     void ask(const std::shared_ptr<Box>& box);
     // The index asked, once all there is has been read: `ask` on a worker,
     // what it gives back then run on the main thread.
-    void ask_read(std::function<std::function<void()>(NotesDb*)> ask);
+    void ask_read(std::function<std::function<void()>(NotesAll*)> ask);
     void changed();
     const char* wrong_folder(const std::string& at) const;  // why it cannot be a notes folder (null: it can)
-    void open_new(const std::string& file, const std::string& from = {});  // made_note, and opened
+    void open_new(const std::string& place, const std::string& from = {});  // made_note, and opened
     Doc* open_changed(const std::string& path) const;       // the tab that has a file with changes not saved (null: none)
     std::string write(const std::string& path, const std::string& text);  // "" or why not
+    // What the list of folders says of the one at `path` changed, and the
+    // list kept ("" or why not). It is put in it first, if it is not there.
+    std::string folder_keep(const std::string& path, const std::function<void(NoteFolder*)>& change);
+    std::string folder_gone(const std::string& path);  // (taken out of it)
+    std::string folders_write(const std::vector<NoteFolder>& all);
+    void folder_choose(const NoteFolder& f);
+    bool alone() const;  // whether this is the Notes window of another folder than notes.folder's: that alone
+    std::string folders_dump() const;
     bool other_windows() const;  // whether this run may talk to the Notes window (not a test's, but at its own socket)
 
     // The Tasks tab: its tasks as last read (those open, and those ticked
@@ -155,7 +183,15 @@ private:
     TaskTab tab_;
     std::unique_ptr<NotesIndex> index_;
     std::weak_ptr<Box> box_;
-    mutable std::string real_of_, real_;  // (inside: the notes folder, and with every link in it followed)
+    struct Folders {
+        std::string first, text;       // (what they were made of: the notes folder, the list)
+        std::vector<NoteFolder> kept;  // (the list, those not open too)
+        NoteFolders open;
+        u64 at = 0;                    // (when)
+    };
+    mutable Folders folders_;
+    NoteFolders used_;       // (as folders_check last put them to use)
+    u64 checked_ = 0;
     u64 asked_ = 0;
     u64 waiting_ = 0, waits_ = 0;  // (ask_read's last question, still to be answered; how many there have been)
 };

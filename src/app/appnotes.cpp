@@ -4,7 +4,6 @@
 #include "appnotes.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -15,6 +14,7 @@
 #include "instance.hpp"
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
+#include "notelinks.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 #include "process.hpp"
@@ -27,9 +27,6 @@ namespace {
 
 constexpr size_t kMostFound = 200;  // notes, for one question
 constexpr size_t kLongName = 40;    // a longer one does not move the others' lines over
-
-// A note as a row has it: its path from the notes folder, without .md.
-std::string shown(const std::string& path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
 
 size_t letters(const std::string& s) {
     return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
@@ -81,12 +78,12 @@ NotesIndex* NotesFeature::index() {
         status_.notify("There is no notes folder " + named + " yet: a first note makes it (New note\xE2\x80\xA6), or name another with notes.folder in Settings", 1);
         return nullptr;
     }
-    if (!index_ || index_->folder() != at) {
+    if (!index_ || index_->folders().path() != at) {
         index_.reset();
         waiting_ = 0;
         // (What it says comes from its threads: to the main one, which
         // looks whether it is still the index asked.)
-        index_ = std::make_unique<NotesIndex>(at, notes_db_path(cache_dir(), at), [this, main = tasks_.main_queue().handle()] { main.post([this] { changed(); }); });
+        index_ = std::make_unique<NotesIndex>(folders(), cache_dir(), [this, main = tasks_.main_queue().handle()] { main.post([this] { changed(); }); });
     }
     return index_.get();
 }
@@ -107,7 +104,7 @@ void NotesFeature::find() {
         [this, box](int i) {
             if (i < 0 || static_cast<size_t>(i) >= box->hits.size() || !index_) return;
             const NoteHit& h = box->hits[static_cast<size_t>(i)];
-            docs_.open_at(index_->folder() + "/" + h.path, h.line, h.col);
+            docs_.open_at(index_->folders().whole(h.path), h.line, h.col);
         });
     box_ = box;
     status_.find_ask_footer(index_->status());
@@ -117,14 +114,14 @@ void NotesFeature::ask(const std::shared_ptr<Box>& box) {
     if (!index_) return;
     box->asked = ++asked_;
     waiting_ = 0;  // (a newer question takes its place)
-    index_->ask([this, asked = asked_, typed = box->typed, weak = std::weak_ptr<Box>(box), main = tasks_.main_queue().handle()](NotesDb* db) {
+    index_->ask([this, asked = asked_, typed = box->typed, folders = index_->folders(), weak = std::weak_ptr<Box>(box), main = tasks_.main_queue().handle()](NotesAll* db) {
         std::vector<NoteHit> hits;
         if (db) db->find(notes_query(typed), kMostFound, &hits);
-        main.post([this, asked, weak, hits = std::move(hits)]() mutable {
+        main.post([this, asked, weak, folders, hits = std::move(hits)]() mutable {
             const std::shared_ptr<Box> b = weak.lock();  // (the box may be shut by now)
             if (!b || b->asked != asked) return;
             std::vector<std::string> rows;
-            for (const NoteHit& h : hits) rows.push_back(shown(h.path) + (h.text.empty() ? "" : ":" + std::to_string(h.line + 1)));
+            for (const NoteHit& h : hits) rows.push_back(folders.shown(h.path) + (h.text.empty() ? "" : ":" + std::to_string(h.line + 1)));
             size_t wide = 0;  // (the lines under each other, past all the names but very long ones)
             for (const std::string& r : rows)
                 if (const size_t n = letters(r); n <= kLongName) wide = std::max(wide, n);
@@ -170,16 +167,18 @@ void NotesFeature::open(const std::string& path, u64 line, u64 col) {
 std::string NotesFeature::write(const std::string& path, const std::string& text) {
     std::string err;
     const size_t slash = path.find_last_of('/');
-    if (!fs_mkdirs(path.substr(0, slash), &err) || !fs_write(path, text, &err)) return shown(path.substr(slash + 1)) + " could not be written: " + err;
+    if (!fs_mkdirs(path.substr(0, slash), &err) || !fs_write(path, text, &err)) return std::string(note_title(path)) + " could not be written: " + err;
     saved(path);
     return {};
 }
 
-std::string NotesFeature::made_note(const std::string& file, std::string* why, NoteStart* start, const std::string& from) {
-    const std::string at = made_folder(why);
-    if (at.empty()) return {};
-    std::string path = at + "/" + file;
+std::string NotesFeature::made_note(const std::string& place, std::string* why, NoteStart* start, const std::string& from) {
+    const std::string home = made_folder(why);
+    if (home.empty()) return {};
+    const NoteFolders& all = folders();
+    std::string path = all.whole(place);
     if (fs_kind(path) != 0) return path;
+    const std::string file(all.inner(place)), &at = from.empty() ? all.all()[all.of(place)].path : home;
     const std::string day = note_day_of(file), model = note_template_file(!from.empty() ? from : day.empty() ? "note" : "daily"), in = at + "/" + model;
     std::string text = note_new_text("{{title}}");
     if (fs_kind(in) == 1)
@@ -190,36 +189,23 @@ std::string NotesFeature::made_note(const std::string& file, std::string* why, N
     return path;
 }
 
-void NotesFeature::open_new(const std::string& file, const std::string& from) {
+void NotesFeature::open_new(const std::string& place, const std::string& from) {
     std::string why;
     NoteStart start;
-    const std::string path = made_note(file, &why, &start, from);
+    const std::string path = made_note(place, &why, &start, from);
     if (path.empty()) return status_.notify(why, 1);
     if (start.text.empty()) open(path);  // (there already)
     else open(path, start.line + 1, start.col + 1);
 }
 
-std::string NotesFeature::inside(const std::string& path) const {
-    const std::string at = folder();
-    if (at.empty() || !at.starts_with('/')) return {};
-    if (real_of_ != at) {
-        char real[PATH_MAX];
-        real_ = ::realpath(at.c_str(), real) ? std::string(real) : std::string();
-        real_of_ = real_.empty() ? std::string() : at;  // (not there yet: looked at again)
-    }
-    for (const std::string* top : {&at, &std::as_const(real_)})
-        if (!top->empty() && path.size() > top->size() + 1 && path.starts_with(*top + "/")) return path.substr(top->size() + 1);
-    return {};
-}
-
 void NotesFeature::make(const std::string& from) {
     status_.ask(from.empty() ? "New note" : "New note from " + from, {}, [this, from](const std::string& typed) {
         std::string why;
-        const std::string file = note_new_file(typed, &why);
+        const std::string place = note_new_place(typed, {}, folders(), &why);
         if (!why.empty()) return status_.notify(why, 1);
-        if (!file.empty()) open_new(file, from);
+        if (!place.empty()) open_new(place, from);
     });
-    status_.find_ask_footer("Its name, or folder/name");
+    status_.find_ask_footer(folders().size() > 1 ? "Its name, folder/name, or " + folders().all()[1].name + ":name" : "Its name, or folder/name");
 }
 
 void NotesFeature::make_from() {
@@ -244,12 +230,12 @@ void NotesFeature::day_step(bool after) {
     open_new(note_day_file(day));
 }
 
-void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) {
+void NotesFeature::ask_read(std::function<std::function<void()>(NotesAll*)> ask) {
     waiting_ = ++waits_;
     index_->read([this, n = waits_, ask = std::move(ask), main = tasks_.main_queue().handle()] {
         main.post([this, n, ask, main] {
             if (!index_ || waiting_ != n) return;  // (another asked for since)
-            index_->ask([this, n, ask, main](NotesDb* db) {
+            index_->ask([this, n, ask, main](NotesAll* db) {
                 main.post([this, n, then = ask(db)] {
                     if (std::exchange(waiting_, 0) == n) then();
                 });
@@ -261,9 +247,9 @@ void NotesFeature::ask_read(std::function<std::function<void()>(NotesDb*)> ask) 
 void NotesFeature::link() {
     if (!note_file(docs_.front_path()) && docs_.front_language() != "markdown") return status_.notify("A link to a note goes in a note: open one first", 1);
     if (!index()) return;
-    ask_read([this, id = docs_.front_id()](NotesDb* db) -> std::function<void()> {
-        std::vector<NoteChoice> notes = db ? note_choices(db->notes()) : std::vector<NoteChoice>();
-        return [this, id, notes = std::move(notes)] {
+    ask_read([this, id = docs_.front_id(), in = inside(docs_.front_path())](NotesAll* db) -> std::function<void()> {
+        std::vector<NoteChoice> notes = db ? note_choices(NoteNames(db->notes(), db->folders()), in) : std::vector<NoteChoice>();
+        return [this, id, in, notes = std::move(notes)] {
             if (docs_.front_id() != id) return;  // (another tab by now)
             auto put = [this, id](const std::string& link) {
                 Doc* d = docs_.front_doc();
@@ -279,11 +265,15 @@ void NotesFeature::link() {
             status_.choose("Link to which note?", rows, [put, notes](int i) {
                 if (i >= 0 && static_cast<size_t>(i) < notes.size()) put(notes[static_cast<size_t>(i)].link);
             });
-            status_.choose_typed([this, put](const std::string& typed) {
+            status_.choose_typed([this, put, in](const std::string& typed) {
                 std::string why;
-                const std::string file = note_new_file(typed, &why);
+                const NoteFolders& all = folders();
+                const std::string place = note_new_place(typed, in, all, &why);
                 if (!why.empty()) return status_.notify(why, 1);
-                if (!file.empty()) put(shown(file));
+                if (place.empty()) return;
+                if (const size_t own = all.of(in), to = all.of(place); !all.sees(own, to)) return status_.notify(all.all()[own].name + " may not link to " + all.all()[to].name + " (Notes folders\xE2\x80\xA6 lets it)", 1);
+                const std::string link = all.from(place, in);
+                put(link.substr(0, link.size() - 3));
             });
             status_.find_ask_footer("A name none has: a note to come");
         };
@@ -292,17 +282,18 @@ void NotesFeature::link() {
 
 void NotesFeature::tasks() {
     if (!index()) return;
-    ask_read([this](NotesDb* db) -> std::function<void()> {
+    ask_read([this](NotesAll* db) -> std::function<void()> {
         std::vector<NoteTaskIn> found = db ? db->tasks(true) : std::vector<NoteTaskIn>();
-        std::erase_if(found, [](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(t.path); });
-        std::vector<NoteTodo> open = note_todos(std::move(found), note_today());
+        const NoteFolders all = db ? db->folders() : NoteFolders();
+        std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(all.inner(t.path)); });
+        std::vector<NoteTodo> open = note_todos(std::move(found), note_today(), all);
         std::erase_if(open, [](const NoteTodo& t) { return t.task.done || t.wait == NoteTodo::kWaits; });
-        return [this, open = std::move(open)] {
+        return [this, all, open = std::move(open)] {
             if (open.empty()) return status_.notify("There are no open tasks in the notes: a line \"- [ ] what to do\" is one");
             std::vector<std::string> rows, in;
-            for (NoteTaskRow& r : note_task_rows(open, note_today())) rows.push_back(std::move(r.row)), in.push_back(std::move(r.note));
-            status_.choose("Open tasks in the notes", std::move(rows), [this, open](int i) {
-                if (i >= 0 && static_cast<size_t>(i) < open.size() && index_) docs_.open_at(index_->folder() + "/" + open[static_cast<size_t>(i)].path, open[static_cast<size_t>(i)].task.line, 0);
+            for (NoteTaskRow& r : note_task_rows(open, note_today(), all)) rows.push_back(std::move(r.row)), in.push_back(std::move(r.note));
+            status_.choose("Open tasks in the notes", std::move(rows), [this, all, open](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < open.size()) docs_.open_at(all.whole(open[static_cast<size_t>(i)].path), open[static_cast<size_t>(i)].task.line, 0);
             });
             status_.find_notes(std::move(in));
         };
@@ -385,18 +376,22 @@ bool NotesFeature::busy() const {
 
 // (The tests.) "status": what the index holds or is doing; "start": it is
 // started; "find:TYPED": what is found, each as NOTE:LINE; "tasks": the
-// Tasks tab's rows.
+// Tasks tab's rows; "folders": those open, and what each is allowed.
 std::string NotesFeature::dump(const std::string& what) {
     if (what == "start") return index() ? "started" : "none";
+    if (what == "folders") return folders_dump();
     if (!index_) return "no index";
     if (what == "tasks") return tasks_dump();
     if (what.starts_with("find:")) {
         std::string err;
-        const std::unique_ptr<NotesDb> db = NotesDb::open(index_->folder(), notes_db_path(cache_dir(), index_->folder()), &err);
+        const NoteFolders& all = index_->folders();
+        std::vector<std::unique_ptr<NotesDb>> dbs;
+        std::vector<NotesDb*> of;
+        for (const NoteFolder& f : all.all()) of.push_back(dbs.emplace_back(NotesDb::open(f.path, notes_db_path(cache_dir(), f.path), &err)).get());
         std::vector<NoteHit> hits;
-        if (!db || !db->find(notes_query(what.substr(5)), kMostFound, &hits)) return "failed " + err;
+        if (std::ranges::find(of, nullptr) != of.end() || !NotesAll(all, of).find(notes_query(what.substr(5)), kMostFound, &hits)) return "failed " + err;
         std::string out;
-        for (const NoteHit& h : hits) out += (out.empty() ? "" : " | ") + shown(h.path) + ":" + std::to_string(h.line + 1);
+        for (const NoteHit& h : hits) out += (out.empty() ? "" : " | ") + all.shown(h.path) + ":" + std::to_string(h.line + 1);
         return out.empty() ? "none" : out;
     }
     return index_->status();

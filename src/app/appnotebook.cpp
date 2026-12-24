@@ -396,6 +396,15 @@ void NotebookFeature::script_kernel() {
     run_cell();
 }
 
+// Whether its cells may run (said, if not): not those of a folder of notes
+// that has not been let.
+bool NotebookFeature::runs(const Doc& d) {
+    std::string why;
+    if (d.ed.path.empty() || workspace_.may_run(full_path(d.ed.path), &why)) return true;
+    status_.notify(why, 1);
+    return false;
+}
+
 bool NotebookFeature::script(const Doc& d) { return d.nb && d.nb->script; }
 
 // The cell the cursor is in to the Python console (a Markdown cell's
@@ -413,6 +422,7 @@ bool NotebookFeature::run_cell() {
     while (k + 1 < cells.size() && cells[k + 1].head <= line) ++k;
     const CellLines& c = cells[k];
     if (c.code && c.end > c.first) {
+        if (!runs(d)) return true;
         if (!d.nb) matlab_begin(d);  // (a MATLAB script's sections: run in MATLAB)
         if (d.nb) queue(d, {k});  // (a notebook's: in its kernel)
         else python_.python_send(ed.buf.text(ed.buf.line_start(c.first), ed.line_end(c.end - 1) - ed.buf.line_start(c.first)));
@@ -500,6 +510,7 @@ bool NotebookFeature::cell(CellOp op) {
     };
     const auto run = [&](std::vector<size_t> which) {
         if (d.nb) return queue(d, which);
+        if (!runs(d)) return;
         for (const size_t i : which)  // (another script's: in the Python console)
             if (cells[i].code && cells[i].end > cells[i].first && kind_of(i) == "code") python_.python_send(ed.buf.text(start(cells[i].first), ed.line_end(cells[i].end - 1) - start(cells[i].first)));
     };
@@ -974,6 +985,7 @@ bool NotebookFeature::key(const SDL_KeyboardEvent& k) {
 // Code cells of a notebook's script (by their places) to run, after those
 // waiting: each said to be busy (In [*]), with its code as it is now.
 void NotebookFeature::queue(Doc& d, const std::vector<size_t>& cells) {
+    if (!runs(d)) return;
     NotebookTab& nb = *d.nb;
     const std::vector<NotebookCell> now = notebook_cells(d.ed.buf.text(0, d.ed.buf.size()));
     std::vector<NotebookCell> model = aligned(now, *nb.cells);

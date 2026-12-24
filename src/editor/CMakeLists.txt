@@ -384,6 +384,8 @@ target_sources(blit PRIVATE
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
+  notefolders.cpp
+  notesall.cpp
   noteembed.cpp
   notelinks.cpp
   notecells.cpp

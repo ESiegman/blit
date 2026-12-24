@@ -43,12 +43,12 @@ std::string note_effort_text(u32 minutes) {
 
 u32 note_streak(const NoteTask& task, std::string_view today) { return task.streak < 0 || (!task.due.empty() && task.due < today) ? 0 : static_cast<u32>(task.streak); }
 
-std::vector<NoteTodo> note_todos(std::vector<NoteTaskIn> tasks, std::string_view today) {
+std::vector<NoteTodo> note_todos(std::vector<NoteTaskIn> tasks, std::string_view today, const NoteFolders& folders) {
     std::vector<NoteTodo> out;
     out.reserve(tasks.size());
-    std::map<std::string, std::vector<size_t>> named;
+    std::map<std::pair<size_t, std::string>, std::vector<size_t>> named;  // (by the folder they are in, and the id)
     for (NoteTaskIn& t : tasks) {
-        if (!t.task.id.empty()) named[str_lower(t.task.id)].push_back(out.size());
+        if (!t.task.id.empty()) named[{folders.of(t.path), str_lower(t.task.id)}].push_back(out.size());
         out.push_back({std::move(t.path), std::move(t.task), NoteTodo::kReady, {}, {}});
     }
     const auto finished = [&](const NoteTask& t) { return t.done || (!t.repeat.empty() && !t.last.empty() && t.due > today); };
@@ -57,7 +57,7 @@ std::vector<NoteTodo> note_todos(std::vector<NoteTaskIn> tasks, std::string_view
         NoteTodo& t = out[i];
         if (t.task.done) continue;
         for (const std::string& id : t.task.needs) {
-            const auto it = named.find(str_lower(id));
+            const auto it = named.find({folders.of(t.path), str_lower(id)});
             if (it == named.end()) {
                 t.why += (t.why.empty() ? "No task has id:" : ", nor id:") + id;
                 continue;
@@ -126,7 +126,7 @@ void note_todos_sort(std::vector<NoteTodo>* tasks, NoteGroup by) {
     });
 }
 
-std::vector<NoteTaskLine> note_task_lines(const std::vector<NoteTodo>& tasks, std::string_view today, NoteGroup by, bool waiting) {
+std::vector<NoteTaskLine> note_task_lines(const std::vector<NoteTodo>& tasks, std::string_view today, NoteGroup by, bool waiting, const NoteFolders& folders) {
     std::vector<NoteTaskLine> out;
     size_t heading = 0;
     for (size_t i = 0; i < tasks.size(); ++i) {
@@ -140,7 +140,7 @@ std::vector<NoteTaskLine> note_task_lines(const std::vector<NoteTodo>& tasks, st
             h.name = "In a loop";
             h.wrong = true;
         } else if (by == NoteGroup::kNote) {
-            h.name = note_file(t.path) ? t.path.substr(0, t.path.size() - 3) : t.path;
+            h.name = folders.shown(t.path);
         } else if (t.wait == NoteTodo::kWaits) {
             h.name = "Waiting";
         } else {

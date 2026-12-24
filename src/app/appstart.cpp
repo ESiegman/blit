@@ -47,6 +47,7 @@
 #include "look.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
+#include "notefolders.hpp"
 #include "notemd.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -261,8 +262,8 @@ struct App::StartUi {
     bool on = false;
     u64 doc = 0;  // the empty document it stands in front of
     std::vector<Recent> recent;  // the latest first (all that are kept; those still there are shown)
-    std::vector<Recent> notes;   // and the last few notes the Notes window had open, in notes_folder
-    std::string notes_folder;
+    std::vector<Recent> notes;   // and the last few notes the Notes window had open, in notes_folders
+    NoteFolders notes_folders;
     // The lit rows as last put in the cells.
     size_t lit_sel = ~size_t{0};
     int lit_hover = -2;
@@ -538,11 +539,10 @@ void App::start_init() {
     StartUi& s = *start_;
     s.recent = recent_read(recent_file(opt_, win_ != nullptr));
     s.on = cfg_.start_screen && !opt_.file && !opt_.info;
-    if (s.on) {  // (the notes opened lately in the Notes window, of the folder it opens now)
-        char real[PATH_MAX];
-        const std::string named = notes().folder(), folder = !named.empty() && ::realpath(named.c_str(), real) ? std::string(real) : named;
+    if (s.on) {  // (the notes opened lately in the Notes window, of the folders it opens now)
+        s.notes_folders = notes().folders();
         for (Recent& r : recent_read(recent_of_notes(recent_file(opt_, win_ != nullptr))))
-            if (s.notes.size() < 3 && !r.dir && note_file(r.path) && !folder.empty() && r.path.starts_with(folder + "/") && still_there(r)) s.notes.push_back(std::move(r)), s.notes_folder = folder;
+            if (s.notes.size() < 3 && !r.dir && note_file(r.path) && !s.notes_folders.place(r.path).empty() && still_there(r)) s.notes.push_back(std::move(r));
     }
     s.doc = pane_->doc->id;
     if (s.on) session_tabs({}, true);  // (the folders' tab counts, read while the window started)
@@ -1312,8 +1312,10 @@ void App::start_studio(FrameDesc& fd) {
             if (chosen(what)) ui.rect(rx - pt(8), ty, rw + pt(16), rh, c.sel, static_cast<float>(pt(6)));
             else if (lit(what)) ui.rect(rx - pt(8), ty, rw + pt(16), rh, c.hover, static_cast<float>(pt(6)));
             ui.icon(UiIcon::kFile, rx, ty + (rh - pt(14)) / 2, pt(14), c.amber);
-            const std::string in = it.recent.path.substr(std::min(it.recent.path.size(), s.notes_folder.size() + 1));  // (from the notes folder)
-            const std::string folder = in.contains('/') ? in.substr(0, in.find_last_of('/')) : std::string();
+            const std::string place = s.notes_folders.place(it.recent.path), in(s.notes_folders.inner(place));
+            // (Where it is: in another folder than the notes', that one's name first.)
+            std::string folder = s.notes_folders.key(s.notes_folders.of(place)) + (in.contains('/') ? in.substr(0, in.find_last_of('/')) : std::string());
+            if (folder.ends_with(':')) folder.pop_back();
             const int nx = rx + pt(22), nw = ui.text(nx, ty, rh, std::string(note_title(in)), 13, c.text, false, rw - pt(22));
             if (!folder.empty() && nw + pt(50) < rw) ui.text(nx + nw + pt(8), ty, rh, folder, 11.5f, c.muted, false, rw - pt(30) - nw);
             spot(rx - pt(8), ty, x0 + W + pt(8), ty + rh, what);

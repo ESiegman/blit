@@ -55,6 +55,7 @@
 #include "appdebug.hpp"
 #include "applsp.hpp"
 #include "appmarkdown.hpp"
+#include "appnotes.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
 #include "appscratch.hpp"
@@ -1191,7 +1192,7 @@ void App::session_apply(Session& st) {
         if (!shells) term_restore(st.terms);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
-    if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
+    if (!layout_applying_ && !st.roots.empty() && !opt_.notes) panel_extras_set(st.roots);  // (the folder's others, beside it; the Notes window's: NotesFeature::folders_check)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) builds().build_choose(st.build);
         debug().session_take(st.debug);
@@ -1485,8 +1486,8 @@ BLIT_COMMANDS(Files, 200) {
     cmds.own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
         if (!desktop().native_dialog(kFindFolder)) find_open(kFindFolder);
     });
-    cmds.own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folders().add(); });
-    cmds.own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folders().remove(); });
+    cmds.own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { opt_.notes ? notes().folder_add() : session_folders().add(); });
+    cmds.own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { opt_.notes ? notes().folders_choose() : session_folders().remove(); });
     cmds.own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folders().window(); });
     // (From a remote project's window too: its folders are this machine's, not the server's.)
     cmds.own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {

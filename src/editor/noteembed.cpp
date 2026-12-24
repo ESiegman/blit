@@ -56,7 +56,24 @@ std::string unaddress(std::string_view s) {
     return out;
 }
 
-std::string note_address(const std::string& target, const std::string& heading) { return "note:" + address(target) + (heading.empty() ? "" : "#" + address(heading)); }
+std::string note_address(const std::string& place, const std::string& heading) { return "note:" + address(place) + (heading.empty() ? "" : "#" + address(heading)); }
+// The same of a note there is none of, by what it was called.
+std::string unknown_address(const std::string& target, const std::string& heading) { return "note:?" + note_address(target, heading).substr(5); }
+
+// The name of a place's folder with its ':' ("" the first's).
+std::string_view folder_of(std::string_view place) {
+    const size_t end = place.find_first_of(":/");
+    return end == kNone || place[end] == '/' ? std::string_view() : place.substr(0, end + 1);
+}
+
+// A note's name as one in the note `in` is told it: with its folder's where
+// that is another (`home`: the first's name).
+std::string named(std::string_view place, std::string_view in, const std::string& home = {}) {
+    const std::string_view folder = folder_of(place);
+    const std::string title(note_title(place.substr(folder.size())));
+    if (folder == folder_of(in)) return title;
+    return (folder.empty() && !home.empty() ? home + ":" : std::string(folder)) + title;
+}
 
 // A heading as the preview and the pages find it by a link in the text.
 std::string anchor(std::string_view heading) {
@@ -154,11 +171,11 @@ struct Writer {
     // What an embed of the note `path` shows, in its frame. False, and
     // *instead of it, when it cannot be.
     bool embed(const NoteLink& l, const std::string& path, const std::string& in, Body* body, std::string* instead) {
-        const std::string name(note_title(path));
+        const std::string name = named(path, in, at.home);
         const std::string said = name + (l.heading.empty() ? "" : " \xE2\x80\xBA " + l.heading);
         const auto no = [&](const char* why) {
             *instead = link(said, note_address(path, l.heading)) + " *(" + why + ")*";
-            wrong(said + " is not shown in " + std::string(note_title(in)) + ": " + why);
+            wrong(said + " is not shown in " + named(in, in) + ": " + why);
             return false;
         };
         if (sites.size() > kDeepest || embeds >= kMostEmbeds || bytes > kMostText) return no("too much is embedded here to show it too");
@@ -185,7 +202,7 @@ struct Writer {
         const auto line_text = [&](size_t k) { return str_trim(std::string_view(text).substr(start(k), start(k + 1) - start(k))); };
         while (first < end && line_text(first).empty()) ++first;
         for (const NoteHeading& h : note.headings)
-            if (h.line == first && line_text(first).starts_with('#') && (!l.heading.empty() || str_lower(h.text) == str_lower(name))) {
+            if (h.line == first && line_text(first).starts_with('#') && (!l.heading.empty() || str_lower(h.text) == str_lower(named(path, path)))) {
                 ++first;
                 break;
             }
@@ -217,14 +234,14 @@ struct Writer {
         const std::string note = l.outside() ? std::string() : at.note(l, path);
         const bool picture = l.embed && note.empty() && !l.target.empty() && at.picture(l.target);
         const std::string file = note.empty() && !l.outside() && !l.target.empty() ? at.file(l, path) : std::string();
-        const bool named = !l.target.empty() && !note_file(l.target) && path_base(l.target).find('.') != kNone;  // (a file's name, not a note's)
+        const bool a_file = !l.target.empty() && !note_file(l.target) && path_base(l.target).find('.') != kNone;  // (a file's name, not a note's)
         if (picture && file.empty()) out.missing = true;
         if (l.embed && !note.empty()) {
             std::string instead;
             sites.push_back({path, l.from});
             e->kind = embed(l, note, path, &e->body, &instead) ? Edit::kEmbed : Edit::kInLine;
             sites.pop_back();
-            e->text = e->kind == Edit::kEmbed ? link(std::string(note_title(note)) + (l.heading.empty() ? "" : " \xE2\x80\xBA " + l.heading), note_address(note, l.heading)) : instead;
+            e->text = e->kind == Edit::kEmbed ? link(named(note, path, at.home) + (l.heading.empty() ? "" : " \xE2\x80\xBA " + l.heading), note_address(note, l.heading)) : instead;
             return true;
         }
         if (l.wiki) {
@@ -240,10 +257,13 @@ struct Writer {
             const std::string said = !l.text.empty() && !(l.embed && has_size) ? l.text : l.target.empty() ? l.heading : l.target + (l.heading.empty() ? "" : ", " + l.heading);
             if (l.target.empty() && mine) e->text = "[" + md_escape(said) + "](#" + anchor(l.heading) + ")";
             else if (!file.empty()) e->text = link(said, address(file) + (l.heading.empty() ? "" : "#" + address(l.heading)));
-            else e->text = link(said, note_address(note.empty() ? l.target : note, l.heading));
-            if (l.embed && note.empty() && file.empty() && at.sure) {
-                e->text += named ? " *(there is no such file)*" : " *(there is no such note)*";
-                wrong((named ? "there is no file " : "there is no note ") + l.target);
+            else e->text = link(said, note.empty() ? unknown_address(l.target, l.heading) : note_address(note, l.heading));
+            if (const std::string shut = l.embed && note.empty() && file.empty() && at.shut ? at.shut(l, path) : std::string(); !shut.empty()) {
+                e->text += " *(" + md_escape(shut) + ")*";
+                wrong(l.target + " is not shown in " + named(path, path) + ": " + shut);
+            } else if (l.embed && note.empty() && file.empty() && at.sure) {
+                e->text += a_file ? " *(there is no such file)*" : " *(there is no such note)*";
+                wrong((a_file ? "there is no file " : "there is no note ") + l.target);
             }
             return true;
         }
@@ -254,8 +274,8 @@ struct Writer {
         if (!note.empty()) {
             if (!at.links || (mine && l.target.empty())) return false;
             to = note_address(note, l.heading);
-        } else if (note_file(l.target) && !mine && at.links && !note_target_path(l.target, path, {}).empty()) {
-            to = note_address(note_target_path(l.target, path, {}), l.heading);  // (one for a note to come)
+        } else if (const std::string folder(folder_of(path)), come = note_file(l.target) && !mine && at.links ? note_target_path(l.target, path.substr(folder.size()), {}) : std::string(); !come.empty()) {
+            to = note_address(folder + come, l.heading);  // (one for a note to come)
         } else if (!file.empty()) {
             if (mine && !picture) return false;
             to = address(file) + (l.heading.empty() ? "" : "#" + address(l.heading));
@@ -519,9 +539,11 @@ NoteShown note_shown(std::string_view text, const std::string& in, const NoteLoo
     return out;
 }
 
-bool note_shown_link(std::string_view url, NoteLink* out) {
+bool note_shown_link(std::string_view url, NoteLink* out, bool* place) {
     if (!url.starts_with("note:")) return false;
     url.remove_prefix(5);
+    if (place) *place = !url.starts_with('?');
+    if (url.starts_with('?')) url.remove_prefix(1);
     const size_t hash = url.find('#');
     *out = {};
     out->wiki = true;
@@ -542,20 +564,24 @@ NoteLookup note_lookup(NoteSources of) {
         }
         NoteLink md = l;  // (one the notes' index has not read yet: where it most likely is)
         if (!note_file(l.target)) md.target += ".md";
-        for (const std::string& p : note_file_places(md, in, s->folder))
-            if (fs_kind(s->folder + "/" + p) == 1) return p;
+        for (const std::string& p : note_file_places(md, in, s->folders))
+            if (fs_kind(s->folders.whole(p)) == 1) return p;
         return {};
     };
+    if (s->folders.size() > 1) at.home = s->folders.all()[0].name;
+    at.shut = [s](const NoteLink& l, const std::string& in) { return note_link_shut(l, in, s->folders); };
     at.read = [s](const std::string& path, std::string* text) {
         if (const auto it = s->open.find(path); it != s->open.end()) return *text = it->second, true;
         std::string why;
-        return fs_read_whole(s->folder + "/" + path, text, &why, kLargestNote, {});
+        return fs_read_whole(s->folders.whole(path), text, &why, kLargestNote, {});
     };
     at.file = [s](const NoteLink& l, const std::string& in) -> std::string {
+        if (!note_link_shut(l, in, s->folders).empty()) return {};
         if (l.target.starts_with('/') && fs_kind(l.target) == 1) return l.target;
-        for (const std::string& p : note_file_places(l, in, s->folder))
-            if (fs_kind(s->folder + "/" + p) == 1) return s->folder + "/" + p;
-        return s->named && path_base(l.target).find('.') != kNone ? s->named(path_base(l.target)) : std::string();
+        for (const std::string& p : note_file_places(l, in, s->folders))
+            if (const std::string whole = s->folders.whole(p); fs_kind(whole) == 1) return whole;
+        const NoteFolders::Target to = s->folders.target(l.target, in);
+        return s->named && path_base(to.rest).find('.') != kNone && to.folder < s->folders.size() ? s->named(s->folders.all()[to.folder].path, path_base(to.rest)) : std::string();
     };
     return at;
 }

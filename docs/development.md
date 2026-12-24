@@ -212,10 +212,13 @@ src/editor/notetemplate.*   a new note from a template, filled in; the daily not
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
+src/editor/notefolders.*    several folders of notes: a note's place in them, which may link to which, what a link names, the list as it is kept
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:
+src/editor/notesall.*       the indexes of every folder of notes asked as one, with what each may see of the others
 src/editor/notesindex.*     that index kept current off the main thread (the folder watched, blit's own saves), and asked
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
+src/app/appnotefolders.cpp  the folders of notes open, the list of them kept, what each is allowed ("Notes folders…")
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/app/appmarkdown.cpp     the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures

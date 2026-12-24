@@ -166,7 +166,7 @@ void test_mentions() {
 std::string after_move(const std::vector<NoteInfo>& notes, const NoteMoves& moves, const std::string& now, std::string text) {
     const NoteMoved how = note_moved(notes, moves, "/n");
     const Note n = note_read(text);
-    std::vector<NoteLinkEdit> edits = note_move_edits(text, n, now, how, [](const std::string& p) { return p.ends_with(".png"); });
+    std::vector<NoteLinkEdit> edits = note_move_edits(text, n, now, how, {[](const std::string& p) { return p.ends_with(".png"); }});
     for (size_t k = edits.size(); k-- > 0;) text.replace(edits[k].from, edits[k].to - edits[k].from, edits[k].text);
     return text;
 }
@@ -191,7 +191,7 @@ void test_files() {
         const Note n = note_read(text);
         std::string wants;
         for (const NoteLink& l : n.links) wants += note_link_moved(l, in, how) ? "" : "-";
-        std::vector<NoteLinkEdit> edits = note_move_edits(text, n, in, how, [&](const std::string& p) { return now.contains(p); });
+        std::vector<NoteLinkEdit> edits = note_move_edits(text, n, in, how, {[&](const std::string& p) { return now.contains(p); }});
         for (auto e = edits.rbegin(); e != edits.rend(); ++e) text.replace(e->from, e->to - e->from, e->text);
         return text + wants;
     };
@@ -235,6 +235,74 @@ void test_moved() {
     check("50 links", std::to_string(right), "50");
 }
 
+// Notes of three folders: Papers may not link out, Notes and Work may.
+const NoteFolders kFolders(std::vector<NoteFolder>{{"/n", "Notes", true, true, false, {}}, {"/shared/Papers", "Papers", false, false, true, {}}, {"/w", "Work", false, true, true, {}}});
+const std::vector<NoteInfo> kPlaces = {note("Groups.md", {}, 9), note("math/Rings.md", {"R"}, 1), note("Papers:Groups.md", {"Sets"}, 3), note("Papers:x/Fields.md", {}, 4), note("Work:Groups.md", {}, 2)};
+
+void test_folders() {
+    const NoteNames names(kPlaces, kFolders);
+    const struct { const char *text, *in, *want; } cases[] = {
+        {"[[Groups]]", "math/Rings.md", "Groups.md"},
+        {"[[Groups]]", "Papers:x/Fields.md", "Papers:Groups.md"},
+        {"[[papers:groups#A|x]]", "Groups.md", "Papers:Groups.md"},
+        {"[[Papers:Sets]]", "Groups.md", "Papers:Groups.md"},
+        {"[[Papers:Fields]]", "Work:Groups.md", "Papers:x/Fields.md"},
+        {"[[Rings]]", "Papers:Groups.md", "none"},        // (not looked for in the others)
+        {"[[Notes:Rings]]", "Papers:Groups.md", "none"},  // (it may not)
+        {"[[Papers:Groups]]", "Papers:x/Fields.md", "Papers:Groups.md"},
+        {"[[Notes:R]]", "Work:Groups.md", "math/Rings.md"},
+        {"[x](../shared/Papers/Groups.md)", "Groups.md", "Papers:Groups.md"},
+        {"[x](/shared/Papers/x/Fields.md)", "Groups.md", "Papers:x/Fields.md"},
+        {"[x](../../n/Groups.md)", "Papers:Groups.md", "none"},
+        {"[x](/n/Groups.md)", "Papers:Groups.md", "none"},
+        {"[x](x/Fields.md)", "Papers:Groups.md", "Papers:x/Fields.md"},
+    };
+    for (const auto& c : cases) check(std::string(c.text) + " in " + c.in, goes(names, c.text, c.in), c.want);
+    const auto shut = [&](const char* text, const char* in) { return note_link_shut(note_read(text).links.at(0), in, kFolders); };
+    check("why not", shut("[[Notes:Rings]]", "Papers:Groups.md"), "Papers may not link to Notes");
+    check("nor by its path", shut("[x](/w/Groups.md)", "Papers:Groups.md"), "Papers may not link to Work");
+    check("the others may", shut("[[Papers:Groups]]", "Groups.md") + shut("[[Rings]]", "Papers:Groups.md") + shut("[x](https://a.b)", "Papers:Groups.md"), "");
+    check("a link to one of another", names.link_to(2, "Groups.md", "") + names.link_to(3, "Work:Groups.md", "f") + names.link_to(2, "Papers:x/Fields.md", ""), "[[Papers:Groups]][[Papers:Fields|f]][[Groups]]");
+    const auto typed = [&](const char* text, const char* in) {
+        std::string out;
+        for (const u32 i : note_complete(names, text, 10, in)) out += names.notes()[names.names()[i].note].path + ";";
+        return out;
+    };
+    check("offered: its own first", typed("gr", "Groups.md"), "Groups.md;Papers:Groups.md;Work:Groups.md;");
+    check("none of theirs where it may not", typed("gr", "Papers:x/Fields.md") + typed("", "Papers:x/Fields.md") + typed("notes:", "Papers:x/Fields.md"), "Papers:Groups.md;Papers:x/Fields.md;Papers:Groups.md;");
+    check("one folder's", typed("papers:", "Groups.md"), "Papers:x/Fields.md;Papers:Groups.md;");
+    const auto places = [&](const char* text, const char* in) {
+        std::string out;
+        for (const std::string& p : note_file_places(note_read(text).links.at(0), in, kFolders)) out += p + ";";
+        return out;
+    };
+    check("a picture of its own", places("![[a.png]]", "Papers:x/Fields.md"), "Papers:x/a.png;Papers:a.png;Papers:attachments/a.png;");
+    check("of another", places("![[Papers:a.png]]", "Groups.md"), "Papers:a.png;Papers:attachments/a.png;");
+    check("that it may not show", places("![[Notes:a.png]]", "Papers:Groups.md"), "");
+}
+
+void test_moved_between() {
+    const auto moved = [&](const NoteMoves& moves, const char* now, std::string text, std::set<std::string> files = {}) {
+        const NoteMoved how = note_moved(kPlaces, moves, kFolders);
+        size_t shut = 0;
+        const std::vector<NoteLinkEdit> edits = note_move_edits(text, note_read(text), now, how, {[&](const std::string& p) { return files.contains(p); }, [&](std::string_view name, size_t f) {
+            for (const std::string& p : files)
+                if (kFolders.of(p) == f && p.ends_with("/" + std::string(name))) return p;
+            return std::string();
+        }}, &shut);
+        for (auto e = edits.rbegin(); e != edits.rend(); ++e) text.replace(e->from, e->to - e->from, e->text);
+        return text + (shut ? " shut " + std::to_string(shut) : "");
+    };
+    const NoteMoves out = {{"math/Rings.md", "Papers:Rings.md"}};
+    check("links to it name its folder", moved(out, "Groups.md", "[[Rings]] [[R|r]] [[math/Rings#A]] [x](math/Rings.md)"), "[[Papers:Rings]] [[Papers:Rings|r]] [[Papers:Rings#A]] [x](../shared/Papers/Rings.md)");
+    check("its own go on to where they went", moved(out, "Papers:Rings.md", "[[Groups]] [[Papers:Groups]] [[Work:Groups]] [x](../Groups.md) [[#a]] [w](https://a.b)"), "[[Notes:Groups]] [[Papers:Groups]] [[Work:Groups]] [x](../../n/Groups.md) [[#a]] [w](https://a.b) shut 3");
+    const NoteMoves back = {{"Papers:x/Fields.md", "math/Fields.md"}};
+    check("a note left there is not told", moved(back, "Papers:Groups.md", "[[Fields]] [x](x/Fields.md)"), "[[Fields]] [x](x/Fields.md) shut 2");
+    check("one that named it, plainly now", moved(back, "Groups.md", "[[Papers:Fields]] and [[Papers:Groups]]"), "[[Fields]] and [[Papers:Groups]]");
+    check("a picture it left behind", moved(out, "Papers:Rings.md", "![[a.png|40]] ![[b.png]]", {"attachments/a.png", "far/off/b.png"}), "![[Notes:attachments/a.png|40]] ![[Notes:far/off/b.png]] shut 2");
+    check("a file outside them all", moved(out, "Papers:Rings.md", "[x](../../src/a.cpp)", {"/src/a.cpp"}), "[x](../../src/a.cpp)");
+}
+
 std::string rows_said(const std::vector<NoteRow>& rows) {
     std::string out;
     for (const NoteRow& r : rows) out += (out.empty() ? "" : " | ") + std::string(r.depth, '>') + r.text + (r.note.empty() ? "" : " " + r.note);
@@ -252,6 +320,8 @@ void test_rows() {
     check("the tags, shut", rows_said(note_tag_rows(uses, {})), "#math 2 | #pl 1");
     const std::vector<NoteRow> open = note_tag_rows(uses, {"math", "math/algebra"});
     check("open, as a tree", rows_said(open), "#math 2 | >algebra 2 | >>A | >>B | >A | #pl 1");
+    a.path = "Papers:Groups.md";
+    check("another folder's", rows_said(note_link_rows({}, {a}, {}, false, {}, kFolders)), "Outline 0 | Links here 1 | Papers:Groups | >one | Mentioned, not linked 0");
     check("a row's tag", note_tag_key(uses, open[1]) + " " + note_tag_key(uses, open[0]), "math/algebra math");
 }
 
@@ -265,6 +335,8 @@ int main() {
     test_mentions();
     test_moved();
     test_files();
+    test_folders();
+    test_moved_between();
     test_rows();
     if (!failures) std::printf("notelinks ok\n");
     return failures ? 1 : 0;

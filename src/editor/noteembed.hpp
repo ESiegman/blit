@@ -20,7 +20,8 @@
 
 namespace blit {
 
-// (Paths of notes here are from the notes folder, with .md.)
+// (Paths of notes here are their places: from the notes folder, with .md;
+// notefolders.hpp.)
 struct NoteLookup {
     // The note a link in the note `in` names; "" none.
     std::function<std::string(const NoteLink& link, const std::string& in)> note;
@@ -30,6 +31,9 @@ struct NoteLookup {
     std::function<std::string(const NoteLink& link, const std::string& in)> file;
     // Whether a file of this name is a picture.
     std::function<bool(std::string_view path)> picture;
+    // Why a link in the note `in` may not go where it says ("" it may; null: they all may).
+    std::function<std::string(const NoteLink& link, const std::string& in)> shut = {};
+    std::string home;    // what the first folder is called in the notes of another
     bool sure = true;    // every note there is is known (else a note not found is not said to be missing)
     bool links = true;   // links to notes are links, to "note:PATH#HEADING" (else their text)
 };
@@ -45,15 +49,16 @@ struct NoteShown {
 NoteShown note_shown(std::string_view text, const std::string& in, const NoteLookup& at);
 
 // What a "note:" link of a shown note goes to: the link it stands for.
-bool note_shown_link(std::string_view url, NoteLink* out);
+// *place: its target is a note's place, not a name as it was written.
+bool note_shown_link(std::string_view url, NoteLink* out, bool* place = nullptr);
 
-// The notes of a folder as a lookup's source (a worker's calls).
+// The notes' folders as a lookup's source (a worker's calls).
 struct NoteSources {
-    std::string folder;                      // whole path
+    NoteFolders folders;
     std::shared_ptr<const NoteNames> names;  // null: not read yet
     bool sure = false;                       // (and those are all there are)
     std::map<std::string, std::string> open;  // the notes open with changes not saved: their text
-    std::function<std::string(std::string_view name)> named;  // a file by its name, wherever in the folder it is, "" none (null: looked for where it most likely is, not everywhere)
+    std::function<std::string(const std::string& folder, std::string_view name)> named;  // a file by its name, wherever in a folder (its whole path) it is, "" none (null: looked for where it most likely is, not everywhere)
     std::function<bool(std::string_view)> picture;
 };
 NoteLookup note_lookup(NoteSources of);

@@ -10,6 +10,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
+#include "notefolders.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -96,9 +97,12 @@ const CiteFeature::Of& CiteFeature::of(const Doc& d) {
     const std::string full = full_path(d.ed.path);
     o.ask.folder = parent_of(full);
     // How far up: the open folder, or the notes', if it is in one of them.
-    const std::string notes = workspace_.notes_window().empty() ? of_home(workspace_.config().notes_folder) : workspace_.notes_window();
+    std::string notes;
+    for (const NoteFolder& f : workspace_.notes_folders().all())
+        for (const std::string& top : {f.path, f.real})
+            if (notes.empty() && !top.empty() && under(full, top)) notes = top;
     const std::string* const open = workspace_.open_folder();
-    o.ask.root = open && under(full, *open) ? *open : under(full, notes) ? notes : o.ask.folder;
+    o.ask.root = open && under(full, *open) ? *open : !notes.empty() ? notes : o.ask.folder;
     while (o.ask.root.size() > 1 && o.ask.root.ends_with('/')) o.ask.root.pop_back();
     const FrontMatter front = front_matter(d.ed.buf.text(0, std::min<u64>(d.ed.buf.size(), kFront)));
     if (const auto it = front.find("bibliography"); it != front.end()) o.ask.files = it->second;

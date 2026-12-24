@@ -67,7 +67,7 @@ int main() {
     check("in an empty file", note_line_after("", "- two\n"), "- two\n");
 
     std::string rows;
-    for (const NoteChoice& c : note_choices({note("Compilers.md", {"COP 4020"}), note("math/Groups.md"), note("music/groups.md")})) rows += c.row + "=" + c.link + ";";
+    for (const NoteChoice& c : note_choices(NoteNames({note("Compilers.md", {"COP 4020"}), note("math/Groups.md"), note("music/groups.md")}, "/n"), {})) rows += c.row + "=" + c.link + ";";
     check("the notes to link to", rows, "Compilers=Compilers;COP 4020   Compilers=Compilers|COP 4020;math/Groups=math/Groups;music/groups=music/groups;");
     check("a link", note_link("Compilers", ""), "[[Compilers]]");
     check("showing what was selected", note_link("Compilers", "the class"), "[[Compilers|the class]]");

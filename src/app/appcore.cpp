@@ -341,6 +341,8 @@ struct App::Lent final : AppCore {
     }
     bool windowed() override { return app.win_ != nullptr; }
     const std::string& notes_window() override { return app.notes_dir_; }
+    const NoteFolders& notes_folders() override { return app.notes().folders(); }
+    bool may_run(const std::string& path, std::string* why) override { return app.notes().may_run(path, why); }
     void when_built(std::function<void()> then) override { app.builds().build_when_ready(std::move(then)); }
     bool built_for(const std::string& root) override { return app.builds().build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }
@@ -2045,7 +2047,6 @@ struct App::Lent final : AppCore {
     bool note_follow(u64 at) override { return app.note_links().follow(at) || app.cites().follow(at); }
     bool note_peek(u64 at) override { return app.note_links().peek(at); }
     bool note_uses(u64 at) override { return app.note_links().uses(at); }
-    std::string notes_folder_of(const std::string& path) override { return app.notes().inside(path).empty() ? std::string() : app.notes().folder(); }
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }

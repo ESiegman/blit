@@ -88,7 +88,7 @@ public:
 
 private:
     struct View;
-    std::string note_of(const std::string& path) const;  // a file's path from the notes folder ("": no note of it)
+    std::string note_of(const std::string& path) const;  // a file's place in the notes folders ("": no note of them)
     void ask_names();
     void go(const NoteLink& link, const std::string& in, bool peek);
     void go_file(const std::string& path, const NoteLink& link, bool peek);

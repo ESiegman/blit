@@ -2,7 +2,8 @@
 
 #include <algorithm>
 #include <ctime>
-#include <map>
+
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -36,6 +37,12 @@ std::string note_new_file(std::string_view typed, std::string* why) {
         out += part;
     }
     return out.empty() ? out : out + ".md";
+}
+
+std::string note_new_place(std::string_view typed, std::string_view in, const NoteFolders& folders, std::string* why) {
+    const NoteFolders::Target t = folders.target(str_trim(typed), in);
+    const std::string file = note_new_file(t.rest, why);
+    return file.empty() ? file : folders.key(t.folder) + file;
 }
 
 std::string note_new_text(std::string_view file) { return "# " + std::string(note_title(file)) + "\n\n"; }
@@ -73,25 +80,21 @@ std::string note_captured(std::string_view text, std::string_view path, u64 line
 
 std::string note_line_after(std::string_view have, std::string_view line) { return (have.empty() || have.ends_with('\n') ? "" : "\n") + std::string(line); }
 
-std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes) {
-    // (A link names a note by its file's name, in either case; where two
-    // have the same one, by its path.)
-    auto small = [](std::string_view s) {
-        std::string out(s);
-        for (char& c : out)
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-        return out;
-    };
-    std::map<std::string, u32> named;
-    for (const NoteInfo& n : notes) ++named[small(note_title(n.path))];
+std::vector<NoteChoice> note_choices(const NoteNames& names, std::string_view in) {
+    const NoteFolders& folders = names.folders();
+    const size_t own = folders.of(in);
     std::vector<NoteChoice> out;
-    for (const NoteInfo& n : notes) {
-        const std::string path(no_md(n.path)), name(note_title(n.path));
-        const std::string& link = named[small(name)] > 1 ? path : name;
-        out.push_back({path, link});
-        for (const std::string& other : n.aliases)
-            if (!other.empty()) out.push_back({other + "   " + path, link + "|" + other});
-    }
+    for (const bool mine : {true, false})
+        for (u32 i = 0; i < names.notes().size(); ++i) {
+            const NoteNames::One& n = names.notes()[i];
+            if ((n.folder == own) != mine || !folders.sees(own, n.folder)) continue;
+            const std::string from = folders.from(n.path, in), path(no_md(from));
+            std::string link = names.link_name(i, in);
+            if (link.empty()) link = path;
+            out.push_back({path, link});
+            for (const std::string& other : n.aliases)
+                if (!other.empty()) out.push_back({other + "   " + path, link + "|" + other});
+        }
     return out;
 }
 
@@ -101,7 +104,7 @@ std::string note_link(std::string_view link, std::string_view shown) {
     return "[[" + std::string(link.substr(0, link.find('|'))) + "|" + std::string(shown) + "]]";
 }
 
-std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today) {
+std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today, const NoteFolders& folders) {
     std::vector<std::string> due;
     size_t wide = 0;
     for (const NoteTodo& t : tasks) {
@@ -110,7 +113,7 @@ std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std:
         wide = std::max(wide, due.back().size());
     }
     std::vector<NoteTaskRow> out;
-    for (size_t i = 0; i < tasks.size(); ++i) out.push_back({(wide ? due[i] + std::string(wide - due[i].size() + 3, ' ') : std::string()) + tasks[i].task.text + (tasks[i].why.empty() ? "" : "   (" + tasks[i].why + ")"), std::string(no_md(tasks[i].path))});
+    for (size_t i = 0; i < tasks.size(); ++i) out.push_back({(wide ? due[i] + std::string(wide - due[i].size() + 3, ' ') : std::string()) + tasks[i].task.text + (tasks[i].why.empty() ? "" : "   (" + tasks[i].why + ")"), folders.shown(tasks[i].path)});
     return out;
 }
 
