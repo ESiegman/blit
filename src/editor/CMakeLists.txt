@@ -13,6 +13,8 @@ target_sources(blit PRIVATE
   boardcmd.cpp
   boardsketch.cpp
   cacheshare.cpp
+  coroframe.cpp
+  cxxobject.cpp
   dumpplace.cpp
   cmdbench.cpp
   cmdbenchrun.cpp
@@ -64,7 +66,10 @@ target_sources(blit PRIVATE
   boardfind.cpp
   buildsdk.cpp
   buildzephyr.cpp
+  excost.cpp
   loopreport.cpp
+  objcode.cpp
+  vtables.cpp
   zephyrproj.cpp
   devicetree.cpp
   dtfind.cpp

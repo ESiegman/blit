@@ -22,6 +22,7 @@
 #include "appcompdefs.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
@@ -33,6 +34,7 @@
 #include "apprulecheck.hpp"
 #include "apprefactor.hpp"
 #include "apptodos.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -120,6 +122,18 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { clang_tools().define_set_pick(); });
     cmds.own("Expand the macro here", {}, [this] { clang_tools().macro_expand_here(); });
     cmds.own("Show the struct's layout", {}, [this] { clang_tools().struct_layout_show(); });
+    // (A header is compiled through a source that includes it: its context.)
+    const auto cxx_layout = [this](CxxLayout what) {
+        cxx_layouts().show(what, [this](const std::string& path, auto then) {
+            ClangFeature::CppCommand c;
+            std::string why;
+            if (!is_remote(path) && clang_tools().cpp_command(path, &c, &why, false) && c.header) return then(true, c.words, c.dir, c.source);
+            assembly().compile_command(path, [then](bool found, std::vector<std::string> argv, std::string dir, const std::string&) { then(found, std::move(argv), std::move(dir), std::string()); });
+        });
+    };
+    cmds.own("Show the coroutine's frame", {}, [cxx_layout] { cxx_layout(CxxLayout::kFrames); });
+    cmds.own("Show the class's virtual tables", {}, [cxx_layout] { cxx_layout(CxxLayout::kTables); });
+    cmds.own("Show what exceptions add to each function", {}, [cxx_layout] { cxx_layout(CxxLayout::kExceptions); });
     cmds.own("Show who includes this file", {}, [this] { clang_tools().includers_show(); });
     cmds.own("Show the file's include tree", {}, [this] { clang_tools().include_tree_show(); });
     cmds.own("Show the overload's candidates", {}, [this] { clang_tools().overload_table_show(); });

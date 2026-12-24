@@ -1,0 +1,465 @@
+
+gcc-arm.o: file format elf32-littlearm
+
+
+Disassembly of section .text:
+
+00000000 <_ZN2ui3Dot4saveEv>:
+   0:	bx	lr
+   2:	nop
+
+00000004 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor>:
+   4:	ldrh	r3, [r0, #24]
+   6:	lsls	r2, r3, #31
+   8:	push	{r4, lr}
+   a:	bpl.n	30 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x2c>
+   c:	subs	r3, #1
+   e:	uxth	r3, r3
+  10:	cmp	r3, #8
+  12:	bhi.n	e4 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xe0>
+  14:	movw	r2, #341	@ 0x155
+  18:	lsr.w	r3, r2, r3
+  1c:	lsls	r3, r3, #31
+  1e:	bpl.n	e4 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xe0>
+  20:	ldrh	r3, [r0, #26]
+  22:	subs	r3, #1
+  24:	uxth	r3, r3
+  26:	strh	r3, [r0, #26]
+  28:	cbnz	r3, 2e <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x2a>
+  2a:	ldrb	r3, [r0, #28]
+  2c:	cbnz	r3, 60 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x5c>
+  2e:	pop	{r4, pc}
+  30:	mov	r4, r0
+  32:	cmp	r3, #8
+  34:	bhi.n	e4 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xe0>
+  36:	add	r2, pc, #4	@ (adr r2, 3c <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x38>)
+  38:	ldr.w	pc, [r2, r3, lsl #2]
+  3c:	.word	0x0000006b
+  40:	.word	0x000000e5
+  44:	.word	0x0000007b
+  48:	.word	0x000000e5
+  4c:	.word	0x000000a7
+  50:	.word	0x000000e5
+  54:	.word	0x000000bb
+  58:	.word	0x000000e5
+  5c:	.word	0x00000021
+  60:	ldmia.w	sp!, {r4, lr}
+  64:	movs	r1, #116	@ 0x74
+  66:	b.w	0 <_ZdlPvj>
+  6a:	ldrh	r3, [r0, #26]
+  6c:	movs	r1, #0
+  6e:	adds	r3, #1
+  70:	movs	r2, #2
+  72:	strb	r1, [r0, #29]
+  74:	strh	r3, [r0, #26]
+  76:	strh	r2, [r0, #24]
+  78:	pop	{r4, pc}
+  7a:	ldr	r3, [r0, #20]
+  7c:	movs	r2, #1
+  7e:	add.w	r3, r3, r3, lsl #1
+  82:	strb	r2, [r0, #29]
+  84:	str.w	r3, [r0, #96]!
+  88:	bl	0 <_Z3usePKv>
+  8c:	ldr	r2, [r4, #20]
+  8e:	movs	r3, #0
+  90:	cmp	r2, r3
+  92:	str	r3, [r4, #100]	@ 0x64
+  94:	bgt.n	c6 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xc2>
+  96:	ldr	r0, [r4, #16]
+  98:	bl	0 <_Z3usePKv>
+  9c:	movs	r2, #0
+  9e:	movs	r3, #8
+  a0:	str	r2, [r4, #0]
+  a2:	strh	r3, [r4, #24]
+  a4:	pop	{r4, pc}
+  a6:	ldr	r3, [r0, #100]	@ 0x64
+  a8:	ldr	r2, [r0, #108]	@ 0x6c
+  aa:	str	r2, [r0, #104]	@ 0x68
+  ac:	add	r3, r0
+  ae:	movs	r1, #6
+  b0:	ldrb	r3, [r3, #31]
+  b2:	strh	r1, [r0, #24]
+  b4:	add	r3, r2
+  b6:	str	r3, [r0, #8]
+  b8:	pop	{r4, pc}
+  ba:	ldr	r3, [r0, #100]	@ 0x64
+  bc:	ldr	r2, [r4, #20]
+  be:	adds	r3, #1
+  c0:	cmp	r2, r3
+  c2:	str	r3, [r4, #100]	@ 0x64
+  c4:	ble.n	96 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x92>
+  c6:	add.w	r0, r4, #31
+  ca:	bl	0 <_Z3usePKv>
+  ce:	ldr	r2, [r4, #100]	@ 0x64
+  d0:	str	r2, [r4, #108]	@ 0x6c
+  d2:	movs	r3, #4
+  d4:	strh	r3, [r4, #24]
+  d6:	pop	{r4, pc}
+  d8:	bl	0 <__cxa_begin_catch>
+  dc:	ldrb	r3, [r4, #29]
+  de:	cbnz	r3, e6 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0xe2>
+  e0:	bl	0 <__cxa_rethrow>
+  e4:	udf	#255	@ 0xff
+  e6:	movs	r3, #0
+  e8:	str	r3, [r4, #0]
+  ea:	strh	r3, [r4, #24]
+  ec:	bl	0 <__cxa_end_catch>
+  f0:	b.n	9c <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor+0x98>
+  f2:	bl	0 <__cxa_end_catch>
+  f6:	bl	0 <__cxa_end_cleanup>
+  fa:	nop
+
+000000fc <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.destroy>:
+  fc:	ldrh	r3, [r0, #24]
+  fe:	orr.w	r3, r3, #1
+ 102:	strh	r3, [r0, #24]
+ 104:	b.n	4 <_ZN3net6Server5serveEPNS0_35_ZN3net6Server5serveERK4Waiti.FrameE.actor>
+ 106:	nop
+
+00000108 <_Z4onceP14_Z4oncei.Frame.actor>:
+ 108:	ldrh	r3, [r0, #16]
+ 10a:	lsls	r2, r3, #31
+ 10c:	push	{r4, lr}
+ 10e:	bpl.n	124 <_Z4onceP14_Z4oncei.Frame.actor+0x1c>
+ 110:	cmp	r3, #7
+ 112:	bhi.n	1a2 <_Z4onceP14_Z4oncei.Frame.actor+0x9a>
+ 114:	ldrh	r3, [r0, #18]
+ 116:	subs	r3, #1
+ 118:	uxth	r3, r3
+ 11a:	strh	r3, [r0, #18]
+ 11c:	cbnz	r3, 122 <_Z4onceP14_Z4oncei.Frame.actor+0x1a>
+ 11e:	ldrb	r3, [r0, #20]
+ 120:	cbnz	r3, 14c <_Z4onceP14_Z4oncei.Frame.actor+0x44>
+ 122:	pop	{r4, pc}
+ 124:	mov	r4, r0
+ 126:	cmp	r3, #6
+ 128:	bhi.n	1a2 <_Z4onceP14_Z4oncei.Frame.actor+0x9a>
+ 12a:	add	r2, pc, #4	@ (adr r2, 130 <_Z4onceP14_Z4oncei.Frame.actor+0x28>)
+ 12c:	ldr.w	pc, [r2, r3, lsl #2]
+ 130:	.word	0x00000157
+ 134:	.word	0x000001a3
+ 138:	.word	0x00000167
+ 13c:	.word	0x000001a3
+ 140:	.word	0x00000187
+ 144:	.word	0x000001a3
+ 148:	.word	0x00000115
+ 14c:	ldmia.w	sp!, {r4, lr}
+ 150:	movs	r1, #40	@ 0x28
+ 152:	b.w	0 <_ZdlPvj>
+ 156:	ldrh	r3, [r0, #18]
+ 158:	movs	r1, #0
+ 15a:	adds	r3, #1
+ 15c:	movs	r2, #2
+ 15e:	strb	r1, [r0, #21]
+ 160:	strh	r3, [r0, #18]
+ 162:	strh	r2, [r0, #16]
+ 164:	pop	{r4, pc}
+ 166:	movs	r3, #1
+ 168:	ldr	r0, [r0, #12]
+ 16a:	strb	r3, [r4, #21]
+ 16c:	bl	0 <__aeabi_i2d>
+ 170:	mov	r3, r4
+ 172:	strd	r0, r1, [r3, #24]!
+ 176:	mov	r0, r3
+ 178:	bl	0 <_Z3usePKv>
+ 17c:	ldr	r2, [r4, #12]
+ 17e:	str	r2, [r4, #32]
+ 180:	movs	r3, #4
+ 182:	strh	r3, [r4, #16]
+ 184:	pop	{r4, pc}
+ 186:	adds	r0, #24
+ 188:	bl	0 <_Z3usePKv>
+ 18c:	movs	r2, #0
+ 18e:	movs	r3, #6
+ 190:	str	r2, [r4, #0]
+ 192:	strh	r3, [r4, #16]
+ 194:	pop	{r4, pc}
+ 196:	bl	0 <__cxa_begin_catch>
+ 19a:	ldrb	r3, [r4, #21]
+ 19c:	cbnz	r3, 1a4 <_Z4onceP14_Z4oncei.Frame.actor+0x9c>
+ 19e:	bl	0 <__cxa_rethrow>
+ 1a2:	udf	#255	@ 0xff
+ 1a4:	movs	r3, #0
+ 1a6:	str	r3, [r4, #0]
+ 1a8:	strh	r3, [r4, #16]
+ 1aa:	bl	0 <__cxa_end_catch>
+ 1ae:	b.n	18c <_Z4onceP14_Z4oncei.Frame.actor+0x84>
+ 1b0:	bl	0 <__cxa_end_catch>
+ 1b4:	bl	0 <__cxa_end_cleanup>
+
+000001b8 <_Z4onceP14_Z4oncei.Frame.destroy>:
+ 1b8:	ldrh	r3, [r0, #16]
+ 1ba:	orr.w	r3, r3, #1
+ 1be:	strh	r3, [r0, #16]
+ 1c0:	b.n	108 <_Z4onceP14_Z4oncei.Frame.actor>
+ 1c2:	nop
+
+000001c4 <_ZTv0_n12_N2ui3Dot4saveEv>:
+ 1c4:	bx	lr
+ 1c6:	nop
+
+000001c8 <_Z7servingRK4Wait>:
+ 1c8:	push	{r4, lr}
+ 1ca:	mov	r4, r0
+ 1cc:	sub	sp, #8
+ 1ce:	movs	r0, #116	@ 0x74
+ 1d0:	bl	0 <_Znwj>
+ 1d4:	ldr	r2, [pc, #32]	@ (1f8 <_Z7servingRK4Wait+0x30>)
+ 1d6:	ldr	r3, [pc, #36]	@ (1fc <_Z7servingRK4Wait+0x34>)
+ 1d8:	strd	r2, r3, [r0]
+ 1dc:	add	r2, sp, #4
+ 1de:	ldr	r3, [pc, #32]	@ (200 <_Z7servingRK4Wait+0x38>)
+ 1e0:	str	r2, [r0, #12]
+ 1e2:	movs	r2, #2
+ 1e4:	strd	r4, r2, [r0, #16]
+ 1e8:	movs	r1, #0
+ 1ea:	movs	r2, #1
+ 1ec:	str	r1, [r0, #8]
+ 1ee:	strh	r2, [r0, #28]
+ 1f0:	str	r3, [r0, #24]
+ 1f2:	add	sp, #8
+ 1f4:	pop	{r4, pc}
+ 1f6:	nop
+	...
+ 200:	.word	0x00010002
+
+00000204 <_Z4oncei>:
+ 204:	push	{r4, lr}
+ 206:	mov	r4, r0
+ 208:	movs	r0, #40	@ 0x28
+ 20a:	bl	0 <_Znwj>
+ 20e:	ldr	r2, [pc, #20]	@ (224 <_Z4oncei+0x20>)
+ 210:	ldr	r3, [pc, #20]	@ (228 <_Z4oncei+0x24>)
+ 212:	strd	r2, r3, [r0]
+ 216:	ldr	r3, [pc, #20]	@ (22c <_Z4oncei+0x28>)
+ 218:	str	r3, [r0, #16]
+ 21a:	movs	r2, #1
+ 21c:	strd	r4, r4, [r0, #8]
+ 220:	strh	r2, [r0, #20]
+ 222:	pop	{r4, pc}
+	...
+ 22c:	.word	0x00010002
+
+00000230 <_Z5plaini>:
+ 230:	add.w	r0, r0, r0, lsl #1
+ 234:	bx	lr
+ 236:	nop
+
+00000238 <_Z6lockedi>:
+ 238:	push	{r4, lr}
+ 23a:	sub	sp, #8
+ 23c:	mov	r4, r0
+ 23e:	add	r0, sp, #4
+ 240:	bl	0 <_ZN4LockC1Ev>
+ 244:	mov	r0, r4
+ 246:	bl	0 <_Z5riskyi>
+ 24a:	mov	r4, r0
+ 24c:	add	r0, sp, #4
+ 24e:	bl	0 <_ZN4LockD1Ev>
+ 252:	mov	r0, r4
+ 254:	add	sp, #8
+ 256:	pop	{r4, pc}
+ 258:	add	r0, sp, #4
+ 25a:	bl	0 <_ZN4LockD1Ev>
+ 25e:	bl	0 <__cxa_end_cleanup>
+ 262:	nop
+
+00000264 <_Z6caughti>:
+ 264:	push	{r4, lr}
+ 266:	sub	sp, #16
+ 268:	mov	r4, r0
+ 26a:	add	r0, sp, #12
+ 26c:	bl	0 <_ZN4LockC1Ev>
+ 270:	mov	r0, r4
+ 272:	bl	0 <_Z5riskyi>
+ 276:	mov	r4, r0
+ 278:	add	r0, sp, #12
+ 27a:	bl	0 <_ZN4LockD1Ev>
+ 27e:	mov	r0, r4
+ 280:	add	sp, #16
+ 282:	pop	{r4, pc}
+ 284:	mov	r3, r1
+ 286:	cmp	r3, #1
+ 288:	bne.n	2b0 <_Z6caughti+0x4c>
+ 28a:	bl	0 <__cxa_begin_catch>
+ 28e:	mov	r4, r0
+ 290:	ldr	r0, [pc, #52]	@ (2c8 <_Z6caughti+0x64>)
+ 292:	bl	0 <_Z4notePKc>
+ 296:	ldr	r3, [r4, #0]
+ 298:	mov	r4, r3
+ 29a:	bl	0 <__cxa_end_catch>
+ 29e:	b.n	27e <_Z6caughti+0x1a>
+ 2a0:	mov	r4, r0
+ 2a2:	add	r0, sp, #12
+ 2a4:	str	r1, [sp, #4]
+ 2a6:	bl	0 <_ZN4LockD1Ev>
+ 2aa:	ldr	r3, [sp, #4]
+ 2ac:	mov	r0, r4
+ 2ae:	b.n	286 <_Z6caughti+0x22>
+ 2b0:	bl	0 <__cxa_begin_catch>
+ 2b4:	ldr	r0, [pc, #20]	@ (2cc <_Z6caughti+0x68>)
+ 2b6:	bl	0 <_Z4notePKc>
+ 2ba:	bl	0 <__cxa_rethrow>
+ 2be:	bl	0 <__cxa_end_catch>
+ 2c2:	bl	0 <__cxa_end_cleanup>
+ 2c6:	nop
+ 2c8:	.word	0x00000000
+ 2cc:	.word	0x00000004
+
+000002d0 <_Z5checki>:
+ 2d0:	subs	r3, r0, #0
+ 2d2:	blt.n	2d6 <_Z5checki+0x6>
+ 2d4:	bx	lr
+ 2d6:	push	{lr}
+ 2d8:	sub	sp, #12
+ 2da:	movs	r0, #4
+ 2dc:	str	r3, [sp, #4]
+ 2de:	bl	0 <__cxa_allocate_exception>
+ 2e2:	ldr	r3, [sp, #4]
+ 2e4:	ldr	r1, [pc, #8]	@ (2f0 <_Z5checki+0x20>)
+ 2e6:	str	r3, [r0, #0]
+ 2e8:	movs	r2, #0
+ 2ea:	bl	0 <__cxa_throw>
+ 2ee:	nop
+ 2f0:	.word	0x00000000
+
+000002f4 <_Z5quieti>:
+ 2f4:	push	{r3, lr}
+ 2f6:	bl	0 <_Z5riskyi>
+ 2fa:	adds	r0, #1
+ 2fc:	pop	{r3, pc}
+ 2fe:	nop
+
+Disassembly of section .text._ZNK2ui5Shape4nameEv:
+
+00000000 <_ZNK2ui5Shape4nameEv>:
+   0:	ldr	r0, [pc, #0]	@ (4 <_ZNK2ui5Shape4nameEv+0x4>)
+   2:	bx	lr
+   4:	.word	0x00000000
+
+Disassembly of section .text._ZNK2ui3Dot4areaEv:
+
+00000000 <_ZNK2ui3Dot4areaEv>:
+   0:	movs	r0, #0
+   2:	movs	r1, #0
+   4:	bx	lr
+   6:	nop
+
+00000008 <_ZThn8_NK2ui3Dot4areaEv>:
+   8:	movs	r0, #0
+   a:	movs	r1, #0
+   c:	bx	lr
+   e:	nop
+
+Disassembly of section .text._ZN2ui3DotD1Ev:
+
+00000000 <_ZN2ui3DotD1Ev>:
+   0:	push	{r4, lr}
+   2:	ldr	r3, [pc, #28]	@ (20 <_ZN2ui3DotD1Ev+0x20>)
+   4:	add.w	r1, r3, #12
+   8:	add.w	r2, r3, #72	@ 0x48
+   c:	adds	r3, #40	@ 0x28
+   e:	mov	r4, r0
+  10:	str	r1, [r0, #0]
+  12:	str	r2, [r0, #16]
+  14:	str.w	r3, [r0, #8]!
+  18:	bl	0 <_ZN2ui5ShapeD2Ev>
+  1c:	mov	r0, r4
+  1e:	pop	{r4, pc}
+  20:	.word	0x00000000
+
+00000024 <_ZTv0_n16_N2ui3DotD1Ev>:
+  24:	ldr	r2, [r0, #0]
+  26:	ldr	r3, [pc, #40]	@ (50 <_ZTv0_n16_N2ui3DotD1Ev+0x2c>)
+  28:	ldr.w	r2, [r2, #-16]
+  2c:	push	{r4, lr}
+  2e:	add.w	ip, r3, #12
+  32:	adds	r4, r0, r2
+  34:	str.w	ip, [r0, r2]
+  38:	mov	r0, r4
+  3a:	add.w	r1, r3, #72	@ 0x48
+  3e:	adds	r3, #40	@ 0x28
+  40:	str	r1, [r4, #16]
+  42:	str.w	r3, [r0, #8]!
+  46:	bl	0 <_ZN2ui5ShapeD2Ev>
+  4a:	mov	r0, r4
+  4c:	pop	{r4, pc}
+  4e:	nop
+  50:	.word	0x00000000
+
+00000054 <_ZThn8_N2ui3DotD1Ev>:
+  54:	ldr	r3, [pc, #32]	@ (78 <_ZThn8_N2ui3DotD1Ev+0x24>)
+  56:	push	{r4, lr}
+  58:	add.w	r2, r3, #12
+  5c:	mov	r4, r0
+  5e:	str.w	r2, [r0, #-8]
+  62:	add.w	r2, r3, #72	@ 0x48
+  66:	adds	r3, #40	@ 0x28
+  68:	str	r2, [r0, #8]
+  6a:	str.w	r3, [r4], #-8
+  6e:	bl	0 <_ZN2ui5ShapeD2Ev>
+  72:	mov	r0, r4
+  74:	pop	{r4, pc}
+  76:	nop
+  78:	.word	0x00000000
+
+Disassembly of section .text._ZN2ui3DotD0Ev:
+
+00000000 <_ZN2ui3DotD0Ev>:
+   0:	push	{r4, lr}
+   2:	ldr	r3, [pc, #36]	@ (28 <_ZN2ui3DotD0Ev+0x28>)
+   4:	add.w	r2, r3, #72	@ 0x48
+   8:	add.w	r1, r3, #12
+   c:	adds	r3, #40	@ 0x28
+   e:	mov	r4, r0
+  10:	str	r2, [r0, #16]
+  12:	str	r1, [r0, #0]
+  14:	str.w	r3, [r0, #8]!
+  18:	bl	0 <_ZN2ui5ShapeD2Ev>
+  1c:	mov	r0, r4
+  1e:	movs	r1, #24
+  20:	bl	0 <_ZdlPvj>
+  24:	mov	r0, r4
+  26:	pop	{r4, pc}
+  28:	.word	0x00000000
+
+0000002c <_ZTv0_n16_N2ui3DotD0Ev>:
+  2c:	ldr	r2, [r0, #0]
+  2e:	ldr	r3, [pc, #48]	@ (60 <_ZTv0_n16_N2ui3DotD0Ev+0x34>)
+  30:	ldr.w	r2, [r2, #-16]
+  34:	push	{r4, lr}
+  36:	add.w	ip, r3, #12
+  3a:	adds	r4, r0, r2
+  3c:	str.w	ip, [r0, r2]
+  40:	mov	r0, r4
+  42:	add.w	r1, r3, #72	@ 0x48
+  46:	adds	r3, #40	@ 0x28
+  48:	str	r1, [r4, #16]
+  4a:	str.w	r3, [r0, #8]!
+  4e:	bl	0 <_ZN2ui5ShapeD2Ev>
+  52:	mov	r0, r4
+  54:	movs	r1, #24
+  56:	bl	0 <_ZdlPvj>
+  5a:	mov	r0, r4
+  5c:	pop	{r4, pc}
+  5e:	nop
+  60:	.word	0x00000000
+
+00000064 <_ZThn8_N2ui3DotD0Ev>:
+  64:	push	{r4, lr}
+  66:	ldr	r3, [pc, #40]	@ (90 <_ZThn8_N2ui3DotD0Ev+0x2c>)
+  68:	add.w	r2, r3, #72	@ 0x48
+  6c:	add.w	r1, r3, #12
+  70:	adds	r3, #40	@ 0x28
+  72:	sub.w	r4, r0, #8
+  76:	str	r2, [r0, #8]
+  78:	str	r3, [r0, #0]
+  7a:	str.w	r1, [r0, #-8]
+  7e:	bl	0 <_ZN2ui5ShapeD2Ev>
+  82:	mov	r0, r4
+  84:	movs	r1, #24
+  86:	bl	0 <_ZdlPvj>
+  8a:	mov	r0, r4
+  8c:	pop	{r4, pc}
+  8e:	nop
+  90:	.word	0x00000000

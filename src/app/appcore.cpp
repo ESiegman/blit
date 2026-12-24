@@ -210,6 +210,7 @@
 #include "apptest.hpp"
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
+#include "appcxxlayout.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -2225,6 +2226,7 @@ struct App::Features {
     MutationFeature mutation{core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
+    CxxLayoutFeature cxx_layouts{core, core, core, core};
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
@@ -2445,6 +2447,7 @@ AsmFeature& App::assembly() { return features().assembly; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
 KicadProbeFeature& App::kicad_probe() { return features().kicad_probe; }
+CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
@@ -2754,6 +2757,7 @@ std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
+    if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");

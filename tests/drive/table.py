@@ -41,6 +41,18 @@ def test_reading(t):
     t.check("the tab's kind", run(t, "tablewait;tabsdump", p), "people.csv")
 
 
+def test_room(t):
+    """A long column has the room there is to spare; where there is none, the bottom row says the cursor's cell."""
+    long = "a sentence of quite some length, " * 3 + "to its end"
+    p = t.write("long.csv", "n,why\n1,\"%s\"\n2,short\n" % long)
+    t.check("in a wide window, whole", run(t, "tablewait;frame;key:l;frame;tabledump:widths", p, size="2400x600"), "n 3, why %d, | " % len(long))
+    got = run(t, "tablewait;frame;key:l;frame;tabledump:widths", p, size="900x600")
+    t.check("in a narrow one, cut", int(re.match(r"n 3, why (\d+), ", got).group(1)) < len(long), True)
+    t.check("and said at the bottom", got.split("| ")[1][:12], "a sentence o")
+    got = run(t, "tablewait;frame;key:l;key:shift+,;frame;tabledump:widths", p, size="2400x600")
+    t.check("made narrower by hand: as asked, though there is room", got.split(" | ")[0], "n 3, why %d," % (len(long) - 2))
+
+
 def test_moving(t):
     p = setup(t)
     got = run(t, "tablewait;frame;key:j;key:l;tabledump;key:shift+G;key:shift+4;tabledump;key:g;key:g;key:0;tabledump;key:3;key:shift+G;tabledump;key:2;key:j;tabledump", p)
