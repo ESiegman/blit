@@ -2781,7 +2781,8 @@ on another machine is configured with its Menuconfig task instead.
 ## STM32CubeMX projects (.ioc)
 
 Opening a `.ioc`, or **Show the CubeMX project's pins and clocks** (the
-`.ioc` in front, else the folder's), shows the project in two tabs.
+`.ioc` in front, else the folder's), shows the project in two tabs (named
+with a line, `blit led.ioc:14`, its text is opened there instead).
 **Pins** lists every pin of the package in order of position, with what
 CubeMX assigned it (`GPIO_Output`, `USART2_TX`, `SYS_JTMS-SWDIO`), its
 label, and its mode; power, reset and boot pins are dimmed. Below them

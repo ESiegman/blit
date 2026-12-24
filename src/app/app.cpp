@@ -1162,7 +1162,11 @@ bool App::open_place(const OpenAsk& f) {
             return true;
         }
     }
-    if (!open_path(f.path.c_str())) return false;
+    // (A line of a CubeMX project is one of its text, not of its pins.)
+    const bool as_text = std::exchange(text_open_, text_open_ || (f.line > 0 && opens_as(full_path(f.path)) == OpensAs::kCubeMx));
+    const bool opened = open_path(f.path.c_str());
+    text_open_ = as_text;
+    if (!opened) return false;
     if (f.line > 0) show_place(f.line - 1, f.col > 0 ? f.col - 1 : 0);
     return true;
 }
