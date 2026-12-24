@@ -254,6 +254,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
 - `boardfind.cpp, boardfind.hpp`: The board a project is for, as the files of its own tools say it, for a folder whose .blit/run.json says none (or not its chip)
+- `boardpinouts.cpp, boardpinouts.hpp`: The FPGA boards New Project knows (project.hpp's fpga_boards()) as pinout cards
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
 - `boardsketch.cpp, boardsketch.hpp`: A circuit board as it is drawn, on a sheet of its schematic or as its layout, one model for both
 - `bram.cpp, bram.hpp`: The program in an FPGA's block RAM replaced inside its finished bitstream, with no synthesis, place or route
@@ -287,6 +288,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `chipviews.cpp, chipviews.hpp`: A chip's interrupts, memory protection and DMA rings (chipdesc.hpp) as a tab's text
 - `citations.cpp, citations.hpp`: Citations in Markdown, as Pandoc writes them
 - `classdiagram.cpp`: Class diagrams and entity relationship diagrams
+- `clockcalc.cpp, clockcalc.hpp`: A clock worked out: the settings of a chip's PLL (an FPGA's or a microcontroller's) that come nearest to the frequencies asked for, how far off each is, the...
 - `cmakeproj.cpp, cmakeproj.hpp`: A CMake build folder as CMake's file API describes it
 - `cmdbench.cpp, cmdbench.hpp`: "Benchmark commands"
 - `cmdbenchrun.cpp`: blit --bench-commands
@@ -559,6 +561,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `picturelink.cpp, picturelink.hpp`: A picture put into a document
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
+- `pinouts.cpp, pinouts.hpp`: Pinout cards: what is on each pin of a connector or a board, drawn as its pins lie, and searched by the connector's name, a pin's or a signal's (apppinouts.c...
 - `pins.cpp, pins.hpp`: An FPGA design's pins (native-fpga.md 10)
 - `plantuml.cpp, plantuml.hpp`: PlantUML's readers (diagramlang.hpp's plantuml_read)
 - `plantumlactivity.cpp`: PlantUML's activity diagrams (plantuml.hpp) as flowcharts
@@ -800,6 +803,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcite.cpp, appcite.hpp`: Citations in the app (appcite.cpp, over bibtex.hpp and citations.hpp)
 - `appclang.cpp, appclang.hpp`: C and C++ with the file's own compile command (appclang.cpp)
 - `appclip.cpp`: The clipboard: its history, Linux's PRIMARY selection, and the hand-off at quit
+- `appclocks.cpp, appclocks.hpp`: "Work out a clock…" and "Make a clock (PLL or MMCM)…" (appclocks.cpp, clockcalc.hpp)
 - `appcmake.cpp, appcmake.hpp`: CMake (appcmake.cpp)
 - `appcmdbench.cpp, appcmdbench.hpp`: "Benchmark commands…", "Benchmark the same commands again" and "Show the last benchmark of commands" (appcmdbench.cpp)
 - `appcmduse.cpp`: Commands run, looked back on
@@ -871,7 +875,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appfloorplan.cpp, appfloorplan.hpp`: The floorplan (appfloorplan.cpp)
 - `appfocus.cpp`: Distraction-free and presentation modes
 - `appforward.cpp, appforward.hpp`: Ports forwarded from the project's machine (appforward.cpp)
-- `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…", "Make a clock (MMCM)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)
+- `appfpgagen.cpp, appfpgagen.hpp`: "Import a Vivado project (.xpr)…" and "Regenerate the IP (.xci)" (appfpgagen.cpp)
 - `appfpgakeep.cpp, appfpgakeep.hpp`: An FPGA build kept at the commit of its sources (appfpgakeep.cpp)
 - `appfpgamsg.cpp, appfpgamsg.hpp`: "Explain this FPGA message", messages hidden by rule and lint waived (appfpgamsg.cpp, applintwaive.cpp)
 - `appfpgaresults.cpp, appfpgaresults.hpp`: An FPGA build's results (appfpgaresults.cpp)
@@ -960,6 +964,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appperfhud.cpp`: The performance HUD (perf.hud, "Performance HUD (on or off)", \ xh)
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through the parts of AppCore it takes.
 - `apppicturelink.cpp, apppicturelink.hpp`: Pictures put into a Markdown document (apppicturelink.cpp, over picturelink.hpp)
+- `apppinouts.cpp, apppinouts.hpp`: "Look up a pinout…" (apppinouts.cpp, pinouts.hpp)
 - `apppins.cpp, apppins.hpp`: "Go to the port's declaration in the RTL", "Show the pins" and "Read the part's pins from Vivado" (apppins.cpp)
 - `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
 - `apppipe.cpp`: "Pipe the selection to…"
