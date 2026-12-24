@@ -1083,6 +1083,8 @@ are show.
 | Paste the picture and link it | `\Nv` |  |  | Saves the clipboard's picture beside the note and puts in a link to it. |
 | Embed a live result… | `\NR` |  |  | Puts a build, test run, plot or waveform in the note, which shows the newest run. |
 | Freeze a live result at a run… | `\NF` |  |  | Keeps the embedded result at the cursor on one run you pick. |
+| Edit this note's properties… | `\NE` |  |  | Shows what the note's front matter says as fields, to change, add to or take out. |
+| Insert a query of the notes… | `\NQ` |  |  | Puts a list of matching notes or tasks in the note, which keeps itself current. |
 | Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
 | Save the PDF passage to its note | `\Nh` |  |  | Adds the text chosen in the PDF to the PDF's note as a quote with a link back. |
 | Save the PDF passage to a note… | `\NH` |  |  | Adds the text chosen in the PDF to a note you pick, where the next ones go too. |

@@ -697,6 +697,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
+- `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
+- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
+- `notequeryrun.cpp, notequeryrun.hpp`: A note's query asked of the notes' index (notequery.hpp, notesall.hpp), on a worker
 - `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
 - `noteresult.cpp, noteresult.hpp`: A live result in a note
@@ -1249,6 +1252,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnotemove.cpp, appnotemove.hpp`: A task or a section of a note moved to another note, or put away in the archive, with every link to it (appnotemove.cpp, over noterefile.hpp and the index ap...
 - `appnoteplan.cpp, appnoteplan.hpp`: The notes' tasks on a grid of days and hours, in a tab of its own (appnoteplan.cpp, over noteplan.hpp)
+- `appnoteprops.cpp, appnoteprops.hpp`: A note's properties as fields (appnoteprops.cpp, over noteprops.hpp)
+- `appnotequeries.cpp, appnotequeries.hpp`: The queries in notes (appnotequeries.cpp, over notequery.hpp and notequeryrun.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab

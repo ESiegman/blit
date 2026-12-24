@@ -55,7 +55,7 @@ class LiveNote {
 public:
     // The note's text as it is now: read again, and each line whose look
     // may be another stamped with the new gen(). `results`: a live result's
-    // block is drawn too (noteresult.hpp: a note of the notes folder has them).
+    // block, or a query's, is drawn too (noteresult.hpp, notequery.hpp: a note of the notes folder has them).
     void set(std::string text, bool results = false);
     u64 gen() const { return gen_; }
     u64 changed(u64 line) const { return line < stamps_.size() ? stamps_[line] : gen_; }
@@ -71,10 +71,13 @@ public:
     u8 callout_ink(u64 line) const { return inks_[line]; }
 
     // The rows a line takes, drawn. False: it is shown as it is written
-    // (code, a comment, front matter, one of a block's).
+    // (code, a comment, one of a block's, front matter that is no property's
+    // name and value). A property's name is a link to "prop:", and the box
+    // before a yes or a no one to "prop-turn:".
     bool show(u64 line, const LiveLook& look, std::vector<LiveRow>* rows) const;
 
 private:
+    bool property(std::string_view s, const LiveLook& look, std::vector<LiveRow>* rows) const;
     void find_blocks();
     void read_refs();
     void stamp(const LiveNote& was);

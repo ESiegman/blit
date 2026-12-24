@@ -120,6 +120,8 @@
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
@@ -2539,7 +2541,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)
             std::fprintf(stderr, "plan %s\n", note_plan().dump(arg).c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags|here: the rows of those tabs

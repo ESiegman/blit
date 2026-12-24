@@ -603,6 +603,7 @@ private:
             std::string_view v = str_trim(l);
             next = q;
             line_ = k;
+            property(l);
             if (v.empty() || v[0] == '#') continue;
             if (v == "-" || v.starts_with("- ")) {
                 v = str_trim(v.substr(1));
@@ -623,6 +624,120 @@ private:
         note_.front.lines = lines;
         line_ = lines;
         return end;
+    }
+
+    // The same line as one of the note's properties.
+    void property(std::string_view l) {
+        std::vector<NoteProp>& all = note_.front.props;
+        const std::string_view s = str_trim(l);
+        if (s.empty() || s[0] == '#') return;
+        const bool item = s == "-" || s.starts_with("- ");
+        if (item || indent_of(l) > 0) {
+            if (all.empty()) return;
+            NoteProp& p = all.back();
+            p.end = line_ + 1;
+            std::string_view one = str_trim(s.substr(item ? 1 : 0));
+            if (!item || p.to > p.from) {
+                p.nested = true;
+                return;
+            }
+            p.list = true;
+            one = uncommented(one, false);
+            if (one.empty()) return;
+            const bool plain = one[0] != '"' && one[0] != '\'' && !one.starts_with("[[");
+            if (plain && (one[0] == '[' || one[0] == '{' || one[0] == '-' || one.find(": ") != kNone || one.ends_with(':'))) p.nested = true;
+            else p.values.push_back(scalar(one));
+            links_in(one);
+            return;
+        }
+        const size_t colon = s.find(':');
+        if (colon == kNone || colon == 0) return;
+        NoteProp p;
+        p.name = str_trim(str_trim(s.substr(0, colon)), "\"'");
+        p.line = line_, p.end = line_ + 1;
+        const std::string key = str_lower(p.name);
+        const bool names = key == "tags" || key == "aliases" || key == "code";  // (several without a [ ] too)
+        const std::string_view v = uncommented(str_trim(s.substr(colon + 1)), key == "tags");
+        if (!v.empty()) {
+            p.from = place(v), p.to = p.from + static_cast<u32>(v.size());
+            const bool link = v.starts_with("[[") && !v.starts_with("[[[");
+            if (v[0] == '|' || v[0] == '>' || v[0] == '{') {
+                p.nested = true;
+            } else if (v[0] == '[' && !link) {
+                p.list = true;
+                if (v.size() < 2 || !v.ends_with(']')) p.nested = true;
+                else several(v.substr(1, v.size() - 2), &p.values);
+            } else if (names && v[0] != '"' && v[0] != '\'') {
+                several(v, &p.values);
+                p.list = p.values.size() > 1;
+            } else {
+                // ([[a]], [[b]]: links with commas between are several.)
+                std::vector<std::string> parts;
+                if (link) several(v, &parts);
+                if (parts.size() > 1 && std::ranges::all_of(parts, [](const std::string& o) { return o.starts_with("[[") && o.ends_with("]]"); })) p.values = std::move(parts), p.list = true;
+                else p.values.push_back(scalar(v));
+            }
+            if (key == "tags") {  // (a tag has no space in it, nor needs its #)
+                std::vector<std::string> tags;
+                for (const std::string& o : p.values)
+                    for (std::string_view t : str_split(o, ' '))
+                        if (t = str_trim_left(str_trim(t), "#"); !t.empty()) tags.emplace_back(t);
+                p.values = std::move(tags);
+                p.list = p.list || p.values.size() > 1;
+            }
+            links_in(v);
+        }
+        all.push_back(std::move(p));
+    }
+    // A value without the comment after it (" # ..."; `hash`: a # may start a word of it).
+    static std::string_view uncommented(std::string_view v, bool hash) {
+        char in = 0;
+        for (size_t i = 0; i < v.size(); ++i) {
+            if (in == '"' && v[i] == '\\') ++i;
+            else if (in) in = v[i] == in ? 0 : in;
+            else if ((v[i] == '"' || v[i] == '\'') && (i == 0 || v[0] == '[')) in = v[i];
+            else if (v.substr(i).starts_with("[[") && v.find("]]", i) != kNone) i = v.find("]]", i) + 1;
+            else if (v[i] == '#' && (i == 0 ? !hash : v[i - 1] == ' ' || v[i - 1] == '\t') && (!hash || i + 1 == v.size() || v[i + 1] == ' ')) return str_trim_right(v.substr(0, i));
+        }
+        return v;
+    }
+    // One value without its quotes.
+    static std::string scalar(std::string_view v) {
+        if (v.size() < 2 || (v[0] != '"' && v[0] != '\'') || !v.ends_with(v[0])) return std::string(v);
+        const char quote = v[0];
+        std::string out;
+        v = v.substr(1, v.size() - 2);
+        for (size_t i = 0; i < v.size(); ++i) {
+            if (i + 1 < v.size() && ((quote == '"' && v[i] == '\\' && (v[i + 1] == '"' || v[i + 1] == '\\')) || (quote == '\'' && v[i] == '\'' && v[i + 1] == '\''))) ++i;
+            out += v[i];
+        }
+        return out;
+    }
+    // What is between the commas, but for those in quotes and in links.
+    static void several(std::string_view v, std::vector<std::string>* out) {
+        size_t from = 0;
+        char in = 0;
+        const auto end = [&](size_t to) {
+            if (const std::string_view one = str_trim(v.substr(from, to - from)); !one.empty()) out->push_back(scalar(one));
+        };
+        for (size_t i = 0; i < v.size(); ++i) {
+            if (in == '"' && v[i] == '\\') ++i;
+            else if (in) in = v[i] == in ? 0 : in;
+            else if ((v[i] == '"' || v[i] == '\'') && str_trim(v.substr(from, i - from)).empty()) in = v[i];
+            else if (v.substr(i).starts_with("[[") && v.find("]]", i) != kNone) i = v.find("]]", i) + 1;
+            else if (v[i] == ',') end(i), from = i + 1;
+        }
+        end(v.size());
+    }
+    // The [[links]] of a value: the note's, as those in its text are.
+    void links_in(std::string_view v) {
+        if (v.find("[[") == kNone) return;
+        pieces_.push_back({0, place(v), line_});
+        for (size_t i = 0; i + 1 < v.size();) {
+            const size_t end = v[i] == '[' && v[i + 1] == '[' ? wiki(v, i, false) : 0;
+            i = end ? end : i + 1;
+        }
+        pieces_.clear();
     }
 
     // A key's value: one, or (list) several with commas between, each

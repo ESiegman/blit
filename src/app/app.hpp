@@ -105,6 +105,8 @@ class HighlightFeature;
 class CodeNotesFeature;
 class NoteHealthFeature;
 class NoteLinksFeature;
+class NotePropsFeature;
+class NoteQueriesFeature;
 class NoteResultsFeature;
 class NotesHereFeature;
 class PictureLinkFeature;
@@ -2179,6 +2181,8 @@ private:
     NoteLinksFeature& note_links();
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;
+    NotePropsFeature& note_props();
+    NoteQueriesFeature& note_queries();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();

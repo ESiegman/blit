@@ -1,0 +1,6 @@
+tasks: path:cs/
+where: due and not waiting
+group: due
+===
+- status: choice (to read, done)
+- due: date

@@ -23,6 +23,8 @@ On this page:
 - [Requirements, and the code that meets them](#requirements-and-the-code-that-meets-them)
 - [Checking the notes](#checking-the-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
+- [Properties](#properties)
+- [Queries](#queries)
 - [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [Comments put into notes](#comments-put-into-notes)
@@ -144,6 +146,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nt` | Show the notes' tags |
 | | `\No` | Show the notes about this place |
 | | `\Nr` | Rename or move this note… |
+| | `\NE` | Edit this note's properties… |
+| | `\NQ` | Insert a query of the notes… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
 | | `\Nq` | Review the cards in notes |
@@ -178,9 +182,9 @@ is linked to all the same, for a note to come.
 A note is shown finished where you edit it: headings in their colours
 without their `#`s, **bold** and *italic* as such, links as their text,
 quotes and callouts with a bar, boxes for `- [ ]`, math as math, and tables,
-diagrams, pictures and [live results](#live-results) drawn in the place of
-their text. The line the cursor is on shows as it is written; so does all of
-a table, a diagram, a live result, a `$$` formula or a picture's line while
+diagrams, pictures, [live results](#live-results) and [queries](#queries)
+drawn in the place of their text. The line the cursor is on shows as it is written; so does all of
+a table, a diagram, a live result, a query, a `$$` formula or a picture's line while
 the cursor is anywhere in it. Code blocks
 keep their text and their colours, on a ground of their own.
 
@@ -188,8 +192,9 @@ Only the look changes. The text is as it is in the file, and so is all that
 works on it: Vim's motions and operators, selection, search, undo, several
 cursors, git's marks beside the lines. What is copied from a selection is the
 Markdown. A click goes to the character that is under the mouse, one on a
-task's box ticks it (as **Tick the task on this line** does), and one in a
-table goes to that cell.
+task's box ticks it (as **Tick the task on this line** does), one in a
+table goes to that cell, and one on a [property](#properties)'s name opens it
+to be changed.
 
 It is on for the notes in the [notes folder](#the-notes-folder).
 **Live note editing (on or off)** turns it off, or on, for the file in front,
@@ -769,6 +774,145 @@ then the one at that path from the top of the notes folder, then the one in
 note is moved in blit, or a picture is moved or renamed there, the links
 change where they have to, so that the note keeps its pictures.
 
+## Properties
+
+What a note's front matter says of it, a line each, are its properties:
+
+```markdown
+---
+tags: [paper]
+status: reading
+rating: 4
+printed: 1982-07-01
+after: [[Byzantine generals]]
+read: no
+---
+```
+
+**Edit this note's properties…** (`\NE`) lists them as fields. Choose one to
+change it, then it is back at the list, until `Esc`. What a field offers
+depends on what the property is:
+
+| Type | Its field |
+|---|---|
+| `text`, `list` | The values other notes have, or one typed. A list takes one more each time, and one it has, chosen, is taken away |
+| `number`, `numbers` | A number, typed |
+| `date`, `dates` | Today, tomorrow, in a week, or a day typed: `2026-01-20`, `fri`, `+3d`, `+2w`, `jan 20` |
+| `yes/no` | Yes or no |
+| `choice (to read, reading, done)`, `choices (…)` | One of those, or some of them |
+| `link`, `links` | A note, chosen by its name |
+
+**Add a property…**, at the end of the list, offers the names the other notes
+use, or takes a new one. A field's last rows change what the property is and
+take it out of the note. Each change is one of the note's text, and `u` or
+Undo takes it back.
+
+Where a note is [drawn as you edit it](#live-note-editing), a click on a
+property's name opens its field, and a click on the box in front of a yes or
+no turns it.
+
+**What a property is** can be left out: a value is then what it looks like
+(`4` a number, `2026-01-20` a date, `yes` or `true` a yes). To give it a type,
+choose **Its type** in its field. The types are kept in the note
+`Properties.md`, at the top of the notes folder, which is a list to edit as any
+other:
+
+```markdown
+- status: choice (to read, reading, done)
+- rating: number
+- printed: date
+```
+
+A value that is not of its type is underlined in the note, and in the Problems
+list, with what is wrong: "status: “finished” is not one to choose". Each of
+[several folders](#several-folders-of-notes) has a `Properties.md` of its own.
+
+A link in a property is one of the note's: it is followed, listed and renamed
+as any [other](#links-between-notes).
+
+## Queries
+
+A `query` block in a note lists the notes, or the tasks, that match, and keeps
+the list current. It changes as soon as a note does, saved or not. It is drawn
+where the note is [edited](#live-note-editing), in its
+[preview](files.md#markdown-preview) and its [PDF](files.md#export-to-pdf).
+
+````markdown
+```query
+notes: tag:paper
+where: rating >= 4 and not read
+sort: rating down, name
+show: rating, authors
+```
+
+```query
+tasks: path:classes
+where: due <= today + 7d
+group: note
+```
+````
+
+**Insert a query of the notes…** (`\NQ`) puts one in at the cursor, from a few
+to start with. A click on a row opens its note, at the task if it is one, and a
+click on a task's box ticks it in its note.
+
+| Line | |
+|---|---|
+| `notes:` or `tasks:` | The first line: what to list, and, after it, what [Find in notes](#finding-in-notes) takes: words, `tag:`, `path:`, `folder:`. With nothing after it, all of them |
+| `where:` | What they must have. Several `where:` lines are all to be met |
+| `sort:` | In the order of a property, or of several: `sort: status, rating down`. What has none comes last. Without it, notes are by name and tasks by due day |
+| `show:` | A table, with a column for each |
+| `group:` | In groups, one for each value of a property |
+| `limit:` | How many rows at most (200 without it). It says how many there are in all |
+| `title:` | Shown above it |
+
+A line that starts with `#` is not read.
+
+In `where:`, a property is held against a value, and `and`, `or`, `not` and
+brackets put such tests together:
+
+| | |
+|---|---|
+| `rating >= 4`, `year != 1998` | `=`, `!=`, `<`, `<=`, `>`, `>=`. `is` and `is not` are `=` and `!=` |
+| `status in to read, reading` | One of several |
+| `authors contains lamp` | Has it somewhere in its text |
+| `read`, `not rating` | Has one, and not a no; has none |
+| `due <= today + 7d` | A day: `today`, `tomorrow`, `yesterday`, with days, weeks (`2w`), months (`1m`) or years more or less |
+| `after = [[Groups]]` | Links to that note |
+
+Capital letters make no difference. Of a list, one value that matches is
+enough. A choice is in the order its type gives: with the types above,
+`status < done` is what is still to be read. A value with `and`, `or`, a comma
+or a bracket in it goes in double quotes, as does one to be taken as text.
+
+Beside the properties there is what blit knows of every note, and of every task:
+
+| Name | |
+|---|---|
+| `name`, `path`, `folder` | The note's. `folder = classes` has those in the folders inside it too |
+| `changed` | When its file was last written |
+| `tags` | Its tags, in the text too. Of a task: those on its line and those of its note's front matter |
+| `text` | (from here on, of tasks) What is to be done |
+| `due`, `at`, `last` | The days it is due, is to be worked on, and was last done |
+| `done` | Whether it is. Without this name in a query, it lists open tasks only |
+| `effort`, `streak` | `effort > 1h30m`; a habit's days in a row |
+| `repeat`, `id`, `waiting` | As it is written; whether it waits for another task |
+
+A task has its note's properties too, so `tasks:` with `where: status = reading`
+is what is to be done in the notes being read. Where both have a name,
+`note.due` is the note's.
+
+**A mistake** in a query is shown in its place: the line, what is wrong in it
+marked, and why, with what was likely meant: "No note has a property “ratng”.
+Did you mean rating?" As you write one, it is underlined there. A value that
+cannot be compared (a rating of "high" where others are numbers) does not stop
+a query. The note is passed over, and named under the list.
+
+Not listed: templates, `Properties.md`, and what is in the
+[archive](#moving-and-archiving), unless the first line asks for it with
+`path:archive`. A query sees the folders its note
+[may link to](#several-folders-of-notes).
+
 ## Live results
 
 A note can show what a project last gave: a build with its program's size, a
@@ -910,6 +1054,7 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
 | `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
+| ```` ```query ```` | [A query](#queries): the notes or tasks that match, kept current |
 | ```` ```result ```` | [A live result](#live-results): a build, a test run, a plot, waves |
 | `... ^sampling`, `[[Receiver#^sampling]]` | [A block's name](#links-to-one-block), and a link to it |
 | `... ^REQ-7` | [A requirement](#requirements-and-the-code-that-meets-them) |
@@ -922,7 +1067,8 @@ Markdown, and in it:
 
 At the very top a note can have front matter: its tags, the other names it
 goes by, its date, and the project its
-[requirements](#requirements-and-the-code-that-meets-them) are for (`code:`).
+[requirements](#requirements-and-the-code-that-meets-them) are for (`code:`),
+and any [property](#properties) of your own.
 
 ```markdown
 ---

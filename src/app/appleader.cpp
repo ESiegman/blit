@@ -728,6 +728,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Nv", "paste a picture", "Paste the picture and link it");
     cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
     cmd("NF", "freeze a result\xE2\x80\xA6", "Freeze a live result at a run\xE2\x80\xA6");
+    cmd("NE", "edit the properties\xE2\x80\xA6", "Edit this note's properties\xE2\x80\xA6");
+    cmd("NQ", "query of the notes\xE2\x80\xA6", "Insert a query of the notes\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
     cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
     cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");

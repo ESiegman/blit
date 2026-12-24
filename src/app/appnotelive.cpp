@@ -10,6 +10,7 @@
 #include <SDL3/SDL_keycode.h>
 
 #include "appmarkdown.hpp"
+#include "appnoteprops.hpp"
 #include "appnotes.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
@@ -101,8 +102,8 @@ struct NoteLiveFeature::View final : public LineLook {
     }
 };
 
-NoteLiveFeature::NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace)
-    : preview_(preview), notes_(notes), docs_(docs), frame_(frame), status_(status), workspace_(workspace) {}
+NoteLiveFeature::NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, NotePropsFeature& props, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace)
+    : preview_(preview), notes_(notes), props_(props), docs_(docs), frame_(frame), status_(status), workspace_(workspace) {}
 NoteLiveFeature::~NoteLiveFeature() = default;
 
 bool NoteLiveFeature::on(const Doc& d) const {
@@ -467,6 +468,16 @@ bool NoteLiveFeature::click(u64 split, const Wrap& w, u64 row, double x) {
         for (const MdRun& r : (*block)[k].runs) {
             const u32 wide = width_of(r.text);
             if (x >= c && x < c + wide && !r.link.empty()) return preview_.piece_follow(split, r.link, b->first);
+            c += wide;
+        }
+        return false;
+    }
+    if (v.note.line(at).kind == NoteLine::kFront) {  // (a property's name, or its box)
+        if (!v.rows_of(at, &rows, &block, &later) || rows.empty()) return false;
+        u32 c = 0;
+        for (const LiveRun& r : rows[0].runs) {
+            const u32 wide = width_of(r.text);
+            if (x >= c && x < c + wide && !r.link.empty()) return r.link == "prop-turn:" ? props_.turn(static_cast<u32>(at)) : props_.field(static_cast<u32>(at)), true;
             c += wide;
         }
         return false;

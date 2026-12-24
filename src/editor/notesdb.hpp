@@ -39,6 +39,7 @@ struct NotesQuery {
     std::vector<std::string> tags;   // in small letters, without #
     std::vector<std::string> paths;  // in small letters
     std::vector<std::string> folders;  // in small letters: of folder:NAME, for the one who asks several (notesall.hpp)
+    std::vector<std::string> said;     // each word (or what is in quotes) by itself, in small letters
     bool typing_tag = false;         // the last tag is what is being typed: the start of one will do, if no tag is it exactly
     bool empty() const { return words.empty() && tags.empty() && paths.empty() && folders.empty(); }
 };
@@ -83,6 +84,29 @@ struct NoteCoded {
     std::vector<NoteBlock> requirements;
 };
 
+// A note as a query (notequery.hpp) asks of it.
+struct NoteRecord {
+    struct Tag {
+        std::string key;     // in small letters
+        u32 line = 0;
+        bool front = false;  // in its front matter
+    };
+    struct Prop {
+        std::string key;  // in small letters
+        std::vector<std::string> values;
+    };
+    std::string path;
+    i64 modified = 0;  // (ns)
+    std::vector<Tag> tags;
+    std::vector<Prop> props;
+};
+// One of a note's text.
+NoteRecord note_record(const std::string& path, const Note& note);
+struct NotePropUse {
+    std::string name;
+    u32 notes = 0;  // how many have it
+};
+
 class NotesDb {
 public:
     // The index of `folder` in the file `db_path`, made if it is not there.
@@ -124,6 +148,14 @@ public:
     // last first (each at its tag). False: the index could not be read.
     static constexpr u32 kHitLines = 3;
     bool find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits);
+
+    // Every note that has all of what was asked, by path, with those of its
+    // properties named here (in small letters), and its tags if they are
+    // wanted. False: the index could not be read.
+    bool records(const NotesQuery& q, const std::vector<std::string>& props, bool tags, std::vector<NoteRecord>* out);
+    std::vector<NotePropUse> props();                // by name
+    // What the notes have for one (by its name in small letters), the most used first.
+    std::vector<NotePropUse> prop_values(const std::string& prop, size_t most);
 
     u32 count();
     std::vector<NoteInfo> notes();                   // by path

@@ -7,6 +7,7 @@
 #include <shared_mutex>
 #include <utility>
 
+#include "appnotequeries.hpp"
 #include "appnotes.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -72,9 +73,11 @@ std::string row_of(const NoteResultAsk& a) {
 
 }  // namespace
 
-NoteResultsFeature::NoteResultsFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, InputAccess& input)
-    : notes_(notes), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace), input_(input), known_(std::make_shared<const Known>()) {}
+NoteResultsFeature::NoteResultsFeature(NotesFeature& notes, NoteQueriesFeature& queries, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, InputAccess& input)
+    : notes_(notes), queries_(queries), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace), input_(input), known_(std::make_shared<const Known>()) {}
 NoteResultsFeature::~NoteResultsFeature() = default;
+
+bool NoteResultsFeature::busy() const { return under_way_ > 0 || queries_.busy(); }
 
 // (`note` is a path, or a cell's or an unsaved note's: the first folder's.)
 NoteResultHome NoteResultsFeature::home_of(const std::string& note) const { return note_result_home_of(notes_.folders(), notes_.inside(note)); }
@@ -82,7 +85,8 @@ NoteResultHome NoteResultsFeature::home_of(const std::string& note) const { retu
 // ---------------------------------------------------------------- shown
 
 std::function<std::string(const std::string& block, i64 line)> NoteResultsFeature::shown(const std::string& note) const {
-    return [known = known_, home = home_of(note)](const std::string& block, i64 line) {
+    return [known = known_, home = home_of(note), query = queries_.shown(note)](const std::string& block, i64 line) {
+        if (NoteQueriesFeature::is(block)) return query(block);
         if (const auto it = known->find(key_of(home, block)); it != known->end()) return note_result_markdown(*it->second, line);
         NoteResultShown s;
         if (!note_result_ask(block, &s.ask, &s.why)) s.how = NoteResultShown::kWrong;
@@ -95,11 +99,15 @@ u64 NoteResultsFeature::gen(const std::vector<std::string>& blocks, const std::s
     const NoteResultHome home = home_of(note);
     u64 h = 0;
     for (const std::string& b : blocks)
-        if (const auto it = entries_.find(key_of(home, b)); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
+        if (NoteQueriesFeature::is(b)) h = h * 1099511628211ull + queries_.gen(b, note);
+        else if (const auto it = entries_.find(key_of(home, b)); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
     return h;
 }
 
-void NoteResultsFeature::want(u64 view, const std::vector<std::string>& blocks, const std::string& note) {
+void NoteResultsFeature::want(u64 view, const std::vector<std::string>& all, const std::string& note) {
+    std::vector<std::string> blocks, asked;
+    for (const std::string& b : all) (NoteQueriesFeature::is(b) ? asked : blocks).push_back(b);
+    queries_.want(view, asked, note);
     const NoteResultHome home = blocks.empty() ? NoteResultHome() : home_of(note);
     std::set<std::string> keys;
     for (const std::string& b : blocks) keys.insert(key_of(home, b));
@@ -276,6 +284,7 @@ void NoteResultsFeature::freeze(u64 doc, u32 line, i64 run) {
 }
 
 bool NoteResultsFeature::follow(const std::string& url, u64 doc, u32 from) {
+    if (queries_.follow(url, doc)) return true;
     u32 line = 0;
     i64 run = 0;
     if (!note_result_link(url, &line, &run)) return false;
