@@ -17,7 +17,6 @@
 #include "diagramlang.hpp"
 #include "mathdraw.hpp"
 #include "mdparse.hpp"
-#include "notemd.hpp"
 #include "pdfwrite.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
@@ -581,6 +580,15 @@ private:
     }
 
     void quote(const MdBlock& b) {
+        if (b.level == kMdEmbedded) {  // (a note in this one: a line beside it, its text as anywhere)
+            if (gap_ > 0 && !boxes_.empty()) add(Box());
+            bands_.push_back({left_, 1.4f, kLine, true});
+            left_ += 13;
+            blocks(b.kids, false);
+            left_ -= 13;
+            bands_.pop_back();
+            return;
+        }
         MdAlert alert = md_alert(b.level);
         std::string title = alert.title ? alert.title : "";
         std::vector<MdBlock> kids = b.kids;
@@ -1050,25 +1058,6 @@ bool jpeg_as_is(std::string_view s, int* w, int* h, int* channels) {
         i += 2 + len;
     }
     return false;
-}
-
-std::string note_as_markdown(std::string_view text) {
-    const Note note = note_read(text);
-    std::string out;
-    size_t from = 0;
-    for (const NoteLink& l : note.links) {
-        if (!l.wiki || l.from < from) continue;
-        out += text.substr(from, l.from - from);
-        from = l.to;
-        if (l.embed && !note_file(l.target) && l.target.find('.') != std::string::npos) {
-            const bool sized = !l.text.empty() && std::ranges::all_of(l.text, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
-            out += "<img src=\"" + l.target + "\"" + (sized ? " width=\"" + l.text + "\"" : "") + " alt=\"" + (sized || l.text.empty() ? l.target : l.text) + "\">";
-        } else {
-            const std::string said = md_escape(!l.text.empty() ? l.text : l.target.empty() ? l.heading : l.target + (l.heading.empty() ? "" : ", " + l.heading));
-            out += l.target.empty() ? "[" + said + "](#" + slug(l.heading) + ")" : said;
-        }
-    }
-    return out + std::string(text.substr(from));
 }
 
 }  // namespace blit

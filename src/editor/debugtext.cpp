@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "custominsn.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -313,8 +314,38 @@ std::vector<DisasmIns> disasm_read(const json::Value& all) {
         i.path = file;
         i.line = x["line"].integer(-1);
         i.text = trimmed(x["instruction"].str());
+        // ("8b85c502", "0x8b85c502" or "8b 85 c5 02".)
+        std::string_view hex = x["instructionBytes"].str();
+        if (hex.starts_with("0x")) hex.remove_prefix(2);
+        int high = -1;
+        for (const char c : hex) {
+            const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) continue;
+            if (high >= 0) i.bytes += static_cast<char>(high << 4 | d);
+            high = high < 0 ? d : -1;
+        }
         out.push_back(std::move(i));
     }
     return out;
+}
+
+bool disasm_custom(std::vector<DisasmIns>* ins, const InsnBook& book, u16 machine, bool little) {
+    bool any = false;
+    std::vector<DisasmIns>& all = *ins;
+    for (size_t i = 0; i < all.size(); ++i) {
+        // (One it went through in halves is put together.)
+        std::string bytes = all[i].bytes;
+        for (size_t k = i + 1; k < all.size() && bytes.size() < 8 && !all[k].bytes.empty() && all[k].addr == all[i].addr + bytes.size(); ++k) bytes += all[k].bytes;
+        u64 word = 0;
+        const CustomInsn* c = bytes.empty() ? nullptr : book.find(machine, little, bytes, &word);
+        if (!c) continue;
+        const u64 end = all[i].addr + c->is.bits / 8;
+        size_t k = i + 1;
+        while (k < all.size() && all[k].addr > all[i].addr && all[k].addr < end) ++k;
+        all.erase(all.begin() + static_cast<std::ptrdiff_t>(i) + 1, all.begin() + static_cast<std::ptrdiff_t>(k));
+        any = any || !all[i].custom;
+        all[i].bytes = bytes.substr(0, c->is.bits / 8), all[i].text = c->text(word, all[i].addr), all[i].custom = true;
+    }
+    return any;
 }
 }  // namespace blit

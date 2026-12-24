@@ -331,6 +331,7 @@ target_sources(blit PRIVATE
   ninjaprogress.cpp
   notebook.cpp
   notefiles.cpp
+  noteembed.cpp
   notelinks.cpp
   notemd.cpp
   notesdb.cpp
@@ -376,6 +377,10 @@ target_sources(blit PRIVATE
   rapl.cpp
   raster.cpp
   rawdisasm.cpp
+  custominsn.cpp
+  custominsnsets.cpp
+  insnheader.cpp
+  insnuse.cpp
   regextest.cpp
   selpipe.cpp
   texttransform.cpp
@@ -504,10 +509,13 @@ target_sources(blit PRIVATE
   wavecapture.cpp
   wavecompare.cpp
   wavedecode.cpp
+  wavedump.cpp
   wavedrom.cpp
   timingcheck.cpp
   timinglog.cpp
   waveflow.cpp
+  coretrace.cpp
+  irqlatency.cpp
   waveline.cpp
   wavemodel.cpp
   wavescript.cpp
