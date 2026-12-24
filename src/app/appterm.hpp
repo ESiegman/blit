@@ -119,6 +119,8 @@ public:
     // predictive echo's guesses need a frame (-1: none), and one due then.
     bool key(const SDL_KeyboardEvent& k);
     bool text(const char* text);
+    bool spare_key(const SDL_KeyboardEvent& k);  // (a chord of the editor's that no command has)
+    void key_up(const SDL_KeyboardEvent& k);
     bool drop_text() { return drop_text_ = true; }  // (true: as a key handler that took the key says)
     void keep_text() { drop_text_ = false; }
     bool guesses_due(u64 now) {  // (their frame come: true, once)

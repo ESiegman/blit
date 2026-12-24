@@ -243,6 +243,58 @@ def test_the_mouse(t):
     )
 
 
+def test_every_key(t):
+    # The keyboard protocol, for a program that asks for it (cat -v shows what
+    # it is told). (Each run waits for its last key's report, then reads the row.)
+    setup(t)
+
+    def told(flags, keys, last, where="workdir:%s;" % t.path("work"), after=""):
+        ask = r"printf '\033[>%du' && stty -icanon -echo -isig && echo rea''dy && cat -v;key:Return;termwait:ready;" % flags
+        out = run(t, where + "term;frame;termwait:$;text:" + ask + keys + ";termwait:" + last + ";termdump" + after)
+        return out[out.index("|ready|") + 7 :].split(" @")[0]
+
+    ctrl_i = "key:ctrl+I;key:Tab;key:Escape"
+    t.check("Ctrl+I told from Tab, and Esc from a sequence", told(1, ctrl_i, "[27u"), "^[[105;5u       ^[[27u")
+    t.check("on another machine too", told(1, ctrl_i, "[27u", "workdir:ssh://box%s/proj;" % t.path("there")), "^[[105;5u       ^[[27u")
+    t.check("asked for nothing, as ever", told(0, "key:ctrl+A;key:Up;key:Escape;key:x;text:x", "x"), "^A^[[A^[x")
+    t.check(
+        "a key held and let go of, and one whose press was not told",
+        told(3, "key:Up;keyrepeat:Up;keyup:Up;keyup:Down;key:a;text:a;keyup:a;key:ctrl+B;keyup:B;key:Escape", "[27u"),
+        "^[[A^[[1;1:2A^[[1;1:3Aa^[[98;5u^[[98;1:3u^[[27u",
+    )
+    t.check(
+        "every key, with its text; a dead key's accent only as the letter it makes",
+        told(27, "key:shift+A;text:A;keyup:shift+A;key:U+00B4;keyup:U+00B4;key:e;text:\u00e9;key:Left Shift;text:\u65e5;key:Return", "[13u"),
+        "^[[97;2;65u^[[97;2:3u^[[101;;233u^[[57441;2u^[[0;;26085u^[[13u",
+    )
+    t.check("another layout's key, and the one in its place on a US keyboard", told(5, "key:ctrl+U+0441@c;key:ctrl+Z;key:Escape", "[27u"), "^[[99;5u^[[122;5u^[[27u")
+    # (Ctrl+Shift is the editor's off a Mac, Cmd on one: but for a chord no command has.)
+    spare = ("gui+shift+F9", "^[[20;10~") if t.mac else ("ctrl+shift+F9", "^[[20;6~")
+    t.check("a chord of the editor's that no command has", told(1, "key:%s;key:Escape" % spare[0], "[27u"), spare[1] + "^[[27u")
+
+
+def test_a_crash_leaves_the_old_keys(t):
+    # A program that asked for keys told apart and was killed: the shell's keys
+    # are the old ones again (this shell marks nothing: seen by who is in front).
+    setup(t)
+    out = run(
+        t,
+        r'''term;frame;termwait:$;text:sh -c 'printf "\033[>1u" && echo arm""ed && read x && kill -9 $$';key:Return;termwait:armed;key:Return;termwait:illed;termlast:$;'''
+        r"text:stty -icanon -echo && echo rea''dy && cat -v;key:Return;termwait:ready;key:Escape;key:ctrl+A;termwait:^A;termdump",
+    )
+    t.check("the old keys after a crash", out[out.index("|ready|") + 7 :].split(" @")[0], "^[^A")
+
+
+def test_keys_broadcast(t):
+    # Typed into two terminals, one whose program asked for keys told apart:
+    # each is told as its own asked.
+    setup(t)
+    on = "command:Broadcast typing to this terminal (on or off)"
+    cat = "stty -icanon -echo && echo rea''dy && cat -v;key:Return;termwait:ready;"
+    out = "\n".join(lines(t, "term;frame;termwait:$;text:" + cat + on + r";term;frame;termwait:$;text:printf '\033[>1u' && " + cat + on + ";key:ctrl+A;key:x;text:x;termwait:x;termdump;command:Go to the previous tab;frame;termwait:x;termdump"))
+    t.check("each as its program asked", re.findall(r"ready\|(\S+)", out), ["^[[97;5ux", "^Ax"])
+
+
 def test_a_new_width(t):
     # A new width wraps the lines again: a line of 60 is two rows in a split
     # half as wide, and one again when the tab is back where it was.

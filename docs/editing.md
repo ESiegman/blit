@@ -1807,6 +1807,17 @@ programs write are drawn masked, as in files
   shortcuts (switching tabs, closing one), except: **Cmd+C** copies what is
   selected, **Cmd+V** pastes, **Cmd+K** clears the history. (On Linux:
   Ctrl+Shift+C and Ctrl+Shift+V.)
+- A program that asks for every key gets it: the
+  [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/),
+  all its levels (keys told apart, held and let go of, what each is with
+  Shift and on a US keyboard, those that type, their text, serials), and
+  xterm's `modifyOtherKeys`. Neovim, fish 4 and Helix ask by themselves, over
+  ssh too, and then tell Ctrl+I from Tab and Shift+Enter from Enter. They
+  also get the editor's own chords (Ctrl+Shift with a key; on a Mac, Cmd)
+  that no command has. Ctrl+Tab stays the editor's. When a program
+  crashes, the old keys are back at the next prompt; over ssh to a shell that
+  marks nothing (see [Prompts, links and
+  notifications](#prompts-links-and-notifications)), type `reset`.
 - **Cmd+F** (or Find in this file from the command search; on Linux Ctrl+F
   is the program's) finds in the lines the terminal keeps, its history and
   its screen, with the box that [finds in a file](code.md#finding-files-and-text),
@@ -1932,7 +1943,7 @@ key, `"off"` never.
   keyboard stays in the file.
 - **Broadcast typing to this terminal** (`\tb`) marks the terminal in
   front: what is typed (and pasted) in one marked terminal goes to every
-  marked one, each with ` BROADCAST ` in its top right corner. The same
+  marked one, a key as each one's program asked for keys, each with ` BROADCAST ` in its top right corner. The same
   again unmarks it. **Broadcast typing to every terminal** (`\tB`) marks
   every shell open, and **Stop broadcasting typing** (`\tx`) unmarks them
   all.
