@@ -3132,6 +3132,88 @@ and STM32, since it needs only a GPIO. Energy per function, from the
 SWO's PC samples lined up against the current, isn't done yet: blit's
 SWO reader hasn't been tried on a board.
 
+### Sleep, wakes and battery life
+
+**Show sleep, wakes and battery life** (`\hPw`) works out from a recording
+when the board slept, what woke it, and how long a battery will last. It
+takes the recording in the tab in front, or the last one made. The waves
+come up with two rows over the current, the sleep state and what woke the
+chip. Beside them is a page with:
+
+- the battery's life, with the sum it comes from;
+- what drains it, the largest first: the sleep itself, each cause of
+  waking, the battery's self-discharge. Each has the life without it;
+- each sleep state's time and mean current, and each cause's wakes, with
+  how long the chip stayed awake and the charge each one took;
+- what doesn't add up: a state that draws more than it should, or a sleep
+  the board announced while its current stayed up.
+
+The recording can be from any meter:
+
+- a PPK2, recorded by blit;
+- an instrument's readings, logged with `l` in its tab (`MEAS:CURR? every
+  0.02`), or the supply rails' log;
+- a meter's own CSV or VCD, with **Open a current recording…** (`\hPo`).
+  blit looks for a time column and a current column by their names and
+  units: `Timestamp(ms),Current(uA),D0-D7`, `time,current (A),voltage (V)`.
+  A current with no unit is taken to be in amps.
+
+**Asleep** is what lies below a threshold blit finds between the current's
+two levels. A pulse shorter than 1 ms is part of the sleep it is in, as a
+regulator's are. A meter that reads slowly misses short wakes, or
+measures only a piece of them.
+
+**What woke it** comes from what the firmware logs. Print it as the chip
+wakes (`Wakeup cause: RTC`, `Woken by the button`) and before it sleeps
+(`Entering Stop 2`), with the serial or RTT monitor open. blit reads the
+monitors' lines beside the recording by the wall clock, and gives each to
+the nearest change of the current. A file made without a wall clock (the
+nRF Connect program's CSV) can be lined up first with **Align this tab's
+time with the shared cursor** in its waves; then ask again. Or wire what
+wakes the chip to one of the meter's logic inputs, which needs no log.
+
+**Edit the sleep states and the battery** (`\hPb`) opens
+`.blit/power.json`, made with an example where there is none:
+
+```json
+{
+  "states": { "Standby": "2 uA", "Stop 2": "20 uA" },
+  "log": { "names": { "4": "RTC alarm" }, "bits": { "0x1": "Button" } },
+  "wakes": { "D1": "Button" },
+  "battery": { "mAh": 230, "usable": 85, "self_discharge": 1 },
+  "use": { "RTC alarm": "every 15 min", "Button": "20 a day" }
+}
+```
+
+- **`states`**: the sleep states, and the most each should draw. A sleep
+  the log doesn't name is the first state it fits under.
+- **`sleep`**: how a sleep is known. `"below": "20 uA"` sets the threshold,
+  `"input": "!D1"` takes it from a logic input (`!`: while it is low), and
+  `"shortest": "1 ms"` is the shortest sleep or wake that counts.
+- **`log`**: `names` turns what the log prints into a cause's name, and
+  `bits` names the bits of a number, as a wakeup flag register has.
+  `sleep` and `wake` are regular expressions for lines worded another way;
+  their first group is the state or the cause. `file` is a log to read,
+  each line starting with its date and time, as **Log the serial port to a
+  file…** writes it. `late` is how long after the event its line may come
+  (`"250 ms"`).
+- **`wakes`**: the logic inputs that wake the chip, by their number or the
+  board's name for them.
+- **`battery`**: its capacity in `mAh`, the percentage `usable` before the
+  board browns out, and its `self_discharge` in percent a year. Behind a
+  switching regulator, also its `volts` and the regulator's `efficiency`
+  in percent.
+- **`use`**: how often each cause comes in real use (`every 15 min`, `20 a
+  day`, `never`; `*` for the others). The charge of each wake and the
+  current asleep are the measured ones. Without it, the battery's life is
+  that of the recording repeated.
+- **`signal`**: which current, where a recording has several; and
+  **`volts`**: the board's, where the recording doesn't say.
+
+The life is the usable capacity divided by the average current. A real
+cell also gives less when it is cold, old or asked for short peaks, which
+`usable` has to allow for.
+
 ## One time cursor across tabs
 
 The tabs that show time share one time cursor, the time bus: a wave tab

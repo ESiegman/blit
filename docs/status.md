@@ -150,7 +150,7 @@ texlab and tinymist, git calling blit as its difftool and mergetool,
 esptool's `read_flash`, CAN tools, predictive echo over a real connection,
 imgtool and MCUboot slots, device updates over SMP, flash wear and crash dumps read off a board's flash, SCPI instruments (oscilloscope captures and
 supply rails among them), BLE devices, the filesystem
-image tools, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
+image tools, power recordings of any meter but a PPK2, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
 gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
 and Kubernetes, and the hardware handoffs with AMD's `xsdb` and `hw_server`
 (the programs made from them ran in QEMU).

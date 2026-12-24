@@ -183,6 +183,8 @@ target_sources(blit PRIVATE
   editorconfig.cpp
   embcheck.cpp
   energy.cpp
+  powerlife.cpp
+  powertrace.cpp
   engine.cpp
   espparts.cpp
   filelist.cpp

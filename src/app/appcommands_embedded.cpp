@@ -39,6 +39,7 @@
 #include "apppio.hpp"
 #include "appchip.hpp"
 #include "appregs.hpp"
+#include "apppower.hpp"
 #include "appppk2.hpp"
 #include "appprobe.hpp"
 #include "appqemu.hpp"
@@ -88,6 +89,9 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); }).needs |= kNeedMcu;
     cmds.own("Stop recording the PPK2", {}, [this] { ppk2().stop(); }).needs |= kNeedMcu;
     cmds.own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); }).needs |= kNeedMcu;
+    cmds.own("Show sleep, wakes and battery life", {}, [this] { power().show(); });
+    cmds.own("Open a current recording\xE2\x80\xA6", {}, [this] { power().open(); });
+    cmds.own("Edit the sleep states and the battery", {}, [this] { power().edit(); }).needs |= kNeedMcu;
     cmds.own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); }).needs |= kNeedMcu;
     cmds.own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); }).needs |= kNeedEsp;
     cmds.own("Show the CubeMX project's pins and clocks", {}, [this] { cubemx().show(); }).needs |= kNeedStm;
