@@ -876,6 +876,14 @@ struct Parser {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
             return;
         }
+        if (key == "docs.search_without") {
+            if (!as_string_array(v, &c.docs_search_without)) return warn("docs.search_without should be a list like [\"notes\", \"man pages\"]");
+            for (std::string& s : c.docs_search_without) {
+                for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (s != "docsets" && s != "man pages" && s != "pdfs" && s != "project" && s != "notes") warn("docs.search_without: \"" + s + "\" should be docsets, man pages, pdfs, project or notes");
+            }
+            return;
+        }
         if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
             std::vector<std::string> more;
             if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
@@ -1487,6 +1495,7 @@ const Getter kGetters[] = {
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("devices.machines", list(c.devices_machines)),
     BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
+    BLIT_GET("docs.search_without", list(c.docs_search_without)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("check.rules", list(c.check_rules)),
     BLIT_GET("compiler.builds", list(c.compiler_builds)),

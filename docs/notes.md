@@ -421,6 +421,9 @@ of this but the colours.
 as you type, from any window. Each row is a line found (the first few of
 each note), with its note and its line number; Enter opens the note there. With nothing typed, the notes
 changed last come first.
+[Search the documentation…](code.md#documentation-searched-all-at-once)
+(`\sh`) finds them too, among the man pages, docsets, PDFs and the project's
+documents.
 
 | Typed | Finds |
 |---|---|
