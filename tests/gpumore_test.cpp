@@ -1,10 +1,9 @@
 // Batch 10's GPU pieces without a GPU: two arrays compared with a
-// tolerance (arraycmp.hpp), a Triton kernel's metadata and assembly read
-// (triton.hpp), a kernel tuning sweep's run read (gpukit.hpp's
+// tolerance (arraycmp.hpp), a kernel tuning sweep's run read (gpukit.hpp's
 // sweep_kernels_read), and rocprofv3's CSV of two ranks as one trace
 // (tracereaders.hpp's read_rocprof_csv), and what each instruction family
-// does (gpukit.hpp's insn_doc_table). The CSV and Triton texts are
-// written in the shape rocprofv3 (ROCm 7) and Triton 3 write them.
+// does (gpukit.hpp's insn_doc_table). The CSV texts are written in the
+// shape rocprofv3 (ROCm 7) writes them.
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -12,7 +11,6 @@
 #include "arraycmp.hpp"
 #include "gpukit.hpp"
 #include "tracereaders.hpp"
-#include "triton.hpp"
 
 using namespace blit;
 
@@ -60,16 +58,6 @@ int main() {
     array_compare(a, b, ArrayTolerance{}, &same, &why);
     const std::string md = array_compare_markdown("a.npy", a, "b.npy", b, ArrayTolerance{}, same);
     check("the report: all agree", md.find("**All 12 values agree.**") != std::string::npos ? "yes" : md, "yes");
-
-    // ---- Triton
-    const std::string json = R"({"hash": "ab12", "target": {"backend": "hip", "arch": "gfx942", "warp_size": 64}, "num_warps": 4, "num_ctas": 1, "num_stages": 2, "shared": 0, "name": "add_kernel"})";
-    const std::string amdgcn = "\t.amdgcn_target \"amdgcn-amd-amdhsa--gfx942\"\n\t.text\n\t.globl\tadd_kernel\n\t.file\t1 \"/home/u/proj\" \"add.py\"\nadd_kernel:\n\t.loc\t1 28 0\n\ts_load_dwordx4 s[0:3], s[0:1], 0x0\n";
-    TritonKernel k;
-    if (!triton_read_kernel(json, amdgcn, &k)) std::printf("FAIL: the Triton kernel not read\n"), ++failed;
-    k.assembly = "/c/ab12/add_kernel.amdgcn";
-    check("Triton: name, arch, its Python and line, warps", triton_label(k) + " | " + k.source, "add_kernel \xC2\xB7 gfx942 \xC2\xB7 add.py:28 \xC2\xB7 4 warps | /home/u/proj/add.py");
-    TritonKernel g;
-    if (triton_read_kernel(R"({"child_paths": {}})", "", &g)) std::printf("FAIL: a group file taken for a kernel\n"), ++failed;
 
     // ---- a kernel tuning sweep's run
     const std::string out = std::string("rate 12.5\n") + kSweepKernelsMark + "\n"

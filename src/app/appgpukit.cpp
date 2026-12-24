@@ -498,10 +498,13 @@ constexpr const char* kNoIsa = "Not an ISA tab: \"Show the assembly beside the f
 
 // "Show another form of the GPU code": an ISA tab's (the one in front, or
 // the front file's), its vendor's next kind of code.
+void AsmFeature::isa_forget(u64 doc) { kit(gpukit_).made.erase(doc); }
+
 void AsmFeature::isa_next_form() {
     Doc* const d = asm_tab_of(docs_.front_doc());
     if (!d || !d->asmv || !d->asmv->vendor) return status_.notify(kNoIsa, 1);
     AsmTab& t = *d->asmv;
+    if (t.kernel) return triton_stage_step(1);
     const std::vector<std::string>& forms = t.vendor->forms;
     if (forms.size() < 2 || !t.listing.empty()) return status_.notify(t.vendor->name + "'s code has " + (t.listing.empty() ? "one form: " : "been kept in one form: ") + forms[t.form]);
     t.form = (t.form + 1) % forms.size();

@@ -3785,6 +3785,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (note_health().key(k)) return;  // the notes' problems: x, a, c, f, r, ] and [, Enter (appnotehealth.cpp)
         if (testing().golden().key(k)) return;  // the tests' changed expected files: y, n, Y, N, u, ] and [, Enter, r (apptestgolden.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
+        if (assembly().triton_key(k)) return;  // a stage of a Triton kernel's compile: ]p [p (apptriton.cpp)
         if (assembly().isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (assembly().gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (prs().tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
