@@ -6,6 +6,7 @@
 // --notes`, a blit of its own: App::notes_begin): a feature of its own,
 // through the parts of AppCore it takes.
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -55,6 +56,7 @@ public:
     void day_step(bool after);  // "Open the daily note after" (or before) the one in front, else today's
     void link();     // "Insert a link to a note…", chosen from their names, at the cursor or over what is selected
     void tasks();    // "Show the open tasks in notes…": by due day; one chosen opens there
+    void tick_here();  // "Tick the task on this line", or take its tick away; one that repeats goes on to its next day
     void capture();  // "Capture a note…": a line for Inbox.md, with a link to where the cursor is
     // A captured line put at the end of Inbox.md, here (by the Notes window
     // for a code window's): "" or why it could not be.
@@ -114,11 +116,19 @@ private:
 
     // The Tasks tab: its tasks as last read (those open, and those ticked
     // there since it was shown), and what is being read.
+    // A task that repeats, ticked there: how it was, and as its note says now.
+    struct TaskMoved {
+        NoteTask now, was;
+        NoteTick tick;
+        std::string now_key;  // (task_key's, of now)
+    };
     struct TaskTab {
-        std::vector<NoteTaskIn> tasks;
+        std::vector<NoteTodo> tasks;
         std::vector<NoteTaskLine> lines;
         std::set<std::string> ticked;  // (task_key's: they stay, ticked, until the tab is shown again)
-        bool on = false, all = false;  // (it has been shown; those done are listed too)
+        std::map<std::string, TaskMoved> moved;  // (by task_key's of what it was: they stay as they were, ticked, like those)
+        bool on = false, all = false, waiting = false;  // (it has been shown; those done are listed too; those that wait too)
+        NoteGroup by = NoteGroup::kDue;
         u64 asked = 0, told = 0, gen = 1;
         u64 changes = 0;               // (the notes open with changes not saved, as they were when asked)
         std::string day;               // (today, when asked)
@@ -131,7 +141,11 @@ private:
     void tasks_choose(i64 to, int way);
     void tasks_tick(size_t row);
     void tasks_open(size_t row);
+    std::string tasks_sum() const;
     std::string tasks_dump() const;
+    static NoteTodo moved_row(const TaskMoved& m, const std::string& path, u32 line);
+    static std::string ticked_text(const NoteTick& tick, const std::string& today);
+    static std::string task_said(const NoteTodo& t);
 
     BufferAccess& docs_;
     Status& status_;

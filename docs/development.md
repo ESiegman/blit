@@ -209,7 +209,8 @@ src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp 
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
-src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due; a task ticked in its note
+src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
+src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
 src/editor/notesdb.*        every note in one SQLite full-text index: the folder looked through, what changed read again, searched by words, tag: and path:

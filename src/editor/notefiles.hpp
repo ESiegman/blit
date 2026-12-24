@@ -10,6 +10,7 @@
 
 #include "common.hpp"
 #include "notesdb.hpp"
+#include "notetasks.hpp"
 
 namespace blit {
 
@@ -50,10 +51,12 @@ std::vector<NoteChoice> note_choices(const std::vector<NoteInfo>& notes);
 std::string note_link(std::string_view link, std::string_view shown);
 
 // The open tasks as rows, in the order given: when it is due (overdue and
-// today in words) and what is to be done; and the note it is in.
+// today in words) and what is to be done, with why it cannot be yet (a loop
+// of tasks that need each other, one needed that is not there); and the note
+// it is in.
 struct NoteTaskRow {
     std::string row, note;
 };
-std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTaskIn>& tasks, std::string_view today);
+std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today);
 
 }  // namespace blit

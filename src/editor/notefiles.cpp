@@ -101,16 +101,16 @@ std::string note_link(std::string_view link, std::string_view shown) {
     return "[[" + std::string(link.substr(0, link.find('|'))) + "|" + std::string(shown) + "]]";
 }
 
-std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTaskIn>& tasks, std::string_view today) {
+std::vector<NoteTaskRow> note_task_rows(const std::vector<NoteTodo>& tasks, std::string_view today) {
     std::vector<std::string> due;
     size_t wide = 0;
-    for (const NoteTaskIn& t : tasks) {
+    for (const NoteTodo& t : tasks) {
         const std::string& d = t.task.due;  // (days compare as text)
         due.push_back(d.empty() ? "" : d == today ? "today" : d < today ? "overdue " + d : d);
         wide = std::max(wide, due.back().size());
     }
     std::vector<NoteTaskRow> out;
-    for (size_t i = 0; i < tasks.size(); ++i) out.push_back({(wide ? due[i] + std::string(wide - due[i].size() + 3, ' ') : std::string()) + tasks[i].task.text, std::string(no_md(tasks[i].path))});
+    for (size_t i = 0; i < tasks.size(); ++i) out.push_back({(wide ? due[i] + std::string(wide - due[i].size() + 3, ' ') : std::string()) + tasks[i].task.text + (tasks[i].why.empty() ? "" : "   (" + tasks[i].why + ")"), std::string(no_md(tasks[i].path))});
     return out;
 }
 

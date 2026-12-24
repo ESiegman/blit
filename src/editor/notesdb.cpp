@@ -33,7 +33,7 @@ constexpr char kOpen = '\x01', kClose = '\x02';  // round what is found, in what
 
 // What is kept, and how it is read from a note: the index's file is named
 // with this, so a change of either is a new number, and a new index.
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
 
 StateSchema schema() {
     StateSchema s;
@@ -47,12 +47,20 @@ StateSchema schema() {
                             "CREATE TABLE tags(note INTEGER, n INTEGER, line INTEGER, col INTEGER, name TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(note, n)) WITHOUT ROWID;"
                             "CREATE INDEX tags_key ON tags(key);"
                             "CREATE TABLE tasks(note INTEGER, n INTEGER, line INTEGER, mark INTEGER, indent INTEGER, done INTEGER, due TEXT NOT NULL, text TEXT NOT NULL,"
+                            " repeat TEXT NOT NULL, last TEXT NOT NULL, id TEXT NOT NULL, needs TEXT NOT NULL, effort INTEGER, streak INTEGER,"
                             " PRIMARY KEY(note, n)) WITHOUT ROWID;"
                             "CREATE VIRTUAL TABLE words USING fts5(title, aliases, body, tokenize = 'unicode61 remove_diacritics 2');"
                             // (A word in a note's name counts for more than one in its text.)
                             "INSERT INTO words(words, rank) VALUES('rank', 'bm25(10.0, 8.0, 1.0)');",
                             {}});
     return s;
+}
+
+// The ids a task needs, as they are written (none has a comma in it).
+std::string joined(const std::vector<std::string>& ids) {
+    std::string out;
+    for (const std::string& id : ids) out += (out.empty() ? "" : ",") + id;
+    return out;
 }
 
 // s cut to at most n bytes, not inside a character.
@@ -409,7 +417,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                         const size_t nl = t.from ? o.body.rfind('\n', t.from - 1) : std::string::npos;
                         tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name)});
                     }
-                    for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text});
+                    for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text, t.repeat, t.last, t.id, joined(t.needs), i64{t.effort}, i64{t.streak}});
                     words.push_back({id, std::string(note_title(o.file->path)), std::move(names), std::move(o.body)});
                 }
                 return db_->exec_each("INSERT INTO notes(id, path, dir, date, modified, size) VALUES(?, ?, ?, ?, ?, ?)", notes, &look->why) &&
@@ -417,7 +425,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                        db_->exec_each("INSERT INTO aliases VALUES(?, ?, ?)", aliases, &look->why) &&
                        db_->exec_each("INSERT INTO links VALUES(?, ?, ?, ?, ?, ?, ?, ?)", links, &look->why) &&
                        db_->exec_each("INSERT INTO tags VALUES(?, ?, ?, ?, ?, ?)", tags, &look->why) &&
-                       db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why);
+                       db_->exec_each("INSERT INTO tasks VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tasks, &look->why);
             },
             &look->why);
         if (!ok) return false;
@@ -532,7 +540,7 @@ std::vector<NoteTagUse> NotesDb::tags() {
 
 std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
     std::vector<NoteTaskIn> out;
-    db_->query("SELECT n.path, t.text, t.due, t.line, t.mark, t.indent, t.done FROM tasks t JOIN notes n ON n.id = t.note WHERE t.done = 0 OR ? = 0 ORDER BY t.due = '', t.due, n.path, t.n",
+    db_->query("SELECT n.path, t.text, t.due, t.line, t.mark, t.indent, t.done, t.repeat, t.last, t.id, t.needs, t.effort, t.streak FROM tasks t JOIN notes n ON n.id = t.note WHERE t.done = 0 OR t.id <> '' OR ? = 0 ORDER BY t.due = '', t.due, n.path, t.n",
                {int{open_only}}, [&](const StateRow& r) {
                    NoteTaskIn t;
                    t.path = r[0].text();
@@ -542,6 +550,13 @@ std::vector<NoteTaskIn> NotesDb::tasks(bool open_only) {
                    t.task.mark = static_cast<u32>(r[4].integer());
                    t.task.indent = static_cast<u32>(r[5].integer());
                    t.task.done = r[6].integer() != 0;
+                   t.task.repeat = r[7].text();
+                   t.task.last = r[8].text();
+                   t.task.id = r[9].text();
+                   if (const std::string needs = r[10].text(); !needs.empty())
+                       for (const std::string_view id : str_split(needs, ',')) t.task.needs.emplace_back(id);
+                   t.task.effort = static_cast<u32>(r[11].integer());
+                   t.task.streak = static_cast<i32>(r[12].integer());
                    out.push_back(std::move(t));
                    return true;
                });
