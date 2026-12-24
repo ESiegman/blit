@@ -460,6 +460,7 @@ bool AsmFeature::isa_key(const SDL_KeyboardEvent& k) {
             return panels_.key_taken(), true;
         }
         // d: this ISA against the next architecture's, in a comparison tab.
+        if (t.asking) return status_.notify("The code for " + (t.arch.empty() ? std::string("this GPU") : t.arch) + " is still being read"), panels_.key_taken(), true;
         IsaUi& u = ui(isa_);
         u.compare_id = d->id;
         u.compare_text = t.made.text;
@@ -530,6 +531,7 @@ void AsmFeature::isa_binary_ask(Doc& d) {
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         a.asking = false;
+        if (std::exchange(a.again, false)) return asm_ask(*tab);  // (another architecture asked for since: that one's code, not this under its name)
         // Its architectures (from the bundler's list, on the error stream).
         std::vector<std::string> archs;
         std::string said;
@@ -560,7 +562,9 @@ void AsmFeature::isa_binary_ask(Doc& d) {
         const std::string prefix = far ? remote_prefix(host) : std::string();
         for (std::string& f : iv.files)
             if (f.starts_with('/')) f = prefix + f;
-        if (a.arch.empty() || a.arch == "@FIRST@") a.arch = a.archs.empty() ? std::string() : a.archs.front();
+        // (None asked for: which one was taken is what the code itself says, not the first of the list.)
+        if (a.arch.empty() && split != std::string::npos) a.arch = code_object_arch(std::string_view(out).substr(split));
+        if (a.arch.empty() && !a.archs.empty()) a.arch = a.archs.front();
         tab->title = "ISA: " + file_name(a.program) + (a.arch.empty() ? "" : " (" + a.arch + ")");
         a.files = std::move(iv.files);
         a.file_of = std::move(iv.file);

@@ -189,6 +189,12 @@ std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vect
     return out;
 }
 
+std::string grammar_symbol(std::string_view name) {
+    std::string out = "tree_sitter_" + std::string(name);
+    std::ranges::replace(out, '-', '_');
+    return out;
+}
+
 std::string grammar_dir() {
     auto env = [](const char* name) {
         const char* v = std::getenv(name);
@@ -449,11 +455,12 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         return false;
     }
     using Entry = const TSLanguage* (*)();
-    const Entry entry = reinterpret_cast<Entry>(dlsym(lib, ("tree_sitter_" + g.name).c_str()));
+    const std::string symbol = grammar_symbol(g.name);
+    const Entry entry = reinterpret_cast<Entry>(dlsym(lib, symbol.c_str()));
     const u32 abi = entry ? ts_language_abi_version(entry()) : 0;
     dlclose(lib);
     if (!entry) {
-        *err = "the built grammar has no tree_sitter_" + g.name + "()";
+        *err = "the built grammar has no " + symbol + "()";
         return false;
     }
     if (abi < TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION || abi > TREE_SITTER_LANGUAGE_VERSION) {

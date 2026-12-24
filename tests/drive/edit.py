@@ -693,6 +693,19 @@ def test_markdown_inline_text(t):
     t.check("strong text, emphasis and a code span coloured", all(any(n in got for n in w) for w in (("text.strong", "markup.strong"), ("text.emphasis", "markup.italic"), ("text.literal", "markup.raw"))), True)
 
 
+def test_markdown_far_down_a_long_file(t):
+    """Far down a file of many paragraphs, those on screen are coloured, and
+    then those below it, with nothing typed or scrolled since."""
+    setup(t)
+    t.grammar("markdown", "markdown_inline")
+    lines = ["Paragraph %d of the file.\n" % i for i in range(1500)]
+    lines[600] = "Some **bold** here.\n"  # (on screen)
+    lines[700] = "Some `code` here.\n"  # (below it, in what is coloured ahead)
+    t.write("long.md", "\n".join(lines))
+    got = t.once("frame;settle;vim:1202G;frame;settle;tokensdump", t.path("long.md"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})[-1]
+    t.check("strong text on screen, a code span below", [any(n in got for n in w) for w in (("text.strong", "markup.strong"), ("text.literal", "markup.raw"))], [True, True])
+
+
 def test_markdown_front_matter(t):
     """A Markdown file's front matter coloured as YAML: only the grammar's
     own injections query says so (blit's code blocks and inline text do not)."""

@@ -212,9 +212,13 @@ std::vector<Line> wrap(const std::vector<Line>& in, u32 width, size_t max_rows) 
             if (fit < rest.size() && last_space > room / 3) fit = last_space;
             if (fit == 0) fit = rest.size();  // a cell too narrow for even one character
             Line piece = l;
-            piece.mark0 = piece.mark1 = 0;
+            // (What of the marked stretch is in this piece, after its indentation.)
+            const size_t at = static_cast<size_t>(rest.data() - l.text.data()), pre = first ? 0 : indent;
+            const size_t m0 = std::clamp<size_t>(l.mark0, at, at + fit), m1 = std::clamp<size_t>(l.mark1, at, at + fit);
+            piece.mark0 = m1 > m0 ? static_cast<u32>(pre + m0 - at) : 0;
+            piece.mark1 = m1 > m0 ? static_cast<u32>(pre + m1 - at) : 0;
             piece.text = (first ? std::string() : std::string(indent, ' ')) + std::string(rest.substr(0, fit));
-            piece.runs = runs_of(l, first ? 0 : indent, static_cast<size_t>(rest.data() - l.text.data()), fit);
+            piece.runs = runs_of(l, pre, at, fit);
             out.push_back(std::move(piece));
             rest.remove_prefix(fit);
             while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
@@ -534,6 +538,7 @@ struct LspFeature::Assist {
     // Signature help.
     bool sig_open = false;
     TextBox sig_box;
+    std::vector<std::string> sig_rows;  // (tests: its rows as drawn, what is marked in [])
 
     // Squiggles and the message at the end of the cursor's line, as last
     // worked out, and what they were worked out for.
@@ -2779,8 +2784,13 @@ std::string LspFeature::tags_dump() {
     return said.empty() ? "no tags" : said;
 }
 
-std::string LspFeature::signature_dump() {
+std::string LspFeature::signature_dump(bool rows) {
     if (!assist_->sig_open) return "no signature";
+    if (rows) {
+        std::string all;
+        for (const std::string& row : assist_->sig_rows) all += (all.empty() ? "" : " / ") + row;
+        return all;
+    }
     const SignatureInfo& s = lsp_->signature_info();
     std::string out = s.label;
     if (s.param_end > s.param_start && s.param_end <= out.size()) out = out.substr(0, s.param_start) + "[" + out.substr(s.param_start, s.param_end - s.param_start) + "]" + out.substr(s.param_end);
@@ -3183,38 +3193,47 @@ void LspFeature::accept_completion() {
     if (!a.comp_open || a.sel >= a.shown.size()) return;
     const CompletionItem item = comp_items()[a.shown[a.sel].item];  // a copy: the edit below invalidates the list
     lsp_close(kPopCompletion);
-    const u64 cur = docs_.front_doc()->ed.cursor();
+    Editor& ed = docs_.front_doc()->ed;
+    const u64 cur = ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
     if (from > cur) from = cur;
     // (and what of the line after the cursor its edit covers: the rest of a word, a closing quote)
-    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, docs_.front_doc()->ed.line_end(docs_.front_doc()->ed.buf.line_of(cur))) : cur;
-    if (item.snippet) {  // with its tab stops: the edits elsewhere first (all before it), then it
-        u64 at = from, end = to;
+    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, ed.line_end(ed.buf.line_of(cur))) : cur;
+    // Edits elsewhere (an import, say), last first so earlier ones stay put: by how many bytes they moved what is after them.
+    const auto elsewhere = [&] {
         std::vector<CompletionItem::Extra> extra = item.extra;
         edits_in_order(&extra);
         std::ranges::reverse(extra);
-        for (const CompletionItem::Extra& x : extra) {
-            if (x.end > from || x.start > x.end) continue;
-            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
-            at = at + x.text.size() - (x.end - x.start);
-            end = end + x.text.size() - (x.end - x.start);
-        }
-        docs_.snippet(item.insert, at, end, {}, item.own);
-        return;
-    }
-    docs_.front_doc()->ed.replace(from, to, item.insert);
-    // Edits elsewhere (an import, say), last first so earlier ones stay put.
-    if (!item.extra.empty()) {
-        u64 end = docs_.front_doc()->ed.cursor();
-        std::vector<CompletionItem::Extra> extra = item.extra;
-        edits_in_order(&extra);
-        std::ranges::reverse(extra);
+        u64 moved = 0;
         for (const CompletionItem::Extra& x : extra) {
             if (x.end > from || x.start > x.end) continue;  // not safely before what was just typed
-            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
-            end = end + x.text.size() - (x.end - x.start);
+            ed.replace(x.start, x.end, x.text);
+            moved += x.text.size() - (x.end - x.start);
         }
-        docs_.front_doc()->ed.move_to(end, false);
+        return moved;
+    };
+    if (item.snippet || ed.multi()) {  // with its tab stops, or at every caret: the edits elsewhere first (all before it), then it
+        const bool several = ed.multi();
+        if (several) ed.begin_group(cur);
+        const u64 moved = elsewhere();
+        ed.move_to(cur + moved, false);
+        if (item.snippet) {
+            docs_.snippet(item.insert, from + moved, to + moved, {}, item.own);
+        } else {
+            const std::string before = ed.buf.text(from + moved, cur - from), after = ed.buf.text(cur + moved, to - cur);
+            ed.each_caret([&] {
+                const auto [start, end] = ed.same_around(before, after);
+                ed.replace(start, end, item.insert);
+            });
+            docs_.cursor_shown();
+        }
+        if (several) ed.end_group();
+        return;
+    }
+    ed.replace(from, to, item.insert);
+    if (!item.extra.empty()) {
+        const u64 end = ed.cursor();
+        ed.move_to(end + elsewhere(), false);
     }
     docs_.cursor_shown();
 }
@@ -4253,7 +4272,10 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
             if (lines.size() >= 4) break;
             lines.push_back({d.text, kInkMuted, 0, false, 0, 0, 0, 0});
         }
-        set_lines(a.sig_box, frame_.font(), wrap(lines, std::min<u32>(max_cols, kInfoCols), 6));
+        const std::vector<Line> rows = wrap(lines, std::min<u32>(max_cols, kInfoCols), 6);
+        a.sig_rows.clear();
+        for (const Line& row : rows) a.sig_rows.push_back(row.mark1 > row.mark0 ? row.text.substr(0, row.mark0) + "[" + row.text.substr(row.mark0, row.mark1 - row.mark0) + "]" + row.text.substr(row.mark1) : row.text);
+        set_lines(a.sig_box, frame_.font(), rows);
         int x, y;
         at_offset(docs_.front_doc()->ed.cursor(), &x, &y);
         place(a.sig_box, x, y, true, nullptr, kFxSignature);

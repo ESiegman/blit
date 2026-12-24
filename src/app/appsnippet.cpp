@@ -183,12 +183,40 @@ void SnippetsFeature::expand(std::string_view given, u64 from, u64 to, const std
         for (const size_t i : run_->stops[run_->at])
             if (from >= ed.spans[i].a && to <= ed.spans[i].b) outer = run_;
     if (!outer) end();
-    const Snippet s = read(body, from, to, selected);
-    ed.clear_carets();
-    ed.replace(from, to, s.text);
+    // At every caret, where there are several, that has the same text by it:
+    // a stop is then in each one's copy, the primary's first.
+    Snippet s;
+    std::vector<u64> starts;  // (of the copies)
+    std::vector<Snippet> copies;
+    if (ed.multi() && !ed.has_selection() && from <= ed.cursor() && ed.cursor() <= to) {
+        const std::string before = ed.buf.text(from, ed.cursor() - from), after = ed.buf.text(ed.cursor(), to - ed.cursor());
+        size_t primary = 0;
+        ed.each_caret([&] {
+            const auto [start, end] = ed.same_around(before, after);
+            if (ed.on_primary()) primary = copies.size();
+            copies.push_back(read(body, start, end, selected));
+            starts.push_back(start);
+            ed.replace(start, end, copies.back().text);
+        });
+        std::swap(copies[0], copies[primary]);
+        std::swap(starts[0], starts[primary]);
+        ed.clear_carets();
+        s = copies[0];
+        from = starts[0];
+    } else {
+        s = read(body, from, to, selected);
+        ed.clear_carets();
+        ed.replace(from, to, s.text);
+        copies = {s};
+        starts = {from};
+    }
     const bool only_end = s.stops.size() == 1 && s.stops[0].spans.size() == 1;
     if (only_end && !own) {  // (nothing to fill in: the cursor where it ends)
         ed.move_to(from + s.stops[0].spans[0].start, false);
+        for (size_t i = 1; i < copies.size(); ++i) {
+            const u64 at = starts[i] + copies[i].stops[0].spans[0].start;
+            ed.add_caret({at, at, ~0u});
+        }
         docs_.cursor_shown();
         return;
     }
@@ -200,12 +228,14 @@ void SnippetsFeature::expand(std::string_view given, u64 from, u64 to, const std
     r.selected = selected;
     if (!outer) ed.spans.clear();
     r.base = ed.spans.size();
-    for (const Snippet::Stop& st : s.stops) {
+    for (size_t k = 0; k < s.stops.size(); ++k) {
+        const Snippet::Stop& st = s.stops[k];
         std::vector<size_t> places;
-        for (const Snippet::Span& sp : st.spans) {
-            places.push_back(ed.spans.size());
-            ed.spans.push_back({from + sp.start, from + sp.end, false});
-        }
+        for (size_t i = 0; i < copies.size(); ++i)
+            for (const Snippet::Span& sp : copies[i].stops[k].spans) {
+                places.push_back(ed.spans.size());
+                ed.spans.push_back({starts[i] + sp.start, starts[i] + sp.end, false});
+            }
         r.stops.push_back(std::move(places));
         r.choices.push_back(st.choices);
         r.index.push_back(st.index);

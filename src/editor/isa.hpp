@@ -106,6 +106,9 @@ struct IsaView {
     std::vector<u64> addr;           // for each line
 };
 IsaView read_objdump(std::string_view text);
+// The architecture a code object's notes say it is for ("gfx90a:xnack+";
+// "" not said): llvm-readelf --notes' amdhsa.target line.
+std::string code_object_arch(std::string_view notes);
 // What a program's code objects are: clang-offload-bundler --list's lines
 // ("hipv4-amdgcn-amd-amdhsa--gfx1100"), the GPU's among them, their arch.
 std::vector<std::string> bundle_archs(std::string_view list);

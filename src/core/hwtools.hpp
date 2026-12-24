@@ -23,6 +23,12 @@ std::string hardware_tool(const std::vector<std::string>& argv);
 // hardware tool found, "" when none is.
 std::string hardware_tool_in_shell(std::string_view line);
 
+// The program a command line runs, by its file's name: the first command's
+// that is not the shell's own setting up (cd, ulimit), behind VAR=value,
+// env, sudo, nice and the like with their options ("cd build && sudo -u me
+// nice -n 5 ./inventory 100" is "inventory"); "" when there is none.
+std::string program_run(std::string_view line);
+
 // Whether writing to this path writes to hardware: a device under /dev/
 // (but /dev/null, /dev/zero, /dev/std*, /dev/fd/, /dev/tty, /dev/shm/ and
 // the random devices) or a GPIO or bus under /sys/. The path is taken as

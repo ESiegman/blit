@@ -577,7 +577,7 @@ y = fast(x)
 
 "Switch the variant…" (`\` n U), in a block, lists its variants with
 the active one marked. The chosen one is commented in and the others
-out, with indentation kept. Rename one on its `@variant` line, or add one
+out, with indentation and the code's own comments kept. Rename one on its `@variant` line, or add one
 with another `@variant` line. A notebook cell's output line names the
 variants it ran with ("→ 42 · variant fast"). Benchmark results a task
 keeps note them in their `.meta` file. Each kept run notes them too

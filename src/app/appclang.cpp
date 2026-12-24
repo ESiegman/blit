@@ -378,8 +378,7 @@ void ClangFeature::compile_command_show() {
         CppCommand c;
         std::string why;
         if (!cpp_command(path, &c, &why, true)) return status_.notify(why, 1);
-        std::vector<std::string> words = c.words;
-        for (const std::string& f : define_flags()) words.push_back(f);
+        const std::vector<std::string> words = with_flags(c.words, define_flags());
         std::string text = command_line(words) + "\n\nFolder: " + c.dir + "\nFrom: " + c.db + "\n";
         if (c.header) text += "Read through: " + c.source + " (the header's context)\n";
         if (const std::string set = cmake_choice(workspace_.build_root(), "defines"); !set.empty()) text += "Define set: " + set + "\n";
@@ -630,8 +629,7 @@ void ClangFeature::clangd_overrides(LspServer* s, const std::string& folder) {
     w.begin_array();
     const CompileDatabase all(text);
     for (const CompileCommand& c : all.commands()) {
-        std::vector<std::string> words = c.words;
-        words.insert(words.end() - 1, flags.begin(), flags.end());  // (before the file, its last word)
+        const std::vector<std::string> words = with_flags(c.words, flags);
         w.begin_object();
         w.key("directory").value(c.dir);
         w.key("file").value(c.file);
@@ -781,49 +779,6 @@ void ClangFeature::macro_expand_here() {
 namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
-
-// The record whose body `at` is in: the name after "struct", "class" or
-// "union" before the brace not yet closed; "" none.
-std::string enclosing_record(const std::string& text, size_t at) {
-    int depth = 0;
-    for (size_t i = std::min(at, text.size()); i-- > 0;) {
-        if (text[i] == '}') {
-            ++depth;
-            continue;
-        }
-        if (text[i] != '{') continue;
-        if (depth > 0) {
-            --depth;
-            continue;
-        }
-        // (What heads this brace: back to the statement before it.)
-        size_t s = text.find_last_of(";{}", i == 0 ? 0 : i - 1);
-        s = s == std::string::npos ? 0 : s + 1;
-        const std::string head = text.substr(s, i - s);
-        for (const char* kw : {"struct", "class", "union"}) {
-            size_t k = 0;
-            while ((k = head.find(kw, k)) != std::string::npos) {
-                const size_t e = k + std::strlen(kw);
-                if ((k == 0 || !word_char(head[k - 1])) && e < head.size() && !word_char(head[e])) {
-                    size_t n = e;
-                    while (n < head.size() && std::isspace(static_cast<unsigned char>(head[n]))) ++n;
-                    // (Past attributes: alignas(...), [[...]].)
-                    while (n < head.size() && (head.compare(n, 7, "alignas") == 0 || head[n] == '[')) {
-                        const size_t close = head.find(head[n] == '[' ? "]]" : ")", n);
-                        if (close == std::string::npos) break;
-                        n = close + (head[n] == '[' ? 2 : 1);
-                        while (n < head.size() && std::isspace(static_cast<unsigned char>(head[n]))) ++n;
-                    }
-                    size_t m = n;
-                    while (m < head.size() && word_char(head[m])) ++m;
-                    if (m > n) return head.substr(n, m - n);
-                }
-                k = e;
-            }
-        }
-    }
-    return {};
-}
 
 // A program on the PATH ("" none).
 std::string on_path(const std::string& name) {

@@ -919,6 +919,11 @@ std::vector<Editor::Caret> Editor::all_carets(size_t* primary) const {
     return all;
 }
 
+std::pair<u64, u64> Editor::same_around(std::string_view before, std::string_view after) const {
+    if (cursor_ < before.size() || buf.text(cursor_ - before.size(), before.size() + after.size()) != std::string(before) + std::string(after)) return {cursor_, cursor_};
+    return {cursor_ - before.size(), cursor_ + after.size()};
+}
+
 // Carets that meet become one: two at one place, or two selections that
 // overlap (or touch, where one is no more than a caret), as their union,
 // the cursor at the end the later of them had it. The primary stays the

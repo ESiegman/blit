@@ -277,6 +277,17 @@ blit.opt.lsp.servers["slang-server"] = { enabled = false }
     t.check("clangd: CUDA as cuda-cpp", logged(t, log, 2), "cpp main.cpp cuda-cpp add.cu ")
 
 
+def test_a_grammar_with_a_dash(t):
+    # Its library exports the name with _ for the -: built, checked and kept.
+    t.write("src/top/src/parser.c", "static const unsigned language[256] = {15};\nconst void* tree_sitter_dash_ed(void) { return language; }\n")
+    t.write("src/top/queries/highlights.scm", "(comment) @comment\n")
+    subprocess.run(["tar", "-czf", t.path("top.tar.gz"), "-C", t.path("src"), "top"], check=True)
+    t.write("bin/curl", '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp "%s" "$out"\n' % t.path("top.tar.gz"), 0o755)
+    init = t.write("dash.lua", 'blit.opt.syntax.grammars["dash-ed"] = { repo = "me/dash", rev = "abc", extensions = { "dash" } }\n')
+    said = blit_cmd(t, ["--install-grammar", "dash-ed"], {"BLIT_INIT": init, "XDG_DATA_HOME": t.path("dashdata"), "PATH": t.path("bin") + os.pathsep + os.environ["PATH"]})
+    t.check("installed", (os.path.exists(t.path("dashdata/blit/parsers/dash-ed.so")), "has no tree_sitter" in said), (True, False))
+
+
 def test_colours(t):
     # Colours, where the grammars are installed: every kind of token the
     # small file has, from the whole query compiled (not slices of it).

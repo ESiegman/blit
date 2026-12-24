@@ -243,7 +243,7 @@ IsaView read_objdump(std::string_view text) {
             // "; /path/k.hip:12" (where the next instructions are from), "; fn():" (which function's, inlined or not).
             const std::string_view s = trim(t.substr(1));
             const size_t colon = s.rfind(':');
-            if (colon != std::string_view::npos && colon + 1 < s.size() && s.find(' ') == std::string_view::npos) {
+            if (colon != std::string_view::npos && colon + 1 < s.size()) {
                 const int n = number(s.substr(colon + 1));
                 if (n >= 0) {
                     const std::string f(s.substr(0, colon));
@@ -304,6 +304,14 @@ IsaView read_objdump(std::string_view text) {
     });
     if (!v.text.empty()) v.text.pop_back();
     return iv;
+}
+
+std::string code_object_arch(std::string_view notes) {
+    const size_t at = notes.find("amdhsa.target:");
+    if (at == std::string_view::npos) return {};
+    const std::string_view l = trim(notes.substr(at, notes.find('\n', at) - at));
+    const size_t dd = l.rfind("--");
+    return dd == std::string_view::npos ? std::string() : std::string(l.substr(dd + 2));
 }
 
 std::vector<std::string> bundle_archs(std::string_view list) {

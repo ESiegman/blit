@@ -1257,8 +1257,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             lsp().lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "tagsdump") {  // the stretches on show faded (code not needed) or struck through (deprecated), as LINE:COL-COL
             std::fprintf(stderr, "%s\n", lsp().tags_dump().c_str());
-        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none
-            std::fprintf(stderr, "%s\n", lsp().signature_dump().c_str());
+        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none; sigdump:rows, its rows as last drawn
+            std::fprintf(stderr, "%s\n", lsp().signature_dump(arg == "rows").c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", lsp().completion_dump().c_str());
         } else if (verb == "compwait") {  // compwait:TEXT, the completion list has TEXT in it (10 s at most)

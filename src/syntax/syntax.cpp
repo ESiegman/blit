@@ -162,8 +162,7 @@ const TSLanguage* load_language(const std::string& lang, const SyntaxOptions& o,
         *err = "no tree-sitter grammar installed for " + lang;
         return nullptr;
     }
-    std::string symbol = "tree_sitter_" + lang;
-    std::replace(symbol.begin(), symbol.end(), '-', '_');
+    const std::string symbol = grammar_symbol(lang);
 #if defined(_WIN32)
     HMODULE lib = LoadLibraryA(path.c_str());
     void* fn = lib ? reinterpret_cast<void*>(GetProcAddress(lib, symbol.c_str())) : nullptr;
@@ -683,6 +682,8 @@ struct Syntax::Engine {
     std::vector<std::string> extra_names;
     std::vector<std::shared_ptr<Bundle>> inject_waiting;  // (grammars inside this one still compiling: painted again once they are ready)
     void inject(u32 lo, u32 hi);
+    u32 vis_lo = 0, vis_hi = 0;  // (what is on screen, whose texts inject() parses first)
+    bool inject_more = false;    // (inject() left some of them for another pass)
     // (The grammar's injections query; an engine for each language inside
     // this one, its parser and queries kept; each injected text's styles
     // as last painted, by its language and text, so that one not changed
@@ -1105,6 +1106,7 @@ bool Syntax::Engine::parse_piece(const std::string& code, const std::vector<std:
 
 void Syntax::Engine::inject(u32 lo, u32 hi) {
     inject_waiting.clear();
+    inject_more = false;
     blocks.clear();
     if (!opt || !tree || hi <= lo) return;
     const bool markdown = lang == "markdown";
@@ -1228,7 +1230,8 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
     // Each painted with its own grammar's colours. One whose text was
     // painted before (unchanged since: a paragraph or block not typed in)
     // is taken from what was kept, not parsed again; at most 64 are parsed
-    // a pass, the rest on later passes.
+    // a pass, those on screen first, the rest on later passes (inject_more).
+    std::ranges::stable_partition(regions, [&](const Region& r) { return r.cs < vis_hi && r.ce > vis_lo; });
     if (inject_kept_bytes > (8u << 20) || inject_kept.size() > 4096) inject_kept.clear(), inject_kept_bytes = 0;
     u32 parsed = 0, bytes = 0;
     std::string inner;
@@ -1275,7 +1278,10 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
         const u64 key = fnv(what, inner);
         auto kept = inject_kept.find(key);
         if (kept == inject_kept.end()) {
-            if (parsed >= 64 || bytes >= (256u << 10)) continue;
+            if (parsed >= 64 || bytes >= (256u << 10)) {
+                inject_more = true;
+                continue;
+            }
             ++parsed;
             bytes += r.ce - r.cs;
             Engine& e = *sub;
@@ -2806,6 +2812,22 @@ void Syntax::work(Job& job) {
         return true;
     };
 
+    // The same, sent; then the texts in other languages that one pass left,
+    // a pass at a time, each sent, until none is or something newer waits.
+    e.vis_lo = static_cast<u32>(job.vis_lo), e.vis_hi = static_cast<u32>(job.vis_hi);
+    auto send_full = [&](u32 lo, u32 hi) {
+        if (!full_pass(lo, hi, superseded)) return false;
+        send();
+        for (int passes = 0; e.inject_more && passes < 256; ++passes) {
+            if (superseded()) return false;
+            e.inject(lo, hi);
+            e.shape(lo, hi, &e.shaped, true);
+            e.shape_blocks(&e.shaped);
+            send();
+        }
+        return true;
+    };
+
     if (job.reparse) {
         if (e.tree) {
             for (const TextEdit& ed : job.edits) {
@@ -2881,8 +2903,7 @@ void Syntax::work(Job& job) {
     }
     // Then the whole range, unless something newer is already waiting.
     const u64 t0 = now_ns();
-    if (!full_pass(lo, hi, superseded)) return;
-    send();
+    if (!send_full(lo, hi)) return;
     {
         std::lock_guard lk(mu_);
         stats_.query_ms = since(t0);
@@ -2902,7 +2923,7 @@ void Syntax::work(Job& job) {
                 if (superseded() || now_ns() > until) return;
             }
         }
-        if (full_pass(lo, hi, superseded)) send();
+        send_full(lo, hi);
     }
 }
 

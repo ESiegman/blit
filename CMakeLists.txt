@@ -309,6 +309,10 @@ if(BLIT_DEV)
   add_executable(blit_stackdepth_test tests/stackdepth_test.cpp)
   target_link_libraries(blit_stackdepth_test PRIVATE blit_core)
   add_test(NAME stackdepth COMMAND blit_stackdepth_test)
+  # Variants of a script's lines: wrapped, switched, back as they were.
+  add_executable(blit_variants_test tests/variants_test.cpp src/editor/variants.cpp)
+  target_link_libraries(blit_variants_test PRIVATE blit_core)
+  add_test(NAME variants COMMAND blit_variants_test)
   # Which commands and paths write to hardware (scripts need it armed).
   add_executable(blit_hwtools_test tests/hwtools_test.cpp)
   target_link_libraries(blit_hwtools_test PRIVATE blit_core)

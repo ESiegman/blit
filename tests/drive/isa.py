@@ -74,6 +74,8 @@ def test_readers(t):
     t.check("none of the metadata's YAML read as code", [l for l in a if "amdhsa" in l or ".args" in l or "---" in l], [])
     t.write("objdump.txt", fixture(t, "objdump.txt", d))
     o = run_tool(b, "objdump", t.path("objdump.txt")).splitlines()
+    t.write("spaced.txt", "0000000000001900 <f>:\n; f():\n; /my code/k 1.hip:12\n\ts_endpgm    // 000000001900: BF810000\n")
+    t.check("a source whose path has blanks", run_tool(b, "objdump", t.path("spaced.txt")).splitlines()[1].split("|")[1], "/my code/k 1.hip:12")
     t.check("llvm-objdump -d -l: functions, instructions with their file, line and address", o[:3],
             ["_Z5saxpyifPKfPf:|:0|0", "    s_load_b64 s[2:3], s[0:1], null|%s/kernels.hip:10|1900" % d, "    v_lshl_add_u32 v0, s15, 8, v0|%s/kernels.hip:10|1908" % d])
     t.check("a branch's target kept as a note", [l.split("|")[0] for l in o if "s_cbranch_execz" in l], ["    s_cbranch_execz 22  ; <_Z5saxpyifPKfPf+0x7c>"])
@@ -298,17 +300,21 @@ def test_a_program_with_a_real_clang(t):
     t.env["PATH"] = t.path("bin") + os.pathsep + os.environ["PATH"]
     shutil.copy(os.path.join(t.here, "gpu", "isa", "kernels.hip"), t.path("kernels.hip"))
     subprocess.run([clang, "-x", "hip", "-nogpulib", "-nogpuinc", "--cuda-device-only", "--offload-arch=gfx1100", "--offload-arch=gfx90a", "-O2", "-g", "-c", "-o", t.path("kernels.co"), t.path("kernels.hip")], check=True)
-    listed = subprocess.run([bundler, "--list", "--type=o", "--input=" + t.path("kernels.co")], capture_output=True, text=True).stdout.split()
-    first = [l.split("--")[-1] for l in listed if "amdgcn" in l][0]
-    other = "gfx90a" if first == "gfx1100" else "gfx1100"
     t.init(INIT)
     got = once(t, "workdir:%s;isaprogram:%s;isadump" % (t.dir, t.path("kernels.co")))
-    t.check("a bundle's first GPU code object taken out and disassembled", got[0], "ISA: kernels.co (%s)" % first)
+    # (Which of the two it takes is up to clang's version; what it is called is what its code is.)
+    first = "gfx1100" if any("vcc_lo" in l for l in got) else "gfx90a"
+    other = "gfx90a" if first == "gfx1100" else "gfx1100"
+    t.check("one of a bundle's GPU code objects taken out and disassembled, under its own name", got[0], "ISA: kernels.co (%s)" % first)
     t.check("its kernels' headings with the metadata's counts", [l.split(";")[0] + ";" + l.split(";")[1].split("·")[0] for l in got if l.startswith("_Z")], ["_Z5saxpyifPKfPf:   ; VGPR 4 ", "_Z4slowPfi:   ; VGPR 3 "] if first == "gfx1100" else [l.split(";")[0] + ";" + l.split(";")[1].split("·")[0] for l in got if l.startswith("_Z")])
     t.check("each kernel headed", [l.split(":")[0] for l in got if l.startswith("_Z")], ["_Z5saxpyifPKfPf", "_Z4slowPfi"])
     got = once(t, "workdir:%s;isaprogram:%s@%s;isadump" % (t.dir, t.path("kernels.co"), other))
     t.check("another architecture's, asked for", got[0], "ISA: kernels.co (%s)" % other)
     t.check("each its own instructions (wave64's vcc on gfx90a, wave32's vcc_lo on gfx1100)", any("vcc_lo" in l for l in got), other == "gfx1100")
+    # The next architecture asked for while one is being read (a, twice: back to the first).
+    got = once(t, "workdir:%s;isaprogram:%s;isadump;key:a;key:a;isadump" % (t.dir, t.path("kernels.co")))
+    k = [i for i, l in enumerate(got) if l.startswith("ISA: ")]
+    t.check("asked for twice while it loads: the last one's name, and its code", (len(k), got[k[-1]:] == got[k[0]:k[1]]), (2, True))
     # A device-only compile with the real compiler, from the project's database.
     t.write("build/compile_commands.json", '[{"directory": "%s", "command": "%s -x hip -nogpulib -nogpuinc --offload-arch=gfx1100 -O2 -c kernels.hip -o build/kernels.o", "file": "kernels.hip"}]\n' % (t.dir, clang))
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))

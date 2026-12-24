@@ -83,8 +83,12 @@ static void fixits() {
 
 static void commands() {
     check("compile only", joined(compile_only_command({"/usr/bin/c++", "-DX=1", "-Iinc", "-MD", "-MT", "obj.o", "-MF", "obj.o.d", "-o", "CMakeFiles/a.dir/a.cpp.o", "-c", "/p/a.cpp"}, {"-fdiagnostics-parseable-fixits"})),
-          "/usr/bin/c++ -DX=1 -Iinc -c -fdiagnostics-parseable-fixits -o /dev/null /p/a.cpp");
-    check("one with no -c given it", joined(compile_only_command({"cc", "-O2", "a.c"})), "cc -c -O2 -o /dev/null a.c");
+          "/usr/bin/c++ -DX=1 -Iinc -c /p/a.cpp -fdiagnostics-parseable-fixits -o /dev/null");
+    check("one with no -c given it", joined(compile_only_command({"cc", "-O2", "a.c"})), "cc -c -O2 a.c -o /dev/null");
+    // (Make's and Bear's: the object last, or an option after the file.)
+    check("flags after an object named last", joined(with_flags({"cc", "-c", "foo.c", "-o", "foo.o"}, {"-DNAME=1", "-DB"})), "cc -c foo.c -o foo.o -DNAME=1 -DB");
+    check("and before a --", joined(with_flags({"cc", "-c", "-o", "foo.o", "--", "foo.c"}, {"-DNAME=1"})), "cc -c -o foo.o -DNAME=1 -- foo.c");
+    check("compile only, an option and its value after the file", joined(compile_only_command({"cc", "-c", "foo.c", "-I", "inc", "-o", "foo.o"}, {"-DB"})), "cc -c foo.c -I inc -DB -o /dev/null");
     check("a header's from a source's", joined(header_command({"c++", "-Iinc", "-c", "/p/src/a.cpp", "-o", "a.o"}, "/p/src/a.cpp", "/p/inc/a.hpp")), "c++ -Iinc -x c++-header /p/inc/a.hpp");
     check("a C source's", joined(header_command({"cc", "-c", "a.c"}, "/p/a.c", "/p/a.h")), "cc -x c-header /p/a.h");
     check("include folders", joined(include_dirs({"c++", "-I", "inc", "-isystem/opt/x", "-iquote", "q", "-I/abs"}, "/p")), "/p/q /p/inc /abs /opt/x");
@@ -244,6 +248,29 @@ static void tools() {
     check("lld's and Apple's", undefined_symbol("undefined symbol: helper(int)") + " " + undefined_symbol("undefined symbol: _helper (referenced from _main in a.o)"), "helper(int) helper");
 }
 
+// The record around the | in a text.
+static std::string record_at(std::string text) {
+    const size_t at = text.find('|');
+    return enclosing_record(text.erase(at, 1), at);
+}
+
+static void records() {
+    check("a struct's body", record_at("struct S { int a;| };"), "S");
+    check("a class template: its name, not its parameter's", record_at("template <class T> class Vec {\n  T* p;|\n};"), "Vec");
+    check("a parameter with a default, a pack, another kind of record", record_at("template <class T = int, class... Ts>\nstruct Vec { |"), "Vec");
+    check("a template for a parameter", record_at("template <template <class> class C, class T> class Vec { |"), "Vec");
+    check("a specialization", record_at("template <class T> struct Vec<T*> { |"), "Vec");
+    check("bases that are templates of records", record_at("class D final : public Base<struct X> { |"), "D");
+    check("attributes and an export macro", record_at("struct alignas(alignof(int)) [[nodiscard]] API S { |"), "S");
+    check("GCC's attribute", record_at("struct __attribute__((packed)) S { |"), "S");
+    check("a nested record defined outside", record_at("struct Outer::Inner { |"), "Inner");
+    check("in a member function: the record it is in", record_at("struct S { struct R get(int n) { return |"), "S");
+    check("in a function that gives one back: none", record_at("struct R get(int n) { return |"), "");
+    check("a comment before the brace", record_at("struct S  // the class: ours\n{ |"), "S");
+    check("past one that has ended", record_at("struct A { struct B { int x; }; int y;| };"), "A");
+    check("an unnamed one: the one around it", record_at("struct A { union { int x;| }; };"), "A");
+}
+
 int main() {
     types();
     candidates();
@@ -252,6 +279,7 @@ int main() {
     includes();
     macros();
     layouts();
+    records();
     cmake();
     tools();
     if (failed) std::printf("%d failed\n", failed);

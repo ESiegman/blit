@@ -47,7 +47,7 @@ def test_compile_this_file(t):
     p = project(t, "one", {"a.cpp": "int main() {\n    std::string s = \"x\";\n    return static_cast<int>(s.size());\n}\n"}, ["a.cpp"])
     go = "open:%s/a.cpp;command:Compile this file;buildwait" % p
     t.check("the file alone, with its own command: its problems", run(t, p, go + ";problemsdump"), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >▸E 2:10 'string' is not a member of 'std' | E 3:29 's' was not declared in this scope")
-    t.check("the command, as run", run(t, p, go + ";clangwait:Compile"), "clang: Compile a.cpp: CXX -std=c++20 -c -fdiagnostics-parseable-fixits -o /dev/null a.cpp | ")
+    t.check("the command, as run", run(t, p, go + ";clangwait:Compile"), "clang: Compile a.cpp: CXX -std=c++20 -c a.cpp -fdiagnostics-parseable-fixits -o /dev/null | ")
     t.check("the compiler's fix, made", run(t, p, go + ";key:Down;command:Apply the compiler's fix;docdump:3", n=6), '  #include <string> /   int main() { / > |    std::string s = "x"; /       return static_cast<int>(s.size()); /   } /   ')
     t.check("the command shown in a tab", run(t, p, "open:%s/a.cpp;command:Show this file's compile command;docdump" % p), "> |CXX -std=c++20 -c a.cpp -o a.cpp.o")
 
@@ -90,7 +90,7 @@ def test_a_headers_context(t):
     t.check("the sources that include it, to choose from", run(t, p, h + ";command:Choose the header's context…;settle;finddump"), "pick [] 4 : >● As clangd chooses (its own guess)   a.cpp   b.cpp   sub/c.cpp")
     t.check("one chosen: the header read with its flags", run(t, p, h + ";command:Choose the header's context…;settle;key:Down;key:Down;key:Return;command:Show this file's compile command;clangwait:FROM_B"), "clang: CXX -std=c++20 -DFROM_B -x c++-header ~/ctx/h.h | ")
     t.check("kept for the project", run(t, p, h + ";command:Show this file's compile command;clangwait:FROM_B"), "clang: CXX -std=c++20 -DFROM_B -x c++-header ~/ctx/h.h | ")
-    t.check("and the header compiled through it", run(t, p, h + ";command:Compile this file;buildwait;clangwait:through"), "clang: Compile h.h (through b.cpp): CXX -std=c++20 -DFROM_B -c -fdiagnostics-parseable-fixits -o /dev/null b.cpp | ")
+    t.check("and the header compiled through it", run(t, p, h + ";command:Compile this file;buildwait;clangwait:through"), "clang: Compile h.h (through b.cpp): CXX -std=c++20 -DFROM_B -c b.cpp -fdiagnostics-parseable-fixits -o /dev/null | ")
     t.check("who includes it: directly and through others, and what a change rebuilds", run(t, p, h + ";command:Show who includes this file;clangwait:included by"), "clang: h.h: included by 3 files directly, 3 in all; a change rebuilds 3 translation units | ")
     t.check("a file's include tree", run(t, p, "open:%s/sub/c.cpp;command:Show the file's include tree;clangwait:headers;docdump:3" % p, n=4), "> |sub/c.cpp /     ▸ h.h /    /   1 project headers reached; a change to c.cpp rebuilds 1 translation unit")
 

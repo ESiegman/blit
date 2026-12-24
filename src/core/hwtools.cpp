@@ -75,32 +75,51 @@ bool hw_target(std::string_view w) {
 
 std::string tool_of(const std::vector<std::string>& a, size_t at, int depth);
 
-// After a runner (env, sudo, timeout ...): its own options and values skipped.
-std::string after_runner(const std::vector<std::string>& a, size_t at, int depth) {
+// Whether a runner's option takes the next word as its value.
+bool takes_value(std::string_view runner, std::string_view option) {
+    static constexpr struct {
+        std::string_view runner, options;  // (each option with a space either side)
+    } kTake[] = {
+        {"env", " -u --unset -C --chdir -S --split-string "},
+        {"sudo", " -u --user -g --group -C --close-from -D --chdir -h --host -p --prompt -R --chroot -r --role -t --type -T --command-timeout -U --other-user "},
+        {"doas", " -u -C "},
+        {"nice", " -n --adjustment "},
+        {"ionice", " -c --class -n --classdata "},
+        {"timeout", " -s --signal -k --kill-after "},
+        {"stdbuf", " -i --input -o --output -e --error "},
+        {"time", " -f --format -o --output "},
+        {"exec", " -a "},
+        {"xargs", " -n -I -P -L -s -d -E -a "},
+        {"watch", " -n --interval "},
+        {"chrt", " -T --sched-runtime -P --sched-period -D --sched-deadline "},
+        {"taskset", " -c --cpu-list "},
+        {"caffeinate", " -t -w "},
+    };
+    for (const auto& t : kTake)
+        if (t.runner == runner) return t.options.find(" " + std::string(option) + " ") != std::string_view::npos;
+    return false;
+}
+
+// Where the program a runner (env, sudo, timeout ...) runs is: past its own options and their values.
+size_t past_runner(const std::vector<std::string>& a, size_t at) {
     const std::string_view runner = base_of(a[at]);
     size_t i = at + 1;
     while (i < a.size()) {
         const std::string& w = a[i];
-        if (runner == "env" && is_assignment(w)) {
+        if ((runner == "env" || runner == "sudo") && is_assignment(w)) {
             ++i;
             continue;
         }
         if (!w.empty() && w[0] == '-') {
-            // (Options that take the next word as their value.)
-            const bool takes = (runner == "nice" && w == "-n") || (runner == "sudo" && (w == "-u" || w == "-g" || w == "-C" || w == "-D")) ||
-                               (runner == "ionice" && (w == "-c" || w == "-n")) || (runner == "timeout" && (w == "-s" || w == "-k")) ||
-                               (runner == "env" && (w == "-u" || w == "-C" || w == "-S")) || (runner == "xargs" && (w == "-n" || w == "-I" || w == "-P" || w == "-L")) ||
-                               (runner == "watch" && w == "-n") || (runner == "taskset" && w == "-c");
-            i += takes ? 2 : 1;
+            i += takes_value(runner, w) ? 2 : 1;
             continue;
         }
-        if ((runner == "timeout" || runner == "chrt" || runner == "taskset") && !w.empty() && (std::isdigit(static_cast<unsigned char>(w[0])) || w[0] == '.')) {
-            ++i;  // (timeout's duration, chrt's priority, taskset's mask)
-            continue;
-        }
+        // (timeout's duration, chrt's priority, taskset's mask: one word, a number.)
+        const size_t digit = w.starts_with('.') ? 1 : 0;
+        if ((runner == "timeout" || runner == "chrt" || runner == "taskset") && w.size() > digit && std::isdigit(static_cast<unsigned char>(w[digit]))) ++i;
         break;
     }
-    return i < a.size() ? tool_of(a, i, depth + 1) : std::string();
+    return std::min(i, a.size());
 }
 
 std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
@@ -110,7 +129,7 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
     const std::string_view prog = base_of(a[at]);
     if (prog.empty()) return {};
     if (in(kAlways, prog)) return std::string(prog);
-    if (in(kRunners, prog)) return after_runner(a, at, depth);
+    if (in(kRunners, prog)) return tool_of(a, past_runner(a, at), depth + 1);
     if (in(kShells, prog)) {
         for (size_t i = at + 1; i + 1 < a.size(); ++i) {
             const std::string& w = a[i];
@@ -207,8 +226,9 @@ std::string tool_of(const std::vector<std::string>& a, size_t at, int depth) {
 
 // A command line's words as sh would make them (quotes and backslashes
 // taken off), each command apart: |, ;, &, newline, (, ), `, {, } and
-// $( end one. Variables are left as they are written.
-std::vector<std::vector<std::string>> commands_of(std::string_view line) {
+// $( end one. Variables are left as they are written; `whole`: what is
+// between ${ and }, $( and ) or two ` stays in its word.
+std::vector<std::vector<std::string>> commands_of(std::string_view line, bool whole = false) {
     std::vector<std::vector<std::string>> out(1);
     std::string word;
     bool have = false;
@@ -223,7 +243,20 @@ std::vector<std::vector<std::string>> commands_of(std::string_view line) {
     };
     for (size_t i = 0; i < line.size(); ++i) {
         const char c = line[i];
-        if (c == '\'') {
+        if (whole && (c == '`' || (c == '$' && i + 1 < line.size() && (line[i + 1] == '{' || line[i + 1] == '(')))) {
+            size_t end = i + 1;
+            if (c == '`') {
+                end = line.find('`', end);
+            } else {
+                const char open = line[end], close = open == '{' ? '}' : ')';
+                for (int depth = 0; end < line.size(); ++end)
+                    if ((depth += line[end] == open ? 1 : line[end] == close ? -1 : 0) == 0) break;
+            }
+            end = std::min(end, line.size() - 1);
+            word.append(line.substr(i, end + 1 - i));
+            have = true;
+            i = end;
+        } else if (c == '\'') {
             const size_t close = line.find('\'', i + 1);
             const size_t stop = close == std::string_view::npos ? line.size() : close;
             word.append(line.substr(i + 1, stop - i - 1));
@@ -258,24 +291,41 @@ std::vector<std::vector<std::string>> commands_of(std::string_view line) {
     return out;
 }
 
+// Past a shell's own words before the program: if, then, do, !, ...
+size_t past_shell_words(const std::vector<std::string>& words) {
+    static constexpr std::string_view kWords[] = {"if", "then", "else", "elif", "do", "while", "until", "!", "fi", "done", "esac"};
+    size_t at = 0;
+    while (at < words.size() && in(kWords, words[at])) ++at;
+    return at;
+}
+
 }  // namespace
 
 std::string hardware_tool(const std::vector<std::string>& argv) { return tool_of(argv, 0, 0); }
 
 std::string hardware_tool_in_shell(std::string_view line) {
     for (std::vector<std::string>& words : commands_of(line)) {
-        // (A shell's own words before the program: if, then, do, !, ...)
-        size_t at = 0;
-        while (at < words.size()) {
-            const std::string& w = words[at];
-            if (w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "!" || w == "fi" || w == "done" || w == "esac")
-                ++at;
-            else
-                break;
-        }
+        const size_t at = past_shell_words(words);
         if (at >= words.size()) continue;
         if (at) words.erase(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(at));
         if (std::string t = tool_of(words, 0, 0); !t.empty()) return t;
+    }
+    return {};
+}
+
+std::string program_run(std::string_view line) {
+    // (What a shell does itself before the program: "cd build && ./app", "ulimit -c unlimited; ./app".)
+    static constexpr std::string_view kSettings[] = {"cd", "pushd", "popd", "export", "unset", "set", "ulimit", "umask", "source", "."};
+    for (const std::vector<std::string>& words : commands_of(line, true)) {
+        size_t at = past_shell_words(words);
+        for (;;) {
+            while (at < words.size() && is_assignment(words[at])) ++at;
+            if (at >= words.size() || !in(kRunners, base_of(words[at]))) break;
+            at = past_runner(words, at);
+        }
+        if (at >= words.size() || in(kSettings, words[at])) continue;
+        if (in(kShells, base_of(words[at])) && at + 2 < words.size() && words[at + 1] == "-c") return program_run(words[at + 2]);
+        return std::string(base_of(words[at]));
     }
     return {};
 }
