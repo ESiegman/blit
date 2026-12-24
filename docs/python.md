@@ -312,7 +312,11 @@ blit's to add to: its outputs come with no picture, and still open live.
 
 F5 debugs a Python file with debugpy, run by the project's Python, and the
 Profile tab records it with Python's own profilers: Tachyon or py-spy for
-its time, memray for its memory. [Debugging](debug-and-profile.md#debugging)
+its time, memray for its memory. It also times each line, shown in the
+gutter (`\` y t), says what the threads wait for and what needs the
+interpreter lock (`\` y l), traces every call (`\` y T), and lists the
+objects a program keeps and its reference cycles (`\` y k): see
+[Python programs](debug-and-profile.md#python-programs). [Debugging](debug-and-profile.md#debugging)
 and [Profiling](debug-and-profile.md#profiling) have the rest, including
 attaching to a Python that is already running, and debugging Python and
 native code together.

@@ -18,6 +18,7 @@
 
 #include "fsio.hpp"
 #include "json.hpp"
+#include "pyrun.hpp"
 #include "ninjalog.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
@@ -82,6 +83,15 @@ void mark_own_python(Profile* p) {
     for (size_t i = 1; i < p->funcs.size(); ++i) p->funcs[i].own = !python_library(p->funcs[i].file);
 }
 
+// A profile read from another machine's file: its source files are there.
+void files_on(const std::string& prefix, Profile* out) {
+    for (ProfileFunc& f : out->funcs)
+        if (f.file.starts_with('/')) f.file = prefix + f.file;
+    std::map<std::string, std::map<u32, ProfileLine>> lines;
+    for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
+    out->lines = std::move(lines);
+}
+
 // The Python where a file is, to read it with: the project's virtual
 // environment's (in its folder or one above), else python3.
 constexpr const char* kPythonNear =
@@ -109,6 +119,7 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
     Profile& p = *out;
     const bool lines = root["tool"].str() == "line_profiler";
     std::vector<Profile::Frame> stack;
+    std::map<size_t, std::pair<u64, std::vector<u32>>> by_func;  // (line_profiler's: each function's time, and its lines)
     for (const json::Value s : root["stacks"]) {
         stack.clear();
         const json::Value ids = s.at(0);
@@ -122,8 +133,18 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
         const u64 w = static_cast<u64>(std::max<i64>(0, s.at(1).integer()));
         if (w == 0) continue;  // (a line that ran in no measurable time)
         p.add(stack, w);
-        if (lines && s.size() > 2 && !stack.front().file.empty()) p.lines[std::string(stack.front().file)][stack.front().line].hits += static_cast<u64>(s.at(2).integer());
+        if (lines && s.size() > 2 && !stack.front().file.empty()) {
+            p.lines[std::string(stack.front().file)][stack.front().line].hits += static_cast<u64>(s.at(2).integer());
+            const u32 leaf = static_cast<u32>(ids.at(ids.size() - 1).integer());  // (a frame a line: its function is the first frame of the same name and file)
+            const auto same = std::ranges::find_if(fs, [&](const F& f) { return f.name == fs[leaf].name && f.file == fs[leaf].file; });
+            auto& its = by_func[static_cast<size_t>(same - fs.begin())];
+            its.first += w;
+            its.second.push_back(fs[leaf].line);
+        }
     }
+    if (lines)  // (what a line's share is of: its function's time)
+        for (const auto& [f, its] : by_func)
+            for (const u32 line : its.second) p.lines[fs[f].file][line].whole = its.first;
     if (!p.samples) return *why = std::string(root["note"].str().empty() ? std::string_view("no time in it") : root["note"].str()), false;
     p.unit = "ns";
     p.seconds = std::max(0.0, root["seconds"].number(0));
@@ -1212,14 +1233,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             return *why = "Python could not read it (" + std::string(remote ? "on " + host : "here") + "; is python3 installed?)", false;
         if (!parse_pyprof(text, out, why)) return false;
         if (out->program.empty()) out->program = name;
-        if (remote) {
-            const std::string prefix = remote_prefix(host);
-            for (ProfileFunc& f : out->funcs)
-                if (f.file.starts_with('/')) f.file = prefix + f.file;
-            std::map<std::string, std::map<u32, ProfileLine>> lines;
-            for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
-            out->lines = std::move(lines);
-        }
+        if (remote) files_on(remote_prefix(host), out);
         return true;
     }
     // perf's perf.data, Instruments' .trace: read by the profiler that made it.
@@ -1285,11 +1299,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         // (another machine's samples: their source files are that machine's)
         if (std::string host, there; split_remote(path, &host, &there)) {
             const std::string prefix = remote_prefix(host);
-            for (ProfileFunc& f : out->funcs)
-                if (f.file.starts_with('/')) f.file = prefix + f.file;
-            std::map<std::string, std::map<u32, ProfileLine>> lines;
-            for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
-            out->lines = std::move(lines);
+            files_on(prefix, out);
             if (out->isa) {
                 auto isa = std::make_shared<IsaSamples>();
                 for (const auto& [file, by_line] : *out->isa) (*isa)[file.starts_with('/') ? prefix + file : file] = by_line;
@@ -1333,6 +1343,14 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             return ok;
         }
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);
+        // (What blit's runner of a Python program wrote: each line's time, or its threads' waits.)
+        if (const std::string_view start = t.substr(0, 64); start.find("\"blit_pyprof\"") != std::string_view::npos || start.find("\"blit_pyrun\"") != std::string_view::npos) {
+            const bool ok = start.find("\"blit_pyprof\"") != std::string_view::npos ? parse_pyprof(t, out, why) : pyrun_waits_profile(t, out, why);
+            if (ok) mark_own_python(out);
+            if (ok && out->program.empty()) out->program = std::string(base_of(path));
+            if (std::string host, there; ok && split_remote(path, &host, &there)) files_on(remote_prefix(host), out);
+            return ok;
+        }
         if (t.find("\"elapsed_time_sec\"") != std::string_view::npos && t.find("\"files\"") != std::string_view::npos) return parse_scalene(std::move(text), out, why);
         const bool ok = parse_speedscope(std::move(text), out, why);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));

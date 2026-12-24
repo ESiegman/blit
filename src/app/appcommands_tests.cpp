@@ -82,6 +82,10 @@ BLIT_COMMANDS(Profile, 2150) {
         profiling().prof_set("kind", "waiting");
         profiling().prof_record();
     });
+    cmds.own("Time each line of a Python program (line_profiler)", {}, [this] { profiling().prof_python("lines"); });
+    cmds.own("Trace a Python program's calls (VizTracer)", {}, [this] { profiling().prof_python("calls"); });
+    cmds.own("Show what a Python program's threads wait for (the interpreter lock)", {}, [this] { profiling().prof_python("waiting"); });
+    cmds.own("Show what a Python program keeps, and its reference cycles", {}, [this] { profiling().prof_python("objects"); });
     cmds.own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
     cmds.own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
     cmds.own("Benchmark commands\xE2\x80\xA6", {}, [this] { cmd_bench().ask(); });

@@ -956,6 +956,10 @@ if(BLIT_DEV)
   add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp)
   target_link_libraries(blit_archrules_test PRIVATE blit_lsp blit_core)
   add_test(NAME archrules COMMAND blit_archrules_test ${CMAKE_SOURCE_DIR})
+  # What a Python program's threads waited for and what it kept: blit's runner's JSON read, the reports (tests/pyrun_test.cpp).
+  add_executable(blit_pyrun_test tests/pyrun_test.cpp src/editor/pyrun.cpp)
+  target_link_libraries(blit_pyrun_test PRIVATE blit_core)
+  add_test(NAME pyrun COMMAND blit_pyrun_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
@@ -1764,6 +1768,7 @@ if(BLIT_DEV)
     blit_drive_test(agent)
     blit_drive_test(profile)
     blit_drive_test(profviews)
+    blit_drive_test(pyprof)
     blit_drive_test(term)
     # (Recording a profile, watching programs in a terminal and taking in a
     # notebook's 20 MB of output go by time: run alone, they are not slowed
