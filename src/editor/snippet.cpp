@@ -150,7 +150,7 @@ Snippet parse_once(std::string_view body, const SnippetVars& vars, const std::ma
     // 1, 2 ... in order; then $0, or (none) the end.
     for (auto& [index, st] : p.stops)
         if (index != 0) s.stops.push_back(std::move(st));
-    if (const auto zero = p.stops.find(0); zero != p.stops.end()) s.stops.push_back(std::move(zero->second));
+    if (const auto zero = p.stops.find(0); zero != p.stops.end()) s.stops.push_back(std::move(zero->second)), s.ends = true;
     else s.stops.push_back({0, {{static_cast<u32>(s.text.size()), static_cast<u32>(s.text.size())}}, {}});
     return s;
 }

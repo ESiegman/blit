@@ -38,6 +38,7 @@ namespace blit {
 class ScriptStore;  // (scriptstore.hpp)
 class LuaDebugger;  // (luadebug.hpp)
 class ScriptTrace;  // (scripttrace.hpp)
+struct NumPlot;     // (numplot.hpp)
 
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR.
 std::string plugins_dir(const std::string& data_dir);
@@ -317,8 +318,19 @@ struct ScriptUi {
         std::string trigger, body, desc;
         std::vector<std::string> langs;
         std::string owner;
+        // Worked out by Lua: a function that gives the body (kNoRef: `body`
+        // is it), and those that fill in a stop as the cursor comes to it.
+        u64 id = 0;  // (its own, never used again: a snippet under way asks for its functions by it)
+        int body_fn = kNoRef;
+        std::vector<std::pair<u32, int>> fills;  // (the stop's number, the function)
     };
     std::vector<OwnSnippet> snippets;
+    u64 snippet_ids = 0;
+    void snippet_unref(OwnSnippet& x) {
+        unref(x.body_fn);
+        for (auto& [stop, fn] : x.fills) unref(fn);
+        x.fills.clear();
+    }
     // Postfix templates of one's own (blit.postfix; postfix.hpp says what
     // each has).
     struct OwnPostfix {
@@ -579,6 +591,17 @@ struct ScriptUi {
     // The finder box, asked for by blit.ui.select or blit.ui.input.
     int pick_fn = kNoRef, pick_items = kNoRef;
     std::string pick_owner;  // (the plugin that opened it: it shuts with that plugin)
+    // Its preview's function, the row it was last asked about (from 0; -1:
+    // none yet), and which asking that was: an answer to an earlier one is
+    // dropped.
+    int pick_preview = kNoRef;
+    i64 pick_previewed = -1;
+    u64 pick_asking = 0, pick_answered = 0;
+    void pick_unref() {
+        unref(pick_fn), unref(pick_items), unref(pick_preview);
+        pick_previewed = -1;
+        ++pick_asking;
+    }
     u64 writing = 0;  // the document whose write handlers are running (a save they make fires none)
     // Documents a script call has changed: its changes there are one undo step, closed when it returns.
     std::vector<u64> grouped;
@@ -708,6 +731,12 @@ struct ScriptUi {
         u32 indent = 0;
         bool heading = false;  // a heading: not chosen by the arrows
         std::vector<std::pair<std::string, std::pair<u32, u32>>> spans;  // text in pieces, each its ink and style (in place of text)
+        std::shared_ptr<const NumPlot> plot;  // a plot under its text (or alone), so many lines of text high
+        std::string plot_wrong;               // (why what it gave is no plot)
+        u32 plot_lines = 0;
+        // The lines it takes: its text's, and its plot's.
+        u32 text_lines() const { return plot_lines && text.empty() && icon.empty() && detail.empty() ? 0 : 1; }
+        u32 lines() const { return text_lines() + plot_lines; }
     };
     struct Panel {
         std::string id, title, icon, owner;
@@ -732,7 +761,14 @@ struct ScriptUi {
         int rows_ref = kNoRef;  // the rows as Lua has them (what the functions are given)
         std::vector<PanelRow> rows;
         u32 sel = 0, top = 0;
-        u32 list_y = 1, body = 0;  // (the side panel's: the row the list starts on, how many it shows)
+        u32 list_y = 1, body = 0;  // (the side panel's: the line the list starts on, how many lines it has)
+        // Where its plots are in the side panel's cells, as last drawn.
+        struct PlotAt {
+            u32 row = 0;  // (of rows)
+            u32 line = 0, col = 0, cols = 0, lines = 0;  // its first line and column there, and how many of each
+            u32 shown = 0;                               // how many of the lines are in the panel (the last one's may not all be)
+        };
+        std::vector<PlotAt> plots;
         int scroll = 0;  // (the right strip's, in pixels)
         bool rendered = false;   // render() has been called since it was shown or asked to be
         bool shown = false;      // on show as it was last drawn (PanelShow and PanelHide are told of changes)

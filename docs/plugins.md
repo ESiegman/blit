@@ -388,7 +388,7 @@ front):
 | `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
 | `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `context` (where: `terminal`, `files`, `git`, a panel's id; see above), `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
 | `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
-| `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
+| `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); `body` is text or a function that gives it; opts: `lang` (a language or a list of them; none: every one), `desc`, `fill` (functions that work out what goes in at a stop: [Snippets that Lua fills in](#snippets-that-lua-fills-in)) |
 | `blit.postfix(name, body, opts)` | a postfix template of one's own (`expr.name` becomes `body`, a snippet with `$EXPR` or `$OPERAND` in it); opts: `lang` as above, `desc`, `takes` (`"value"`, `"statement"` or `"whole"`: [Postfix templates](code.md#postfix-templates)) |
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
 | `blit.cmd(line)`, `blit.normal(keys)`, `blit.feed(keys, remap)` | a command line, Vim keys, keys as if typed |
@@ -432,7 +432,7 @@ front):
 | `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
-| `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
+| `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default`, and `preview` for the picker ([A picker with a preview](#a-picker-with-a-preview)) |
 | `blit.ui.status(text)` | text on the right of the status bar (of Vim's bottom line, with the bar off) |
 | `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line; after a line longer than the split is wide, moved back to a cell after its text and cut at the edge, never drawn over it), `note_ink`, `inline` (text drawn before the character at `col1`, which it moves aside; the file does not change) and `inline_ink`, (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
 | `blit.marks.add(id, fn_or_spec)`, `blit.marks.remove(id)`, `blit.marks.refresh(id, buf)` | marks worked out for the lines on screen; see [Marks for the lines on screen](#marks-for-the-lines-on-screen) |
@@ -726,7 +726,8 @@ is a buffer, or `{ start =, step = }` for even places; without it they are
 the rows' places. `title` names the tab, and `markers = true` draws points
 and no line. It gives the tab's number: given back as `doc`, the plot is
 drawn there again, for data that is still coming. The tab is a
-[table](files.md) with its plot open, so its keys work on it. The
+[table](files.md) with its plot open, so its keys work on it. A panel's
+row can have a plot too ([Plots in a panel](#plots-in-a-panel)). The
 plot reads the buffers' own memory; writing to a buffer that is plotted
 makes the script a copy first, so the plot stays as it was.
 
@@ -871,6 +872,90 @@ A plugin's Lua can be tested with no window: `blit --lua-test` runs every
 `*_test.lua` under `tests/lua` (or the folders named) with init.lua's
 `blit` table, and `blit --lua script.lua` runs a script the same way. See
 [No window: scripts and tests](commands.md#no-window-scripts-and-tests).
+There a test also has `ui`, which uses the plugin's picker, panel and
+snippets as a person would.
+
+[examples/plugins/modules](../examples/plugins/modules) is a whole plugin
+to copy from: a picker of a folder's Verilog and VHDL modules with their
+source beside it, a panel that plots how many ports each has, a snippet
+that copies a module's ports, and the tests of all three:
+
+```bash
+blit --clean --lua-test examples/plugins/modules
+```
+
+### A picker with a preview
+
+`preview` in `blit.ui.select`'s options is a function that is given the
+item chosen and its number, and gives what to show of it. It is shown
+where Cmd+P shows a file: beside the list where there is room, under it
+where there is not, and nowhere with `blit.opt.search.preview = false`.
+
+```lua
+blit.ui.select(modules, {
+  prompt = "Module",
+  format = function(m) return m.name end,
+  preview = function(m) return { file = m.path, line = m.line } end,
+}, function(m) if m then blit.open(m.path) end end)
+```
+
+It gives one of these:
+
+| | |
+|---|---|
+| text, or a list of lines | shown as it is |
+| `{ text = …, filetype = "cpp" }` (or `lines = {…}`) | in that language's colours, where its grammar is installed; `line = N` marks a line and brings it into view |
+| `{ file = path, line = N }` | the file, read in the background, with line N marked |
+| nil | nothing, or what `done` is given later |
+
+`preview(item, i, done)`: a preview that has to be waited for (a program's
+output, a page) gives nothing at once and calls `done(what)` when it has
+it. It is dropped if another row has been chosen since. The function is
+called once for each row the arrows stop at, on the thread that draws, so
+it has the time a key's handler has (`blit.opt.script.input_timeout_ms`).
+One that fails says so once and is not called again for that picker.
+
+### Snippets that Lua fills in
+
+`fill` in `blit.snippet`'s options has a function for each stop whose text
+is worked out rather than typed. It is called when Tab arrives at the
+stop, so it knows what was typed in the stops before it:
+
+```lua
+blit.snippet("inst", "${1:module} u_$1 (\n\t${2:.port(signal)}\n);", {
+  lang = { "verilog", "systemverilog" },
+  fill = {
+    [2] = function(c)
+      local ports = ports_of(c.stops[1])          -- your own: { "clk", "rst", ... }, or nil
+      if not ports then return nil end            -- the placeholder stays
+      local out = {}
+      for i, p in ipairs(ports) do out[i] = (".%s(${%d:%s})"):format(p, i, p) end
+      return table.concat(out, ",\n")
+    end,
+  },
+})
+```
+
+What it gives is a snippet itself, with stops of its own: Tab goes through
+them and then on to the outer one's next. Text that may have a `$`, a `}`
+or a `\` in it goes through `c.plain(text)`. An empty text is put in and
+passed over, and nil leaves the placeholder. Shift+Tab goes back; when Tab
+comes to the stop again and its function gives the same as before, what was
+typed in it since is kept. Stop 0 is where the snippet ends.
+
+The body can be a function too, called when the snippet goes in: it gives
+the body, or nil to put nothing in. Both are given a table:
+
+| | |
+|---|---|
+| `c.buf`, `c.file`, `c.filetype` | the file it goes into |
+| `c.line`, `c.col` | where |
+| `c.selection`, `c.trigger` | the text that was selected, and the word that put it in |
+| `c.stop`, `c.text`, `c.stops` | for a stop: its number, its placeholder, and the text of each stop now, by number |
+| `c.plain(text)` | the text as a snippet with no stops in it |
+
+A function that fails says why and its placeholder stays. These snippets
+are in the completion list and in "Insert a snippet…" as any others are.
 
 ### Panels, buttons and the menu
 
@@ -915,7 +1000,8 @@ A row is text, or a table: `text`, `detail` (after it, quieter), `icon`
 `heading` (a row the arrows pass over: bold and muted unless `ink` says otherwise), `spans` (text in pieces of
 their own ink: `{ {"main", "strong"}, {" 3 files", "muted"} }`), and any
 fields of one's own; the functions are given the row as it was given and
-its number. The panel's options: `title`, `icon`, `side`, `order` (among
+its number. A row with `plot` has a plot under its text, or is only the
+plot if it has none (see [Plots in a panel](#plots-in-a-panel)). The panel's options: `title`, `icon`, `side`, `order` (among
 the plugins' panels on that side), `subtitle` (the line over the rows),
 `empty`, `badge` and `badge_ink` (on its button), `render`, `rows`, `open`,
 `select`, `menu`, `keys` (a list as above, or `{ x = fn }`), `actions`
@@ -927,6 +1013,27 @@ fields)` changes what it is given; `blit.panel.show(id, { focus = true })`,
 are the row chosen; `badge(id, text, ink)`; `remove(id)`; `list()`. With
 the keyboard in a panel the arrows, `j` and `k`, Home, End and the page
 keys move, Enter opens, `m` is the menu, and Esc leaves it.
+
+#### Plots in a panel
+
+A row's `plot` takes what [`blit.plot`](#buffers-of-numbers-and-plots)
+takes: a buffer, or a table of named ones with `x`, `title` and `markers`.
+`height` is how many lines it has, 8 unless said (3 to 40).
+
+```lua
+local load = blit.buffer.new("f64", 60)
+blit.panel.add("load", {
+  title = "Load", side = "right",
+  rows = { { text = "Last minute", plot = { { "load", load }, x = { start = -59, step = 1, name = "s" } }, height = 10 } },
+  open = function(row) blit.plot(row.plot) end,     -- Enter: the same plot in a tab, to zoom and measure in
+})
+```
+
+The picture is drawn in the background and again when the panel is a new
+width or the theme changes. It shows the numbers as they were when the
+panel was given its rows: after writing to a buffer, call
+`blit.panel.refresh(id)` (with `render`) or `blit.panel.set`. A plot that
+cannot be drawn says why in its place, and the other rows are shown.
 
 **Inks** are the theme's, by name: `muted`, `accent`, `error`, `warning`,
 `info`, `hint`, `added`, `changed`, and for text `heading`, `strong`,

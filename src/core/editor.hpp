@@ -192,9 +192,9 @@ public:
     bool on_primary() const { return active_ < 0 || active_ == primary_at_; }
 
     // Ranges kept in step with the text (a snippet's tab stops): an insert
-    // before one moves it, one at its end or inside it makes it longer, one
-    // at its start moves it on (unless it is `sticky`, the stop being
-    // filled in, which then takes it); what is taken out of one is gone from
+    // before one moves it, one inside it makes it longer, and one at its start
+    // or its end is the `sticky` one's, the stop being filled in (an empty one
+    // there stays before it if it comes before it in the list); what is taken out of one is gone from
     // it. An undo or a redo, or opening a file, drops them all.
     struct Span {
         u64 a = 0, b = 0;

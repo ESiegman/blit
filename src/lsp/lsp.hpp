@@ -115,6 +115,7 @@ struct CompletionItem {
     // The item as the server sent it, to ask it for the rest
     // (completionItem/resolve) when it says little; empty once asked.
     std::string resolve;
+    u64 own = 0;  // a script's snippet (blit.snippet), by its number: its functions fill it in
     // A postfix template (postfix.hpp), and the other names a server has for
     // it, between spaces: what is not listed again.
     bool postfix = false;

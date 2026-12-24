@@ -130,6 +130,11 @@ public:
     virtual int script_pcall(lua_State* L, int nargs, int nres) = 0;
     virtual void script_again() = 0;
     virtual std::string script_file_named(const std::string& chunk) = 0;
+    // A snippet of a script's, by its number (ScriptUi::OwnSnippet::id): its
+    // body as its function gives it (stop -1), or what goes in at a stop, a
+    // snippet's body too. False when it has no such function, or it gave
+    // nothing (or failed, and the error was said).
+    virtual bool script_snippet(u64 id, i64 stop, const ScriptSnippetAsk& ask, std::string* body) = 0;
 
     // init.lua's path.
     virtual std::string init_path() = 0;
