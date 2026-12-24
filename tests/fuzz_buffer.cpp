@@ -40,6 +40,7 @@
 #include "buildmatch.hpp"
 #include "buildread.hpp"
 #include "config.hpp"
+#include "settingdocs.hpp"
 #include "diagram.hpp"
 #include "raster.hpp"
 #include "dap.hpp"
@@ -4906,39 +4907,26 @@ void script_test() {
         check(said.empty(), "a setting set to what it reads");
     }
     check(config_get(base, "font").kind == ConfigValue::kNone && config_get(base, "themes.blit-dark.background").kind == ConfigValue::kNone, "sections and colours are not one value");
-    // Every setting has its commented-out line in init.example.lua, which is
-    // where the settings screen takes its heading and its description from
-    // (a setting the template leaves out is listed under "others", unsaid),
-    // and the template names no setting that is not one.
+    // Every setting has its words and its place in settingdocs.cpp, once,
+    // which init.example.lua and the settings screen are made from, and it
+    // describes nothing that is not a setting.
     {
-        static const char kTemplate[] = {
-#embed "../init.example.lua" suffix(, )
-            0};
-        const std::string_view tmpl(kTemplate, sizeof kTemplate - 1);
-        std::vector<std::string> named;
-        for (size_t at = 0; at < tmpl.size();) {
-            size_t end = tmpl.find('\n', at);
-            if (end == std::string_view::npos) end = tmpl.size();
-            std::string_view line = tmpl.substr(at, end - at);
-            at = end + 1;
-            if (!line.starts_with("-- blit.opt.")) continue;
-            line.remove_prefix(12);
-            const size_t eq = line.find_first_of(" =[");
-            if (eq != std::string_view::npos) named.emplace_back(line.substr(0, eq));
+        std::vector<std::string_view> named;
+        for (const SettingPart& p : setting_parts()) {
+            if (p.kind != SettingPart::kSet) continue;
+            const bool known = std::ranges::find(config_keys(), std::string_view(p.key)) != config_keys().end();
+            if (!known) std::fprintf(stderr, "settingdocs.cpp describes %s, which is not a setting\n", p.key);
+            check(known, "settingdocs.cpp describes only settings");
+            check(std::ranges::find(named, std::string_view(p.key)) == named.end(), "a setting is described once");
+            named.emplace_back(p.key);
         }
         for (const char* k : config_keys()) {
-            const bool there = std::ranges::find(named, std::string(k)) != named.end();
-            if (!there) std::fprintf(stderr, "init.example.lua has no line for %s\n", k);
-            check(there, "every setting is in init.example.lua");
+            const bool said = !setting_about(k).empty();
+            if (!said) std::fprintf(stderr, "settingdocs.cpp does not say what %s does\n", k);
+            check(said, "every setting is described");
         }
-        for (const std::string& k : named) {
-            // (tables of several: a server's, a grammar's, a theme's, a forge's; "theme" sets both)
-            const bool table = k == "theme" || k.starts_with("lsp.servers.") || k.starts_with("syntax.grammars.") || k.starts_with("themes.") || k == "syntax.styles" ||
-                               k == "git.forges" || k == "git.forge_urls" || k == "lsp.servers";
-            const bool known = table || std::ranges::find(config_keys(), std::string_view(k)) != config_keys().end();
-            if (!known) std::fprintf(stderr, "init.example.lua names %s, which is not a setting\n", k.c_str());
-            check(known, "init.example.lua names only settings");
-        }
+        const std::string& t = settings_template();
+        check(t.starts_with("-- blit's settings") && t.find("\n-- blit.opt.font.size = 13 ") != std::string::npos, "the template: a setting at its default");
     }
     // One setting at a time: checked, and what is wrong leaves the rest.
     Config c = base;

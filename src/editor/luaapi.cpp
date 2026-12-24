@@ -17,6 +17,7 @@
 #include "luamarks.hpp"
 #include "sample.hpp"
 #include "scriptdoc.hpp"
+#include "settingdocs.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -2044,7 +2045,195 @@ const luaL_Reg kUi[] = {{"float", api<Api::float_open>}, {"set", api<Api::float_
                         {"status", api<Api::status>},    {"select", api<Api::ui_select>}, {"input", api<Api::ui_input>},
                         {nullptr, nullptr}};
 
-BLIT_LUA(ui, 100, kUi)
+namespace {
+const LuaDocs kUiDocs{
+    "Boxes over the text, pickers and questions.",
+    {
+        {"float", R"lua(fun(content: string|string[], opts?: { title?: string, at?: "cursor"|"center"|"editor"|"top-right"|"bottom-right", row?: integer, col?: integer, width?: integer, height?: integer, close?: "esc"|"move"|"never", timeout?: integer, ink?: string }): integer)lua",
+         R"lua(Shows a box of text and gives its number. `at = "editor"` places it by `row` and `col`, and `close` says what shuts it.)lua"},
+        {"set", "fun(id: integer, content: string|string[])",
+         "Puts other text in a box."},
+        {"close", "fun(id: integer): boolean",
+         "Shuts a box. False when it was not there."},
+        {"status", "fun(text: string)",
+         "Shows text on the right of the status bar, or of Vim's bottom line where the bar is off."},
+        {"select", "fun(items: any[], opts: blit.SelectOptions|fun(item: any, i?: integer), fn?: fun(item: any, i?: integer))",
+         "Offers a list in the box that finds things, and calls the function with the item chosen, or nil. `format` gives an item's text, and `preview` what to show of it ([A picker with a preview](plugins.md#a-picker-with-a-preview))."},
+        {"input", "fun(opts: { prompt?: string, default?: string }|fun(text?: string), fn?: fun(text?: string))",
+         "Asks for a line of text, and calls the function with it, or nil."},
+    },
+    R"lua(---@class blit.Preview
+---@field text string?
+---@field lines string[]?
+---@field file string?
+---@field line integer?
+---@field filetype string?
+
+---@class blit.SelectOptions
+---@field prompt string?
+---@field format (fun(item: any): string)? An item's text in the list.
+---@field preview (fun(item: any, i: integer, done: fun(what?: string|string[]|blit.Preview)): string|string[]|blit.Preview|nil)? What to show beside the list of the item chosen: given back, or later to `done`.
+)lua"};
+const LuaDocs kTopDocs{
+    "blit's own functions and values, in the table `blit`. Lines are numbered from 1 and -1 is the last; columns are bytes from 1; `buf` is a document's number, and 0 or nil is the one in front.",
+    {
+        {"opt", "blit.opt",
+         "Every setting, read and set by its name: `blit.opt.font.size = 14`. [init.example.lua](../init.example.lua) lists them all with what each does."},
+        {"keys", "table<string, string|string[]|false>",
+         R"lua(A command's own keys, by its name in the command search: `blit.keys["Show Build"] = "<C-S-y>"`, a list for more than one, `false` for none. See [A command's own keys](plugins.md#a-commands-own-keys).)lua"},
+        {"g", "table",
+         "A table for values of your own, there for every script while blit runs."},
+        {"gpu", "{ engines: table<string, string[]>, insns: table<string, string> }",
+         "The GPU's tools on each machine (`engines.here` for this one), each the words its command starts with, and your own words for instructions the ISA tab shows (`insns`, by how their names start)."},
+        {"version", "string",
+         R"lua(blit's version, `"1.4.0"`.)lua"},
+        {"lua_version", "string",
+         R"lua(Lua's version, `"Lua 5.5.0"`.)lua"},
+        {"config_dir", "string",
+         "The folder init.lua is in."},
+        {"data_dir", "string",
+         "The folder blit keeps plugins and syntax grammars in."},
+        {"notify", R"lua(fun(text: string, level?: "info"|"warn"|"error"))lua",
+         "Shows a message at the bottom right, and keeps it for `:messages`."},
+        {"messages", "fun(): string[]",
+         "The last messages, as `:messages` shows them."},
+        {"cmd", "fun(line: string)",
+         "Runs a command line, as typed after `:`."},
+        {"run", "fun(name: string): boolean",
+         "Runs a command of the command search by its name, or by the start of it. False when there is none."},
+        {"normal", "fun(keys: string)",
+         "Runs keys as Vim's own, with no mappings. An error when Vim's modes are off."},
+        {"feed", "fun(keys: string, remap?: boolean)",
+         "Takes keys as if they were typed; with `remap`, mappings apply to them."},
+        {"mode", "fun(): string",
+         R"lua(Vim's mode: `n`, `no` (an operator waits), `i`, `R`, `v`, `V`, `"\x16"` (a block) or `c`.)lua"},
+        {"count", "fun(): integer",
+         "The count typed before the mapping that is running."},
+        {"map", "fun(modes: string, lhs: string, rhs: string|fun(), opts?: { desc?: string, remap?: boolean, context?: string, buffer?: boolean|integer })",
+         R"lua(Maps keys to other keys or to a function, in the modes named (`n`, `i`, `v`, `x`, `o`, `c`; `""` for n, v and o). `context` is where it holds (`terminal`, `files`, `git`, a panel's id: [Keys in one place](plugins.md#keys-in-one-place-contexts)); `buffer` keeps it to one document, over everyone's, until that is shut.)lua"},
+        {"unmap", "fun(modes: string, lhs: string, opts?: { context?: string, buffer?: boolean|integer })",
+         "Takes a mapping away. A `context` or a `buffer` is given as it was to `blit.map`."},
+        {"maps", "fun(): { mode: string, lhs: string, rhs: string, desc: string, context: string, plugin: string }[]",
+         "Every mapping there is, and whose it is."},
+        {"snippet", "fun(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })",
+         "Adds a snippet: Tab after `trigger` puts `body` in, a text or a function that gives it. `lang` is a language or several (none: every one), and `fill` has functions that work out a stop's text ([Snippets that Lua fills in](plugins.md#snippets-that-lua-fills-in))."},
+        {"postfix", R"lua(fun(name: string, body: string, opts?: { lang?: string|string[], desc?: string, takes?: "value"|"statement"|"whole" }))lua",
+         "Adds a postfix template: `expr.name` becomes `body`, a snippet with `$EXPR` or `$OPERAND` in it. See [Postfix templates](code.md#postfix-templates)."},
+        {"command", "fun(name: string, run: string|fun(args: { args: string, fargs: string[], bang: boolean, line1: integer, line2: integer }), opts?: { nargs?: string|integer, bang?: boolean, range?: boolean, desc?: string, title?: string })",
+         "Adds a command, `:Name`, that runs a command line or a function. `nargs` is `0`, `1`, `?`, `+` or `*`; `title` is its name in the command search, which `blit.run` and the command menu find it by."},
+        {"delcommand", "fun(name: string)",
+         "Takes a script's `:Name` away."},
+        {"on", "fun(events: string|string[], opts: { pattern?: string|string[], once?: boolean, group?: string }|fun(e: blit.Event), fn?: fun(e: blit.Event)): integer",
+         "Calls a function when one of blit's events comes ([the events](plugins.md#scripts-and-plugins)). Its number is for `blit.off`."},
+        {"off", "fun(which: integer|string)",
+         "Takes away the handler with that number, or every handler of a group."},
+        {"group", "fun(name: string): string",
+         "Takes away the handlers of that group and gives its name back, so that a file run again does not add its handlers twice."},
+        {"emit", "fun(name: string, data?: any)",
+         "Sends the event `User` now, with `match` the name and `data` as it is given."},
+        {"defer", "fun(ms: integer, fn: fun()): integer",
+         "Calls a function once, after so many milliseconds. Its number is for `blit.stop`."},
+        {"every", "fun(ms: integer, fn: fun()): integer",
+         "Calls a function again and again, every so many milliseconds. Its number is for `blit.stop`."},
+        {"schedule", "fun(fn: fun()): integer",
+         "Calls a function as soon as what runs now is done."},
+        {"stop", "fun(id: integer)",
+         "Stops a timer of `blit.defer`, `blit.every` or `blit.schedule`."},
+        {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: number, stdout?: fun(text: string), stderr?: fun(text: string), show?: boolean }, on_exit?: fun(r: { code: integer, stdout: string, stderr: string })): { code: integer, stdout: string, stderr: string }|integer",
+         "Runs a program in the background and calls `on_exit` when it ends; its number is for `blit.kill`. Without `on_exit` it is waited for, and what it gave is returned. `host` runs it on another machine, by blit's agent there (a host as `ssh://HOST/` names it), `cwd` is a folder there or here, and `stdout` and `stderr` are called with the output as it comes. One that fails is kept for `:messages` (which plugin ran it, its code, its error output); with `show`, what any of them printed is, and a failure is shown too."},
+        {"kill", "fun(id: integer): boolean",
+         "Stops a program of `blit.system`, or a request of `blit.http`. False when it has ended."},
+        {"machine", "fun(opts?: { host?: string, most?: integer }): table",
+         "One look at this machine, or with `host` at another: `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total` and `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`)."},
+        {"memory", "fun(): { used: integer, peak: integer, limit: integer, buffers: integer }",
+         "What the scripts' Lua holds, in bytes: now, at its most, and the most it may (`blit.opt.script.memory_mb`). `buffers` is what `blit.buffer`'s numbers take beside `used`. See [Limits and hardware](plugins.md#limits-and-hardware)."},
+        {"buf", "fun(): integer",
+         "The number of the document in front."},
+        {"bufs", "fun(): integer[]",
+         "The numbers of every open document."},
+        {"info", "fun(buf?: integer): { id: integer, path: string, name: string, language: string, lines: integer, bytes: integer, modified: boolean, readonly: boolean }",
+         "What a document is: its file, its language, its size, and whether it has changes that are not saved."},
+        {"lines", "fun(buf: integer?, first: integer, last: integer): string[]",
+         "The lines `first` to `last`, both of them in."},
+        {"set_lines", "fun(buf: integer?, first: integer, last: integer, lines: string[])",
+         "Puts these lines in place of `first` to `last`. With `last = first - 1` they go in before `first`."},
+        {"text", "fun(buf?: integer): string",
+         "A document's whole text."},
+        {"insert", "fun(text: string)",
+         "Puts text in at the cursor as if typed, over what is selected."},
+        {"cursor", "fun(): integer, integer",
+         "The cursor's line and column."},
+        {"set_cursor", "fun(line: integer, col?: integer)",
+         "Moves the cursor, to the line's start unless a column is given."},
+        {"selection", "fun(): string?, integer?, integer?, integer?, integer?",
+         "The text selected and where it is (line, column, and the line and column after its end), or nil."},
+        {"open", "fun(path: string): integer?",
+         "Opens a file, or a script's document by its address (`lua://NAME/...`), and gives its number."},
+        {"save", "fun(buf?: integer)",
+         "Saves a document, as Cmd+S does."},
+        {"close", "fun(buf?: integer, force?: boolean): boolean?",
+         "Closes a document's tab. Unsaved changes are asked about first; with `force` they are thrown away."},
+        {"workdir", "fun(): string",
+         "The folder blit works in."},
+        {"set_workdir", "fun(dir: string)",
+         R"lua(Works in another folder, as "Open a folder" does.)lua"},
+        {"ns", "fun(name: string): integer",
+         "The number of a namespace, made when it is new: marks and problems belong to one, so that a script takes away only its own."},
+        {"mark", "fun(buf: integer, ns: integer, line: integer, first?: integer, last?: integer, opts?: blit.MarkOptions)",
+         "Marks columns `first` to `last` of a line. The options say how (`kind`), and add words after the line (`note`), text before the column (`inline`; the file does not change) or a sign in the gutter (`sign`; a click on it is the event `SignClick`). A note after a line longer than the split is wide is moved back to a cell after its text and cut at the edge."},
+        {"clear_marks", "fun(buf: integer?, ns: integer)",
+         "Takes away a namespace's marks in a document."},
+        {"plot", "fun(of: blit.Buffer|{ x?: blit.Buffer|{ name?: string, start?: number, step?: number }, title?: string, markers?: boolean, doc?: integer }, opts?: { title?: string, markers?: boolean, doc?: integer }): integer",
+         R"lua(Plots a buffer, or several (`{ {"name", buffer}, ..., x = ... }`), in a tab, and gives the tab's number; given back as `doc`, the plot is drawn there again. See [Buffers of numbers and plots](plugins.md#buffers-of-numbers-and-plots).)lua"},
+        {"plug", "fun(spec: string|{ [1]: string, name?: string, rev?: string }): string",
+         R"lua(Uses a plugin, `"owner/name"` on GitHub or a git URL, and gives its name; `:PlugInstall` fetches it.)lua"},
+        {"reload", "fun()",
+         "Runs init.lua and the plugins again from the start."},
+        {"has", "fun(what: string): boolean",
+         R"lua(Whether this blit has a table, a function or an event, or is new enough: `blit.has("lsp.request")`, `blit.has("GitStatus")`, `blit.has("version>=1.4")`.)lua"},
+        {"inspect", "fun(value: any, depth?: integer): string",
+         "A value as text, its tables written out."},
+        {"split", "fun(s: string, sep: string, plain?: boolean): string[]",
+         "The pieces of a text between each `sep`, a Lua pattern or, with `plain`, the text itself."},
+        {"trim", "fun(s: string): string",
+         "A text without the white space at either end."},
+        {"calc", "fun(expr: string): number?, string?",
+         "What the calculator makes of an expression, or nil and why it cannot. See [Numbers and the calculator](files.md#numbers-and-the-calculator)."},
+        {"clipboard_history", "fun(): string[]",
+         "What was copied and yanked, newest first."},
+    },
+    R"lua(---@class blit.Event
+---@field event string
+---@field buf integer
+---@field file string
+---@field match string
+---@field data any
+
+---@class blit.MarkOptions
+---@field kind? "match"|"select"|"error"|"warning"|"info"|"hint"
+---@field note? string
+---@field note_ink? string
+---@field sign? string
+---@field sign_ink? string
+---@field inline? string
+---@field inline_ink? string
+
+---@class blit.SnippetPlace
+---@field buf integer
+---@field file string
+---@field filetype string
+---@field line integer
+---@field col integer
+---@field selection string
+---@field trigger string
+---@field stop integer?
+---@field text string?
+---@field stops table<integer, string>?
+---@field plain fun(text: string|number): string The text with nothing in it a stop or a variable.
+)lua"};
+}  // namespace
+
+BLIT_LUA(ui, 100, kUi, kUiDocs)
 
 // Lua of blit's own, run with the table `blit` once it is made.
 const char* const kPrelude = R"lua(
@@ -2207,6 +2396,27 @@ void push_json_text(lua_State* L, std::string text) {
 
 namespace blit {
 
+namespace {
+// What a function does, for a hover: a link's words without its address, which is the manual's.
+std::string said_plainly(std::string_view md) {
+    std::string out;
+    for (size_t at = 0; at < md.size();) {
+        const size_t open = md.find('[', at), mid = open == std::string_view::npos ? open : md.find("](", open), end = mid == std::string_view::npos ? mid : md.find(')', mid);
+        if (end == std::string_view::npos) return out.append(md.substr(at));
+        if (md.substr(open + 1, mid - open - 1).find('[') != std::string_view::npos) {  // (a bracket of the words')
+            out.append(md.substr(at, open + 1 - at));
+            at = open + 1;
+            continue;
+        }
+        out.append(md.substr(at, open - at)).append(md.substr(open + 1, mid - open - 1));
+        at = end + 1;
+    }
+    return out;
+}
+}  // namespace
+
+const LuaDocs& lua_top_docs() { return script::kTopDocs; }
+
 // blit's Lua API as lua-language-server reads a library ("---@meta"): each
 // of blit's functions, and every setting of blit.opt with its type and the
 // template's words for it. Written beside the cache for init.lua's and the
@@ -2217,22 +2427,6 @@ std::string lua_meta_text() {
         "---@meta\n"
         "-- blit's Lua API, written by blit for lua-language-server (init.lua and plugins).\n"
         "-- It is made again each time blit starts that server: edits here are lost.\n\n";
-    // (The template's line for a setting: "-- blit.opt.KEY = VALUE  -- what it is".)
-    std::unordered_map<std::string, std::string> about;
-    const std::string_view t = init_template();
-    for (size_t at = 0; at < t.size();) {
-        size_t nl = t.find('\n', at);
-        if (nl == std::string_view::npos) nl = t.size();
-        const std::string_view line = t.substr(at, nl - at);
-        at = nl + 1;
-        const size_t k = line.find("blit.opt.");
-        if (k == std::string_view::npos) continue;
-        size_t e = k + 9;
-        while (e < line.size() && (std::isalnum(static_cast<u8>(line[e])) || line[e] == '_' || line[e] == '.')) ++e;
-        const std::string key(line.substr(k + 9, e - k - 9));
-        const size_t said = line.find("-- ", e);
-        if (!key.empty() && said != std::string_view::npos && !about.contains(key)) about[key] = std::string(line.substr(said + 3));
-    }
     // The sections, and in each its settings (as Config's defaults have them).
     std::map<std::string, std::vector<std::string>> sections;  // "editor" -> {"tab_width", ...}; "" the top's
     std::set<std::string> section_names;
@@ -2270,7 +2464,7 @@ std::string lua_meta_text() {
                 const ConfigValue v = config_get(defaults, key);
                 const char* type = v.kind == ConfigValue::kBool ? "boolean" : v.kind == ConfigValue::kNumber ? "number" : v.kind == ConfigValue::kList ? "string[]" : "string";
                 std::string line = "---@field " + name + " " + type;
-                if (const auto a = about.find(key); a != about.end()) line += " " + a->second;
+                if (const std::string_view a = setting_about(key); !a.empty()) line += " " + keys_as_here(a);
                 out += line + "\n";
             }
         out += "\n";
@@ -2280,169 +2474,25 @@ std::string lua_meta_text() {
         }
     };
     write("");
-    // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
-    out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
-           "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
-    // (Every table the API has, as open_table makes them: each area's, BLIT_LUA.)
-    std::vector<std::pair<const char*, const luaL_Reg*>> tables;
-    for (const LuaTable& lt : LuaTable::sorted()) tables.emplace_back(lt.name, lt.funcs);
-    // The functions whose arguments are worth spelling out (as docs/plugins.md
-    // gives them); the rest take anything.
-    static const std::map<std::string, std::string, std::less<>> kSigs = {
-        {"command", "fun(name: string, run: string|fun(args: { args: string, fargs: string[], bang: boolean, line1: integer, line2: integer }), opts?: { nargs?: string|integer, bang?: boolean, range?: boolean, desc?: string, title?: string })"},
-        {"notify", "fun(text: string, level?: \"info\"|\"warn\"|\"error\")"},
-        {"system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: number, stdout?: fun(text: string), stderr?: fun(text: string), show?: boolean }, on_exit?: fun(r: { code: integer, stdout: string, stderr: string })): { code: integer, stdout: string, stderr: string }|integer"},
-        {"run", "fun(name: string): boolean"},
-        {"memory", "fun(): { used: integer, peak: integer, limit: integer, buffers: integer }"},
-        {"hardware.armed", "fun(): boolean, integer"},
-        {"hardware.devices", "fun(): { kind: string, name: string, usb: string?, serial: string?, address: string?, ports: string[], boards: string[], there: boolean, used: string? }[]"},
-        {"hardware.boards", "fun(): blit.Board[]"},
-        {"hardware.board", "fun(name?: string): blit.Board"},
-        {"hardware.serial", "fun(port: string, opts?: { baud?: integer }): blit.SerialPort"},
-        {"hardware.instrument", "fun(address: string): blit.Instrument"},
-        {"hardware.supply", "fun(address: string): blit.Supply"},
-        {"hardware.rails", "fun(): blit.Rails"},
-        {"hardware.meter", "fun(meter: string|{ meter: \"ppk2\"|\"scpi\", mode?: \"ampere\"|\"source\", mv?: integer, port?: string, rate?: integer, address?: string, query?: string, scale?: number, every?: integer }): blit.Meter"},
-        {"hardware.can", "fun(bus: string, opts?: { dbc?: string, network?: string }): blit.CanBus"},
-        {"hardware.usb_power", "fun(port: string|{ on: string[], off: string[] }, on: boolean)"},
-        {"hardware.test", "fun(name: string, opts: { timeout?: integer, boards?: string[] }|fun(t: blit.HardwareTest), fn?: fun(t: blit.HardwareTest))"},
-        {"project.add", "fun(name: string, spec: { description?: string, fields?: { key: string, label?: string, kind?: \"text\"|\"switch\"|\"choice\"|\"libraries\", choices?: string[], default?: string|boolean, when?: table }[], create: fun(dir: string, values: table<string, string|boolean>): string?, string?, build?: string, test?: string })"},
-        {"project.remove", "fun(name: string)"},
-        {"mark", "fun(buf: integer, ns: integer, line: integer, first?: integer, last?: integer, opts?: blit.MarkOptions)"},
-        {"marks.add", "fun(id: string, of: blit.MarkProvider|{ provide: blit.MarkProvider, filetypes?: string|string[], settle?: integer, whole?: boolean })"},
-        {"marks.remove", "fun(id: string): boolean"},
-        {"marks.refresh", "fun(id?: string, buf?: integer)"},
-        {"doc.provide", "fun(name: string, of: { load: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; save?: fun(c: blit.DocAsk): boolean?, string?; refresh?: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; filetype?: string })"},
-        {"doc.unprovide", "fun(name: string): boolean"},
-        {"doc.refresh", "fun(buf?: integer): boolean"},
-        {"doc.address", "fun(buf?: integer): string?"},
-        {"status.add", "fun(id: string, item: string|{ text: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
-        {"status.set", "fun(id: string, item: string|{ text?: string, ink?: string, side?: \"left\"|\"right\", priority?: integer, run?: fun() })"},
-        {"status.remove", "fun(id: string)"},
-        {"ui.status", "fun(text: string)"},
-        {"ui.select", "fun(items: any[], opts: blit.SelectOptions|fun(item: any, i?: integer), fn?: fun(item: any, i?: integer))"},
-        {"snippet", "fun(trigger: string, body: string|fun(c: blit.SnippetPlace): string?, opts?: { lang?: string|string[], desc?: string, fill?: table<integer, fun(c: blit.SnippetPlace): string?> })"},
-        // (Those written in Lua, luaapi_async.cpp: listed from here.)
-        {"async.current", "fun(): blit.Task?"},
-        {"async.sleep", "fun(ms: integer)"},
-        {"async.system", "fun(argv: string[], opts?: { cwd?: string, stdin?: string, env?: table<string, string>, host?: string, timeout?: integer }): { code: integer, stdout: string, stderr: string }?, string?"},
-        {"async.file", "fun(path: string, opts?: { timeout?: integer, settle?: integer, change?: boolean }): string?, string?"},
-        {"async.event", "fun(names: string|string[], opts?: { pattern?: string, timeout?: integer }): table?, string?"},
-        {"async.build", "fun(name: string, opts?: { timeout?: integer }): { name: string, ok: boolean, status: integer }?, string?"},
-        {"async.all", "fun(list: (blit.Task|fun(): any)[], opts?: { timeout?: integer }): any[]?, string?"},
-        {"async.wait", "fun(start: fun(done: fun(...)): fun()?, opts?: { timeout?: integer }): any"},
-        {"fs.watch", "fun(path: string, opts?: { recursive?: boolean, settle?: integer }, fn?: fun(changes: blit.Change[])): blit.Watch"},
-        {"http.request", "fun(method: string, url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
-        {"http.get", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
-        {"http.post", "fun(url: string, opts?: blit.HttpOptions, fn?: fun(r?: blit.HttpAnswer, why?: string)): blit.HttpAnswer?, string?"},
-        {"tcp.connect", "fun(host: string, port: integer, opts?: { timeout?: integer }, fn?: fun(conn?: blit.TcpConnection, why?: string)): blit.TcpConnection?, string?"},
-        {"plot", "fun(of: blit.Buffer|{ x?: blit.Buffer|{ name?: string, start?: number, step?: number }, title?: string, markers?: boolean, doc?: integer }, opts?: { title?: string, markers?: boolean, doc?: integer }): integer"},
-        {"buffer.new", "fun(type: blit.NumType, of: integer|number[]|string|blit.Buffer): blit.Buffer"},
-        {"buffer.read", "fun(path: string, type: blit.NumType, opts?: { offset?: integer, count?: integer }): blit.Buffer?, string?"},
-        {"store.get", "fun(key: string, default?: any): any"},
-        {"store.set", "fun(key: string, value: any)"},
-        {"store.delete", "fun(key: string): boolean"},
-        {"store.keys", "fun(): string[]"},
-        {"store.clear", "fun()"},
-        {"store.usage", "fun(): { used: integer, limit: integer }"},
-        {"db.exec", "fun(sql: string, ...: any): integer, integer"},
-        {"db.query", "fun(sql: string, ...: any): table<string, any>[]"},
-        {"db.row", "fun(sql: string, ...: any): table<string, any>?"},
-        {"db.columns", "fun(sql: string, ...: any): table<string, blit.Buffer>"},
-        {"db.transaction", "fun(fn: fun(...): any, ...: any): any"},
-        {"waves.translator", "fun(name: string, fn: (fun(value: any, signal: { name: string, width: integer }): string|number|nil)|false, opts?: { x?: boolean })"},
-        {"waves.translators", "fun(): string[]"},
-        {"pipe.add", "fun(pipe: string, step: blit.PipeStep, opts?: { name?: string, order?: number }): integer"},
-        {"pipe.remove", "fun(id: integer): boolean"},
-        {"pipe.run", "fun(pipe: string, value: any, ctx?: table): any"},
-        {"pipe.list", "fun(pipe?: string): { id: integer, pipe: string, name: string, order: number, plugin: string }[]"},
-        {"pipe.offer", "fun(pipe: string, title: string|false, opts?: { to?: \"replace\"|\"tab\"|\"plot\" })"},
+    // The functions: blit.X, and the tables of them (blit.ui.X and the rest:
+    // each area's, BLIT_LUA), as their LuaDocs have them.
+    const std::vector<LuaTable> tables = LuaTable::sorted();
+    auto fields = [&](const LuaDocs& docs) {
+        for (const LuaDoc& d : docs.list)
+            out += (d.name[0] ? std::string("---@field ") + d.name + " " + d.type + " " : std::string("---@overload ") + d.type + " ") + said_plainly(d.about) + "\n";
     };
-    auto sig = [&](const std::string& name) {
-        const auto it = kSigs.find(name);
-        return it == kSigs.end() ? std::string("fun(...): any") : it->second;
-    };
-    for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
-    for (const luaL_Reg* r = script::kTop; r->name; ++r)
-        if (r->name[0] != '_') out += std::string("---@field ") + r->name + " " + sig(r->name) + "\n";
+    out += "---@class blit\n";
+    for (const LuaTable& t : tables) out += std::string("---@field ") + t.name + " blit." + t.name + " " + said_plainly(t.docs->about) + "\n";
+    fields(script::kTopDocs);
     out += "blit = {}\n\n";
-    for (const auto& [name, funcs] : tables) {
-        out += std::string("---@class blit.") + name + "\n";
-        for (const luaL_Reg* r = funcs; r->name; ++r)
-            if (r->name[0] != '_') out += std::string("---@field ") + r->name + " " + sig(std::string(name) + "." + r->name) + "\n";
-        const std::string area = std::string(name) + ".";
-        auto listed = [&](std::string_view f) {
-            for (const luaL_Reg* r = funcs; r->name; ++r)
-                if (f == r->name) return true;
-            return false;
-        };
-        for (const auto& [of, is] : kSigs)
-            if (of.starts_with(area) && !listed(std::string_view(of).substr(area.size()))) out += "---@field " + of.substr(area.size()) + " " + is + "\n";
-        if (area == "async.") out += "---@overload fun(fn: function, ...): blit.Task\n";
-        if (area == "pipe.") out += "---@overload fun(value: any, ...: blit.PipeStep|string): any\n";
+    for (const LuaTable& t : tables) {
+        out += std::string("---@class blit.") + t.name + "\n";
+        fields(*t.docs);
         out += "\n";
     }
-    out +=
-        "---@class blit.MarkOptions\n---@field kind? \"match\"|\"select\"|\"error\"|\"warning\"|\"info\"|\"hint\"\n---@field note? string\n---@field note_ink? string\n"
-        "---@field sign? string\n---@field sign_ink? string\n---@field inline? string\n---@field inline_ink? string\n\n"
-        "---@class blit.LineMark: blit.MarkOptions\n---@field line integer\n---@field col? integer\n---@field end_col? integer\n\n"
-        "---@alias blit.MarkProvider fun(c: { buf: integer, file: string, filetype: string, first: integer, last: integer, lines: string[] }): blit.LineMark[]?\n\n"
-        "---@class blit.DocAsk\n---@field buf integer\n---@field address string\n---@field name string\n---@field path string\n---@field text? string\n\n"
-        "---@class blit.DocText\n---@field text? string\n---@field lines? string[]\n---@field filetype? string\n---@field name? string\n---@field readonly? boolean\n\n";
-    // What those give (luaapi_async.cpp).
-    out +=
-        "---@class blit.Task\n---@field cancel fun(self): boolean\n---@field state fun(self): \"running\"|\"done\"|\"failed\"|\"cancelled\"\n"
-        "---@field wait fun(self, opts?: { timeout?: integer }): any\n\n"
-        "---@class blit.Preview\n---@field text string?\n---@field lines string[]?\n---@field file string?\n---@field line integer?\n---@field filetype string?\n\n"
-        "---@class blit.SelectOptions\n---@field prompt string?\n---@field format (fun(item: any): string)?\n"
-        "---@field preview (fun(item: any, i: integer, done: fun(what?: string|string[]|blit.Preview)): string|string[]|blit.Preview|nil)?\n\n"
-        "---@class blit.SnippetPlace\n---@field buf integer\n---@field file string\n---@field filetype string\n---@field line integer\n---@field col integer\n"
-        "---@field selection string\n---@field trigger string\n---@field stop integer?\n---@field text string?\n---@field stops table<integer, string>?\n"
-        "---@field plain fun(text: string|number): string\n\n"
-        "---@class blit.Change\n---@field path string\n---@field type \"created\"|\"changed\"|\"deleted\"\n---@field dir boolean?\n\n"
-        "---@class blit.Watch\n---@field next fun(self, opts?: { timeout?: integer }): blit.Change[]?, string?\n---@field stop fun(self)\n\n"
-        "---@class blit.HttpOptions\n---@field headers table<string, string>?\n---@field body string?\n---@field json any\n---@field timeout integer?\n"
-        "---@field follow boolean?\n---@field max_bytes integer?\n\n"
-        "---@class blit.HttpAnswer\n---@field status integer\n---@field ok boolean\n---@field url string\n---@field headers table<string, string>\n---@field body string\n"
-        "---@field json fun(self): any\n\n"
-        "---@class blit.TcpConnection\n---@field read fun(self, what?: integer|\"line\"|\"all\", opts?: { timeout?: integer }): string?, string?\n"
-        "---@field write fun(self, bytes: string): boolean?, string?\n---@field close fun(self)\n\n"
-        "---@alias blit.NumType \"f64\"|\"f32\"|\"i8\"|\"i16\"|\"i32\"|\"i64\"|\"u8\"|\"u16\"|\"u32\"|\"u64\"\n\n"
-        "---@class blit.Buffer\n---@field [integer] number\n---@operator len: integer\n---@field type fun(self): blit.NumType\n"
-        "---@field push fun(self, ...: number|number[]|blit.Buffer): blit.Buffer\n---@field fill fun(self, value: number, from?: integer, to?: integer): blit.Buffer\n"
-        "---@field slice fun(self, from?: integer, to?: integer): blit.Buffer\n---@field copy fun(self, type?: blit.NumType): blit.Buffer\n"
-        "---@field bytes fun(self): string\n---@field table fun(self, from?: integer, to?: integer): number[]\n---@field scale fun(self, by: number, add?: number): blit.Buffer\n"
-        "---@field stats fun(self): { count: integer, min: number, max: number, mean: number, sd: number, sum: number }\n\n"
-        "---@alias blit.PipeStep string[]|fun(value: any, ctx: table): any\n\n"
-        // (luaapi_hardware.cpp)
-        "---@class blit.Board\n---@field name string\n---@field chip string?\n---@field port string?\n---@field baud integer\n---@field elf string?\n---@field tool string?\n"
-        "---@field values table<string, any>\n---@field bench table\n---@field flash fun(self, opts?: { force?: boolean, timeout?: integer })\n"
-        "---@field serial fun(self, opts?: { baud?: integer }): blit.SerialPort\n---@field reset fun(self)\n---@field halt fun(self)\n---@field resume fun(self)\n"
-        "---@field read fun(self, at: integer|string, count?: integer, opts?: { bits?: 8|16|32 }): integer|integer[]\n"
-        "---@field write fun(self, at: integer|string, values: integer|integer[], opts?: { bits?: 8|16|32 })\n---@field power fun(self): blit.Meter\n---@field can fun(self): blit.CanBus\n"
-        "---@field instrument fun(self, name: string): blit.Instrument\n---@field supply fun(self, name: string): blit.Supply\n---@field usb_power fun(self, on: boolean)\n---@field power_cycle fun(self, ms?: integer)\n\n"
-        "---@class blit.HardwareTest: blit.Board\n---@field board blit.Board\n---@field test string\n---@field check fun(self, ok: any, why?: string): any\n"
-        "---@field equal fun(self, got: any, want: any, what?: string)\n---@field limit fun(self, name: string, value: number, limits?: { min?: number, max?: number, unit?: string }): boolean\n"
-        "---@field skip fun(self, why?: string)\n---@field log fun(self, ...: any)\n\n"
-        "---@class blit.SerialPort\n---@field read fun(self, n?: integer, opts?: { timeout?: integer }): string?, string?\n---@field line fun(self, opts?: { timeout?: integer }): string?, string?\n"
-        "---@field expect fun(self, pattern: string, opts?: { timeout?: integer, plain?: boolean }): string, ...\n---@field clear fun(self)\n---@field write fun(self, bytes: string|number)\n"
-        "---@field lines fun(self, to: { dtr?: boolean, rts?: boolean })\n---@field send_break fun(self)\n---@field close fun(self)\n\n"
-        "---@class blit.Supply\n---@field model string\n---@field channels string[]\n---@field set fun(self, channel: integer|string|nil, to: number|{ volts?: number, amps?: number })\n"
-        "---@field on fun(self, channel?: integer|string)\n---@field off fun(self, channel?: integer|string)\n---@field is_on fun(self, channel?: integer|string): boolean?\n"
-        "---@field measure fun(self, channel?: integer|string): { volts: number, amps: number, watts: number }\n---@field close fun(self)\n\n"
-        "---@class blit.Rail\n---@field name string\n---@field supply blit.Supply\n---@field channel string\n---@field volts number\n---@field amps number?\n"
-        "---@field set fun(self, to: number|{ volts?: number, amps?: number })\n---@field on fun(self, to?: number|{ volts?: number, amps?: number })\n---@field off fun(self)\n"
-        "---@field measure fun(self): { volts: number, amps: number, watts: number }\n\n"
-        "---@class blit.Rails\n---@field [string] blit.Rail\n---@field [integer] blit.Rail\n---@field off fun(self)\n---@field close fun(self)\n"
-        "---@field log fun(self, ms: integer, opts?: { every?: number, wave?: boolean }): table<string, { time: blit.Buffer, volts: blit.Buffer, amps: blit.Buffer }>\n\n"
-        "---@class blit.Instrument\n---@field write fun(self, command: string, opts?: { timeout?: integer })\n---@field query fun(self, command: string, opts?: { timeout?: integer }): string\n"
-        "---@field number fun(self, command: string, opts?: { timeout?: integer }): number\n---@field close fun(self)\n\n"
-        "---@class blit.Measured\n---@field mean number\n---@field min number\n---@field max number\n---@field charge number\n---@field energy number\n---@field seconds number\n"
-        "---@field samples integer\n---@field volts number\n---@field time blit.Buffer\n---@field current blit.Buffer\n\n"
-        "---@class blit.Meter\n---@field start fun(self)\n---@field stop fun(self): blit.Measured\n---@field measure fun(self, ms: integer): blit.Measured\n---@field close fun(self)\n\n"
-        "---@class blit.CanFrame\n---@field id integer\n---@field extended boolean\n---@field data string\n---@field time number\n---@field name string?\n---@field values table<string, number>?\n\n"
-        "---@class blit.CanBus\n---@field send fun(self, id: integer|string, data?: string|integer[], opts?: { extended?: boolean })\n---@field read fun(self, opts?: { timeout?: integer }): blit.CanFrame?, string?\n"
-        "---@field expect fun(self, want: integer|string|table|(fun(f: blit.CanFrame): any), opts?: { timeout?: integer }): blit.CanFrame\n---@field clear fun(self)\n---@field close fun(self)\n\n";
+    for (const LuaTable& t : tables)
+        if (t.docs->types[0]) out += std::string(t.docs->types) + "\n";
+    out += std::string(script::kTopDocs.types) + "\n";
     return out;
 }
 

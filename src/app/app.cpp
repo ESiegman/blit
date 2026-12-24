@@ -154,6 +154,7 @@
 #include "lfs.hpp"
 #include "lsp.hpp"
 #include "render.hpp"
+#include "settingdocs.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 
@@ -211,14 +212,6 @@ namespace {
 
 constexpr u64 kPreciseWindowNs = 200'000'000;
 
-// What a new init.lua starts as: every setting, commented out.
-const char kInitTemplate[] = {
-#if BLIT_HAS_EMBED
-#embed "../../init.example.lua" suffix(, )
-#else
-#include "embed/init.example.lua.inc"
-#endif
-    0};
 constexpr float kThumbOpacity = 0.55f;
 
 constexpr SDL_Keymod kCmd = kPrimaryMod;
@@ -316,16 +309,18 @@ void watch_quit_signals() {}
 
 }  // namespace
 
-// The template, its keys as this system has them: written with a Mac's
-// (Cmd+Option+B), they are Ctrl's and Alt's elsewhere (Ctrl+Alt+B).
+// Words written with a Mac's keys (Cmd+Option+B): elsewhere they are Ctrl's
+// and Alt's (Ctrl+Alt+B).
+std::string keys_as_here(std::string_view words) {
+    std::string t(words);
+    if constexpr (kPrimaryMod == SDL_KMOD_GUI) return t;
+    for (const auto& [mac, here] : {std::pair<std::string_view, std::string_view>{"Cmd+", "Ctrl+"}, {"Option+", "Alt+"}})
+        for (size_t at = t.find(mac); at != std::string::npos; at = t.find(mac, at + here.size())) t.replace(at, mac.size(), here);
+    return t;
+}
+
 std::string_view init_template() {
-    static const std::string text = [] {
-        std::string t(kInitTemplate, sizeof kInitTemplate - 1);
-        if constexpr (kPrimaryMod == SDL_KMOD_GUI) return t;
-        for (const auto& [mac, here] : {std::pair<std::string_view, std::string_view>{"Cmd+", "Ctrl+"}, {"Option+", "Alt+"}})
-            for (size_t at = t.find(mac); at != std::string::npos; at = t.find(mac, at + here.size())) t.replace(at, mac.size(), here);
-        return t;
-    }();
+    static const std::string text = keys_as_here(settings_template());
     return text;
 }
 

@@ -5,7 +5,7 @@ For working on blit itself: what it keeps where, how the source is laid out, the
 On this page:
 
 - [blit's own state](#blits-own-state): [The performance HUD](#the-performance-hud)
-- [Layout](#layout)
+- [Layout](#layout): [Domains](#domains) · [The reference pages](#the-reference-pages)
 - [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
 - [Testing](#testing): [Tests run as an account of their own](#tests-run-as-an-account-of-their-own) · [Building and testing on any Linux](#building-and-testing-on-any-linux)
 - [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Own runners](#own-runners) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
@@ -424,15 +424,24 @@ template <> struct ScriptApi::Area<GitLua> : ScriptApi {
 namespace {
 using Api = ScriptApi::Area<GitLua>;
 const luaL_Reg kGit[] = {{"on", api<Api::git_on>}, {nullptr, nullptr}};
+const LuaDocs kGitDocs{
+    "What the Git tab knows.",
+    {
+        {"on", "fun(fn: fun(e: blit.Event)): integer",
+         "Calls a function whenever git's status is read again."},
+    }};
 }
-BLIT_LUA(git, 2400, kGit)
+BLIT_LUA(git, 2400, kGit, kGitDocs)
 ```
 
 open_api puts every table into `blit` as blit.NAME in the order of their
-numbers, and lua_meta_text lists them the same way for lua-language-server.
+numbers, and lua_meta_text lists them the same way for lua-language-server,
+with the types and words of their LuaDocs, which [The Lua API](lua.md) is
+written from too ([the reference pages](#the-reference-pages)).
 What more than one area's functions use (app(L), ui(L), owner(L), the
 JSON helpers) is ScriptApi's own, in luaapi.hpp. A new function goes in
-its area's table; a new table is a BLIT_LUA line in its area's file.
+its area's table and in its LuaDocs; a new table is a BLIT_LUA line in its
+area's file.
 
 A feature is moved out of App the same way each time: its methods become
 the class's (named without the feature's prefix: todos_show is
@@ -444,6 +453,37 @@ said in a comment of what it does, not how App does it, and in the
 interface it belongs to if it belongs to one. Work a worker hands to the
 main thread goes through App::main_ (src/base/mainqueue.hpp),
 TaskRunner::job, or a feature's own inbox.
+
+### The reference pages
+
+Three pages of the manual are written from the program, so that they
+cannot fall behind it: [every command](commands.md#every-command) with its
+keys, [the Lua API](lua.md), and [init.example.lua](../init.example.lua),
+which lists every setting. `blit --clean --reference`, in a Debug build,
+prints what the program has as JSON (src/app/appmanual.cpp), and
+`docs/generate.py` writes the pages from it:
+
+```bash
+tests/isolated.py run build-debug/blit --clean --reference | docs/generate.py -
+docs/generate.py build-debug/blit    # in a container of its own, where blit may run as you
+```
+
+The descriptions are beside what they describe, or in a file that git
+merges by the line:
+
+- a command's in src/app/commanddocs.txt, `Title -- What it does.` a line,
+  by the alphabet (as `sort` puts them with `LC_ALL=C`);
+- a setting's in src/core/settingdocs.cpp, which the settings screen and
+  lua-language-server show too;
+- a Lua function's in the `LuaDocs` of its area, src/editor/luaapi_AREA.cpp,
+  with its type; a method of what a function gives has its words after its
+  type on the `---@field` line.
+
+The ctest `manualpages` (`docs/generate.py BLIT --check`) fails when a
+command, setting or function has no description, when a description is of
+something that is gone, and when a page is not what would be written. The
+keys are those of a blit with no init.lua, on a Mac and elsewhere, whatever
+the machine it runs on. tests/generate_test.py tests the script itself.
 
 ## Shaders and GPU backends
 

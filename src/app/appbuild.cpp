@@ -474,10 +474,10 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
 BLIT_COMMANDS(Build, 1200) {
     cmds.own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { builds().build_when_ready([this] { pgo().run(); }); });  // (the folder's run configurations read first)
 #if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
-    cmds.own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); });
+    cmds.own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_keep(); }).dev = true;
 #endif
 #if BLIT_DEV  // (appbenchres.cpp: Debug builds only)
-    cmds.own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); });
+    cmds.own("Compare benchmark results\xE2\x80\xA6", {}, [this] { variants().bench_compare_pick(); }).dev = true;
 #endif
     cmds.own("Wrap the lines in variants", {}, [this] { variants().wrap_lines(); });
     cmds.own("Switch the variant\xE2\x80\xA6", {}, [this] { variants().switch_pick(); });

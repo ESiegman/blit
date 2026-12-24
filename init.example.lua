@@ -20,21 +20,20 @@
 ---------------------------------------------------------------- the font
 -- A family name ("JetBrains Mono") or the path of a font file. It has to be
 -- a monospace font. Empty means a monospace font that ships with the system.
--- blit.opt.font.family = ""
--- blit.opt.font.style = "Regular"     -- "Italic", "Medium", "Bold", "Light Italic", ...
---                                     -- (italic and bold tokens use the matching faces of the same family)
--- blit.opt.font.size = 13             -- points
--- blit.opt.font.line_height = 1.0     -- 1.2 adds 20% to the font's own line spacing
--- blit.opt.font.contrast = 1.0        -- how much heavier the edges of the code's letters are drawn, as the menus' and status bar's are (0: as the font draws them; 2: heavier still)
--- blit.opt.font.ligatures = false     -- draw -> != => <= and friends joined, if the font can
--- blit.opt.font.features = {}         -- OpenType features, for example { "ss01", "zero" }
+-- blit.opt.font.family = ""        -- a monospace family's name, or a font file's path; empty: the system's own
+-- blit.opt.font.style = "Regular"  -- the family's face: "Regular", "Italic", "Medium", "Bold", "Light Italic", ... (italic and bold tokens use the matching faces of the same family)
+-- blit.opt.font.size = 13          -- the text's size, in points
+-- blit.opt.font.line_height = 1    -- the space between lines: 1.2 adds 20% to the font's own
+-- blit.opt.font.contrast = 1       -- how much heavier the edges of the code's letters are drawn, as the menus' and status bar's are (0: as the font draws them; 2: heavier still)
+-- blit.opt.font.ligatures = false  -- draw -> != => <= and friends joined, if the font can
+-- blit.opt.font.features = {}      -- OpenType features, for example { "ss01", "zero" }
 
 ---------------------------------------------------------------- the theme
 -- Built in: "blit-dark", "blit-light" (the defaults), "rose-pine", "rose-pine-moon",
 -- "rose-pine-dawn", "graphite", "paper", "high-contrast-dark", "high-contrast-light". One is used while the system is in dark mode, the other
 -- while it is in light mode. blit.opt.theme = "NAME" sets both.
--- blit.opt.theme.dark = "blit-dark"
--- blit.opt.theme.light = "blit-light"
+-- blit.opt.theme.dark = "blit-dark"    -- the theme while the system is in dark mode
+-- blit.opt.theme.light = "blit-light"  -- the theme while the system is in light mode
 
 -- Profiles: theme and font settings made only while their conditions hold
 -- (the display the focused window is on, by name or a glob; a time of day,
@@ -98,7 +97,7 @@
 -- installed.
 -- blit.opt.syntax.install = {}           -- grammars to have installed, e.g. { "cpp", "python" }
 -- blit.opt.syntax.auto_install = false   -- true: also fetch the grammar of any file that is opened
--- blit.opt.syntax.enabled = true
+-- blit.opt.syntax.enabled = true         -- code in colours; false: plain text everywhere
 -- blit.opt.syntax.max_file_mb = 32       -- larger files stay plain
 -- blit.opt.syntax.parser_dirs = {}       -- more folders with grammars, searched first
 -- blit.opt.syntax.query_dirs = {}        -- more folders with queries, searched first
@@ -141,20 +140,20 @@
 -- neocmakelsp, taplo, lua-language-server, verible, glsl_analyzer,
 -- slangd, ...) and looks for them on PATH.
 -- `blit --info FILE` says which one it would use.
--- blit.opt.lsp.enabled = true
--- blit.opt.lsp.max_file_mb = 8              -- larger files get no server
--- blit.opt.lsp.completion = true            -- offer completions while typing; Ctrl+Space always asks
--- blit.opt.lsp.inline_diagnostics = true    -- show the problem on the cursor's line in words at its end
--- blit.opt.lsp.hover_ms = 350               -- how long the mouse rests before a description appears
--- blit.opt.lsp.format_on_save = false       -- the server formats a file before it is saved
--- blit.opt.lsp.inlay_hints = false          -- parameter names and deduced types between the characters
--- blit.opt.lsp.semantic_colors = true       -- the server's colours over tree-sitter's
--- blit.opt.lsp.highlight_uses = true        -- mark the other uses of the name under the cursor
--- blit.opt.lsp.reference_counts = true      -- how many references each definition on show has, after its line
--- blit.opt.sql.check = true                 -- a .sql file's statements checked by the database its first line names, as they are typed
--- blit.opt.lsp.signature_marks = true       -- a C or C++ declaration and its definition that no longer match, marked in both
+-- blit.opt.lsp.enabled = true             -- language servers started for the files that have one; false: none ever is
+-- blit.opt.lsp.max_file_mb = 8            -- larger files get no server
+-- blit.opt.lsp.completion = true          -- offer completions while typing; Ctrl+Space always asks
+-- blit.opt.lsp.inline_diagnostics = true  -- show the problem on the cursor's line in words at its end
+-- blit.opt.lsp.hover_ms = 350             -- how long the mouse rests before a description appears
+-- blit.opt.lsp.format_on_save = false     -- the server formats a file before it is saved
+-- blit.opt.lsp.inlay_hints = false        -- parameter names and deduced types between the characters
+-- blit.opt.lsp.semantic_colors = true     -- the server's colours over tree-sitter's
+-- blit.opt.lsp.highlight_uses = true      -- mark the other uses of the name under the cursor
+-- blit.opt.lsp.reference_counts = true    -- how many references each definition on show has, after its line
+-- blit.opt.sql.check = true               -- a .sql file's statements checked by the database its first line names, as they are typed
+-- blit.opt.lsp.signature_marks = true     -- a C or C++ declaration and its definition that no longer match, marked in both
 -- blit.opt.lsp.code_lenses = true         -- the servers' code lenses (references, Run test, ...) after their lines
--- blit.opt.lsp.code_actions_on_save = {}   -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }
+-- blit.opt.lsp.code_actions_on_save = {}  -- the kinds of code action made before a file is saved, in order: { "source.organizeImports", "source.fixAll" }
 
 -- A server of your own, or changes to a built-in one (same name: only what
 -- is listed changes). `languages` are blit's names for file types, the ones
@@ -174,9 +173,10 @@
 -- changed since the last commit, and the Git tab of the side panel (commit,
 -- push, pull, branches, history, diffs). Blame shows in a file when
 -- Cmd+Option+B or the Git tab's Blame turns it on.
--- blit.opt.git.enabled = true
+-- blit.opt.git.enabled = true            -- git's marks beside lines and the Git tab; false: blit never runs git
 -- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
--- blit.opt.git.forge = "auto"  -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
+-- blit.opt.git.forge = "auto"            -- the kind of server origin is on, for links to lines, pull requests and CI: "auto" (as its host's name says), "github", "gitlab", "gitea", "bitbucket", "sourcehut"
+
 -- blit.opt.git.forges["git.example.edu"] = "gitlab"  -- and one host's, over it
 -- blit.opt.git.forge_urls["git.example.edu"] = "https://git.example.edu:3000"  -- where a Gitea's or a Forgejo's pages are, when origin is over ssh and they are not at https://HOST
 -- blit.opt.git.working_set = true      -- the files and places visited on each branch kept, and brought back on switching to it
@@ -195,30 +195,30 @@
 -- blit.postfix("twice", "2 * $OPERAND", {lang = "cpp", desc = "doubled"})
 
 ---------------------------------------------------------------- debugging
--- blit.opt.debug.inline_values = true  -- while stopped, the values of the variables a line names after its end
--- blit.opt.debug.registers = false     -- a board's registers after the lines that name them, live where they can be read as it runs
--- blit.opt.debug.bundle_leave_out = { "projectname" }  -- words left out of a debug bundle, besides the secrets blit finds
--- blit.opt.debug.precision_path = "/opt/verrou:/opt/herbgrind"  -- where the Valgrinds with a precision checker are, if not on PATH
--- blit.opt.debug.debuginfod = true    -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
+-- blit.opt.debug.inline_values = true   -- while stopped, the values of the variables a line names after its end
+-- blit.opt.debug.registers = false      -- a board's registers after the lines that name them, live where they can be read as it runs
+-- blit.opt.debug.bundle_leave_out = {}  -- words left out of a debug bundle, besides the secrets blit finds: { "projectname" }
+-- blit.opt.debug.precision_path = ""    -- where the Valgrinds with a precision checker are, if not on PATH: "/opt/verrou:/opt/herbgrind"
+-- blit.opt.debug.debuginfod = true      -- gdb fetches a library's missing debug info and sources from the servers DEBUGINFOD_URLS names
 
 ---------------------------------------------------------------- Python
 -- Each project's Python is its .venv's (or venv's), uv's, the active conda
 -- environment's, else python3; one chosen from the status bar is kept for
 -- the project. This pins one for every project instead: a path ("~/" for
 -- the home folder; "env/bin/python", in the project's folder) or a command.
--- blit.opt.python.interpreter = "~/.pyenv/versions/3.12.4/bin/python"
--- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
--- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
--- blit.opt.python.plots = true      -- what the Python programs blit starts plot shows in the Plots tab
--- blit.opt.python.pytest_args = ""   -- more words for each of the Tests tab's pytest runs: "-x", "-k EXPR", "-p PLUGIN", "--maxfail=2"
+-- blit.opt.python.interpreter = ""       -- one Python for every project, a path or a command: "~/.pyenv/versions/3.12.4/bin/python"; empty: each project's own
+-- blit.opt.python.autoreload = true      -- a notebook's kernel imports again, before each cell, its folder's modules changed since
+-- blit.opt.python.activate = true        -- a terminal in a project with a venv has it activated
+-- blit.opt.python.plots = true           -- what the Python programs blit starts plot shows in the Plots tab
+-- blit.opt.python.pytest_args = ""       -- more words for each of the Tests tab's pytest runs: "-x", "-k EXPR", "-p PLUGIN", "--maxfail=2"
 -- blit.opt.python.strip_outputs = false  -- a notebook saved without its cells' outputs and counts (they stay on show until it is opened again)
--- blit.opt.python.kernel_wrap = {}   -- the words a notebook kernel's Python is run under: { "srun", "--pty" }, { "apptainer", "exec", "img.sif" }
--- blit.opt.notebook.reactive = false -- after a cell runs, the cells below it that depend on it run too (as Pluto and marimo do)
--- blit.opt.docstring.style = "google"  -- a docstring written from a def's signature (""" then Enter): "google", "numpy" or "sphinx"
+-- blit.opt.python.kernel_wrap = {}       -- the words a notebook kernel's Python is run under: { "srun", "--pty" }, { "apptainer", "exec", "img.sif" }
+-- blit.opt.notebook.reactive = false     -- after a cell runs, the cells below it that depend on it run too (as Pluto and marimo do)
+-- blit.opt.docstring.style = "google"    -- a docstring written from a def's signature (""" then Enter): "google", "numpy" or "sphinx"
 
 ---------------------------------------------------------------- MATLAB
--- blit.opt.matlab.release = ""       -- the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "": the PATH's, else the newest found
--- blit.opt.matlab.session = true     -- a MATLAB kept running while a MATLAB file is open, so runs do not wait for one to start
+-- blit.opt.matlab.release = ""    -- the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "": the PATH's, else the newest found
+-- blit.opt.matlab.session = true  -- a MATLAB kept running while a MATLAB file is open, so runs do not wait for one to start
 
 ---------------------------------------------------------------- HDL and FPGAs
 -- blit.opt.hdl.filelist = ""         -- the design's file list, by name or path in the working folder; "": files.f, rtl.f, ... found there
@@ -230,8 +230,8 @@
 -- blit.opt.fpga.warm_build = "auto"  -- a Vivado build run in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
 
 ---------------------------------------------------------------- GPUs
--- blit.opt.gpu.arch = ""             -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
--- blit.opt.gpu.status = false        -- the GPU's use in the status bar while something of this session runs on it
+-- blit.opt.gpu.arch = ""       -- the architecture the ISA tab compiles for ("gfx942"); "": the compile command's first, else this machine's GPU
+-- blit.opt.gpu.status = false  -- the GPU's use in the status bar while something of this session runs on it
 
 ---------------------------------------------------------------- the commands
 -- Each kind's commands (in the command search, the command menu and the
@@ -248,60 +248,60 @@
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of
 -- the files in the working directory.
--- blit.opt.panel.open = false     -- true: show it when blit starts
--- blit.opt.panel.width = 32       -- in characters
--- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.open = false            -- true: show it when blit starts
+-- blit.opt.panel.width = 32              -- in characters
+-- blit.opt.panel.watch = true            -- what other programs change in the working folder shown at once
 -- blit.opt.panel.watch_poll = "network"  -- folders looked at every 2 s, not heard: "network" (on NFS, SMB, sshfs, 9p), "always", "never"
--- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
+-- blit.opt.panel.reveal = true           -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing
--- blit.opt.editor.modal = true          -- Vim's modes and keys (Normal, Insert, Visual, the : line); false: typing types
--- blit.opt.editor.tab_width = 4         -- columns between tab stops
--- blit.opt.editor.tab_bar = true        -- the row of open files along the top (off: the plain frame, with no toolbar)
--- blit.opt.editor.toolbar = true        -- the toolbar, the tool window strips and headers (off: the plain frame)
--- blit.opt.editor.leader = "\\"        -- the key that opens a menu of every command in Normal mode ("none": off)
--- blit.opt.editor.status_bar = true     -- the row across the bottom: the repository, the file, the cursor, problems
--- blit.opt.editor.quiet_progress = true -- what is under way said by the status bar's one progress, not in boxes
--- blit.opt.editor.quiet_gutter = true   -- the gutter's column of signs only in a file that has had one
--- blit.opt.editor.breadcrumbs = true    -- under each split's tabs: the folders, the file, the definitions the cursor is in
--- blit.opt.editor.sticky_scroll = true  -- the lines that open the scopes at the top of the view, pinned there
--- blit.opt.editor.close_pairs = true    -- an opening bracket or quote typed puts in its closer
--- blit.opt.editor.minimap = true        -- the file small down the right of a wide enough split
--- blit.opt.editor.soft_wrap = false     -- long lines go on in the rows under them, in every file
+-- blit.opt.editor.modal = true                -- Vim's modes and keys (Normal, Insert, Visual, the : line); false: typing types
+-- blit.opt.editor.tab_width = 4               -- columns between tab stops
+-- blit.opt.editor.tab_bar = true              -- the row of open files along the top (off: the plain frame, with no toolbar)
+-- blit.opt.editor.toolbar = true              -- the toolbar, the tool window strips and headers (off: the plain frame)
+-- blit.opt.editor.leader = "\\"               -- the key that opens a menu of every command in Normal mode ("none": off)
+-- blit.opt.editor.status_bar = true           -- the row across the bottom: the repository, the file, the cursor, problems
+-- blit.opt.editor.quiet_progress = true       -- what is under way said by the status bar's one progress, not in boxes
+-- blit.opt.editor.quiet_gutter = true         -- the gutter's column of signs only in a file that has had one
+-- blit.opt.editor.breadcrumbs = true          -- under each split's tabs: the folders, the file, the definitions the cursor is in
+-- blit.opt.editor.sticky_scroll = true        -- the lines that open the scopes at the top of the view, pinned there
+-- blit.opt.editor.close_pairs = true          -- an opening bracket or quote typed puts in its closer
+-- blit.opt.editor.minimap = true              -- the file small down the right of a wide enough split
+-- blit.opt.editor.soft_wrap = false           -- long lines go on in the rows under them, in every file
 -- blit.opt.editor.soft_wrap_languages = { "markdown" }  -- and in these languages' files
--- blit.opt.editor.large_file_mb = 8     -- larger files open with no language server and no soft wrap (0: none by size)
--- blit.opt.editor.long_line = 10000     -- and files with a line longer than this many bytes (0: none by lines)
--- blit.opt.editor.local_history = true  -- each file's text kept at its saves and while it is typed in
--- blit.opt.editor.spell_check = true    -- the words of comments, strings and prose checked, in English
--- blit.opt.editor.start_screen = true   -- started with no file: what to do first, and what was opened lately
--- blit.opt.editor.restore = true        -- a project folder opened again: its tabs, splits, cursors and side panel as left
--- blit.opt.editor.line_numbers = true   -- a column of line numbers left of the text
--- blit.opt.editor.relative_numbers = true  -- as Vim's relativenumber: the cursor's line its number, the others how far away they are
--- blit.opt.editor.indent_guides = true  -- a coloured line down each level of indentation
--- blit.opt.editor.colour_swatches = true  -- each colour in the text (#ff8800, rgb(), vec3()) underlined in itself
--- blit.opt.editor.indent_width = 0      -- columns per level for those lines; 0 = worked out from each file
--- blit.opt.editor.scrolloff = 0         -- lines kept in view above and below the cursor (a jump's place is a third of the way down)
--- blit.opt.editor.ignore_case = false  -- Vim's / ? :s :g find either case (Vim's ignorecase; \c and \C in a pattern still decide)
--- blit.opt.editor.smart_case = false   -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
--- blit.opt.editor.whitespace = false   -- spaces and tabs drawn as faint dots and arrows (Vim's list)
--- blit.opt.editor.redact_secrets = true  -- secrets drawn as dots: a .env's values, a config's passwords and tokens, tokens in terminals (shown on the cursor's line)
--- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
--- blit.opt.editor.clipboard = ""       -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
--- blit.opt.editor.undo_levels = 1000   -- the most undo steps a file keeps (Vim's undolevels)
--- blit.opt.pins.max = 4                -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
--- blit.opt.editor.persistent_undo = true  -- a file's undo history (and the undo tree's branches) kept when it is closed, and back when it is opened unchanged
--- blit.opt.editor.word_completion = true  -- where no server completes a file: the words of the open files and your snippets are offered
--- blit.opt.editor.postfix_completion = true  -- expr.if, expr.for, expr.ret and the like offered after a dot, and put round the expression
--- blit.opt.editor.final_newline = true  -- a newline put at the end of a file being saved that has none (Vim's fixendofline)
--- blit.opt.editor.trim_trailing = false  -- trailing spaces trimmed on save from the lines changed (where .editorconfig says nothing of it)
--- blit.opt.editor.trim_whole_file = false  -- and from every line, not only those changed since the last commit
--- blit.opt.format.on_save = false      -- the file's formatter (clang-format, ruff, black, ...) run on it before it is saved
--- blit.opt.format.changed_lines = false  -- formatting on save changes only the lines changed since the last commit
--- blit.opt.editor.paste_reindent = false  -- lines pasted (p, P, Cmd+V) moved to the cursor line's indentation, as ]p does
+-- blit.opt.editor.large_file_mb = 8           -- larger files open with no language server and no soft wrap (0: none by size)
+-- blit.opt.editor.long_line = 10000           -- and files with a line longer than this many bytes (0: none by lines)
+-- blit.opt.editor.local_history = true        -- each file's text kept at its saves and while it is typed in
+-- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in English
+-- blit.opt.editor.start_screen = true         -- started with no file: what to do first, and what was opened lately
+-- blit.opt.editor.restore = true              -- a project folder opened again: its tabs, splits, cursors and side panel as left
+-- blit.opt.editor.line_numbers = true         -- a column of line numbers left of the text
+-- blit.opt.editor.relative_numbers = true     -- as Vim's relativenumber: the cursor's line its number, the others how far away they are
+-- blit.opt.editor.indent_guides = true        -- a coloured line down each level of indentation
+-- blit.opt.editor.colour_swatches = true      -- each colour in the text (#ff8800, rgb(), vec3()) underlined in itself
+-- blit.opt.editor.indent_width = 0            -- columns per level for those lines; 0 = worked out from each file
+-- blit.opt.editor.scrolloff = 0               -- lines kept in view above and below the cursor (a jump's place is a third of the way down)
+-- blit.opt.editor.ignore_case = false         -- Vim's / ? :s :g find either case (Vim's ignorecase; \c and \C in a pattern still decide)
+-- blit.opt.editor.smart_case = false          -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
+-- blit.opt.editor.whitespace = false          -- spaces and tabs drawn as faint dots and arrows (Vim's list)
+-- blit.opt.editor.redact_secrets = true       -- secrets drawn as dots: a .env's values, a config's passwords and tokens, tokens in terminals (shown on the cursor's line)
+-- blit.opt.editor.ruler = 0                   -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
+-- blit.opt.editor.clipboard = ""              -- "unnamedplus": y, d and p with no register use the system clipboard (Vim's clipboard); "unnamed": "* (PRIMARY on Linux)
+-- blit.opt.editor.undo_levels = 1000          -- the most undo steps a file keeps (Vim's undolevels)
+-- blit.opt.pins.max = 4                       -- files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
+-- blit.opt.editor.persistent_undo = true      -- a file's undo history (and the undo tree's branches) kept when it is closed, and back when it is opened unchanged
+-- blit.opt.editor.word_completion = true      -- where no server completes a file: the words of the open files and your snippets are offered
+-- blit.opt.editor.postfix_completion = true   -- expr.if, expr.for, expr.ret and the like offered after a dot, and put round the expression
+-- blit.opt.editor.final_newline = true        -- a newline put at the end of a file being saved that has none (Vim's fixendofline)
+-- blit.opt.editor.trim_trailing = false       -- trailing spaces trimmed on save from the lines changed (where .editorconfig says nothing of it)
+-- blit.opt.editor.trim_whole_file = false     -- and from every line, not only those changed since the last commit
+-- blit.opt.format.on_save = false             -- the file's formatter (clang-format, ruff, black, ...) run on it before it is saved
+-- blit.opt.format.changed_lines = false       -- formatting on save changes only the lines changed since the last commit
+-- blit.opt.editor.paste_reindent = false      -- lines pasted (p, P, Cmd+V) moved to the cursor line's indentation, as ]p does
 -- blit.opt.editor.paste_strip_prompts = true  -- lines pasted that all start with a prompt (>>> and ... of Python, $ of a shell) pasted without it
--- blit.opt.editor.primary_selection = true  -- Linux: what is selected is the PRIMARY selection, and the middle button pastes it
--- blit.opt.editor.clipboard_history = 50  -- copies and yanks kept in the clipboard history's list (0: none)
--- blit.opt.editor.keep_scratch = true  -- untitled tabs kept through a quit and back at the next start
+-- blit.opt.editor.primary_selection = true    -- Linux: what is selected is the PRIMARY selection, and the middle button pastes it
+-- blit.opt.editor.clipboard_history = 50      -- copies and yanks kept in the clipboard history's list (0: none)
+-- blit.opt.editor.keep_scratch = true         -- untitled tabs kept through a quit and back at the next start
 
 ---------------------------------------------------------------- commands beyond the daily work
 -- Each family's commands offered as the project has them ("auto", as without
@@ -315,148 +315,148 @@
 -- blit.opt.commands.analysis = "auto"      -- mutation testing, Coz, RAPL, Triton, projection boxes, variants, Vulkan's VUIDs, GitLab, SQL buffers
 
 ---------------------------------------------------------------- scrolling
--- blit.opt.scroll.lines = 3         -- lines per mouse wheel notch
--- blit.opt.scroll.ease_ms = 45      -- how quickly a wheel scroll settles; 0 jumps
--- blit.opt.scroll.momentum = true   -- macOS: a touchpad flick glides to a stop (takes effect at the next start)
+-- blit.opt.scroll.lines = 3        -- lines per mouse wheel notch
+-- blit.opt.scroll.ease_ms = 45     -- how quickly a wheel scroll settles; 0 jumps
+-- blit.opt.scroll.momentum = true  -- macOS: a touchpad flick glides to a stop (takes effect at the next start)
 
 ---------------------------------------------------------------- finding
--- blit.opt.search.ignore = {}       -- more to leave out of Cmd+P and Cmd+Shift+F, in .gitignore's syntax: { "*.log", "/dist/" }
--- blit.opt.docs.hosts = {}         -- more hosts whose pages open in the Docs tab: { "docs.example.com" }
--- blit.opt.docs.sphinx = {}        -- Python packages' Sphinx documentation, K looks names up in: { "mypkg=https://mypkg.readthedocs.io/en/latest/" }
--- blit.opt.docs.devdocs = ""        -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
--- blit.opt.search.gitignore = true  -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
--- blit.opt.search.hidden = true     -- show files and folders whose names start with a dot
--- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
+-- blit.opt.search.ignore = {}              -- more to leave out of Cmd+P and Cmd+Shift+F, in .gitignore's syntax: { "*.log", "/dist/" }
+-- blit.opt.docs.hosts = {}                 -- more hosts whose pages open in the Docs tab: { "docs.example.com" }
+-- blit.opt.docs.sphinx = {}                -- Python packages' Sphinx documentation, K looks names up in: { "mypkg=https://mypkg.readthedocs.io/en/latest/" }
+-- blit.opt.docs.devdocs = ""               -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
+-- blit.opt.search.gitignore = true         -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
+-- blit.opt.search.hidden = true            -- show files and folders whose names start with a dot
+-- blit.opt.search.preview = true           -- Go to file and Search in files show the file chosen beside the list (or under it)
 -- blit.opt.search.vendor = { "third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/" }  -- vendored code: opened read only, and left out of Search in files on Option+V
 -- blit.opt.search.vendor_read_only = true  -- vendored and generated files open read only (Allow editing this file lets you change one)
--- blit.opt.compiler.builds = {}    -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
--- blit.opt.check.rules = {}         -- folders of semgrep or ast-grep rules shared between projects, for "Check the code against its rules": { "~/src/semgrep-rules/c" }
--- blit.opt.docs.pdfs = {}          -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
--- blit.opt.docs.packs = ""          -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
+-- blit.opt.compiler.builds = {}            -- builds of LLVM or GCC kept away from their source, for their definition files' generated code and their test suites (lit, DejaGnu): { "~/build/llvm" }
+-- blit.opt.check.rules = {}                -- folders of semgrep or ast-grep rules shared between projects, for "Check the code against its rules": { "~/src/semgrep-rules/c" }
+-- blit.opt.docs.pdfs = {}                  -- folders of PDFs (datasheets, manuals) for the document library: { "~/Documents/Datasheets", "docs/vendor" }
+-- blit.opt.docs.packs = ""                 -- the CMSIS-Pack index's address, for a mirror; "": Arm's (www.keil.com/pack/index.pidx)
 
 ---------------------------------------------------------------- notes
 -- blit.opt.notes.folder = "~/Notes"  -- the folder your notes are in: Markdown files, in any folders inside it
 
 ---------------------------------------------------------------- the Markdown preview
--- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
+-- blit.opt.markdown.web_pictures = false        -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
 -- blit.opt.markdown.citation_style = "numbers"  -- how [@key] is written: "numbers" ([1], IEEE) or "author-year" ((Knuth, 1984), APA); a document's own: citations: author-year in its front matter
--- blit.opt.markdown.paper = "letter"      -- an exported PDF's pages: "letter" or "a4"
--- blit.opt.markdown.pdf_font = ""         -- the family its text is in ("Noto Serif"); "", the system's
+-- blit.opt.markdown.paper = "letter"            -- an exported PDF's pages: "letter" or "a4"
+-- blit.opt.markdown.pdf_font = ""               -- the family its text is in ("Noto Serif"); "", the system's
 
 ---------------------------------------------------------------- the look
--- blit.opt.look.rounding = 6          -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
--- blit.opt.look.shadows = true        -- popups and menus cast a shadow; so do the tab bar and line numbers over text slid under them
--- blit.opt.look.animations = true     -- popups fade in, the scroll thumb fades away when left alone
--- blit.opt.look.reduce_motion = "system"  -- "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop's setting is
--- blit.opt.look.jump_pulse = true     -- the line a jump lands on (a definition, a mark, a search result) is lit for a moment
--- blit.opt.look.colour_blind = false  -- diffs, git's marks and problems in blue and orange rather than green and red
--- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
--- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
--- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
--- blit.opt.look.presentation_keys = true  -- presentation mode shows the keys pressed (never those of a password or a terminal)
--- blit.opt.look.presentation_quiet = true -- presentation mode holds the messages and notifications nobody asked for, and says how many as it is left
--- blit.opt.look.ui_scale = 1          -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
+-- blit.opt.look.rounding = 6               -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
+-- blit.opt.look.shadows = true             -- popups and menus cast a shadow; so do the tab bar and line numbers over text slid under them
+-- blit.opt.look.animations = true          -- popups fade in, the scroll thumb fades away when left alone
+-- blit.opt.look.reduce_motion = "system"   -- "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop's setting is
+-- blit.opt.look.jump_pulse = true          -- the line a jump lands on (a definition, a mark, a search result) is lit for a moment
+-- blit.opt.look.colour_blind = false       -- diffs, git's marks and problems in blue and orange rather than green and red
+-- blit.opt.look.cursor_glide_ms = 60       -- how long the cursor takes from one place to the next; 0 = it jumps
+-- blit.opt.look.dim_inactive = 0           -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
+-- blit.opt.look.presentation_size = 0      -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+-- blit.opt.look.presentation_keys = true   -- presentation mode shows the keys pressed (never those of a password or a terminal)
+-- blit.opt.look.presentation_quiet = true  -- presentation mode holds the messages and notifications nobody asked for, and says how many as it is left
+-- blit.opt.look.ui_scale = 1               -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
 
 ---------------------------------------------------------------- files
--- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)
--- blit.opt.project.state_in_repo = false -- profiles, sizes, waves' views, benchmark results kept in the project's .blit/ (else blit's state folder)
+-- blit.opt.files.native_dialogs = false   -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)
+-- blit.opt.project.state_in_repo = false  -- profiles, sizes, waves' views, benchmark results kept in the project's .blit/ (else blit's state folder)
 
 ---------------------------------------------------------------- the window
--- blit.opt.window.width = 1100    -- size of a new window, in points
--- blit.opt.window.height = 760
+-- blit.opt.window.width = 1100  -- size of a new window, in points
+-- blit.opt.window.height = 760  -- and its height, in points
 -- blit.opt.window.gpu = "auto"  -- the GPU that draws, on a machine with two ("auto": the faster one, but the built-in one on a machine with a battery; "integrated": less power; "discrete": the faster one; BLIT_GPU_PREFER wins; read when blit starts)
 
 ---------------------------------------------------------------- other machines
--- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
--- blit.opt.remote.agent_keep = 24   -- hours it keeps what is working with no blit attached
+-- blit.opt.remote.agent_idle = 10             -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
+-- blit.opt.remote.agent_keep = 24             -- hours it keeps what is working with no blit attached
 -- blit.opt.slurm.salloc = "--nodes=1 --time=1:00:00"  -- the options "Slurm: An interactive allocation" offers salloc at first
--- blit.opt.remote.remember_passwords = false -- a password or passphrase ssh asks for kept in the system's keychain (macOS) or Secret Service once typed, and answered from it
--- blit.opt.remote.ports_detect = true -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
--- blit.opt.remote.host_colors = true -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
--- blit.opt.share.name = ""         -- the name the others in a shared session see you by ("": your user name)
--- blit.opt.remote.askpass = true   -- blit answers the passwords and passphrases git and ssh ask for (as their askpass) in a box of its own
--- blit.opt.remote.askpass_terminals = false  -- and those asked in a terminal's shell too
--- blit.opt.remote.askpass_timeout = 120  -- seconds such a question waits for an answer before it is given up
--- blit.opt.remote.poll = 5          -- seconds between looks at another machine's folder where blit's agent cannot watch it
--- blit.opt.slurm.poll = 5           -- seconds, at the quickest, between looks at the queue while a job of blit's is in it
--- blit.opt.paths.auto = true        -- a path printed elsewhere (a container, CI, another machine) that is not here: its leading folders left off until it names a project file
+-- blit.opt.remote.remember_passwords = false  -- a password or passphrase ssh asks for kept in the system's keychain (macOS) or Secret Service once typed, and answered from it
+-- blit.opt.remote.ports_detect = true         -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
+-- blit.opt.remote.host_colors = true          -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
+-- blit.opt.share.name = ""                    -- the name the others in a shared session see you by ("": your user name)
+-- blit.opt.remote.askpass = true              -- blit answers the passwords and passphrases git and ssh ask for (as their askpass) in a box of its own
+-- blit.opt.remote.askpass_terminals = false   -- and those asked in a terminal's shell too
+-- blit.opt.remote.askpass_timeout = 120       -- seconds such a question waits for an answer before it is given up
+-- blit.opt.remote.poll = 5                    -- seconds between looks at another machine's folder where blit's agent cannot watch it
+-- blit.opt.slurm.poll = 5                     -- seconds, at the quickest, between looks at the queue while a job of blit's is in it
+-- blit.opt.paths.auto = true                  -- a path printed elsewhere (a container, CI, another machine) that is not here: its leading folders left off until it names a project file
 
 ---------------------------------------------------------------- terminals
--- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
--- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
--- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
--- blit.opt.terminal.scrollback = 10000       -- lines a terminal keeps above its screen
--- blit.opt.terminal.command_times = true       -- how long each command took, at the right of its prompt
--- blit.opt.terminal.fold_over = 0              -- a command's output of more lines than this folded as it ends (not one that failed); 0: none
--- blit.opt.terminal.paste_confirm = true       -- a paste of several lines into a shell that has not asked for bracketed paste is asked about first
--- blit.opt.terminal.predict = "auto"           -- on another machine, what is typed shown at once, underlined until its echo comes: "auto" (once echoes are slow), "on", "off"
--- blit.opt.terminal.osc52 = "allow"            -- what a terminal's program (tmux, Vim over ssh) may do to the clipboard: "allow" (and say so), "ask" first, "off"
--- blit.opt.terminal.env_project = true         -- a new terminal's shell gets the project's environment (.blit/env, direnv, mise)
--- blit.opt.terminal.env_preset = true          -- and the CMake preset's
--- blit.opt.terminal.env_run = true             -- and the run configuration's
--- blit.opt.terminal.env_file = true            -- and the folder's .env file
+-- blit.opt.terminal.shell_integration = true  -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
+-- blit.opt.terminal.notify = true             -- a program's notification is the system's while blit is behind another window
+-- blit.opt.terminal.split_height = 0.3        -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
+-- blit.opt.terminal.scrollback = 10000        -- lines a terminal keeps above its screen
+-- blit.opt.terminal.command_times = true      -- how long each command took, at the right of its prompt
+-- blit.opt.terminal.fold_over = 0             -- a command's output of more lines than this folded as it ends (not one that failed); 0: none
+-- blit.opt.terminal.paste_confirm = true      -- a paste of several lines into a shell that has not asked for bracketed paste is asked about first
+-- blit.opt.terminal.predict = "auto"          -- on another machine, what is typed shown at once, underlined until its echo comes: "auto" (once echoes are slow), "on", "off"
+-- blit.opt.terminal.osc52 = "allow"           -- what a terminal's program (tmux, Vim over ssh) may do to the clipboard: "allow" (and say so), "ask" first, "off"
+-- blit.opt.terminal.env_project = true        -- a new terminal's shell gets the project's environment (.blit/env, direnv, mise)
+-- blit.opt.terminal.env_preset = true         -- and the CMake preset's
+-- blit.opt.terminal.env_run = true            -- and the run configuration's
+-- blit.opt.terminal.env_file = true           -- and the folder's .env file
 
 ---------------------------------------------------------------- building
--- blit.opt.build.region_warn = 90  -- after a build: a memory region or a flash partition this full, in %, is warned of (0: only one that is too small)
--- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
--- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
--- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
--- blit.opt.history.commands = true   -- how often each command is run counted, on this machine only: the command search's order, "Show the commands you use most"
--- blit.opt.history.answers = true    -- the answers to blit's questions kept, on this machine only: Up in the same question (never a password or a token)
--- blit.opt.bench.warmup = 3     -- "Benchmark commands": each command's runs before the timed ones (its files read into the cache)
--- blit.opt.bench.runs = 10      -- the fewest timed runs of each command
--- blit.opt.bench.seconds = 3    -- more runs of a quick command, until they took this many seconds (1,000 runs at most)
--- blit.opt.build.provenance = true   -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
+-- blit.opt.build.region_warn = 90   -- after a build: a memory region or a flash partition this full, in %, is warned of (0: only one that is too small)
+-- blit.opt.build.notify = true      -- a task that ends while blit is behind another window says so in a notification of the system's
+-- blit.opt.notify.job_seconds = 10  -- a test run, task or job longer than this that ends behind another window says so too (0: never)
+-- blit.opt.notify.muted = {}        -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
+-- blit.opt.history.commands = true  -- how often each command is run counted, on this machine only: the command search's order, "Show the commands you use most"
+-- blit.opt.history.answers = true   -- the answers to blit's questions kept, on this machine only: Up in the same question (never a password or a token)
+-- blit.opt.bench.warmup = 3         -- "Benchmark commands": each command's runs before the timed ones (its files read into the cache)
+-- blit.opt.bench.runs = 10          -- the fewest timed runs of each command
+-- blit.opt.bench.seconds = 3        -- more runs of a quick command, until they took this many seconds (1,000 runs at most)
+-- blit.opt.build.provenance = true  -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
 
 ---------------------------------------------------------------- tests
--- blit.opt.test.jobs = 0               -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
--- blit.opt.test.max_runs = 100         -- the most runs "Run the test until it fails" makes
--- blit.opt.test.golden_update = "UPDATE_GOLDEN=1"   -- how the tests are told to write their expected files, where "Review the changed expected files" does not find it: variables, or an option ("--update-golden")
--- blit.opt.test.golden_files = { "tests/data/*.txt" }  -- more files that are tests' expected ones
--- blit.opt.test.stress_runs = 1000    -- "Stress the test": how many runs it offers to make
--- blit.opt.test.stress_jobs = 0       -- and how many of them at once: 0, as many as the machine has cores
--- blit.opt.test.stress_seconds = 60   -- a run still going after so long is stopped, and has failed (a deadlock)
+-- blit.opt.test.jobs = 0                 -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
+-- blit.opt.test.max_runs = 100           -- the most runs "Run the test until it fails" makes
+-- blit.opt.test.golden_update = ""       -- how the tests are told to write their expected files, where "Review the changed expected files" does not find it: variables ("UPDATE_GOLDEN=1"), or an option ("--update-golden")
+-- blit.opt.test.golden_files = {}        -- more files that are tests' expected ones, as globs: { "tests/data/*.txt" }
+-- blit.opt.test.stress_runs = 1000       -- "Stress the test": how many runs it offers to make
+-- blit.opt.test.stress_jobs = 0          -- and how many of them at once: 0, as many as the machine has cores
+-- blit.opt.test.stress_seconds = 60      -- a run still going after so long is stopped, and has failed (a deadlock)
 -- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
 
 ---------------------------------------------------------------- the hardware on the desk
--- blit.opt.devices.machines = { "labpc" }  -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them
--- blit.opt.farm.coordinator = "lab.example:20408"  -- the Labgrid coordinator the Board farm tab asks (else LG_COORDINATOR)
+-- blit.opt.devices.machines = {}     -- more machines whose probes, cables, ports and meters the Devices tab lists, as ssh names them: { "labpc" }
+-- blit.opt.farm.coordinator = ""     -- the Labgrid coordinator the Board farm tab asks: "lab.example:20408" (else LG_COORDINATOR)
 -- blit.opt.farm.lease_minutes = 120  -- how long a board is reserved for, where the farm wants a length (Jumpstarter)
 
 ---------------------------------------------------------------- serial ports
--- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
--- blit.opt.serial.line_end = "cr"  -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)
--- blit.opt.flash.dump_look = false  -- do not look in a connected board's flash for a crash dump nobody has read (\ h H c reads one)
+-- blit.opt.serial.baud = 115200         -- a serial tab's speed when the board's run configuration gives none
+-- blit.opt.serial.line_end = "cr"       -- what Return sends to the port: "cr", "lf" or "crlf" (each tab can change it)
+-- blit.opt.flash.dump_look = true       -- look in a connected board's flash for a crash dump nobody has read (\ h H c reads one)
 -- blit.opt.flash.rated_erases = 100000  -- the erases a sector of the board's flash is rated for, which flash wear is a share of
--- blit.opt.rtt.line_end = "lf"  -- what Return sends down an RTT channel: "cr", "lf" or "crlf" (each tab can change it)
+-- blit.opt.rtt.line_end = "lf"          -- what Return sends down an RTT channel: "cr", "lf" or "crlf" (each tab can change it)
 
 ---------------------------------------------------------------- waves and timelines
--- blit.opt.timeline.max_mb = 2048  -- the memory a dump's waves may take: reading one stops there, and says how far it got
+-- blit.opt.timeline.max_mb = 2048      -- the memory a dump's waves may take: reading one stops there, and says how far it got
 -- blit.opt.wave.remote_fetch_mb = 512  -- a dump on another machine: its rows fetched before they are on show, up to this (past it, as they come on show)
--- blit.opt.wave.source_values = true  -- the values at a wave tab's cursor shown after the lines of the design's source that name them
+-- blit.opt.wave.source_values = true   -- the values at a wave tab's cursor shown after the lines of the design's source that name them
 
 ---------------------------------------------------------------- updates
--- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
--- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
+-- blit.opt.updates.check = true  -- at the start, and once a day while open: a newer release looked for on GitHub
+-- blit.opt.updates.auto = true   -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
 ---------------------------------------------------------------- crashes
 -- blit.opt.crash.reports = false  -- true: a crash of blit's own written into its cache (crashes/) and offered at the next start; with the last commands run before it; nothing is sent anywhere
 
 ---------------------------------------------------------------- performance
--- blit.opt.perf.hud = false  -- true: the performance HUD over the window (frame times, each subsystem's share, the memory); "Performance HUD (on or off)", \ xh
+-- blit.opt.perf.hud = false     -- true: the performance HUD over the window (frame times, each subsystem's share, the memory); "Performance HUD (on or off)", \ xh
 -- blit.opt.perf.cache_line = 0  -- a cache line's bytes, for "Mark the fields threads share a cache line on" (64, 128); 0: this machine's
 
 ---------------------------------------------------------------- keys and scripts
--- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
--- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
--- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
--- blit.opt.script.input_timeout_ms = 200  -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
--- blit.opt.script.memory_mb = 256     -- the most memory the scripts' Lua may hold: a script that needs more is stopped
--- blit.opt.script.storage_mb = 64     -- the most each plugin may keep on disk (blit.store and blit.db)
+-- blit.opt.keys.leader = " "                 -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
+-- blit.opt.keys.timeout_ms = 1000            -- how long the first keys of a mapping wait for the rest
+-- blit.opt.script.timeout_ms = 3000          -- a script that runs longer than this in one go is stopped
+-- blit.opt.script.input_timeout_ms = 200     -- and a handler on the way of typing (CursorMoved, TextChanged, completion, hover), sooner
+-- blit.opt.script.memory_mb = 256            -- the most memory the scripts' Lua may hold: a script that needs more is stopped
+-- blit.opt.script.storage_mb = 64            -- the most each plugin may keep on disk (blit.store and blit.db)
 -- blit.opt.script.hardware_arm_minutes = 10  -- how long "Arm hardware for scripts" lets scripts flash, reset or write to boards
--- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
--- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
--- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)
+-- blit.opt.trust.projects = true             -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
+-- blit.opt.layout.debug = true               -- the "debug" layout switched in while a debug session runs, and back after
+-- blit.opt.diag.slow_ms = 100                -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)
 
 -- Mappings, commands and events. For example:
 -- blit.map("i", "jk", "<Esc>")

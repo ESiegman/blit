@@ -708,15 +708,156 @@ const luaL_Reg kPane[] = {{"zoom", api<Api::pane_zoom>}, {"get", api<Api::pane_g
 const luaL_Reg kPerspective[] = {{"list", api<Api::layout_names>}, {"save", api<Api::layout_save>}, {"switch", api<Api::layout_restore>}, {"delete", api<Api::layout_delete>}, {"current", api<Api::perspective_current>}, {nullptr, nullptr}};
 const luaL_Reg kWorkspace[] = {{"current", api<Api::workspace_current>}, {"list", api<Api::workspace_list>}, {"open", api<Api::workspace_open>}, {"save", api<Api::workspace_save>}, {"delete", api<Api::workspace_delete>}, {"set", api<Api::workspace_set>}, {nullptr, nullptr}};
 const luaL_Reg kProfile[] = {{"add", api<Api::profile_add>}, {"active", api<Api::profile_active>}, {"list", api<Api::profile_list>}, {"display", api<Api::profile_display>}, {nullptr, nullptr}};
+
+const LuaDocs kThemeDocs{
+    "The colours in use, and themes of your own.",
+    {
+        {"name", "fun(): string",
+         "The name of the theme in use."},
+        {"dark", "fun(): boolean",
+         "Whether the system is in dark mode."},
+        {"colors", "fun(name?: string): table",
+         "A theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error` and the rest); `syntax` is a function that gives a capture's."},
+        {"list", "fun(): string[]",
+         "The names of every theme."},
+        {"add", "fun(name: string, colours: table)",
+         "Adds a theme, with the fields of `blit.opt.themes.NAME`; what it leaves out is blit-dark's. It goes with the plugin."},
+        {"use", R"lua(fun(name: string, mode?: "dark"|"light"))lua",
+         "Uses a theme, for one of the system's modes or for both."},
+    }};
+const LuaDocs kTreeDocs{
+    "Words beside the names in the file tree.",
+    {
+        {"decorate", "fun(path: string, spec?: { text?: string, ink?: string, name_ink?: string })",
+         "Puts words beside a file (a path from the project's folder, or whole), or colours its name. nil takes them away."},
+        {"clear", "fun()",
+         "Takes away everything the caller put in the tree."},
+        {"root", "fun(): string?",
+         "The tree's top folder."},
+        {"selected", "fun(): string?",
+         "The path chosen in the tree."},
+        {"refresh", "fun()",
+         "Reads the tree's folders again."},
+    }};
+const LuaDocs kDocDocs{
+    "Documents a script makes, and those it provides by an address ([Documents a script provides](plugins.md#documents-a-script-provides)).",
+    {
+        {"new", R"lua(fun(opts?: { name?: string, lines?: string[], text?: string, readonly?: boolean, where?: "tab"|"right"|"below"|"bottom", filetype?: string, focus?: boolean, keys?: table[] }): integer)lua",
+         "Makes a document and gives its number: in a tab, a split of its own, or the dock along the bottom. See [Documents, completion and hover](plugins.md#documents-completion-and-hover)."},
+        {"show", "fun(buf: integer, opts?: { focus?: boolean }): boolean",
+         "Brings a document to the front. False when it is not open."},
+        {"is_open", "fun(buf: integer): boolean",
+         "Whether a document is still open."},
+        {"provide", "fun(name: string, of: { load: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; save?: fun(c: blit.DocAsk): boolean?, string?; refresh?: fun(c: blit.DocAsk): (string|string[]|blit.DocText)?, string?; filetype?: string })",
+         "Provides the documents of `lua://NAME/...`: a function that gives one's text, and others that save it and read it again."},
+        {"unprovide", "fun(name: string): boolean",
+         "Provides the documents of that name no more. False when nobody did."},
+        {"refresh", "fun(buf?: integer): boolean",
+         "Asks a document's provider for it again. False when it has none."},
+        {"address", "fun(buf?: integer): string?",
+         "A document's address, `lua://NAME/...`; nil when it has no provider."},
+    },
+    R"lua(---@class blit.DocAsk
+---@field buf integer
+---@field address string
+---@field name string
+---@field path string
+---@field text? string
+
+---@class blit.DocText
+---@field text? string
+---@field lines? string[]
+---@field filetype? string
+---@field name? string
+---@field readonly? boolean
+)lua"};
+const LuaDocs kLayoutDocs{
+    "What is on show around the text.",
+    {
+        {"get", "fun(): { panel: { open: boolean, tab: string, width: integer }, right: string|false, dock: boolean, splits: integer }",
+         "What is on show: the side panel and its tab, the tool window on the right, the dock along the bottom, and how many splits there are."},
+        {"set", "fun(spec: { panel?: boolean|string, width?: integer, right?: string|false, dock?: boolean })",
+         "Shows or hides them. `panel` and `right` take a tab by its name: `files`, `git`, `outline`, `history`, `messages`, or a plugin's panel."},
+        {"equalize", "fun()",
+         "Makes every split the same size."},
+        {"undo", "fun(): boolean",
+         "Takes back the last change to the arrangement of the splits ([Layout undo](editing.md#layout-undo)). False when there is none."},
+        {"redo", "fun(): boolean",
+         "Makes a change that was taken back again. False when there is none."},
+        {"save", "fun(name: string): boolean",
+         "The same as `blit.perspective.save`, by its name of before."},
+        {"restore", "fun(name: string): boolean",
+         "The same as `blit.perspective.switch`, by its name of before."},
+        {"names", "fun(): string[]",
+         "The same as `blit.perspective.list`, by its name of before."},
+        {"delete", "fun(name: string): boolean",
+         "The same as `blit.perspective.delete`, by its name of before."},
+    }};
+const LuaDocs kPerspectiveDocs{
+    "The workspace's layouts, by name ([Workspaces and perspectives](editing.md#workspaces-and-perspectives)).",
+    {
+        {"save", "fun(name: string): boolean",
+         "Keeps the layout as it is now under a name: the splits, their files, the side panel and the dock."},
+        {"switch", "fun(name: string): boolean",
+         "Puts a layout in place. False when there is none of that name."},
+        {"list", "fun(): string[]",
+         "The names of the layouts kept."},
+        {"delete", "fun(name: string): boolean",
+         "Forgets a layout. False when there is none of that name."},
+        {"current", "fun(): string?",
+         "The layout last put in place or kept."},
+    }};
+const LuaDocs kWorkspaceDocs{
+    "Folders and settings kept together by name ([Workspaces and perspectives](editing.md#workspaces-and-perspectives)).",
+    {
+        {"current", "fun(): { name?: string, shown: string, root: string, folders: string[], perspective?: string, settings: table<string, any> }",
+         "The workspace that is open. `name` is nil for a folder's own."},
+        {"list", "fun(): string[]",
+         "The names of the workspaces kept."},
+        {"open", "fun(name: string): boolean",
+         "Opens a workspace. False when there is none of that name."},
+        {"save", "fun(name: string): boolean",
+         "Keeps the folders, the layout and the settings under a name."},
+        {"delete", "fun(name: string): boolean",
+         "Forgets a workspace. False when there is none of that name."},
+        {"set", "fun(key: string, value?: any): boolean",
+         "Sets one of the workspace's own settings, over those of overrides.conf; nil takes it away."},
+    }};
+const LuaDocs kProfileDocs{
+    "Theme and font settings that hold under conditions ([Theme and font profiles](plugins.md#theme-and-font-profiles)).",
+    {
+        {"", "fun(spec: { name: string, monitor?: string, from?: string, to?: string, days?: string, set: table })",
+         "The same as `blit.profile.add`."},
+        {"add", "fun(spec: { name: string, monitor?: string, from?: string, to?: string, days?: string, set: table })",
+         "Adds a profile: the settings in `set`, made while the display, the time and the days all fit."},
+        {"active", "fun(): string[]",
+         "The names of the profiles that hold now, in order."},
+        {"list", "fun(): { name: string, monitor: string, from: string, to: string, where: string, active: boolean }[]",
+         "Every profile, and whether it holds now."},
+        {"display", "fun(): string",
+         "The name of the display the window with the keyboard is on."},
+    }};
+const LuaDocs kPaneDocs{
+    "The split with the keyboard ([Splits](editing.md#splits)).",
+    {
+        {"zoom", "fun(points?: integer): integer",
+         "Draws the split's text so many points larger than the window's (smaller below 0; 0: the window's size), and gives its zoom."},
+        {"get", "fun(): { zoom: integer, size: number, cell: { w: integer, h: integer }, maximized: boolean, locked: false|{ width: integer|false, height: integer|false } }",
+         "The split's zoom, its text's size in points, a cell in pixels, whether it is maximized, and the sizes it is locked at."},
+        {"maximize", "fun(on?: boolean): boolean",
+         "Gives the split the whole split area, or shows every split again; nothing said is the other of the two."},
+        {"lock", R"lua(fun(what?: "width"|"height"|"both"|false): boolean)lua",
+         "Keeps the split at the size it has, or lets go of it, and says whether anything is locked."},
+    }};
 }  // namespace
 
-BLIT_LUA(theme, 1000, kTheme)
-BLIT_LUA(tree, 1200, kTree)
-BLIT_LUA(doc, 1300, kDoc)
-BLIT_LUA(layout, 1600, kLayout)
-BLIT_LUA(perspective, 1610, kPerspective)
-BLIT_LUA(workspace, 1620, kWorkspace)
-BLIT_LUA(profile, 1630, kProfile)
-BLIT_LUA(pane, 2200, kPane)
+BLIT_LUA(theme, 1000, kTheme, kThemeDocs)
+BLIT_LUA(tree, 1200, kTree, kTreeDocs)
+BLIT_LUA(doc, 1300, kDoc, kDocDocs)
+BLIT_LUA(layout, 1600, kLayout, kLayoutDocs)
+BLIT_LUA(perspective, 1610, kPerspective, kPerspectiveDocs)
+BLIT_LUA(workspace, 1620, kWorkspace, kWorkspaceDocs)
+BLIT_LUA(profile, 1630, kProfile, kProfileDocs)
+BLIT_LUA(pane, 2200, kPane, kPaneDocs)
 
 }  // namespace blit

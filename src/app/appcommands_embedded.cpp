@@ -143,7 +143,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Open my farm board's console", {}, [this] { farm().act_on_mine(true); });
     cmds.own("Choose the probe\xE2\x80\xA6", {}, [this] { probe_picker().choose(); }).needs |= kNeedMcu | kNeedReady;
     // (Flashing: the plain key is Cmd+Ctrl+B where Ctrl is free, else Alt+Shift+B, as the split's wider key is; gB in Normal mode, kVimCommands.)
-    cmds.own("Flash the board", {key(SDLK_B, kMac ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); }).needs |= kNeedMcu | kNeedReady;
+    cmds.own("Flash the board", {key(SDLK_B, mac_keys() ? kP | kC : kA | kS)}, [this] { flashing().board(FlashMode::kFlash, false); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Flash anyway", {}, [this] { flashing().board(FlashMode::kFlash, true); }).needs |= kNeedMcu | kNeedReady;
     cmds.own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu().debug_pick(); });
     cmds.own("Record the firmware under QEMU", {}, [this] { qemu().record(); });

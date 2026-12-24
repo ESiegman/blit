@@ -1017,7 +1017,7 @@ BLIT_COMMANDS(Splits, 610) {
     // (Off a Mac the desktop often has Ctrl+Alt+arrows for its workspaces,
     // GNOME's, Xfce's, Cinnamon's: Alt+Shift with Vim's h j k l goes there too;
     // plain Alt+K is the command search's find by keys.)
-    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return kMac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA | kS)}; };
+    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac_keys() ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA | kS)}; };
     cmds.own("Go to the split on the left", go(SDLK_LEFT, SDLK_H), [this] { focus_towards(kEdgeLeft); });
     cmds.own("Go to the split on the right", go(SDLK_RIGHT, SDLK_L), [this] { focus_towards(kEdgeRight); });
     cmds.own("Go to the split above", go(SDLK_UP, SDLK_K), [this] { focus_towards(kEdgeTop); });
@@ -1030,7 +1030,7 @@ BLIT_COMMANDS(Splits, 610) {
     // Vim's arrows: a terminal leaves those to the editor, and Alt+Shift's
     // arrows copy lines, as the Mac's Option+Shift ones do. Vim's Ctrl-W
     // + - < > do it too.)
-    auto grow = [&](SDL_Keycode arrow, SDL_Keycode letter) { return kMac ? key(arrow, kP | kC) : key(letter, kP | kA | kS); };
+    auto grow = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac_keys() ? key(arrow, kP | kC) : key(letter, kP | kA | kS); };
     cmds.own("Make the split wider", {grow(SDLK_RIGHT, SDLK_L)}, [this] { split_grow(true, 1); });
     cmds.own("Make the split narrower", {grow(SDLK_LEFT, SDLK_H)}, [this] { split_grow(true, -1); });
     cmds.own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });

@@ -192,9 +192,9 @@ end, { range = true })
 
 Plugins can add side panel tabs, toolbar buttons, status bar items,
 command menu keys, build systems, test runners and more.
-[Settings and plugins](docs/plugins.md) has the whole API and a worked
-example, and [init.example.lua](init.example.lua) lists every setting with
-its default.
+[Settings and plugins](docs/plugins.md) shows how, with a worked example,
+[The Lua API](docs/lua.md) lists every function, and
+[init.example.lua](init.example.lua) lists every setting with its default.
 
 ## Documentation
 

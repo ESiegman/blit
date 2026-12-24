@@ -141,8 +141,29 @@ const luaL_Reg kPlugin[] = {{"list", api<Api::plugin_list>},     {"reload", api<
                             {"load", api<Api::plugin_load>},     {"name", api<Api::plugin_name>},     {"dir", api<Api::plugin_dir>},
                             {"state", api<Api::plugin_state>},   {"on_unload", api<Api::plugin_on_unload>},
                             {nullptr, nullptr}};
+
+const LuaDocs kPluginDocs{
+    "The plugins, and the one that is calling ([Reloading a plugin](plugins.md#reloading-a-plugin)).",
+    {
+        {"list", "fun(): { name: string, dir: string, loaded: boolean, by_path: boolean }[]",
+         "Every plugin. `by_path` is one loaded from a folder of its own."},
+        {"name", "fun(): string?",
+         "The plugin that is calling; nil from init.lua."},
+        {"dir", "fun(name?: string): string?",
+         "A plugin's folder, the calling one's unless named."},
+        {"load", "fun(what: string, as?: string): string|boolean|nil, string?",
+         "Loads a plugin by its name or from its folder, or gives nil and why."},
+        {"reload", "fun(name?: string): boolean",
+         "Runs a plugin again (the calling one unless named), once the script running now is done."},
+        {"unload", "fun(name?: string): boolean",
+         "Takes a plugin out, with everything it added."},
+        {"state", "fun(defaults?: table): table",
+         "The calling plugin's table that is kept when it is run again."},
+        {"on_unload", "fun(fn: fun())",
+         "Calls a function before the plugin is taken out or run again."},
+    }};
 }  // namespace
 
-BLIT_LUA(plugin, 1100, kPlugin)
+BLIT_LUA(plugin, 1100, kPlugin, kPluginDocs)
 
 }  // namespace blit

@@ -1,0 +1,1250 @@
+# What each command does, a line each by the alphabet: "Title -- What it does."
+# docs/generate.py writes "Every command" in docs/commands.md from it, and
+# CI fails for a command that has no line here (docs/development.md, "The
+# reference pages").
+About blit -- Shows blit's version, its build and where its manual is, to copy for a bug report.
+Accept every expected change -- Writes every changed expected file with what the tests gave.
+Accept this expected change -- Writes this expected file with what the test gave.
+Add a caret at the end of each line selected -- Puts a caret at the end of each line of the selection.
+Add a caret on the line above -- Adds a caret on the line above.
+Add a caret on the line below -- Adds a caret on the line below.
+Add a compiler to the comparison… -- Adds a column with another compiler, or other options, to the assembly comparison.
+Add a conditional breakpoint… -- Puts a breakpoint on the cursor's line that stops only when a condition holds.
+Add a folder beside the project… -- Opens another folder in the same window, beside the project's.
+Add a folder to MATLAB's path… -- Adds a folder to the running MATLAB's path.
+Add a library to the project… -- Finds a library in the registry of the project's build system and adds it.
+Add a logpoint… -- Prints a message each time the cursor's line is reached, without stopping.
+Add a region to the memory map… -- Asks for a region's name, start and size and adds it to the memory map.
+Add a section to the memory map… -- Asks for a section and the region it goes in and adds it to the memory map.
+Add carets to every match -- Selects every place the selected text or word is found, with a caret on each.
+Add or remove a breakpoint -- Puts a breakpoint on the cursor's line, or takes it away.
+Add the import's package to the project -- Adds the package imported on this line to the project's dependencies.
+Add the instance's missing ports -- Adds the ports the instance leaves out, connected where a signal has the same name and open elsewhere.
+Add the missing #include -- Adds the `#include` that the name at the cursor needs, from clangd's fixes.
+Add the next match to the carets -- Selects the next place the selected text or word is found, too, with a caret on it.
+Add the signal at the cursor to the waves -- Adds the signal at the cursor to the wave tab.
+Add this file to a CMake target… -- Adds the file in front to the sources of a CMake target you choose, in the nearest `CMakeLists.txt`.
+Add to the numbers selected… -- Adds to every number in the selection, or in the table column at the cursor.
+Align the lines on every match of… -- Lines up every occurrence of a sign in the lines, column by column.
+Align the lines on… -- Lines up a sign, such as `=`, in one column over the lines selected or around the cursor.
+Align this tab's time with the shared cursor -- Lines this tab's time up with the shared cursor.
+Allow editing this vendored file -- Lets you change a file of a vendor folder, which opens read only.
+Analyze the throughput of the selected instructions (llvm-mca) -- Estimates cycles, throughput and port use of the selected instructions with `llvm-mca`.
+Annotate the Cython file (cython -a) -- Shows which lines of the Cython file call into Python, and the C code made of each.
+Apply the compiler's fix -- Applies the fix the compiler suggested for the problem at the cursor or chosen in Problems.
+Arm hardware for scripts -- Lets Lua scripts write to hardware for some minutes.
+Attach debugpy to a Python process… -- Attaches the debugger to a running Python process.
+Attach the debugger to a process… -- Attaches the debugger to a running process chosen from a list.
+Attach the native debugger to the Python program -- Attaches a native debugger to the Python process being debugged, for its C and C++ code.
+Attach the profiler to a running program… -- Records a profile of a program that is already running.
+Attach to debugpy listening… -- Connects to a Python program that waits for a debugger on a port.
+Attach to the running board -- Debugs the board as it runs, without resetting or flashing it.
+Benchmark commands… -- Times two or more commands against each other over several runs.
+Benchmark the same commands again -- Times the same commands again and compares them with earlier commits.
+Board actions… -- Lists what can be done to the board: reset, erase, read, protect and more.
+Bookmark this line… -- Keeps the cursor's line as a bookmark, with a note if you like.
+Bookmarks in the drawer -- Lists the bookmarks in the drawer, over the text.
+Break at a function… -- Stops each time the function you name is called.
+Broadcast typing to every terminal -- Sends what you type to all open terminals at once.
+Broadcast typing to this terminal (on or off) -- Adds this terminal to those that get what you type in any of them.
+Build and send packets -- Shows the packets `.blit/packets.json` describes, to fill in and send.
+Build in a clean environment -- Builds a fresh copy of the project, without your own settings and tools.
+Build the Python package -- Builds the project's wheel and source package.
+Build the document (LaTeX or Typst) -- Builds the LaTeX or Typst document and lists its errors.
+Build the filesystem image… -- Packs a folder of files as a LittleFS, SPIFFS or FAT image for the board.
+Build the project -- Builds the project with the active configuration.
+Build with profile-guided optimization (PGO, BOLT) -- Builds the program with a profile of its own run (PGO, then BOLT) and times it against the plain build.
+CI: Cancel the run -- Stops the CI run in front.
+CI: Check the workflows (actionlint) -- Checks the workflow files with `actionlint` and lists what it finds in Problems.
+CI: Run a workflow's job here (act)… -- Runs one job of a workflow on this machine, in a container, with `act`.
+CI: Show the runs -- Lists the repository's latest CI runs and how each went.
+Calculator… -- Works out an expression with units, number bases and bit operations.
+Capture a frame -- Records one frame of a running Metal program to a file that Xcode opens.
+Capture a note… -- Adds a line to `Inbox.md` without leaving the code, with a link to where you are.
+Capture an oscilloscope's traces… -- Reads the traces of a bench oscilloscope into a wave tab.
+Capture with Tracy… -- Records a program built with Tracy for some seconds and shows its zones.
+Chain-load a preset's toolchain through vcpkg… -- Makes a CMake preset that keeps a cross compiler's toolchain file and has vcpkg load it.
+Change the compiler's options for the assembly… -- Changes the compiler options the assembly tab adds after the file's own.
+Change the encoding… -- Saves the file in another text encoding, or reads it again as one.
+Change the line endings… -- Changes how the file's lines end: LF or CRLF.
+Change the memory map's line… -- Changes the region or section on the cursor's line of the memory map.
+Change the name's case (snake, camel, Pascal, kebab, upper) -- Writes the name at the cursor in the next naming style, each time it is run.
+Change the number's base (hex, decimal, binary, octal) -- Writes the number at the cursor in the next base.
+Change the port's speed and framing… -- Changes the serial port's speed, framing and flow control.
+Change the value here in any form… -- Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen.
+Change what Return sends to the port… -- Chooses what the Return key sends: CR, LF, both or nothing.
+Check for updates -- Asks whether there is a newer blit.
+Check secure boot and flash encryption (ESP-IDF) -- Compares the build's security settings with the chip's fuses.
+Check the ABI against an earlier commit… -- Builds an earlier commit in a copy and says what changed in the library's binary interface since.
+Check the ABI against another build… -- Says what changed in a library's binary interface against another build of it.
+Check the DMA buffers, caches and MPU (STM32H7) -- Finds the mistakes that make an STM32H7's DMA transfers read old or wrong bytes.
+Check the GPU kernels' memory accesses (Omniprobe)… -- Runs the program under Omniprobe and reports how its GPU kernels use memory.
+Check the TrustZone images (secure and non-secure)… -- Checks that an Armv8-M project's secure and non-secure images fit together.
+Check the architecture against its sketch -- Checks that the project's dependencies follow the diagram in its architecture document.
+Check the code against CERT C and C++ -- Checks the project against the CERT C and C++ rules.
+Check the code against MISRA C (cppcheck) -- Checks the project against the MISRA C rules with `cppcheck`.
+Check the code against its rules (semgrep, ast-grep) -- Checks the project with the rules it keeps for `semgrep` or `ast-grep`.
+Check the devicetree against the schematic (KiCad) -- Checks that each devicetree pin goes to the right part of the KiCad schematic.
+Check the docs' code references -- Finds the paths and names in the project's Markdown that no longer exist in the code.
+Check the packages for known vulnerabilities -- Looks the project's packages up in the list of known security problems.
+Check the probe and serial port permissions -- Says whether you may use the probes and serial ports plugged in, and what to change if not.
+Check the registers against the RTL and the firmware -- Lists where the register map, the RTL and the firmware's header differ.
+Check the restarted simulation against a full run -- Runs the restarted simulation from the start and says whether the waves agree.
+Check the schematic against the CubeMX pins (KiCad) -- Compares the pins of the KiCad schematic with those of the CubeMX project.
+Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
+Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
+Choose a theme… -- Lists the colour themes and shows each as you move through them.
+Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
+Choose the GPU architectures to build for… -- Chooses the GPU architectures that the project is compiled for.
+Choose the GPUs the runs see… -- Chooses which of the machine's GPUs programs started by blit can use.
+Choose the co-simulation… -- Chooses which of the project's co-simulations the other commands use.
+Choose the function whose passes are shown… -- Chooses the function whose compiler passes are shown, or the whole file.
+Choose the header's context… -- Chooses the source file a header is read with, among those that include it.
+Choose the notebook's kernel… -- Chooses the kernel that runs the notebook's cells.
+Choose the preprocessor defines… -- Chooses the set of `-D` flags from `.blit/defines.json` that clangd and "Compile this file" use.
+Choose the probe… -- Chooses which debug probe the board's commands use.
+Choose the project's MATLAB… -- Chooses which installed MATLAB the project uses.
+Choose the project's Python… -- Chooses which Python the project uses.
+Choose the project's ROCm… -- Chooses which of the machine's ROCm installs the project uses.
+Choose the simulation configuration… -- Chooses which simulation the run commands use.
+Clear all the outputs -- Deletes every output of the notebook.
+Clear the cell's outputs -- Deletes the cell's output.
+Clear this tab's time alignment -- Forgets how this tab's time was lined up with the others.
+Close the other splits -- Closes every split but this one.
+Close the reference slot -- Closes the reference slot and its tabs.
+Close the split -- Closes the split; its tabs go to the one beside it.
+Close the tab -- Closes the tab in front, after asking about changes not saved.
+Co-simulate the firmware and the design -- Builds and runs the firmware against the simulated design, and opens the waves.
+Code actions, showing each edit first… -- Lists the language server's fixes and refactorings, and shows the edit of each before it is made.
+Command search -- Finds any command by a part of its name and runs it.
+Command search: find by keys -- Finds the command that a key you press belongs to.
+Comment or uncomment the lines -- Comments the lines out, or takes their comment signs away.
+Compare compilers' assembly… -- Shows two compilers' assembly of the file in front side by side.
+Compare the IR with another pass's… -- Shows the difference between the IR after any two compiler passes.
+Compare the ISA with its build before -- Shows how a GPU kernel's machine code changed since it was last built.
+Compare the bytes with another file… -- Compares the file with another one byte by byte.
+Compare the command's output with the pinned one -- Shows how the command's output differs from the output pinned before.
+Compare the file with the clipboard -- Compares the whole file with what is on the clipboard.
+Compare the firmware image with another build… -- Shows what grew, shrank or moved between this firmware and another build of it.
+Compare the picture with another… -- Shows two pictures side by side with their differences.
+Compare the selection with the clipboard -- Compares what is selected with what is on the clipboard.
+Compare the selection with the one marked -- Compares what is selected with the selection marked before.
+Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program.
+Compare two arrays… -- Compares two saved arrays and shows where, and by how much, they differ.
+Compare two builds' sizes… -- Compares two built programs and lists each section and symbol whose size changed.
+Compare two folders… -- Lists the files that two folders do not share, or that differ between them.
+Compare two kernels of the ISA… -- Compares the machine code of two GPU kernels.
+Compare two memory snapshots… -- Shows which bytes and variables changed between two memory snapshots.
+Compare utilization by module with… -- Shows which modules grew or shrank against an earlier build or another report.
+Compare with a profile… -- Shows what got slower or faster against another profile.
+Compare with another file… -- Compares the file in front with another one you choose.
+Compare with disk -- Compares the text in front with the file as it is on disk.
+Compile this file -- Compiles the file in front with its own command and lists its problems.
+Configure the project (Kconfig) -- Shows an ESP-IDF project's Kconfig options in a tab, to change them.
+Confirm the device's running image -- Keeps the image the device runs, so that it does not go back at the next reset.
+Connect the instance's ports to same-named signals -- Connects the ports the instance leaves out to signals of the same name.
+Connect to a server… -- Opens a folder on another machine over SSH, in a container or in a pod.
+Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
+Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
+Copy -- Copies the selection to the clipboard, or the cursor's line with nothing selected.
+Copy as WaveDrom -- Copies the waves on show as WaveDrom text.
+Copy mode in the terminal (Vim's keys over its lines) -- Moves over the terminal's lines with Vim's keys, to select and copy.
+Copy the join string -- Copies the string that guests use to join the shared session.
+Copy the lines down -- Copies the selected lines, or the cursor's line, below themselves.
+Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
+Count cycles between stops (DWT), or stop counting -- Counts the processor cycles from one stop of the debugger to the next, or ends that.
+Count the Profile tab's program's events (perf stat) -- Runs the program and counts cycles, cache misses, branches and more.
+Create the missing declaration or definition… -- Writes the declaration or the definition that the function at the cursor lacks.
+Cut -- Cuts the selection to the clipboard, or the cursor's line with nothing selected.
+Debug Python and native together -- Debugs a Python program and its C or C++ extensions in one session.
+Debug a core file… -- Opens a program's core file at the point where it crashed.
+Debug a fuzzing crash… -- Runs a fuzz target in the debugger on an input that crashed it.
+Debug each MPI rank -- Attaches a debugging session to each rank of a running MPI job.
+Debug init.lua and the plugins -- Debugs init.lua and the plugins inside this window, with breakpoints.
+Debug the CMake configure -- Runs CMake's configure under its own debugger, with breakpoints in `CMakeLists.txt`.
+Debug the MEX file in MATLAB -- Builds the MEX file, loads it in MATLAB and attaches the debugger to its C or C++ code.
+Debug the board, connecting under reset -- Debugs the board with the chip held in reset while the probe connects.
+Debug the firmware against the simulated design -- Runs the firmware in the debugger against the simulated design.
+Debug the firmware under QEMU… -- Starts the firmware in QEMU and debugs it there.
+Debug the simulation line by line… -- Runs the Verilog or VHDL simulation in a debugger, with breakpoints and stepping.
+Debug the test at the cursor -- Runs the test at the cursor in the debugger.
+Decode the port's frames… -- Reads the serial port's bytes as frames, by the project's description or a script.
+Decode the selected bytes as a C struct… -- Reads the selected hex bytes as a C struct from the project.
+Delete perspective… -- Deletes a saved arrangement of splits and tabs.
+Delete the cell -- Deletes the cell and keeps its text on the clipboard.
+Delete the table's column -- Deletes the cursor's column of the Markdown table.
+Delete the table's row -- Deletes the cursor's row of the Markdown table.
+Delete workspace… -- Deletes a named workspace, but none of its folders.
+Device images and updates… -- Lists the images on a device that updates over SMP, to send, try or confirm one.
+Disable every breakpoint (or enable them) -- Turns all breakpoints off without removing them, or on again.
+Disarm hardware for scripts -- Ends the time in which Lua scripts may write to hardware.
+Dismiss the messages -- Takes all messages off the screen.
+Distraction-free mode (on or off) -- Fills the screen with the text alone.
+Dock the tool tab in the side panel -- Puts a tool's tab back in the side panel.
+Document the function (Doxygen, docstring or help block) -- Writes a documentation comment for the function at the cursor, with its parameters to fill in.
+Download a DevDocs set… -- Downloads one of DevDocs' documentation sets, to read without a network.
+Download from another machine… -- Copies a file or folder from another machine into a folder here.
+Draw the memory map -- Draws the memory map with its regions and sections to scale.
+Draw the worst timing path from the vendor's netlist -- Draws the cells and wires of the slowest path.
+Dump a batch job's GPU waves -- Has a Slurm job's programs write their GPU waves to their log, and opens it.
+Dump the GPU's waves -- Has a running GPU program write all its waves to a dump, and opens it.
+Edit a macro… -- Opens a recorded macro's keys as text, to change and save them.
+Edit the co-simulations -- Opens `.blit/cosim.json`, where the co-simulations are described.
+Edit the folder as text -- Opens a folder's listing as text, where editing a line renames, moves or deletes a file.
+Edit the pinned files -- Opens the list of pinned files as text, to reorder or remove them.
+Edit the register maps and the bus bridge -- Opens the file that names the project's register maps and how to reach them.
+Edit the results in place -- Makes the list of results editable; saving it changes the lines in their files.
+Edit the run configurations -- Opens the file with the programs, arguments and boards that can be run.
+Edit the simulation configurations -- Opens the file that describes the project's simulations.
+Enable or disable the breakpoint -- Turns the breakpoint on the cursor's line off without removing it, or on again.
+End the Tcl session -- Ends the FPGA tool's Tcl shell.
+Evaluate an expression while stopped… -- Works out an expression in the stopped program.
+Expand the macro here -- Expands the macro at the cursor one step at a time, in a box.
+Expand the selection -- Selects the next larger piece of syntax around the selection.
+Explain the Vivado message -- Says what the picked Vivado message means and what to do about it.
+Explain the failed assertion in the waves -- Marks the signal values that made the assertion fail.
+Explain the file's loops (on or off) -- Says after each loop whether the compiler vectorized it and, if not, why.
+Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
+Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
+Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.
+Fetch the Git LFS file -- Downloads the contents of the file in front from Git LFS.
+Fetch the Git LFS files -- Downloads the contents of every file kept in Git LFS.
+Fetch the HDL dependencies (bender, fusesoc) -- Downloads the design's dependencies with Bender or FuseSoC.
+Fill the carets with a sequence… -- Puts a sequence of numbers, dates or letters at the carets, one each.
+Filter the command's output… -- Shows only the lines of a command's output that have a text in them.
+Filter the outline by kind and visibility… -- Chooses which kinds of symbols the outline shows, and whether only public ones.
+Filter the packets… -- Shows only the packets that match a `tshark` filter.
+Find in notes… -- Finds text in all your notes.
+Find in this file -- Finds text in the file in front.
+Find references -- Lists every place the name at the cursor is used.
+Find the Python name of this C++ -- Lists the Python names the C++ function or class at the cursor is bound to.
+Find the library that defines the undefined symbol -- Finds which of the build folder's objects and libraries define a symbol the linker could not find.
+Find the lines that lose precision -- Runs the program under a checker (Herbgrind or Verrou) that finds where floating-point digits are lost.
+Find the lines that lose precision with… -- Chooses which precision checker runs the program.
+Find the next match -- Goes to the next match.
+Find the pack for this chip… -- Finds the datasheet, manual and register file for the project's chip and downloads them.
+Find the pass that added or removed a line… -- Finds the compiler pass that first added, or last removed, a line with a text in it.
+Find the previous match -- Goes to the match before the cursor.
+Find the project's Python again -- Looks for the project's Python again, after an environment was made or moved.
+Find the project's functions that shadow MATLAB's -- Lists the project's functions that hide a MATLAB function of the same name.
+Find what makes the build slow -- Lists the files, headers and templates that take longest to build.
+Find: mark the row (or unmark it), to take several -- Marks the row in the list, so that Enter takes all rows marked.
+Find: match case on or off -- Has the search tell capitals from small letters, or not.
+Find: regular expressions on or off -- Reads the text searched for as a regular expression, or as it is.
+Find: whole words on or off -- Has the search find whole words only, or parts of words too.
+Fix all in file -- Applies every automatic fix the language server has for the file.
+Fixes and refactorings here (code actions) -- Lists the fixes and refactorings the language server offers at the cursor.
+Flash anyway -- Flashes the board even if it already holds the same firmware.
+Flash the board -- Builds the firmware and writes it to the board, unless the board has it already.
+Flash the board, connecting under reset -- Writes the firmware to the board with the chip held in reset while the probe connects.
+Flash the filesystem image -- Writes the last filesystem image built to the board.
+Fold every block -- Folds every block of the file.
+Fold or unfold every #ifdef branch -- Folds every `#ifdef` branch, or unfolds them if they are folded.
+Fold or unfold every comment -- Folds every comment, or unfolds them if they are folded.
+Fold or unfold every function body -- Folds every function's body, or unfolds them if they are folded.
+Fold or unfold the block at the cursor -- Folds the block at the cursor, or unfolds it.
+Fold the block at the cursor -- Folds the innermost block the cursor is in.
+Fold the command's output (or show it again) -- Folds a command's output to one line, or shows it again.
+Fold the terminal's long outputs -- Folds each output longer than the terminal is high.
+Follow a bad result to its cause -- Goes from a wrong floating-point result to the operation that lost its precision.
+Follow someone in the session… -- Keeps your view where one person in the shared session is, until you type.
+Follow the file as it grows -- Shows the end of a file as it grows, like `tail -F`.
+Follow the link to a note -- Opens the note, and the heading, that the link at the cursor names.
+Follow the packet's conversation -- Shows only the packets of the same conversation.
+Follow the packet's conversation as bytes -- Shows the bytes that the packet's two ends sent each other.
+Follow the signal to the board (KiCad) -- Draws the signal's way from the sources through the chip's pin and the net to the part.
+Forget a token kept in the keychain… -- Deletes a token that blit keeps in the system's keychain.
+Forget the command counts and answers -- Empties the counts of the commands you use and the answers they were given.
+Forget which CAN bits have changed -- Takes the marks off the CAN bits that have changed so far.
+Format the file, or the selected lines -- Formats the file, or the lines selected, with the formatter set for its language.
+Format the lines changed since the last commit -- Formats only the lines that differ from the last commit.
+Fuzz a target… -- Runs one of the project's libFuzzer targets and lists each input that crashed it.
+Fuzz the design with coverage (Verilator)… -- Tries random inputs on a module and keeps those that reach new code.
+Gather the code for this output -- Collects the statements that a result came from into one script.
+Generate C from the MATLAB function (MATLAB Coder)… -- Generates C code from the MATLAB function with MATLAB Coder.
+Generate a table or test data… -- Writes a lookup table, bit sequence, random numbers or UUIDs from a one-line recipe.
+Generate the file's data again -- Makes all generated data in the file again from the recipes in its comments.
+Git: Abort the merge, rebase or cherry-pick -- Gives up the merge, rebase or cherry-pick under way and goes back to where it started.
+Git: Absorb staged fixes into their commits… -- Puts each staged change into the earlier commit it belongs to.
+Git: Add a line comment to the pending review… -- Keeps a comment on the cursor's line for the review you have not sent yet.
+Git: Amend the last commit -- Changes the last commit: its message, and what is staged goes into it.
+Git: Apply a patch or a mailbox… -- Applies a patch file, or commits the patches of a mailbox.
+Git: Apply a stash… -- Makes a stash's changes again and keeps the stash.
+Git: Approve the pull request -- Approves the pull request in front.
+Git: Ask for changes to the pull request… -- Sends a review that asks for changes.
+Git: Bisect: end -- Ends the search and goes back to the branch it started from.
+Git: Bisect: run a task or a command… -- Finds the commit that broke something by running a task or command at each step.
+Git: Bisect: skip the commit checked out -- Leaves out a commit that cannot be tried.
+Git: Bisect: start -- Starts a search for the commit that brought a bug in, between a good and a bad one.
+Git: Bisect: the commit checked out is bad -- Marks the commit checked out as having the bug, and goes on to the next one to try.
+Git: Bisect: the commit checked out is good -- Marks the commit checked out as free of the bug, and goes on to the next one to try.
+Git: Blame the line's commit's parent -- Shows who wrote the line before the commit that last changed it.
+Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one.
+Git: Close the issue… -- Closes the issue, as completed or as not planned.
+Git: Comment on the issue… -- Writes a comment on the issue in front.
+Git: Comment on the pull request… -- Writes a comment on the pull request in front.
+Git: Commit -- Commits what is staged, with a message you write.
+Git: Commits that added or removed text… -- Lists the commits that added or removed a text.
+Git: Commits whose changes match a regular expression… -- Lists the commits with a changed line that matches a regular expression.
+Git: Compare the branch with… -- Shows what this branch committed since it left another one.
+Git: Compare the file by its syntax with a commit… -- Compares the file with a commit's version, definition by definition.
+Git: Compare the file with… -- Shows the file against the index, the last commit or one you choose.
+Git: Compare the project with… -- Shows the project's files against a branch, a tag or a commit.
+Git: Compare two versions of the branch, commit by commit… -- Shows what a rebase or amend changed, commit against commit.
+Git: Continue the rebase or cherry-pick -- Goes on with the rebase or cherry-pick once its conflicts are resolved.
+Git: Copy a link to the lines on the server -- Copies a web link to the selected lines at the current commit.
+Git: Delete a branch… -- Deletes a branch you choose, after asking.
+Git: Diffs in two columns or one -- Switches git's diffs between two columns and one.
+Git: Discard the file's changes -- Throws away the file's changes since the last commit, after asking.
+Git: Drop a stash… -- Deletes a stash.
+Git: Edit the hunk, then stage it -- Opens the change at the cursor as a patch to edit, and stages what you leave.
+Git: Fetch -- Fetches new commits from the server without taking them in.
+Git: Fix up a commit with what is staged… -- Commits what is staged as a fixup of an earlier commit.
+Git: Force push (with lease) -- Pushes a branch whose commits were rewritten, unless somebody else pushed to it.
+Git: Forget this branch's working set -- Empties the list of files and places this branch has worked on.
+Git: Go to a place in this branch's working set… -- Lists the places edited on this branch, to go to one.
+Git: Go to the change before -- Goes to the change before the cursor.
+Git: Go to the next change -- Goes to the change after the cursor.
+Git: History of all branches -- Shows the commits of every branch in the history, or only this branch's.
+Git: Is blit's configuration committed and pushed? -- Says whether the folder of blit's configuration has changes not committed or not pushed.
+Git: Issues… -- Lists the repository's open issues and opens one.
+Git: Make a pull request of this branch… -- Opens a pull request for the current branch, with a title and description you write.
+Git: Mark a function of the review as reviewed (on or off)… -- Marks a changed function as reviewed, or takes the mark away.
+Git: Merge another branch… -- Merges another branch into the current one.
+Git: Merge the file's conflicts -- Opens the merge view on the file's conflicts.
+Git: Merge the pull request… -- Merges the pull request: with a merge commit, squashed or rebased.
+Git: Narrow the tree to this branch's working set (on or off) -- Shows only the files this branch has worked on in the Files tab.
+Git: New branch… -- Makes a branch and switches to it.
+Git: New issue… -- Opens a new issue with a title and description you write.
+Git: New tag… -- Makes a tag at the current commit.
+Git: New worktree… -- Checks another branch out in a folder of its own.
+Git: Open the issue again -- Opens a closed issue again.
+Git: Pop a stash… -- Makes a stash's changes again and deletes the stash.
+Git: Pop the latest stash -- Makes the newest stash's changes again and deletes the stash.
+Git: Pull -- Fetches the branch's new commits from the server and takes them in.
+Git: Pull requests… -- Lists the repository's open pull requests, to check out, read or review.
+Git: Push -- Sends the branch's commits to the server.
+Git: Re-stage the hook's fixes and commit again -- Stages what the commit hook changed and commits again with the same message.
+Git: Read the failed CI jobs' logs into Problems -- Reads the errors in the logs of the branch's failed CI jobs into the Problems tab.
+Git: Rebase interactively onto… -- Lists the commits to rebase as text, to reorder, squash, reword or drop them.
+Git: Rebase onto branch… -- Moves the branch's commits onto another branch.
+Git: Resolve the simple conflicts -- Takes each side's changes in the conflicts where the two do not contradict each other.
+Git: Revert the change at the cursor -- Puts the change at the cursor back as the last commit has it.
+Git: Review the changes in call order… -- Lists the functions the branch changed, callers before what they call.
+Git: Save commits as patches… -- Writes commits as patch files that can be mailed.
+Git: Scan the changes for secrets -- Looks for passwords, keys and tokens in what is staged, or in every change.
+Git: Search in files at a revision… -- Finds text in the project's files as they were at a commit.
+Git: Search the history… -- Finds commits by their message, author or a file they changed.
+Git: Send the pending review… -- Sends the comments kept for the review, with a verdict.
+Git: Show a stash… -- Shows what a stash holds as a diff.
+Git: Show all the changes -- Shows every change not committed in one diff.
+Git: Show or hide the merge's common ancestor -- Shows or hides the lines as they were before either side of the merge changed them.
+Git: Show the commit of the line -- Opens the commit that last changed the cursor's line.
+Git: Show the old text of the change at the cursor -- Shows, under the change at the cursor, what the last commit had there.
+Git: Squash the fixups into their commits (autosquash) -- Folds every fixup commit into the commit it fixes.
+Git: Stage all -- Stages every change.
+Git: Stage the change at the cursor -- Stages only the change at the cursor.
+Git: Stash -- Puts the changes aside and leaves the files as last committed.
+Git: Stash including new files -- Stashes the changes, files git does not follow yet included.
+Git: Stash, keeping what is staged -- Stashes what is not staged and leaves the rest as it is.
+Git: Stop applying the mailbox (am --abort) -- Stops applying a mailbox of patches and goes back to before it.
+Git: Switch branch… -- Switches to another branch.
+Git: The file's history -- Lists the commits that changed the file, through its renames.
+Git: The history of the lines chosen -- Lists the commits that changed the lines selected.
+Git: Undo the last git action -- Takes back the last commit, merge, rebase or other git action made here.
+Git: Unstage all -- Takes everything out of the next commit and keeps the changes.
+Git: Unstage the change at the cursor -- Takes the change at the cursor out of the next commit.
+Git: Update the submodules -- Checks the submodules out at the commits the repository wants.
+Git: Where HEAD has been (reflog)… -- Lists the commits HEAD was at, to get back to one that no branch has.
+Go back -- Goes back to where you were before the last jump.
+Go between a compiler definition and its generated code -- Goes from a compiler definition to the code generated from it, or back.
+Go forward -- Goes to the place after this one in the history of where you were.
+Go to a compiler definition… -- Finds an entry of the compiler's definition files by a part of its name.
+Go to a packet… -- Goes to a packet by its number.
+Go to a symbol in the project -- Finds a function, type or variable of the project by its name.
+Go to an offset in the hex view… -- Goes to an offset, or to a place worked out from one, in a hex view.
+Go to file -- Finds a file of the project by a part of its name or path and opens it.
+Go to line… -- Goes to a line of the file by its number.
+Go to page… -- Goes to a page of the PDF by its number.
+Go to pinned file 1 -- Opens the file that is number 1 on the list of pinned files.
+Go to pinned file 2 -- Opens the file that is number 2 on the list of pinned files.
+Go to pinned file 3 -- Opens the file that is number 3 on the list of pinned files.
+Go to pinned file 4 -- Opens the file that is number 4 on the list of pinned files.
+Go to tab 1 -- Goes to the split's tab 1, counted from the left.
+Go to tab 2 -- Goes to the split's tab 2, counted from the left.
+Go to tab 3 -- Goes to the split's tab 3, counted from the left.
+Go to tab 4 -- Goes to the split's tab 4, counted from the left.
+Go to tab 5 -- Goes to the split's tab 5, counted from the left.
+Go to tab 6 -- Goes to the split's tab 6, counted from the left.
+Go to tab 7 -- Goes to the split's tab 7, counted from the left.
+Go to tab 8 -- Goes to the split's tab 8, counted from the left.
+Go to the decision record named here -- Opens the architecture decision record named at the cursor.
+Go to the declaration -- Goes to where the name at the cursor is declared.
+Go to the definition -- Goes to where the name at the cursor is defined.
+Go to the firmware that uses the register -- Goes from a register of the design to the firmware that reads or writes it.
+Go to the hardware register -- Goes from a register in the firmware to the signal of the design that holds it.
+Go to the implementation -- Goes to what implements the interface or virtual function at the cursor.
+Go to the imported module -- Opens the interface unit of the C++20 module imported at the cursor.
+Go to the last tab -- Goes to the last tab of the split.
+Go to the next bookmark -- Goes to the bookmark after the cursor, on through the folder's files.
+Go to the next cell -- Goes to the next cell.
+Go to the next hit of Search in files -- Goes to the next search result.
+Go to the next invisible character -- Goes to the next character of the text that cannot be seen.
+Go to the next pass that changed something -- Goes to the next compiler pass that changed the code.
+Go to the next problem -- Goes to the next error or warning, on through the files.
+Go to the next prompt -- Goes to the next command of the terminal.
+Go to the next read of this name -- Goes to the next place that reads this variable.
+Go to the next tab -- Goes to the tab on the right.
+Go to the next write of this name -- Goes to the next place that writes this variable.
+Go to the port's declaration in the RTL -- Goes from a pin or constraint to the port in the design's top module.
+Go to the previous bookmark -- Goes to the bookmark before the cursor, back through the folder's files.
+Go to the previous cell -- Goes to the cell before.
+Go to the previous hit of Search in files -- Goes to the search result before the last one opened.
+Go to the previous pass that changed something -- Goes to the compiler pass before it that changed the code.
+Go to the previous problem -- Goes to the error or warning before, back through the files.
+Go to the previous prompt -- Goes to the command before in the terminal.
+Go to the previous read of this name -- Goes to the place before the cursor that reads this variable.
+Go to the previous tab -- Goes to the tab on the left.
+Go to the previous write of this name -- Goes to the place before the cursor that writes this variable.
+Go to the pytest fixture -- Goes to where the pytest fixture at the cursor is defined.
+Go to the reference slot (or back) -- Moves the keyboard to the reference slot, or back.
+Go to the split above -- Moves the keyboard to the split above.
+Go to the split below -- Moves the keyboard to the split below.
+Go to the split on the left -- Moves the keyboard to the split on the left.
+Go to the split on the right -- Moves the keyboard to the split on the right.
+Go to the test, header or binding file… -- Goes to the test, header, source or binding file that belongs to the one in front.
+Go to the type definition -- Goes to where the type of what is at the cursor is defined.
+Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
+Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
+Hold the other threads while stepping (on or off) -- Has steps run only the thread on show, with the others held.
+Import a Vivado project (.xpr)… -- Makes a blit project from a Vivado one: its sources, part, constraints and IP.
+Import the live script as a .m -- Writes a MATLAB live script as a plain `.m` file beside it.
+Insert a Nerd Font icon by name… -- Finds a Nerd Font icon by its name and puts it in.
+Insert a cell above -- Adds an empty cell above.
+Insert a cell below -- Adds an empty cell below.
+Insert a citation… -- Puts in a citation from the bibliography, found by author, title or key.
+Insert a link to a note… -- Puts in a link to a note you choose.
+Insert a math symbol by name… -- Finds a math symbol by its name and puts it in.
+Insert a snippet… -- Lists the snippets for the file's language and puts in the one chosen.
+Insert a symbol by name… -- Finds any Unicode character or icon by its name, number or TeX name and puts it in.
+Insert a table column on the left -- Adds a column to the left of the cursor's in the Markdown table.
+Insert a table column on the right -- Adds a column to the right of the cursor's in the Markdown table.
+Insert a table row above -- Adds a row above the cursor's in the Markdown table.
+Insert a table row below -- Adds a row below the cursor's in the Markdown table.
+Insert an instance of a module… -- Puts an instance of a module at the cursor, with its ports connected.
+Inspect a binary… -- Opens a program, library or object file in the inspector: sections, symbols, strings, sizes and more.
+Install a MATLAB toolbox… -- Installs a MathWorks product by its name, with MATLAB's package manager.
+Install a missing program… -- Lists the programs blit looked for and did not find, and installs one.
+Install the Conan dependencies -- Runs `conan install` for the project.
+Install the grammar for this file's language -- Installs the grammar that colours the file's language.
+Interrupt MATLAB -- Stops what MATLAB is running.
+Interrupt the kernel -- Stops the cell that is running.
+Join a shared session… -- Joins a session another blit shares, from its join string.
+Jujutsu: Abandon a change… -- Throws a change away; those after it move onto its parent.
+Jujutsu: Describe the change -- Writes the current change's description.
+Jujutsu: Edit a change… -- Makes an earlier change the one being worked on.
+Jujutsu: Move the bookmark here -- Moves a bookmark to the current change.
+Jujutsu: New change -- Starts a new change on top of the current one.
+Jujutsu: New change on… -- Starts a new change on top of a revision you choose.
+Jujutsu: Push the bookmarks deleted here -- Deletes on the server the bookmarks deleted here.
+Jujutsu: Push the change as a new bookmark -- Pushes the current change under a bookmark named after it.
+Jujutsu: Rebase the change onto… -- Moves the current change, and those after it, onto another revision.
+Jujutsu: Redo -- Does again the Jujutsu operation undone last.
+Jujutsu: Squash the change into its parent -- Moves the current change's edits into the one before it.
+Jujutsu: Undo -- Takes back the last Jujutsu operation.
+Jump to the cursor's line -- Moves the program to the cursor's line without running what is between.
+Keep a token in the keychain… -- Keeps a server's token in the system's keychain, for the tools that need it.
+Lay a C struct over the bytes… -- Reads a hex view's bytes as a C struct, its fields coloured and listed with their values.
+Leave one caret -- Takes away all carets but one.
+Light the function's exits (on or off) -- Highlights every return, throw and other way out of the function at the cursor.
+Line the carets up -- Puts blanks before the carets until all are in one column.
+Link this tab's time cursor (on or off) -- Has this tab follow the time cursor that waves, traces and logs share, or not.
+Link with KiCad -- Has blit and a running KiCad show the same net or part.
+List the parts (SBOM)… -- Lists the third-party parts found in a binary, with their versions (an SBOM).
+List the signatures that do not match… -- Lists the functions of the file whose declaration and definition differ.
+Load coverage from a file… -- Shows the coverage in a file made elsewhere, such as an lcov or Cobertura report.
+Load functional coverage… -- Shows the coverage a simulator recorded, by covergroup and bin.
+Locate the fault (each test alone, with coverage) -- Finds the lines most likely at fault, from which tests run them.
+Lock the file (Git LFS) -- Locks the file on the server, so that nobody else changes it.
+Lock the split's height (on or off) -- Keeps the split's height when others are resized, or lets it change.
+Lock the split's size (on or off) -- Keeps the split's size when others are resized, or lets it change.
+Lock the split's width (on or off) -- Keeps the split's width when others are resized, or lets it change.
+Log the serial port to a file… -- Writes what the serial port sends to a file, each line with its time.
+Look for CUDA's assumptions in the file (porting lint) -- Marks the places in the file that assume an NVIDIA GPU.
+Look for build systems again -- Looks for the project's build files again.
+Look for targets again -- Asks the build systems for their targets again.
+Look for the tests again -- Asks the test tools for the project's tests again.
+Look inside the file… -- Lists what a file holds inside it: images, archives, file systems, compressed parts.
+MATLAB: stop on NaN or Inf (on or off) -- Has MATLAB's debugger stop where a NaN or Inf appears.
+MATLAB: stop on errors (on or off) -- Has MATLAB's debugger stop where an error is raised.
+MATLAB: stop on warnings (on or off) -- Has MATLAB's debugger stop where a warning is given.
+Make a clock (MMCM)… -- Works out the MMCM settings for the clocks you want and writes the instance.
+Make a secure boot signing key (espsecure) -- Makes the signing key that the project's sdkconfig names.
+Make a simulation configuration from a core… -- Makes a simulation configuration from a FuseSoC core or Bender package.
+Make an f-string of the string or word -- Makes a Python f-string of the string or word at the cursor.
+Make software for a hardware handoff… -- Makes a software project for the processor in a hardware handoff (`.xsa` or `.hwh`).
+Make the cell Markdown -- Turns the cell into text, with its lines as Markdown.
+Make the cell code -- Turns the cell into code.
+Make the interface bigger -- Makes the tabs, panels and menus larger.
+Make the interface smaller -- Makes the tabs, panels and menus smaller.
+Make the line ends CRLF -- Makes every line of the file end in CRLF.
+Make the line ends LF -- Makes every line of the file end in LF.
+Make the split narrower -- Makes the split narrower.
+Make the split shorter -- Makes the split shorter.
+Make the split taller -- Makes the split taller.
+Make the split wider -- Makes the split wider.
+Make the splits the same size -- Gives all splits the same room.
+Make the text bigger -- Makes the text one step larger.
+Make the text smaller -- Makes the text one step smaller.
+Make this split's text bigger -- Makes the text of this split larger, the others left alone.
+Make this split's text smaller -- Makes the text of this split smaller, the others left alone.
+Mark the fields threads share a cache line on (on or off) -- Marks struct fields that different threads write on one cache line, which slows both down.
+Mark the selection to compare -- Remembers the selection, to compare another one with it.
+Mark the signal for debug -- Keeps the signal at the cursor through synthesis, so that an ILA can record it.
+Match the other side's signature to this one… -- Changes the function's other side (header or source) to match the signature here.
+Match this signature to the other side's… -- Changes the signature here to match the function's other side.
+Maximize the split (on or off) -- Gives the split all the room, or puts the others back as they were.
+Measure cycles from this line (DWT) -- Sets the line where the cycle count starts.
+Measure cycles over the selected lines (DWT) -- Counts the processor cycles between the first and last line selected.
+Measure cycles to this line (DWT) -- Sets the line where the cycle count ends.
+Measure the Profile tab's program's energy (RAPL) -- Measures the energy the program uses, on Linux.
+Merge the build's and the language servers' problems, or keep them apart -- Lists the build's and the language servers' problems together, or by where they came from.
+Merge the cell with the next -- Joins the cell with the one below it.
+Move the cell down -- Moves the cell below the next one.
+Move the cell up -- Moves the cell above the one before it.
+Move the lines down -- Moves the selected lines, or the cursor's line, down one line.
+Move the lines up -- Moves the selected lines, or the cursor's line, up one line.
+Move the side panel tab to a new window -- Gives the side panel's tab a window of its own.
+Move the tab left -- Moves the tab one place to the left.
+Move the tab right -- Moves the tab one place to the right.
+Move the tab to a new window -- Gives the tab a window of its own.
+Move the tab to the first window -- Brings a tab from another window back to the first one.
+Move the tab to the split above -- Moves the tab into the split above.
+Move the tab to the split below -- Moves the tab into the split below.
+Move the tab to the split on the left -- Moves the tab into the split to the left.
+Move the tab to the split on the right -- Moves the tab into the split to the right.
+Move the table's column left -- Moves the cursor's column of the Markdown table left.
+Move the table's column right -- Moves the cursor's column of the Markdown table right.
+Move the table's row down -- Moves the cursor's row of the Markdown table down.
+Move the table's row up -- Moves the cursor's row of the Markdown table up.
+Multiply the numbers selected… -- Multiplies every number in the selection, or in the table column at the cursor.
+Mute messages like… -- Stops messages like the one you choose from appearing.
+New file -- Asks for a path and makes a new file there; with no folder named, it goes in the working folder.
+New memory map… -- Starts a memory map for a RISC-V soft core or an Arm microcontroller.
+New note from a template… -- Makes a new note from one of the notes folder's templates.
+New note… -- Asks for a name and makes a note with that name as its heading.
+New project… -- Makes a new project from a template, with its build files.
+New scratch tab -- Opens an untitled tab whose text is kept when blit quits.
+New terminal -- Opens another terminal in the project's folder.
+New terminal on this machine -- Opens a terminal on this machine, whichever machine the project is on.
+Next page of memory -- Shows the memory after the page on show.
+Open Search in files' hits as a tab -- Opens the search results in a tab that stays.
+Open TensorBoard's logs… -- Plots the training runs in a folder of TensorBoard logs.
+Open a CAN log… -- Shows a log of CAN frames, decoded by the project's database.
+Open a Coz profile… -- Shows a profile that Coz made before.
+Open a GPU dump… -- Opens a dump of GPU waves, grouped by kernel and place.
+Open a crash… -- Lists the system's crash reports and opens one with its stack in the Problems tab.
+Open a debug bundle… -- Opens a debug state somebody saved: its threads, frames, variables and source.
+Open a file as audio… -- Reads any file's bytes as sound samples and draws its wave and spectrogram.
+Open a file… -- Opens a file by its path.
+Open a folder in a new window… -- Opens a folder in another blit window.
+Open a folder of arrays (Zarr)… -- Shows the arrays in a Zarr folder.
+Open a folder of assertion results… -- Shows the assertions of runs from elsewhere, such as a CI job's files, by run.
+Open a folder on this machine… -- Opens a folder of this machine, whichever machine the project is on.
+Open a folder… -- Opens a folder as the project to work in.
+Open a man page… -- Opens a man page by its name.
+Open a packet capture… -- Opens a network capture as a list of packets.
+Open a profile… -- Opens a profile recorded by `perf`, Instruments or another profiler.
+Open a register map… -- Shows the registers and fields of a SystemRDL, IP-XACT or other register map.
+Open a serial port… -- Lists the serial ports and opens one.
+Open a simulation log… -- Shows a simulator's log with its errors and warnings coloured and counted.
+Open a tool in the drawer… -- Chooses what the drawer shows: a terminal or one of the panel's tabs.
+Open a trace… -- Opens a trace of events over time, such as Chrome's or Perfetto's.
+Open an Omniprobe report of the GPU's memory accesses… -- Opens a report that Omniprobe wrote before.
+Open documentation at an address… -- Opens a documentation page by its address.
+Open in the dev container -- Opens the working folder in the container its `devcontainer.json` describes.
+Open init.lua -- Opens your configuration file, and makes it from a template the first time.
+Open my farm board's console -- Opens the serial console of the farm board you have reserved.
+Open the MATLAB command window -- Opens MATLAB's prompt in a tab.
+Open the Python console -- Opens the project's Python in a tab, to type code in.
+Open the Tcl console… -- Starts Vivado's, or another FPGA tool's, Tcl shell in a tab.
+Open the block canvas -- Draws a system as blocks with ports and wires, kept in a `.blocks` file.
+Open the board's RTT -- Opens the channels the firmware prints to through its debug probe (RTT).
+Open the board's serial monitor -- Opens the serial port of the board, at the speed its project sets.
+Open the call hierarchy as a tab -- Opens the call hierarchy in a tab that stays.
+Open the cell's outputs in the browser -- Opens the cell's output as a web page.
+Open the command menu -- Opens the menu of keys that leads to every command, and shuts it again.
+Open the daily note after -- Opens the nearest daily note after the one in front.
+Open the daily note before -- Opens the nearest daily note before the one in front.
+Open the file as hex -- Shows the file's bytes as hex.
+Open the last run's waves -- Opens the waves the last simulation wrote.
+Open the logpoint's hits as a table -- Shows what the logpoint read at each hit as a table that can be plotted.
+Open the manual -- Opens the manual in the Markdown preview.
+Open the notes -- Opens the Notes window on your notes folder.
+Open the problems as a tab -- Opens the problems in a tab that stays.
+Open the project's private settings (.blit/local.lua) -- Opens the project's own settings that git ignores.
+Open the references as a tab -- Opens the references found in a tab that stays.
+Open the routed checkpoint in the Tcl console -- Opens the finished design in Vivado's Tcl shell, to ask questions about it.
+Open the settings screen's overrides (overrides.conf) -- Opens the file where the settings screen keeps what you change.
+Open the terminal's lines as text -- Opens all the terminal's lines as a file of text.
+Open today's note -- Opens the daily note for today, and makes it the first time.
+Open workspace… -- Opens a workspace: its folders, settings and arrangement.
+Organize imports -- Sorts the file's imports and removes the unused ones, as its language server does.
+Package the MATLAB toolbox (.mltbx) -- Has MATLAB pack the project as a toolbox that others can install.
+Paste -- Pastes the clipboard's text, or a copied picture into a note.
+Paste the copy after, in its place -- Puts the clipboard entry after it in place of the text just pasted.
+Paste the copy before, in its place -- Puts the clipboard entry before it in place of the text just pasted.
+Paste the picture and link it -- Saves the clipboard's picture beside the note and puts in a link to it.
+Pause the CAN replay, or go on -- Pauses the CAN replay, or lets it go on.
+Pause the program being debugged -- Stops the running program where it is.
+Peek at the linked note -- Shows the linked note in a box without leaving the text.
+Peek the definition -- Shows the definition of the name at the cursor in a box, without leaving the place.
+Performance HUD (on or off) -- Shows blit's frame rate, input delay and memory use in a corner.
+Pick a colour… -- Opens the colour picker on the colour at the cursor, or puts in a new colour.
+Pin the command's output -- Keeps a copy of the command's output in a tab beside the terminal.
+Pin this file (or unpin it) -- Pins the file to the short list that has keys of its own, or takes it off.
+Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
+Pipe the selection to… -- Sends the selection, or the file, to another tool of blit's: a comparison, a plot, the terminal and more.
+Plot a bpftrace program's numbers… -- Runs a `bpftrace` program and plots the numbers it prints.
+Plot a filter's response or a signal's spectrum… -- Plots a filter's frequency response, or a vector's spectrum, from MATLAB's workspace.
+Plot a system's step, Bode and pole-zero… -- Plots a control system's step response, Bode plot and poles.
+Plot the array at the cursor -- Plots the array at the cursor.
+Plot the live watch (or stop plotting it) -- Draws the live watch's values as curves, or stops.
+Plot the log points' numbers -- Draws the numbers the log points printed as curves.
+Plot the numbers in the tab's lines -- Plots each number in the lines the board prints, as they come.
+Plot the selected numbers -- Reads the numbers in the selected lines as columns and plots them.
+Point clangd at Vitis HLS's headers -- Gives clangd the folder of Vitis HLS's headers.
+Port the file from CUDA (hipify, shown first) -- Ports a CUDA file to HIP with hipify, and shows the change as a diff first.
+Presentation mode (on or off) -- Hides all but the text and makes it larger, for showing to others.
+Press the message's button -- Presses the button of the newest message.
+Preview CubeMX's generation -- Shows what CubeMX would change in the project before it writes anything.
+Preview beside the file (Markdown, a notebook, or an SVG's picture) -- Shows the finished page beside the text, and keeps it up to date.
+Preview in place of the file (on or off) -- Shows the finished page in the file's own place, or the text again.
+Preview: make the changes ticked -- Makes the changes that are ticked in the preview.
+Preview: tick every change, or none -- Ticks every change of the preview, or none of them.
+Preview: tick the change, or untick it -- Ticks the change at the cursor, or takes its tick away.
+Previous page of memory -- Shows the memory before the page on show.
+Probe this (its value beside the code while the board runs) -- Shows the value of the variable at the cursor beside the code, read while the board runs.
+Problems in the drawer -- Shows the Problems tab in the drawer.
+Profile the simulation (Verilator) -- Shows which lines of the design take the most time to simulate.
+Profile with Coz: which lines would speed the program up (causal profiling)… -- Finds the lines whose speed would matter most to the whole program, with Coz.
+Program the FPGA (SRAM) -- Loads the bitstream into the FPGA, until its power goes.
+Program the FPGA's flash -- Writes the bitstream to the board's flash, where it stays without power, after asking.
+Program the FPGA, load the program and debug it -- Builds the program, programs the FPGA, loads the program and starts the debugger.
+Publish the MATLAB script as HTML -- Runs the MATLAB script and writes it with its results as a web page.
+Publish the MATLAB script as PDF -- Runs the MATLAB script and writes it with its results as a PDF.
+Put the blit command on the PATH -- Makes `blit` a command in the terminal, by a link to this program.
+Put the program in the bitstream's block RAM -- Writes a copy of the finished bitstream with the program in its block RAM.
+Put the program in the bitstream's block RAM and load it -- Puts the program in the bitstream's block RAM and loads it into the FPGA.
+Put the program in the bitstream's block RAM and write the FPGA's flash -- Puts the program in the bitstream's block RAM and writes that to the FPGA's flash, after asking.
+Query a database… -- Runs queries on an SQLite or PostgreSQL database you choose.
+Query this database in a buffer -- Opens a query buffer for the SQLite database in front.
+Quickfix: close the list -- Closes the quickfix list.
+Quickfix: first entry -- Goes to the first entry of the quickfix list.
+Quickfix: last entry -- Goes to the last entry of the quickfix list.
+Quickfix: next entry -- Goes to the next entry of the quickfix list.
+Quickfix: open the list -- Opens the quickfix list in a tab.
+Quickfix: previous entry -- Goes to the entry before in the quickfix list.
+Quickfix: the build's problems -- Fills the quickfix list with the build's problems.
+Quit -- Ends blit, after asking about files with changes.
+Reach a port on the project's machine… -- Makes a port on the project's machine reachable at `localhost` here.
+Read a linker script into a memory map… -- Makes a memory map from an existing linker script.
+Read and write registers over the bus -- Lists the design's registers and reads or writes them on the board.
+Read test results from a JUnit report… -- Shows the results in a JUnit XML file in the Tests tab.
+Read the CAN bus as J1939 (on or off) -- Reads the CAN bus by the J1939 standard, or not.
+Read the MCUboot slots from the board… -- Reads both of the board's MCUboot slots out of its flash.
+Read the NVS from the board (ESP-IDF) -- Reads the board's NVS partition and shows its keys and values.
+Read the build's times… -- Shows where a build's time went, from the compilers' own timings.
+Read the bytes as messages… -- Reads a file's bytes as Protocol Buffers, CBOR, MessagePack or a Kaitai Struct format.
+Read the capture again -- Reads the capture file again, for packets added since.
+Read the crash dump from the board -- Reads the crash dump kept in the board's flash and opens it in the debugger.
+Read the file as a log -- Shows a file as a log: coloured by level, with filters and times.
+Read the filesystem from the board (ESP-IDF) -- Reads the filesystem out of the board's flash and shows its files.
+Read the flash back and compare -- Reads the board's flash and shows where it differs from the firmware.
+Read the floorplan from Vivado -- Asks Vivado where the design's cells were placed.
+Read the optimisation remarks… -- Marks loops from the optimization remark files a build wrote.
+Read the part's pins from Vivado -- Asks Vivado for the pins of the project's part.
+Read the problems from this file… -- Reads a tool's report from a file into the Problems tab.
+Read the schematic from Vivado -- Has the Tcl console's Vivado write the netlist that the schematic is drawn from.
+Read the terminal's report as problems -- Reads the errors in the terminal's output into the Problems tab.
+Rebuild the dev container -- Removes the project's dev container and makes it again.
+Recent runs in the drawer -- Shows the recent runs in the drawer.
+Reconnect to the servers that dropped -- Connects again to every machine whose connection failed.
+Record a memory profile of the Profile tab's program -- Records what memory the program allocates, and where.
+Record a profile of the Profile tab's program -- Runs the program and records where it spends its time.
+Record a profile of the Profile tab's program's waiting -- Records where the program waits: on locks, files, the network or sleep.
+Record an instruction trace (or end it) -- Starts the chip's instruction trace, or ends it.
+Record the board's current with a PPK2… -- Records the board's current with Nordic's Power Profiler Kit II.
+Record the firmware under QEMU -- Runs the firmware in QEMU and records the run, to debug it later.
+Record the order threads take locks (on or off) -- Notes each lock the program's threads take and release while it is debugged.
+Record the program until it fails (rr chaos mode) -- Runs the program under `rr` until it fails, and keeps that run to replay.
+Record the program with rr -- Records a run of the program with `rr`, to debug it forwards and backwards later.
+Record the run from here, to step back (on or off) -- Has the debugger record from here on, so that you can step back to this point.
+Record the test until it fails (rr chaos mode) -- Runs the test under `rr` until it fails, and keeps that run to replay.
+Redo -- Does again what was undone last.
+Redo the last change to files -- Does again the change to files on disk that was taken back last.
+Redo the layout change -- Makes the layout change taken back last again.
+Reduce this failure… -- Makes the file as small as it can be while a command still fails the same way.
+Refactor… -- Lists the language server's refactorings at the cursor.
+Refresh the document a script provides -- Has the script that wrote the document in front write it again.
+Regenerate the IP (.xci) -- Has Vivado make the IP's output files again.
+Reject every expected change -- Keeps all expected files as they were.
+Reject this expected change -- Keeps the expected file as it was.
+Remove a folder added beside the project… -- Takes a folder opened beside the project out of the window.
+Remove a setting of this workspace… -- Takes back a setting that holds only in this workspace.
+Remove every breakpoint -- Takes away all breakpoints.
+Remove the block around the cursor, keeping its lines -- Takes away the block around the cursor and moves its lines out by one step.
+Remove the bookmark on this line -- Takes the bookmark off the cursor's line.
+Remove the compiler from the comparison -- Takes a compiler's column out of the assembly comparison.
+Remove the probes -- Takes away all values shown beside the code while the board runs.
+Remove the unused #includes -- Deletes the `#include` lines clangd marks as unused.
+Rename or move this note… -- Renames or moves the note in front and rewrites every link to it.
+Rename the symbol, showing each edit… -- Renames a symbol after showing every edit as a diff, to tick or untick.
+Rename the symbol… -- Renames the symbol at the cursor everywhere it is used.
+Reopen the last finder -- Opens the last search box again as it was.
+Repeat the last command -- Runs the last command again with the same answers.
+Repeat the last command, asking again -- Runs the last command again, with its answers filled in to change.
+Replace in files -- Finds text in the project's files and replaces it.
+Replace in files, showing each change first -- Replaces text in the project's files after showing every change as a diff.
+Replace in the hits left -- Replaces the text in the results that are still listed, after asking.
+Replace in this file -- Finds text in this file and replaces it, one by one or all at once.
+Replace: keep each match's case (on or off) -- Has a replacement keep each match's capitals.
+Replay a CAN log… -- Sends a log's frames onto a CAN bus with their own timing.
+Replay a QEMU recording… -- Debugs a recorded QEMU run again, which goes exactly as it went.
+Replay an rr recording… -- Debugs a recording made with `rr`, the same run every time.
+Rerun a task when files change… -- Runs a task again each time one of the files you name changes.
+Rerun the simulation on each save (on or off) -- Runs the simulation again each time one of its sources is saved.
+Reset text size -- Gives the text the size from the settings again.
+Reset the board through DTR (Arduino) -- Resets an Arduino board by its DTR line.
+Reset the board through DTR/RTS (ESP32) -- Resets an ESP32 board by the serial port's DTR and RTS lines.
+Reset the interface size -- Gives the tabs, panels and menus their usual size again.
+Reset this split's text size -- Gives this split's text the size the others have.
+Restart MATLAB -- Ends the MATLAB that blit keeps running and starts another.
+Restart debugging -- Ends the program and starts it again in the debugger.
+Restart the SystemView recording -- Drops the SystemView recording and starts a new one.
+Restart the kernel -- Ends the kernel and starts it again with nothing defined.
+Restart the language server -- Stops every language server and starts those the open files need.
+Restart the simulation from a checkpoint… -- Runs the changed design on from a saved state you choose.
+Restart the simulation from the checkpoint before the cursor -- Builds the changed design and runs it on from the saved state before the wave cursor.
+Restart this file's language server -- Restarts the language server of the file in front.
+Reveal in the file manager -- Shows the file in the system's file manager.
+Review the changed expected files -- Shows how the tests' output differs from their expected files, to accept or reject each change.
+Roll the device back to its other image -- Has a device that boots with MCUboot go back to its other image.
+Run HLS synthesis -- Makes RTL from the C or C++ function with Vitis HLS.
+Run a Wokwi scenario… -- Runs one of the project's Wokwi scenarios and shows how it went.
+Run a language server command… -- Lists the commands the file's language servers offer and runs the one chosen.
+Run a packet sequence… -- Sends a list of packets and checks each reply.
+Run a regression… -- Runs a list of tests over many seeds and shows how each went.
+Run a task in a clean environment… -- Runs a task in a fresh copy of the project, without your own settings and tools.
+Run all the MATLAB sections -- Runs every section of the MATLAB file, in order.
+Run all the cells -- Runs every cell of the notebook, in order.
+Run mutation testing (mutmut, mull) -- Changes the code in small ways and shows which changes no test notices.
+Run the CI run's failed jobs again -- Runs the jobs that failed in the CI run again.
+Run the HLS C simulation -- Runs the HLS function's C testbench.
+Run the HLS C/RTL co-simulation -- Checks the RTL that HLS made against its C testbench.
+Run the MATLAB section -- Runs the MATLAB section the cursor is in.
+Run the SPICE netlist (ngspice) -- Runs the SPICE netlist in front and shows its results as waves.
+Run the SQL file -- Runs every statement of the SQL file, in order.
+Run the SQL statement -- Runs the SQL statement at the cursor and shows its rows as a table.
+Run the Simulink model (sim) -- Simulates the model in MATLAB and shows its signals as waves.
+Run the cell (# %%) -- Runs the cell the cursor is in and goes to the next one.
+Run the cell and insert one below -- Runs the cell and adds an empty one below it.
+Run the cell and stay -- Runs the cell and keeps the cursor in it.
+Run the cell and those below -- Runs the cell and every one below it.
+Run the cell in a kernel (# %%) -- Runs the script's cell in a kernel of its own and shows its output.
+Run the cells above -- Runs every cell above the cursor's.
+Run the chosen task -- Runs the task chosen in the Build tab.
+Run the failed tests again -- Runs only the tests that failed in the last run.
+Run the lines in MATLAB -- Runs the selected lines, or the cursor's line, in MATLAB.
+Run the logpoint over the whole recording -- Reads the logpoint's expressions at each of its hits in the whole recording.
+Run the program under Valgrind's memcheck -- Runs the program under Valgrind and lists its memory errors and leaks in Problems.
+Run the simulation with checkpoints… -- Runs the simulation and saves its state at the times you give.
+Run the simulation… -- Runs the simulation chosen, with a test and a seed.
+Run the stale cells -- Runs the cells whose inputs changed since they last ran.
+Run the state machine -- Steps through a Mermaid state diagram, event by event.
+Run the static analyzer on the file -- Runs the compiler's static analyzer on the file in front.
+Run the static analyzer on the project -- Runs the compiler's static analyzer on every file of the compile database.
+Run the test at the cursor -- Runs the test the cursor is in.
+Run the test until it fails -- Runs one test again and again until it fails.
+Run the tests -- Runs all of the project's tests.
+Run the tests the change touches -- Runs the tests that the changes since the last commit can affect.
+Run the tests with coverage -- Runs the tests and marks the lines they ran.
+Run this testbench -- Simulates the testbench the cursor is in.
+Run to the cursor -- Runs on to the cursor's line and stops there.
+Run with arguments… -- Runs the program once with other arguments.
+Save -- Saves the file.
+Save MATLAB's path in the project's startup.m -- Writes the folders added to MATLAB's path into `startup.m`.
+Save a copy on another machine… -- Copies the file in front to another machine.
+Save a copy on this machine… -- Copies the file in front, from another machine, to this one.
+Save all -- Saves every file with changes.
+Save as… -- Saves the file under another name.
+Save perspective as… -- Saves the splits, their tabs and the panels under a name.
+Save the debug state as a bundle to share… -- Saves the threads, variables and source of this stop in one file that another blit can open.
+Save the diagram as a picture… -- Saves the diagram on show as a PNG or SVG file.
+Save the live script as plain text (.m)… -- Writes the live script in front as a plain-text one that git can compare.
+Save the memory shown… -- Writes the memory on show to a file.
+Save the plot's numbers as CSV… -- Saves the numbers plotted from the port as a CSV file.
+Save with sudo -- Saves a file you may not write to, with an administrator's rights.
+Save workspace as… -- Gives the folders open now a name, to open them together again.
+Scan for BLE devices… -- Lists the Bluetooth Low Energy devices nearby and connects to one.
+Search everywhere -- Finds files, symbols, text, commands and settings from one box.
+Search in files -- Finds the lines with every word typed in the project's files, with a preview of the file chosen.
+Search in files: in a folder… -- Finds text only in a folder you choose.
+Search in files: in every file -- Finds text in every file, those git ignores included.
+Search in files: in the changed files -- Finds text only in the files changed since the last commit.
+Search in files: in the open files -- Finds text only in the files that are open.
+Search in files: leave vendored code out (on or off) -- Leaves the files of vendor folders out of a search, or takes them in.
+Search in files: only some files (globs) -- Finds text only in files whose names match, such as `*.cpp`.
+Search the docsets… -- Finds a page in the Dash docsets on this machine.
+Search the document library… -- Finds pages in the PDFs of the project's document library.
+Search the documentation… -- Finds a page in the documentation on this machine: DevDocs, docsets and man pages.
+Select all -- Selects the whole text.
+Select each match of a pattern… -- Selects each match of a pattern inside the selection, with a caret on each.
+Select the command's output -- Selects all that the last command printed.
+Send a CAN frame… -- Sends a CAN frame you type.
+Send a break to the serial port -- Holds the serial line low for a moment, as a break.
+Send a file to the serial port… -- Sends a file's bytes to the serial port.
+Send a macro to the port… -- Lists the serial port's macros and sends one.
+Send a packet… -- Sends one of the project's packets to its port.
+Send the CAN replay's next frame -- Sends one frame of the CAN log and waits.
+Send the lines to the Python console -- Runs the selected lines, or the cursor's line, in the Python console.
+Send the lines to the Tcl console -- Runs the selected lines, or the cursor's line, in the Tcl shell.
+Send the lines to the instrument -- Sends the selected lines, or the cursor's line, to the instrument connected last.
+Send the lines to the terminal -- Runs the selected lines, or the cursor's line, in the terminal used last.
+Send the selection to a MATLAB scratch tab -- Adds the selection to an untitled MATLAB tab, to run it from there.
+Send the selection to a Python scratch tab -- Adds the selection to an untitled Python tab, to run it from there.
+Set a breakpoint's condition and hit count… -- Has a breakpoint stop only when a condition holds, or after a number of hits.
+Set a setting for this workspace… -- Gives a setting a value that holds only in this workspace.
+Set the live watch's trigger… -- Records the live watch around the moment a value crosses a level.
+Set up a co-simulation for a module… -- Writes what is needed to run firmware against a module with an AXI, Wishbone or APB port.
+Set up an ILA for the signals marked for debug… -- Writes the Tcl script that adds an ILA for the signals marked for debug.
+Settings -- Opens the settings screen, where every setting can be found and changed.
+Share this session… -- Shares this session, so that others can edit the same files from their own blit.
+Shift this tab's time by… -- Moves this tab's time earlier or later by a length you type.
+Show Bookmarks -- Opens the bookmarks in the side panel.
+Show Build -- Opens the Build tab: tasks, their output and problems.
+Show CMake's cache -- Shows the active configuration's CMake cache as a table, where a value can be changed.
+Show Debug -- Opens the Debug tab: threads, variables, watches and breakpoints.
+Show Files -- Opens the side panel on the project's files.
+Show Git -- Opens the Git tab: changes, commit box, history, branches and stashes.
+Show MATLAB's path -- Lists the folders on MATLAB's path.
+Show MATLAB's workspace -- Lists the variables in MATLAB's workspace with their sizes and values.
+Show Problems -- Opens the Problems tab: errors and warnings from builds and language servers.
+Show Profile -- Opens the Profile tab: record a program and see where its time goes.
+Show Targets -- Opens the Targets tab: what the project's build systems can build and run.
+Show Tests -- Opens the Tests tab: every test, how it went and its output.
+Show Vivado's messages explained -- Lists the build's Vivado messages with what each means and what to do.
+Show a Python program's asyncio tasks… -- Shows what each asyncio task of a running Python program waits for.
+Show a Triton kernel's GPU code… -- Lists the kernels in Triton's cache and shows the GPU code of one.
+Show a USB device's descriptors… -- Shows the USB descriptors of a device plugged in.
+Show a filesystem image… -- Shows the files inside a filesystem image.
+Show a kept regression run… -- Opens an earlier regression run, to compare with another.
+Show a language server's log… -- Opens the log of any running language server.
+Show a mutation report (Stryker, mull) -- Shows which mutations of the code no test noticed, from a report.
+Show a program's GPU code (ISA)… -- Shows the GPU machine code in a built program or library.
+Show a value in each GPU lane… -- Shows the value of expressions in every active lane of the GPU wave.
+Show active profiles -- Lists the setting profiles and whether each applies now.
+Show an MCUboot image… -- Shows an MCUboot image's version, flags, size and signature, and checks its hash.
+Show an NVS image… -- Shows the keys and values in an ESP-IDF NVS image file.
+Show as a tree -- Shows a JSON file as a tree that folds.
+Show blit's own state -- Shows what blit is using: memory, processes, open files and servers.
+Show completions -- Lists what can complete the word at the cursor.
+Show every packet -- Takes the filter off the packet list.
+Show memory as a picture… -- Shows the memory an expression points at as a picture of the size you give.
+Show memory as a table… -- Shows the memory an expression points at as a table of rows and columns.
+Show memory as bytes or words… -- Shows memory as bytes, or as words of 2, 4 or 8 bytes.
+Show memory at… -- Shows the memory at an address, or where an expression points.
+Show or hide coverage -- Marks the lines the tests ran, or takes the marks away.
+Show or hide inline performance labels -- Shows beside each line how much time it took in the profile, or hides it.
+Show or hide the Inspector -- Shows the Inspector, for values, pictures and arrays, or hides it.
+Show or hide the drawer -- Shows the drawer that slides over the text, or puts it away.
+Show or hide the secrets on screen -- Shows the passwords and tokens that blit hides in files, or hides them again.
+Show or hide the serial port's times -- Shows or hides the time each line came from the serial port.
+Show or hide the side panel -- Shows the side panel, or hides it.
+Show or hide the terminal -- Shows the terminals, or hides them while their programs run on.
+Show or hide who changed each line (git blame) -- Shows beside each line who last changed it, when and in which commit.
+Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
+Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
+Show the C++ module graph -- Draws which C++20 modules import which.
+Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.
+Show the CAN bus as a sequence diagram -- Draws the last CAN frames as a sequence diagram between nodes.
+Show the CMake targets and their sources -- Lists each CMake target's sources, with its type and what it makes.
+Show the CMake variable's value -- Shows the value CMake's cache holds for the variable at the cursor.
+Show the CPU topology -- Shows the machine's cores, threads, caches and memory nodes.
+Show the CSV or TSV file as a table, or as text -- Switches a CSV or TSV file between a table and its text.
+Show the CubeMX project's pins and clocks -- Shows the CubeMX project's pins and clock settings, to look at and change.
+Show the DMA rings -- Shows the chip's DMA descriptor rings, and which descriptors the hardware owns.
+Show the GPIO pins -- Shows each pin's mode, level and function while the board is stopped.
+Show the GPU architectures' figures -- Lists the sizes and limits of each GPU architecture blit knows.
+Show the GPU machine's report -- Reports the ROCm version, driver, firmware and health of the machine's GPUs.
+Show the GPU's dispatches -- Lists the kernels running on the GPU, with its agents and queues.
+Show the GPU's vector registers -- Shows the current GPU wave's vector registers by lane.
+Show the GPU's waves -- Lists the GPU's waves by kernel and place while the program is stopped.
+Show the Git LFS files and locks -- Lists the files kept in Git LFS and who holds a lock on which.
+Show the HDL cores (FuseSoC, Bender) -- Lists the project's FuseSoC cores and Bender packages.
+Show the HLS report -- Shows the HLS run's latency, size and which loops to look at.
+Show the HLS schedule -- Shows in which cycle each operation of the HLS function runs.
+Show the ILA -- Opens the ILA in the FPGA, to set its trigger and read what it records.
+Show the IR's debug information (on or off) -- Shows or hides the debug information in the compiler's IR.
+Show the PIO state machines -- Shows the RP2040's or RP2350's PIO state machines, their programs and registers.
+Show the Python console's variables -- Lists the variables of the Python console.
+Show the Python import graph -- Draws which of the project's Python modules import which.
+Show the Python packages -- Lists the packages the project's Python has installed.
+Show the RTOS timeline (SystemView) -- Shows the board's tasks and interrupts over time, from SystemView's recording.
+Show the RTOS's tasks and queues -- Shows the RTOS's tasks, stacks, queues, mutexes and timers.
+Show the SWO trace's exceptions and PC samples -- Shows how often each exception ran and where the processor spent its time.
+Show the Simulink model -- Draws a Simulink model without MATLAB, system by system.
+Show the TODOs -- Lists the project's `TODO`, `FIXME` and similar comments.
+Show the ULP programs (ESP-IDF) -- Shows the programs built for the chip's ultra-low-power coprocessor.
+Show the UVM TLM connections -- Draws which UVM components' ports are connected.
+Show the UVM class hierarchy -- Draws the design's UVM classes and what each extends.
+Show the UVM factory overrides -- Shows which UVM types the factory replaces, and with what.
+Show the VIO probes -- Shows the VIO's inputs in the FPGA and sets its outputs.
+Show the Vulkan spec's statement of the picked problem's VUID -- Shows what the Vulkan specification says about the validation error picked in Problems.
+Show the agent's messages as a sequence diagram -- Draws the last messages between blit and its agent on the other machine as a sequence diagram.
+Show the array at the cursor as a picture -- Shows the array at the cursor as an image, in the Inspector.
+Show the array's chunks and compression -- Shows how an array is stored in its file: its chunks, compression and size.
+Show the assembly beside the file -- Shows the assembly the compiler makes of the file, linked to its lines.
+Show the assembly's names mangled or demangled -- Switches the assembly tab between mangled and demangled C++ names.
+Show the assertions -- Lists the assertions that passed and failed in the last run.
+Show the assertions across seeds -- Shows which assertions passed, failed or never ran in each job of a regression.
+Show the bit fields of the number at the cursor -- Splits the number at the cursor, or the register it is written to, into its named bit fields.
+Show the bits of the CAN messages (on or off) -- Shows each CAN message's bits and highlights those that changed.
+Show the block design… -- Draws a Vivado block design's blocks and connections.
+Show the block diagram (instances and the bundles between them) -- Draws the design's instances and the buses between them.
+Show the board (KiCad) -- Draws the board's layout, with the signal at the cursor highlighted.
+Show the board farm -- Lists the boards shared through Labgrid or Jumpstarter, to reserve and use one.
+Show the calls from this function -- Lists what the function at the cursor calls, as a tree.
+Show the calls to this function -- Lists the functions that call the one at the cursor, as a tree.
+Show the changes to files -- Lists the changes blit made to files on disk, to go back to before any of them.
+Show the class's virtual tables -- Shows each slot of the virtual tables of the class at the cursor, and which function fills it.
+Show the clipboard history -- Lists what was copied before, to paste one again.
+Show the clock domains and their crossings -- Lists the design's clock domains and every signal that crosses between them.
+Show the clock tree -- Shows the chip's clocks from the oscillators to each bus, as set and as read from the board.
+Show the code that cites this decision -- Lists the lines of the project that name the decision record in front.
+Show the commands you use most -- Shows how often you use each command, and keys you could use instead.
+Show the compiler's IR beside the file… -- Shows an intermediate representation of the compiler's, linked to the file's lines.
+Show the compiler's syntax tree beside the file… -- Shows the tree the compiler builds of the file, linked to its lines.
+Show the constraints of the class at the cursor -- Lists the random variables and constraints of the SystemVerilog class at the cursor.
+Show the containers -- Lists Docker's containers, compose projects and images on the file's machine.
+Show the coroutine's frame -- Shows what the coroutine at the cursor keeps in its frame, byte by byte.
+Show the custom instructions -- Shows the project's custom RISC-V instructions and where each is used.
+Show the debug console -- Opens the console that shows the program's output and takes the debugger's commands.
+Show the debugger's log -- Shows the messages between blit and the debug adapter.
+Show the dependency structure matrix -- Shows how many dependencies each folder has on each other one, as a table.
+Show the design hierarchy -- Shows the design's modules as a tree of instances.
+Show the devices -- Lists the probes, boards, cables and instruments plugged in.
+Show the devicetree -- Shows the final devicetree, each property with the file that set it.
+Show the devicetree's pins -- Lists the pins that the devicetree gives to each device.
+Show the disassembly -- Shows the machine code around the line where the program stopped.
+Show the disassembly at… -- Shows the machine code at an address, a function or what an expression points to.
+Show the disk use -- Shows which folders and files take up the most room on the disk.
+Show the drivers and loads of the signal at the cursor -- Lists what drives and what reads the signal at the cursor.
+Show the energy per region (the PPK2's logic inputs) -- Shows the energy used in each region that the PPK2's logic inputs mark.
+Show the fault report -- Explains a chip's crash from its fault registers, and the instruction that caused it.
+Show the file preprocessed beside it -- Shows what the preprocessor makes of the file, linked to its lines.
+Show the file's call graph -- Draws which of the file's functions call which.
+Show the file's include tree -- Shows the headers the file in front includes, as a tree.
+Show the file's local history -- Lists the earlier versions blit kept of the file, to compare or restore one.
+Show the file's outline -- Lists the file's functions, types and headings, to go to one.
+Show the files that change together -- Lists the files that are often committed together, those with no dependency between them first.
+Show the files the language servers could not read -- Lists the files a language server gave up on, and why.
+Show the flash layout -- Draws what the flash will hold (bitstream, bootloader, firmware, partitions) and what overlaps.
+Show the flash wear from the board -- Reads the board's flash and draws how often each sector was erased.
+Show the flash wear of an image… -- Draws how often each sector was erased, from a flash image in a file.
+Show the floorplan -- Draws where on the chip each module's cells were placed.
+Show the function's control-flow graph -- Draws the basic blocks of the function at the cursor and the jumps between them.
+Show the function's dominator tree -- Draws the function's dominator tree: which blocks every path to a block goes through.
+Show the function's parameters -- Shows the parameters of the call at the cursor.
+Show the hardware handoff -- Shows a hardware handoff's processors, memories and peripherals.
+Show the heap trace (ESP-IDF) -- Shows the memory left allocated in ESP-IDF's heap trace, by where it was taken.
+Show the hotspot map -- Shows which files are both large and often changed.
+Show the hover in the Docs tab -- Shows the documentation of the name at the cursor in a tab that stays.
+Show the instruction trace -- Shows the instructions the chip ran, from the last trace.
+Show the instruction trace's coverage -- Marks the lines that ran in the last instruction trace.
+Show the instruction trace's timeline -- Shows the calls of the last instruction trace over time.
+Show the interrupt latency -- Shows how many cycles pass from an interrupt to its handler, in the waves.
+Show the interrupt priorities -- Lists the enabled interrupts by urgency, and which can interrupt which.
+Show the key conflicts -- Lists the keys that the system or two commands both want.
+Show the keys -- Shows a page of the keys, for the settings in use.
+Show the language server's log -- Opens the log of the file's language server.
+Show the language servers -- Lists the running language servers with their state, project, files and errors.
+Show the last benchmark of commands -- Opens the results of the last command benchmark.
+Show the lines a pass removed (on or off) -- Shows the lines the compiler pass took out of the IR, or hides them.
+Show the lines only this test runs… -- Compares what one test runs with what another one, or all others, run.
+Show the lines that lose precision -- Opens the report of the last precision check.
+Show the links to this note -- Lists the notes that link to the one in front, and those that name it without a link.
+Show the live watch -- Opens the table of variables read while the board runs.
+Show the machine -- Shows a machine's processor, memory, graphics card, disks and processes.
+Show the memory as… -- Shows memory as values of a type you choose.
+Show the memory file as rows (.mem, .coe, $readmemh) -- Shows a memory file as rows of address, value and text.
+Show the memory protection map -- Shows which addresses may be read, written and run, from the MPU's or PMP's registers.
+Show the merge requests (GitLab) -- Lists the project's open GitLab merge requests.
+Show the messages -- Lists the last messages blit showed.
+Show the name at the cursor in the schematic -- Goes to the signal or instance at the cursor in the schematic.
+Show the network log -- Lists every request blit made to the network, with what asked for it.
+Show the next reference -- Shows the next of the tabs in the reference slot.
+Show the notebook's variables -- Lists the variables the notebook's kernel holds.
+Show the notes' tags -- Shows every tag as a tree, with how many notes have each.
+Show the open tasks in notes… -- Lists every task not yet ticked in all notes, by when it is due.
+Show the order threads take locks -- Shows the order in which threads took locks, and the deadlocks that order allows.
+Show the overload's candidates -- Lists the candidates of a failed overload resolution, and why each was not chosen.
+Show the packets' times another way -- Shows the packets' times from the start, from the packet before, or as the time of day.
+Show the partition table (ESP-IDF) -- Shows the project's flash partitions, and which do not fit.
+Show the peripherals -- Shows the chip's peripherals and their registers, from its SVD file.
+Show the pins -- Lists the design's ports with the chip pins they are on.
+Show the pipeline diagram from the waves -- Shows which instruction was in which pipeline stage in each cycle.
+Show the pipelines (GitLab) -- Lists the project's latest GitLab pipelines and opens one by its jobs.
+Show the place in the PDF (SyncTeX) -- Shows the cursor's line in the finished PDF.
+Show the placed design -- Shows nextpnr's picture of the placed design.
+Show the port's frames -- Shows the frames decoded from the serial port as a table.
+Show the ports -- Lists the ports that programs listen on and those forwarded from other machines.
+Show the problem's line in the build output -- Goes to the line of the build's output that the problem was read from.
+Show the profile's OpenMP regions -- Shows the profile's OpenMP regions and how evenly their threads worked.
+Show the profiled function's instructions by cost -- Shows how much time each machine instruction of the function took.
+Show the property-based tests' statistics -- Shows what cases Hypothesis or another property-based tool tried.
+Show the recent runs -- Lists the last builds, tests and runs and how each ended.
+Show the reference before -- Shows the tab before this one in the reference slot.
+Show the remote log -- Shows what each connection to another machine did and said since blit started.
+Show the report's tables -- Lists the tables of the report in front and opens one.
+Show the routed design -- Shows nextpnr's picture of the routed design.
+Show the routing congestion -- Draws how full the chip's wiring is, area by area.
+Show the run's results -- Shows the timing, size and messages of the last FPGA build.
+Show the schematic -- Draws the design as blocks, registers and wires, as `yosys` reads it.
+Show the schematic (KiCad) -- Draws the project's KiCad schematic in a tab.
+Show the scripts' events as they happen -- Lists each event the Lua scripts are told of, as it happens.
+Show the serial port as a sequence diagram -- Draws the lines sent to and from the serial port as a sequence diagram.
+Show the serial port's bytes as hex, or as text -- Switches the serial tab between text and hex.
+Show the signals the debugger stops at -- Lists the signals the program can get, and whether the debugger stops at each.
+Show the simulation's checkpoints -- Lists the simulation's saved states and what a restart would change.
+Show the source, its IR and its assembly side by side -- Shows the source, the compiler's IR and the assembly in three linked columns.
+Show the stack depth -- Shows how much stack each function and its calls need at most.
+Show the state machines -- Draws the state machines that `yosys` finds in the design.
+Show the streams' health -- Shows how fast each stream from the board comes, and what was lost.
+Show the struct's layout -- Shows the struct at the cursor byte by byte: offsets, sizes and padding.
+Show the subtypes of this type -- Lists the types derived from the one at the cursor, as a tree.
+Show the supertypes of this type -- Lists the types that the one at the cursor derives from, as a tree.
+Show the supply rails -- Lists the project's supply rails with what each is set to and what it measures.
+Show the system log -- Follows the system's log, here or on the file's machine.
+Show the terminal to the session's guests, or stop -- Shows the terminal in front to the session's guests as a read-only tab, or stops.
+Show the terminal's folded outputs -- Unfolds every output in the terminal.
+Show the test's failure -- Shows what a failed test expected beside what it got.
+Show the test's waves -- Opens the waves that show how a formal check failed.
+Show the threads by stack and their locks -- Shows the program's threads grouped by what they are doing, and the locks they wait on.
+Show the time bus -- Lists the tabs that share the time cursor, each with its clock, offset and drift.
+Show the timing paths -- Lists the design's slowest paths, each with its cells and delays.
+Show the toolchains and PATH -- Lists the compilers and build tools that blit would run, and where each comes from.
+Show the trace's GPU memory -- Shows how much GPU memory the traced program used over time.
+Show the type hierarchy -- Shows the type at the cursor between its parents and its children.
+Show the undo tree -- Shows every state the file has been in as a tree, to go back to any of them.
+Show the valid/ready throughput of the handshakes in the waves -- Measures how often each valid/ready handshake in the waves moved data, waited or stood idle.
+Show the value at the cursor -- Shows the value at the cursor in the Inspector: an array, table, picture or object.
+Show the value at the cursor as a graph of its links -- Draws the linked list, tree or graph that the value at the cursor points into.
+Show the value at the cursor in its own view -- Shows the value at the cursor whole, with what its pointers point at.
+Show the values beside the function (projection boxes) -- Shows the values each line of the Python function sets, for an example call.
+Show the vector registers -- Shows the processor's vector registers by lane while the program is stopped.
+Show the vendor's schematic -- Draws the design as the vendor's tool built it, from its netlist.
+Show the work under way -- Lists what is under way now, and how far it is, over the messages.
+Show this file's compile command -- Shows the command that compiles the file in front.
+Show utilization and timing by commit -- Plots the design's size and timing over the project's commits.
+Show utilization by module -- Shows what each module of the design uses: LUTs, registers, block RAM and DSPs.
+Show vcpkg's state -- Lists the packages `vcpkg.json` asks for beside what each build folder has installed.
+Show what exceptions add to each function -- Lists the code and tables that exceptions add to each function of the file.
+Show what is in the wheel -- Shows the files and metadata in a built Python package.
+Show what the MATLAB function needs (files and toolboxes) -- Lists the files and toolboxes the MATLAB function needs.
+Show what the build reads -- Draws the source files and constraints that the design's build reads.
+Show what the compiler definition expands to -- Shows what a TableGen or GCC machine definition expands to.
+Show what the constraints cover -- Shows which clocks and ports each timing constraint applies to.
+Show what the hardware tests measured -- Shows each hardware test's measurements by board, with their limits.
+Show what the log points say -- Lists what the log points printed, with the time and the place.
+Show what this is -- Shows the type and documentation of what is at the cursor.
+Show what this process is doing… -- Shows the stack of a running Python process, without stopping it for long.
+Show where the Profile tab's program's pipeline slots go (top-down) -- Says what holds the processor back: the front end, bad guesses, the back end or nothing.
+Show where the bytes are -- Shows how much of the board's flash and RAM each section, file and function takes.
+Show which interrupts and tasks share which globals -- Lists the global variables that interrupts and tasks share without protection.
+Show who includes this file -- Lists the files that include the one in front, directly or through others.
+Show why a concept or requires failed -- Shows the constraint that failed at the cursor's line as a tree of its parts.
+Show why the chip last reset -- Says what last reset the chip, from its reset flags.
+Shrink the selection -- Goes back one step of "Expand the selection".
+Sign the image (MCUboot)… -- Signs the board's image with MCUboot's `imgtool`.
+Simulate the board in Wokwi -- Runs the firmware in the Wokwi simulator, with its serial port in a terminal.
+Skip this match for the next -- Leaves out the match added last and adds the next one instead.
+Slurm: An interactive allocation… -- Asks Slurm for an interactive allocation and opens a terminal in it.
+Slurm: Submit the file as a job -- Submits the file in front to Slurm.
+Soft wrap (on or off) -- Wraps long lines at the view's edge, or lets them run on.
+Split below -- Splits the view and shows the file in front below as well.
+Split the cell at the cursor -- Splits the cell in two at the cursor.
+Split the list onto a line each, or join it -- Puts each item of the list or call at the cursor on a line of its own, or joins them again.
+Split the selection by a pattern… -- Splits the selection at each match of a pattern, with a caret on each part.
+Split to the right -- Splits the view and shows the file in front on the right as well.
+Start another debugging session -- Starts a second debugging session beside the one under way.
+Start or continue debugging -- Starts the program in the debugger, or lets a stopped one run on.
+Step back (rr) -- Steps back one line.
+Step back into (rr) -- Steps backwards into the last function called.
+Step back out of the function (rr) -- Goes back to where the function was called.
+Step into -- Goes into the function called on this line.
+Step out -- Runs until this function returns.
+Step over -- Runs this line and stops at the next one.
+Step through the compiler's passes… -- Shows the compiler's IR after each of its passes, one step at a time.
+Step to the next clock edge -- Runs the simulation to the next clock edge of the process it is stopped in.
+Stop a background job… -- Lists the work running in the background and stops one.
+Stop a running task… -- Lists the running tasks and stops one.
+Stop at sanitizer reports (on or off) -- Has the debugger stop where a sanitizer reports an error.
+Stop at the first NaN (on or off) -- Has the next sessions stop where a floating-point operation first makes a NaN or overflows.
+Stop broadcasting typing -- Has typing go only to the terminal in front again.
+Stop debugging -- Ends the debugging session.
+Stop logging the serial port -- Stops writing what the serial port sends to a file.
+Stop plotting the tab's numbers -- Ends the plot of the serial port's numbers.
+Stop reaching a port on another machine… -- Ends a port forward to another machine.
+Stop recording -- Ends the recording and shows the profile.
+Stop recording the PPK2 -- Ends the current recording and keeps what it has.
+Stop rerunning a task when files change… -- Ends the reruns of a task on file changes.
+Stop sharing, or leave the shared session -- Ends the shared session at the host, or leaves it as a guest.
+Stop the CAN replay -- Stops sending the CAN log's frames.
+Stop the SQL that runs -- Stops the SQL statement that is running.
+Stop the agent on the server -- Ends blit's agent on the server, and all it runs there, after asking.
+Stop the board's RTT server -- Ends the server that reads the board's RTT channels.
+Stop the build -- Stops the build or run under way.
+Stop the firmware when the design does… -- Stops the firmware in its debugger when a condition on the design's signals holds.
+Stop the oscilloscope's capture -- Ends the capture from the oscilloscope.
+Stop the packet sequence -- Stops the packet sequence that is running.
+Stop the precision check -- Stops the precision check that is running.
+Stop the regression -- Stops the regression's running jobs and starts no more.
+Stop the sweep -- Stops the sweep after the run under way.
+Stop watching the CAN bus -- Ends the CAN recording.
+Stop when a HIP call fails (on or off) -- Has the debugger stop at the first HIP call that returns an error.
+Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.
+Strip notebook outputs in commits -- Has git leave notebooks' outputs out of commits.
+Structural replace… -- Rewrites every piece of code that matches a pattern, after showing the matches.
+Structural search… -- Finds code by its structure, with `ast-grep` patterns such as `foo($A, $B)`.
+Sum the numbers selected -- Adds up the numbers selected and shows the sum in decimal, hexadecimal and binary.
+Surround the lines with a block (begin and end, braces) -- Puts the selected lines inside a block of the language: braces, begin and end, or a header.
+Swap with the next argument, item or statement -- Swaps the argument, list item or statement at the cursor with the one after it.
+Swap with the previous argument, item or statement -- Swaps the argument, list item or statement at the cursor with the one before it.
+Sweep a GPU kernel over parameters… -- Runs a program over a grid of values and compares the time of each GPU kernel.
+Sweep a command over parameters… -- Runs a command over a grid of values and shows which is fastest.
+Switch between header and source -- Goes from a C or C++ header to its source file, or back.
+Switch clangd between the host's and the GPU's view of HIP files -- Has clangd read HIP files as they are compiled for the host, or for the GPU.
+Switch my farm board's power off and on -- Switches the power of the farm board you have reserved off and on.
+Switch perspective… -- Puts a saved arrangement of splits and tabs back.
+Switch the variant… -- Chooses which of a block's alternative versions runs; the others are commented out.
+Take a memory snapshot… -- Keeps a copy of a stretch of the board's memory, to compare later.
+Take back the last caret added -- Takes away the caret that was added last.
+Take the struct off the bytes -- Takes away the struct laid over a hex view's bytes.
+Terminal in the drawer -- Shows a terminal in the drawer.
+Test on each save -- Runs the tests each time a file is saved, or stops doing so.
+Tick the task on this line -- Ticks the task on the cursor's line, or takes the tick away.
+Trace a command's system calls… -- Runs a command and shows its system calls over time.
+Trace a running program's system calls… -- Records the system calls of a process that is already running.
+Trace the X at the waves' cursor back -- Follows an unknown (X) value back to where it came from.
+Trace uvm_config_db's sets and gets -- Shows which `set` of UVM's configuration database reaches each `get`.
+Transform the text… -- Lists ways to change the text, such as sorting, case or Base64, and shows each as a diff before it is made.
+Trigger on one event after another… -- Edits an ILA trigger that waits for one event, then another.
+Trust this folder -- Lets this folder's own settings, scripts and tasks run.
+Try a regular expression (Python's re)… -- Tries a pattern with Python's `re` on the selection or the file.
+Try a regular expression in each engine… -- Tries one pattern in several languages' regular expression engines, and shows where they differ.
+Turn every supply rail off -- Turns off every rail of the project's supplies at once, the last one first.
+Turn the port's DTR on or off -- Switches the serial port's DTR line.
+Turn the port's RTS on or off -- Switches the serial port's RTS line.
+Undo -- Takes back the last edit.
+Undo in the selection only (later edits elsewhere kept) -- Takes back the newest edit inside the selection, and keeps later edits elsewhere.
+Undo the last change to files -- Takes back the last change blit made to files on disk, such as a rename or a replace in files.
+Undo the last expected change -- Takes back the last change accepted or rejected.
+Undo the layout change -- Takes back the last change to how the splits are arranged.
+Unfold every block -- Unfolds every block of the file.
+Unfold the block at the cursor -- Unfolds the block at the cursor.
+Unlock the file (Git LFS) -- Gives up the lock on the file.
+Unmute messages… -- Lets messages that were muted appear again.
+Unpin the reference -- Takes the tab on show out of the reference slot.
+Update the device… -- Sends the project's new image to the device and has it try it.
+Update the software from its hardware handoff -- Reads the hardware handoff again and updates the files made from it.
+Use the language server and soft wrap in this large file -- Turns on for this file what blit leaves off in very large ones.
+Waive the Verilator warning… -- Silences a Verilator warning at its line, or in a waiver file, with a reason.
+Waive the clock-domain problem… -- Accepts a clock-domain problem, with the reason written in the project.
+Waive the rule's finding… -- Accepts a rule's finding, with the reason written in the project.
+Watch live… -- Adds a variable to the list that is read while the board runs.
+Watch the CAN bus… -- Shows the frames on a CAN bus as they come, decoded by the project's database.
+Watch the ULP's variables live (ESP-IDF) -- Reads the ULP program's variables while the board runs.
+Waves: add a signal from an expression… -- Adds a row worked out from an expression over the dump's signals.
+Waves: add a signal… -- Adds rows for signals of the dump, found by name.
+Waves: choose a stretch of time from the cursor -- Starts choosing a stretch of time at the cursor, to zoom to, measure or copy.
+Waves: choose rows -- Starts choosing several rows, to group, move or remove them together.
+Waves: colour the rows… -- Colours the chosen rows, or gives them their own colour back.
+Waves: compare with a model… -- Runs a golden model on the design's inputs and draws its output behind the design's own.
+Waves: compare with another wave tab… -- Marks where the signals differ from those of another wave tab.
+Waves: copy the signal's path -- Copies the signal's full path in the design.
+Waves: copy the value at the cursor -- Copies the row's value at the cursor.
+Waves: decode a protocol… -- Adds a row of the transfers a bus carries, such as UART, SPI, I2C or AXI.
+Waves: find the next time where… -- Goes to the next time a condition over the signals holds.
+Waves: find the previous time where… -- Goes back to the last time a condition over the signals held.
+Waves: go to a marker… -- Moves the cursor to a marker you choose.
+Waves: go to the signal's declaration -- Goes to the line of the design that declares the signal.
+Waves: group the rows chosen -- Puts the chosen rows into one group that opens and closes.
+Waves: keep this run to compare -- Keeps this run, so that the next one shows what changed.
+Waves: mark timing violations from a log… -- Reads timing violations from a simulator's log and marks them on the signals.
+Waves: move the row down -- Moves the row chosen down in the list.
+Waves: move the row up -- Moves the row chosen up in the list.
+Waves: name the row's values… -- Gives names to the row's values, such as a state machine's states.
+Waves: narrow the names column -- Makes the column of signal names narrower.
+Waves: next change of the row -- Goes on to the next change of the row's value.
+Waves: next difference from the run kept -- Goes on to the next place that differs from the run compared with.
+Waves: next failed assertion -- Goes to the failed assertion after the cursor.
+Waves: next row -- Chooses the row below.
+Waves: next time the row has the value at the cursor -- Moves the cursor to the next time the row has the value it has now.
+Waves: next timing violation -- Goes to the timing violation after the cursor.
+Waves: open or close the bus or the group -- Shows or hides the bits of the bus, or the rows of the group.
+Waves: pan left -- Moves the view a little earlier.
+Waves: pan left a screen -- Moves the view one screen earlier.
+Waves: pan right -- Moves the view a little later.
+Waves: pan right a screen -- Moves the view one screen later.
+Waves: previous change of the row -- Goes back to the last change of the row's value.
+Waves: previous difference from the run kept -- Goes back to the last place that differs from the run compared with.
+Waves: previous failed assertion -- Goes to the failed assertion before the cursor.
+Waves: previous row -- Chooses the row above.
+Waves: previous time the row had the value at the cursor -- Moves the cursor back to the last time the row had the value it has now.
+Waves: previous timing violation -- Goes to the timing violation before the cursor.
+Waves: remove the row -- Takes the row off the list.
+Waves: rename the group… -- Changes the name of the group of rows.
+Waves: run the tab's scripts and models again -- Runs the scripts and models that make rows of this wave tab again.
+Waves: set a marker at the cursor… -- Puts a named marker at the cursor.
+Waves: show the whole run -- Zooms out until the whole run is in view.
+Waves: spectrum of the row -- Shows the frequency spectrum (FFT) of the row, over the stretch chosen or the whole run.
+Waves: stop comparing -- Ends the comparison with the run kept, or with another tab.
+Waves: the next time where it holds again -- Goes on to the next time the condition searched for holds.
+Waves: the previous time where it held -- Goes back to the last time the condition searched for held.
+Waves: the row as a plot, or as its values -- Draws the row's values as a curve, or as text again.
+Waves: the row in fixed point… -- Reads the row's bits as a fixed-point number of the format you type.
+Waves: the row's next radix -- Shows the row's values in the next number format: hex, decimal, binary and more.
+Waves: the signal's drivers and loads in the source -- Lists what drives and what reads the signal in the design's sources.
+Waves: translate with a script… -- Adds a row under the signal with each value as a script writes it, such as an instruction's name.
+Waves: undo the last change to the rows -- Takes back the last change to the list of rows.
+Waves: why the signal has its value at the cursor -- Explains the signal's value at the cursor from the line of the design that sets it.
+Waves: widen the names column -- Makes the column of signal names wider.
+Waves: zoom in about the cursor -- Shows a shorter stretch of time, with the cursor kept in place.
+Waves: zoom out about the cursor -- Shows a longer stretch of time, with the cursor kept in place.
+Waves: zoom to the stretch chosen, or from the cursor to the last marker -- Zooms to the stretch of time chosen, or to the time between the cursor and the last marker.
+What changed since a commit… -- Compares tests, benchmarks and sizes with those of a commit you choose.
+What changed since the last commit -- Compares tests, benchmarks and sizes with the last commit's.
+Where did this file come from? -- Says which run wrote the file, what that run read, and what has changed since.
+Where did this value come from? -- Goes back to the line that last wrote the variable at the cursor.
+Who holds a port or device… -- Says which processes use a network port or a serial device.
+Why did this open? -- Says which command, key, setting or event opened what is on show.
+Why does the signal have this value at the waves' cursor? -- Shows the line that gave the signal its value at the wave cursor, and what that depended on.
+Work out a bus's timing… -- Lists the clock divider settings that give a bus the speed you want, and their error.
+Work out a kernel's occupancy… -- Works out how many waves of a kernel fit on the GPU, and what limits them.
+Work out checksums… -- Works out a file's checksums (CRC, MD5, SHA) and checks the ones it holds.
+Work out the generator expression -- Works out the CMake `$<...>` expression at the cursor for the active configuration.
+Wrap the lines in variants -- Makes a second, commented-out version of the selected lines, to switch between.
+Write a UVM testbench for a module… -- Writes a UVM testbench for a Verilog module.
+Write a cocotb testbench for a module… -- Writes a cocotb testbench for a Verilog or VHDL module.
+Write a memory file to place a design with… -- Writes a memory file that marks a block RAM, so that a program can be put in without a new build.
+Write a testbench for a module… -- Writes a simple testbench for one of the design's modules.
+Write a testbench that replays the waves… -- Writes a testbench that gives a module the inputs in the waves and checks its outputs.
+Write the C++ out as another compiler reads it -- Shows the plain C++ beside the file as the other compiler (GCC or Clang) reads it.
+Write the hidden messages for Vivado (set_msg_config) -- Writes the messages hidden in the project as Vivado's own rules.
+Write the memory map's linker script and C header -- Writes the linker script and the C header that the memory map describes.
+Write the register map as a C header -- Writes a C header with the register map's addresses and fields.
+Write the register map as a UVM package -- Writes a UVM register package from the register map.
+Write to memory at the cursor… -- Writes bytes you type into the program's memory at the cursor.
+Zoom the flame graph into the chosen function -- Shows the chosen function and what it calls over the flame graph's whole width.
+Zoom the flame graph out -- Shows the caller of the function the flame graph is zoomed into.

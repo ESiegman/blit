@@ -18,6 +18,11 @@ The rules that most often break a PR:
 - docs/layout.md is generated (`.github/ci/layout.py build-debug`). Regenerate it,
   don't edit it.
 - Docs must match the code (`tests/docs_check.py`).
+- A new command, setting or Lua function needs a description (commands:
+  src/app/commanddocs.txt; settings: src/core/settingdocs.cpp; Lua: the `LuaDocs`
+  beside it). Then write docs/lua.md, init.example.lua and docs/commands.md's list
+  again, never by hand: `tests/isolated.py run build-debug/blit --clean --reference | docs/generate.py -`
+  (the ctest `manualpages` fails otherwise).
 - Never run a test or the blit binary in the owner's account, on any machine:
   `tests/isolated.py` runs them as the runner's account (below). Tests write
   only in their own `$HOME` and `$TMPDIR`.

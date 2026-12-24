@@ -14,8 +14,9 @@
 //     namespace {
 //     using Api = ScriptApi::Area<GitLua>;
 //     const luaL_Reg kGit[] = {{"on", api<Api::git_on>}, {nullptr, nullptr}};
+//     const LuaDocs kGitDocs{"What the Git tab knows.", {{"on", "fun(fn: fun()): integer", "Calls ..."}}};
 //     }
-//     BLIT_LUA(git, 2400, kGit)
+//     BLIT_LUA(git, 2400, kGit, kGitDocs)
 //
 // The table `blit` (open_api, luaapi.cpp) has its own functions (kTop) and,
 // in the order of their numbers (then their names), every area's table as
@@ -350,12 +351,32 @@ extern const char* const kWavesLua;  // blit.waves (luaapi_waves.cpp)
 void open_buffers(lua_State* L);     // what buffers can do, before the first is made (luaapi_buffer.cpp)
 }
 
+// What a function of the API is, for docs/lua.md (docs/generate.py) and for
+// lua-language-server: its name, its type as lua-language-server writes one,
+// and what it does, in Markdown (a link's address is as from docs/). A name
+// of "" is the table itself called, blit.async(fn). A test fails for a
+// function that has none.
+struct LuaDoc {
+    const char* name;
+    const char* type;
+    const char* about;
+};
+// And of an area's table: what it is for, its functions (those written in
+// Lua too), and the types they take and give ("---@class", as
+// lua-language-server reads them; a method says what it does after its type).
+struct LuaDocs {
+    const char* about;
+    std::vector<LuaDoc> list;
+    const char* types = "";
+};
+
 // An area's table of functions, as blit.NAME (BLIT_LUA): its number, its
-// name, its functions.
+// name, its functions, and what they are.
 struct LuaTable {
     int order;
     const char* name;
     const luaL_Reg* funcs;
+    const LuaDocs* docs;
     static std::vector<LuaTable>& all() {
         static std::vector<LuaTable> list;  // (a function's own: made when first asked for, whatever file asks first)
         return list;
@@ -368,16 +389,19 @@ struct LuaTable {
     }
 };
 
+// What blit's own functions and values are (those in no area's table).
+const LuaDocs& lua_top_docs();
+
 struct LuaTableReg {
-    LuaTableReg(int order, const char* name, const luaL_Reg* funcs) { LuaTable::all().push_back({order, name, funcs}); }
+    LuaTableReg(int order, const char* name, const luaL_Reg* funcs, const LuaDocs* docs) { LuaTable::all().push_back({order, name, funcs, docs}); }
 };
 
-// An area's table: BLIT_LUA(name, order, funcs), at the end of its file (and
-// in namespace blit), funcs ending in {nullptr, nullptr}. The order places it
+// An area's table: BLIT_LUA(name, order, funcs, docs), at the end of its file
+// (and in namespace blit), funcs ending in {nullptr, nullptr}. The order places it
 // among the others (100 to 2600 today, spaced so that one can go between).
-#define BLIT_LUA(name, order, funcs) \
+#define BLIT_LUA(name, order, funcs, docs) \
     namespace {                      \
-    const LuaTableReg name##_lua{order, #name, funcs}; \
+    const LuaTableReg name##_lua{order, #name, funcs, &docs}; \
     }
 
 }  // namespace blit

@@ -317,7 +317,7 @@ std::string App::drawer_dump() {
 }
 
 BLIT_COMMANDS(Drawer, 615) {
-    cmds.own("Show or hide the drawer", {key(SDLK_GRAVE, kCtl | kA)}, [this] { drawer_toggle({}); }).state = [this] { return drawer_pane() ? 1 : 0; };
+    cmds.own("Show or hide the drawer", {key(SDLK_GRAVE, ctl() | kA)}, [this] { drawer_toggle({}); }).state = [this] { return drawer_pane() ? 1 : 0; };
     cmds.own("Open a tool in the drawer\xE2\x80\xA6", {}, [this] { drawer_pick(); });
     cmds.own("Terminal in the drawer", {}, [this] { drawer_toggle("Terminal"); });
     cmds.own("Problems in the drawer", {}, [this] { drawer_toggle("Problems"); });

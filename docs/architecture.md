@@ -62,6 +62,11 @@ goes red or gets rejected.
    src/core/config.cpp, every command-line flag the docs show must be one
    main.cpp accepts, and a command shown next to its command-menu keys must
    be the command those keys run (src/app/appleader.cpp).
+   docs/lua.md, init.example.lua and "Every command" in docs/commands.md
+   are written by `docs/generate.py` from what the program has: every
+   command, setting and Lua function needs a description, and the ctest
+   `manualpages` fails without one or when a page is stale. Never edit those
+   pages by hand; see [the reference pages](development.md#the-reference-pages).
 10. **Agent sources change the agent hash.** Any change in src/agentcore
     (the files in its sources.txt) or src/agent means a new `agents-HASH`
     release. See [CI and releases](development.md#ci-and-releases).
@@ -176,11 +181,12 @@ Quick lookup for the most common targets:
 |---|---|
 | Program start, command-line flags | src/app/main.cpp |
 | Main loop, events, window | src/app/app.cpp, app.hpp; wake-ups from threads: src/editor/wake.hpp (`Wake::k...`), handled in `App::handle` |
-| Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; user docs: init.example.lua, docs/plugins.md |
+| Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; what each does: src/core/settingdocs.cpp (init.example.lua is written from it); user docs: docs/plugins.md |
 | Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
 | Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
 | Command menu (the leader key) | src/app/appleader.cpp |
-| Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp |
+| Command search: every command | `BLIT_COMMANDS` blocks; the list in src/app/appcommands.cpp; per area in src/app/appcommands_*.cpp; what each does, in a sentence: src/app/commanddocs.txt |
+| The manual's reference pages (docs/lua.md, init.example.lua, the end of docs/commands.md) | docs/generate.py, from `blit --clean --reference` (src/app/appmanual.cpp) |
 | Side panel tabs | `BLIT_PANEL` blocks; src/app/apppanel.cpp |
 | Lua API (`blit.*`) | src/editor/luaapi.cpp (top level, blit.opt, blit.ui), src/editor/luaapi_AREA.cpp, `BLIT_LUA` lines; running scripts: src/app/applua.cpp |
 | Lua that waits (`blit.async`), `blit.http`, `blit.tcp`, `blit.fs.watch` | src/editor/luaapi_async.cpp: the tasks are Lua there (`kAsyncLua`), over callbacks; new things to wait for need only a function that takes a callback (its `wait`). What stays open for a script (a watch, a connection) is a `ScriptLive` (src/editor/scripthooks.hpp), ended with its plugin. pathwatch.* (files and folders), tcpclient.*, httpask.* (what curl is told, and its answer read) |
@@ -355,8 +361,10 @@ part of blit already handles them, and `cmds.in_cells`, `cmds.in_term` or
 `cmds.tab` for a cell's, a terminal's or a panel tab's command. Set
 `.needs` and `.state` on what it returns, and add `cmds.renamed(old,
 new)` when you rename one. To give it command-menu keys, edit
-src/app/appleader.cpp. Then run `tests/drive/run.py keys`, which runs
-every command from the search.
+src/app/appleader.cpp. Say what it does in src/app/commanddocs.txt
+(`Title -- What it does.`, in its alphabetical place) and write [the
+reference pages](development.md#the-reference-pages) again. Then run
+`tests/drive/run.py keys`, which runs every command from the search.
 
 **A side panel tab.** Add a `BLIT_PANEL(Name, N)` block at the end of its
 area's file, filling in `tab.icon` or `tab.mark` and the hooks it needs
@@ -365,14 +373,18 @@ after Targets (800).
 
 **A Lua function or table.** Add it to its area's `luaL_Reg` table (`kGit`
 and the like) in src/editor/luaapi_AREA.cpp. A new table is a
-`ScriptApi::Area<...>` specialization plus a `BLIT_LUA(name, N, kTable)`
-line. Document it in
-docs/plugins.md.
+`ScriptApi::Area<...>` specialization plus a `BLIT_LUA(name, N, kTable,
+kTableDocs)` line. Its type and what it does go in the area's `LuaDocs`
+beside it: lua-language-server is told them, and docs/lua.md is one of [the
+reference pages](development.md#the-reference-pages) written from them. How
+it is used, with an example, goes in docs/plugins.md.
 
 **A setting.** Add a field to `struct Config` (src/core/config.hpp), a
 row with its range in the table in src/core/config.cpp, an entry in
-init.example.lua (the settings screen groups by its headings), and a line
-in the docs. docs_check.py will then accept the blit.opt name.
+src/core/settingdocs.cpp (the settings screen groups by its headings and
+shows its words), and a line in the docs. docs_check.py will then accept
+the blit.opt name; init.example.lua is one of [the reference
+pages](development.md#the-reference-pages).
 
 **A feature.** Create `src/app/appNAME.hpp` (a class that includes only
 `*access.hpp` headers) and `appNAME.cpp`. Put its parsing or logic in
@@ -495,6 +507,7 @@ Run these locally before pushing when your change touches what they check:
 | `.github/ci/greps.py` | the one-place rules (programs, pipes, sh quoting, tab kinds) | always cheap, just run it |
 | `.github/ci/layout.py build-debug --check` | docs/layout.md is current | you add a file or change a first comment (drop `--check` to rewrite it) |
 | `tests/docs_check.py` | docs links, settings, flags, command keys | you touch README.md, docs/, settings, flags or leader keys |
+| ctest `manualpages` (`docs/generate.py BLIT --check`) | every command, setting and Lua function has a description; docs/lua.md, init.example.lua and docs/commands.md's list are current | you add, rename or describe one (drop `--check` to write the pages) |
 | `.github/ci/suites.py` | every driven suite is registered in ctest | you add a suite |
 | `.github/ci/clang.py build-debug` | clang warnings on all of src/ | before a PR with sizeable C++ changes |
 | `shaders/build.sh --check` | shaders/gen matches the sources | you touch shaders/ |

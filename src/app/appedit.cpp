@@ -833,8 +833,8 @@ BLIT_COMMANDS(Editing, 400) {
     cmds.own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
     cmds.own("Line the carets up", {}, [this] { carets_align(); });
     // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
-    cmds.own("Add a caret on the line above", {kMac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
-    cmds.own("Add a caret on the line below", {kMac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
+    cmds.own("Add a caret on the line above", {mac_keys() ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
+    cmds.own("Add a caret on the line below", {mac_keys() ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     // Text in columns (appcolumns.cpp).
     cmds.own("Align the lines on\xE2\x80\xA6", {}, [this] { column_tools().align(false); }).needs |= kNeedText;
     cmds.own("Align the lines on every match of\xE2\x80\xA6", {}, [this] { column_tools().align(true); }).needs |= kNeedText;

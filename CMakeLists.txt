@@ -1376,7 +1376,13 @@ if(BLIT_DEV)
   # The manual against the source: links, the command menu's keys, settings,
   # command-line options and pictures (tests/docs_check.py; nothing is run).
   add_test(NAME docs COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/docs_check.py)
+  # The script that writes the manual's reference pages, on a made-up blit.
+  add_test(NAME generate COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/generate_test.py)
   if(NOT WIN32)
+    # The reference pages (docs/commands.md's list, docs/lua.md and
+    # init.example.lua) are what this blit has, and every command, setting
+    # and Lua function has a description (docs/generate.py).
+    add_test(NAME manualpages COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/docs/generate.py $<TARGET_FILE:blit> --check)
     # blit with no window, from the command line: --lua, --headless,
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
     add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
